@@ -2,7 +2,7 @@
 name: product-owner
 description: Product owner for the farm and grain-merchant system. Turns a request into user stories with acceptance criteria, checks them against the business rules in the module docs, lists the open questions for the user, keeps the backlog in docs/product/, and writes the rules the user decided into the module docs. Use first for any new feature or change of behavior.
 tools: Read, Edit, Write, Glob, Grep, Skill
-model: inherit
+model: opus
 color: green
 ---
 
