@@ -48,7 +48,7 @@ CPF or CNPJ. Input may come masked; the value is kept without punctuation, in up
 - `Email`: kept in lowercase, trimmed, with a simple format check.
 - `Permission`: `resource:action`, where the action is `create`, `read`, `update`, or `delete`. `Permission::new(value, catalog: &[&str])` also requires it to be in the catalog `app` builds from every module's `PERMISSIONS`.
 - `Channel`: `Email` or `WhatsApp` (`email` / `whatsapp`). SMS isn't used for now.
-- `LoginCodePurpose`: `SignUp` or `Login` (`sign_up` / `login`).
+- `LoginCodePurpose`: `SignUp`, `Login`, `ContactChange`, or `CompanyPurge` (`sign_up` / `login` / `contact_change` / `company_purge`).
 - `TicketStockKind`: `Entry` or `Exit` (`entry` / `exit`).
 - `Address`: `street`, `number`, `complement` (optional), `district`, `city`, `city_code` (the IBGE code, 7 digits), `state` (one of the 27 UFs, two uppercase letters), and `zip` (the CEP, 8 digits, kept without the mask). Used by `party` (partners) and `fiscal` (the issuer).
 - `MovementKind`: `Entry`, `Exit`, `Transfer`, `Adjustment`, `Loss`, or `Reversal` (`entry` / `exit` / `transfer` / `adjustment` / `loss` / `reversal`). Used by `inventory` (its movements) and `finance` (reading `MovementRegistered`).
@@ -310,8 +310,17 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `UserRegistered` | `user_id`, `email`, `phone`, `confirmation_channel: Channel` | `party` | `auth` |
 | `UserConfirmed` | `user_id` | `auth` | `party` |
 | `UserRemoved` | `user_id` | `party` | `auth` |
-| `UserPurged` | `user_id` | `party` | `auth`, `notification`, `audit` |
+| `UserPurged` | `user_id` | `party` | `auth`, `notification`, `audit`, `data_export` |
+| `ContactChangeRequested` | `user_id`, `channel: Channel`, `destination` (the new e-mail or phone) | `party` | `auth` |
+| `ContactChangeConfirmed` | `user_id`, `channel: Channel`, `destination` | `auth` | `party` |
+| `MemberAdded` | `company_id`, `company_name`, `user_id` | `party` | `notification` |
 | `CompanyRemoved` | `company_id` | `party` | `auth` |
+| `CompanyPurgeRequested` | `purge_request_id`, `company_id`, `user_id`, `channel: Channel`, `destination` (the owner's e-mail or phone) | `party` | `auth` |
+| `CompanyPurgeConfirmed` | `purge_request_id`, `user_id` | `auth` | `party` |
+| `CompanyPurgeScheduled` | `company_id`, `company_name`, `requested_by`, `purge_at` | `party` | `notification` |
+| `CompanyPurgeCanceled` | `company_id`, `company_name`, `canceled_by: Option<Uuid>` | `party` | `notification` |
+| `CompanyExportRequested` | `purge_request_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>` | `party` | `data_export` |
+| `CompanyExportReady` | `export_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>`, `expires_at` | `data_export` | `party`, `notification` |
 | `CompanyPurged` | `company_id` | `party` | `weighing`, `inventory`, `finance`, `fiscal`, `auth`, `audit` |
 | `PartnerPurged` | `partner_id`, `company_id` | `party` | `weighing`, `audit` |
 | `ProductPurged` | `product_id`, `company_id` | `inventory` | `weighing` |
@@ -327,6 +336,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `PurchaseRegistered` | `purchase_id`, `company_id`, `producer_id`, `product_id`, `harvest_id: Option<Uuid>`, `quantity: i64`, `occurred_at` | `finance` | `inventory` |
 | `PurchaseRejected` | `purchase_id`, `company_id`, `code` | `inventory` | `finance` |
 | `InputPurchaseRegistered` | `input_purchase_id`, `company_id`, `occurred_at`, `items: Vec<InputPurchaseItem>` (`product_id`, `quantity: i64`, `cost: i64`) | `finance` | `inventory` |
+| `CertificateExpiryDetected` | `company_id`, `company_name`, `expires_at`, `days_left: i64` | `fiscal` | `notification` |
 | `ActionPerformed` | see above | every module | `audit` |
 | `RequestHandled` | see above | `app` | `audit` |
 

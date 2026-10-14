@@ -10,10 +10,14 @@ A producer's grain of a product is just his balance in `inventory`, not split by
 
 The company buys a producer's grain in one step, with `RegisterPurchaseUseCase` (`POST /purchases`):
 
-- The request has the producer, the product (a `Grain` product, checked with `ProductCatalog`), the harvest the grain comes from (a harvest of the company of the product's crop, checked with `HarvestCatalog`, or none for grain sem safra), the quantity, the date (not in the future), and the price: a spot price (`board_price` and `premium`), an open purchase contract of the producer for the product, or neither, to price it later with `purchase update`. It may also have the payable's installments.
+- The request has the producer, the product (a `Grain` product, checked with `ProductCatalog`), the harvest the grain comes from (a harvest of the company of the product's crop, checked with `HarvestCatalog`, or none for grain sem safra), the quantity, the date (not in the future), and the price, one of:
+  - a spot price ("pela lousa do dia"): the lousa entry in effect on that date (see BoardPrice in this module's `CLAUDE.md`; the request may name another entry in effect on that date) and the adicional, typed;
+  - an open purchase contract of the producer for the product and the purchase's harvest (see Contract): with `Fixed`, the contract's price; with `ToBeFixed`, the lousa in effect, chosen the same way, plus the contract's `premium`. This is how a producer fixes part of a contract a fixar: he chooses the moment, and the grain becomes the company's then;
+  - neither, to price it later with `purchase update`.
+- It may also have the payable's installments.
 - It checks with `StockDirectory` that the producer has that quantity in that harvest (`DomainError::Rule` with code `insufficient_stock`).
 - In one transaction, it saves the `Purchase`, prices it (see Pricing), generates the payable once it is priced (see Titles), and publishes `PurchaseRegistered`. `inventory` then moves the grain with a `Purchase` transfer.
-- The installments can be given only when the purchase is priced at once (a spot price or a `Fixed` contract), and their total must equal the purchase's value (`DomainError::Rule` with code `installments_total_mismatch`). Without them, the payable has one installment, as in Titles. With a `ToBeFixed` contract, the payable comes when the fixations price the purchase, and its installments can then be changed with title `update`.
+- The installments can be given only when the purchase is priced at once (a spot price or a contract), and their total must equal the purchase's value (`DomainError::Rule` with code `installments_total_mismatch`). Without them, the payable is as in Titles.
 - If `inventory` can't move the grain (e.g., the producer no longer has it), it answers `PurchaseRejected`: the purchase becomes `Canceled` and its payable is removed, or, if the payable already has settlements, both stay, marked `Reverted`.
 
 ## Applying a movement
@@ -26,52 +30,67 @@ The company buys a producer's grain in one step, with `RegisterPurchaseUseCase` 
    - an `Exit` whose change is on the company's own stock: a `Sale` with `buyer_id` = `counterparty_id`;
    - a `Transfer` with purpose `Sale` (a negative change on the company's own stock and a positive one on a producer): a `Sale` to that producer, such as the grain he buys to withdraw more than he has.
 4. An `Exit` whose change is on a producer's balance is a withdrawal: it creates the `Withdrawal` with `fee_per_sack` = `drying_cleaning_fee_per_sack` (Settings) and values it (see Titles); without a fee set, it waits as `Pending`.
-5. A `Reversal` of a purchase's (found by the event's `purchase_id`), a sale's, or a withdrawal's movement cancels it (`Canceled`) and removes its title (the payable or the receivable). If the title already has settlements, both stay, and it becomes `Reverted`, for the user to settle by hand. If the purchase, sale, or withdrawal doesn't exist yet (its event wasn't applied), the usecase writes nothing and returns an error, and the outbox delivers the event again later.
+5. A `Reversal` of a purchase's (found by the event's `purchase_id`), a sale's, or a withdrawal's movement cancels it (`Canceled`) and removes its title (the payable or the receivable). A sale priced by fixations has no title of its own: its items' values come off the receivables of their fixations, and their quantities are free again on those fixations. If a title already has settlements, or a fixation's receivable would fall below what was settled on it, the title stays as it is and the purchase, sale, or withdrawal becomes `Reverted`, for the user to settle by hand. If the purchase, sale, or withdrawal doesn't exist yet (its event wasn't applied), the usecase writes nothing and returns an error, and the outbox delivers the event again later.
 6. Any other movement (an `Entry`, an `Adjustment`, a `Loss`, a `Transfer` with purpose `Correction`, a transfer between companies, the `Reversal` of an `Entry`) changes nothing in `finance`.
 
 Each sale or withdrawal keeps the `harvest_id` of its change; a purchase has its own, from its registration. Everything one movement causes is written in one transaction, with the inbox entry and an `ActionPerformed` for each sale or withdrawal created and each purchase, sale, or withdrawal canceled.
 
 ## Pricing
 
-A **purchase** gets its price per saca from:
-- its spot price: `board_price + premium` (the lousa plus the adicional, typed on it); or
-- the producer's purchase contract it is allocated to: with `Fixed`, the contract's price; with `ToBeFixed`, the contract's fixations.
+A **purchase** gets its price per saca when it is registered or updated, from:
+- its spot price: the lousa entry's price plus the typed `premium`; or
+- the producer's purchase contract it is allocated to: with `Fixed`, the contract's price; with `ToBeFixed`, the lousa entry in effect plus the contract's `premium`.
 
 A **sale** gets its price per saca from:
-- its typed `price_per_sack`; or
-- its sale contract: `Fixed`, or the fixations, the same way; or
-- for a sale to a producer from a `Transfer` without a typed price or a contract: the lousa of `sold_on` (`BoardPrice`) plus `withdrawal_markup_per_sack` (`Settings`). Without a lousa for that day, it waits for one.
+- its typed `price_per_sack`, the buyer's; or
+- its sale contract: with `Fixed`, the contract's price; with `ToBeFixed`, the contract's fixations, whose prices are the buyer's, typed; or
+- for a sale to a producer from a `Transfer` without a typed price or a contract: the lousa in effect at the movement's `occurred_at` (`BoardPrice`) plus `withdrawal_markup_per_sack` (`Settings`). Without a lousa in effect then, it waits for one.
+
+A price that came from the lousa keeps its entry (`board_price_id`) and a copy of the entry's price: a later entry never changes it.
 
 ### Items
 
-A purchase or sale is split into items, each with a quantity and a price:
-- with a spot or typed price: one item at that price;
-- with a `Fixed` contract: one item at the contract's price;
-- with a `ToBeFixed` contract: items that take quantity from the contract's fixations, oldest `fixed_on` first, each at its fixation's price; what no fixation covers stays as one unpriced item.
+A purchase has one item, at its price. A sale is split into items, each with a quantity and a price:
+- with a typed price, a `Fixed` contract, or the lousa: one item at that price;
+- with a `ToBeFixed` sale contract: items that take quantity from the contract's fixations, oldest `fixed_on` first, each at its fixation's price; what no fixation covers stays as one unpriced item.
 
-A fixation's free quantity is its quantity minus what items of purchases and sales not canceled took from it. A purchase becomes `Priced` when every item has a price, and its payable is generated (see Titles). A sale also needs a buyer: when it has a buyer and every item has a price, it becomes `Priced`, and its receivable is generated.
+A fixation's free quantity is its quantity minus what items of sales not canceled took from it. A purchase becomes `Priced` when its item has a price, and its payable is generated (see Titles). A sale also needs a buyer: when it has a buyer and every item has a price, it becomes `Priced`, and its receivable is generated, or, for a `ToBeFixed` contract, its items' values join their fixations' receivables.
 
 ### Later
 
 A `Pending` purchase or sale is priced again, in the same transaction as the change that helps it, when:
 - the user sets its spot price or contract (`purchase update`), or its buyer, price, or contract (`sale update`);
-- a fixation is registered on a contract it uses: the new fixation's quantity goes to the unpriced items of that contract, oldest purchase or sale first;
-- the lousa of its day is registered (`board price register`), for a sale to a producer that waits for it.
+- a fixation is registered on its sale contract: the new fixation's quantity goes to the unpriced items of that contract, oldest sale first, and the fixation's receivable is generated with their value;
+- a lousa entry in effect at its moment is registered, for a sale to a producer that waits for one.
 
 ## Titles
 
-The title a purchase generates (a payable to the producer), a sale generates (a receivable from the buyer), or a withdrawal generates (a receivable from the producer):
-- has the installments given when the purchase was registered, if any (see Registering a purchase); otherwise, one installment per due date: the purchase or sale date for spot and typed prices, that date plus the contract's `payment_term_days` for contract prices, and the withdrawal date for a withdrawal; numbered in due date order;
-- is described in pt-BR, as `Compra de {product} em {dd/mm/aaaa}`, `Venda de {product} em {dd/mm/aaaa}`, or `Taxa de secagem e limpeza de {product} em {dd/mm/aaaa}`;
-- gets the system category (`GrainPurchase`, `GrainSale`, or `DryingCleaningFee`);
-- has the purchase, sale, or withdrawal as its origin (`TitleOrigin`), and is saved in the same transaction that values the purchase, sale, or withdrawal. A withdrawal valued at 0 generates no title.
+The title a purchase generates (a payable to the producer), a sale or a fixation of a sale contract generates (a receivable from the buyer), or a withdrawal generates (a receivable from the producer) is due by how it was priced and, under a contract, by the contract's payment modality. "Its date" is the purchase's `purchased_on`, the sale's `sold_on`, or the fixation's `fixed_on`.
 
-## Example
+| Priced by | The title | Due |
+|---|---|---|
+| A spot price or a typed price, no contract | one per purchase or sale | its date |
+| A contract `Term` (a prazo) | one per purchase or sale; one per fixation for a `ToBeFixed` sale contract | the contract's `payment_due_on` when set, otherwise its date plus `payment_term_days`; never before its date |
+| A contract `OnFixation` (por fixação) | one per purchase (each one is a fixation of the purchase contract); one per fixation of a sale contract | its date plus `payment_term_days` |
+| A contract `OnDelivery` (sobre rodas) | one per purchase or sale; one per fixation for a `ToBeFixed` sale contract | its date |
+| The lousa plus the markup, a sale to a producer | one per sale | its date |
+| A withdrawal's fee | one per withdrawal | the withdrawal's date |
 
-Producer João delivers two tickets of corn, 18,000 kg (300 sacas) each, so his balance is 36,000 kg (600 sacas). Then the company registers a purchase of 21,600 kg (360 sacas) of his corn, at the lousa of R$ 59,00 plus an adicional of R$ 2,00, to be paid in two installments, at 30 and 60 days:
+- A purchase registered with installments keeps them instead (see Registering a purchase).
+- A fixation's receivable has one installment, for the value of the sale items it prices; when a later sale takes quantity from the fixation, the installment grows by that item's value, in the same transaction.
+- Installments are numbered in due date order.
+- Titles are described in pt-BR, as `Compra de {product} em {dd/mm/aaaa}`, `Venda de {product} em {dd/mm/aaaa}`, `Fixação de {product} em {dd/mm/aaaa}`, or `Taxa de secagem e limpeza de {product} em {dd/mm/aaaa}`.
+- They get the system category (`GrainPurchase` for a purchase, `GrainSale` for a sale or a fixation, `DryingCleaningFee` for a withdrawal).
+- They have the purchase, sale, fixation, or withdrawal as their origin (`TitleOrigin`), and are saved in the same transaction that values it. A withdrawal valued at 0 generates no title.
+
+## Examples
+
+**A spot purchase.** Producer João delivers two tickets of corn, 18,000 kg (300 sacas) each, so his balance is 36,000 kg (600 sacas). Then the company registers a purchase of 21,600 kg (360 sacas) of his corn, at the lousa in effect, R$ 59,00, plus an adicional of R$ 2,00, to be paid in two installments, at 30 and 60 days:
 
 | Sacas | Price | Value |
 |---|---|---|
 | 360 | R$ 61,00 | R$ 21.960,00 (`2_196_000` cents) |
 
 The payable to João is R$ 21.960,00, in two installments of R$ 10.980,00. `inventory` moves the 360 sacas to the company's own stock with a `Purchase` transfer, and João's balance keeps 14,400 kg (240 sacas). Which ticket the 360 sacas came from doesn't matter.
+
+**A fixation of a purchase contract a fixar.** Producer Ana has a purchase contract of 500 sacas of Soja 2025/26, `ToBeFixed` with an adicional of R$ 1,00, `OnFixation` with 0 days, and 800 sacas of that harvest in her balance. On 10/03/2026 the lousa is R$ 120,00 from 08:00 and R$ 121,50 from 14:00. At 11:00 she calls to fix 200 sacas, and the clerk registers it then: a purchase of 200 sacas at R$ 121,00 (the 08:00 entry plus the adicional), R$ 24.200,00, due on 10/03/2026. Registered at 15:00 instead, the clerk names the 08:00 entry. The contract now has 200 sacas delivered and fixed, and Ana's balance keeps 600 sacas.

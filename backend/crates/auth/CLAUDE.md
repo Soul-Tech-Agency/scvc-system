@@ -1,6 +1,6 @@
 # Module: auth
 
-Login without passwords, confirmation of new accounts, sessions, and integration keys. It also authenticates every request for `app`.
+Login without passwords, confirmation of new accounts, of new contacts, and of company purges, sessions, and integration keys. It also authenticates every request for `app`.
 
 **Not this module's responsibility:**
 - User data (name, e-mail, phone, document): `party` module
@@ -16,6 +16,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Código de acesso | `LoginCode` |
 | Confirmar cadastro | `LoginCodePurpose::SignUp` |
 | Entrar | `LoginCodePurpose::Login` |
+| Confirmar novo e-mail ou telefone | `LoginCodePurpose::ContactChange` |
+| Confirmar o pedido para apagar a companhia | `LoginCodePurpose::CompanyPurge` |
 | Sessão | `Session` |
 | Sair | end the current session |
 | Sair de todos os dispositivos | end all sessions |
@@ -38,6 +40,28 @@ Business terms (as users say them, in Portuguese) and their names in code.
 4. Asking for a new code (`POST /auth/codes`) for an unconfirmed user sends a new `SignUp` code.
 5. A user who doesn't confirm within 24 hours is purged by `party`, which frees the e-mail, phone, and document.
 
+## Contact change
+
+A user's new e-mail or phone takes effect only after the user confirms a code sent to it. `party` keeps the pending change (see Contact change in `crates/party/CLAUDE.md`); `auth` owns the code.
+
+1. `party` publishes `ContactChangeRequested`, with the new contact in `destination`.
+2. `SendContactChangeCodeUseCase` creates a `ContactChange` code for that destination and channel and publishes `LoginCodeRequested`; `notification` sends it. The Security rules apply: above the limits per destination, it sends nothing and records only the inbox entry.
+3. The logged-in user sends the new contact and the code (`ConfirmContactChangeUseCase`, with `&Caller`). It accepts only an unused, unexpired `ContactChange` code of that user for that destination; anything else gets `invalid_code`, and wrong attempts count as in a login. If it matches, in one transaction: it marks the code used, ends all of the user's other sessions (the current one stays), and publishes `ContactChangeConfirmed` (`user_id`, `channel`, `destination`). `party` then changes the contact.
+4. A `ContactChange` code never opens a session: `POST /auth/sessions` answers it with `invalid_code`. `POST /auth/codes` never creates one.
+
+- The confirmation records one `ActionPerformed` (`auth.login_code.confirm_contact_change`), with `/destination` as a personal field and the user in `subject_ids`; the code never goes there.
+
+## Company purge confirmation
+
+An owner's request to purge a company takes effect only after the owner confirms a code. `party` keeps the request (see Purging a company in `crates/party/CLAUDE.md`); `auth` owns the code.
+
+1. `party` publishes `CompanyPurgeRequested` (`purge_request_id`, `company_id`, `user_id`, `channel`, and the owner's own e-mail or phone as `destination`).
+2. `SendCompanyPurgeCodeUseCase` creates a `CompanyPurge` code for that user, destination, and channel, keeping the request in its `purge_request_id`, and publishes `LoginCodeRequested`; `notification` sends it. The Security rules apply.
+3. The logged-in owner sends the request's id and the code (`ConfirmCompanyPurgeUseCase`, `POST /auth/company-purge-confirmations`, with `&Caller`). It accepts only an unused, unexpired `CompanyPurge` code of that user for that request; anything else gets `invalid_code`, and wrong attempts count as in a login. If it matches, in one transaction, it marks the code used and publishes `CompanyPurgeConfirmed` (`purge_request_id`, `user_id`). `party` then schedules the purge.
+4. A `CompanyPurge` code never opens a session, and `POST /auth/codes` never creates one.
+
+- The confirmation records one `ActionPerformed` (`auth.login_code.confirm_company_purge`), with the user in `subject_ids`; the code never goes there.
+
 ## Entities
 
 ### LoginCode
@@ -46,9 +70,10 @@ Business terms (as users say them, in Portuguese) and their names in code.
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | user_id | `Uuid` | |
-| purpose | `LoginCodePurpose` | `SignUp` or `Login` |
+| purpose | `LoginCodePurpose` | `SignUp`, `Login`, `ContactChange`, or `CompanyPurge` |
+| purge_request_id | `Option<Uuid>` | only for `CompanyPurge`: the `party` purge request it confirms |
 | channel | `Channel` (shared_kernel) | `Email` or `WhatsApp` |
-| destination | `String` | the e-mail or phone it was sent to; personal data |
+| destination | `String` | the e-mail or phone it was sent to (for `ContactChange`, the new one); personal data |
 | code_hash | `String` | HMAC-SHA256 of the code with the secret `AUTH_CODE_SECRET`; the code itself is never stored |
 | attempts | `i16` | wrong attempts; at 5 the code stops working |
 | expires_at | `DateTime<Utc>` | 10 minutes after creation |
@@ -66,7 +91,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | user_agent | `Option<String>` | personal data |
 | created_at | `DateTime<Utc>` | set in `new` |
 | expires_at | `DateTime<Utc>` | 30 days after creation; never extended |
-| ended_at | `Option<DateTime<Utc>>` | set by logout, by "end all sessions", or when the user is removed |
+| ended_at | `Option<DateTime<Utc>>` | set by logout, by "end all sessions", when the user is removed, or when the user confirms a new contact (every session but the current one) |
 
 ### IntegrationKey
 
@@ -99,7 +124,7 @@ Rules for a key's permissions:
 ## Security rules
 
 - Codes have 6 digits, drawn uniformly from the operating system's random generator (`OsRng`), keeping leading zeros.
-- A code is valid for 10 minutes and works once. Five wrong attempts invalidate it. Asking for a new code invalidates the user's previous unused codes.
+- A code is valid for 10 minutes and works once. Five wrong attempts invalidate it. Asking for a new code invalidates the user's previous unused codes of the same purpose.
 - At most 1 code per minute and 5 per hour for the same destination. Above that, `POST /auth/codes` still answers `202` but sends nothing.
 - A wrong code, an expired code, and a contact that doesn't exist all get the same answer: `DomainError::Rule` with code `invalid_code`.
 - Session tokens are 32 random bytes from `OsRng`. Codes, tokens, and key secrets are compared in constant time.
@@ -122,13 +147,17 @@ integration_key:create  integration_key:read  integration_key:update  integratio
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | anyone | `POST /auth/codes`; see How login works and Security rules; always answers `202` |
+| send_contact_change_code | `System` only | `SendContactChangeCodeUseCase`, called by the `ContactChangeRequested` subscriber; see Contact change |
+| confirm_contact_change | the user themselves | `ConfirmContactChangeUseCase`, `POST /auth/contact-changes` with the new contact and the code; see Contact change |
+| send_company_purge_code | `System` only | `SendCompanyPurgeCodeUseCase`, called by the `CompanyPurgeRequested` subscriber; see Company purge confirmation |
+| confirm_company_purge | the user themselves | `ConfirmCompanyPurgeUseCase`, `POST /auth/company-purge-confirmations` with the request's id and the code; see Company purge confirmation |
 | get / list / update / remove / purge | — | not exposed |
 
 ### Session
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | anyone with a valid code | `POST /auth/sessions`; confirms the code, creates the session, and sets the cookie; a `SignUp` code also publishes `UserConfirmed` |
+| register | anyone with a valid code | `POST /auth/sessions`; confirms the code (`SignUp` or `Login` only), creates the session, and sets the cookie; a `SignUp` code also publishes `UserConfirmed` |
 | list | the user themselves | their active sessions (not ended, not expired), never the token |
 | remove | the user themselves | ends one of their sessions; `DELETE /auth/sessions/current` ends the current one (logout) |
 | remove_all | the user themselves | ends all of their sessions ("sair de todos os dispositivos"); a usecase of its own, `RemoveAllSessionsUseCase` |
@@ -167,14 +196,18 @@ Used by `app`'s middleware to authenticate every request.
 
 | Event | When | Payload | Consumed by |
 |---|---|---|---|
-| `LoginCodeRequested` | a code is created | `user_id`, `purpose`, `channel`, `destination`, `code`, `expires_at` | `notification` (sends it); a sensitive event (see Events in `backend/CLAUDE.md`) |
+| `LoginCodeRequested` | a code is created, of any purpose | `user_id`, `purpose`, `channel`, `destination`, `code`, `expires_at` | `notification` (sends it); a sensitive event (see Events in `backend/CLAUDE.md`) |
 | `UserConfirmed` | a `SignUp` code is confirmed | `user_id` | `party` (confirms the account) |
+| `ContactChangeConfirmed` | a `ContactChange` code is confirmed | `user_id`, `channel`, `destination` | `party` (changes the contact) |
+| `CompanyPurgeConfirmed` | a `CompanyPurge` code is confirmed | `purge_request_id`, `user_id` | `party` (schedules the purge) |
 
 **Consumes**
 
 | Event | Source module | What it does |
 |---|---|---|
 | `UserRegistered` | `party` | sends a `SignUp` code through the chosen channel |
+| `ContactChangeRequested` | `party` | sends a `ContactChange` code to the new contact (see Contact change) |
+| `CompanyPurgeRequested` | `party` | sends a `CompanyPurge` code to the owner (see Company purge confirmation) |
 | `UserRemoved` | `party` | ends all of the user's sessions |
 | `UserPurged` | `party` | deletes the user's sessions and codes |
 | `CompanyRemoved` | `party` | revokes the company's integration keys |
@@ -186,11 +219,11 @@ All tables live in the `auth` schema (see Migrations in `backend/CLAUDE.md`) and
 
 | Table | Description |
 |---|---|
-| `auth.login_codes` | codes; indexes on `(user_id, created_at)` and `(destination, created_at)` for the limits |
+| `auth.login_codes` | codes; indexes on `(user_id, created_at)` and `(destination, created_at)` for the limits; a `CHECK` that `purge_request_id` is set only, and always, for `company_purge` |
 | `auth.sessions` | sessions; unique `token_hash` |
 | `auth.integration_keys` | keys; unique `(company_id, name)` among keys not revoked |
 | `auth.inbox` | events already processed |
 
 ## Pending (do not implement until defined)
 
-1. **Account recovery:** what happens when a user loses access to both their e-mail and their phone?
+1. **Account recovery:** decided: a user who lost access to both their e-mail and their phone contacts the platform's support, which gives the account back after checking an identity document that proves it is them. How (a platform admin, above companies) is proposed in `docs/product/features/platform-admin.md` (at the repository root), not approved yet.

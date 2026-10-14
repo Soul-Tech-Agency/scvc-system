@@ -337,6 +337,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `find_products(company_id, ids)` | `Vec<ProductSummary>` (`id`, `name`, and `category`, `subcategory`, and `unit` as stored, e.g., `grain`, `corn`, `kilogram`) of the products that exist and are not removed | `weighing`, `finance`, and `fiscal`, through their `ProductCatalog` ports |
 | `find_harvests(company_id, ids)` | `Vec<HarvestSummary>` (`id`, `name`, `crop` as stored, `starts_on`, `ends_on`) of the harvests that exist and are not removed | `weighing` and `finance`, through their `HarvestCatalog` ports |
 | `find_balances(company_id, keys)` | the `quantity` of each balance asked for, by `(product_id, owner_id, harvest_id)`; 0 when there is none | `finance`, through its `StockDirectory` port |
+| `export_company(company_id)` | the company's files for its data export, in `estoque/`: `produtos.csv`, `safras.csv`, `movimentos.csv`, `linhas_dos_movimentos.csv` (with each line's cost), and `saldos.csv` (on the day of the export, with the value and the average cost), in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
 
@@ -360,7 +361,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `TicketStockReversalRequested` | `weighing` | reverses the ticket's movement (see Tickets); payload: `ticket_id`, `company_id`, `movement_id` |
 | `InputPurchaseRegistered` | `finance` | registers the purchase's entries (see Input purchases); payload: `input_purchase_id`, `company_id`, `occurred_at`, and `items` (`product_id`, `quantity`, `cost`) |
 | `PurchaseRegistered` | `finance` | moves the purchased grain (see Purchases); payload: `purchase_id`, `company_id`, `producer_id`, `product_id`, `harvest_id`, `quantity`, `occurred_at` |
-| `CompanyPurged` | `party` | purges the company's products, harvests, balances, and movements, except transfers to or from another company, which stay as that company's history |
+| `CompanyPurged` | `party` | purges the company's products, harvests, balances, and movements (already in its data export), except transfers to or from another company, which stay as that company's history |
 
 `PartnerPurged` is not consumed: movements and balances keep the partner id as history.
 
@@ -381,4 +382,8 @@ A `CHECK` constraint passes when its expression evaluates to `NULL`. So, in the 
 
 ## Pending (do not implement until defined)
 
-1. **Storage fee (taxa de armazenagem):** charging producers part of their grain for keeping it in the warehouse. It will be defined later; implement nothing about it. For now, a producer pays only the drying and cleaning fee when he takes his grain out, in `finance`.
+1. **Storage fee (taxa de armazenagem), a planned feature:** decided: not charged for now, but it will be, so nothing built now may block it. Implement nothing about it; for now, a producer pays only the drying and cleaning fee when he takes his grain out, in `finance`. Where it will plug in:
+   - A fee taken in grain will be a `Transfer` with a purpose of its own (a new `TransferPurpose`, e.g. `StorageFee`: from the producer to the company's own stock, in the same harvest), so `finance` never reads it as a `Purchase`, whose lines look the same. A fee charged in money will be a receivable in `finance`, like the drying and cleaning fee.
+   - Its base (how much grain each producer kept, and for how long) comes from the movements' lines and `occurred_at`, which never change.
+   - What keeps the way open: movements stay immutable, with their real dates; `TransferPurpose` values are only ever added; and `finance` changes nothing for a transfer purpose it doesn't handle (step 6 of Applying a movement in `crates/finance/docs/stock-and-pricing.md`).
+   - In the backlog: `docs/product/backlog.md` (at the repository root).

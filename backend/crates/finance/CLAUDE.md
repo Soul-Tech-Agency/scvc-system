@@ -1,6 +1,6 @@
 # Module: finance
 
-The company's money: bank and cash accounts, payables and receivables with their payments and categories, grain purchase and sale contracts with their price fixations, the purchases, sales, and withdrawals that follow the stock, the purchases of supplies, and freight.
+The company's money: bank and cash accounts, payables and receivables with their payments and categories, grain purchase and sale contracts with their price fixations and the links between them, the lousa's price history, the purchases, sales, and withdrawals that follow the stock, the purchases of supplies, and freight.
 
 **Not this module's responsibility:**
 - Stock quantities and balances: `inventory` module (`finance` follows its movements)
@@ -21,13 +21,17 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Baixa / estorno da baixa | `Settlement` / `remove` a settlement |
 | Juros e multa / desconto | `interest` / `discount` |
 | Contrato de compra / de venda | `Contract` (`ContractKind::Purchase` / `Sale`) |
+| Safra do contrato | `Contract.harvest_id` |
 | Preço fixo / a fixar | `Pricing::Fixed` / `Pricing::ToBeFixed` |
-| Fixação | `Fixation` |
+| Modalidade de pagamento: a prazo / por fixação / sobre rodas | `PaymentModality::Term` / `OnFixation` / `OnDelivery` |
+| Fixação | a `Purchase` of a `ToBeFixed` purchase contract; a `Fixation` of a `ToBeFixed` sale contract |
 | Preço da lousa / adicional | `board_price` / `premium` |
+| Ligação entre contrato de compra e de venda | `ContractLink` |
+| Coberto / descoberto / margem | computed from a contract's `ContractLink`s (see ContractLink) |
 | Compra de grão do produtor | `Purchase` |
 | Venda (saída do estoque próprio) | `Sale` |
 | Saca (60 kg) | sack |
-| Preço da lousa do dia | `BoardPrice` |
+| Lousa (o preço em vigor a partir de um momento) | `BoardPrice` |
 | Retirada (o produtor tira o grão dele do armazém) | `Withdrawal` |
 | Taxa de secagem e limpeza (cobrada por saca na retirada) | `drying_cleaning_fee_per_sack` |
 | Acréscimo na compra para retirada (R$ 10,00 por saca) | `withdrawal_markup_per_sack` |
@@ -49,10 +53,10 @@ Business terms (as users say them, in Portuguese) and their names in code.
 `finance` follows every stock movement through `inventory`'s `MovementRegistered` event. **The rules are in `docs/stock-and-pricing.md` (in this module): read it when working on purchases, sales, contracts, or fixations.** In short:
 
 - A producer's grain is just his balance in `inventory`, never split by ticket: he can sell or withdraw up to what he has.
-- A `Purchase` (the company buying a producer's grain) is registered here, in one step, with its price (the lousa plus adicional, or the producer's purchase contract) and, optionally, the installments of its payable. `inventory` then moves the grain from the producer to the company's own stock with a `Purchase` transfer; if the producer no longer has it, the purchase is canceled.
+- A `Purchase` (the company buying a producer's grain) is registered here, in one step, with its price (the lousa in effect plus an adicional, or the producer's purchase contract) and, optionally, the installments of its payable. A fixation of a purchase contract a fixar is such a purchase: the grain becomes the company's when the producer fixes. `inventory` then moves the grain from the producer to the company's own stock with a `Purchase` transfer; if the producer no longer has it, the purchase is canceled.
 - An exit from a producer's balance is a `Withdrawal`: he takes his own grain and pays the drying and cleaning fee per saca (`drying_cleaning_fee_per_sack`), a receivable.
-- An exit from the company's own stock is a `Sale` to the movement's buyer: priced by a typed price or by the buyer's sale contract, it generates the receivable.
-- A transfer with purpose `Sale` (from the company's own stock to a producer) is also a `Sale`, to that producer: the grain he buys when he wants to withdraw more than he has, at that day's lousa (`BoardPrice`) plus `withdrawal_markup_per_sack`.
+- An exit from the company's own stock is a `Sale` to the movement's buyer: priced by a typed price (the buyer's) or by the buyer's sale contract, it generates the receivable (for a sale contract a fixar, one receivable per fixation).
+- A transfer with purpose `Sale` (from the company's own stock to a producer) is also a `Sale`, to that producer: the grain he buys when he wants to withdraw more than he has, at the lousa in effect at that moment (`BoardPrice`) plus `withdrawal_markup_per_sack`.
 - A transfer with purpose `Correction` is neither a purchase nor a sale: it only fixes whose grain it is.
 - A reversal (of a ticket's movement, or of a `Purchase` or `Sale` transfer) cancels the withdrawal, sale, or purchase it undoes and removes its title.
 - A purchase or sale without all its prices waits (`Pending`) and generates its title once the prices arrive.
@@ -164,17 +168,23 @@ Each settlement creates one transaction, with origin `Settlement`: `In` for a re
 | kind | `ContractKind` | `Purchase` (with a producer) or `Sale` (with a buyer) |
 | partner_id | `Uuid` | must exist in the company (`PartnerDirectory`) |
 | product_id | `Uuid` | a `Grain` product of the company |
+| harvest_id | `Uuid` | required: every contract is for one harvest (e.g., 500 sacas of Soja 2025/26); an `inventory` harvest of the company (`HarvestCatalog`, `NotFound` otherwise) of the product's crop (`DomainError::Rule` with code `harvest_crop_mismatch`) |
 | quantity | `i64` | grams; greater than 0 |
-| pricing | `Pricing` | `Fixed(price_per_sack)` or `ToBeFixed` |
+| pricing | `Pricing` | `Fixed(price_per_sack)`: the contract's price; or `ToBeFixed`: a purchase contract's purchases take the lousa in effect when each one is registered, plus `premium`; a sale contract's sales take the prices of its fixations (the buyer's, typed) |
+| premium | `Option<i64>` | only for a `ToBeFixed` purchase contract, where it is required: the adicional over the lousa, in cents per saca; greater than or equal to 0; default 0 |
+| payment_modality | `PaymentModality` | `Term` (a prazo), `OnFixation` (por fixação), or `OnDelivery` (sobre rodas); independent of the pricing, except that `OnFixation` needs `ToBeFixed` (`DomainError::Invalid` with field `payment_modality`). The due dates are in Titles in `docs/stock-and-pricing.md` |
+| payment_term_days | `Option<i32>` | greater than or equal to 0; for `Term`, the days after each purchase or sale (after each fixation, for a `ToBeFixed` sale contract), unless `payment_due_on` is set; for `OnFixation`, the days after each fixation (default 0); absent for `OnDelivery` |
+| payment_due_on | `Option<NaiveDate>` | only for `Term`: one due date for every purchase or sale (never before the purchase, sale, or fixation it pays); a `Term` contract has exactly one of `payment_term_days` and `payment_due_on` |
 | delivery_from | `NaiveDate` | start of the delivery period |
 | delivery_until | `NaiveDate` | end of the delivery period; not before `delivery_from` |
-| payment_term_days | `i32` | greater than or equal to 0; days after the purchase or sale to pay |
 | notes | `Option<String>` | |
-| closed_at | `Option<DateTime<Utc>>` | set by `close`; a closed contract takes no new allocations or fixations |
+| closed_at | `Option<DateTime<Utc>>` | set by `close`; a closed contract takes no new allocations, fixations, or links |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
-Computed in `get` and `list`: `delivered` (the quantity of the purchases or sales not canceled allocated to it) and `fixed` (the sum of its fixations).
+Computed in `get` and `list`: `delivered` (the quantity of the purchases or sales not canceled allocated to it), `fixed` (for a sale contract, the sum of its fixations; for a purchase contract, the same as `delivered`, since each purchase is priced when registered), and, from its links, `covered`, `uncovered`, and the margin (see ContractLink).
+
+Only purchases and sales of the contract's harvest are allocated to it: one of another harvest, or sem safra, is `DomainError::Rule` with code `contract_harvest_mismatch` ("A safra da compra ou da venda não é a safra do contrato."). A sale whose grain left from another harvest is fixed in `inventory` or `weighing` (a ticket is reverted and reposted with the contract's harvest).
 
 ### Fixation
 
@@ -182,11 +192,42 @@ Computed in `get` and `list`: `delivered` (the quantity of the purchases or sale
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
-| contract_id | `Uuid` | an open contract with `ToBeFixed` pricing |
+| contract_id | `Uuid` | an open sale contract with `ToBeFixed` pricing; a purchase contract has no fixations, because each of its purchases is priced when registered (`DomainError::Rule` with code `fixation_not_allowed`) |
 | quantity | `i64` | grams; greater than 0; the contract's fixations together can't exceed its quantity |
-| price_per_sack | `i64` | cents; greater than 0 |
-| fixed_on | `NaiveDate` | |
+| price_per_sack | `i64` | cents; greater than 0; the buyer's price, typed |
+| fixed_on | `NaiveDate` | not in the future |
 | created_at | `DateTime<Utc>` | set in `new` |
+
+A fixation generates one receivable from the buyer (a title with the fixation as origin), for the value of the sale items it prices, due by the contract's payment modality (see Titles in `docs/stock-and-pricing.md`).
+
+### ContractLink
+
+Which purchase contract covers which sale contract, and for how much: for planning and margin only. A link never moves stock or money, never allocates purchases or sales, and never creates or changes a title.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| sale_contract_id | `Uuid` | a sale contract of the company, open and not removed |
+| purchase_contract_id | `Uuid` | a purchase contract of the company, open and not removed, of the same product and the same harvest as the sale contract (`DomainError::Rule` with code `contracts_not_linkable`, "Só é possível ligar contratos abertos do mesmo produto e da mesma safra."); one link per pair |
+| quantity | `i64` | grams; greater than 0; a contract's links together never exceed its quantity, on either side (`DomainError::Rule` with code `link_exceeds_contract`, "A quantidade ligada passa do que o contrato ainda tem livre.") |
+| created_at | `DateTime<Utc>` | set in `new` |
+
+- A sale contract can be linked to several purchase contracts, and a purchase contract to several sale contracts.
+- Closing a contract keeps its links as history; removing a contract removes its links.
+- Computed in a contract's `get` and `list`:
+
+| Figure | pt-BR | How |
+|---|---|---|
+| `covered` | Coberto | the sum of its links' quantities |
+| `uncovered` | Descoberto (sem destino, for a purchase contract) | its quantity minus `covered` |
+| `average_linked_price` | Preço médio do outro lado | the linked contracts' prices, weighted by each link's quantity |
+| `margin_per_sack` | Margem por saca | the sale price minus the average purchase price |
+| `margin_total` | Margem total | the sum, over the links, of the value of the link's quantity at (sale price minus purchase price), with the money rules above |
+| `margin_partial` | Parcial | true while a side's price isn't known for all of the linked quantity |
+
+- A contract's price for the margin: `Fixed`, its price; a `ToBeFixed` purchase contract, the average price of its purchases; a `ToBeFixed` sale contract, the average price of its fixations. While part of it isn't priced yet, the margin uses what is priced and is marked partial; with nothing priced on a side, there is no margin ("preço a fixar").
+- The margin is gross: no freight, drying, taxes, or the cost of the payment terms.
 
 ### Purchase
 
@@ -199,9 +240,9 @@ Computed in `get` and `list`: `delivered` (the quantity of the purchases or sale
 | quantity | `i64` | grams; greater than 0 |
 | purchased_on | `NaiveDate` | not in the future |
 | harvest_id | `Option<Uuid>` | the `inventory` harvest the grain comes from; `None` = sem safra |
-| spot_price | `Option<SpotPrice>` | the lousa (`board_price`) and the adicional (`premium`, 0 when there is none), in cents per saca; not together with `contract_id` |
-| contract_id | `Option<Uuid>` | a purchase contract of the producer for this product; not together with a spot price |
-| items | `Vec<PurchaseItem>` | the priced portions: `quantity`, `price_per_sack` (`None` while unpriced), `fixation_id`, `value` |
+| spot_price | `Option<SpotPrice>` | the lousa entry it used (`board_price_id`, with its price copied into `board_price`) and the adicional (`premium`, typed, 0 when there is none), in cents per saca; not together with `contract_id` |
+| contract_id | `Option<Uuid>` | a purchase contract of the producer for this product and this purchase's harvest (see Contract); not together with a spot price |
+| items | `Vec<PurchaseItem>` | one item once priced: `quantity`, `price_per_sack` (`None` while unpriced), `board_price_id` (the lousa entry, when the price came from the lousa: a spot price or a `ToBeFixed` contract), and `value` |
 | status | `CommercialStatus` | `Pending`, `Priced`, `Canceled`, or `Reverted`; once `Priced`, it has a payable (a title with this purchase as origin) |
 
 ### Sale
@@ -217,10 +258,10 @@ Computed in `get` and `list`: `delivered` (the quantity of the purchases or sale
 | quantity | `i64` | grams |
 | sold_on | `NaiveDate` | the date of the movement's `occurred_at` |
 | harvest_id | `Option<Uuid>` | the `inventory` harvest of the grain, from the movement; `None` = sem safra |
-| price_per_sack | `Option<i64>` | a typed price; not together with `contract_id` |
-| contract_id | `Option<Uuid>` | a sale contract of the buyer for this product |
-| items | `Vec<SaleItem>` | the priced portions: `quantity`, `price_per_sack` (`None` while unpriced), `fixation_id`, `value` |
-| status | `CommercialStatus` | `Pending`, `Priced`, `Canceled`, or `Reverted`; once `Priced`, it has a receivable (a title with this sale as origin) |
+| price_per_sack | `Option<i64>` | a typed price (the buyer's); not together with `contract_id` |
+| contract_id | `Option<Uuid>` | a sale contract of the buyer for this product and this sale's harvest (see Contract) |
+| items | `Vec<SaleItem>` | the priced portions: `quantity`, `price_per_sack` (`None` while unpriced), `fixation_id`, `board_price_id` (the lousa entry, for a sale to a producer priced at the lousa), and `value` |
+| status | `CommercialStatus` | `Pending`, `Priced`, `Canceled`, or `Reverted`; once `Priced`, it has a receivable (a title with this sale as origin), except a sale of a `ToBeFixed` contract, whose value is in the receivables of the fixations that priced it |
 
 ### Withdrawal
 
@@ -258,18 +299,20 @@ A purchase of supplies (see Input purchases).
 
 ### BoardPrice
 
-The lousa of the day: the market price the company posts for a grain.
+The lousa: the price the company posts for a grain. It can change several times in the same day, so it is a price history per product: each entry is the price from a moment on.
 
 | Field | Type | Rules |
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | product_id | `Uuid` | a `Grain` product of the company |
-| date | `NaiveDate` | unique together with `company_id` and `product_id` |
+| effective_at | `DateTime<Utc>` | when the price takes effect; defaults to now; not in the future; unique together with `company_id` and `product_id` |
 | price_per_sack | `i64` | cents; greater than 0 |
 | created_at | `DateTime<Utc>` | set in `new` |
 
-Changing a lousa doesn't change sales already `Priced`.
+- **The lousa in effect at a moment** is the product's entry with the latest `effective_at` at or before that moment. For an operation that has only a date (a purchase's `purchased_on`), it is the entry in effect at the end of that date in Brasília time (for today, the one in effect now), unless the request names another entry in effect at some moment of that date (`DomainError::Rule` with code `board_price_not_in_effect` otherwise). With no entry in effect: `DomainError::Rule` with code `board_price_missing` ("Não há lousa de {produto} em vigor nesse momento.").
+- An entry never changes: a new price is a new entry. Every purchase or sale priced by the lousa keeps the entry it used (`board_price_id`) and a copy of its price, so a later entry never changes it.
+- The lousa isn't per harvest: one history per product. A lousa per harvest (old and new crop priced differently) may come later as an optional harvest on an entry, which only adds a column.
 
 ### Settings
 
@@ -321,10 +364,11 @@ The freight of a trip.
 - `TitleKind`: `Payable` or `Receivable`. Stored as `payable` / `receivable`.
 - `ContractKind`: `Purchase` or `Sale`. Stored as `purchase` / `sale`.
 - `Pricing`: `Fixed(price_per_sack)` or `ToBeFixed`. Stored as two columns: `pricing` (`fixed` / `to_be_fixed`) and `price_per_sack` (`NULL` for `to_be_fixed`).
+- `PaymentModality`: `Term` (a prazo), `OnFixation` (por fixação), or `OnDelivery` (sobre rodas). Stored as `term` / `on_fixation` / `on_delivery`.
 - `CommercialStatus`: `Pending`, `Priced`, `Canceled`, or `Reverted`. Stored as `pending` / `priced` / `canceled` / `reverted`.
 - `InputPurchaseStatus`: `Registered`, `Canceled`, or `Reverted`. Stored as `registered` / `canceled` / `reverted`.
 - `TransactionOrigin`: `Manual(category_id)`, `Settlement(settlement_id)`, or `Transfer(transfer_id)`. Stored as `origin` (`manual` / `settlement` / `transfer`), `origin_id` (`NULL` for `manual`), and `category_id` (only for `manual`).
-- `TitleOrigin`: `Manual`, `Purchase(id)`, `Sale(id)`, `Withdrawal(id)`, `Freight(id)`, or `InputPurchase(id)`. Stored as `origin` (`manual` / `purchase` / `sale` / `withdrawal` / `freight` / `input_purchase`) and `origin_id` (`NULL` for `manual`).
+- `TitleOrigin`: `Manual`, `Purchase(id)`, `Sale(id)`, `Fixation(id)`, `Withdrawal(id)`, `Freight(id)`, or `InputPurchase(id)`. Stored as `origin` (`manual` / `purchase` / `sale` / `fixation` / `withdrawal` / `freight` / `input_purchase`) and `origin_id` (`NULL` for `manual`).
 - `FreightTerms`: `Cif` or `Fob`. Stored as `cif` / `fob`.
 - `FreightMethod`: `PerKm`, `PerTon`, `PerHour`, or `Fixed`. Stored as `per_km` / `per_ton` / `per_hour` / `fixed`.
 - `CategoryKind`: `Expense` or `Income`. Stored as `expense` / `income`.
@@ -341,9 +385,10 @@ title:create  title:read  title:update  title:delete
 settlement:create  settlement:read  settlement:delete
 contract:create  contract:read  contract:update  contract:delete
 fixation:create  fixation:read  fixation:delete
+contract_link:create  contract_link:read  contract_link:update  contract_link:delete
 purchase:create  purchase:read  purchase:update
 sale:read  sale:update
-board_price:create  board_price:read  board_price:update  board_price:delete
+board_price:create  board_price:read  board_price:delete
 freight:create  freight:read  freight:update  freight:delete
 withdrawal:read  withdrawal:update
 input_purchase:create  input_purchase:read
@@ -390,18 +435,22 @@ finance_report:read
 | get / list | owner or `settlement:read` | filters: `title_id`, `account_id`, a period |
 | remove | owner or `settlement:delete` | estorno da baixa: also removes its transaction |
 
-### Contract and Fixation
+### Contract, Fixation, and ContractLink
 
 | Usecase | Who can | Rules |
 |---|---|---|
 | contract register | owner or `contract:create` | see Contract; a non-`Grain` product is `DomainError::Rule` with code `product_not_grain` |
-| contract get / list | owner or `contract:read` | filters: `kind`, `partner_id`, `product_id`, open or closed |
-| contract update | owner or `contract:update` | the notes, the delivery period, and the payment term; the quantity, if not below what is delivered and fixed; the pricing only before any allocation or fixation |
+| contract get / list | owner or `contract:read` | with the computed figures (see Contract and ContractLink); filters: `kind`, `partner_id`, `product_id`, `harvest_id`, `payment_modality`, open or closed |
+| contract update | owner or `contract:update` | the notes, the delivery period, and the payment term (`payment_term_days` or `payment_due_on`, for purchases and sales from then on); the quantity, if not below what is delivered, fixed, or linked; the pricing, the `premium`, the payment modality, and the harvest only before any allocation or fixation |
 | contract close | owner or `contract:update` | `CloseContractUseCase`: sets `closed_at` |
-| contract remove | owner or `contract:delete` | only without allocations and fixations |
-| fixation register | owner or `fixation:create` | see Fixation (`fixation_exceeds_contract`); then prices what waits for it (see `docs/stock-and-pricing.md`) |
+| contract remove | owner or `contract:delete` | only without allocations and fixations; also removes its links |
+| fixation register | owner or `fixation:create` | see Fixation (`fixation_exceeds_contract`); then prices what waits for it and generates its receivable (see `docs/stock-and-pricing.md`). A purchase contract's fixation is a purchase register |
 | fixation get / list | owner or `fixation:read` | filter: `contract_id` |
-| fixation remove | owner or `fixation:delete` | only while no purchase or sale item uses it (`fixation_in_use`); a hard delete |
+| fixation remove | owner or `fixation:delete` | only while no sale item uses it (`fixation_in_use`); a hard delete, with its receivable |
+| contract link register | owner or `contract_link:create` | see ContractLink |
+| contract link get / list | owner or `contract_link:read` | filters: `sale_contract_id`, `purchase_contract_id` |
+| contract link update | owner or `contract_link:update` | only the quantity, with the same limits |
+| contract link remove | owner or `contract_link:delete` | a hard delete |
 
 ### Purchase and Sale
 
@@ -409,9 +458,9 @@ finance_report:read
 |---|---|---|
 | purchase register | owner or `purchase:create` | `RegisterPurchaseUseCase`; see Registering a purchase in `docs/stock-and-pricing.md` |
 | purchase get / list | owner or `purchase:read` | filters: `producer_id`, `product_id`, `harvest_id`, status, a period |
-| purchase update | owner or `purchase:update` | sets the spot price (lousa and adicional) or allocates the purchase to an open purchase contract of the producer for the product, or undoes either; only while `Pending` (`purchase_not_pending`) |
+| purchase update | owner or `purchase:update` | sets the spot price (the lousa entry, by default the one in effect on `purchased_on`, and the adicional) or allocates the purchase to an open purchase contract of the producer for the product and the purchase's harvest, or undoes either; only while `Pending` (`purchase_not_pending`) |
 | sale get / list | owner or `sale:read` | filters: `buyer_id`, `product_id`, `harvest_id`, status, a period |
-| sale update | owner or `sale:update` | sets the buyer, the typed price, or the sale contract; only while `Pending` (`sale_not_pending`) |
+| sale update | owner or `sale:update` | sets the buyer, the typed price, or the sale contract (of the sale's harvest); only while `Pending` (`sale_not_pending`) |
 | sale cancel | owner or `sale:update` | `CancelSaleUseCase`: a `Pending` sale that isn't a sale (an exit for another reason) becomes `Canceled` |
 | withdrawal get / list | owner or `withdrawal:read` | filters: `producer_id`, `product_id`, `harvest_id`, status, a period |
 | withdrawal update | owner or `withdrawal:update` | sets `fee_per_sack`; then values the withdrawal and creates or updates its receivable, only while it has no settlement (`title_has_settlements`) |
@@ -432,10 +481,10 @@ Sales and withdrawals are never created through the API: they follow the stock. 
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| board price register | owner or `board_price:create` | see BoardPrice; then prices the sales waiting for that day's lousa (see `docs/stock-and-pricing.md`) |
-| board price get / list | owner or `board_price:read` | filters: `product_id`, a period; ordered by `date DESC, id DESC` |
-| board price update | owner or `board_price:update` | only the price |
-| board price remove | owner or `board_price:delete` | a hard delete |
+| board price register | owner or `board_price:create` | see BoardPrice; then prices the sales waiting for a lousa in effect at their moment (see `docs/stock-and-pricing.md`) |
+| board price get / list | owner or `board_price:read` | filters: `product_id`, a period by `effective_at`, and `in_effect_at` (a moment: for each product, only the entry in effect then); ordered by `effective_at DESC, id DESC` |
+| board price update | — | not exposed: a new price is a new entry |
+| board price remove | owner or `board_price:delete` | only an entry no purchase or sale used (`board_price_in_use`); a hard delete |
 | settings get | any member of the company | |
 | settings update | owner only | setting `drying_cleaning_fee_per_sack` values the `Pending` withdrawals |
 
@@ -465,7 +514,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Port | Methods | `app` implements it with |
 |---|---|---|
 | `PartnerDirectory` | `exists(company_id, partner_id)` | `party::find_partners` |
-| `ProductCatalog` | `find(company_id, ids)`: the `id`, `name`, and `category` of the products that exist | `inventory::find_products` |
+| `ProductCatalog` | `find(company_id, ids)`: the `id`, `name`, `category`, and `subcategory` (a `Grain` product's crop, to check harvests) of the products that exist | `inventory::find_products` |
 | `TicketDirectory` | `find(company_id, ids)`: the `direction`, `net_weight_kg`, `carrier_id` (the partner linked to the `Carrier` participant, if any), and `second_weighing_at` of the tickets that exist | `weighing::find_tickets` |
 | `HarvestCatalog` | `find(company_id, ids)`: the `crop` of the harvests that exist and aren't removed | `inventory::find_harvests` |
 | `StockDirectory` | `quantity(company_id, product_id, owner_id, harvest_id)`: the balance's quantity, 0 if there is none | `inventory::find_balances` |
@@ -474,8 +523,9 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Query | Returns | Used by |
 |---|---|---|
-| `find_sales(company_id, ids)` | `Vec<SaleSummary>`: `id`, `buyer_id`, `product_id`, `quantity`, `sold_on`, `ticket_id`, the priced items (`quantity`, `price_per_sack`, `value`), `value`, the installments of its receivable, and, when a freight exists for its ticket, the freight's `terms` and `carrier_id` | `fiscal`, through its `FinanceDirectory` port |
+| `find_sales(company_id, ids)` | `Vec<SaleSummary>`: `id`, `buyer_id`, `product_id`, `quantity`, `sold_on`, `ticket_id`, the priced items (`quantity`, `price_per_sack`, `value`), `value`, the installments of its receivable (for a sale priced by fixations, one per item: its fixation's due date and the item's value), and, when a freight exists for its ticket, the freight's `terms` and `carrier_id` | `fiscal`, through its `FinanceDirectory` port |
 | `find_operation_ids(company_id, kind, ids)` | the ids, among `ids`, of the purchases, sales, input purchases, or freights (`kind`) that exist | `fiscal`, through its `FinanceDirectory` port |
+| `export_company(company_id)` | the company's files for its data export, in `financeiro/`: `contas.csv`, `lancamentos.csv`, `categorias.csv`, `titulos.csv`, `parcelas.csv`, `baixas.csv`, `contratos.csv`, `fixacoes.csv`, `ligacoes_entre_contratos.csv`, `compras.csv`, `itens_das_compras.csv`, `vendas.csv`, `itens_das_vendas.csv`, `retiradas.csv`, `compras_de_insumos.csv`, `itens_das_compras_de_insumos.csv`, `lousas.csv`, `fretes.csv`, `configuracoes.csv`, in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
 
@@ -492,7 +542,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 |---|---|---|
 | `MovementRegistered` | `inventory` | creates purchases, sales, and withdrawals (see `docs/stock-and-pricing.md`); the reversal of an input purchase's entries cancels it (see Input purchases) |
 | `PurchaseRejected` | `inventory` | cancels the purchase (see Registering a purchase in `docs/stock-and-pricing.md`) |
-| `CompanyPurged` | `party` | purges all of the company's financial data |
+| `CompanyPurged` | `party` | purges all of the company's financial data (already in its data export) |
 
 `PartnerPurged` is not consumed: titles, contracts, purchases, sales, and withdrawals keep the partner id as history.
 
@@ -508,14 +558,15 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
 | `finance.titles` | titles; with `version`; `origin` and `origin_id`, unique `(origin, origin_id)` where `origin_id` is set |
 | `finance.installments` | installments; primary key `(title_id, number)` |
 | `finance.settlements` | settlements |
-| `finance.contracts` | contracts |
+| `finance.contracts` | contracts; `CHECK` constraints tying `price_per_sack` and `premium` to `pricing`, `on_fixation` to `to_be_fixed`, and `payment_term_days` and `payment_due_on` to `payment_modality` |
 | `finance.fixations` | fixations |
+| `finance.contract_links` | links between a sale contract and a purchase contract; unique `(sale_contract_id, purchase_contract_id)`; index on `purchase_contract_id` |
 | `finance.purchases` | purchases |
-| `finance.purchase_spot_prices` | the spot price of each purchase that has one, 1:1 (primary key `purchase_id`) |
+| `finance.purchase_spot_prices` | the spot price of each purchase that has one, 1:1 (primary key `purchase_id`): `board_price_id`, the copied `board_price`, and `premium` |
 | `finance.purchase_items` | the items of each purchase |
 | `finance.sales` | sales; unique `movement_id` |
 | `finance.sale_items` | the items of each sale |
-| `finance.board_prices` | the lousa of each day; unique `(company_id, product_id, date)` |
+| `finance.board_prices` | the lousa's history; unique `(company_id, product_id, effective_at)`, which also serves the "in effect at" lookup |
 | `finance.settings` | one row per company |
 | `finance.freights` | freights; index on `ticket_id` |
 | `finance.freight_payments` | the payment of each freight the company pays, 1:1 (primary key `freight_id`) |
@@ -528,4 +579,4 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
 
 ## Pending (do not implement until defined)
 
-1. **Harvest in contracts and the lousa:** should a contract, or a day's lousa, be for one harvest (e.g., a purchase contract for Soja 2025/26)? Today they have no harvest.
+Nothing for now.

@@ -1,10 +1,10 @@
 # Module: notification
 
-Sends messages to users by e-mail or WhatsApp: `auth`'s access codes (login and sign-up confirmation) and `weighing`'s alerts about tickets that don't reach the stock.
+Sends messages to users by e-mail or WhatsApp: `auth`'s access codes (login, sign-up confirmation, confirmation of a new contact, and confirmation of a company purge), `weighing`'s alerts about tickets that don't reach the stock, `fiscal`'s warnings about A1 certificates about to expire, and `party`'s and `data_export`'s notices (a member added, a company purge scheduled, canceled, or done).
 
 **Not this module's responsibility:**
-- Deciding when to send a message, and what it is about: `auth` (codes) and `weighing` (alerts)
-- Users' contacts: `party` module (a code brings its destination; an alert's recipients come through the `RecipientDirectory` port)
+- Deciding when to send a message, and what it is about: `auth` (codes), `weighing` (ticket alerts), `fiscal` (certificate warnings), `party` (member and purge notices), and `data_export` (the export's notice)
+- Users' contacts: `party` module (a code brings its destination; every other message's recipients come through the `RecipientDirectory` port)
 - The providers' credentials: environment variables managed by the operator (see `app/CLAUDE.md`)
 
 ## Glossary
@@ -23,9 +23,14 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 1. If the event is already in the inbox, the usecase stops.
 2. It finds the recipients:
-   - **Code** (`LoginCodeRequested`): the user, at the event's `destination`, by the event's `channel`. If `expires_at` has passed, it stops without writing anything.
-   - **Alert** (`TicketsAwaitingStockDetected`): the scale's responsible, if they are still a member of the company, or else the company's owners, found with `RecipientDirectory`; by WhatsApp, at each one's phone. If there is nobody (the company was removed), it records only the inbox entry.
-3. For each recipient without a delivery for this event yet, it renders the template, sends it through the `MessageGateway`, and saves the `Delivery`. The inbox entry is recorded once every recipient has a delivery.
+   - **Code** (`LoginCodeRequested`): the user, at the event's `destination`, by the event's `channel`, with the template of the event's `purpose` (`Login`: `LoginCode`; `SignUp`: `SignUpCode`; `ContactChange`: `ContactChangeCode`; `CompanyPurge`: `CompanyPurgeCode`). If `expires_at` has passed, it stops without writing anything.
+   - **Alert** (`TicketsAwaitingStockDetected`): the scale's responsible, if they are still a member of the company, or else the company's owners, found with `RecipientDirectory.members`; by WhatsApp, at each one's phone.
+   - **Certificate warning** (`CertificateExpiryDetected`): the company's owners (`members`), each one by e-mail and by WhatsApp.
+   - **Member added** (`MemberAdded`): the user in the event, if still a member of the company (`members`), by e-mail and by WhatsApp.
+   - **Purge scheduled or canceled** (`CompanyPurgeScheduled`, `CompanyPurgeCanceled`): the company's owners (`members`), each one by e-mail and by WhatsApp; the names of who asked and who canceled come from the same list.
+   - **Export ready** (`CompanyExportReady`): the company is already removed, so the contacts come from `RecipientDirectory.users`: the owner who asked (`requested_by`) gets `CompanyExportReady`, and every other owner in `owner_ids` gets `CompanyPurgedNotice`, each one by e-mail and by WhatsApp.
+   - With nobody to send to (the company was removed, the user left or was removed), it records only the inbox entry.
+3. For each recipient and channel without a delivery for this event yet, it renders the template, sends it through the `MessageGateway`, and saves the `Delivery`. The inbox entry is recorded once every recipient has a delivery.
 4. If a send fails, it returns the error, and the outbox tries again later; the retry skips the recipients that already have a delivery. For a code, step 2 ends the retries once it expires.
 
 - A recipient can get the same message twice if saving fails right after a successful send. That is harmless.
@@ -50,11 +55,15 @@ A message sent to one recipient.
 
 ### Value objects
 
-- `Template`: `LoginCode`, `SignUpCode`, or `TicketsAwaitingStock`. Stored as `login_code` / `sign_up_code` / `tickets_awaiting_stock`. It renders its own texts (see Templates).
+- `Template`: `LoginCode`, `SignUpCode`, `ContactChangeCode`, `CompanyPurgeCode`, `TicketsAwaitingStock`, `CertificateExpiring`, `MemberAdded`, `CompanyPurgeScheduled`, `CompanyPurgeCanceled`, `CompanyExportReady`, or `CompanyPurgedNotice`. Stored as `login_code` / `sign_up_code` / `contact_change_code` / `company_purge_code` / `tickets_awaiting_stock` / `certificate_expiring` / `member_added` / `company_purge_scheduled` / `company_purge_canceled` / `company_export_ready` / `company_purged_notice`. It renders its own texts (see Templates).
 
 ## Templates
 
-Texts in pt-BR, sent as plain UTF-8 text. `{app_name}` comes from `APP_NAME`; the other values come from the event.
+Texts in pt-BR, sent as plain UTF-8 text. `{app_name}` comes from `APP_NAME`; the other values come from the event, and the names from `RecipientDirectory`. Dates and times are in Brasília time, as `dd/mm/aaaa` and `HH:mm`.
+
+- In `CertificateExpiring`, `{when}` is `em {days_left} dias` when `days_left` is 2 or more, `amanhã` for 1, and `hoje` for 0, and `{expires_on}` is the date of `expires_at`.
+- In `CompanyPurgeScheduled`, `{purge_on}` and `{purge_time}` are the date and time of `purge_at`. In `CompanyExportReady`, `{expires_on}` is the date of `expires_at`.
+- A row for "`Email` and `WhatsApp`" uses the same body on both; the subject is the e-mail's.
 
 | Template | Channel | Text |
 |---|---|---|
@@ -62,7 +71,17 @@ Texts in pt-BR, sent as plain UTF-8 text. `{app_name}` comes from `APP_NAME`; th
 | `LoginCode` | `WhatsApp` | `{code} é o seu código de acesso ao {app_name}. Vale por 10 minutos. Não compartilhe este código.` |
 | `SignUpCode` | `Email` | Subject: `Confirme seu cadastro: {code}`. Body: `Use o código {code} para confirmar seu cadastro no {app_name}. Ele vale por 10 minutos. Se você não se cadastrou, ignore esta mensagem.` |
 | `SignUpCode` | `WhatsApp` | `{code} é o seu código para confirmar o cadastro no {app_name}. Vale por 10 minutos. Não compartilhe este código.` |
+| `ContactChangeCode` | `Email` | Subject: `Confirme seu novo e-mail: {code}`. Body: `Use o código {code} para confirmar este e-mail na sua conta do {app_name}. Ele vale por 10 minutos. Se você não pediu esta alteração, ignore esta mensagem.` |
+| `ContactChangeCode` | `WhatsApp` | `{code} é o seu código para confirmar este número na sua conta do {app_name}. Vale por 10 minutos. Não compartilhe este código.` |
+| `CompanyPurgeCode` | `Email` | Subject: `Código para apagar a companhia: {code}`. Body: `Use o código {code} para confirmar o pedido para apagar a companhia no {app_name}. Ele vale por 10 minutos. Depois de confirmado, o pedido ainda pode ser cancelado por 24 horas. Se você não fez esse pedido, ignore esta mensagem.` |
+| `CompanyPurgeCode` | `WhatsApp` | `{code} é o seu código para confirmar o pedido para apagar a companhia no {app_name}. Vale por 10 minutos. Não compartilhe este código.` |
 | `TicketsAwaitingStock` | `WhatsApp` | With 1 ticket: `Balança {scale_name}: 1 ticket está há mais de 24 horas sem entrar no estoque. Confira os vínculos de produtor e produto no {app_name}.` With more: `Balança {scale_name}: {ticket_count} tickets estão há mais de 24 horas sem entrar no estoque. Confira os vínculos de produtor e produto no {app_name}.` |
+| `CertificateExpiring` | `Email` and `WhatsApp` | Subject: `Certificado digital vence {when}`. Body: `O certificado digital A1 da companhia {company_name} vence {when} ({expires_on}). Sem um certificado válido, não é possível emitir notas fiscais. Envie o novo certificado no {app_name}.` |
+| `MemberAdded` | `Email` and `WhatsApp` | Subject: `Você foi adicionado à companhia {company_name}`. Body: `Você foi adicionado à companhia {company_name} no {app_name}. Para acessar, entre com o seu e-mail ou telefone.` |
+| `CompanyPurgeScheduled` | `Email` and `WhatsApp` | Subject: `A companhia {company_name} será apagada em {purge_on}`. Body: `{requester_name} pediu para apagar a companhia {company_name} do {app_name}. Ela será apagada em {purge_on} às {purge_time}. Até lá, qualquer dono pode cancelar o pedido no {app_name}. Depois, os dados serão exportados para quem pediu e apagados.` |
+| `CompanyPurgeCanceled` | `Email` and `WhatsApp` | Subject: `Pedido para apagar a companhia {company_name} cancelado`. Body, with `canceled_by`: `{canceled_by_name} cancelou o pedido para apagar a companhia {company_name}. Nada foi apagado.` Without it: `O pedido para apagar a companhia {company_name} foi cancelado, porque quem pediu não é mais dono dela. Nada foi apagado.` |
+| `CompanyExportReady` | `Email` and `WhatsApp` | Subject: `Os dados da companhia {company_name} estão prontos`. Body: `A companhia {company_name} foi apagada do {app_name}. Os dados dela estão em um arquivo .zip que você pode baixar no {app_name} até {expires_on}. Guarde os XMLs das notas fiscais por 5 anos: é uma obrigação legal da empresa.` |
+| `CompanyPurgedNotice` | `Email` and `WhatsApp` | Subject: `A companhia {company_name} foi apagada`. Body: `A companhia {company_name} foi apagada do {app_name} a pedido de {requester_name}. O arquivo com os dados dela ficou com quem pediu.` |
 
 ## Gateways
 
@@ -85,7 +104,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `RecipientDirectory` | `members(company_id)`: the `user_id`, `name`, `phone`, `email`, and whether they are an owner, of each member of the company (none if the company is removed) | `party::find_member_contacts` |
+| `RecipientDirectory` | `members(company_id)`: the `user_id`, `name`, `phone`, `email`, and whether they are an owner, of each member of the company (none if the company is removed); `users(ids)`: the `user_id`, `name`, `phone`, and `email` of the users that exist and aren't removed | `party::find_member_contacts` and `party::find_user_contacts` |
 
 ## This module's permissions
 
@@ -98,7 +117,12 @@ None: `PERMISSIONS` is empty, and the module has no routes.
 | Usecase | Who can | Rules |
 |---|---|---|
 | send_code | `System` only | `SendCodeUseCase`, called by the `LoginCodeRequested` subscriber; see How a message is sent |
-| send_alert | `System` only | `SendAlertUseCase`, called by the `TicketsAwaitingStockDetected` subscriber; see How a message is sent |
+| send_alert | `System` only | `SendAlertUseCase`, called by the `TicketsAwaitingStockDetected` subscriber |
+| send_certificate_alert | `System` only | `SendCertificateAlertUseCase`, called by the `CertificateExpiryDetected` subscriber |
+| send_member_added | `System` only | `SendMemberAddedUseCase`, called by the `MemberAdded` subscriber |
+| send_company_purge_scheduled | `System` only | `SendCompanyPurgeScheduledUseCase`, called by the `CompanyPurgeScheduled` subscriber |
+| send_company_purge_canceled | `System` only | `SendCompanyPurgeCanceledUseCase`, called by the `CompanyPurgeCanceled` subscriber |
+| send_company_export_ready | `System` only | `SendCompanyExportReadyUseCase`, called by the `CompanyExportReady` subscriber |
 | purge_user | `System` only | `PurgeUserDeliveriesUseCase`, called by the `UserPurged` subscriber; deletes the user's deliveries |
 | get / list / register / update / remove / purge | — | not exposed |
 
@@ -114,6 +138,11 @@ Every delivery saved records an `ActionPerformed` (`notification.delivery.regist
 |---|---|---|
 | `LoginCodeRequested` | `auth` | sends the code; a sensitive event |
 | `TicketsAwaitingStockDetected` | `weighing` | sends the alert about the scale's tickets |
+| `CertificateExpiryDetected` | `fiscal` | sends the certificate warning to the company's owners |
+| `MemberAdded` | `party` | tells the person they were added |
+| `CompanyPurgeScheduled` | `party` | tells the owners the company will be purged, and when |
+| `CompanyPurgeCanceled` | `party` | tells the owners the purge was canceled |
+| `CompanyExportReady` | `data_export` | tells the owner who asked that the .zip is ready, and the other owners that the company was purged |
 | `UserPurged` | `party` | deletes the user's deliveries |
 
 ## Tables

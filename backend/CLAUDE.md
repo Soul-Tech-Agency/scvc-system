@@ -26,7 +26,7 @@ backend/
 ├── app/                # binary: wiring, middleware, outbox dispatcher, port adapters, jobs
 ├── crates/
 │   ├── shared_kernel/  # Caller and Actor, errors, pagination, events, outbox and inbox SQL, shared value objects
-│   └── <module>/       # party, auth, notification, inventory, weighing, finance, fiscal, audit
+│   └── <module>/       # party, auth, notification, inventory, weighing, finance, fiscal, audit, data_export
 └── docs/               # module template
 ```
 
@@ -160,7 +160,7 @@ Each company has a kind (`CompanyKind`, from `shared_kernel`), and each module s
 
 | Module | `COMPANY_KINDS` |
 |---|---|
-| `party`, `auth`, `notification`, `audit`, `inventory`, `finance`, `fiscal` | `Farm`, `GrainMerchant` |
+| `party`, `auth`, `notification`, `audit`, `inventory`, `finance`, `fiscal`, `data_export` | `Farm`, `GrainMerchant` |
 | `weighing` | `GrainMerchant` |
 
 A new kind means a `CompanyKind` variant, a migration that updates the `CHECK` constraint on `party.companies`, and adding it to the `COMPANY_KINDS` of each module that serves it.

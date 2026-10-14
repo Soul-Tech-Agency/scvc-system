@@ -66,7 +66,7 @@ One change to data. Fed by the `ActionPerformed` event.
 
 ## Records are never edited or deleted
 
-- The only change ever made to a record is anonymization (see below). There is no `update`, `remove`, or `purge`, not even when the company is purged.
+- The only changes ever made to a record are anonymization and, when its company is purged, clearing a change record's `before` and `after` (see below). There is no `update`, `remove`, or `purge`, not even when the company is purged.
 - Registering a record does **not** produce an `ActionPerformed`: otherwise every record would create another one, forever. This is the only change to data without an `ActionPerformed`.
 - Registering is idempotent by the event id: the same event delivered twice creates one record.
 
@@ -78,7 +78,7 @@ Personal data is anonymized, never deleted, when its owner is purged. Anonymized
 |---|---|---|
 | `UserPurged` | `party` | A random UUID is generated for the user. In the records where the user is the actor, `actor_id` becomes that UUID (so the user's records stay grouped, but can no longer be linked to the person), and `ip` and `user_agent` are cleared. In the change records whose `subject_ids` contain the user, the `personal_fields` in `before`/`after` are anonymized and the user's id in `subject_ids` becomes the same random UUID. |
 | `PartnerPurged` | `party` | In the change records whose `subject_ids` contain the partner, the `personal_fields` in `before`/`after` are anonymized and the partner's id in `subject_ids` becomes a random UUID. |
-| `CompanyPurged` | `party` | In every change record of the company, the `personal_fields` in `before`/`after` are anonymized. The actors' ids, IPs, and user agents stay, because those users still exist. |
+| `CompanyPurged` | `party` | In every change record of the company, `before` and `after` are cleared (`NULL`): they hold the company's data, which went to its owner in the company's data export first (see Public queries), and the platform doesn't keep it. Who did what, on which record, and when stay. The actors' ids, IPs, and user agents stay, because those users still exist. |
 
 - Anonymization runs in Rust, not in SQL: for each path in `personal_fields`, it replaces the value with `serde_json::Value::pointer_mut` in `before` and in `after`, skipping paths that don't exist in one of them. Records with an empty `personal_fields` keep `before`/`after` untouched.
 - Anonymization sets `anonymized_at` and runs in a single transaction per event, in batches when there are many records.
@@ -118,11 +118,17 @@ change_record:read
 | get / list | owner or `change_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `action`, `entity`, `entity_id`, `request_id` |
 | update / remove / purge | — | not exposed; only anonymization changes a record |
 
-Records without a company aren't exposed by the API for now (see Pending). Reading the audit is audited too, like any other request.
+Records without a company are for the platform's admins only, never for a company's members; there is no platform admin yet, so they aren't exposed by the API (see Pending). Reading the audit is audited too, like any other request.
 
 Two more usecases, both `System` only:
 - `AnonymizeRecordsUseCase`: called by the `UserPurged`, `PartnerPurged`, and `CompanyPurged` subscribers (see Anonymization).
 - `EnsurePartitionsUseCase`: called by `app` at startup and daily; creates the missing partitions of the current month and the next two.
+
+## Public queries
+
+| Query | Returns | Used by |
+|---|---|---|
+| `export_company(company_id)` | the company's change records for its data export, in `auditoria/alteracoes.csv`: `occurred_at`, `request_id`, `actor_kind`, `actor_id`, `action`, `entity`, `entity_id`, and `before` and `after` as JSON text, oldest first, in the format of `crates/data_export/CLAUDE.md`; request records aren't exported | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
 
@@ -136,7 +142,7 @@ Two more usecases, both `System` only:
 | `ActionPerformed` | every module | registers a `ChangeRecord` |
 | `UserPurged` | `party` | anonymizes (see Anonymization) |
 | `PartnerPurged` | `party` | anonymizes (see Anonymization) |
-| `CompanyPurged` | `party` | anonymizes (see Anonymization) |
+| `CompanyPurged` | `party` | clears the company's change records (see Anonymization) |
 
 ## Tables
 
@@ -152,7 +158,10 @@ All tables live in the `audit` schema (see Migrations in `backend/CLAUDE.md`) an
 - Partitioning: `PARTITION BY RANGE (occurred_at)`, with the partitions created by `EnsurePartitionsUseCase`.
 - Volume: every request becomes a row, so these tables grow fast. Partitions make it cheap to archive old months later.
 
+## Retention
+
+Records are kept forever, for now: nothing archives or deletes them (a purged company's change records keep only who did what and when; see Anonymization). The monthly partitions keep archiving possible later (detaching an old month and moving it out), without changing the tables or the records.
+
 ## Pending (do not implement until defined)
 
-1. **Records without a company:** who can see them (sign-up, login, a user's own profile)? There is no platform administrator role yet.
-2. **Retention:** are records kept forever, or archived after some time?
+1. **Records without a company:** decided: only the platform's admins see them (sign-up, login, a user's own profile). There is no platform admin yet: its proposal is in `docs/product/features/platform-admin.md` (at the repository root), not approved yet. Until then, these records aren't exposed.

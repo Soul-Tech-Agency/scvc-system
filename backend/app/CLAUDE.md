@@ -44,8 +44,8 @@ Logs use `tracing`. `GET /health` answers 200 when `SELECT 1` works; it sits out
 | `AUTH_CODE_SECRET` | the HMAC secret of access codes; at least 32 random bytes |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | sending e-mail (`notification`) |
 | `EVOLUTION_API_URL`, `EVOLUTION_INSTANCE`, `EVOLUTION_INSTANCE_TOKEN` | sending WhatsApp through the Evolution API (`notification`); the token is the instance's own, never the global key |
-| `NFE_ENGINE` | which `fiscal` gateway issues notes: `fiscal` (the `fiscal` crate) or `sped` (the sped-nfe service) |
 | `CERTIFICATE_KEY` | the AES-256 key (32 random bytes, base64) that encrypts the companies' A1 certificates in `fiscal`; losing it means uploading every certificate again |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the private S3-compatible bucket where `data_export` keeps the companies' export files |
 
 Secrets live only in the environment: EasyPanel in production, a gitignored `.env` in development, with a committed `.env.example` that lists the variables without values. They never go to the database, the repository, a log, or a response.
 
@@ -65,7 +65,7 @@ From the outermost layer in:
 
 Each module's router is mounted behind a check that answers 404 `not_found` when the request has an active company whose kind isn't in the module's `COMPANY_KINDS` (see Company kinds in `backend/CLAUDE.md`).
 
-The handlers take the `Actor` or the `Caller` with the kernel's extractors (see `crates/shared_kernel/CLAUDE.md`). Routes without a company (sign-up, `/auth/*`, the user's own profile, creating a company, listing the user's companies) take the `Caller`. An unknown route answers 404 `not_found` with the error body.
+The handlers take the `Actor` or the `Caller` with the kernel's extractors (see `crates/shared_kernel/CLAUDE.md`). Routes without a company (sign-up, `/auth/*`, the user's own profile, creating a company, listing the user's companies, and the exports of purged companies at `/company-exports`) take the `Caller`. An unknown route answers 404 `not_found` with the error body.
 
 The IP of a request comes from the header named in `CLIENT_IP_HEADER`, or from the connection's address when the header is missing (no proxy, in development):
 
@@ -120,7 +120,7 @@ Each adapter implements a module's port by calling another module's public query
 |---|---|---|
 | `weighing::PartnerDirectory`, `inventory::PartnerDirectory`, and `finance::PartnerDirectory` | `PartyPartnerDirectory` | `party::find_partners` |
 | `inventory::MembershipDirectory` and `weighing::MembershipDirectory` | `PartyMembershipDirectory` | `party::find_membership` |
-| `notification::RecipientDirectory` | `PartyRecipientDirectory` | `party::find_member_contacts` |
+| `notification::RecipientDirectory` | `PartyRecipientDirectory` | `party::find_member_contacts` and `party::find_user_contacts` |
 | `auth::UserDirectory` | `PartyUserDirectory` | `party::find_user_by_contact` |
 | `weighing::ProductCatalog`, `finance::ProductCatalog`, and `fiscal::ProductCatalog` | `InventoryProductCatalog` | `inventory::find_products` |
 | `weighing::HarvestCatalog` and `finance::HarvestCatalog` | `InventoryHarvestCatalog` | `inventory::find_harvests` |
@@ -129,6 +129,7 @@ Each adapter implements a module's port by calling another module's public query
 | `finance::TicketDirectory` and `fiscal::TicketDirectory` | `WeighingTicketDirectory` | `weighing::find_tickets` |
 | `fiscal::FinanceDirectory` | `FinanceOperationDirectory` | `finance::find_sales` and `finance::find_operation_ids` |
 | `fiscal::PartnerDirectory` | `PartyPartnerDetails` | `party::find_partner_details` |
+| `data_export::CompanyDataSource` | one per module: `PartyCompanyData`, `InventoryCompanyData`, `WeighingCompanyData`, `FinanceCompanyData`, `FiscalCompanyData`, and `AuditCompanyData` | each module's `export_company` |
 
 ```rust
 pub struct PartyPartnerDirectory {
@@ -160,3 +161,7 @@ Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory
 | Ticket stock | every minute | `weighing`'s `RequestTicketStockUseCase`: tickets whose links are now complete |
 | Ticket alerts | every hour | `weighing`'s `AlertAwaitingTicketsUseCase`: tickets more than 24 hours without reaching the stock |
 | Notes in processing | every 5 minutes | `fiscal`'s `CheckProcessingInvoicesUseCase`: notes SEFAZ hasn't answered yet |
+| Certificate expiry | daily, at 08:00 Brasília time | `fiscal`'s `AlertExpiringCertificatesUseCase`: warns the owners before the A1 certificate expires |
+| Scheduled company purges | every minute | `party`'s `StartScheduledCompanyPurgesUseCase`: purge requests whose 24 hours have passed |
+| Company exports | every minute | `data_export`'s `BuildCompanyExportsUseCase`: builds the .zip of the exports waiting |
+| Expired exports | daily | `data_export`'s `ExpireCompanyExportsUseCase`: deletes the files whose 30 days have passed |
