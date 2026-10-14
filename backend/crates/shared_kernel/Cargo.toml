@@ -23,6 +23,7 @@ utoipa = { workspace = true, optional = true }
 uuid.workspace = true
 
 [dev-dependencies]
+shared_kernel = { path = ".", features = ["http", "postgres"] }
 sqlx.workspace = true
 tokio.workspace = true
 tower.workspace = true

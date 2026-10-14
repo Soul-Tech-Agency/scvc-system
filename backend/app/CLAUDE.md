@@ -12,6 +12,7 @@ app/
 └── src/
     ├── main.rs        # startup
     ├── config.rs      # environment variables
+    ├── router.rs      # GET /health, the docs routes, the 404 and 405 fallbacks, and the middleware around the module routers
     ├── middleware/    # one file per layer
     ├── dispatcher.rs  # outbox dispatcher
     ├── openapi.rs     # merges the modules' OpenAPI docs
@@ -41,6 +42,7 @@ Logs use `tracing`. `GET /health` answers 200 when `SELECT 1` works; it sits out
 | `APP_NAME` | the system's name in messages to users |
 | `ALLOWED_ORIGINS` | comma-separated origins of the frontend, for CORS and the CSRF check |
 | `CLIENT_IP_HEADER` | where the client's IP comes from: `x-forwarded-for` (the default, for EasyPanel's proxy) or `cf-connecting-ip` (behind Cloudflare) |
+| `RUST_LOG` | optional `tracing` filter (e.g., `info`, `app=debug`); `info` when unset. The `.env` is loaded before logging starts, so its value applies |
 | `AUTH_CODE_SECRET` | the HMAC secret of access codes; at least 32 random bytes |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | sending e-mail (`notification`) |
 | `EVOLUTION_API_URL`, `EVOLUTION_INSTANCE`, `EVOLUTION_INSTANCE_TOKEN` | sending WhatsApp through the Evolution API (`notification`); the token is the instance's own, never the global key |
@@ -55,8 +57,8 @@ From the outermost layer in:
 
 1. **Request id:** a new UUID per request, returned in `X-Request-Id`.
 2. **Audit:** produces `RequestHandled` (see below).
-3. **CORS:** only `ALLOWED_ORIGINS`, with credentials. The frontend and the API must be on the same site (e.g., `app.example.com` and `api.example.com`), or the browser won't send the `SameSite=Lax` cookie.
-4. **Rate limit:** at most 20 requests per minute per IP on `/auth/*`; above that, 429 `too_many_requests` ("Muitas tentativas. Aguarde um minuto.").
+3. **CORS:** only `ALLOWED_ORIGINS`, with credentials; methods `GET`, `POST`, `PATCH`, and `DELETE`; request headers `Content-Type`, `Authorization`, and `X-Company-Id`; exposes `X-Request-Id`. The frontend and the API must be on the same site (e.g., `app.example.com` and `api.example.com`), or the browser won't send the `SameSite=Lax` cookie.
+4. **Rate limit:** at most 20 requests per minute per IP on `/auth` and `/auth/*`; above that, 429 `too_many_requests` ("Muitas tentativas. Aguarde um minuto.").
 5. **Authentication:** the `session` cookie is checked with `auth::authenticate_session`, and `Authorization: Bearer <key>` with `auth::authenticate_key`. A cookie or key that doesn't authenticate gets 401 `unauthenticated`. A request with neither is anonymous.
 6. **CSRF:** a request that changes data (any method but `GET`, `HEAD`, and `OPTIONS`) and carries the cookie must have an `Origin` in `ALLOWED_ORIGINS`, or it gets 403 `forbidden`.
 7. **Caller and Actor:** puts a `Caller` in the request extensions, with the request id and who is calling, and an `Actor` when there is an active company:
@@ -65,7 +67,7 @@ From the outermost layer in:
 
 Each module's router is mounted behind a check that answers 404 `not_found` when the request has an active company whose kind isn't in the module's `COMPANY_KINDS` (see Company kinds in `backend/CLAUDE.md`).
 
-The handlers take the `Actor` or the `Caller` with the kernel's extractors (see `crates/shared_kernel/CLAUDE.md`). Routes without a company (sign-up, `/auth/*`, the user's own profile, creating a company, listing the user's companies, and the exports of purged companies at `/company-exports`) take the `Caller`. An unknown route answers 404 `not_found` with the error body.
+The handlers take the `Actor` or the `Caller` with the kernel's extractors (see `crates/shared_kernel/CLAUDE.md`). Routes without a company (sign-up, `/auth/*`, the user's own profile, creating a company, listing the user's companies, and the exports of purged companies at `/company-exports`) take the `Caller`. An unknown route answers 404 `not_found` with the error body, and a known route called with a method it doesn't serve answers 405 `method_not_allowed` ("Método não permitido.") with the error body and the `Allow` header.
 
 The IP of a request comes from the header named in `CLIENT_IP_HEADER`, or from the connection's address when the header is missing (no proxy, in development):
 
@@ -101,6 +103,7 @@ CREATE INDEX events_pending_idx ON outbox.events (created_at, id) WHERE failed_a
 
 - Every module's subscribers are registered at startup. The dispatcher only takes event types that have at least one subscriber, so an event published before its subscriber exists waits until it does.
 - It wakes up on `LISTEN outbox`, and every 5 seconds as a fallback. Then, while there are events: it opens a transaction, takes up to 20 with `outbox::claim`, hands each one to every subscriber of its type, one after the other, and commits.
+- Each subscriber call has 30 seconds. A call that takes longer is canceled and counts as a failure, as does a panic, so a stuck subscriber never holds the batch's row locks for good.
 - When all of an event's subscribers succeed, the event is deleted (`outbox::delete`). When one fails, `outbox::retry` records the error and schedules a new attempt with exponential backoff; after the 10th attempt, the event gets `failed_at` and stays in the table to be investigated, with its payload cleared if it is sensitive. A failed event is never deleted automatically.
 - An event that fails for good is logged at `error` level, with its id and type. The operator puts failed events back in the queue with the binary's `requeue-failed` command, in the server's console (EasyPanel): `requeue-failed --id <uuid>` for one event, or `requeue-failed --type <EventType>` for every failed event of a type. It calls the kernel's `outbox::requeue`, prints how many events went back, and exits. Sensitive events, whose payload was cleared, never go back: a login code has expired by then anyway.
 - A retried event goes to all of its subscribers again; their inboxes make that harmless.

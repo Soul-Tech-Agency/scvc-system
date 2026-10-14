@@ -57,6 +57,7 @@ struct RequeueArgs {
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
+    dotenvy::dotenv().ok();
     init_tracing();
 
     let result = match cli.command {
@@ -80,7 +81,6 @@ fn init_tracing() {
 }
 
 async fn serve() -> Result<(), BoxError> {
-    dotenvy::dotenv().ok();
     let config = Config::from_env()?;
     let pool = connect(&config.database_url).await?;
     migrate(&pool).await?;
@@ -96,9 +96,10 @@ async fn serve() -> Result<(), BoxError> {
         listener,
         router.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal(shutdown.clone()))
+    .with_graceful_shutdown(shutdown_signal())
     .await?;
 
+    tracing::info!("requests finished: stopping the dispatcher");
     shutdown.cancel();
     dispatcher.await?;
     pool.close().await;
@@ -122,7 +123,7 @@ fn subscribers() -> Vec<Arc<dyn EventSubscriber>> {
     Vec::new()
 }
 
-async fn shutdown_signal(shutdown: CancellationToken) {
+async fn shutdown_signal() {
     let interrupt = async {
         if let Err(error) = tokio::signal::ctrl_c().await {
             tracing::error!(error = %error, "could not listen to ctrl-c");
@@ -152,11 +153,9 @@ async fn shutdown_signal(shutdown: CancellationToken) {
     }
 
     tracing::info!("shutting down: finishing the requests in progress");
-    shutdown.cancel();
 }
 
 async fn requeue_failed(args: RequeueArgs) -> Result<(), BoxError> {
-    dotenvy::dotenv().ok();
     let pool = connect(&config::database_url_from_env()?).await?;
 
     let requeued = dispatcher::requeue_failed(&pool, args.id, args.event_type.as_deref()).await?;

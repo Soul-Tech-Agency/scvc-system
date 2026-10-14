@@ -10,6 +10,8 @@ What every module shares: `Caller` and `Actor`, errors, pagination, events, the 
 | `postgres` | the `outbox` and `inbox` functions (sqlx) | modules (for `infra/database`) and `app` |
 | `http` | `IntoResponse` for `UseCaseError`, the extractors (axum), and the OpenAPI schemas of `ErrorBody` and `PageMeta` (utoipa) | modules (for `infra/http`) and `app` |
 
+The crate's own tests enable both features (a dev-dependency on itself), so `cargo test -p shared_kernel` runs every test.
+
 ## Structure
 
 ```
@@ -29,7 +31,7 @@ src/
 
 ## Value objects
 
-Enums are stored and serialized as the snake_case text listed for each one: `#[serde(rename_all = "snake_case")]`, plus `as_str()` and `FromStr` (an unknown value is `DomainError::Invalid`) for the database. `Channel::WhatsApp` also needs `#[serde(rename = "whatsapp")]`, because `snake_case` would turn it into `whats_app`.
+Enums are stored and serialized as the snake_case text listed for each one: `#[serde(rename_all = "snake_case")]`, plus `as_str()` and `FromStr` (an unknown value is `DomainError::Invalid`) for the database. `Channel::WhatsApp` also needs `#[serde(rename = "whatsapp")]`, because `snake_case` would turn it into `whats_app`. Each enum also has `ALL` (every variant) and `Display` (the stored text), and with the `http` feature derives `ToSchema`, so modules can use it in their OpenAPI types.
 
 ### Document
 
@@ -41,6 +43,7 @@ CPF or CNPJ. Input may come masked; the value is kept without punctuation, in up
 - Reject sequences of a single repeated character (`00000000000000`, `11111111111`), which pass the calculation.
 - Required tests: `12ABC34501DE35` (valid alphanumeric CNPJ), `11222333000181` (valid numeric CNPJ), `52998224725` (valid CPF), and the same three with the last digit changed (invalid).
 - `root()`: the whole CPF, or the first 8 characters of a CNPJ (matriz and filiais share them). Documents with the same root belong to the same owner.
+- `kind()` returns a `DocumentKind`: `Cpf` or `Cnpj`.
 
 ### The others
 
@@ -50,7 +53,7 @@ CPF or CNPJ. Input may come masked; the value is kept without punctuation, in up
 - `Channel`: `Email` or `WhatsApp` (`email` / `whatsapp`). SMS isn't used for now.
 - `LoginCodePurpose`: `SignUp`, `Login`, `ContactChange`, or `CompanyPurge` (`sign_up` / `login` / `contact_change` / `company_purge`).
 - `TicketStockKind`: `Entry` or `Exit` (`entry` / `exit`).
-- `Address`: `street`, `number`, `complement` (optional), `district`, `city`, `city_code` (the IBGE code, 7 digits), `state` (one of the 27 UFs, two uppercase letters), and `zip` (the CEP, 8 digits, kept without the mask). Used by `party` (partners) and `fiscal` (the issuer).
+- `Address`: `street`, `number`, `complement` (optional), `district`, `city`, `city_code` (the IBGE code, 7 digits), `state` (one of the 27 UFs, two uppercase letters), and `zip` (the CEP, 8 digits, kept without the mask). Used by `party` (partners) and `fiscal` (the issuer). Built with `Address::new(AddressFields { .. })`, a struct with the same fields (`complement: Option<String>`); text fields are trimmed, a blank complement becomes `None`, and each field has a getter.
 - `MovementKind`: `Entry`, `Exit`, `Transfer`, `Adjustment`, `Loss`, or `Reversal` (`entry` / `exit` / `transfer` / `adjustment` / `loss` / `reversal`). Used by `inventory` (its movements) and `finance` (reading `MovementRegistered`).
 - `TransferPurpose`: `Purchase`, `Sale`, or `Correction` (`purchase` / `sale` / `correction`): why a transfer inside a company changes the stock's owner. Used by `inventory` (its transfers) and `finance` (reading `MovementRegistered`).
 - `CompanyKind`: `Farm` or `GrainMerchant` (`farm` / `grain_merchant`; Fazenda / Cerealista): the kind of business a company is. Used by `party` (a company's kind) and by every module's `COMPANY_KINDS` (see Company kinds in `backend/CLAUDE.md`).
@@ -163,7 +166,9 @@ pub enum UseCaseError {
 }
 ```
 
-With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (modules can't, because of the orphan rule). The body is `{ "error": { "code": "...", "message": "...", "field": "..." } }`, with `field` only for `Invalid`. For 500 and 502, the details go only to the log. The body's type is `ErrorBody`, which derives `ToSchema`, so every module's OpenAPI can reference it.
+With the `postgres` feature, the kernel implements `From<sqlx::Error> for RepositoryError` (modules can't, because of the orphan rule), so `?` converts sqlx errors in `infra/database`: a unique violation becomes `Conflict` with the constraint's name, and any other error becomes `Unexpected`, keeping it as the source.
+
+With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (modules can't, because of the orphan rule). The body is `{ "error": { "code": "...", "message": "...", "field": "..." } }`, with `field` only for `Invalid`. For 500 and 502, the details go only to the log. The body's type is `ErrorBody { error: ErrorDetail { code, message, field: Option<String> } }`, which derives `ToSchema`, so every module's OpenAPI can reference it. `ErrorBody::new(code, message)` builds one without `field`, and `http::error_response(status, code, message)` turns one into a response, for errors that aren't a `UseCaseError` (`app`'s 405 and 429).
 
 | Error | Status | `code` | `message` |
 |---|---|---|---|
@@ -369,7 +374,7 @@ pub mod inbox {
 }
 ```
 
-- `enqueue` writes the `ActionPerformed` and the events. `enqueue_events` is only for writes that change no data (e.g., `inventory` refusing a ticket). Both end with `SELECT pg_notify('outbox', '')`, which Postgres delivers on commit.
+- `enqueue` writes the `ActionPerformed` and the events. `enqueue_events` is only for writes that change no data (e.g., `inventory` refusing a ticket). Both end with `SELECT pg_notify('outbox', '')`, which Postgres delivers on commit. `enqueue_events(&[])` writes nothing and sends no notification.
 - `claim`, `delete`, and `retry` are used only by `app`'s dispatcher, inside its transaction:
 
 ```sql
@@ -388,7 +393,8 @@ UPDATE outbox.events SET
 WHERE id = $1;
 ```
 
-- `requeue` is used only by `app`'s `requeue-failed` command. It takes an id, an event type, or both, puts the matching failed events that aren't sensitive back in the queue, returns how many, and ends with `SELECT pg_notify('outbox', '')`:
+- `claim` with no event types returns nothing. A stored envelope that `claim` can't decode isn't returned: it goes to `retry`, so it follows the backoff and ends failed instead of blocking every batch.
+- `requeue` is used only by `app`'s `requeue-failed` command. It takes an id, an event type, or both, puts the matching failed events that aren't sensitive back in the queue, returns how many, and ends with `SELECT pg_notify('outbox', '')`. With neither an id nor a type, it returns 0 and changes nothing:
 
 ```sql
 UPDATE outbox.events SET
@@ -401,5 +407,5 @@ WHERE failed_at IS NOT NULL AND NOT sensitive
   AND ($2::text IS NULL OR event_type = $2);
 ```
 
-- `inbox::record` runs `INSERT ... ON CONFLICT DO NOTHING` and returns `true` when it inserted. `table` is a constant such as `"weighing.inbox"`, so the SQL is built with `AssertSqlSafe(format!(...))`.
+- `inbox::record` runs `INSERT ... ON CONFLICT DO NOTHING` and returns `true` when it inserted. `table` is a constant such as `"weighing.inbox"`, so the SQL is built with `AssertSqlSafe(format!(...))`; a `table` that isn't a lowercase `schema.table` is refused with `RepositoryError::Unexpected`.
 - `inbox::contains` is for a subscriber whose effect can't be in the transaction (sending a message): it checks before acting.

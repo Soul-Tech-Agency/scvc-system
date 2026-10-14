@@ -1,9 +1,10 @@
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
-use shared_kernel::http::ErrorBody;
+use shared_kernel::http::{ErrorBody, error_response};
 use shared_kernel::{RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use utoipa::ToSchema;
@@ -49,12 +50,29 @@ async fn not_found() -> Response {
     UseCaseError::NotFound("route").into_response()
 }
 
+async fn method_not_allowed() -> Response {
+    error_response(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "method_not_allowed",
+        "Método não permitido.",
+    )
+}
+
 fn api_routes() -> Router {
     Router::new()
 }
 
+fn api(routes: Router, config: &Config) -> Router {
+    middleware::apply(
+        routes
+            .fallback(not_found)
+            .method_not_allowed_fallback(method_not_allowed),
+        config,
+    )
+}
+
 pub fn build(pool: PgPool, config: &Config, spec: utoipa::openapi::OpenApi) -> Router {
-    let api = middleware::apply(api_routes().fallback(not_found), config);
+    let api = api(api_routes(), config);
     let router = Router::new().route("/health", get(health)).with_state(pool);
 
     let router = match config.environment {
@@ -73,7 +91,9 @@ pub fn build(pool: PgPool, config: &Config, spec: utoipa::openapi::OpenApi) -> R
         Environment::Production => router,
     };
 
-    router.merge(api)
+    router
+        .method_not_allowed_fallback(method_not_allowed)
+        .merge(api)
 }
 
 #[cfg(test)]
@@ -240,5 +260,40 @@ mod tests {
             get_path(router, "/docs").await.status(),
             StatusCode::NOT_FOUND
         );
+    }
+
+    fn method_not_allowed_body() -> Value {
+        json!({ "error": { "code": "method_not_allowed", "message": "Método não permitido." } })
+    }
+
+    #[tokio::test]
+    async fn a_wrong_method_on_an_api_route_answers_405_with_the_error_body() {
+        let router = api(
+            Router::new().route("/things", get(|| async { "ok" })),
+            &config(Environment::Production),
+        );
+
+        let response = router
+            .oneshot(Request::post("/things").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert!(response.headers().contains_key("x-request-id"));
+        assert!(response.headers().contains_key("allow"));
+        assert_eq!(body_of(response).await, method_not_allowed_body());
+    }
+
+    #[sqlx::test]
+    async fn a_wrong_method_on_health_answers_405_with_the_error_body(pool: PgPool) {
+        let router = build(pool, &config(Environment::Production), openapi::spec());
+
+        let response = router
+            .oneshot(Request::post("/health").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(body_of(response).await, method_not_allowed_body());
     }
 }

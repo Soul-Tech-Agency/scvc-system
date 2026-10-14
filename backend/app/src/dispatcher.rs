@@ -13,11 +13,13 @@ use uuid::Uuid;
 const BATCH_SIZE: i64 = 20;
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const CHANNEL: &str = "outbox";
+const SUBSCRIBER_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct Dispatcher {
     pool: PgPool,
     subscribers: HashMap<&'static str, Vec<Arc<dyn EventSubscriber>>>,
     event_types: Vec<String>,
+    subscriber_timeout: Duration,
 }
 
 enum Wake {
@@ -45,6 +47,15 @@ impl Dispatcher {
             pool,
             subscribers: by_type,
             event_types,
+            subscriber_timeout: SUBSCRIBER_TIMEOUT,
+        }
+    }
+
+    #[cfg(test)]
+    fn with_subscriber_timeout(self, subscriber_timeout: Duration) -> Self {
+        Self {
+            subscriber_timeout,
+            ..self
         }
     }
 
@@ -148,14 +159,23 @@ impl Dispatcher {
             let name = subscriber.name();
             let handler = Arc::clone(subscriber);
             let envelope = event.clone();
-            let outcome = tokio::spawn(async move {
+            let mut task = tokio::spawn(async move {
                 handler
                     .handle(&envelope)
                     .await
                     .map_err(|error| error.to_string())
-            })
-            .await
-            .unwrap_or_else(|_| Err("the subscriber panicked".to_string()));
+            });
+            let outcome = match tokio::time::timeout(self.subscriber_timeout, &mut task).await {
+                Ok(Ok(result)) => result,
+                Ok(Err(_)) => Err("the subscriber panicked".to_string()),
+                Err(_) => {
+                    task.abort();
+                    Err(format!(
+                        "the subscriber timed out after {:?}",
+                        self.subscriber_timeout
+                    ))
+                }
+            };
 
             if let Err(error) = outcome {
                 tracing::warn!(
@@ -220,6 +240,7 @@ mod tests {
         Succeed,
         Fail,
         Panic,
+        Hang,
     }
 
     struct Recorder {
@@ -263,6 +284,7 @@ mod tests {
                 Behavior::Succeed => Ok(()),
                 Behavior::Fail => Err("smtp down".into()),
                 Behavior::Panic => panic!("subscriber bug"),
+                Behavior::Hang => std::future::pending().await,
             }
         }
     }
@@ -397,6 +419,37 @@ mod tests {
         assert_eq!(
             retried.last_error.as_deref(),
             Some("audit.UserPurged: the subscriber panicked")
+        );
+    }
+
+    #[test]
+    fn a_subscriber_has_thirty_seconds() {
+        assert_eq!(SUBSCRIBER_TIMEOUT, Duration::from_secs(30));
+    }
+
+    #[sqlx::test]
+    async fn a_subscriber_that_hangs_counts_as_a_failure_and_the_batch_goes_on(pool: PgPool) {
+        let hung = Recorder::new("notification.UserPurged", "UserPurged", Behavior::Hang);
+        let steady = Recorder::new("audit.UserPurged", "UserPurged", Behavior::Succeed);
+        let id = publish(&pool, user_purged()).await;
+
+        let dispatched = tokio::time::timeout(
+            Duration::from_secs(5),
+            dispatcher(&pool, &[hung.clone(), steady.clone()])
+                .with_subscriber_timeout(Duration::from_millis(100))
+                .dispatch_batch(),
+        )
+        .await;
+
+        assert_eq!(dispatched.unwrap().unwrap(), 1);
+        assert_eq!(hung.received(), vec![id]);
+        assert_eq!(steady.received(), vec![id]);
+        let retried = stored(&pool, id).await.unwrap();
+        assert_eq!(retried.attempts, 1);
+        assert!(!retried.failed);
+        assert_eq!(
+            retried.last_error.as_deref(),
+            Some("notification.UserPurged: the subscriber timed out after 100ms")
         );
     }
 
