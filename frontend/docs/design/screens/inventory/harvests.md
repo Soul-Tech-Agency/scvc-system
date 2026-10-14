@@ -64,6 +64,7 @@ No default filter. A change goes back to page 1.
 | Ver custos | always (it needs `harvest:read`, which the list already needs) | goes to `/estoque/safras/{id}/custos` |
 | Ver saldos | owner or `stock_balance:read` | goes to `/estoque/saldos?safra={id}` |
 | Ver movimentos | owner or `movement:read` | goes to `/estoque/movimentos?safra={id}` |
+| Ver contratos | owner or `contract:read` | goes to `/comercial/contratos?safra={id}&situacao=todos` (the contracts of the harvest, open and closed; `screens/finance/contracts.md`) |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=harvest&registro={id}` |
 | Remover | owner or `harvest:delete` | `ConfirmDialog` then `DELETE /harvests/{id}` |
 

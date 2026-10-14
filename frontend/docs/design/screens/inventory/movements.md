@@ -63,7 +63,7 @@ A change in a filter goes back to page 1. "Limpar filtros" clears every filter a
 | Tipo | the kind `Badge` (6.9); for a movement already reversed, the extra badge "Estornado" | left | `kind`, and Q21 for the reversed mark |
 | Dono | see below | left | the lines' `owner_id` |
 | Safra | see below | left | the lines' `harvest_id`, `used_in_harvest_id` |
-| Origem | plain text: "Manual", "Ticket", "Compra", "Compra de insumo", "Estorno"; "Ticket" is a link to `/balanca/tickets/{origin_id}` for a member with `ticket:read` | left | `origin`, `origin_id` |
+| Origem | plain text: "Manual", "Ticket", "Compra", "Compra de insumo", "Estorno"; "Ticket" is a link to `/balanca/tickets/{origin_id}` for a member with `ticket:read`; "Compra" is a link to `/comercial/compras/{origin_id}` for a member with `purchase:read`; "Compra de insumo" is a link to `/financeiro/compras-de-insumos/{origin_id}` for a member with `input_purchase:read` | left | `origin`, `origin_id` |
 | Quantidade | `Quantity` in the product's unit, signed by the first line: "+12.500 kg" for what enters, "−1.200 L" for what leaves; a transfer shows the quantity moved with no sign. A grain quantity is only in kg here; the saca view is in the detail | right, `tabular-nums` | the first line's `quantity` |
 | Quando | `DateTime` (`occurred_at`) | right, `tabular-nums` | `occurred_at` |
 
@@ -117,4 +117,4 @@ None (no feature spec). Derived: `list` returns the movements with a line in the
 
 - Names and units with each line (Q15), the filters for the company's own stock and "sem safra" (Q17), and how to know a movement was reversed (Q21) are in `design-system.md`, 14.2.
 - The parameter names of the period are assumed (`from`, `to`); confirm in `openapi.json`.
-- The ticket in "Origem: Ticket" links to the ticket page (`screens/weighing/ticket.md`); without `ticket:read`, or for a company that is not a grain merchant, it stays plain text.
+- The ticket in "Origem: Ticket" links to the ticket page (`screens/weighing/ticket.md`); without `ticket:read`, or for a company that is not a grain merchant, it stays plain text. "Compra" and "Compra de insumo" link to the finance pages (`screens/finance/purchase.md`, `input-purchase.md`) in the same way, and the page of a purchase of supplies links back to this list with the chip "Origem" (`origem=input_purchase&origem_id={id}`).

@@ -89,4 +89,4 @@ None (no feature spec). Derived from `HarvestCostsUseCase`: for each product out
 ## Open points
 
 - The shape of the costs response (item names, units, the total's field) is not in the docs; it depends on Q15 (product name and unit with each item).
-- Only the cost of supplies is here. Revenue, the grain's price, and the margin per harvest belong to `finance` (#9, #10, #21).
+- Only the cost of supplies is here. The harvest's contracts, their prices, and the margin of linked contracts are in `finance` (`screens/finance/contracts.md`, reached from the harvests list with "Ver contratos"); the position per harvest (bought, sold, uncovered, in stock) is backlog #21 and is not designed.

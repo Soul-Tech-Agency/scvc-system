@@ -1,0 +1,148 @@
+# Dar baixa e estornar a baixa
+
+**Route:** none of its own: a `Dialog` opened from the lists of contas (`titles.md`, row menu) and from the conta's page (`title.md`, header and parcelas table), and a `ConfirmDialog` for the estorno, opened from the baixas table of the conta · **Layout:** App · **Users:** the financial clerk, the owner · **Permission:** owner or `settlement:create` (dar baixa), owner or `settlement:delete` (estornar); choosing the account also needs `account:read` · **Company kinds:** farm and grain merchant
+
+Rules: `backend/crates/finance/CLAUDE.md` (Settlement, Transaction, Installment, Settlement usecases, Concurrency in `backend/CLAUDE.md`). Patterns: `design-system.md` 6.4, 6.5, 6.12 (finance pickers), 7.1, 7.5, 9.
+
+## Purpose
+
+A baixa is the payment of a parcela: money leaves (a pagar) or enters (a receber) an account of the company, on a date. It is the most frequent action of the financial clerk, so the dialog is built for the keyboard: the account, the value (already filled with what the parcela owes), the date (today), and Enter.
+
+A baixa makes one lançamento in the account, of the value plus juros e multa minus the desconto. The dialog says that sum before the person confirms. The estorno undoes the baixa and its lançamento.
+
+```mermaid
+flowchart TD
+    A["Dar baixa (lista ou página da conta)"] --> B["Dialog: parcela, conta, valor, data (juros, multa e desconto opcionais)"]
+    B -->|"Dar baixa"| C["POST /settlements"]
+    C -->|"201"| D["toast Baixa registrada; a conta e a lista são lidas de novo"]
+    C -->|"422 no campo"| B
+    C -->|"409 conflict"| E["Alert Atualizar; a conta é lida de novo"]
+    F["Estornar (página da conta)"] --> G["ConfirmDialog"]
+    G -->|"Estornar baixa"| H["DELETE /settlements/{id}"]
+    H -->|"200"| I["toast Baixa estornada; a parcela volta a ficar em aberto"]
+```
+
+## Layout
+
+Dar baixa, a conta a pagar with a partial payment possible, desktop:
+
+```
++--------------------------------------------------------------+
+| Dar baixa em Compra de Soja em 14/10/2026               [x]  |
+| João da Silva · conta a pagar                                |
+|                                                              |
+| Parcela                                                      |
+| [ 2 · vence 13/12/2026 · falta R$ 10.980,00              v ] |
+|                                                              |
+| Pagar com a conta                                            |
+| [ Sicredi Principal   Banco 748 · R$ 120.000,00          v ] |
+|                                                              |
+| Valor pago                        Data da baixa              |
+| [ R$ 10.980,00 ]                  [ 10/11/2026 ]  [cal]      |
+|                                                              |
+| > Juros, multa ou desconto (opcional)                        |
+|                                                              |
+| Sai da conta Sicredi Principal: R$ 10.980,00                 |
+|                                                              |
+|                         [ Cancelar ] [ Dar baixa ]           |
++--------------------------------------------------------------+
+```
+
+The "Parcela" field shows only when the conta has more than one parcela not settled and the dialog did not come from a parcela's own button; otherwise the line under the title says "Parcela 2 de 2 · vence 13/12/2026 · falta R$ 10.980,00". The collapsible, open:
+
+```
+| v Juros, multa ou desconto (opcional)                        |
+|   Juros e multa            Desconto                          |
+|   [ R$ 0,00 ]              [ R$ 0,00 ]                       |
+```
+
+A conta a receber says "Receber na conta", "Valor recebido", and "Entra na conta Sicredi Principal: R$ …". The button is "Dar baixa" in both.
+
+`sm:max-w-lg` (a dialog with a form, 2.3). Below 640 px it is full width with 16 px margins and a stacked footer, the confirm on top (6.4).
+
+## Components
+
+`Dialog`, `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `Select` (the parcela), `AccountSelect`, `MoneyInput`, `DateInput`, `Collapsible`, `Alert`, `Button`, `Spinner`. The estorno: `ConfirmDialog` (`simple`).
+
+The dialog takes the conta (its id, kind, description, partner, `version`, and parcelas) and, optionally, the parcela to start on.
+
+## Fields
+
+| Label | Type and mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|
+| Parcela | `Select` of the parcelas not settled: "{n} · vence {data} · falta {valor}" | yes | the parcela the button came from, else the next one open | "Escolha a parcela." | `installment_number` |
+| Pagar com a conta (a receber: Receber na conta) | `AccountSelect` | yes | the only account, when there is one; else empty | "Escolha a conta." · from the API when the account was removed: its message | `account_id` |
+| Valor pago (a receber: Valor recebido) | `MoneyInput` | yes | what the chosen parcela still owes | "Informe o valor." · "Informe um valor maior que zero." · "O valor não pode passar do que falta: R$ 10.980,00." | `amount` |
+| Data da baixa | `DateInput` | yes | today | "Informe a data da baixa." · "Data inválida. Use dd/mm/aaaa." · from the API: a date before the account's opening is refused ("A data não pode ser antes da abertura da conta.") | `settled_on` |
+| Juros e multa | `MoneyInput`, zero allowed | no | R$ 0,00 | — | `interest` |
+| Desconto | `MoneyInput`, zero allowed | no | R$ 0,00 | — | `discount` |
+
+- **Changing the parcela** puts its owed value in "Valor pago", unless the person already typed another one.
+- **A value below what is owed** is a partial baixa. A line under the field says it: "Falta R$ 3.000,00 nesta parcela." (`text-muted-foreground`); the parcela becomes Parcial.
+- **The line "Sai da conta {nome}: R$ …"** (a receber: "Entra na conta …") is `valor + juros e multa − desconto`, updated as the person types. When that sum is zero or below, the line is `text-destructive` with `AlertCircle` and the message "O valor que sai da conta precisa ser maior que zero." appears under "Valor pago" on submit (the module refuses a lançamento of zero).
+- **The "Juros, multa ou desconto" block** is a `Collapsible`, closed; it opens by itself when it has a value or an error.
+- **Autofocus:** the account when the company has more than one; otherwise the value. Enter submits; the primary button is the form's submit.
+- **Without `account:read`** the account field is replaced by "Você não tem permissão para ver as contas." and the button stays disabled, with an `Alert` info at the top (6.12).
+
+## Actions
+
+Routes follow the API's standard and are assumed until `openapi.json` has them.
+
+| Action | What it does | Call |
+|---|---|---|
+| Dar baixa (submit) | on 201 the dialog closes, a toast says "Baixa registrada.", and the conta and the lists are read again. If this was the last parcela, the conta becomes Paga or Recebida (and leaves the default list "Em aberto") | `POST /settlements` with `title_id`, `installment_number`, `account_id`, `amount`, `interest`, `discount`, `settled_on`, and the conta's `version` (finance, settlement register) |
+| Cancelar, `X`, Esc | closes with no question (the values can be typed again) | none |
+| Estornar (in the baixas table) | opens the confirmation below | `DELETE /settlements/{id}` (finance, settlement remove) |
+
+### Estornar a baixa (`ConfirmDialog`, `simple`)
+
+```
++--------------------------------------------------------------+
+| Estornar a baixa de 13/11/2026?                              |
+| A baixa é desfeita e o lançamento dela sai da conta          |
+| Sicredi Principal. A parcela 1 volta a ficar em aberto.      |
+| A baixa continua no registro de alterações.                  |
+|                                                              |
+|                      [ Cancelar ] [ Estornar baixa ]         |
++--------------------------------------------------------------+
+```
+
+- The body names the account and the parcela and, when the conta came from an operation that was undone (Desfeita), adds: "Depois do estorno, a conta fica em aberto." (nothing more is promised, Q38).
+- The confirm is `destructive`: "Estornar baixa"; pending "Estornando…", both buttons disabled. The dialog does not close until the API answers.
+- **Success:** toast "Baixa estornada."; the conta page reloads; the parcela shows its new situation. Focus goes to the "Baixas" heading.
+- **Error:** the API's message as an `Alert` inside the dialog; a 404 (someone estornou first) closes the dialog with the toast "Essa baixa não existe mais." and reloads the conta.
+- A reason is not asked, because the API takes none (Q39).
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Ready | as in the layout, with the focus as said above |
+| Submitting | "Dando baixa…" with `Spinner` on the button; the fields and both buttons disabled; the dialog does not close until the API answers |
+| 422 `invalid` | the API's message under the field in `field` (`amount` under the value, `settled_on` under the date, `interest` or `discount` under theirs, which opens the block); a field not in the form goes to an `Alert` at the top of the dialog |
+| 422 `installment_settled` or the like (the parcela was settled by someone else) | `Alert` destructive: the API's message and the button "Atualizar", which reloads the conta; the confirm stays disabled |
+| 409 `conflict` | `Alert` destructive: "Esta conta foi alterada por outra pessoa. Atualize e tente de novo." with "Atualizar" |
+| 404 `not_found` | the conta or the account was removed: the dialog closes; on the conta's page the not-found state of 6.7 applies |
+| 403 `forbidden` | `Alert` destructive with the API's message; the member's permissions are refreshed (section 8) |
+| Network failure | `Alert` destructive "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Success | the dialog closes and the toast "Baixa registrada." |
+
+## Responsive
+
+360 px: a full-width dialog; fields at 44 px; the value and the date stacked; the footer stacked with "Dar baixa" on top. With the on-screen keyboard open the dialog scrolls inside itself and the focused field is never hidden. The "Parcela" `Select` opens as a bottom sheet.
+
+## Accessibility
+
+- `role="dialog"` with the title as its name and the line under it as its description. Focus starts as said in Fields and returns to the button that opened the dialog, or to the conta's heading when that button is gone (the last parcela was settled).
+- The "Sai da conta" line is `role="status"` and updates politely, at most once per second; "Falta R$ …" is tied to the value field by `aria-describedby`.
+- The primary button is named "Dar baixa", never "Salvar" or "OK". A destructive confirmation does not take the first focus (6.5): focus starts on "Cancelar".
+
+## Acceptance criteria covered
+
+None (no feature spec). Derived from Settlement: a baixa belongs to one parcela of one conta and to one account of the company; its `amount` is above zero and at most what the parcela still owes; juros e multa and desconto are zero or more; the lançamento it makes is `amount + interest − discount` and must be above zero, `In` for a receber and `Out` for a pagar; the conta and the lançamento are saved in one transaction with the conta's `version`; estornar removes the baixa and its lançamento.
+
+## Open points
+
+- The body of `POST /settlements` and the `version` are assumed (Q36 lists the assumed names); confirm in `openapi.json`.
+- The code of the error "the parcela is already settled" is not in the docs; the dialog treats any 422 that names no field of the form as an `Alert` with "Atualizar".
+- A reason for the estorno (Q39) and the effect on a conta kept by an undone operation (Q38) are in `design-system.md`, 14.2.

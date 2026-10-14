@@ -1,0 +1,215 @@
+# Registrar compra
+
+**Route:** `/comercial/compras/nova` (optional `contrato`, `produtor`, `produto`, `safra` in the URL) · **Layout:** App · **Users:** the grain buyer and the office clerk, at the counter and by phone (a producer calls to fix part of a contract), the owner · **Permission to open:** owner or `purchase:create`; the pickers need `partner:read`, `product:read`, `harvest:read`, and, for the price, `board_price:read` and `contract:read`; the installments' conta needs nothing more · **Company kinds:** farm and grain merchant
+
+Rules: `backend/crates/finance/CLAUDE.md` (Purchase, BoardPrice, Contract, Purchase and Sale usecases), `backend/crates/finance/docs/stock-and-pricing.md` (A producer's grain is one balance, Registering a purchase, Pricing, Titles, Examples), `docs/product/features/contract-payment-modalities.md` (AC-2, AC-4 to AC-6, AC-8, AC-11). Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 6.13, 6.14, 7.1, 7.2, 7.5, 8, 9.
+
+## Purpose
+
+Register the purchase of grain a producer already has in the warehouse: who, what, from which harvest, how much, when, at what price, and how it is paid. In one step the system prices it, makes the conta a pagar, and moves the grain from the producer's balance to the company's own stock.
+
+The price is the heart of the screen, and the form offers exactly the three ways the business has:
+
+1. **Pela lousa do dia:** the lousa in effect plus an adicional that the clerk types (zero when there is none).
+2. **Por um contrato:** the producer's open purchase contract for this product and this harvest. A fixed price takes the contract's price; a contract a fixar takes the lousa in effect plus the contract's adicional, and the purchase **is** the fixation (AC-4).
+3. **Definir depois:** the purchase is registered without a price and waits (Sem preço); the grain already moves.
+
+The lousa in effect is never typed. When the agreed moment was earlier than now, the clerk picks the lousa of that moment from a short list (AC-4: a fixation closed at 11:00 and registered at 15:00 names the 08:00 entry).
+
+```mermaid
+flowchart TD
+    A["Produtor, produto, safra, quantidade, data"] --> B{"Preço"}
+    B -->|"Pela lousa do dia"| C["Lousa usada (a em vigor, ou outra do dia) + adicional"]
+    B -->|"Por um contrato"| D{"Contrato"}
+    D -->|"Preço fixo"| E["preço do contrato"]
+    D -->|"A fixar"| F["Lousa usada + adicional do contrato (é a fixação)"]
+    B -->|"Definir depois"| G["compra sem preço"]
+    C --> H["Como pagar: uma conta no vencimento, ou parcelas"]
+    E --> H
+    F --> H
+    G --> I["POST /purchases"]
+    H --> I
+    I -->|"201"| J["/comercial/compras/{id}: o estoque move o grão (6.13)"]
+    I -->|"422 insufficient_stock"| K["erro na quantidade, com o saldo do produtor"]
+    I -->|"422 board_price_missing"| L["erro na lousa, com o atalho Lançar lousa"]
+```
+
+## Layout
+
+A spot purchase, desktop:
+
+```
++------------------------------------------------------------------+
+| Compras de grão / Registrar compra                               |
+|                                                                  |
+| Registrar compra                                                 |
+|                                                                  |
+| A compra                                                         |
+| Produtor                           Produto                       |
+| [ João da Silva           v ]      [ Milho                 v ]   |
+| Safra                              Data da compra                |
+| [ Milho 2025 · 600,00 sc  v ]      [ 09/03/2026 ] [cal]          |
+| Quantidade                                  Disponível: 600,00 sc |
+| [ 360,00 ] [ sc v ]  (21.600 kg)                     Usar tudo   |
+|                                                                  |
+| O preço                                                          |
+| (•) Pela lousa do dia   ( ) Por um contrato   ( ) Definir depois |
+| Lousa usada                                                      |
+| [ R$ 59,00 · desde 08:00 de 09/03/2026 (em vigor agora)     v ]  |
+| Adicional por saca                                               |
+| [ R$ 2,00 ] por saca                                             |
+|                                                                  |
+| O pagamento                                                      |
+| (•) Uma conta no vencimento    ( ) Parcelar                      |
+| A conta a pagar vence em 09/03/2026.                             |
+|                                                                  |
+| Resumo                                                           |
+|   Preço     R$ 61,00 / sc  (lousa R$ 59,00 + adicional R$ 2,00)  |
+|   Valor     R$ 21.960,00                                         |
+|                                                                  |
+|     [ Cancelar ] [ Registrar e adicionar outra ] [ Registrar compra ] |
++------------------------------------------------------------------+
+```
+
+`max-w-2xl`. Four blocks divided by `h2` and a `Separator`: "A compra", "O preço", "O pagamento", and "Resumo". "Produtor" and "Produto", "Safra" and "Data da compra" share a row from 768 px. The "Resumo" is a `dl` (not a card): it repeats what the clerk typed as the number that will be saved, so they can check the price and the value against the paper before registering.
+
+Chosen "Por um contrato" (a contract a fixar), the price block becomes:
+
+```
+| O preço                                                          |
+| ( ) Pela lousa do dia   (•) Por um contrato   ( ) Definir depois |
+| Contrato                                                         |
+| [ Contrato de compra · Ana · Soja 2025/26 · A fixar          v ] |
+| Falta entregar 500,00 sc. Adicional do contrato: R$ 1,00 / sc.   |
+| Lousa usada                                                      |
+| [ R$ 120,00 · das 08:00 às 14:00                             v ] |
+```
+
+With a fixed-price contract the block shows the contract's price read-only: "Preço do contrato: R$ 60,00 / sc."
+
+Phone (360 px): one column; the three price options stack as 44 px rows; the quantity's unit `Select` sits beside the number; "Resumo" sits right above the sticky bar.
+
+## Components
+
+`PageHeader` with `Breadcrumb`, `FieldGroup`, `Field`, `FieldSet`, `PartnerCombobox`, `ProductCombobox` (grain), `HarvestSelect` (with "Sem safra" and the producer's balance in each harvest), `QuantityInput`, `DateInput`, `RadioGroup` (price and payment, bordered options), `BoardPriceSelect`, `ContractSelect`, `MoneyInput`, `InstallmentsField` (6.14), `Button` (`link`: "Usar tudo", "Lançar lousa"), `Alert`, `LabeledValue`, `FormActions`, `Skeleton`, `Spinner`, and the dialog of `board-prices.md` ("Lançar lousa").
+
+## Fields
+
+"Grain" below is a product of the `grain` category. The unit of the quantity is `sc` by default (7.2, finance).
+
+| Label | Type and mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|
+| Produtor | `PartnerCombobox` (every partner, Q31) | yes | the URL's `produtor`, or the contract's partner | "Escolha o produtor." | `producer_id` |
+| Produto | `ProductCombobox` limited to grain | yes | the URL's `produto`, or the contract's | "Escolha o produto." · from the API: `product_not_grain` | `product_id` |
+| Safra | `HarvestSelect` of the product's crop, with "Sem safra" last; each option shows the producer's balance in it ("Milho 2025 · Disponível: 600,00 sc", needs `stock_balance:read`). Disabled until the product is chosen | yes (a harvest or "Sem safra") | the URL's `safra` or the contract's; else the harvest with the producer's largest balance, marked "Sugerida"; the field is never silently "Sem safra" | "Escolha a safra ou marque Sem safra." · from the API: `harvest_crop_mismatch` | `harvest_id` (null for sem safra) |
+| Quantidade | `QuantityInput`, `sc` by default (7.2); the kilos are shown beside it | yes | empty | "Informe a quantidade." · "A quantidade deve ser maior que zero." · "Use até 2 casas decimais." · from the API: `insufficient_stock` | `quantity` (grams) |
+| Data da compra | `DateInput` | yes | today | "Informe a data da compra." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser no futuro." | `purchased_on` |
+| Preço | `RadioGroup`: "Pela lousa do dia", "Por um contrato", "Definir depois" | yes | "Por um contrato" when the URL has `contrato`; else "Pela lousa do dia" | "Escolha como a compra será precificada." | the shape of the price (below) |
+| Lousa usada | `BoardPriceSelect` (below) | yes (lousa and contract a fixar) | the entry in effect at the end of the date (for today, now) | "Escolha a lousa." · from the API: `board_price_missing`, `board_price_not_in_effect` | `spot_price.board_price_id` (the contract case: `board_price_id`) |
+| Adicional por saca | `MoneyInput` with the addon "por saca", zero allowed | yes (lousa) | R$ 0,00 | "Informe o adicional. Use R$ 0,00 se não houver." | `spot_price.premium` (cents) |
+| Contrato | `ContractSelect`: the producer's open purchase contracts for the product and the chosen harvest | yes (contract) | the only one, when there is one; the URL's `contrato` | "Escolha o contrato." · from the API: `contract_harvest_mismatch` | `contract_id` |
+| Como pagar | `RadioGroup`: "Uma conta, no vencimento" and "Parcelar" | yes (when priced) | "Uma conta, no vencimento" | — | `installments` present or absent |
+| Parcelas | `InstallmentsField` (6.14), expected total = the purchase's value | when "Parcelar" | one parcela | the messages of 6.14 · from the API: `installments_total_mismatch` | `installments[]` |
+
+**Rules the screen follows (the API enforces them):**
+
+- **A purchase belongs to a harvest or to none,** and a contract belongs to one harvest: with "Sem safra", "Por um contrato" is disabled with the line "Contratos são de uma safra. Escolha a safra da compra." (AC-2). Only contracts of the chosen harvest are offered; the API refuses another (`contract_harvest_mismatch`, "A safra da compra ou da venda não é a safra do contrato.").
+- **The balance:** the producer needs the quantity in that harvest. With `stock_balance:read` the line "Disponível: 600,00 sc" shows under the quantity and "Usar tudo" fills it; a quantity above it shows "O produtor tem 600,00 sc nesta safra." as a hint (the API decides, AC-8: `insufficient_stock`). Without the permission the line is absent.
+- **A contract's quantity:** a purchase above what the contract still has ("Falta entregar") shows a non-blocking line "Esta compra passa do que falta no contrato: {x} sc." until Q45 is decided.
+- **The installments** exist only when the purchase is priced at once; "Definir depois" hides the whole block. They replace the contract's own term: with a contract and "Parcelar", the line says "As parcelas que você definir valem no lugar do prazo do contrato."
+- **The adicional of a contract a fixar** is the contract's, not typed: it is shown as text ("Adicional do contrato: R$ 1,00 / sc").
+
+### The lousa used (`BoardPriceSelect`)
+
+The lousa in effect at a moment is the product's entry with the latest start at or before that moment; for an operation that has only a date it is the entry in effect at the end of that date, unless the request names another entry that was in effect at some moment of that date (`BoardPrice` in the module). The field turns that into one short choice:
+
+| Case | What the field shows |
+|---|---|
+| The date is today | the entry in effect now, preselected: "R$ 121,50 · desde 14:00 (em vigor agora)" |
+| The date is in the past | the entry in effect at the end of that day, preselected: "R$ 121,50 · desde 14:00 (a última do dia)" |
+| The day had more than one entry in effect | a `Select` of them, oldest first: "R$ 118,00 · até 08:00 (vinda do dia anterior)", "R$ 120,00 · das 08:00 às 14:00", "R$ 121,50 · desde 14:00". Under it: "Se o preço foi combinado em outro horário do dia, escolha a lousa daquele horário." |
+| Only one entry | plain text, no `Select`: "Lousa usada: R$ 120,00 · desde 08:00 de 09/03/2026" |
+| None in effect | `Alert` (warning) inside the field: "Não há lousa de {produto} em vigor nesse momento." and the button "Lançar lousa" (owner or `board_price:create`), which opens the dialog of `board-prices.md` on this page; when it succeeds, the field is fetched again and selects the new entry. Without the permission: "Peça a quem lança a lousa." In both cases the submit is blocked |
+
+The entries come from the lousa list: the one in effect at the end of the date, the ones that started within the date, and the one in effect at its start (Q36). Changing the product or the date fetches them again and keeps the choice when it is still valid. The chosen entry's price is copied into the purchase and never changes after (AC-5): `purchase.md` shows it.
+
+### The summary and the due date
+
+"Resumo" is computed on the screen as the backend does (7.1, `valueOf`): the price per saca is the entry's price plus the adicional; the value is `quantity × price ÷ 60.000` rounded half up. It also says when the conta falls due, from the table of "Titles":
+
+| Priced by | "Vencimento" line |
+|---|---|
+| The lousa of the day | "A conta a pagar vence em {data da compra}." |
+| A fixed contract, a prazo with days | "…vence em {data + dias}, {N} dias depois da compra." |
+| A contract with a fixed date | "…vence em {data do contrato}." (when it has passed: "…vence em {data da compra}: a data do contrato já passou.", Q40) |
+| A contract sobre rodas | "…vence em {data da compra}." |
+| A contract a fixar, por fixação | "…vence em {data da compra + dias}." |
+| With "Parcelar" | "…em {n} parcelas, de {primeira} a {última}." |
+| Definir depois | "A conta a pagar nasce quando o preço for definido." |
+
+## Actions
+
+Routes follow the API's standard and are assumed until `openapi.json` has them.
+
+| Action | What it does | Call |
+|---|---|---|
+| Registrar compra (a contract a fixar: "Registrar fixação"; submit; Enter) | on 201: toast "Compra registrada." ("Fixação registrada."), goes to `/comercial/compras/{id}`, where the page waits for the stock (6.13) | `POST /purchases` (finance, purchase register) |
+| Registrar e adicionar outra | registers, shows the toast, keeps the product, the harvest, the date, and the way of pricing; clears the producer, the quantity, the contract, the adicional and the parcelas; focus on "Produtor" | `POST /purchases` |
+| Usar tudo | fills the quantity with the producer's balance in the chosen harvest | none |
+| Lançar lousa | opens the dialog of `board-prices.md` | `POST /board-prices` |
+| Cancelar | back to `/comercial/compras` (or to the contract, when it came from one); with unsaved changes, asks "Descartar as alterações?" | none |
+
+**The request** is assumed: `producer_id`, `product_id`, `harvest_id` (null for sem safra), `quantity`, `purchased_on`, and one of `spot_price` (`board_price_id`, `premium`), `contract_id` (with `board_price_id` when the contract is a fixar), or neither; and `installments` when the person chose to split. When it came from a contract, the producer, product, and harvest are the contract's and are shown as `LabeledValue`s with the link "Esta compra não é deste contrato? Registrar uma compra comum" (which drops `contrato` and unlocks the three).
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading a prefilled contract or partner | the field shows a `Skeleton` for the name |
+| Loading the balance | "Disponível:" with a short `Skeleton`; the form is usable meanwhile |
+| Submitting | "Registrando…" with `Spinner` on the button; the form disabled |
+| 422 `insufficient_stock` | `FieldError` under the quantity: the API's message ("Saldo insuficiente.") and "O produtor tem {x} sc nesta safra." when the balance is known (AC-8) |
+| 422 `board_price_missing` | under "Lousa usada": the API's message and the button "Lançar lousa" |
+| 422 `board_price_not_in_effect` | under "Lousa usada": the API's message and "Escolha outra lousa."; the list is fetched again |
+| 422 `contract_harvest_mismatch` | under "Contrato": the API's message; the contracts are fetched again |
+| 422 `installments_total_mismatch` | under the sum line: the API's message |
+| 422 `harvest_crop_mismatch`, `product_not_grain` | under "Safra" and "Produto": the API's message; the pickers are refreshed |
+| 404 `not_found` (producer, product, harvest, contract, or lousa removed) | under the field concerned: the API's message; the picker is refreshed |
+| 422 `invalid` | the API's message under the field in `field`; a field not in the form goes to an `Alert` at the top |
+| 403 `forbidden` | `Alert` destructive at the top with the API's message |
+| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| A picker without permission | the field says "Você não tem permissão para ver os produtos." (or "os parceiros", "as safras", "os contratos", "a lousa"); a required one keeps the button disabled, with an `Alert` info at the top |
+| No permission | `ForbiddenState` |
+| Success | the toasts above |
+
+## Responsive
+
+360 px: one column, every field full width at 44 px; "Produtor" and "Produto" stacked; the quantity's unit beside it; the pickers open as bottom sheets with the search at the top (6.12); `FormActions` is a sticky bottom bar with "Cancelar" and the primary button side by side, "Registrar e adicionar outra" as an `outline` button under the title; "Usar tudo" and "Lançar lousa" are 44 px high. `inputMode="decimal"` on the quantity, `numeric` on the money fields.
+
+## Accessibility
+
+- The price and the payment are `fieldset`s with legends and real radios; the fields that appear or go away are announced politely ("Campos da lousa mostrados") and focus stays on the radio the person used.
+- "Disponível", the due-date line, and the summary are plain text tied to their fields by `aria-describedby`; the summary updates politely, at most once per second.
+- The lousa `Select` options are written in full ("R$ 120,00, das 08:00 às 14:00"), so the interval is read, not just shown.
+- After "Registrar e adicionar outra" focus lands on "Produtor" and a polite status says "Compra registrada. Formulário limpo."
+
+## Acceptance criteria covered
+
+From `docs/product/features/contract-payment-modalities.md`:
+
+| AC | Where |
+|---|---|
+| AC-2 (a purchase of one harvest allocated to a contract of another is `contract_harvest_mismatch`) | only contracts of the chosen harvest are offered; "Sem safra" disables the contract choice; the API's refusal under "Contrato" |
+| AC-4 (a fixation of 200 sacas at 11:00, with the lousa of R$ 120,00 from 08:00 and R$ 121,50 from 14:00 and an adicional of R$ 1,00, is a purchase at R$ 121,00, R$ 24.200,00, keeping the 08:00 entry) | "Por um contrato" a fixar with the lousa used preselected (the 08:00 entry at 11:00, or chosen from the day's list at 15:00); the summary shows R$ 121,00 / sc and R$ 24.200,00 |
+| AC-5 (a later lousa does not change the purchase) | the entry is chosen here and copied; `purchase.md` shows it |
+| AC-6 (no lousa in effect is `board_price_missing`) | the warning with "Lançar lousa", and the API's refusal |
+| AC-8 (a fixation above the producer's balance is `insufficient_stock`) | "Disponível", and the error under the quantity |
+| AC-11 (the due date by the modality) | the due-date line of the summary |
+
+Stories: "As a grain buyer, I want a producer's fixation to take the lousa in effect at that moment, so that I don't type the price, and a later change of the lousa doesn't change it." and "As a financial clerk, I want each purchase, sale, or fixation to generate its payable or receivable on the right due date, so that the cash flow is right."
+
+## Open points
+
+- The body of the request, the list of the day's lousa entries (Q36), the due date after a contract's fixed date (Q40), and a quantity above the contract (Q45) are in `design-system.md`, 14.2.
+- The harvest suggestion (the largest balance of the producer) is the screen's convenience, not a rule; the field always lets the person choose.
+- The installments' count limit (60) is the screen's.

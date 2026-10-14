@@ -1,0 +1,121 @@
+# Novo lançamento
+
+**Route:** `/financeiro/lancamentos/novo` (optional `tipo` = `entrada`, `saida`, or `transferencia`, and `conta` = an account's id) · **Layout:** App · **Users:** the financial clerk, the owner · **Permission to open:** owner or `transaction:create` (it covers the transfer too); choosing accounts and categories needs `account:read` and `category:read` · **Company kinds:** farm and grain merchant
+
+Rules: `backend/crates/finance/CLAUDE.md` (Account, Transaction, Category, Account usecases: transfer, Transaction usecases: register). Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 7.1, 7.5, 8, 9.
+
+## Purpose
+
+Register money that moved in an account without a conta behind it: a deposit, a bank fee, an interest earned, cash taken to pay a small expense, or money moved between two accounts of the company. One page, three kinds, and the form shows only the fields of the kind chosen (the same way `movement-form.md` does).
+
+A payment of a conta is not made here: it is a baixa on the conta (`settlement-dialog.md`), which makes its own lançamento. A lançamento registered here is removed from the extrato (`transactions.md`); it is never edited.
+
+## Layout
+
+```
++------------------------------------------------------------------+
+| Lançamentos / Novo lançamento                                    |
+|                                                                  |
+| Novo lançamento                                                  |
+|                                                                  |
+| Tipo de lançamento                                               |
+| (•) Entrada    ( ) Saída    ( ) Transferência entre contas       |
+| Dinheiro que entrou na conta: um depósito, por exemplo.          |
+|                                                                  |
+| Conta                                                            |
+| [ Sicredi Principal   Banco 748 · R$ 120.000,00           v ]    |
+| Valor                              Data                          |
+| [ R$ 2.300,00 ]                    [ 05/11/2026 ] [cal]          |
+| Descrição                                                        |
+| [ Depósito de venda no balcão___________________ ]               |
+| Categoria                                                        |
+| [ Outras receitas                                         v ]    |
+|                                                                  |
+|          [ Cancelar ] [ Registrar e adicionar outro ] [ Registrar entrada ] |
++------------------------------------------------------------------+
+```
+
+The transfer, desktop:
+
+```
+| Tipo de lançamento                                               |
+| ( ) Entrada    ( ) Saída    (•) Transferência entre contas       |
+| Tira o dinheiro de uma conta e põe em outra. Os dois lados      |
+| ficam registrados.                                               |
+| Sai da conta                       Entra na conta                |
+| [ Sicredi Principal          v ]   [ Caixa da balança       v ]  |
+| Valor                              Data                          |
+| [ R$ 5.000,00 ]                    [ 10/11/2026 ] [cal]          |
+| Descrição                                                        |
+| [ Transferência entre contas_____________________ ]              |
+```
+
+`max-w-2xl`. The kind group is a `RadioGroup` of three bordered options (large rows from 768 px, 44 px rows below), each with a one-line explanation under the group: Entrada "Dinheiro que entrou na conta: um depósito, por exemplo."; Saída "Dinheiro que saiu da conta sem uma conta a pagar: uma tarifa, por exemplo."; Transferência "Tira o dinheiro de uma conta e põe em outra. Os dois lados ficam registrados." With the URL's `tipo` the form of that kind is open; without it the three options show and the kind "Saída" is not preselected (the clerk chooses, because a wrong sign is the costly mistake).
+
+## Components
+
+`PageHeader` with `Breadcrumb`, `FieldGroup`, `Field`, `RadioGroup`, `AccountSelect`, `MoneyInput`, `DateInput`, `Input`, `CategorySelect`, `FormActions`, `Alert`, `Skeleton`, `Spinner`.
+
+## Fields
+
+| Label | Kinds | Type and mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|---|
+| Tipo de lançamento | all | `RadioGroup` | yes | the URL's `tipo`, else none | "Escolha o tipo de lançamento." | `direction` (`in`, `out`) or the transfer |
+| Conta | entrada, saída | `AccountSelect` | yes | the URL's `conta`, else the only account | "Escolha a conta." | `account_id` |
+| Sai da conta | transferência | `AccountSelect` | yes | the URL's `conta` | "Escolha a conta de origem." | the origin account (`account_id` of the transfer) |
+| Entra na conta | transferência | `AccountSelect` without the origin | yes | empty | "Escolha a conta de destino." · "Escolha uma conta diferente da de origem." | the destination account |
+| Valor | all | `MoneyInput` | yes | empty | "Informe o valor." · "Informe um valor maior que zero." | `amount` |
+| Data | all | `DateInput` | yes | today | "Informe a data." · "Data inválida. Use dd/mm/aaaa." · from the API: "A data não pode ser antes da abertura da conta (01/10/2026)." | `occurred_on` |
+| Descrição | all | `Input`, text, max 200 characters (a limit of the screen) | yes | empty for entrada and saída; "Transferência entre contas" for a transfer | "Informe a descrição." | `description` |
+| Categoria | entrada, saída | `CategorySelect` of receitas (entrada) or despesas (saída) | yes | empty | "Escolha a categoria." · from the API: `category_kind_mismatch` | `category_id` |
+
+- **The category follows the direction:** an entrada takes a receita and a saída a despesa (the API refuses the other: `category_kind_mismatch`). Switching the kind clears the category with a polite status "Categoria limpa: ela é de outro tipo."
+- **Under "Valor"** the account's balance now is shown ("Saldo da conta: R$ 120.000,00"), with `account:read`; for a saída or a transfer that would take it below zero, nothing blocks (an account can be negative: the module has no such rule), and a plain line says "A conta ficará com saldo negativo." in `text-muted-foreground`.
+- **The date** can not be before the account's opening date; the helper under it shows that date ("O saldo inicial desta conta é de 01/10/2026."). For a transfer, it applies to both accounts.
+- **A transfer needs two accounts**, so the option is disabled when the company has one, with the line "Cadastre outra conta para transferir." (and the link "Cadastrar conta" with `account:create`).
+- **Autofocus:** the account (or the origin of a transfer) when the company has more than one; otherwise the value.
+
+## Actions
+
+Routes follow the API's standard and are assumed until `openapi.json` has them.
+
+| Action | What it does | Call |
+|---|---|---|
+| Registrar entrada, Registrar saída, Transferir (submit; Enter) | the button is named for the kind. On 201: toast "Entrada registrada." ("Saída registrada.", "Transferência registrada."), back to `/financeiro/lancamentos` with the account and the month of the lançamento | `POST /transactions` for an entrada or a saída; `POST /accounts/{origin id}/transfer` for a transfer (finance, transaction register; account transfer) |
+| Registrar e adicionar outro | registers, shows the toast, keeps the kind, the account, and the date, clears the value, the description, and the category, and puts the focus on "Valor" | same call |
+| Cancelar | back to `/financeiro/lancamentos`; with unsaved changes, asks "Descartar as alterações?" | none |
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Opening | the kind group alone with "Escolha o tipo de lançamento para continuar." when the URL has no `tipo`; otherwise the form of that kind |
+| Loading a prefilled account | the field shows a `Skeleton` for the name |
+| Submitting | "Registrando…" with `Spinner` on the button; the form disabled |
+| 422 `invalid` | the API's message under the field in `field`; a field not in the form goes to an `Alert` at the top |
+| 422 `category_kind_mismatch` | under "Categoria": the API's message; the list is fetched again |
+| 404 `not_found` (an account or category was removed) | under the field concerned: the API's message; the picker is refreshed |
+| 403 `forbidden` | `Alert` destructive at the top with the API's message |
+| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| A picker without permission | "Você não tem permissão para ver as contas." (or "as categorias"); a required one keeps the button disabled, with an `Alert` info at the top |
+| No permission | `ForbiddenState` |
+| Success | the toasts above |
+
+## Responsive
+
+360 px: one column, every field full width at 44 px; the three kind options stacked; the origin and destination accounts stacked; `FormActions` is a sticky bottom bar with "Cancelar" and the primary button side by side; "Registrar e adicionar outro" moves to an `outline` button under the title. The pickers open as bottom sheets (6.12). The value field has `inputMode="numeric"`.
+
+## Accessibility
+
+- The kind is a `fieldset` with a legend and real radios; the explanation is tied by `aria-describedby`. When the kind changes, the fields that appear or go away are announced politely ("Campos de transferência mostrados") and focus stays on the radio the person used.
+- The balance and the "ficará com saldo negativo" lines are tied to the value field by `aria-describedby`.
+- After "Registrar e adicionar outro" focus lands on "Valor" and a polite status says "Entrada registrada. Formulário limpo."
+
+## Acceptance criteria covered
+
+None (no feature spec). Derived from Transaction and Account: a manual lançamento has an account, a direction, an amount above zero, a date not before the account's opening, a description, and a category of the matching kind; a transfer makes two lançamentos (`Out` and `In`) with the same transfer id, between two accounts of the company; both are removed together.
+
+## Open points
+
+- The body of the transfer and the route of the usecase (the docs name it `TransferBetweenAccountsUseCase` and say "any other usecase is `POST /<resource>/{id}/<action>`") are assumed; confirm in `openapi.json`.
+- Whether a transfer's description may be empty is not in the docs (the transaction requires one); the form prefills it and requires it.

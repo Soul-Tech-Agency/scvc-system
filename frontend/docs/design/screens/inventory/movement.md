@@ -55,7 +55,7 @@ Phone (360 px): the pairs stack; each line is a block: the product as a heading,
 |---|---|---|---|
 | Aconteceu em | `DateTime` | always | `occurred_at` |
 | Registrado em | `DateTime` | always | `created_at` |
-| Origem | "Manual", "Ticket", "Compra", "Compra de insumo", or "Estorno"; for "Ticket", the text is a link to `/balanca/tickets/{origin_id}` with `ticket:read` | always | `origin`, `origin_id` |
+| Origem | "Manual", "Ticket", "Compra", "Compra de insumo", or "Estorno"; for "Ticket", the text is a link to `/balanca/tickets/{origin_id}` with `ticket:read`; for "Compra", a link to `/comercial/compras/{origin_id}` with `purchase:read`; for "Compra de insumo", a link to `/financeiro/compras-de-insumos/{origin_id}` with `input_purchase:read` (without the permission each stays plain text) | always | `origin`, `origin_id` |
 | Objetivo | "Compra", "Venda", or "Correção" | a transfer inside one company | `transfer_purpose` |
 | Comprador | the partner's name | an exit with a buyer | `counterparty_id` |
 | Usado na safra | the harvest's name, as a link to `/estoque/safras/{id}/custos` (with `harvest:read`) | an exit or loss of a product that is not grain, when it says so | `used_in_harvest_id` |
@@ -87,17 +87,20 @@ The block appears when the movement is not already reversed. It is plain text, w
 
 ## Estorno
 
-The button "Estornar" opens a `Dialog` (6.5, not an `AlertDialog`, because it has a field):
+The button "Estornar" opens a `Dialog` (6.5, not an `AlertDialog`, because it has a field). The dialog is the shared component `ReverseMovementDialog` (`components/shared`): the pages of a purchase, a sale, and a purchase of supplies in finance (`screens/finance/purchase.md`, `sale.md`, `input-purchase.md`) open the same dialog on their movement, so the words are written once, here.
 
 ```
 +------------------------------------------------------------+
 | Estornar a compra de Soja?                                 |
 | O estoque volta ao que era antes. O movimento original     |
 | continua no histórico e um movimento de estorno é criado.  |
-| O financeiro cancela a compra e remove o título dela. Se o |
-| título já tem baixa, ele é mantido e marcado como          |
-| estornado. Para desfazer uma compra já paga, desfaça a     |
-| baixa antes de estornar.                                   |
+| O financeiro cancela a compra e remove a conta a pagar     |
+| dela. Se a conta já tem baixa, ela é mantida e a compra    |
+| fica como «Desfeita»: estorne antes as baixas da conta,    |
+| para ela sair junto.                                       |
+|                                                            |
+| (!) A conta a pagar desta compra tem baixa de R$ 10.980,00.|
+|     Ver a conta a pagar                                    |
 |                                                            |
 | Motivo (opcional)                                          |
 | [__________________________________________________]      |
@@ -106,11 +109,15 @@ The button "Estornar" opens a `Dialog` (6.5, not an `AlertDialog`, because it ha
 +------------------------------------------------------------+
 ```
 
-- **Title:** "Estornar {registro}?", where the registro is "a compra de {produto}", "a venda de {produto}", or "a entrada de {produto}" (entry of a purchase of supplies).
-- **Body:** the first two sentences always; the financial sentence by case: purchase as above; sale: "O financeiro cancela a venda e remove o título dela. Se o título já tem baixa, ele é mantido e marcado como estornado."; purchase of supplies: "Todas as entradas desta compra de insumo são estornadas juntas, e o financeiro cancela a compra e remove o título dela. Se o título já tem baixa, ele é mantido e marcado como estornado."
+- **Title:** "Estornar {registro}?", where the registro is "a compra de {produto}", "a venda de {produto}", or "a compra de insumos" (the entries of a purchase of supplies).
+- **Body:** the first two sentences always; the financial sentences by case (the finance rules are settled, `crates/finance/docs/stock-and-pricing.md`, step 5):
+  - **Purchase:** "O financeiro cancela a compra e remove a conta a pagar dela. Se a conta já tem baixa, ela é mantida e a compra fica como «Desfeita»: estorne antes as baixas da conta, para ela sair junto."
+  - **Sale:** "O financeiro cancela a venda e remove a conta a receber dela. Se a venda foi precificada por fixações de um contrato, a quantidade volta a ficar livre nas fixações e o valor sai da conta a receber de cada uma. Se a conta já tem baixa, ela é mantida e a venda fica como «Desfeita»: estorne antes as baixas da conta, para ela sair junto."
+  - **Purchase of supplies:** "Todas as entradas desta compra de insumos são estornadas juntas. O financeiro cancela a compra e remove a conta a pagar dela. Se a conta já tem baixa, ela é mantida e a compra fica como «Desfeita»: estorne antes as baixas da conta, para ela sair junto."
+- **The warning about a baixa** (an `Alert`, `warning`, inside the dialog): when the member has `title:read` and the dialog can find the conta of the operation, and the conta has a baixa, it says "A conta a pagar (a receber) desta compra (venda) tem baixa de {valor}. Estorne a baixa antes, para a conta sair junto." with the link "Ver a conta a pagar". It does not block the estorno: the API allows it and keeps both marked Desfeita. The page that opens the dialog passes the operation (a purchase or a purchase of supplies by the movement's `origin_id`; a sale by its movement, Q36); on the movement's own page the warning appears only when it can find it.
 - **Field:** "Motivo (opcional)", `Textarea`, 3 rows (Q20: if the API takes no reason, the field goes away).
 - **Buttons:** "Cancelar" and "Estornar" (`destructive`). Pending: "Estornando…", both disabled. The dialog does not close until the answer comes.
-- **Success:** the dialog closes; toast "{Registro} estornado." ("Compra estornada.", "Venda estornada.", "Entrada estornada."); the page reloads with the badge "Estornado" and the link to the reversal; the "Estornar" button and the "Como corrigir" block are gone.
+- **Success:** the dialog closes; toast "{Registro} estornado." ("Compra estornada.", "Venda estornada.", "Compra de insumos estornada."); the page reloads with the badge "Estornado" and the link to the reversal; the "Estornar" button and the "Como corrigir" block are gone.
 - **Errors, inside the dialog as an `Alert` (destructive) with the API's message:** `insufficient_stock`, with the extra line "O estoque já não tem a quantidade. Por exemplo, o grão comprado já foi vendido."; `movement_not_reversible` ("Este movimento não pode ser estornado." or the API's text); any other error as in section 9.
 
 ## Actions
@@ -151,5 +158,5 @@ None (no feature spec). Derived from the inventory rules: a movement is never ed
 ## Open points
 
 - The reason (Q20) and the reversed mark (Q21) are in `design-system.md`, 14.2.
-- The sentences about what `finance` does on an estorno follow the inventory doc and the finance rules that exist today; they are provisional until the finance screens (#9) are designed.
+- The sentences about what `finance` does on an estorno are settled with the finance screens (#9): the purchase, the sale, and the purchase of supplies are canceled and their conta is removed, or both are kept as «Desfeita» when the conta has a baixa; the finance pages say the same in their "Como corrigir" blocks. What a person does with a conta kept that way is Q38 in `design-system.md`.
 - A movement of a ticket links to the ticket page (`screens/weighing/ticket.md`), where "Desfazer lançamento" reverses it through `weighing`.

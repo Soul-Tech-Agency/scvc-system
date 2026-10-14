@@ -1,0 +1,220 @@
+# Uma retirada
+
+**Route:** `/comercial/retiradas/{id}` · **Layout:** App · **Users:** the office clerk and the grain buyer (set the fee, say a retirada is not charged), the owner or manager · **Permission to open:** owner or `withdrawal:read`; the actions need `withdrawal:update` · **Company kinds:** farm and grain merchant
+
+Rules: `backend/crates/finance/CLAUDE.md` (Withdrawal, Settings, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement step 4 and 5, Titles), `backend/crates/inventory/CLAUDE.md` (Reversing a movement). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
+
+## Purpose
+
+Show one retirada completely and say, in one block at the top, whether the fee was charged and what conta it made. A retirada is a producer taking his own grain out; the fee is the drying and cleaning fee per saca. The page does two things while the conta has no baixa: **define the fee** (when the company had none, or when this retirada needs another) and **not charge it**.
+
+It follows the anatomy of 6.15.
+
+## Layout
+
+Desktop, a retirada with the fee defined:
+
+```
++------------------------------------------------------------------------------+
+| Retiradas / Retirada de Milho                                                |
+|                                                                              |
+| Retirada de Milho  [Taxa definida]                       [Mais ações v]      |
+| João da Silva · 14/10/2026                                                   |
+|                                                                              |
+| +--------------------------------------------------------------------------+ |
+| | (v) Taxa definida                                                        | |
+| |     A retirada está registrada: R$ 900,00 a receber de João da Silva,    | |
+| |     com a taxa de R$ 3,00 por saca.                                      | |
+| |     Ver a conta a receber                         [ Definir taxa ]       | |
+| +--------------------------------------------------------------------------+ |
+|                                                                              |
+| A retirada                                                                   |
+|   Produtor     João da Silva                                                 |
+|   Produto      Milho                                                         |
+|   Safra        Milho 2025                                                    |
+|   Quantidade   300,00 sc  (18.000 kg)                                        |
+|   Data         14/10/2026                                                    |
+|   Taxa         R$ 3,00 / sc                                                  |
+|   Valor        R$ 900,00                                                     |
+|   Origem       Ticket 48213                                                  |
+|                                                                              |
+| No financeiro e no estoque                                                   |
+|   Conta a receber  Taxa de secagem e limpeza de Milho em 14/10/2026 · vence em 14/10/2026 [Em aberto] |
+|   Movimento        Ver o movimento                                           |
+|   Ticket           Ver o ticket 48213                                        |
+|                                                                              |
+| Como corrigir                                                                |
+|   Esta retirada veio de um ticket da balança. Para desfazer, desfaça o       |
+|   lançamento no ticket.                                  [ Ver o ticket ]    |
+|                                                                              |
+| Ver o histórico desta retirada                                               |
++------------------------------------------------------------------------------+
+```
+
+`max-w-3xl`. The title is "Retirada de {produto}". Phone (360 px): the status block first (`text-base`, buttons full width), the pairs stack.
+
+## Components
+
+`PageHeader` with `Breadcrumb`, `Alert` (the status block, with `AlertTitle` as an `h2`), `Badge` (6.9), `LabeledValue` (`dl`), `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (the fee), `ConfirmDialog` (`simple`: não cobrar), `MoneyInput`, `Skeleton`, `RequirePermission`.
+
+## Header
+
+| Part | Content |
+|---|---|
+| Breadcrumb | "Retiradas / Retirada de {produto}"; below 640 px a single link "Retiradas" |
+| Title | "Retirada de {produto}" |
+| Badge | the situation (6.9: Sem taxa, Taxa definida, Não cobrada, Desfeita) |
+| Description | "{produtor} · {data}" |
+| Menu "Mais ações" | "Definir taxa" (owner or `withdrawal:update`; Sem taxa or Taxa definida; disabled with "A cobrança já tem baixa." when it has one); "Ver o ticket" (owner or `ticket:read`); "Ver o movimento" (owner or `movement:read`); "Ver conta a receber" (owner or `title:read`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Não cobrar" (owner or `withdrawal:update`, `text-destructive`; Sem taxa or Taxa definida; disabled with "A cobrança já tem baixa." when it has one) |
+
+## The status block
+
+One block, always first; its title is the situation's word with the hidden prefix "Situação: ". The variant follows 6.15.
+
+| Situation | Sentence | Buttons |
+|---|---|---|
+| Sem taxa | "A retirada ainda não tem taxa, então não gerou conta a receber." then "O que falta:" and the list "A taxa de secagem e limpeza por saca." When the company has no default fee, a line adds "A taxa padrão ainda não foi definida em Configurações." with the link "Definir a taxa padrão" for an owner (to `/financeiro/configuracoes`), or "Peça a um dono da companhia para definir a taxa padrão." for the others | "Definir taxa" (`default`; owner or `withdrawal:update`) |
+| Taxa definida, value above zero | "A retirada está registrada: {valor} a receber de {produtor}, com a taxa de {taxa} por saca." and the link "Ver a conta a receber" | "Definir taxa" (`outline`; unless the conta has a baixa) |
+| Taxa definida, value zero | "A taxa é R$ 0,00, então não há cobrança." | "Definir taxa" (`outline`) |
+| Não cobrada | "Esta retirada não é cobrada. A conta a receber foi removida." | none |
+| Desfeita | `warning`: "O estoque desfez o movimento desta retirada, mas a conta a receber já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a receber" | none |
+
+## Content below the block
+
+### A retirada
+
+| Label | Content | API field |
+|---|---|---|
+| Produtor | the name as a link to `/parceiros/{id}` (with `partner:read`) | `producer` |
+| Produto | the name as a link to `/estoque/produtos/{id}` (with `product:read`) | `product` |
+| Safra | the name as a link to `/estoque/safras/{id}` (with `harvest:read`), or "Sem safra" | `harvest` |
+| Quantidade | `Quantity` in sacas with the kilos beside it | `quantity` |
+| Data | `withdrawn_on` | `withdrawn_on` |
+| Taxa | `Money` with `per="sc"`; "—" while Sem taxa | `charge.fee_per_sack` |
+| Valor | `Money` | `charge.value` |
+| Origem | "Ticket {código}" (a link with `ticket:read`) or "Saída manual" | `ticket`, `movement` |
+
+### No financeiro e no estoque
+
+| Label | Content | API field |
+|---|---|---|
+| Conta a receber | the description as a link to `/financeiro/contas-a-receber/{id}`, "vence em {data}", and the situation badge. "Ainda não há: ela nasce quando a taxa for definida." while Sem taxa; "Não há: a taxa é R$ 0,00." for a zero fee; "Removida." when Não cobrada | `title` |
+| Movimento | "Ver o movimento" (a link with `movement:read`) | `movement` |
+| Ticket | "Ver o ticket {código}" (a link with `ticket:read`; a grain merchant only) | `ticket` |
+
+### Como corrigir
+
+| The retirada | Text | Action |
+|---|---|---|
+| Sem taxa | "Defina a taxa para gerar a conta a receber, ou diga que esta retirada não é cobrada." | "Definir taxa", "Não cobrar" |
+| Taxa definida | "Você pode mudar a taxa ou deixar de cobrar enquanto a conta não tem baixa." | "Definir taxa", "Não cobrar" |
+| Taxa definida, and the conta has a baixa | "A conta a receber já tem baixa. Para mudar a taxa, estorne a baixa antes." | the link "Ver a conta a receber" |
+| From a ticket | "Esta retirada veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a retirada e remove a conta a receber." | the link "Ver o ticket" (with `ticket:read`; without it the text stays and there is no link) |
+| From a manual exit | "Esta saída foi registrada à mão e não pode ser estornada. Para corrigir o estoque, registre um ajuste ou uma transferência de correção." | the links "Registrar ajuste" and "Registrar transferência" (with `movement:create`) |
+| Não cobrada | "Nada a corrigir." | none |
+| Desfeita | "Estorne as baixas da conta a receber." | the link "Ver a conta a receber" |
+
+## Dialog: Definir taxa
+
+```
++--------------------------------------------------------------+
+| Definir a taxa da retirada de Milho                     [x]  |
+| João da Silva · 300,00 sc · 14/10/2026                       |
+|                                                              |
+| Taxa de secagem e limpeza                                    |
+| [ R$ 3,00 ] por saca                                         |
+| A taxa padrão da companhia é R$ 3,00 por saca. Mude só       |
+| nesta retirada, por exemplo para não cobrar o grão que o     |
+| produtor comprou para retirar.                               |
+|                                                              |
+| Valor: R$ 900,00. A conta a receber vence em 14/10/2026.     |
+|                                                              |
+|                         [ Cancelar ] [ Definir taxa ]        |
++--------------------------------------------------------------+
+```
+
+`sm:max-w-md`. Below 640 px it is full width with 16 px margins and a stacked footer, the confirm on top (6.4).
+
+| Label | Type and mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|
+| Taxa de secagem e limpeza | `MoneyInput` with the addon "por saca", zero allowed | yes | the retirada's current fee, else the company's default, else empty | "Informe a taxa. Use R$ 0,00 para não cobrar." | `fee_per_sack` (cents) |
+
+- **The line under the field** is the value (`valueOf`, 7.1) and the due date, which is the retirada's date. With R$ 0,00: "Com taxa de R$ 0,00 não há conta a receber." (the module makes no conta for a value of zero). It is a preview; the API values the retirada and makes or updates the conta.
+- **The default** is read from the settings (any member can read them). When the company has none, the helper says "A companhia ainda não definiu a taxa padrão. Você pode defini-la em Configurações." (a link for an owner).
+- **Zero and "Não cobrar" both end with no conta,** but they read differently in the list: a fee of R$ 0,00 keeps the retirada as "Taxa definida", and "Não cobrar" marks it "Não cobrada".
+- Autofocus: the fee. Enter submits.
+
+| Action | What it does | Call |
+|---|---|---|
+| Definir taxa (submit) | on 200 the dialog closes, toast "Taxa definida.", the page asks for the retirada again; the conta is made or updated by the API | `PATCH /withdrawals/{id}` with `fee_per_sack` (finance, withdrawal update; assumed body) |
+| Cancelar, `X`, Esc | closes with no question | none |
+
+Errors: `title_has_settlements` as an `Alert` destructive inside the dialog: the API's message and the line "Estorne a baixa da conta a receber antes de mudar a taxa." with the link "Ver a conta a receber"; the rest as in section 9.
+
+## Não cobrar (`ConfirmDialog`, `simple`)
+
+```
++--------------------------------------------------------------+
+| Não cobrar esta retirada?                                    |
+| A retirada fica marcada como não cobrada e a conta a receber |
+| dela é removida. O estoque não muda. Só é possível enquanto  |
+| a conta não tem baixa.                                       |
+|                                                              |
+|                     [ Cancelar ] [ Não cobrar ]              |
++--------------------------------------------------------------+
+```
+
+- The confirm is `destructive`: "Não cobrar"; pending "Salvando…", both buttons disabled.
+- **Success:** toast "Retirada não cobrada."; the badge becomes Não cobrada. **Error:** `title_has_settlements` as an `Alert` inside the dialog, as above; the rest as in section 9.
+- Call: `POST /withdrawals/{id}/cancel` (finance, cancel withdrawal; assumed route).
+
+## Actions
+
+Routes follow the API's standard and are assumed until `openapi.json` has them.
+
+| Action | What it does | Call |
+|---|---|---|
+| Open the page | loads the retirada with its charge, conta, and movement | `GET /withdrawals/{id}` (finance, withdrawal get) |
+| Definir taxa | the dialog above | `PATCH /withdrawals/{id}` |
+| Não cobrar | the confirmation above | `POST /withdrawals/{id}/cancel` |
+| Ver o ticket; Ver o movimento; Ver a conta; Ver histórico | navigate | none |
+
+## What the response must carry
+
+Designed with the recommended option of Q34.
+
+| Part | Needed |
+|---|---|
+| Retirada | `producer: { id, name }`, `product`, `harvest`, `quantity`, `withdrawn_on`, `status`, `ticket: { id, scale_code }` or null, `movement: { id, kind, origin }`, `charge: { fee_per_sack, value }` or null |
+| Conta | `title: { id, description, status, next_due_on, has_settlements }` or null |
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading | the breadcrumb and the title area at once; then the skeleton of the status block and of a `dl` |
+| Loaded | as in the layout |
+| Not found | `Not found` state (6.7): "Registro não encontrado", button "Voltar para retiradas" |
+| Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
+| No permission | `ForbiddenState` |
+| A name the member may not open | plain text instead of the link |
+| Success | the toasts of the actions and the new state of the page |
+
+## Responsive
+
+360 px as above. Dialogs are full width with 16 px margins and stacked footers. The menu opens as a normal dropdown with items at least 44 px high.
+
+## Accessibility
+
+- `h1` "Retirada de Milho" (`<title>` "Retirada de Milho · {APP_NAME}"); the status block title and the sections are `h2`; the pairs are `dl`.
+- The situation is a word with an icon in the block and in the header; the block's variant color is a second signal. The list "O que falta" is a real list.
+- Disabled items keep their reason as visible text. Dialogs return focus to the button that opened them, or to the status block's heading when that button is gone.
+
+## Acceptance criteria covered
+
+None (no feature spec). Derived from `Withdrawal`: `charge` starts as the default fee and can change while the conta has no baixa; without a fee it is Pending; a retirada valued at 0 makes no conta; `cancel` removes the conta when it has no baixa; a retirada is undone by reversing its movement, and the conta is removed, or kept with the retirada marked Reverted when it has a baixa.
+
+## Open points
+
+- Names, the charge, and the conta (Q34), and a conta kept by an undone retirada (Q38) are in `design-system.md`, 14.2.
+- The body of `PATCH /withdrawals/{id}` and the route of the cancel are assumed.

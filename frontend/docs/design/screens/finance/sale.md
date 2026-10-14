@@ -1,0 +1,274 @@
+# Uma venda
+
+**Route:** `/comercial/vendas/{id}` · **Layout:** App · **Users:** the grain buyer and the office clerk (defines the buyer and the price of a sale that waits, checks the receivables), the owner or manager · **Permission to open:** owner or `sale:read`; the actions need `sale:update` (define the buyer and the price, cancel the sale) and `movement:create` (estornar) · **Company kinds:** farm and grain merchant
+
+Rules: `backend/crates/finance/CLAUDE.md` (Sale, Fixation, Contract, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement, Pricing, Items, Later, Titles), `backend/crates/inventory/CLAUDE.md` (Reversing a movement, Transfer purposes). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.13, 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
+
+## Purpose
+
+Show one sale completely and say, in one block at the top, whether it already made its conta a receber, what is missing if not, and what to do. A sale is created by the stock and priced by one of three things: a price typed here, a sale contract (a fixed price, or the prices of its fixations), or, for a sale to a producer, the lousa plus the acréscimo da retirada. The page does the one thing a sale needs from a person: while it is **Pendente**, define its buyer and its price, or say it was not a sale.
+
+It follows the anatomy of 6.15.
+
+## Layout
+
+Desktop, a sale of a contract a fixar, partly priced (the example of AC-9: the 600 delivered sacas are priced by a fixation, the 400 delivered later wait):
+
+```
++------------------------------------------------------------------------------+
+| Vendas / Venda de Soja                                                       |
+|                                                                              |
+| Venda de Soja  [Pendente]                                [Mais ações v]      |
+| Empresa B · 14/03/2026                                                       |
+|                                                                              |
+| +--------------------------------------------------------------------------+ |
+| | (!) Pendente                                                             | |
+| |     A venda ainda não tem preço em 400,00 sc, então essa parte não       | |
+| |     gerou conta a receber.                                               | |
+| |     O que falta:                                                         | |
+| |       • O preço de 400,00 sc: elas esperam uma fixação do contrato com   | |
+| |         Empresa B.                                                       | |
+| |     [ Registrar fixação no contrato ]                                    | |
+| +--------------------------------------------------------------------------+ |
+|                                                                              |
+| A venda                                                                      |
+|   Comprador    Empresa B                                                     |
+|   Produto      Soja                                                          |
+|   Safra        Soja 2025/26                                                  |
+|   Quantidade   1.000,00 sc  (60.000 kg)                                      |
+|   Data         14/03/2026                                                    |
+|   Contrato     Contrato de venda · Empresa B (10.000,00 sc, a fixar)         |
+|   Origem       Ticket 48230                                                  |
+|                                                                              |
+| Valores                                                                      |
+| +--------------------------------------------------------------------------+ |
+| | Quantidade   Preço             De onde vem o preço          Valor         | |
+| | 600,00 sc    R$ 130,00 / sc    Fixação de 10/03/2026        R$ 78.000,00 | |
+| | 400,00 sc    —                 Sem preço                    —             | |
+| | Valor da parte com preço                                    R$ 78.000,00 | |
+| +--------------------------------------------------------------------------+ |
+|                                                                              |
+| No financeiro e no estoque                                                   |
+|   Contas a receber  O valor está na conta da fixação:                        |
+|                     Fixação de Soja em 10/03/2026 · R$ 78.000,00 [Em aberto] |
+|   Movimento         Ver o movimento                                          |
+|   Ticket            Ver o ticket 48230                                       |
+|                                                                              |
+| Como corrigir                                                                |
+|   (texto conforme a origem; ver abaixo)                                      |
+|                                                                              |
+| Ver o histórico desta venda                                                  |
++------------------------------------------------------------------------------+
+```
+
+`max-w-3xl`; the table may use the full width. A sale with a typed price, a fixed contract, or the lousa has one row in "Valores" and one conta a receber (a link to it, with its value and situation). The title is "Venda de {produto}"; a sale without a buyer says "Sem comprador" in the description.
+
+Phone (360 px): the status block comes first and is the largest thing on the page (`text-base`, buttons full width); the pairs stack; "Valores" becomes one block per item (quantity and price on a line, the origin of the price below, the value last).
+
+## Components
+
+`PageHeader` with `Breadcrumb`, `Alert` (the status block, with `AlertTitle` as an `h2`), `Badge` (6.9), `LabeledValue` (`dl`), `Table`, `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (define buyer and price), `ConfirmDialog` (`simple`: cancelar venda), `ReverseMovementDialog` (`components/shared`), `PartnerCombobox`, `ContractSelect`, `MoneyInput`, `Skeleton`, `RequirePermission`.
+
+## Header
+
+| Part | Content |
+|---|---|
+| Breadcrumb | "Vendas / Venda de {produto}"; below 640 px a single link "Vendas" |
+| Title | "Venda de {produto}" |
+| Badge | the situation (6.9: Pendente, Precificada, Cancelada, Desfeita) |
+| Description | "{comprador} · {data}", or "Sem comprador · {data}" |
+| Button "Definir comprador e preço" | `default`; owner or `sale:update`; only while Pendente. It is also in the status block, next to the words that explain it, and the header shows it only on phones |
+| Menu "Mais ações" | "Ver o ticket" (owner or `ticket:read`; when it came from one); "Ver o movimento" (owner or `movement:read`); "Ver conta a receber" (when there is one); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Cancelar venda" (owner or `sale:update`, `text-destructive`; only while Pendente); "Estornar venda" (owner or `movement:create`, `text-destructive`; only for a Precificada sale that came from a sale transfer) |
+
+## The status block
+
+One block, always first. Its title is the situation's word, with the hidden prefix "Situação: ". The variant follows 6.15.
+
+| Situation | Sentence | Buttons |
+|---|---|---|
+| Pendente | "A venda ainda não gerou conta a receber." (or, when part is priced, "A venda ainda não tem preço em {x} sc, então essa parte não gerou conta a receber.") then "O que falta:" and a list with one item per missing thing (below) | "Definir comprador e preço" (`default`), and, for a missing price of a contract a fixar, "Registrar fixação no contrato" (`outline`, a link to the contract, with `contract:read`) |
+| Precificada | "A venda está registrada: {valor} a receber de {comprador}." and the link(s) to the conta(s) | none |
+| Cancelada | "Esta venda foi cancelada e não gera conta a receber." | none |
+| Desfeita | `warning`: "O estoque desfez o movimento desta venda, mas a conta a receber já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a receber" | none |
+
+**What is missing** (worked out from the sale: no buyer; an item with no price):
+
+| Missing | Item | Note |
+|---|---|---|
+| the buyer | "O comprador." | |
+| the price, with no contract | "O preço: digite o preço do comprador, ou escolha um contrato de venda." | |
+| the price, with a contract a fixar | "O preço de {x} sc: elas esperam uma fixação do contrato com {parceiro}." | |
+| the price, a sale to a producer that came from a transfer and has no lousa to use | "O preço: não havia lousa de {produto} em vigor naquele momento." and the line "Se o preço é a lousa, lance a lousa de {produto} para aquele horário: a venda é precificada sozinha." with the button "Lançar lousa" (owner or `board_price:create`, opens the dialog of `board-prices.md`) | the screen knows the sale came from a transfer from the movement; without it, the line is not shown |
+
+**Waiting:** after the dialog or a fixation, the sale is priced in the same transaction as the change, so the page does not wait; it asks for the sale again once and shows the result. After a lousa is posted from here, the sale is priced by the same rule, and the page asks for it again every 5 seconds for up to 30 seconds (6.13) and says when it settles.
+
+## Content below the block
+
+### A venda
+
+| Label | Content | API field |
+|---|---|---|
+| Comprador | the name as a link to `/parceiros/{id}` (with `partner:read`); "Sem comprador" when none | `buyer` |
+| Produto | the name as a link to `/estoque/produtos/{id}` (with `product:read`) | `product` |
+| Safra | the name as a link to `/estoque/safras/{id}` (with `harvest:read`), or "Sem safra" | `harvest` |
+| Quantidade | `Quantity` in sacas with the kilos beside it | `quantity` |
+| Data | `sold_on` | `sold_on` |
+| Contrato | "Contrato de venda · {parceiro}" with its quantity and price, as a link to `/comercial/contratos/{id}` (with `contract:read`); absent without a contract | `contract` |
+| Origem | "Ticket {código}" (a link with `ticket:read`), "Venda a produtor (transferência no estoque)", or "Saída manual" | `ticket`, `movement` |
+
+### Valores
+
+One row per item, `text-base`, right-aligned numbers.
+
+| Column | Content | API field |
+|---|---|---|
+| Quantidade | `Quantity` in sacas | `items[].quantity` |
+| Preço | `Money` with `per="sc"`; "—" when the item has none | `items[].price_per_sack` |
+| De onde vem o preço | "Preço digitado" · "Preço do contrato" · "Fixação de {data}" (a link to the contract) · "Lousa de {preço} (desde {data e hora}) mais acréscimo da retirada de {acréscimo}" · "Sem preço" (a contract a fixar: "Sem preço: espera uma fixação") | `price_per_sack` of the sale, `contract`, `items[].fixation`, `items[].board_price_id` and the entry's price and `effective_at` |
+| Valor | `Money`; "—" when the item has no price | `items[].value` |
+
+The last row, "Valor da parte com preço", is the sum of the items that have one. For a sale to a producer by the lousa, a line under the table says "A lousa muda ao longo do dia. Esta venda guarda a que usou." (the same rule as the purchase's).
+
+### No financeiro e no estoque
+
+| Label | Content | API field |
+|---|---|---|
+| Conta a receber | the description as a link to `/financeiro/contas-a-receber/{id}` with its value and situation badge. For a sale priced by fixations there is no conta of its own: "O valor está na conta da fixação:" and one line per fixation that priced an item. "Ainda não há: ela nasce quando a venda tiver comprador e preço." while Pendente | `title`, `items[].fixation.receivable` |
+| Movimento | "Ver o movimento" (a link with `movement:read`) | `movement` |
+| Ticket | "Ver o ticket {código}" (a link with `ticket:read`; a grain merchant only) | `ticket` |
+
+### Como corrigir
+
+| The sale | Text | Action |
+|---|---|---|
+| Pendente | "Defina o comprador e o preço para gerar a conta a receber. Se esta saída não foi uma venda (uma doação, um consumo), cancele a venda: ela não gera cobrança e o estoque não muda." | "Definir comprador e preço", "Cancelar venda" |
+| Precificada, from a ticket | "Esta venda veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e remove a conta a receber." | the link "Ver o ticket" (with `ticket:read`; without it the text stays and there is no link) |
+| Precificada, from a sale transfer | "Se esta venda foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a receber é removida." | "Estornar venda" |
+| Precificada, from a manual exit | "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção." | the links "Registrar ajuste" and "Registrar transferência" (with `movement:create`) |
+| Precificada, and a conta has a baixa | the text above and an `Alert` (warning): "A conta a receber desta venda tem baixa. Estorne a baixa antes, para a conta sair junto: senão a venda fica como «Desfeita» e a conta é mantida." | the same action stays available |
+| Cancelada | "Nada a corrigir: esta venda não vale." | none |
+| Desfeita | "Estorne as baixas da conta a receber." | the link "Ver a conta a receber" |
+
+## Dialog: Definir comprador e preço
+
+```
++--------------------------------------------------------------+
+| Definir o comprador e o preço                           [x]  |
+| 450,00 sc de Milho · Milho 2025 · 11/03/2026                 |
+|                                                              |
+| Comprador                                                    |
+| [ Escolha o comprador                                    v ] |
+|                                                              |
+| Como cobrar                                                  |
+| (•) Preço digitado       ( ) Contrato de venda               |
+| Preço por saca                                               |
+| [ R$ 58,00 ] por saca                                        |
+|                                                              |
+| Valor: R$ 26.100,00. A conta a receber vence em 11/03/2026.  |
+|                                                              |
+|                  [ Cancelar ] [ Definir comprador e preço ]  |
++--------------------------------------------------------------+
+```
+
+`sm:max-w-lg`. Below 640 px it is full width with 16 px margins and a stacked footer, the confirm on top (6.4).
+
+| Label | Type and mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|
+| Comprador | `PartnerCombobox` | yes | the sale's buyer, when it has one | "Escolha o comprador." | `buyer_id` |
+| Como cobrar | `RadioGroup`: "Preço digitado", "Contrato de venda" | yes | "Preço digitado"; "Contrato de venda" when the sale already has a contract | "Escolha como cobrar." | the shape of the price (below) |
+| Preço por saca | `MoneyInput` with the addon "por saca" | when "Preço digitado" | empty | "Informe o preço por saca." · "Informe um valor maior que zero." | `price_per_sack` (cents) |
+| Contrato | `ContractSelect`: the buyer's open **sale** contracts for the product and the sale's harvest | when "Contrato de venda" | the only one, when there is one | "Escolha o contrato." · from the API: `contract_harvest_mismatch` | `contract_id` |
+
+- **Contract a fixar chosen:** the line says "O preço virá das fixações do contrato. A parte sem fixação continua pendente." With a fixed contract: "Preço do contrato: R$ 65,00 / sc." and the value.
+- **The contracts offered** are only those of the sale's harvest. With none: "Nenhum contrato aberto de {comprador} para a safra {safra}." If the sale has no harvest: "Esta venda saiu sem safra, e contratos são de uma safra." And, in both cases, "Se a venda saiu de outra safra, corrija a safra no estoque: no ticket, desfaça o lançamento e relance com a safra do contrato." (`contract_harvest_mismatch` explains why, from the module).
+- **The line under the fields** is the value (`valueOf`, 7.1) and when the conta falls due: with a typed price, the date of the sale; with a contract, by its modality (the table in `purchase-form.md`, with "cobrada" for a receivable). It is a preview; the API prices.
+
+| Action | What it does | Call |
+|---|---|---|
+| Definir comprador e preço (submit) | on 200 the dialog closes; toast "Venda precificada." when the sale became Precificada, otherwise "Alterações salvas."; the page asks for the sale again | `PATCH /sales/{id}` with `buyer_id` and either `price_per_sack` or `contract_id` (finance, sale update; the body is assumed) |
+| Cancelar, `X`, Esc | closes with no question | none |
+
+Errors: `sale_not_pending` as an `Alert` destructive inside the dialog ("Esta venda já foi precificada.") with "Atualizar"; `contract_harvest_mismatch` under "Contrato"; the rest as in section 9.
+
+## Cancelar venda (`ConfirmDialog`, `simple`)
+
+```
++--------------------------------------------------------------+
+| Cancelar esta venda?                                         |
+| A saída de 450,00 sc de Milho não foi uma venda. A venda é   |
+| cancelada e não gera conta a receber. O estoque não muda.    |
+|                                                              |
+|                     [ Voltar ] [ Cancelar venda ]            |
++--------------------------------------------------------------+
+```
+
+- Because the action is named "Cancelar venda", the dismiss button is "Voltar" (6.5).
+- The confirm is `destructive`; pending "Cancelando…", both buttons disabled. **Success:** toast "Venda cancelada."; the badge becomes Cancelada. **Error:** `sale_not_pending` as an `Alert` inside the dialog with "Atualizar"; the rest as in section 9.
+- Call: `POST /sales/{id}/cancel` (finance, cancel sale; assumed route).
+
+## Estornar venda
+
+Opens the `ReverseMovementDialog` (kind "sale") of `screens/inventory/movement.md` on the sale's movement, with its sentences about what the financeiro does; the dialog is the same one the movement's page uses. It is offered only for a sale that came from a sale transfer; a sale from a ticket is undone from the ticket. Call: `POST /movements/{id}/reverse`.
+
+## Actions
+
+Routes follow the API's standard and are assumed until `openapi.json` has them.
+
+| Action | What it does | Call |
+|---|---|---|
+| Open the page | loads the sale with its items, buyer, contract, contas, and movement | `GET /sales/{id}` (finance, sale get) |
+| Definir comprador e preço | the dialog above | `PATCH /sales/{id}` |
+| Cancelar venda | the confirmation above | `POST /sales/{id}/cancel` |
+| Estornar venda | the stock's estorno | `POST /movements/{id}/reverse` |
+| Lançar lousa | opens the dialog of `board-prices.md` | `POST /board-prices` |
+| Registrar fixação no contrato | goes to the contract | none |
+| Ver o ticket; Ver o movimento; Ver as contas; Ver histórico | navigate | none |
+
+## What the response must carry
+
+Designed with the recommended option of Q34.
+
+| Part | Needed |
+|---|---|
+| Sale | `buyer: { id, name }` or null, `product`, `harvest`, `quantity`, `sold_on`, `status`, `contract: { id, partner, quantity, pricing, price_per_sack }` or null, `price_per_sack` (typed) or null, `ticket: { id, scale_code }` or null, `movement: { id, kind, origin }` |
+| Item | `quantity`, `price_per_sack`, `value`, `fixation: { id, fixed_on, receivable: { id, amount, status } }` or null, `board_price_id` with the entry's price and `effective_at` |
+| Conta | `title: { id, description, amount, status, has_settlements }` or null |
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading | the breadcrumb and the title area at once; then the skeleton of the status block, of a `dl`, and of the table |
+| Loaded | as in the layout |
+| Not found | `Not found` state (6.7): "Registro não encontrado", button "Voltar para vendas" |
+| Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
+| No permission | `ForbiddenState` |
+| A name the member may not open | plain text instead of the link |
+| Success | the toasts of the actions and the new state of the page |
+
+## Responsive
+
+360 px as above. Dialogs are full width with 16 px margins and stacked footers; the buyer and contract pickers open as bottom sheets (6.12). The menu opens as a normal dropdown with items at least 44 px high.
+
+## Accessibility
+
+- `h1` "Venda de Soja" (`<title>` "Venda de Soja · {APP_NAME}"); the status block title and the sections are `h2`; the pairs are `dl`; the table has a hidden `caption` "Valores da venda"; the "Valor da parte com preço" row is the `tfoot`.
+- The situation is a word with an icon in the block and in the header; the block's variant color is a second signal. The list "O que falta" is a real list.
+- Dialogs return focus to the button that opened them, or to the status block's heading when that button is gone.
+
+## Acceptance criteria covered
+
+From `docs/product/features/contract-payment-modalities.md`:
+
+| AC | Where |
+|---|---|
+| AC-9 (a fixation of 1.000 sacas at R$ 130,00 with 600 sacas delivered prices the 600 and makes one receivable; a later delivery of 400 raises it) | "Valores": the priced part with "Fixação de …", the part that waits, and the conta of the fixation in "No financeiro" |
+| AC-2 (a sale of one harvest allocated to a contract of another is `contract_harvest_mismatch`) | the contract picker offers only the sale's harvest; the note on how to fix the harvest |
+| AC-11 (the due date by the modality) | the due-date line of the dialog and the conta's page |
+
+Derived from the finance rules: a sale gets its price from a typed price, a sale contract, or (for a producer) the lousa plus the markup; it is Priced when it has a buyer and every item has a price; `update` and `cancel` only while Pending (`sale_not_pending`); a sale is undone by reversing its movement, and the conta is removed, or kept with the sale marked Reverted when it has a baixa.
+
+## Open points
+
+- Names, the movement's kind, the items, and the contas (Q34), the `ticket_id` and `contract_id` filters (Q36), a conta kept by an undone sale (Q38), and a quantity above the contract (Q45) are in `design-system.md`, 14.2.
+- The body of `PATCH /sales/{id}` and the route of the cancel are assumed.

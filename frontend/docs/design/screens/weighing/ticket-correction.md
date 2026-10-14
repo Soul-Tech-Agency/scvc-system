@@ -246,7 +246,7 @@ From `docs/product/features/ticket-correction.md`:
 | AC-12 (a key gets 403) | no interface: the page is for people |
 | AC-13 (a removed ticket is 404) | the not-found state |
 | AC-14 (the audit holds the whole ticket before and after) | `ticket.md` links to the audit; personal data is anonymized there |
-| AC-15 (finance cancels and recreates after revert, update, repost) | the sentence in the undo confirmation (`ticket.md`) |
+| AC-15 (finance cancels and recreates after revert, update, repost) | the financial paragraph of the undo confirmation (`ticket.md`, settled with the finance screens); the new sale is made from the new movement and does not carry the typed price of the old one (`screens/finance/sale.md`) |
 
 From `docs/product/features/third-party-weighing.md`:
 

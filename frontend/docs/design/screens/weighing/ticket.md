@@ -132,7 +132,7 @@ Phone (360 px): the title is two lines (code, then the badges); "Corrigir" and t
 | Badges | direction (Entrada or Saída), the situation, and the marks "Corrigido" and "Avulsa" that apply (6.9) |
 | Description | on a corrected ticket: "Corrigido em {data hora} por {nome}. Ver correções" (the link scrolls to "Correções"); "Ex-membro" when the person is gone |
 | Button "Corrigir" | `outline`; owner or `ticket:update`; goes to `/balanca/tickets/{id}/corrigir` |
-| Menu "Mais ações" (`MoreHorizontal`) | "Marcar como avulsa" / "Desmarcar pesagem avulsa" (owner or `ticket:update`; disabled with the second line "Desfaça o lançamento antes." while the ticket is in the stock); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `ticket:delete`, `text-destructive`; disabled with "Desfaça o lançamento antes." while the ticket is in the stock) |
+| Menu "Mais ações" (`MoreHorizontal`) | "Marcar como avulsa" / "Desmarcar pesagem avulsa" (owner or `ticket:update`; disabled with the second line "Desfaça o lançamento antes." while the ticket is in the stock); "Registrar frete" (owner or `freight:create`; goes to `/financeiro/fretes/novo?ticket={id}`, `screens/finance/freight-form.md`); "Ver fretes do ticket" (owner or `freight:read`; goes to `/financeiro/fretes?ticket={id}`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `ticket:delete`, `text-destructive`; disabled with "Desfaça o lançamento antes." while the ticket is in the stock) |
 
 The stock actions (link, relaunch, undo the launch) are not in the header: they live in the status block, next to the words that explain them.
 
@@ -281,10 +281,16 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 ```
 +--------------------------------------------------------------+
 | Desfazer o lançamento do ticket 48213?                       |
-| O estoque desfaz a entrada de 18.000 kg e o movimento        |
+| O estoque desfaz a saída de 18.000 kg e o movimento          |
 | continua no histórico. O ticket fica aqui, pronto para ser   |
-| corrigido e relançado. O financeiro desfaz o que esse        |
-| movimento tiver criado.                                      |
+| corrigido e relançado.                                       |
+|                                                              |
+| O financeiro cancela a venda ou a retirada que essa saída    |
+| gerou e remove a conta dela. Se a conta já tem baixa, ela é  |
+| mantida e a venda ou a retirada fica como «Desfeita»: estorne|
+| a baixa antes. Ao relançar o ticket, o financeiro cria a     |
+| venda ou a retirada de novo. Uma venda nova começa sem o     |
+| preço que você tinha digitado.                               |
 |                                                              |
 | Se o grão já saiu do estoque, o estoque pode recusar.        |
 |                                                              |
@@ -292,7 +298,7 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 +--------------------------------------------------------------+
 ```
 
-- The sentence is "a entrada" or "a saída" by the direction. The financial sentence is provisional, like the one in `movement.md`, until the finance screens exist (AC-15 of the correction feature says the sale or withdrawal is cancelled and recreated after the chain).
+- The sentence is "a entrada" or "a saída" by the direction. **The financial paragraph depends on the direction** (settled with the finance screens; `crates/finance/docs/stock-and-pricing.md`, steps 5 and 6, and AC-15 of the correction feature). For an **outbound** ticket it is the paragraph above: finance made a sale (from the company's stock) or a withdrawal (from a producer's balance) from that exit, and cancels it. For an **inbound** ticket finance does nothing with an entry, so the paragraph is replaced by "A entrada não gera cobrança, então o financeiro não muda." The wireframe shows an outbound ticket. "Desfeita" and the sale's wait for a price are the words of `screens/finance/sale.md` and `withdrawal.md`.
 - The confirm is `destructive`: "Desfazer lançamento"; pending "Desfazendo…", both buttons disabled. The dialog does not close until the API answers.
 - **Success** (the API answers with the ticket in `Desfazendo no estoque`): the dialog closes; toast "Desfazendo o lançamento no estoque."; the page waits as in 6.13. When the stock answers, the situation becomes Lançamento desfeito (the block says what to do) or goes back to No estoque with the refusal.
 - **Error:** `ticket_not_posted` ("O ticket não está no estoque.") as an `Alert` (destructive) inside the dialog with the button "Atualizar" (asks the ticket again), and the confirm is disabled; any other error as in section 9.
@@ -394,7 +400,7 @@ From `docs/product/features/ticket-correction.md`:
 | AC-5 (a `Reverted` ticket can be reposted after a correction, with the new weight) | the block "Lançamento desfeito" with "Relançar no estoque" |
 | AC-13 (a removed ticket is 404) | the not-found state |
 | AC-14 (the audit holds the whole ticket before and after) | "Ver o histórico deste ticket" |
-| AC-15 (finance follows revert and repost) | the sentence in the undo confirmation (provisional) |
+| AC-15 (finance follows revert and repost) | the financial paragraph of the undo confirmation, by direction (settled with the finance screens) |
 
 From `docs/product/features/third-party-weighing.md`:
 
@@ -408,5 +414,6 @@ No feature spec for the rest (#6). Derived from `weighing`: a ticket's links are
 
 - The embedded names and links (Q24), the harvest default of the relaunch (Q29), and the unit of the measured value (Q27) are in `design-system.md`, 14.2.
 - The bodies of `repost` and of the alias update are assumed (Q33); confirm in `openapi.json`.
-- The sentence about `finance` in the undo confirmation follows `weighing` and the correction feature; it is provisional until the finance screens (#9) are designed.
+- The paragraph about `finance` in the undo confirmation is settled with the finance screens (#9): see the confirmation above. A link from a ticket to its sale or withdrawal needs the `ticket_id` filter on those lists (Q36); until then the sale and withdrawal pages link to the ticket, and the ticket does not link back.
+- The menu items "Registrar frete" and "Ver fretes do ticket" were added with the finance screens (`screens/finance/freights.md`, `freight-form.md`); a farm has no tickets and no such items.
 - A ticket posted with a wrong producer or product is fixed by linking the right code, undoing the launch, and relaunching: the page offers each step where it applies, but there is no single button for the chain (the feature puts that out of scope).

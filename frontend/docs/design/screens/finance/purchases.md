@@ -1,0 +1,157 @@
+# Compras de grão
+
+**Route:** `/comercial/compras` · **Layout:** App · **Users:** the grain buyer and the office clerk (registers and checks purchases, prices the ones that wait), the owner or manager (what was bought, at what price); read-only for anyone with only `purchase:read` · **Permission to open:** owner or `purchase:read`; the actions need `purchase:create`, `purchase:update`, and `movement:create` (estorno) · **Company kinds:** farm and grain merchant
+
+Rules: `backend/crates/finance/CLAUDE.md` (Purchase, BoardPrice, Purchase and Sale usecases), `backend/crates/finance/docs/stock-and-pricing.md` (A producer's grain is one balance, Registering a purchase, Pricing, Titles). Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 6.16 (attention strip), 7.1, 7.2, 7.4, 8.
+
+## Purpose
+
+The company buys grain that a producer already has in the warehouse. The purchase is registered in one step, with its price and, if the buyer wants, the parcelas of the conta a pagar; the grain then passes from the producer's balance to the company's own stock. The list shows every purchase with the producer, the product and harvest, the quantity, the price and where it came from (the lousa of the day or a contract), the value, and where it stands.
+
+A purchase is never edited after it is priced and is never removed. A mistake is undone in the stock (`purchase.md`, "Como corrigir"). A purchase without a price waits (**Sem preço**) until someone defines it.
+
+## Layout
+
+Desktop:
+
+```
++------------------------------------------------------------------------------------------------------+
+| Compras de grão                                                           [ + Registrar compra ]     |
+| 23 compras                                                                                           |
+| O grão que a companhia compra do produtor passa do saldo dele para o estoque da companhia, com o     |
+| preço e a conta a pagar.                                                                             |
+|                                                                                                      |
+| (!) Compras que precisam de você                                                                     |
+|     2 compras estão sem preço e ainda não geraram conta a pagar.               [ Ver compras ]       |
+|                                                                                                      |
+| [ Período: Últimos 30 dias v ] [ Produtor: Todos v ] [ Produto: Todos v ]                            |
+| [ Safra: Todas v ] [ Situação: Todas v ]                                          Limpar filtros     |
+| +--------------------------------------------------------------------------------------------------+ |
+| | Compra                     Produto · Safra        Quantidade        Preço              Valor   Situação [..] | |
+| |--------------------------------------------------------------------------------------------------| |
+| | Ana                        Soja · Soja 2025/26    200,00 sc         R$ 121,00 / sc  R$ 24.200,00 [Precificada] | |
+| | 10/03/2026                                        (12.000 kg)       Lousa R$ 120,00 + R$ 1,00 (contrato)    | |
+| | João da Silva              Milho · Milho 2025     360,00 sc         R$ 61,00 / sc   R$ 21.960,00 [Precificada] | |
+| | 09/03/2026                                        (21.600 kg)       Lousa R$ 59,00 + R$ 2,00                 | |
+| | Marco                      Soja · Sem safra       100,00 sc         —               —            [Sem preço] | |
+| | 08/03/2026                                        (6.000 kg)                                                  | |
+| +--------------------------------------------------------------------------------------------------+ |
+| 1–20 de 23      Linhas por página [20 v]                          < Anterior 1 2 Próxima >           |
++------------------------------------------------------------------------------------------------------+
+```
+
+The first column has two lines: the producer's name as the link to the purchase, and the date below in `text-muted-foreground`. "Quantidade" has the sacas with the kilos under them (7.2, finance). "Preço" has the price per saca and, under it, where it came from: "Lousa R$ 120,00 + R$ 1,00" (the entry's price and the adicional), "Contrato de {parceiro}" (a fixed price), or "Lousa R$ 120,00 + R$ 1,00 (contrato)" (a fixation of a contract a fixar); "—" while the purchase has no price.
+
+Phone (360 px): the period and the situation inline; the other three filters inside a "Filtros" sheet. Each purchase is a list item:
+
+```
++--------------------------------+
+| Ana                          [..]|
+| 10/03/2026                      |
+| Soja · Soja 2025/26             |
+| 200,00 sc (12.000 kg)           |
+| R$ 121,00 / sc · R$ 24.200,00   |
+| [Precificada]                   |
++--------------------------------+
+```
+
+## Components
+
+`PageHeader`, `FilterBar` (`PeriodFilter` with "Todo o período", `PartnerCombobox`, `ProductCombobox` for grain, `HarvestSelect`, `Select`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (the attention strip, 6.16), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Quantity`, `Money`, `DateTime`, `DropdownMenu`, `ReverseMovementDialog` (`components/shared`), `Dialog` (the price, `purchase.md`), `Empty`, `Skeleton`, `Button`, `RequirePermission`.
+
+## The attention strip
+
+Between the header and the filters (6.16), title "Compras que precisam de você", one line:
+
+| Line | Shown when | Text | Button |
+|---|---|---|---|
+| Without price | the count is above 0 and the list is not already filtered to Sem preço | "{n} compras estão sem preço e ainda não geraram conta a pagar." ("1 compra está sem preço e ainda não gerou conta a pagar.") | "Ver compras" (sets `situacao=pending` and `periodo=todos`) |
+
+The count is `GET /purchases?status=pending&per_page=1` (reads `meta.total`).
+
+## Filters
+
+The default view is the last 30 days, newest `purchased_on` first, 20 per page (the API's order is not given for purchases; assumed `purchased_on DESC, id DESC`).
+
+| Control | Label (the closed control says it) | Options | URL | API parameter |
+|---|---|---|---|---|
+| Período | "Período: Últimos 30 dias" | the presets of 6.2 plus "Todo o período"; default Últimos 30 dias; on `purchased_on` | `periodo`, `de`, `ate` | `from`, `to` (assumed) |
+| Produtor | "Produtor: Todos" | `PartnerCombobox`, first option "Todos os produtores" | `produtor` (the id) | `producer_id` |
+| Produto | "Produto: Todos" | `ProductCombobox` limited to grain, first option "Todos os produtos" | `produto` (the id) | `product_id` |
+| Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" first and "Sem safra" last | `safra` (an id, or `sem-safra`) | `harvest_id`; "Sem safra" needs Q17 |
+| Situação | "Situação: Todas" | Todas; Sem preço (`pending`); Precificadas (`priced`); Canceladas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
+| (chip) Um contrato | "Só deste contrato: {parceiro}" with an `X`, when opened from a contract | none | `contrato` (the id) | `contract_id` (Q36) |
+
+A change in any filter goes back to page 1. "Limpar filtros" clears them and the chip and puts the period back to Últimos 30 dias. A page opened with `contrato` has no period.
+
+## Columns
+
+| Column | Content | Alignment | API field |
+|---|---|---|---|
+| Compra | the producer's name as a link to `/comercial/compras/{id}`; below it `purchased_on` | left | `producer.name`, `purchased_on` |
+| Produto · Safra | the product's name, then the harvest's name or "Sem safra" | left | `product.name`, `harvest.name` |
+| Quantidade | `Quantity` in sacas with the kilos under it | right, `tabular-nums` | `quantity` |
+| Preço | `Money` with `per="sc"`; below it the source in `text-muted-foreground`; "—" without a price | right, `tabular-nums` | the item's `price_per_sack`, `spot_price`, `contract` |
+| Valor | `Money` | right, `tabular-nums` | the item's `value` |
+| Situação | the badge of 6.9 (Sem preço, Precificada, Cancelada, Desfeita) | left | `status` |
+| (Ações) | `MoreHorizontal` menu | right | — |
+
+## Row actions
+
+The menu button is named "Ações da compra de {produtor}".
+
+| Item | Visible when | What it does |
+|---|---|---|
+| Ver compra | always | goes to `/comercial/compras/{id}` |
+| Definir preço | owner or `purchase:update`, and the status is Sem preço | opens the dialog of `purchase.md` |
+| Ver conta a pagar | owner or `title:read`, and the purchase has one | goes to `/financeiro/contas-a-pagar/{title id}` |
+| Ver movimento | owner or `movement:read`, and the purchase has a movement | goes to `/estoque/movimentos/{stock_movement_id}` |
+| Estornar compra | owner or `movement:create`, and the status is Precificada or Sem preço and the purchase has a movement | opens the `ReverseMovementDialog` (kind "purchase") of the purchase's movement |
+| Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=purchase&registro={id}` |
+
+## Actions
+
+Routes follow the API's standard and are assumed until `openapi.json` has them.
+
+| Action | What it does | Call |
+|---|---|---|
+| Registrar compra (`purchase:create`) | goes to `/comercial/compras/nova` | none |
+| Open the list; filter; page | changes the URL, then the query | `GET /purchases?page=&per_page=&producer_id=&product_id=&harvest_id=&status=&from=&to=&contract_id=` (finance, purchase list) |
+| The attention strip | one count | `GET /purchases?status=pending&per_page=1` |
+| Estornar compra | the stock's estorno | `POST /movements/{id}/reverse` (inventory, reverse movement; `movement.md`) |
+| Limpar filtros | as above | same list call |
+
+After a row action the list and the count are fetched again.
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone). The strip's place stays empty until its count arrives |
+| Loading, again | rows at `opacity-60`, `aria-busy` |
+| Empty (the default filters) | `Empty` with icon `ShoppingCart`, title "Nenhuma compra neste período", text "A compra de grão passa o grão do saldo do produtor para o estoque da companhia, com o preço e a conta a pagar. Escolha um período maior para ver mais.", buttons "Mudar o período" and (only with `purchase:create`) "Registrar compra" |
+| Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhuma compra corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
+| Error | `Alert` destructive with the API's message and "Tentar de novo" |
+| Error in the strip's count | the strip is not drawn; the list works |
+| No permission | `ForbiddenState` |
+| A picker without permission | the field is replaced by "Você não tem permissão para ver os parceiros." (or "os produtos", "as safras"); the other filters keep working |
+| Success of a row action | the toast of that action and the refreshed list |
+
+## Responsive
+
+360 px as above; the primary button "Registrar compra" goes under the title, full width. From 768 px the table shows its columns; between 768 and 1023 px "Quantidade" and "Valor" share one cell, and "Produto · Safra" goes under the producer's name.
+
+## Accessibility
+
+- Table `caption` "Lista de compras de grão"; the first column is the link; the situation is a word in a badge with an icon.
+- Quantities carry their unit in the same text; `sc` has an `abbr`/`title` "saca de 60 kg" the first time it appears.
+- The result count is announced politely after a filter changes; the strip is `role="status"`.
+
+## Acceptance criteria covered
+
+None directly (the list). The ACs about purchases are in `purchase-form.md` and `purchase.md`. Derived: `list` filters by `producer_id`, `product_id`, `harvest_id`, status, and a period; a purchase is never removed.
+
+## Open points
+
+- Names, the contract summary, the conta, and the movement with each purchase (Q34, Q37), the `contract_id` filter (Q36), and the totals of the page (Q35) are in `design-system.md`, 14.2.
+- A purchase with a canceled status can have been refused by the stock; the cause is shown on its page (`purchase.md`, Q37).

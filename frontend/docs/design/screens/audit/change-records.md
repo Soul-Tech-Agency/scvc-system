@@ -78,6 +78,21 @@ The kinds of record and the actions are shown in words. A registry in `features/
 | `ticket` | Ticket |
 | `participant_alias` | Código de participante da balança |
 | `product_alias` | Código de produto da balança |
+| `account` | Conta bancária ou caixa |
+| `transaction` | Lançamento |
+| `title` | Conta a pagar ou a receber |
+| `settlement` | Baixa |
+| `contract` | Contrato |
+| `fixation` | Fixação |
+| `contract_link` | Ligação entre contratos |
+| `purchase` | Compra de grão |
+| `sale` | Venda |
+| `withdrawal` | Retirada |
+| `input_purchase` | Compra de insumos |
+| `freight` | Frete |
+| `board_price` | Lousa |
+| `category` | Categoria |
+| `settings` | Configurações do financeiro |
 
 An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} de {entity in lowercase}":
 
@@ -112,6 +127,13 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `weighing.ticket.apply_stock_result` | Resposta do estoque sobre o ticket |
 | `weighing.participant_alias.update` | Vínculo de código de participante |
 | `weighing.product_alias.update` | Vínculo de código de produto |
+| `finance.settlement.register` | Baixa de conta |
+| `finance.settlement.remove` | Estorno de baixa |
+| `finance.account.transfer` | Transferência entre contas |
+| `finance.contract.close` | Encerramento de contrato |
+| `finance.sale.cancel` | Cancelamento de venda |
+| `finance.withdrawal.cancel` | Não cobrança de retirada |
+| `finance.settings.update` | Alteração das configurações do financeiro |
 | `<module>.<event>` (a subscriber that erased or unlinked data, for example `weighing.partner_purged`) | the code as it came |
 
 ## Columns

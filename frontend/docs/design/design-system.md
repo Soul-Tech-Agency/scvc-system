@@ -90,15 +90,15 @@ Hue 155 is the brand green, hue 85 the grain amber; neutrals carry a trace of th
   --ring: oklch(0.50 0.11 155);
 
   --chart-1: oklch(0.52 0.11 155);
-  --chart-2: oklch(0.78 0.15 85);
+  --chart-2: oklch(0.63 0.13 85);
   --chart-3: oklch(0.52 0.11 250);
   --chart-4: oklch(0.52 0.13 40);
   --chart-5: oklch(0.55 0.09 305);
 
   --sidebar: oklch(0.968 0.007 150);
   --sidebar-foreground: oklch(0.27 0.025 155);
-  --sidebar-primary: oklch(0.80 0.16 85);
-  --sidebar-primary-foreground: oklch(0.27 0.06 80);
+  --sidebar-primary: oklch(0.60 0.125 85);
+  --sidebar-primary-foreground: oklch(0.18 0.03 80);
   --sidebar-accent: oklch(0.925 0.016 150);
   --sidebar-accent-foreground: oklch(0.21 0.03 155);
   --sidebar-border: oklch(0.89 0.008 150);
@@ -235,7 +235,7 @@ Color roles:
 | `accent` | hover and keyboard-highlight background of menu items, rows, and options |
 | `destructive` / `destructive-soft` | removal and revoke actions, error text, error alerts (soft = background) |
 | `success`, `warning`, `info` (+ `-soft`) | status badges and alerts; the strong color is for text, icon, and border on the soft background, or as a fill with its `-foreground` |
-| `grain` | brand only: the sidebar's active marker and the brand mark. Never a button, link, or status |
+| `grain` | brand only: the brand mark. Never a button, link, or status. The sidebar's active marker uses `sidebar-primary`, which in light mode is a darker amber than `grain` so that it reaches 3:1 on the sidebar |
 | `border` | dividers and card edges |
 | `input` | the border of every form control (3:1 against the page) |
 | `ring` | the focus ring |
@@ -252,6 +252,11 @@ Color roles:
 | status color on its `-soft` | 5:1 or more | 5:1 or more |
 | `input` border on `background` | about 3.6:1 | about 3.6:1 |
 | `ring` on `background` | about 6:1 | about 9:1 |
+| `chart-2` (amber) on `background` and on `card` | about 3.4:1 and 3.5:1 | about 10:1 |
+| `sidebar-primary` (the active marker) on `sidebar` and on `sidebar-accent` | about 3.6:1 and 3.2:1 | about 10:1 |
+| `sidebar-primary-foreground` on `sidebar-primary` (if ever used as a fill) | about 4.7:1 | about 9:1 |
+
+The light amber of `chart-2` and `sidebar-primary` had to go well below the brand `grain` (lightness 0.80) to pass 3:1: amber at 0.80 is only about 1.7:1 to 1.9:1 on the page and the sidebar. They are darker golds on purpose; `grain` keeps its value because it is only the brand mark, which carries no information. This is the one case where the "at most 0.03" rule above does not apply.
 
 **Status is never color alone.** Every status badge and alert carries an icon and a word (see 6.9).
 
@@ -342,7 +347,7 @@ The shell decides which one to render from `GET /me` and the active company: no 
    sidebar            content, p-6
 ```
 
-(`|Parceiros` is the active item: `bg-sidebar-accent`, medium weight, a 3 px `sidebar-primary` bar on its left edge, `aria-current="page"`. Groups of modules that do not exist yet or do not serve the company are simply absent. The sidebar shows only the groups of modules that exist; the wireframe lists them all to show the order.)
+(`|Parceiros` is the active item: `bg-sidebar-accent`, semibold (600) against 400 for the others, a 4 px `sidebar-primary` bar on its left edge for the full height of the item (3:1 against both the sidebar and the tinted item, so the active state does not depend on the faint tint), `aria-current="page"`. Groups of modules that do not exist yet or do not serve the company are simply absent. The sidebar shows only the groups of modules that exist; the wireframe lists them all to show the order.)
 
 Below 768 px:
 
@@ -366,7 +371,7 @@ The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does th
 
 ### 3.2 Sidebar
 
-`Sidebar` (collapsible `icon`) from shadcn, composed in `AppSidebar` (`components/shared`). `ui/sidebar.tsx` is not edited; the amber marker is applied in `AppSidebar` with a `before:` pseudo-element class on the active `SidebarMenuButton`.
+`Sidebar` (collapsible `icon`) from shadcn, composed in `AppSidebar` (`components/shared`). `ui/sidebar.tsx` is not edited; the amber marker is applied in `AppSidebar` with a `before:` pseudo-element class on the active `SidebarMenuButton`: `before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-sidebar-primary`, with `data-[active=true]:font-semibold` on the label. In the icon rail (no label) the same bar and the `aria-current` carry the state, and the tooltip names the item.
 
 - **Initial state:** expanded from 1024 px; icon rail between 768 and 1023 px; sheet below 768 px. The user's choice is kept in the `sidebar_state` cookie (shadcn's own). `Ctrl/Cmd+B` toggles it (shadcn's own shortcut).
 - **Header:** the brand mark and `APP_NAME`. In the rail, only the mark.
@@ -471,7 +476,8 @@ Group order in the sidebar, top to bottom. A group is added by the spec of the m
 |---|---|---|---|---|
 | Balança | `weighing` | no | yes | defined by the weighing specs |
 | Estoque | `inventory` | yes | yes | defined by the inventory specs |
-| Financeiro | `finance` | yes | yes | defined by the finance specs |
+| Comercial | `finance` | yes | yes | defined by the finance specs: the grain trade (contracts, lousa, purchases, sales, withdrawals) |
+| Financeiro | `finance` | yes | yes | defined by the finance specs: the money (contas a pagar e a receber, accounts, lançamentos, supplies, freight, categories) |
 | Fiscal | `fiscal` | yes | yes | defined by the fiscal specs |
 | Cadastros | `party` | yes | yes | Parceiros |
 | Companhia | `party`, `auth` | yes | yes | Dados da companhia, Membros, Chaves de integração |
@@ -505,7 +511,28 @@ Entries defined by the weighing specs (backlog #6 to #8); the group serves grain
 | Balança | Códigos da balança | `/balanca/codigos` (opens the first of Participantes, Produtos, Descontos the member may read) | `Link2` | any of `participant_alias:read`, `product_alias:read`, `discount_alias:read` |
 | Balança | Balanças | `/balanca/balancas` | `Scale` | `scale:read` |
 
-Icon suggestions for the other groups, so later specs stay consistent: Balança `Scale`, Estoque `Warehouse` (the group's own icon, when the rail needs one), Financeiro `Wallet`, Fiscal `FileText`, Auditoria `ScrollText`.
+Entries defined by the finance and contract specs (backlog #9 and #10). `finance` has two groups so that the grain buyer and the financial clerk each find their work together; both serve both company kinds. The order inside each group is the order below:
+
+| Group | Label | Route | Icon | Visible when |
+|---|---|---|---|---|
+| Comercial | Contratos | `/comercial/contratos` | `FileSignature` | `contract:read` |
+| Comercial | Lousa | `/comercial/lousa` | `TrendingUp` | `board_price:read` |
+| Comercial | Compras de grão | `/comercial/compras` | `ShoppingCart` | `purchase:read` |
+| Comercial | Vendas | `/comercial/vendas` | `BadgeDollarSign` | `sale:read` |
+| Comercial | Retiradas | `/comercial/retiradas` | `PackageOpen` | `withdrawal:read` |
+| Financeiro | Contas a pagar | `/financeiro/contas-a-pagar` | `HandCoins` | `title:read` |
+| Financeiro | Contas a receber | `/financeiro/contas-a-receber` | `Coins` | `title:read` |
+| Financeiro | Contas e caixa | `/financeiro/contas` | `Landmark` | `account:read` |
+| Financeiro | Lançamentos | `/financeiro/lancamentos` | `BookText` | `transaction:read` |
+| Financeiro | Compras de insumos | `/financeiro/compras-de-insumos` | `PackagePlus` | `input_purchase:read` |
+| Financeiro | Fretes | `/financeiro/fretes` | `Truck` | `freight:read` |
+| Financeiro | Categorias | `/financeiro/categorias` | `Tags` | `category:read` |
+| Financeiro | Resumo por categoria | `/financeiro/resumo-por-categoria` | `ChartColumn` (or its alias in the installed `lucide-react`) | `finance_report:read` |
+| Financeiro | Configurações | `/financeiro/configuracoes` | `SlidersHorizontal` | any of `sale:read`, `withdrawal:read` |
+
+The settings page has no permission of its own in the module (any member may read it, only an owner changes it); the entry shows to the members who work with sales and withdrawals, so a member with no finance permission does not see a menu item that leads nowhere.
+
+Icon suggestions for the other groups, so later specs stay consistent: Balança `Scale`, Estoque `Warehouse` (the group's own icon, when the rail needs one), Comercial `Wheat`, Financeiro `Wallet`, Fiscal `FileText`, Auditoria `ScrollText`.
 
 **The home (`/`)** has no screen: it redirects to the first visible item of the sidebar, in the order of the groups above (Tickets for a cerealista member who may read tickets; Saldos for a member who may read balances and not tickets, and on a farm; before the stock screens, Parceiros; or Dados da companhia when the member can see nothing else). When a module adds a real home, it replaces this redirect (see Q9 in section 14).
 
@@ -538,6 +565,7 @@ shadcn components are used as generated (`components/ui/`), changed only for the
 | A message inside the page | `Alert` | see 6.8 |
 | A short message that goes away | `sonner` (`Toaster`, `theme="system"`) | see 6.8 |
 | A loading placeholder | `Skeleton` | shaped like the final content |
+| A bar that shows how much of a total was reached (a contract's delivery) | `Progress` | decoration only (`aria-hidden`): the same numbers are always written beside it ("300,00 de 500,00 sc") |
 | A spinner in a button | `Spinner` | only inside buttons and inline "salvando"; never alone on a page |
 | An empty list or result | `Empty` | see 6.6 |
 | A confirmation of a destructive or irreversible step | `AlertDialog` | see 6.5 |
@@ -566,6 +594,7 @@ Names are the contracts the specs use. Each one is described by behavior, not by
 | `EmptyState`, `ErrorState`, `ForbiddenState`, `NotAvailableState` | page-level and table-level states (6.6, 6.7) |
 | `FormActions` | the Save and Cancel bar, sticky on phones (6.3) |
 | `ConfirmDialog` | `AlertDialog` with the `simple` and `strong` variants (6.5) |
+| `ReverseMovementDialog` | the estorno of a stock movement (6.5): title, the consequence by kind of movement, the reason, the result. Defined in `screens/inventory/movement.md`; used by that page and by the pages of a purchase, a sale, and a purchase of supplies (finance), so it lives in `components/shared` |
 | `MoneyInput`, `QuantityInput`, `DateInput`, `DocumentInput`, `PhoneInput`, `CepInput`, `ContactInput`, `CodeInput` | masked inputs (section 7) |
 | `PermissionsField` | the matrix of permissions (6.10) |
 | `LabeledValue` | a read-only label and value pair; an empty value shows "—" with the hidden text "não informado" |
@@ -618,6 +647,7 @@ A list is a dense table with search, filters, and a pager. Defaults are chosen s
   - **Optional preset "Todo o período"** (`periodo=todos`): sends no `from` and no `to`. It is listed last, before "Personalizado", and only on the screens whose spec enables it (the tickets list does). Links that must show a record's whole history, or every ticket in one situation, use it. The trigger then reads "Período: Todo o período".
   - **API:** the start of the first day and the end of the last day, in Brasília time with offset. The parameter names are not in the docs; the specs assume `from` and `to` (confirm in `openapi.json`).
   - A list that is opened from a record (a deep link with `registro` or `requisicao`) opens with no period, so the record's whole history shows (see Q22 in section 14).
+  - **Due-date presets** (lists of what falls due: `screens/finance/titles.md`): the same button and popover with these presets instead, because a due date looks forward: Hoje, Amanhã, Próximos 7 dias (today and the six days after), Próximos 30 dias, Este mês, Todo o período, Personalizado. The URL values are `hoje`, `amanha`, `proximos-7d`, `proximos-30d`, `mes`, `todos`, `personalizado` (with `de` and `ate`). The screen's spec says when it uses this set.
 
 ### 6.3 Forms
 
@@ -683,6 +713,8 @@ Two variants of `ConfirmDialog`:
 **strong**: for the steps that end a company's access or an account. The same, plus a field: "Para confirmar, digite {texto}" with an `Input`; the confirm button stays disabled until the text matches exactly (case-insensitive, trimmed). The text is the company's name or the word shown in the spec.
 
 **Estorno** (reversing a posted record; used by later modules): a `Dialog` (not an `AlertDialog`, because it has a field) titled "Estornar {registro}?", explaining that the original stays in the history and a reversing record is created, with a required `Textarea` "Motivo do estorno" and the confirm button "Estornar" (`destructive`). The result is shown by a toast "{Registro} estornado." and the original row gains the `Estornado` badge. The length and rules of the reason come from the module's spec.
+
+When the module's API takes no reason (the estorno of a baixa, `screens/finance/settlement-dialog.md`), the estorno is a `simple` `ConfirmDialog` named by its action ("Estornar a baixa"), with the consequence written in the body; the audit record still holds who did it and when. Where a confirmation has a button that is also called "Cancelar" in the business (cancel a sale, cancel a withdrawal), the dismiss button is "Voltar", so the two words never sit side by side.
 
 ### 6.6 Empty, loading, and error states
 
@@ -757,6 +789,37 @@ A record that was reversed carries the extra badge `Estornado` (`secondary`, `Un
 
 The two marks of a ticket are `outline` neutral badges that sit beside the situation and never replace it: **Corrigido** (`PencilLine`; the ticket has at least one correction) and **Avulsa** (`Truck`; pesagem avulsa). The icons of the transitional statuses are static (no spin), so nothing moves under reduced motion.
 
+**Finance** (contas, operations, contracts). The words are the business's; every badge has an icon.
+
+*Situation of a conta a pagar or a conta a receber* (computed from its parcelas; the API's filter values are `open`, `overdue`, `settled`). A parcela uses the same three situations.
+
+| Situation | Variant | Icon | Meaning |
+|---|---|---|---|
+| Em aberto | `outline` neutral | `CircleDashed` | nothing settled yet |
+| Parcial | `info` | `CircleDotDashed` | part of it settled |
+| Paga (a pagar) or Recebida (a receber) | `success` | `CheckCircle2` | every parcela settled |
+
+The mark **Vencida** (`destructive`, `CalendarX2`) sits beside the situation when a parcela that is not settled has a due date before today (Brasília time). It never replaces the situation, the same way "Corrigido" never replaces a ticket's.
+
+*Situation of a purchase, a sale, or a withdrawal* (`CommercialStatus`). The word of "pending" and "priced" follows the record, because what is missing is different in each:
+
+| API value | Compra | Venda | Retirada | Variant | Icon |
+|---|---|---|---|---|---|
+| `pending` | Sem preço | Pendente | Sem taxa | `warning` | `Clock` |
+| `priced` | Precificada | Precificada | Taxa definida | `success` | `CheckCircle2` |
+| `canceled` | Cancelada | Cancelada | Não cobrada | `outline` neutral | `Ban` |
+| `reverted` | Desfeita | Desfeita | Desfeita | `secondary` | `Undo2` |
+
+**Desfeita** means the stock undid the movement but the conta already had a baixa, so finance kept both for a person to settle by hand (`docs/stock-and-pricing.md`, step 5). A purchase of supplies (`InputPurchaseStatus`) is Registrada (`success`, `CheckCircle2`), Cancelada, or Desfeita, with the same variants.
+
+*Contracts.* The kind is an `outline` neutral badge: **Compra** (`ShoppingCart`) or **Venda** (`BadgeDollarSign`); API values `purchase` and `sale`. The situation: **Aberto** (`success`, `CircleDot`) or **Encerrado** (`secondary`, `Lock`). The pricing: a fixed price is written as the price ("R$ 65,00 / sc"); **A fixar** is an `info` badge (`CircleHelp`). The margin has two marks: **Parcial** (`warning`, `TriangleAlert`) while a side is not fully priced, and **Preço a fixar** (`info`, `CircleHelp`) when a side has nothing priced and there is no margin to show.
+
+*Freight.* **CIF** and **FOB** are `outline` neutral badges (`Truck`), with the meaning in `title`/`abbr`: "CIF: o vendedor paga o frete" and "FOB: o comprador paga o frete".
+
+*Accounts and categories.* **Banco** (`Landmark`) and **Caixa** (`Wallet`) are `outline` neutral. **Despesa** and **Receita** are `outline` neutral. **Do sistema** (`secondary`, `Lock`) marks a category the system uses for its own contas.
+
+The origin of a conta (Manual, Compra, Venda, Fixação, Retirada, Frete, Compra de insumos) is written as plain text, and as a link to the origin when the member may read it; it is not a badge.
+
 ### 6.10 The permissions matrix (`PermissionsField`)
 
 Used to choose the permissions of a restricted member and of an integration key. The same component, the same look.
@@ -798,8 +861,25 @@ Used to choose the permissions of a restricted member and of an integration key.
 | `participant_alias` | Participantes da balança |
 | `product_alias` | Produtos da balança |
 | `discount_alias` | Descontos da balança |
+| `account` | Contas e caixa |
+| `transaction` | Lançamentos |
+| `title` | Contas a pagar e a receber |
+| `settlement` | Baixas |
+| `contract` | Contratos |
+| `fixation` | Fixações |
+| `contract_link` | Ligações entre contratos |
+| `purchase` | Compras de grão |
+| `sale` | Vendas |
+| `board_price` | Lousa |
+| `freight` | Fretes |
+| `withdrawal` | Retiradas |
+| `input_purchase` | Compras de insumos |
+| `category` | Categorias |
+| `finance_report` | Relatórios financeiros |
 
   `ticket:update` ("Editar" in the matrix) covers correcting a ticket, relaunching it into the stock, and undoing its launch. A key for the scale automation needs "Criar" in Tickets. Each module's spec adds its resources to this table. A resource not in the table is shown with its code (`finance_report`), so a missing label is visible and never breaks the screen. A resource that has only some actions (`movement` has only Ver and Criar; `stock_balance`, `request_record`, `change_record`, and `discount_alias` only Ver; `participant_alias` and `product_alias` only Ver and Editar) shows "—" in the others.
+
+  **Finance resources** and the actions each one has (the others show "—"): `account`, `title`, `contract`, `contract_link`, `freight`, and `category` have the four; `transaction`, `settlement`, `fixation`, and `board_price` have Ver, Criar, and Remover; `purchase` has Ver, Criar, and Editar; `sale` and `withdrawal` have Ver and Editar; `input_purchase` has Ver and Criar; `finance_report` has only Ver. In this module "Editar" has a wider meaning in four places, and the screens say so in their spec: `contract:update` also closes a contract; `sale:update` also cancels a sale; `withdrawal:update` also cancels a withdrawal; `purchase:update` and `sale:update` set the price. Sales and withdrawals have no "Criar": they follow the stock and are never typed.
 
 ### 6.11 Code confirmation (`CodeConfirmation`)
 
@@ -851,6 +931,17 @@ The pickers for the stock's categories and sub-items (`CategoryCombobox`, `Subca
 - Nothing found: "Nenhum código encontrado nesta balança." Without permission: "Você não tem permissão para ver os códigos da balança."
 - An optional field has the clear button (`X`, `aria-label` "Limpar {campo}"); clearing means "none".
 
+**Finance pickers** (local to `features/finance`; same trigger, loading, error, keyboard, and phone rules as above). A picker that reads a list the member may not read is replaced by "Você não tem permissão para ver {as contas / as categorias / os contratos / a lousa}.", and a required one keeps the submit button disabled with an `Alert` (info), as in the rule above.
+
+| Component | Chooses | Source | Each option shows |
+|---|---|---|---|
+| `AccountSelect` | a conta bancária or caixa | `GET /accounts?per_page=100` (needs `account:read`); a `Select`, because a company has few | the name; below, "Banco 748 · Ag. 0101 · 12345-6" or "Caixa", and the balance. With a single account it is preselected |
+| `CategorySelect` | a category of one kind | `GET /categories?kind=` (needs `category:read`); a `Select`, because a company has few. The kind is given by the form (despesa for what is paid, receita for what is received) | the name; "Do sistema" beside the system ones. The last option is the link "Cadastrar categoria" for a member with `category:create` (opens the category dialog on the same page) |
+| `ContractSelect` | an open contract | `GET /contracts?kind=&partner_id=&product_id=&harvest_id=&status=open` (needs `contract:read`); a combobox | "Contrato de compra · Ana", below "Soja 2025/26 · 500,00 sc · R$ 60,00 / sc ou A fixar" and "Falta entregar 300,00 sc". The API has no search for contracts, but the list is short once the kind, partner, product, and harvest are given, so the combobox filters it on the screen by the partner's name. Nothing found: "Nenhum contrato aberto para esta safra." with, for a member who may create it, the link "Cadastrar contrato" |
+| `BoardPriceSelect` | the lousa an operation uses | `GET /board-prices` (needs `board_price:read`); a `Select` of at most the day's entries | "R$ 120,00 · das 08:00 às 14:00"; the newest is marked "mais recente". Details in `purchase-form.md` |
+
+Money, quantity, and date fields of finance forms use `MoneyInput`, `QuantityInput` (default unit `sc`, see 7.2), and `DateInput`.
+
 ### 6.13 A record waiting for another module
 
 Some records change their situation a moment after the person acts, because another module answers by event (a ticket sent to the stock, a reversal asked of the stock) or because a job moves them (a ticket whose links were just made). The screen never leaves the person guessing whether something happened.
@@ -859,6 +950,69 @@ Some records change their situation a moment after the person acts, because anot
 - **When it settles,** a visually hidden polite status says it ("Situação do ticket: No estoque."). No second toast: the person already got one for the action. A refusal is not a toast either: it appears as an `Alert` on the page, with what to do (see the ticket detail).
 - **When the time runs out,** the badge stays and a line says "{Módulo} ainda não respondeu. Isso pode levar alguns minutos." with an `outline` `sm` button "Atualizar".
 - The wait never blocks the page: the person can read, correct what is free to change, or leave.
+- **A purchase of grain just registered** is Precificada at once, but the grain moves a moment later: `inventory` carries it out and can refuse, which cancels the purchase. While the purchase has no movement yet, its status block adds the line "Aguardando o estoque" (not a badge: the purchase's situation is its own) and the page follows the same window as above. When the movement exists the line becomes the link "Ver o movimento"; when the stock refuses, the badge becomes Cancelada and an `Alert` says why (`screens/finance/purchase.md`).
+
+### 6.14 Parcelas (`InstallmentsField`)
+
+How a conta is split into parcelas. Used by the conta typed by hand (`screens/finance/title-form.md`), the purchase of grain (`purchase-form.md`), and the purchase of supplies (`input-purchase-form.md`); local to `features/finance`.
+
+```
+Parcelas
+Dividir em [ 3 ] parcelas, a cada [ 30 ] dias, a partir de [ 10/11/2026 ]   [ Dividir ]
++--------------------------------------------------------------------+
+| Nº    Vencimento          Valor                                    |
+| 1     [ 10/11/2026 ]      [ R$ 7.320,00 ]                          |
+| 2     [ 10/12/2026 ]      [ R$ 7.320,00 ]                          |
+| 3     [ 09/01/2027 ]      [ R$ 7.320,00 ]             [ Remover ]  |
++--------------------------------------------------------------------+
+[ + Adicionar parcela ]
+(v) Soma das parcelas: R$ 21.960,00 de R$ 21.960,00
+```
+
+- **It always has an expected total** given by the host (the typed "Valor total", or the value of the purchase). The sum of the parcelas must equal it; the API checks too (`installments_total_mismatch`).
+- **Starts with one parcela**, with the host's default due date and the whole total. While nobody touched a row it is in automatic mode: it follows the total and the default date. A change in any row, or "Dividir", takes it out of automatic mode.
+- **Dividir** (the generator) takes the number of parcelas (1 to 60, a limit of the screen), the interval in days (default 30), and the first due date, and replaces the rows with equal parcelas; the cents left over go to the first parcela. It asks nothing before replacing: the rows are quick to redo. Focus goes to the first row.
+- **Rows:** "Nº" is text; "Vencimento" is a `DateInput`; "Valor" is a `MoneyInput`. When a due date loses focus the rows are put in due-date order and the numbers follow (the API numbers them the same way). "Remover" (a `ghost` `sm` button, "Remover a parcela 3") exists while there is more than one row. "Adicionar parcela" adds a row with what is still missing from the total (if above zero) and 30 days after the last due date.
+- **The sum line** is text, not a color: with the icon `CheckCircle2` and the words when it matches; `AlertCircle` and "Faltam R$ 120,00 para fechar o valor." or "Passam R$ 50,00 do valor." when it does not (`text-destructive`). It updates politely, at most once per second. The form's submit button stays enabled; submitting with a wrong sum focuses the sum line and shows "A soma das parcelas deve ser igual a R$ 21.960,00."
+- **Messages:** "Informe o vencimento da parcela {n}." · "Data inválida. Use dd/mm/aaaa." · "Informe o valor da parcela {n}." · "O valor da parcela deve ser maior que zero." Two parcelas on the same date are allowed. A past due date is allowed (a bill registered late).
+- **Read-only** (the conta's page): a plain table, no inputs.
+- **Phones:** each parcela is a block with its two fields stacked and "Remover" at 44 px; the generator's fields stack; "Dividir" is full width.
+- **Accessibility:** a real table on desktop; every input has a hidden label that names the row ("Vencimento da parcela 2", "Valor da parcela 2"); the sum line is `role="status"`.
+
+### 6.15 Operations that follow the stock
+
+Purchases of grain, sales, withdrawals, and purchases of supplies are born from, or send, a movement of the stock, and each one makes a conta. Their pages share one anatomy, so the clerk reads each of them the same way, and so the person is never left asking "was this charged?".
+
+```mermaid
+flowchart LR
+    T["Ticket ou movimento do estoque"] --> S["Venda ou retirada"]
+    S --> R["Conta a receber"]
+    C["Compra de grão"] -->|"move o grão"| M["Estoque"]
+    C --> A["Conta a pagar"]
+    I["Compra de insumos"] -->|"entradas"| M
+    I --> A
+    F["Frete"] --> A
+    A --> B["Baixa"]
+    R --> B
+    B --> L["Lançamento na conta"]
+```
+
+Anatomy of the detail page (`screens/finance/purchase.md`, `sale.md`, `withdrawal.md`, `input-purchase.md`):
+
+1. **Header:** breadcrumb to the list; title "{Operação} de {produto}" ("Compra de Soja"); the situation badge (6.9). The action the situation asks for is the one `default` button; the rest are in "Mais ações" (`MoreHorizontal`).
+2. **The status block, always first:** an `Alert` whose title (`h2`) is the situation in words, with the hidden prefix "Situação: ". Variant by situation: Sem preço, Pendente, and Sem taxa are `warning` and list "O que falta:" with the button that fixes each; Precificada and Taxa definida are `success` and say the value and whose conta it made; Cancelada is neutral and says why when the response has the cause; Desfeita is `warning` and says what to do by hand.
+3. **The record** (`dl`), then **Valores** (a table of items or of installments), then **No financeiro** (the conta, as a link with its situation) and **No estoque** (the movement and, when there is one, the ticket), each link shown only to a member who may read the target.
+4. **Como corrigir:** plain text by case, with the action when there is one. The records are never edited after they are priced and never removed: a mistake is undone in the stock (`ReverseMovementDialog`, for a purchase, a sale made by a transfer, and a purchase of supplies; "Desfazer lançamento" on the ticket, for a sale or a withdrawal that came from a ticket). The text says which, so nobody has to guess.
+5. **Waiting:** 6.13.
+
+### 6.16 Attention strip
+
+An `Alert` (`warning`, `role="status"`) between the page header and the filters, with the title "{Algo} que precisa de você" and one line per kind of case: the count in words and, at the end of the line, a button that sets the list's filters to those cases (and `periodo=todos` where the list has a period, so the whole history of that situation shows). Created for the tickets list (`screens/weighing/tickets.md`) and reused by the finance lists.
+
+- The counts are of the whole company, whatever the filters say, read from `meta.total` of a call with `per_page=1` and no period.
+- A line shows only when its count is above 0 and the list is not already filtered to that situation. With every count at 0 the strip is not drawn. The table waits for the counts before leaving its skeleton, so the page does not move under the finger.
+- A failed count draws no strip; the list works.
+- The strip never says a message was delivered, and never decides anything: it only says where to look.
 
 ---
 
@@ -870,6 +1024,9 @@ Money, quantities, dates, and documents are formatted by helpers in `lib/` (`for
 
 - **Display:** `Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })` → "R$ 1.234,56". Right-aligned, `tabular-nums`. Negative values use the minus sign "−" (U+2212) before the symbol ("−R$ 1.234,56") and `text-destructive`; the sign carries the meaning, the color only helps. Zero is "R$ 0,00". Null is "—".
 - **Input (`MoneyInput`):** `InputGroup` with the prefix "R$" and a right-aligned value. Typing digits fills from the right (typing 1, 2, 3, 4, 5 gives "123,45"); Backspace removes the last digit; `inputMode="numeric"`. Pasting "1.234,56" or "1234,56" is read as pt-BR; a pasted "1234.56" (one dot followed by one or two digits) is read as decimal. The form value is an integer of cents, computed with integer math. Messages: "Informe um valor." (empty), "Informe um valor maior que zero." (when the screen requires it).
+- **Price per saca and other rates:** a price of grain is per saca of 60 kg and always written with it: "R$ 121,00 / sc" (the `Money` display takes `per="sc"`; the same for "R$ 8,50 / km", "R$ 95,00 / t", "R$ 120,00 / h"). `MoneyInput` takes a right addon with the same words ("por saca", "por km"). The API's price is in cents per saca.
+- **Value of a quantity:** the screens that show a value before the API answers (a purchase being typed, a fixation) compute it as the backend does: `quantity in grams × price per saca in cents ÷ 60.000`, in integer math, rounded half up to the cent (`lib/units.ts`, `valueOf`). It is a preview; the API's number is the one saved and shown afterwards.
+- **A balance that can be negative** (the opening balance of an account): `MoneyInput` stays non-negative, because phone number pads have no minus key. A `Checkbox` "Saldo negativo" beside the field makes the value negative; the saved balance is then shown with the minus sign and `text-destructive` as above.
 
 ### 7.2 Quantities
 
@@ -879,6 +1036,7 @@ Money, quantities, dates, and documents are formatted by helpers in `lib/` (`for
 - **Grain in two units:** where a screen shows grain stock, it shows the kilos and, under them in `text-muted-foreground`, the sacas ("12.500 kg" over "208,33 sc"); in a single-line cell the sacas go in parentheses. Products outside grain show their own unit only.
 - **Weights of a scale ticket** are whole kilograms (`i32`), not grams. `Quantity` and `QuantityInput` take `base="kg"` when the API's integer is in kilograms: the input accepts only whole numbers ("Use um número inteiro de quilos."), has the suffix "kg", and no unit `Select`; the form value is the integer as typed. Sacas beside a ticket weight are display only (kg ÷ 60, 2 decimals) and only when the ticket's product is grain.
 - **Unit of a product:** the unit comes with the product (`kilogram` is shown as "kg", `liter` as "L", `unit` as "un"); a screen that shows a quantity of a product always has the product's unit at hand (see Q15 in section 14).
+- **Finance trades in sacas.** On the finance screens (contracts, purchases, sales, withdrawals, fixations) a grain quantity is written with the saca first and the kilos under it ("200,00 sc" over "12.000 kg"; in a single-line cell "200,00 sc (12.000 kg)"), the opposite of the stock screens, and `QuantityInput` starts on `sc` (the unit `Select` still offers `kg`). The spec of each screen says so; the stored value is the same integer of grams. Quantities of supplies keep their own unit (kg, L, un).
 
 ### 7.3 Percent, counts, and plain numbers
 
@@ -1026,6 +1184,24 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 | Pesagem avulsa | pesagem de terceiros | a third party's truck weighed by the company; never in the stock, never charged |
 | Corrigir, Corrigido | editar o ticket, alterar o ticket | a ticket is corrected with a reason, and keeps the "Corrigido" mark |
 | Tara, peso bruto, peso líquido, peso final | | final = net minus the discounts; the stock uses the net |
+| Conta a pagar, conta a receber | título, duplicata | `Title`; "Contas a pagar e a receber" when both |
+| Parcela | prestação | one due date and one value of a conta |
+| Baixa, dar baixa, estornar a baixa | pagamento (as a record), liquidar | the settlement of a parcela; "estornar a baixa" undoes it |
+| Conta bancária, caixa; "Contas e caixa" | | where the money is; a "conta" with no more words is a conta a pagar or a receber, so the screens say "conta bancária" or "caixa" when they mean these |
+| Lançamento | movimentação | money in or out of an account |
+| Lousa, lançar a lousa | cotação, tabela de preço | the price per saca the company posts for a grain, from a moment on |
+| Adicional | ágio, prêmio | what is added over the lousa in a purchase, per saca |
+| Contrato de compra, contrato de venda | pedido | each is for one safra |
+| Preço fixo, a fixar | | a contract's pricing |
+| A prazo, por fixação, sobre rodas | | a contract's payment modality |
+| Fixação, fixar | | the producer (purchase) or the buyer (sale) closing a price |
+| Coberto, descoberto, sem destino | | how much of a contract is linked to the other side; "sem destino" is the purchase contract's word |
+| Margem | lucro | gross: no freight, drying, taxes, or cost of the terms |
+| Retirada | saída do produtor | the producer taking his own grain out of the warehouse |
+| Taxa de secagem e limpeza; acréscimo da retirada | | the fee per saca of a withdrawal; what a producer pays over the lousa for grain he buys to withdraw |
+| Compra de insumos; nota | compra de material | supplies bought from a supplier, from its nota |
+| Frete, CIF, FOB | | the freight of a trip; who pays it |
+| Categoria, despesa, receita | setor, centro de custo | what a conta or a lançamento is for |
 
 ### Standard strings
 
@@ -1044,6 +1220,7 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 | Pager | "{início}–{fim} de {total}" · "Anterior" · "Próxima" · "Página {n} de {total}" |
 | Menu | "Abrir ou fechar o menu" |
 | Skip link | "Ir para o conteúdo" |
+| Dismiss button of a confirmation whose action is named "Cancelar…" | "Voltar" |
 
 ---
 
@@ -1102,11 +1279,52 @@ The scale (backlog #6, #7, #8), grain merchants only:
 | Balanças | `/balanca/balancas` | `screens/weighing/scales.md` |
 | Cadastrar ou editar balança | `/balanca/balancas/nova`, `/balanca/balancas/{id}` | `screens/weighing/scale-form.md` |
 
+Finance and contracts (backlog #9 and #10), both company kinds. `backend/openapi.json` has no finance route yet, so every route in these specs follows the API's standard and is marked "assumed" until it does; the module's own report route is the exception. Grain trade (group Comercial):
+
+| Screen | Route | Spec |
+|---|---|---|
+| Contratos | `/comercial/contratos` | `screens/finance/contracts.md` |
+| Um contrato (entregas, fixações, ligações e margem) | `/comercial/contratos/{id}` | `screens/finance/contract.md` |
+| Cadastrar ou editar contrato | `/comercial/contratos/novo`, `/comercial/contratos/{id}/editar` | `screens/finance/contract-form.md` |
+| Registrar fixação (a dialog opened from a sale contract) | none | `screens/finance/fixation-dialog.md` |
+| Ligar contratos (a dialog opened from a contract) | none | `screens/finance/contract-link-dialog.md` |
+| Lousa (with the dialog to post a price) | `/comercial/lousa` | `screens/finance/board-prices.md` |
+| Compras de grão | `/comercial/compras` | `screens/finance/purchases.md` |
+| Registrar compra (also a fixação of a purchase contract) | `/comercial/compras/nova` | `screens/finance/purchase-form.md` |
+| Uma compra (with "Definir preço") | `/comercial/compras/{id}` | `screens/finance/purchase.md` |
+| Vendas | `/comercial/vendas` | `screens/finance/sales.md` |
+| Uma venda (with "Definir comprador e preço" and "Cancelar venda") | `/comercial/vendas/{id}` | `screens/finance/sale.md` |
+| Retiradas | `/comercial/retiradas` | `screens/finance/withdrawals.md` |
+| Uma retirada (with "Definir taxa" and "Não cobrar") | `/comercial/retiradas/{id}` | `screens/finance/withdrawal.md` |
+
+Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
+
+| Screen | Route | Spec |
+|---|---|---|
+| Contas a pagar, Contas a receber | `/financeiro/{tipo}` | `screens/finance/titles.md` |
+| Uma conta (parcelas e baixas) | `/financeiro/{tipo}/{id}` | `screens/finance/title.md` |
+| Registrar ou editar conta | `/financeiro/{tipo}/nova`, `/financeiro/{tipo}/{id}/editar` | `screens/finance/title-form.md` |
+| Dar baixa e estornar a baixa (dialogs opened from the lists and the conta) | none | `screens/finance/settlement-dialog.md` |
+| Contas e caixa | `/financeiro/contas` | `screens/finance/accounts.md` |
+| Cadastrar ou editar conta bancária ou caixa | `/financeiro/contas/nova`, `/financeiro/contas/{id}` | `screens/finance/account-form.md` |
+| Lançamentos | `/financeiro/lancamentos` | `screens/finance/transactions.md` |
+| Novo lançamento (entrada, saída, transferência) | `/financeiro/lancamentos/novo` | `screens/finance/transaction-form.md` |
+| Compras de insumos | `/financeiro/compras-de-insumos` | `screens/finance/input-purchases.md` |
+| Registrar compra de insumos | `/financeiro/compras-de-insumos/nova` | `screens/finance/input-purchase-form.md` |
+| Uma compra de insumos | `/financeiro/compras-de-insumos/{id}` | `screens/finance/input-purchase.md` |
+| Fretes | `/financeiro/fretes` | `screens/finance/freights.md` |
+| Registrar ou editar frete | `/financeiro/fretes/novo`, `/financeiro/fretes/{id}` | `screens/finance/freight-form.md` |
+| Categorias (with the dialog to create and rename) | `/financeiro/categorias` | `screens/finance/categories.md` |
+| Resumo por categoria | `/financeiro/resumo-por-categoria` | `screens/finance/category-report.md` |
+| Configurações do financeiro | `/financeiro/configuracoes` | `screens/finance/settings.md` |
+
+There is no list of baixas of its own: a baixa is read in its conta (`title.md`) and in the account's extrato (`transactions.md`), which are the two places people look for it.
+
 Modules with no screen: `notification` (#3) has no route, no permission, and nothing a person sees or sets in the app; the messages it sends (e-mail and WhatsApp) are read outside the app, and the screens that start them (sign-in, sign-up, contact change, adding a member) never promise delivery.
 
 Not specified yet: the company purge and its banner (#14, #22), the platform admin (#23), account recovery, and the document dispute.
 
-**URLs:** paths and query parameter names are in pt-BR; values that come from the API are kept as the API sends them. Parameters used so far: `busca`, `tipo`, `pagina`, `por_pagina` (lists; `tipo` means the filter named "Tipo" on that screen), `periodo`, `de`, `ate` (6.2), `retorno` (the relative path to return to after signing in; any value that is not a relative path starting with a single `/` is ignored), `motivo` (`sessao` after a 401, `conta-removida` after the person removed their account). The stock, audit, and weighing parameters (`produto`, `dono`, `safra`, `categoria`, `cultura`, `entidade`, `registro`, `requisicao`, `quem`, `codigo`, `balanca`, `sentido`, `situacao`, `avulsa`, `corrigido`, `parceiro`, `papel`, `participante`, `produto_balanca`, `vinculado`, and so on) are in each list's spec; a yes-or-no filter keeps the API's `true` or `false`.
+**URLs:** paths and query parameter names are in pt-BR; values that come from the API are kept as the API sends them. Parameters used so far: `busca`, `tipo`, `pagina`, `por_pagina` (lists; `tipo` means the filter named "Tipo" on that screen), `periodo`, `de`, `ate` (6.2), `retorno` (the relative path to return to after signing in; any value that is not a relative path starting with a single `/` is ignored), `motivo` (`sessao` after a 401, `conta-removida` after the person removed their account). The stock, audit, and weighing parameters (`produto`, `dono`, `safra`, `categoria`, `cultura`, `entidade`, `registro`, `requisicao`, `quem`, `codigo`, `balanca`, `sentido`, `situacao`, `avulsa`, `corrigido`, `parceiro`, `papel`, `participante`, `produto_balanca`, `vinculado`, and so on) are in each list's spec; a yes-or-no filter keeps the API's `true` or `false`. The finance parameters (each list's spec has its own table): `conta` (an account's id), `contrato`, `produtor`, `comprador`, `fornecedor`, `transportadora`, `parceiro`, `categoria` (in finance, a category's id), `produto`, `safra`, `situacao`, `tipo` (a contract's kind, `purchase` or `sale`; a category's, `expense` or `income`), `pagamento` (a modality: `term`, `on_fixation`, `on_delivery`), `sentido` (`in` or `out`), `origem` and `origem_id` (where a conta came from), `ticket` (a ticket's id), and `periodo`, `de`, `ate` with the due-date presets of 6.2.
 
 ---
 
@@ -1178,6 +1396,19 @@ Each was designed with the recommended option so that work can go on; when the a
 | Q31 | A producer code may be linked to any partner (the rules check only that the partner exists); should the picker favor or limit by the partner's types? | A) every partner is offered · B) partners of the type of the code first · C) only partners of that type | A. The rules do not limit it, and a producer who is also a carrier is common. If the owner wants B, the picker only reorders |
 | Q32 | A scale that stopped sending looks the same as a quiet day; the owner learns it when a producer complains | A) the scale response carries `last_ticket_at`, and the scales list shows "Último ticket: 14/10/2026 09:12" with a warning after a limit the owner sets · B) nothing | A. Small and protects the whole flow. Not designed until the API has the field |
 | Q33 | Request and response shapes the weighing docs name but do not give: `PATCH /tickets/{id}` (how `product`, `participants`, and `discounts` are sent), `POST /tickets/{id}/repost` (is an absent `harvest_id` "keep" or "clear"), the alias updates (how a producer is linked to the company's own stock, how a code is unlinked), and the list parameters for linked/unlinked, partner type, and the period | the backend decides; confirm in `openapi.json` | the specs assume: `product` as an alias id or null, `participants` an object by partner type with alias id or null, `discounts` the whole list; `repost` always sends `harvest_id` (an id or null); alias updates `{ partner_id }`, `{ own_stock: true }`, `{ partner_id: null, own_stock: false }`, `{ product_id }`, `{ product_id: null }`; `linked`, `partner_type`, `from`, `to`. Each spec lists what it assumes |
+| Q34 | Names and links in the finance responses. `backend/openapi.json` has no finance route yet, and the records hold ids: a conta has `partner_id`, `category_id`, and an origin id; a purchase, a sale, a withdrawal, and a contract have partner, product, and harvest ids; a settlement has `account_id`; a sale has `movement_id` and `ticket_id` | A) the responses embed what the screen shows, as in Q15 and Q24: `partner`, `producer`, `buyer`, `supplier`, `carrier` (`{ id, name }`), `product` (`{ id, name, category, subcategory, unit }`), `harvest` (`{ id, name }`), `category` (`{ id, name, system }`), `account` (`{ id, name }`), `origin` of a conta (`{ kind, id, label, status }`), `contract` (`{ id, kind, partner: { id, name } }`), `ticket` (`{ id, scale_code }`), `movement` (`{ id, kind, origin }`), and, on a conta, each parcela's `status`, the title's `status`, `next_due_on`, and `has_settlements` · B) the frontend resolves them from the lists of partners, products, harvests, accounts, categories, tickets, and movements | A, as in Q15 and Q24. B needs `partner:read`, `product:read`, `harvest:read`, `account:read`, `category:read`, `ticket:read`, and `movement:read`, and hides names from a member who may read contas but not those lists. Each finance spec lists "What the response must carry" and assumes A |
+| Q35 | Totals and a running balance. The lists are paginated, so a total of the page is not a total of the list: the module gives none (`meta` has only `page`, `per_page`, `total`) | A) `meta.totals` on the lists that need them: `open_amount` for contas (what is left to pay or receive in the filtered set, and the part overdue), `in` and `out` for lançamentos, `value` for purchases, sales, and withdrawals; and `balance_after` on each lançamento · B) none | A for contas and lançamentos, the two the financial clerk reads every day ("quanto vence esta semana", "o extrato da conta"). Not designed until the API offers it: the strips of the contas lists show counts only, and the extrato has no balance column. The account list sums its own rows (at most 100 accounts) and says so |
+| Q36 | List parameters the docs do not give but the finance screens need | A) the API adds: `contract_id` to the purchase and sale lists (the deliveries of a contract); `ticket_id` and `movement_id` to the sale and withdrawal lists (to go from a ticket or a movement to its sale); the exact names of the title list's origin filter (assumed `origin` and `origin_id`), of a contract's open or closed filter (assumed `status=open\|closed`), and of the period (assumed `from`, `to`); what the title list's `status` values mean (the default view of the contas lists is "everything not settled", which needs `open` to include the partial and the overdue ones, or a value that does); whether the lançamentos' `category_id` filter also finds a baixa's lançamento (its category is the conta's); a way to list the lousa entries that were in effect at some moment of a date (assumed `GET /board-prices?product_id=&from=&to=` plus the entry in effect at `in_effect_at` the start of that day) · B) the screens go without those links and lists | A. They are small filters on lists that exist, and each removes a dead end (a contract with no way to see its deliveries). The specs mark each as assumed |
+| Q37 | How a purchase tells the screen that the stock moved the grain, or refused. The purchase is `Priced` at once; `inventory` answers later, and a refusal cancels it (`PurchaseRejected` carries a `code`) | A) the purchase carries `stock_movement_id` (null until the grain moved) and, when canceled by the stock, `rejection_code` · B) the screen asks the movements list by origin and can not know the cause | A. Without it the page can not say "Aguardando o estoque" or why a purchase was canceled. Designed with A (`purchase.md`) |
+| Q38 | A conta kept by a `Reverted` operation: the stock undid a purchase, a sale, or a withdrawal, but its conta already had a baixa, so finance kept both. A generated conta can not be removed (`title_generated`), so nothing says how it leaves the lists | A) when the last baixa is estornada, finance removes the conta and finishes the operation by itself · B) a conta whose operation is `Reverted` and which has no baixa may be removed by hand · C) it stays as it is, marked Desfeita | B, or A if the team prefers it automatic. Designed with C and a clear alert, so nothing is lost: the page asks the person to estornar the baixas, and says nothing more |
+| Q39 | The estorno of a baixa takes no reason in the module's docs (`DELETE /settlements/{id}`), while the other estornos of this product ask for one | A) no reason, as the docs · B) an optional `reason`, kept in the audit | B, for consistency with Q20 and because a baixa estornada changes an account's balance. Designed with A (a `ConfirmDialog` with no field) |
+| Q40 | A contract with a fixed date (`payment_due_on`) that is already past: what is the due date of a purchase, sale, or fixation made after it? The rule says "never before the purchase, sale, or fixation it pays" | A) the conta falls due on its own date · B) the API refuses the operation | A: refusing a delivery because the contract's date passed is hostile at the counter. The forms preview the due date as A and say so in the line; confirm with the owner |
+| Q41 | A freight has no date of its own (only `created_at` and the payable's `due_on`), yet its list takes "a period" | A) the list filters by the registration date, and the column is "Registrado em" · B) the freight gets a date, the trip's (default: the ticket's second weighing) | B. The owner thinks of a freight by the day of the trip. Designed with A |
+| Q42 | A contract's price for the margin, and the part of a sale contract that was delivered and has no price yet. The module computes the margin but does not say which price it used, or how much is waiting for a fixation | A) the contract carries `effective_price` (the fixed price, or the average price of the purchases or fixations; null while nothing is priced) and, for a sale contract a fixar, `unpriced_delivered` (grams) · B) not shown | A. With it the contract page can explain "Parcial" with numbers and the fixation dialog can say how much it will price. Designed with A; the margin itself is always the API's figure |
+| Q43 | A contract has no number or reference, and people talk about contracts by the buyer's number | A) none: a contract is told apart by partner, product, safra, and quantity (the notes can hold a number) · B) an optional `reference` ("Nº do contrato") | B: a small text column that saves a lot of confusion. Designed with A |
+| Q44 | A contract closed by mistake: the docs have `close` and no way back | A) no way back (as the docs) · B) a `reopen` usecase | B. Designed with A: the confirmation says it can not be undone |
+| Q45 | A purchase, sale, or fixation above what the contract still has (the quantity registered is more than "falta entregar") | A) the API refuses (a new code) · B) it is allowed and the contract shows more delivered than its quantity | A for fixations (the docs already refuse them: `fixation_exceeds_contract`); for purchases and sales the docs are silent. Designed as a warning in the form (non-blocking) until decided |
+| Q46 | Editing an existing freight so that who pays changes (CIF to FOB, or the other way): the docs say the update recalculates and updates the payable "when `company_pays`", and say nothing about creating a payable that did not exist, or removing one that did | A) the update creates the payable when the company starts to pay and removes it (without baixa) when it stops · B) the terms and who pays are fixed after registering; a mistake is a remove and a new freight | B for now (it is what the freight form offers: those fields are locked on edit). A when the owner wants to correct a freight in place |
 
 The audit of the person's own profile (name, e-mail, phone, sessions) has no company, so it is not shown in any screen yet (audit "Pending", platform admin #23).
 
