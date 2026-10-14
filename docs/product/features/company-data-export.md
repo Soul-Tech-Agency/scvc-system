@@ -64,7 +64,7 @@ The law requires keeping the XML of every note for 5 years, but the duty is the 
 - Importing a .zip back.
 - Backups of the platform's database, which keep data until they rotate out (the backup policy).
 
-## Still open
+## Decided after review
 
-1. **Proposed, to confirm:** during the 24 hours, normal use with a banner for every member; any owner can cancel, not only the one who asked. Written into the docs this way.
-2. **Purging a removed company** ([party, Pending 2](../../../backend/crates/party/CLAUDE.md#pending-do-not-implement-until-defined)): a company removed with `remove` can't be opened, so nobody can ask for its purge. Options: (a) let an owner ask for the purge of a company they removed, from the company list; (b) drop `remove` and keep only the purge; (c) leave it. Recommendation: (a). This doesn't block the export.
+1. During the 24 hours, the company works as usual, with a banner for every member, and any owner can cancel, not only the one who asked. If whoever asked is no longer an owner when the 24 hours end, the request is canceled.
+2. An owner can ask for the purge of a company they removed, from the list of their removed companies (see A removed company, in Purging a company in [party](../../../backend/crates/party/CLAUDE.md)).

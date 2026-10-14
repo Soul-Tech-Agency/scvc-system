@@ -77,8 +77,12 @@ The user described how grain is traded:
 - Freight and taxes in the margin.
 - A lousa per harvest (not now).
 
+## Confirmed by the user
+
+- The lousa can change more than once in the same day: several entries per day, each from a moment.
+- A purchase fixation is priced at the lousa in effect plus the contract's adicional, never typed; a sale fixation takes the buyer's price, typed.
+- A sale contract a fixar paid a prazo counts the days from each fixation, unless the contract has a fixed date.
+
 ## Still open
 
-1. **The lousa within a day:** written as decided (several entries per day, each from a moment); the coordinator will confirm this reading with the user.
-2. **A sale a fixar and its note:** the grain of a `ToBeFixed` sale contract leaves before it is priced, but `fiscal` issues a note only for a priced sale. To define with the accountant (an estimated price, then a complementary note?); see [fiscal, Pending 3](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined). It doesn't block building contracts, but such a sale can't get its note until then.
-3. **`ToBeFixed` a prazo, on a sale contract:** written as "due on the fixed date, or the days counted from the fixation", since a fixation's receivable has no single delivery date to count from. Confirm with the user.
+1. **A sale a fixar and its note:** the grain of a `ToBeFixed` sale contract leaves before it is priced, but `fiscal` issues a note only for a priced sale. To define with the accountant (an estimated price, then a complementary note?); see [fiscal, Pending 3](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined). It doesn't block building contracts, but such a sale can't get its note until then.

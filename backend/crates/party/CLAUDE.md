@@ -169,11 +169,11 @@ Actions on one's own user don't depend on company permissions.
 |---|---|---|
 | register | any authenticated user | document unique in the system; the request carries the `kind`; creates the company and the creator as an `Owner` member in the same transaction |
 | get | any member of the company | with its purge request `Scheduled`, if any (`purge_at`, `requested_by`), for the frontend's banner |
-| list | any authenticated user | lists only the companies the user is a member of |
+| list | any authenticated user | lists only the companies the user is a member of; with `removed=true`, the removed companies the user is an owner of, so they can ask for their purge (see Purging a company) |
 | update | owner or `company:update` | only the name can change; the document and the kind are immutable |
 | remove | owner only | publishes `CompanyRemoved` |
-| request_purge | owner only | `RequestCompanyPurgeUseCase`; see Purging a company |
-| cancel_purge | owner only | `CancelCompanyPurgeUseCase`; any owner, not only the one who asked; see Purging a company |
+| request_purge | owner only | `RequestCompanyPurgeUseCase`; also for a removed company the user owns; see Purging a company |
+| cancel_purge | owner only | `CancelCompanyPurgeUseCase`; any owner, not only the one who asked; also for a removed company the user owns; see Purging a company |
 | confirm_purge | `System` only | `ConfirmCompanyPurgeUseCase`, called by the `CompanyPurgeConfirmed` subscriber |
 | start_scheduled_purges | `System` only | `StartScheduledCompanyPurgesUseCase`, run every minute by `app` |
 | purge | `System` only | `PurgeCompanyUseCase`, called by the `CompanyExportReady` subscriber: deletes the company, its members, its partners, and its purge request; publishes `CompanyPurged` |
@@ -210,6 +210,7 @@ Users and companies don't follow the standard routes, because they act on the lo
 | company register, list (the user's companies) | `POST /companies`, `GET /companies` |
 | company get, update, remove (the active company) | `GET /company`, `PATCH /company`, `DELETE /company` |
 | company request_purge, cancel_purge (the active company) | `POST /company/purge` (202), `POST /company/purge/cancel` |
+| company request_purge, cancel_purge (a removed company the user owns) | `POST /companies/{id}/purge` (202), `POST /companies/{id}/purge/cancel` |
 
 ## Contact change
 
@@ -233,11 +234,12 @@ A user's e-mail or phone changes only after the user confirms a code sent to the
 The platform doesn't keep a purged company's data: the owner who asks gets a .zip with all of it, and only then is it deleted. A code confirms the request, and any owner can cancel it for 24 hours.
 
 1. **Request** (`POST /company/purge`, owner only), with the `channel` for the code (`email` or `whatsapp`). It saves a `CompanyPurgeRequest` as `AwaitingCode`, replacing the company's previous one awaiting a code (with one `Scheduled`, it is `DomainError::Rule` with code `purge_already_scheduled`, "Já existe um pedido para apagar esta companhia."), and publishes `CompanyPurgeRequested`, with the owner's own e-mail or phone as `destination`. It answers 202 with the request.
-2. **Confirmation:** `auth` sends a `CompanyPurge` code there, and the owner confirms it in `auth` (see Company purge confirmation in `crates/auth/CLAUDE.md`), which publishes `CompanyPurgeConfirmed`. `ConfirmCompanyPurgeUseCase` schedules the request if it is still `AwaitingCode`, of that user, who is still an owner of the company, not removed: `Scheduled`, with `purge_at` 24 hours later, publishing `CompanyPurgeScheduled`; `notification` tells every owner. Otherwise, it records only the inbox entry.
+2. **Confirmation:** `auth` sends a `CompanyPurge` code there, and the owner confirms it in `auth` (see Company purge confirmation in `crates/auth/CLAUDE.md`), which publishes `CompanyPurgeConfirmed`. `ConfirmCompanyPurgeUseCase` schedules the request if it is still `AwaitingCode`, of that user, who is still one of the company's owners (the company itself may be removed; see A removed company below): `Scheduled`, with `purge_at` 24 hours later, publishing `CompanyPurgeScheduled`; `notification` tells every owner. Otherwise, it records only the inbox entry.
 3. **The 24 hours:** the company works as usual for every member, and what they register then also goes into the .zip. Company `get` returns the scheduled request, so the frontend shows every member a banner ("Esta companhia será apagada em {dd/mm/aaaa} às {HH:mm}.") and every owner a button to cancel. Any owner cancels it (`POST /company/purge/cancel`): `Canceled`, with `canceled_by`, publishing `CompanyPurgeCanceled`; `notification` tells every owner. A request still `AwaitingCode` can be canceled too, without a message.
 4. **Start:** `StartScheduledCompanyPurgesUseCase` takes the `Scheduled` requests whose `purge_at` has passed. If whoever asked is no longer an owner, the request becomes `Canceled` (without `canceled_by`), publishing `CompanyPurgeCanceled`. Otherwise, in one transaction: it removes the company, as company `remove` does (publishing `CompanyRemoved`, so its integration keys are revoked and nobody opens it again), sets the request to `Exporting`, and publishes `CompanyExportRequested`, with the current owners' ids, for `data_export` to build the .zip. From here it can't be canceled.
 5. **Purge:** on `CompanyExportReady`, `PurgeCompanyUseCase` deletes the company, its members, its partners, and its purge request, and publishes `CompanyPurged`; every module then deletes its data. The purge never runs without that event: if the export fails, the company stays removed until it succeeds.
 
+- **A removed company** (with company `remove`) can't be the active company anymore, but its owners can still ask for its purge. Company `list` with `removed=true` shows it to them, and `POST /companies/{id}/purge` and `POST /companies/{id}/purge/cancel` work as above, for a user who is one of its owners (a company's members are kept when it is removed). Its 24 hours have no banner, since nobody uses the company, and at the start it is already removed, so the start only sets the request to `Exporting` and publishes `CompanyExportRequested`.
 - Each step records an `ActionPerformed`: `party.company_purge_request.register`, `.confirm`, `.cancel`, and `.start`, and `party.company.purge`.
 
 ## Concurrency
@@ -308,4 +310,3 @@ All tables live in the `party` schema (see Migrations in `backend/CLAUDE.md`) an
 ## Pending (do not implement until defined)
 
 1. **Document dispute:** decided: when the real owner of a CNPJ or CPF finds it already registered by someone else, they contact the platform's support, which resolves it by hand. How (a platform admin, above companies) is proposed in `docs/product/features/platform-admin.md` (at the repository root), not approved yet.
-2. **Purging a removed company:** a company removed with `remove` can't be opened anymore (`find_membership` ignores it), so nobody can ask for its purge, and its data stays forever. Open: should an owner be able to request the purge of a company they removed?

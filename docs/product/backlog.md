@@ -8,7 +8,7 @@ Features in priority order. Business rules live in each module's `CLAUDE.md` (`b
 
 | # | Feature | Status | Modules | Depends on / blocked by | Spec |
 |---|---|---|---|---|---|
-| 0 | Backend foundation: the kernel, the binary's wiring, users, companies, members, partners, login, sessions, integration keys | ready | `shared_kernel`, `app`, `party`, `auth` | company purge comes with #17 | [shared_kernel](../../backend/crates/shared_kernel/CLAUDE.md), [app](../../backend/app/CLAUDE.md), [party](../../backend/crates/party/CLAUDE.md), [auth](../../backend/crates/auth/CLAUDE.md) |
+| 0 | Backend foundation: the kernel, the binary's wiring, users, companies, members, partners, login, sessions, integration keys | ready | `shared_kernel`, `app`, `party`, `auth` | company purge comes with #14 | [shared_kernel](../../backend/crates/shared_kernel/CLAUDE.md), [app](../../backend/app/CLAUDE.md), [party](../../backend/crates/party/CLAUDE.md), [auth](../../backend/crates/auth/CLAUDE.md) |
 
 ## Features
 
@@ -23,7 +23,7 @@ Features in priority order. Business rules live in each module's `CLAUDE.md` (`b
 | 7 | Correct a scale ticket, with a reason and the "Corrigido" mark | ready | `weighing` | #6 | [ticket-correction](features/ticket-correction.md) |
 | 8 | Third-party weighing (pesagem avulsa), flagged by the scale and editable, never in the stock, never charged | ready | `weighing`, the scale automation | #6; the manual change is a correction (#7) | [third-party-weighing](features/third-party-weighing.md) |
 | 9 | Finance: accounts, titles, settlements, categories, purchases, sales, withdrawals, input purchases, freight, the lousa's history | ready | `finance` | #5 | [finance](../../backend/crates/finance/CLAUDE.md) |
-| 10 | Contracts: pricing, payment modalities, harvest, fixations, links between purchase and sale contracts, margin | ready | `finance` | #9; the intraday lousa reading to confirm | [contract-payment-modalities](features/contract-payment-modalities.md) |
+| 10 | Contracts: pricing, payment modalities, harvest, fixations, links between purchase and sale contracts, margin | ready | `finance` | #9 | [contract-payment-modalities](features/contract-payment-modalities.md) |
 | 11 | Fiscal: profile, certificate (CNPJ or CPF), received notes, NF-e for a sale (one engine) | ready for homologation | `fiscal` | #9; production needs the accountant's tax data | [fiscal](../../backend/crates/fiscal/CLAUDE.md) |
 | 12 | Tax rules per kind of customer: profiles registry, automatic choice | ready; values from the accountant | `fiscal` | #11 | [tax-rules](features/tax-rules.md) |
 | 13 | Warn before the A1 certificate expires | ready | `fiscal`, `notification`, `shared_kernel`, `app` | #3, #11 | [certificate-expiry-warning](features/certificate-expiry-warning.md) |
@@ -35,7 +35,7 @@ Features in priority order. Business rules live in each module's `CLAUDE.md` (`b
 | 19 | Note for the return of stored grain on a withdrawal | idea | `fiscal`, `finance` | #11, #12; the accountant (CFOP and taxes) | — |
 | 20 | Note for a transfer to a company of another owner (a sale, with freight) | idea | `fiscal`, `inventory`, `finance` | #11, #12; the accountant (CFOP and taxes) | — |
 | 21 | Position per harvest: bought, sold, uncovered, in stock | idea | `finance`, `inventory` | #10 | — |
-| 22 | Purging a company that was removed | idea | `party` | #14; the user's answer | [party, Pending 2](../../backend/crates/party/CLAUDE.md#pending-do-not-implement-until-defined) |
+| 22 | Purging a company that was removed, asked by its owners from the list of removed companies | ready | `party` | #14 | [party, Purging a company](../../backend/crates/party/CLAUDE.md#purging-a-company) |
 | 23 | Platform admin: account recovery, records without a company, document dispute | postponed (near future) | `party`, `auth`, `audit`, `shared_kernel`, `app` | the user's go-ahead, then approval of the proposal | [platform-admin](features/platform-admin.md) |
 | 24 | Storage fee (taxa de armazenagem) | idea, planned, not now | `inventory`, `finance`, `shared_kernel` | the user's go-ahead | [inventory, Pending 1](../../backend/crates/inventory/CLAUDE.md#pending-do-not-implement-until-defined) |
 | 25 | SMS as a channel | idea, parked | `notification`, `shared_kernel` | the user's go-ahead | [notification, Pending 1](../../backend/crates/notification/CLAUDE.md#pending-do-not-implement-until-defined) |
