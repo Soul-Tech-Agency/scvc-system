@@ -1,0 +1,120 @@
+# Produtos da balança
+
+**Route:** `/balanca/codigos/produtos` · **Layout:** App · **Users:** the office clerk, the owner or manager (sets up a new scale); read-only for anyone with only `product_alias:read` · **Permission to open:** owner or `product_alias:read`; linking needs `product_alias:update` · **Company kind:** grain merchant only
+
+Rules: `backend/crates/weighing/CLAUDE.md` (ProductAlias, Stock, Usecases: ProductAlias get / list / update, Linking scale codes to the system, Ports: `ProductCatalog`), `backend/crates/inventory/CLAUDE.md` (Product, MeasurementUnit). Patterns: `design-system.md` 3.5 (`SectionNav`), 6.1, 6.2, 6.6, 6.9, 6.12, 8. The dialog that links is `link-alias-dialog.md`. The page follows `participant-aliases.md`; what differs is written here.
+
+## Purpose
+
+The scale software has its own list of products, each with a code: "MILHO" code 2, "MILHO EM GRAO" code 3. The system creates a *product code* the first time a ticket brings one. This list is where each code is told which product of the stock it is.
+
+A ticket whose product code has no link cannot enter the stock, so **every code without a link is a blocker**; the default view is exactly that queue. Two codes for the same product (the operator writes it two ways) are two codes, both linked to the same product.
+
+Only products measured in kilograms can be linked, because the scale weighs in kilograms. The list does not create, rename, or remove a code: only the scale creates them.
+
+## Layout
+
+```
++------------------------------------------------------------------------------+
+| Produtos da balança                                                          |
+| 2 códigos sem vínculo                                                        |
+| Cada produto cadastrado na balança tem um código. Vincule cada código ao     |
+| produto do estoque. Dois códigos do mesmo produto são dois vínculos para o   |
+| mesmo produto.                                                               |
+|                                                                              |
+| Participantes | Produtos | Descontos                                         |
+|                                                                              |
+| [ (lupa) Buscar pelo nome na balança  (x) ] [ Vínculo: Sem vínculo v ]       |
+| [ Balança: Todas v ] [ Produto: Todos v ]   Limpar filtros                   |
+| +--------------------------------------------------------------------------+ |
+| | Na balança            Balança             Vínculo                  [..]  | |
+| |--------------------------------------------------------------------------| |
+| | MILHO EM GRAO         Balança da matriz   [Sem vínculo]                  | |
+| | código 3                                  [ Vincular ]             [..]  | |
+| | SOJA                  Balança da matriz   Soja                           | |
+| | código 1                                  Grãos · Soja · kg               | |
+| |                                           [ Trocar vínculo ]       [..]  | |
+| +--------------------------------------------------------------------------+ |
++------------------------------------------------------------------------------+
+```
+
+The count follows the view ("2 códigos sem vínculo", "9 códigos", "1 código"); the pager appears only past 20 rows. Phone (360 px): the search and "Vínculo" inline, the other two filters in a "Filtros" sheet; each code is a list item: the name on the first line, "código 3 · Balança da matriz" below in `text-muted-foreground`, the link below that (the linked product with its "Categoria · Tipo · kg" line, or the badge "Sem vínculo"), the button full width at 44 px, and the actions button at the top right.
+
+## Components
+
+`PageHeader` (no primary button), `SectionNav`, `FilterBar` (`SearchInput`, `Select`, `ProductCombobox`, "Limpar filtros", the "Filtros" `Sheet` on phones), `DataTable` with `mobileRow` and the pager, `Badge` (link, 6.9), `DropdownMenu`, `Button`, `LinkAliasDialog` (`link-alias-dialog.md`), `ConfirmDialog` (`simple`, the undo), `Empty`, `Alert`, `Skeleton`, `RequirePermission`.
+
+## Filters
+
+The default view is the codes without a link, in the API's order, 20 per page.
+
+| Control | Label / placeholder | Options | URL | API parameter |
+|---|---|---|---|---|
+| Search | placeholder "Buscar pelo nome na balança"; hidden label "Buscar produtos"; matches without accents or capitals | free text, 300 ms debounce | `busca` | `search` |
+| Vínculo | "Vínculo: Sem vínculo" | Sem vínculo (`false`, the default); Só vinculados (`true`); Todos (`todos`: not sent) | `vinculado` | the linked/unlinked filter (assumed `linked`) |
+| Balança | "Balança: Todas" | Todas as balanças; the company's scales by name. **Shown only when the member may read scales and the company has two or more** | `balanca` (the id) | `scale_id` |
+| Produto | "Produto: Todos" | `ProductCombobox`, first option "Todos os produtos"; the codes linked to that stock product | `produto` (the id) | `product_id` |
+
+A change goes back to page 1; "Limpar filtros" puts the default back. Choosing a product sets "Vínculo" to "Só vinculados" for the person (otherwise the result would always be empty).
+
+## Columns
+
+| Column | Content | Alignment | API field |
+|---|---|---|---|
+| Na balança | the name as the scale last sent it, plain text; below, "código {código}" in `text-muted-foreground` | left | `name`, `external_id` |
+| Balança | the scale's name | left | `scale.name` |
+| Vínculo | a linked code: the product's name as a link to `/estoque/produtos/{id}` (plain text without `product:read`) and, below it, "Categoria · Tipo · kg" in `text-muted-foreground`, with the inline button "Trocar vínculo" (`ghost`, `sm`); an unlinked code: the badge "Sem vínculo" (`warning`, `Link2Off`) with the inline button "Vincular" (`outline`, `sm`). The inline buttons need `product_alias:update` | left | `product` (embedded, Q24) |
+| (Ações) | `MoreHorizontal` menu | right | — |
+
+## Row actions
+
+| Item | Visible when | Call |
+|---|---|---|
+| Vincular / Trocar vínculo | owner or `product_alias:update` | opens `link-alias-dialog.md` |
+| Desfazer vínculo | owner or `product_alias:update`, and the code is linked | the `simple` confirmation of `link-alias-dialog.md` |
+| Ver tickets | owner or `ticket:read` | goes to `/balanca/tickets?produto_balanca={id}&periodo=todos` |
+| Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=product_alias&registro={id}` |
+
+The menu button is named "Ações de {nome} (código {código})".
+
+## Actions
+
+| Action | What it does | Call |
+|---|---|---|
+| Open the list; search; filter; page | changes the URL, then the query | `GET /product-aliases?page=&per_page=&search=&linked=&scale_id=&product_id=` (weighing, product alias list; the route follows the API's standard and must be confirmed in `openapi.json`) |
+| Limpar filtros | as above | same list call |
+| Vincular, Trocar vínculo, Desfazer vínculo | as in the dialog's spec; the list is fetched again after each | `PATCH /product-aliases/{id}` |
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading, first | the real header, the `SectionNav`, and the filter bar; 8 skeleton rows (5 list items on a phone) |
+| Loading, again | rows at `opacity-60`, `aria-busy` |
+| Empty, default ("Sem vínculo") | `Empty` with icon `Link2`, title "Nenhum código sem vínculo", text "Todos os produtos que a balança já enviou estão vinculados. Quando chegar um novo, ele aparece aqui.", button "Ver todos os códigos" |
+| Empty, no code at all | `Empty` with icon `Link2`, title "Nenhum produto ainda", text "Os produtos aparecem aqui quando chega o primeiro ticket que os usa. Só a balança cria os códigos; aqui você vincula cada um a um produto do estoque." |
+| Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum código corresponde à busca ou aos filtros escolhidos. Confira o que você digitou ou limpe os filtros.", button "Limpar filtros" |
+| Error | `Alert` destructive with the API's message and "Tentar de novo" |
+| No permission | `ForbiddenState` |
+| Not available (farm) | `NotAvailableState` |
+| A picker without permission | the field is replaced by "Você não tem permissão para ver os produtos."; the others keep working |
+| Success of a row action | the toast of the dialog and the refreshed list |
+
+## Responsive
+
+360 px as above. From 768 px the table shows all columns; between 768 and 1023 px "Balança" goes under the name in the first column.
+
+## Accessibility
+
+- Table `caption` "Códigos de produtos da balança"; the actions column header is the hidden text "Ações"; the `SectionNav` is a `nav` with an `aria-label`.
+- The link status is a word in a badge with an icon; the inline button's name says which code ("Vincular o código 3, MILHO EM GRAO").
+- The result count is announced politely after a filter changes. Focus after an action that makes a row leave the list goes to the page heading.
+
+## Acceptance criteria covered
+
+None (no feature spec). Derived from `weighing`: `list` filters `scale_id`, linked or unlinked, `product_id`, and a search by name; `update` links the code to a product of the company measured in kilograms (`product_not_in_kilograms` otherwise) or unlinks it, and changes nothing else; a ticket is complete for the stock only when its product code is linked; aliases are created only by the scale.
+
+## Open points
+
+- The parameter for linked or unlinked is assumed (`linked`); confirm in `openapi.json`.
+- The linked product's category, type, and unit come embedded with the code (Q24); without them the second line is dropped.

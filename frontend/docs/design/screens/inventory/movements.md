@@ -63,7 +63,7 @@ A change in a filter goes back to page 1. "Limpar filtros" clears every filter a
 | Tipo | the kind `Badge` (6.9); for a movement already reversed, the extra badge "Estornado" | left | `kind`, and Q21 for the reversed mark |
 | Dono | see below | left | the lines' `owner_id` |
 | Safra | see below | left | the lines' `harvest_id`, `used_in_harvest_id` |
-| Origem | plain text: "Manual", "Ticket", "Compra", "Compra de insumo", "Estorno" | left | `origin` |
+| Origem | plain text: "Manual", "Ticket", "Compra", "Compra de insumo", "Estorno"; "Ticket" is a link to `/balanca/tickets/{origin_id}` for a member with `ticket:read` | left | `origin`, `origin_id` |
 | Quantidade | `Quantity` in the product's unit, signed by the first line: "+12.500 kg" for what enters, "−1.200 L" for what leaves; a transfer shows the quantity moved with no sign. A grain quantity is only in kg here; the saca view is in the detail | right, `tabular-nums` | the first line's `quantity` |
 | Quando | `DateTime` (`occurred_at`) | right, `tabular-nums` | `occurred_at` |
 
@@ -117,4 +117,4 @@ None (no feature spec). Derived: `list` returns the movements with a line in the
 
 - Names and units with each line (Q15), the filters for the company's own stock and "sem safra" (Q17), and how to know a movement was reversed (Q21) are in `design-system.md`, 14.2.
 - The parameter names of the period are assumed (`from`, `to`); confirm in `openapi.json`.
-- The ticket in "Origem: Ticket" is not a link until the weighing screens exist (#6).
+- The ticket in "Origem: Ticket" links to the ticket page (`screens/weighing/ticket.md`); without `ticket:read`, or for a company that is not a grain merchant, it stays plain text.

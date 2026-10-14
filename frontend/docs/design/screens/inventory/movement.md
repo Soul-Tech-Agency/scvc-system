@@ -55,7 +55,7 @@ Phone (360 px): the pairs stack; each line is a block: the product as a heading,
 |---|---|---|---|
 | Aconteceu em | `DateTime` | always | `occurred_at` |
 | Registrado em | `DateTime` | always | `created_at` |
-| Origem | "Manual", "Ticket", "Compra", "Compra de insumo", or "Estorno" | always | `origin` |
+| Origem | "Manual", "Ticket", "Compra", "Compra de insumo", or "Estorno"; for "Ticket", the text is a link to `/balanca/tickets/{origin_id}` with `ticket:read` | always | `origin`, `origin_id` |
 | Objetivo | "Compra", "Venda", or "Correção" | a transfer inside one company | `transfer_purpose` |
 | Comprador | the partner's name | an exit with a buyer | `counterparty_id` |
 | Usado na safra | the harvest's name, as a link to `/estoque/safras/{id}/custos` (with `harvest:read`) | an exit or loss of a product that is not grain, when it says so | `used_in_harvest_id` |
@@ -82,7 +82,7 @@ The block appears when the movement is not already reversed. It is plain text, w
 |---|---|---|
 | A transfer with purpose Compra or Venda, or an entry of a purchase of supplies | "Se este movimento foi registrado por engano, você pode estornar. O estoque volta ao que era e o movimento original continua no histórico." | the button "Estornar" (owner or `movement:create`) |
 | A transfer with purpose Correção | "Uma correção se desfaz com outra correção." | the link "Registrar outra correção" to `/estoque/movimentos/novo?tipo=transfer` |
-| A movement of a ticket (origin Ticket) | "Este movimento veio de um ticket da balança. Para desfazer, corrija o ticket na balança." | none |
+| A movement of a ticket (origin Ticket) | "Este movimento veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket." | the link "Ver o ticket" to `/balanca/tickets/{origin_id}` (with `ticket:read`; without it the text stays and there is no link) |
 | Any other (a manual entry, exit, adjustment, or loss; a reversal) | "Este movimento não pode ser estornado. Para corrigir um erro, registre um ajuste ou uma transferência de correção." | the links "Registrar ajuste" and "Registrar transferência" (with `movement:create`) |
 
 ## Estorno
@@ -152,4 +152,4 @@ None (no feature spec). Derived from the inventory rules: a movement is never ed
 
 - The reason (Q20) and the reversed mark (Q21) are in `design-system.md`, 14.2.
 - The sentences about what `finance` does on an estorno follow the inventory doc and the finance rules that exist today; they are provisional until the finance screens (#9) are designed.
-- A movement of a ticket is not linked to the ticket until the weighing screens exist (#6).
+- A movement of a ticket links to the ticket page (`screens/weighing/ticket.md`), where "Desfazer lançamento" reverses it through `weighing`.

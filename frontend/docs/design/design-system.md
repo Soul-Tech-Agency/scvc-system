@@ -211,6 +211,7 @@ Hue 155 is the brand green, hue 85 the grain amber; neutrals carry a trace of th
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
   --font-sans: var(--font-plex-sans);
+  --font-heading: var(--font-plex-sans);
   --font-mono: var(--font-plex-mono);
 }
 ```
@@ -256,7 +257,7 @@ Color roles:
 
 ### 2.2 Typography
 
-IBM Plex Sans for everything; IBM Plex Mono only for secrets that are copied (the integration key) and for the raw JSON block of the audit detail (`screens/audit/change-record.md`). Loaded with `next/font/google` (`IBM_Plex_Sans` weights 400, 500, 600, 700; `IBM_Plex_Mono` weight 400), `subsets: ['latin']`, `display: 'swap'`, exposed as `--font-plex-sans` and `--font-plex-mono`. `<html lang="pt-BR">`.
+IBM Plex Sans for everything; IBM Plex Mono only for secrets that are copied (the integration key), for identifiers that are copied into another system (a scale's identifier, `screens/weighing/scale-form.md`), and for the raw JSON block of the audit detail (`screens/audit/change-record.md`). Loaded with `next/font/google` (`IBM_Plex_Sans` weights 400, 500, 600, 700; `IBM_Plex_Mono` weight 400), `subsets: ['latin']`, `display: 'swap'`, exposed as `--font-plex-sans` and `--font-plex-mono`. `<html lang="pt-BR">`.
 
 | Use | Class | Size / line | Weight |
 |---|---|---|---|
@@ -270,7 +271,8 @@ IBM Plex Sans for everything; IBM Plex Mono only for secrets that are copied (th
 - Inputs are `text-base` below 768 px (anything smaller makes iOS zoom the page on focus) and `text-sm` from 768 px (shadcn's default).
 - Headings have `tracking-tight`. Body text is never below 14 px; 12 px is only for badges and captions that repeat information shown elsewhere.
 - Numbers in tables, totals, money, quantities, dates, documents, and codes use `tabular-nums`. Table number columns are `text-right`.
-- Prose (descriptions, help, empty states) has `max-w-prose` (about 65 characters). Never center body text; headings and the auth page's brand are the only centered things.
+- `--font-heading` (token in `@theme inline`, 2.1) is the same family as the body (`var(--font-plex-sans)`), so there is one typeface. shadcn's generated components use the `font-heading` class and keep working; a different heading face would be a change to this token only.
+- Prose (descriptions, help, empty states) has `max-w-prose` (about 65 characters). Never center body text; headings and the auth page's brand are the only centered things. **One exception:** shadcn's `Empty` keeps its centered layout (icon, title, and sentence centered in the table's container), as generated.
 - Sentence case everywhere: no ALL CAPS labels, no Title Case Buttons.
 
 ### 2.3 Spacing
@@ -311,7 +313,7 @@ Three layouts exist. Nothing else is allowed.
 | Layout | Used by | Contains |
 |---|---|---|
 | **Public** | `/entrar`, `/cadastro`, `/confirmar` | brand mark, one centered card |
-| **Bare** | `/companhias`, `/companhias/nova`, and `/perfil*` while there is no active company | header with brand mark and user menu; no sidebar, no company switcher |
+| **Bare** | `/companhias`, `/companhias/nova`, and `/perfil*` while there is no active company | header with brand mark and user menu; no sidebar, no company switcher; the connection banner (3.4) |
 | **App** | everything else, with an active company | sidebar, header with company switcher and user menu, banner slot, content |
 
 The shell decides which one to render from `GET /me` and the active company: no session is a redirect to `/entrar?retorno={path}`; a session without an active company in a company page opens the picker (`/companhias`).
@@ -360,7 +362,7 @@ Below 768 px:
 +--------------------------------+
 ```
 
-The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does this by itself below 768 px). Tapping a link closes it.
+The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does this by itself below 768 px). Tapping a link closes it. The sheet's accessible title is "Menu" and its description "Menu de navegação da companhia." (visually hidden, for assistive technology).
 
 ### 3.2 Sidebar
 
@@ -380,9 +382,9 @@ The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does th
 | `href` | pt-BR path |
 | `icon` | lucide icon |
 | `kinds` | company kinds that see it (`farm`, `grain_merchant`), copied from the module's `COMPANY_KINDS` |
-| `requires` | the permission that makes it visible (`partner:read`), or none when every member sees it |
+| `requires` | the permission that makes it visible (`partner:read`), or none when every member sees it; a list means any one of them is enough |
 
-An item shows only when the active company's `kind` is in `kinds` **and** the member is an owner or holds `requires`. A group with no visible item is not rendered.
+An item shows only when the active company's `kind` is in `kinds` **and** the member is an owner or holds `requires` (any of them, when it is a list). A group with no visible item is not rendered.
 
 ### 3.3 Header
 
@@ -414,7 +416,7 @@ There is no theme item: the colors follow the system (see 2.1).
 
 A region right under the header, above the page, for notices that concern the whole company and every screen (for example, a company scheduled to be erased). Empty in the foundation: nothing renders and it takes no space. A banner is an `Alert` (`role="status"`), full width, with an icon, one sentence, and at most one action. Later specs add banners to this slot; a screen never draws its own company-wide banner.
 
-The only banner the shell owns is the connection one: when the browser goes offline, `Alert` (`warning`) "Sem conexão com a internet. Você pode ver o que já carregou, mas não pode salvar." It disappears when the connection returns.
+The only banner the shell owns is the connection one: when the browser goes offline, `Alert` (`warning`) "Sem conexão com a internet. Você pode ver o que já carregou, mas não pode salvar." It disappears when the connection returns. It shows in the Bare layout too (the company picker, creating a company, the profile with no active company), right under its header, not only in the App layout.
 
 ### 3.5 Page templates
 
@@ -495,9 +497,17 @@ Entries defined by the stock and audit specs (backlog #4 and #5); both groups se
 | Auditoria | Alterações | `/auditoria/alteracoes` | `History` | `change_record:read` |
 | Auditoria | Requisições | `/auditoria/requisicoes` | `Activity` | `request_record:read` |
 
+Entries defined by the weighing specs (backlog #6 to #8); the group serves grain merchants only, so a farm never sees it and a direct link shows the "not available" state:
+
+| Group | Label | Route | Icon | Visible when |
+|---|---|---|---|---|
+| Balança | Tickets | `/balanca/tickets` | `ReceiptText` | `ticket:read` |
+| Balança | Códigos da balança | `/balanca/codigos` (opens the first of Participantes, Produtos, Descontos the member may read) | `Link2` | any of `participant_alias:read`, `product_alias:read`, `discount_alias:read` |
+| Balança | Balanças | `/balanca/balancas` | `Scale` | `scale:read` |
+
 Icon suggestions for the other groups, so later specs stay consistent: Balança `Scale`, Estoque `Warehouse` (the group's own icon, when the rail needs one), Financeiro `Wallet`, Fiscal `FileText`, Auditoria `ScrollText`.
 
-**The home (`/`)** has no screen: it redirects to the first visible item of the sidebar (Saldos once the stock screens exist for a member who may read balances; before that, Parceiros; or Dados da companhia when the member can see nothing else). When a module adds a real home, it replaces this redirect (see Q9 in section 14).
+**The home (`/`)** has no screen: it redirects to the first visible item of the sidebar, in the order of the groups above (Tickets for a cerealista member who may read tickets; Saldos for a member who may read balances and not tickets, and on a farm; before the stock screens, Parceiros; or Dados da companhia when the member can see nothing else). When a module adds a real home, it replaces this redirect (see Q9 in section 14).
 
 ---
 
@@ -604,7 +614,8 @@ A list is a dense table with search, filters, and a pager. Defaults are chosen s
 - **Selects:** the first option is "Todos" (all); `Select` shows the filter name in the trigger ("Tipo: Todos") so the closed control still says what it filters.
 - **On phones:** the search is always visible; with up to 2 more filters they stay inline, stacked; with 3 or more, they go into a `Sheet` (side `bottom`) opened by a "Filtros" outline button that shows the count of active filters ("Filtros (2)"), with "Aplicar" and "Limpar" in the sheet's footer.
 - **Period** (`PeriodFilter`): an outline button that shows the period in words ("Últimos 7 dias") or in dates ("01/10/2026 a 14/10/2026") and opens a `Popover` with the presets (Hoje, Ontem, Últimos 7 dias, Últimos 30 dias, Este mês, Personalizado). "Personalizado" shows two `DateInput`s ("De", "Até") and an "Aplicar" button; the end can not be before the start ("A data final não pode ser antes da inicial."). The screen's spec names the default. The presets are a list of radio options (arrow keys move, Enter chooses, the chosen one shows `Check`); choosing a preset applies it and closes the popover, Esc closes without changing, and focus returns to the button. Below 768 px the popover opens as a bottom `Sheet`.
-  - **URL:** `periodo` (`hoje`, `ontem`, `7d`, `30d`, `mes`, `personalizado`) and, for `personalizado`, `de` and `ate` (`yyyy-MM-dd`). A preset is resolved to dates when the page loads, so a saved link of "hoje" opens on the day it is used.
+  - **URL:** `periodo` (`hoje`, `ontem`, `7d`, `30d`, `mes`, `personalizado`, and `todos` where a screen enables it) and, for `personalizado`, `de` and `ate` (`yyyy-MM-dd`). A preset is resolved to dates when the page loads, so a saved link of "hoje" opens on the day it is used.
+  - **Optional preset "Todo o período"** (`periodo=todos`): sends no `from` and no `to`. It is listed last, before "Personalizado", and only on the screens whose spec enables it (the tickets list does). Links that must show a record's whole history, or every ticket in one situation, use it. The trigger then reads "Período: Todo o período".
   - **API:** the start of the first day and the end of the last day, in Brasília time with offset. The parameter names are not in the docs; the specs assume `from` and `to` (confirm in `openapi.json`).
   - A list that is opened from a record (a deep link with `registro` or `requisicao`) opens with no period, so the record's whole history shows (see Q22 in section 14).
 
@@ -698,7 +709,7 @@ Every view has all of them. Texts are in each screen's spec; the forms are fixed
 
 ### 6.8 Messages: toasts and alerts
 
-- **Toast** (`sonner`): the result of an action that left the user on the same page or took them elsewhere. Position bottom right; below 768 px full width at the bottom, lifted above the sticky bar (`mobileOffset` 80 px). Success toasts last 5 seconds. **Error toasts stay until dismissed** and have a close button, so a field worker who looked away does not miss them. Only one toast per action. A toast never carries an essential instruction (use an `Alert` for that), and never carries personal data beyond a record's name.
+- **Toast** (`sonner`): the result of an action that left the user on the same page or took them elsewhere. Position bottom right; below 768 px full width at the bottom, lifted above the sticky bar (`mobileOffset` 80 px). Success toasts last 5 seconds. **Error toasts stay until dismissed** and have a close button, so a field worker who looked away does not miss them. Only one toast per action. The toast region is labelled "Notificações" and a toast's close button "Fechar" for screen readers. A toast never carries an essential instruction (use an `Alert` for that), and never carries personal data beyond a record's name.
 - **Success text:** the object and the participle of the verb the button used: "Parceiro cadastrado.", "Membro adicionado.", "Companhia criada.", "Chave criada.", "Parceiro removido.", "Chave revogada.", "Alterações salvas." (the neutral one, for every edit). Short, a period at the end, no exclamation mark.
 - **Alert** (`Alert`) is for a message tied to the page or to a form that must stay visible: a form-level error, an explanation, a notice. It has an icon, an optional title (`AlertTitle`), and a description. Variants: `destructive` (error), `warning`, `info`, `success`. `role="alert"` for errors that appear after a submit; `role="status"` for the others.
 - Error messages from the API (`message`) are already in pt-BR and are shown as they come.
@@ -731,6 +742,20 @@ Every view has all of them. Texts are in each screen's spec; the forms are fixed
 | Estorno | `secondary` | `Undo2` | `reversal` |
 
 A record that was reversed carries the extra badge `Estornado` (`secondary`, `Undo2`), as 6.5 says. Entrada and Saída are neutral on purpose: neither is good or bad news, and green or red would suggest a verdict.
+
+**Scale tickets** (weighing; used by the tickets list and detail). A ticket's direction uses the same two badges as the movement kinds (Entrada `ArrowDownToLine`, Saída `ArrowUpFromLine`, `outline` neutral; API values `inbound` and `outbound`). The situation in the stock:
+
+| Situation | Variant | Icon | API value (`stock_status`) | Meaning |
+|---|---|---|---|---|
+| Fora do estoque | `outline` neutral | `CircleSlash` | `skipped` | never goes to the stock: pesagem avulsa, no product, or a net weight of 0 |
+| Aguardando vínculo | `warning` | `Link2Off` | `awaiting_links` | the product or the producer is not linked to the system yet; needs a person |
+| Aguardando o estoque | `info` | `Hourglass` | `requested` | sent to the stock, waiting for its answer (transitional) |
+| No estoque | `success` | `CheckCircle2` | `posted` | the stock recorded the entry or exit |
+| Recusado pelo estoque | `destructive` | `XCircle` | `rejected` | the stock refused it; needs a person |
+| Desfazendo no estoque | `info` | `Hourglass` | `reversal_requested` | the reversal was asked, waiting for the stock (transitional) |
+| Lançamento desfeito | `secondary` | `Undo2` | `reverted` | the stock reversed it; the ticket no longer counts |
+
+The two marks of a ticket are `outline` neutral badges that sit beside the situation and never replace it: **Corrigido** (`PencilLine`; the ticket has at least one correction) and **Avulsa** (`Truck`; pesagem avulsa). The icons of the transitional statuses are static (no spin), so nothing moves under reduced motion.
 
 ### 6.10 The permissions matrix (`PermissionsField`)
 
@@ -768,8 +793,13 @@ Used to choose the permissions of a restricted member and of an integration key.
 | `stock_balance` | Saldos de estoque |
 | `request_record` | Registros de requisições |
 | `change_record` | Registros de alterações |
+| `scale` | Balanças |
+| `ticket` | Tickets |
+| `participant_alias` | Participantes da balança |
+| `product_alias` | Produtos da balança |
+| `discount_alias` | Descontos da balança |
 
-  Each module's spec adds its resources to this table. A resource not in the table is shown with its code (`finance_report`), so a missing label is visible and never breaks the screen. A resource that has only some actions (`movement` has only Ver and Criar; `stock_balance`, `request_record`, and `change_record` only Ver) shows "—" in the others.
+  `ticket:update` ("Editar" in the matrix) covers correcting a ticket, relaunching it into the stock, and undoing its launch. A key for the scale automation needs "Criar" in Tickets. Each module's spec adds its resources to this table. A resource not in the table is shown with its code (`finance_report`), so a missing label is visible and never breaks the screen. A resource that has only some actions (`movement` has only Ver and Criar; `stock_balance`, `request_record`, `change_record`, and `discount_alias` only Ver; `participant_alias` and `product_alias` only Ver and Editar) shows "—" in the others.
 
 ### 6.11 Code confirmation (`CodeConfirmation`)
 
@@ -805,13 +835,30 @@ Used by the filters and the forms of the stock screens, and by finance and weigh
 | `HarvestSelect` | a harvest | `GET /harvests?crop=` (needs `harvest:read`) | the name; below, the period ("01/09/2025 a 30/04/2026"); when the form passes a balance (exits and transfers), also the quantity available in it |
 
 - **Search:** the API does it (`search`), debounced 300 ms; at most 20 options are listed, with "Digite para encontrar outros." under them when there are more. While loading, 3 skeleton options; on error, the option "Não foi possível carregar. Tentar de novo."; nothing found: "Nenhum produto encontrado." / "Nenhum parceiro encontrado." with, for a member who may create it, the link "Cadastrar produto" / "Cadastrar parceiro" (opens in the same tab).
-- **Special first option:** `PartnerCombobox` can show "Estoque da companhia" (no partner) first, for a field that names the stock's owner; `HarvestSelect` can show "Sem safra" last, for grain. The screen's spec says when.
+- **Special first option:** `PartnerCombobox` can show "Estoque da companhia" (no partner) first, for a field that names the stock's owner; `HarvestSelect` can show "Sem safra" last, for grain, or "Deixar o estoque escolher" first (no harvest sent, so the stock picks it; the relaunch of a ticket, `screens/weighing/ticket.md`). The screen's spec says when.
 - **Trigger:** an outline button with the chosen name (truncated, full name in `title`) and `ChevronsUpDown`; empty, it shows the placeholder "Escolha o produto" (and so on). An optional field has a clear button (`X`, `aria-label` "Limpar {campo}"). The chosen name is kept from the option that was clicked and, after a reload, from `GET /products/{id}` (and the same for the others), so the trigger never shows an id.
 - **Without permission to read the list** the field is replaced by the text "Você não tem permissão para ver {produtos/parceiros/safras}." If the field is required, the form shows the same text in an `Alert` (info) and the submit button stays disabled.
 - **Keyboard and screen readers:** a `combobox` role with a listbox, arrow keys, Enter to choose, Esc to close; the result count is announced politely ("5 produtos").
 - **Phones:** `h-11`; the popover opens as a full-width `Sheet` (side `bottom`) with the search at the top, so the on-screen keyboard never hides the options.
 
 The pickers for the stock's categories and sub-items (`CategoryCombobox`, `SubcategoryCombobox`) and the crop (`CropCombobox`) are local to the stock screens (`features/inventory`) and follow the same trigger and option rules; they search a list bundled with the app (Q16), not the API.
+
+**`AliasCombobox`** (local to `features/weighing`) chooses one code of one scale's registry: a participant (`GET /participant-aliases?scale_id=&partner_type=&search=`, needs `participant_alias:read`), a product (`/product-aliases`, `product_alias:read`), or a discount (`/discount-aliases`, `discount_alias:read`). It follows the same trigger, search, loading, error, keyboard, and phone rules as the pickers above, with these differences:
+
+- It always receives the scale; it never lists the codes of another one.
+- Each option shows the name as the scale sent it; below, in `text-muted-foreground`, "Código 15" and, for participants and products, the link: "· Vinculado a João da Silva", "· Estoque da companhia", or "· Sem vínculo" (with the `Link2Off` icon, so the word and the icon carry it, not the color). A discount has only "Código 3".
+- A code the form already uses is shown disabled with "Já usado neste ticket" (discounts).
+- Nothing found: "Nenhum código encontrado nesta balança." Without permission: "Você não tem permissão para ver os códigos da balança."
+- An optional field has the clear button (`X`, `aria-label` "Limpar {campo}"); clearing means "none".
+
+### 6.13 A record waiting for another module
+
+Some records change their situation a moment after the person acts, because another module answers by event (a ticket sent to the stock, a reversal asked of the stock) or because a job moves them (a ticket whose links were just made). The screen never leaves the person guessing whether something happened.
+
+- **While it waits,** the record shows its transitional badge (6.9) and the page asks for it again every 3 seconds, up to 40 times (2 minutes), paused while the tab is hidden. After a change that a scheduled job picks up (linking a code, which the job takes within about a minute), the window is every 5 seconds for up to 90 seconds. Lists do not poll: they refetch when the window regains focus, as everywhere.
+- **When it settles,** a visually hidden polite status says it ("Situação do ticket: No estoque."). No second toast: the person already got one for the action. A refusal is not a toast either: it appears as an `Alert` on the page, with what to do (see the ticket detail).
+- **When the time runs out,** the badge stays and a line says "{Módulo} ainda não respondeu. Isso pode levar alguns minutos." with an `outline` `sm` button "Atualizar".
+- The wait never blocks the page: the person can read, correct what is free to change, or leave.
 
 ---
 
@@ -830,6 +877,7 @@ Money, quantities, dates, and documents are formatted by helpers in `lib/` (`for
 - **Display:** `kg` and `L` show up to 3 decimals without trailing zeros ("12.500 kg", "12.500,5 kg"); `sc` always shows 2 decimals; `un` is a whole number. Right-aligned, `tabular-nums`. A conversion to `sc` is for display only and rounds there; the stored value never changes. A signed quantity (a movement) takes "+" or "−" (U+2212) before the number.
 - **Input (`QuantityInput`):** `InputGroup` with a right suffix that is the unit (or a `Select` of units when the screen allows more than one, default `kg` for grain). Decimal comma; accepts a dot as decimal when pasted. Up to 3 decimals for `kg` and `L`, 2 for `sc`, none for `un`. The form value is an integer in the smallest unit, computed with integer math (`kg` × 1.000 = g; `sc` × 60.000 = g, which stays whole with 2 decimals; `L` × 1.000 = ml). Messages: "Informe a quantidade.", "Use até 3 casas decimais." (2 for sc), "Use um número inteiro." (un), and "A quantidade deve ser maior que zero.".
 - **Grain in two units:** where a screen shows grain stock, it shows the kilos and, under them in `text-muted-foreground`, the sacas ("12.500 kg" over "208,33 sc"); in a single-line cell the sacas go in parentheses. Products outside grain show their own unit only.
+- **Weights of a scale ticket** are whole kilograms (`i32`), not grams. `Quantity` and `QuantityInput` take `base="kg"` when the API's integer is in kilograms: the input accepts only whole numbers ("Use um número inteiro de quilos."), has the suffix "kg", and no unit `Select`; the form value is the integer as typed. Sacas beside a ticket weight are display only (kg ÷ 60, 2 decimals) and only when the ticket's product is grain.
 - **Unit of a product:** the unit comes with the product (`kilogram` is shown as "kg", `liter` as "L", `unit` as "un"); a screen that shows a quantity of a product always has the product's unit at hand (see Q15 in section 14).
 
 ### 7.3 Percent, counts, and plain numbers
@@ -973,6 +1021,11 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 | Remover | excluir, deletar | partner, member, company, and the person's own account ("Remover minha conta"). "Apagar" is kept for a permanent erase (purge), which has no screen in the foundation |
 | Saca, sc | saco | 60 kg |
 | Safra, lousa, ticket, baixa, estorno | | as in the modules' glossaries |
+| Vincular, vínculo, código da balança | associar, mapear, de-para, alias | linking what the scale registered (a producer, a product) to the system's registry |
+| Lançar, relançar, desfazer o lançamento | postar, reprocessar, estornar (for a ticket) | what a ticket does in the stock; "estorno" stays for the stock's own reversal movement |
+| Pesagem avulsa | pesagem de terceiros | a third party's truck weighed by the company; never in the stock, never charged |
+| Corrigir, Corrigido | editar o ticket, alterar o ticket | a ticket is corrected with a reason, and keeps the "Corrigido" mark |
+| Tara, peso bruto, peso líquido, peso final | | final = net minus the discounts; the stock uses the net |
 
 ### Standard strings
 
@@ -1034,11 +1087,26 @@ Contact change, audit, and stock (backlog #2, #4, #5):
 | Cadastrar ou editar safra | `/estoque/safras/nova`, `/estoque/safras/{id}` | `screens/inventory/harvest-form.md` |
 | Custos da safra | `/estoque/safras/{id}/custos` | `screens/inventory/harvest-costs.md` |
 
+The scale (backlog #6, #7, #8), grain merchants only:
+
+| Screen | Route | Spec |
+|---|---|---|
+| Tickets | `/balanca/tickets` | `screens/weighing/tickets.md` |
+| Um ticket (com o relançamento, o desfazer e a remoção) | `/balanca/tickets/{id}` | `screens/weighing/ticket.md` |
+| Corrigir ticket | `/balanca/tickets/{id}/corrigir` | `screens/weighing/ticket-correction.md` |
+| Marcar ou desmarcar pesagem avulsa (a dialog opened from the list and the detail) | none | `screens/weighing/third-party-dialog.md` |
+| Vincular código (a dialog opened from the code lists and the ticket) | none | `screens/weighing/link-alias-dialog.md` |
+| Participantes da balança | `/balanca/codigos/participantes` | `screens/weighing/participant-aliases.md` |
+| Produtos da balança | `/balanca/codigos/produtos` | `screens/weighing/product-aliases.md` |
+| Descontos da balança | `/balanca/codigos/descontos` | `screens/weighing/discount-aliases.md` |
+| Balanças | `/balanca/balancas` | `screens/weighing/scales.md` |
+| Cadastrar ou editar balança | `/balanca/balancas/nova`, `/balanca/balancas/{id}` | `screens/weighing/scale-form.md` |
+
 Modules with no screen: `notification` (#3) has no route, no permission, and nothing a person sees or sets in the app; the messages it sends (e-mail and WhatsApp) are read outside the app, and the screens that start them (sign-in, sign-up, contact change, adding a member) never promise delivery.
 
 Not specified yet: the company purge and its banner (#14, #22), the platform admin (#23), account recovery, and the document dispute.
 
-**URLs:** paths and query parameter names are in pt-BR; values that come from the API are kept as the API sends them. Parameters used so far: `busca`, `tipo`, `pagina`, `por_pagina` (lists; `tipo` means the filter named "Tipo" on that screen), `periodo`, `de`, `ate` (6.2), `retorno` (the relative path to return to after signing in; any value that is not a relative path starting with a single `/` is ignored), `motivo` (`sessao` after a 401, `conta-removida` after the person removed their account). The stock and audit parameters (`produto`, `dono`, `safra`, `categoria`, `cultura`, `entidade`, `registro`, `requisicao`, `quem`, and so on) are in each list's spec.
+**URLs:** paths and query parameter names are in pt-BR; values that come from the API are kept as the API sends them. Parameters used so far: `busca`, `tipo`, `pagina`, `por_pagina` (lists; `tipo` means the filter named "Tipo" on that screen), `periodo`, `de`, `ate` (6.2), `retorno` (the relative path to return to after signing in; any value that is not a relative path starting with a single `/` is ignored), `motivo` (`sessao` after a 401, `conta-removida` after the person removed their account). The stock, audit, and weighing parameters (`produto`, `dono`, `safra`, `categoria`, `cultura`, `entidade`, `registro`, `requisicao`, `quem`, `codigo`, `balanca`, `sentido`, `situacao`, `avulsa`, `corrigido`, `parceiro`, `papel`, `participante`, `produto_balanca`, `vinculado`, and so on) are in each list's spec; a yes-or-no filter keeps the API's `true` or `false`.
 
 ---
 
@@ -1100,6 +1168,16 @@ Each was designed with the recommended option so that work can go on; when the a
 | Q21 | How a screen knows a movement was already reversed (the `Estornado` badge, and hiding "Estornar") | A) the movement carries `reversed_by_id` · B) the screen asks `GET /movements?origin=reversal&origin_id={id}` | A. B works with what exists, at the cost of one request per detail page |
 | Q22 | Is the period required in the audit lists? Every request is a row, in monthly partitions | A) optional; the screens send one except when opened from a record (`registro`, `requisicao`) · B) required, with a maximum span | A for the record history, plus the screens' defaults (Hoje, Últimos 7 dias). The backend decides if B protects the database |
 | Q23 | A transfer to another company of the same owner needs the destination's products, harvests, and partners; the client sends `X-Company-Id` of the active company only | A) the form sends the destination's id in `X-Company-Id` on those reads (the person is a member of both) · B) the API offers the destination's choices in one route | A, in the movement form only (`movement-form.md`). It touches the rule in `frontend/CLAUDE.md` that the header is the active company's |
+| Q24 | Names and links in the weighing responses. A ticket holds the names as they came, but the screens also need the scale's name, the harvest's name, what each code is linked to (partner or stock product, with the product's category and unit), the code (`external_id`) of each alias, the author of a correction, and the scale's responsible | A) the responses embed them: ticket `scale`, `harvest`, `product.linked_product`, `participants[].linked_partner` and `own_stock`, the alias `code`, `corrections[].user`; scale `responsible`; alias lists `scale`, `partner`, `product` (each `{ id, name }`, the product with `category`, `subcategory`, `unit`) · B) the frontend resolves them from the lists of scales, partners, products, harvests, and members | A, as in Q15 (the same approach was sent to the backend). B needs `scale:read`, `partner:read`, `product:read`, `harvest:read`, and `member:read`, and hides names from a member who may read tickets but not those lists. The weighing specs assume A |
+| Q25 | Finding a ticket by plate or by name: the list filters by `scale_code` (the whole code) and by linked partner or product, nothing else | A) as the docs say · B) a `search` over the code, the scale's id for the ticket, the plates, and the participants' names (as everywhere, 6.2) | B. The clerk's first question is "the truck with this plate" or "Marco's ticket". Plates and names already appear in the rows. The tickets list is designed with A ("Código do ticket"); with B the field becomes the standard `SearchInput` |
+| Q26 | A total of the weight of the tickets the filters select ("how much avulsa weighing do we do", "how much came in this week") | A) `GET /tickets` returns `meta.totals` (`net_weight_kg`, `final_weight_kg`) for the filtered set · B) no total | A. The paginated list can not answer it. Not designed until the API offers it (as the total per product in the balances) |
+| Q27 | The unit of a discount's `measured_value` (the docs say "e.g., 18.0 for 18% moisture", not that every kind is a percentage) | A) always a percentage, shown "18,0%" · B) the discount code carries its unit · C) show the plain number | C for now (as designed, with the column "Medido" and no unit). If the owner confirms they are all percentages, A is a one-line change |
+| Q28 | Choosing a scale's responsible when the editor has `scale:create` or `scale:update` but not `member:read` (the picker needs the members list, and only members who see tickets are valid) | A) the field needs `member:read`; without it the editor sees the current responsible, and a new scale defaults to the editor when eligible · B) the API offers the eligible members in one route that needs only the scale permissions | A (as designed). B if clerks without `member:read` are expected to register scales. Owners always have both |
+| Q29 | The harvest in "Relançar no estoque": the weighing doc says the frontend suggests the most recent harvest and the user can pick an earlier one | A) the field starts on "Deixar o estoque escolher" (the harvest chosen is the one a first posting would get) and lists the harvests newest first, the newest tagged "Mais recente", with each harvest's balance for an exit · B) the newest harvest is preselected | A. Preselecting the newest would put a retroactive entry in the wrong harvest by default, with a field the person may not look at. B is a change of the default in `ticket.md` if the doc is meant literally |
+| Q30 | "Salvar e relançar" in the correction form for a ticket already Recusado or Lançamento desfeito: the correction and the relaunch are two calls, not atomic | A) offer it; if the relaunch fails, the correction stays saved and the ticket page shows the situation · B) only "Salvar correção", and the person relaunches from the ticket | A. It saves a step on the most common chain (revert, correct, relaunch) once the reversal has finished. The feature leaves a one-click chain for posted tickets out of scope; this one starts after the reversal |
+| Q31 | A producer code may be linked to any partner (the rules check only that the partner exists); should the picker favor or limit by the partner's types? | A) every partner is offered · B) partners of the type of the code first · C) only partners of that type | A. The rules do not limit it, and a producer who is also a carrier is common. If the owner wants B, the picker only reorders |
+| Q32 | A scale that stopped sending looks the same as a quiet day; the owner learns it when a producer complains | A) the scale response carries `last_ticket_at`, and the scales list shows "Último ticket: 14/10/2026 09:12" with a warning after a limit the owner sets · B) nothing | A. Small and protects the whole flow. Not designed until the API has the field |
+| Q33 | Request and response shapes the weighing docs name but do not give: `PATCH /tickets/{id}` (how `product`, `participants`, and `discounts` are sent), `POST /tickets/{id}/repost` (is an absent `harvest_id` "keep" or "clear"), the alias updates (how a producer is linked to the company's own stock, how a code is unlinked), and the list parameters for linked/unlinked, partner type, and the period | the backend decides; confirm in `openapi.json` | the specs assume: `product` as an alias id or null, `participants` an object by partner type with alias id or null, `discounts` the whole list; `repost` always sends `harvest_id` (an id or null); alias updates `{ partner_id }`, `{ own_stock: true }`, `{ partner_id: null, own_stock: false }`, `{ product_id }`, `{ product_id: null }`; `linked`, `partner_type`, `from`, `to`. Each spec lists what it assumes |
 
 The audit of the person's own profile (name, e-mail, phone, sessions) has no company, so it is not shown in any screen yet (audit "Pending", platform admin #23).
 

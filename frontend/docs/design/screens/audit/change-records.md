@@ -74,6 +74,10 @@ The kinds of record and the actions are shown in words. A registry in `features/
 | `movement` | Movimento |
 | `company_purge_request` | Pedido para apagar a companhia |
 | `delivery` | Mensagem enviada |
+| `scale` | Balança |
+| `ticket` | Ticket |
+| `participant_alias` | Código de participante da balança |
+| `product_alias` | Código de produto da balança |
 
 An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} de {entity in lowercase}":
 
@@ -86,6 +90,7 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `reverse` | Estorno |
 | `confirm` | Confirmação |
 | `cancel` | Cancelamento |
+| `repost` | Relançamento |
 
 ("Cadastro de parceiro", "Alteração de membro", "Remoção de chave de integração", "Apagamento de produto".) The ones that read badly that way, or that are not a plain usecase, are written out:
 
@@ -100,6 +105,13 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `party.company.purge` | Apagamento da companhia |
 | `notification.delivery.register` | Mensagem enviada |
 | `audit.records.anonymize` | Anonimização de dados pessoais |
+| `weighing.ticket.register` | Recebimento de ticket |
+| `weighing.ticket.update` | Correção de ticket |
+| `weighing.ticket.revert` | Desfazer lançamento de ticket |
+| `weighing.ticket.request_stock` | Envio de ticket ao estoque |
+| `weighing.ticket.apply_stock_result` | Resposta do estoque sobre o ticket |
+| `weighing.participant_alias.update` | Vínculo de código de participante |
+| `weighing.product_alias.update` | Vínculo de código de produto |
 | `<module>.<event>` (a subscriber that erased or unlinked data, for example `weighing.partner_purged`) | the code as it came |
 
 ## Columns
@@ -167,3 +179,4 @@ None (no feature spec). Derived from the audit module: owner or `change_record:r
 - `notification.delivery.register` records one row per message sent, for each person, including every login code (the code itself is never saved). If those rows have a company, they fill this list. The screen shows what the API returns; if it becomes noise, the answer is a default filter or hiding that action in the API, a decision for the product owner.
 - The saved `before` and `after` are the entity's state as each module builds it; their shape is not in the docs. The detail shows them generically (`change-record.md`) and each module's spec may add the labels of its fields.
 - The foundation lists (partners, members, keys) can add "Ver histórico" to their row menus, linking here with `entidade` and `registro` (6.1).
+- The weighing action names of the jobs (`weighing.ticket.request_stock`, `weighing.ticket.apply_stock_result`) are written from the usecase names in the module doc; the exact strings the audit stores are confirmed in the data. A code not in the registry is shown as it came, so a wrong guess never breaks the screen.
