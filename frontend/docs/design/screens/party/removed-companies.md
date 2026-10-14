@@ -76,7 +76,7 @@ The menu button is named "Ações de {nome}".
 
 A request `exporting` cannot be canceled: the 24 hours have passed and the file is being made.
 
-**Cancelar o pedido (`simple`):** title "Cancelar o pedido para apagar {nome}?"; text "Nada será apagado e a companhia continua removida, com os dados guardados. Os donos são avisados."; buttons "Voltar" and "Cancelar pedido" (the dismiss is "Voltar", 6.5). Pending "Cancelando…". Success: toast "Pedido cancelado." and the row goes back to "Sem pedido". If the API refuses because the request already started, its message shows in an `Alert` inside the dialog and the list is read again.
+**Cancelar o pedido (`simple`):** title "Cancelar o pedido para apagar {nome}?"; text "Nada será apagado e a companhia continua removida, com os dados guardados. Os donos são avisados."; buttons "Voltar" and "Cancelar pedido" (the dismiss is "Voltar", 6.5). Pending "Cancelando…". Success: toast "Pedido cancelado." and the row goes back to "Sem pedido". If the API refuses because the request already started (the module names no code for it), its message is a toast, the dialog stays open, and the list is read again (section 9).
 
 ## Actions
 

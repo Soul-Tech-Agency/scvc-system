@@ -134,7 +134,7 @@ Routes follow the API's standard and are assumed until `openapi.json` has them (
 
 When the button is disabled, the reason is visible text under it, never only a tooltip: "Envie o certificado digital para passar para produção." · "O certificado venceu. Envie um novo para passar para produção." · "Salve os dados do emitente primeiro."
 
-**Passar para produção (`ConfirmDialog`, `strong`):** title "Passar a emitir notas com valor fiscal?"; text "A partir de agora, cada nota emitida vale de verdade e vai para a SEFAZ de produção. Antes de continuar, confira as regras fiscais com o seu contador."; field "Para confirmar, digite PRODUÇÃO" (case-insensitive, trimmed; accents are not required: "producao" matches); buttons "Cancelar" and "Passar para produção" (`default`, disabled until the text matches). Pending: "Alterando…". Success: toast "Ambiente alterado para produção."; the badge, the block, and the section update; the shell's certificate query is refreshed. If the API refuses (profile incomplete, certificate invalid), its message shows in an `Alert` inside the dialog, which stays open.
+**Passar para produção (`ConfirmDialog`, `strong`):** title "Passar a emitir notas com valor fiscal?"; text "A partir de agora, cada nota emitida vale de verdade e vai para a SEFAZ de produção. Antes de continuar, confira as regras fiscais com o seu contador."; field "Para confirmar, digite PRODUÇÃO" (case-insensitive, trimmed; accents are not required: "producao" matches); buttons "Cancelar" and "Passar para produção" (`default`, disabled until the text matches). Pending: "Alterando…". Success: toast "Ambiente alterado para produção."; the badge, the block, and the section update; the shell's certificate query is refreshed. If the API refuses (profile incomplete, certificate invalid), the module names no code for the environment change, so its message is a toast and the dialog stays open (section 9); the button's own reasons above already keep this from happening in the common case.
 
 Once in production the section shows the badge, the sentence "As notas vão para a SEFAZ de produção e têm valor fiscal." and no button: the docs say how to go to production, not how to come back (Q48).
 
@@ -150,7 +150,7 @@ Once in production the section shows the badge, the sentence "As notas vão para
 | 422 `invalid` | the API's message under the field in `field`; a field of the address opens nothing (the address is not collapsible here) and takes focus |
 | 409 `conflict` | `Alert` destructive: the API's message with "Atualizar" |
 | 403 | `ForbiddenState` (not an owner); a 403 on an action shows the API's message in a toast |
-| Changing the environment | the dialog shows "Alterando…"; on error it stays open with the API's message |
+| Changing the environment | the dialog shows "Alterando…"; on error it stays open and the API's message is a toast |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | Success | the toasts above |
 

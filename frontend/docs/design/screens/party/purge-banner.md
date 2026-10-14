@@ -48,7 +48,7 @@ An `Alert` (`warning`, `role="status"`, icon `TriangleAlert`) with one sentence 
 
 - Because the action is named "Cancelar pedido", the dismiss button is "Voltar" (6.5). The confirm is `default` (it undoes the destructive request; it is not destructive itself); pending "Cancelando…", both buttons disabled.
 - **Success:** toast "Pedido cancelado."; the company is read again, and the banner and the "Apagar a companhia" block of `/companhia` go away.
-- **Error:** the dialog stays open with an `Alert` showing the API's message. If the 24 hours passed in the meantime, the request can no longer be canceled and the API refuses; the message shows, and the company is read again.
+- **Error:** the dialog stays open and the API's message is a toast (section 9; the module names no code for a cancel that came too late). If the 24 hours passed in the meantime, the request can no longer be canceled and the API refuses; after the toast the company is read again, so the banner or the dialog "A companhia saiu do ar" takes over.
 - Call: `POST /company/purge/cancel` (party, cancel purge; any owner, not only the one who asked). The route is in the module's docs (Routes) and not in `openapi.json` yet, so it is marked assumed (Q55).
 
 ## When the 24 hours end
@@ -82,7 +82,7 @@ The 403 or 404 is read as "the company went away" only while a scheduled banner 
 | Canceling | the dialog's "Cancelando…" |
 | Canceled (here or by another owner) | the banner leaves; toast "Pedido cancelado." where the person canceled; the polite status elsewhere |
 | After `purge_at`, the company gone | the dialog "A companhia saiu do ar" |
-| Network failure on the cancel | `Alert` destructive inside the dialog: "Sem conexão com o servidor. Confira a internet e tente de novo." |
+| Network failure on the cancel | `Alert` destructive inside the dialog (a network failure keeps its message on the dialog, section 9): "Sem conexão com o servidor. Confira a internet e tente de novo." |
 
 ## Responsive
 

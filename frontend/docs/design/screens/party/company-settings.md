@@ -82,7 +82,7 @@ Without `company:update` (and not an owner), the name is also a `LabeledValue`, 
 | 409 `conflict` | `Alert` destructive: the API's message ("Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente.") with a "Atualizar" button that reloads the data |
 | 422 `last_owner` (leaving) | the `Alert` inside the dialog described in "Actions" |
 | 403 | toast with the API's message; the page reloads the member's permissions |
-| Leaving or removing | the dialog shows the pending label ("Saindo…", "Removendo…"); on error the dialog stays open with the API's message |
+| Leaving or removing | the dialog shows the pending label ("Saindo…", "Removendo…"); on error the dialog stays open: `last_owner` (leaving) is the `Alert` above, and any other error is a toast with the API's message (section 9) |
 | Success | the toasts above |
 
 ## Responsive

@@ -105,7 +105,7 @@ Each item shows only when the member may do it and the contract allows it. The m
 
 **Encerrar confirmation (`simple`):** title "Encerrar o contrato de {compra|venda} com {parceiro}?"; text "Ele não recebe mais entregas, fixações nem ligações. O que já foi feito e as ligações continuam no histórico. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Encerrar contrato". Success: toast "Contrato encerrado." and the list reloads.
 
-**Remover confirmation (`simple`):** title "Remover o contrato de {compra|venda} com {parceiro}?"; text "Ele sai da lista de contratos, e as ligações dele também. Só é possível sem entregas nem fixações. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Contrato removido." If the API refuses, its message shows in an `Alert` inside the dialog.
+**Remover confirmation (`simple`):** title "Remover o contrato de {compra|venda} com {parceiro}?"; text "Ele sai da lista de contratos, e as ligações dele também. Só é possível sem entregas nem fixações. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Contrato removido." If the API refuses (a contract with entregas or fixações; the module names no code for it), its message shows in a toast and the dialog stays open (section 9).
 
 ## Actions
 

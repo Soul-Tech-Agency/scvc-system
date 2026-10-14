@@ -64,7 +64,7 @@ The default view is every product, newest first (the API's order), 20 per page. 
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=product&registro={id}` |
 | Remover | owner or `product:delete` | `ConfirmDialog` then `DELETE /products/{id}` |
 
-**Remover confirmation (`simple`):** title "Remover o produto {nome}?"; text "Ele sai da lista de produtos. O estoque dele precisa estar zerado. Os movimentos já registrados continuam no histórico. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Produto removido." and the list reloads. If the API refuses because a balance is not zero, its message appears in an `Alert` inside the dialog, with the line "Zere o estoque do produto com uma saída, uma perda ou um ajuste, e tente de novo." and the link "Ver saldos do produto" (with `stock_balance:read`).
+**Remover confirmation (`simple`):** title "Remover o produto {nome}?"; text "Ele sai da lista de produtos. O estoque dele precisa estar zerado. Os movimentos já registrados continuam no histórico. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Produto removido." and the list reloads. If the API refuses because a balance is not zero, the module names no code for it (the harvest's is `harvest_has_stock`), so by section 9 its message is a toast and the dialog stays open. When the module names the code, it shows as an `Alert` inside the dialog, with the line "Zere o estoque do produto com uma saída, uma perda ou um ajuste, e tente de novo." and the link "Ver saldos do produto" (with `stock_balance:read`).
 
 ## Actions
 

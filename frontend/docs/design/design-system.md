@@ -746,7 +746,7 @@ Two variants of `ConfirmDialog`:
 ```
 
 - Title: the verb as a question + the object's name. Body: the consequence, in one or two sentences, and "Esta ação não pode ser desfeita." only when it is true. Buttons are named by the action (`Cancelar` and `Remover`), never "Sim" and "Não" or "OK".
-- While the request runs: the confirm button shows `Spinner` + "Removendo…", both buttons disabled. On success the dialog closes and a toast says "{Objeto} removido." On error the dialog stays open with an `Alert` inside it showing the API's message.
+- While the request runs: the confirm button shows `Spinner` + "Removendo…", both buttons disabled. On success the dialog closes and a toast says "{Objeto} removido." On error the dialog stays open (section 9): the business-rule codes its spec names (`category_in_use`, `last_owner`...) show as an `Alert` inside it with the API's message; any other error is a toast.
 
 **strong**: for the steps that end a company's access or an account. The same, plus a field: "Para confirmar, digite {texto}" with an `Input`; the confirm button stays disabled until the text matches exactly (case-insensitive, trimmed). The text is the company's name or the word shown in the spec.
 
@@ -1130,6 +1130,8 @@ A code confirmed in `auth` is accepted at once (200), but the change itself happ
 
 Money, quantities, dates, and documents are formatted by helpers in `lib/` (`formatters`, `units`, `masks`) and shown by the display components. The API's formats are in `frontend/CLAUDE.md`; here is how they look and behave.
 
+**Validation mirrors the backend and is never stricter.** The backend is the authority (`frontend/CLAUDE.md`, Forms): a form's Zod schema repeats the rules the backend applies, so the person finds the error before sending, and nothing more. A field never refuses a value the API accepts, because then a legitimate value could not be saved and the two rules would drift apart. When a check is useful and the backend lacks it (an area code that exists, the ninth digit of a mobile number), it is asked of the backend as a change in the shared value object (Q61); only when the backend validates it does the frontend add the same check, in the same release. The masks and the messages below follow this rule.
+
 ### 7.1 Money
 
 - **Display:** `Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })` → "R$ 1.234,56". Right-aligned, `tabular-nums`. Negative values use the minus sign "−" (U+2212) before the symbol ("−R$ 1.234,56") and `text-destructive`; the sign carries the meaning, the color only helps. Zero is "R$ 0,00". Null is "—".
@@ -1176,13 +1178,14 @@ One field for CPF or CNPJ.
 
 - **Mask:** Brazilian, `(00) 00000-0000` for 11 digits and `(00) 0000-0000` for 10, switching at the 11th digit. `inputMode="tel"`, `autocomplete="tel-national"`.
 - **Value:** the digits with `+55` in front (`+5514999999999`); the field never asks for the country code, and pasting a number that starts with `+55` or `55` removes it.
-- **Messages:** "Informe o telefone com DDD." (empty or short), "Confira o telefone. Exemplo: (14) 99999-9999." (invalid DDD or length).
+- **Validation (the backend's `Phone`, nothing stricter):** the national number has 10 or 11 digits, does not start with 0, and its second digit (the second of the DDD) is not 0. The frontend does **not** check that the DDD exists, nor that an 11-digit number has a 9 as its third digit: the backend only normalizes and does not check them, so a field that did would refuse numbers the API accepts, and a list of area codes would go stale. If the product owner wants either check, it goes into the backend first (Q61).
+- **Messages:** "Informe o telefone com DDD." (empty or short), "Confira o telefone. Exemplo: (14) 99999-9999." (a length other than 10 or 11 digits, or a DDD that breaks the rule above). For a phone the API refuses anyway, the field shows the API's message ("Telefone inválido.") under it.
 - Sign-up uses the label "Celular" because the access code may go by WhatsApp; other forms use "Telefone".
 
 ### 7.8 E-mail, CEP, contact
 
 - **E-mail:** `type="email"`, `inputMode="email"`, `autocomplete="email"`, trimmed, shown as typed and sent in lowercase. Message: "Confira o e-mail. Exemplo: nome@empresa.com.br.".
-- **CEP (`CepInput`):** mask `00000-000`, `inputMode="numeric"`, `autocomplete="postal-code"`; sent as 8 digits. Message: "CEP inválido. Use 8 números.". There is no lookup from the CEP: the frontend only talks to the Rust API.
+- **CEP (`CepInput`):** mask `00000-000`, `inputMode="numeric"`, `autocomplete="postal-code"`; sent as 8 digits. Messages: "Informe o CEP." (empty, when the form needs it) and "CEP inválido. Use 8 números." (incomplete). There is no lookup from the CEP: the frontend only talks to the Rust API.
 - **Contact (`ContactInput`):** one field that takes an e-mail or a phone. If the first character typed is a digit, `(`, or `+`, it behaves as `PhoneInput`; otherwise as free text for an e-mail. Under it, a helper that says where a code would go: "O código será enviado por WhatsApp." or "O código será enviado por e-mail." (only on screens that send a code). Messages: "Informe seu e-mail ou celular." and the e-mail or phone message above.
 
 ### 7.9 Access code (`CodeInput`)
@@ -1226,6 +1229,13 @@ The member's role and permissions in the active company (see Q1 in section 14 ab
 
 The client turns `{ error: { code, message, field } }` into an `ApiError` (`status`, `code`, `message`, `field`). The `message` is already in pt-BR.
 
+**The rule** is the one in `frontend/CLAUDE.md` (Forms), and it wins over any row below that seems to say otherwise:
+
+1. A **422 `invalid`** goes to its field: `setError(field, { message })`, and the field takes focus. If the form has no such field, the message goes to the form's `Alert` (or the dialog's).
+2. **Any other error shows the API's `message` in a toast.** That is the default for every code a screen spec does not name.
+3. A **screen spec may route a specific `code`** to a field, to the form's or dialog's `Alert`, or to a state of the page, as the party specs do with `email_in_use` or `last_owner`. When it does, it names the code. The spec never leaves a business-rule code to an unnamed "Alert by default"; a code the spec does not name is a toast, and a dialog that was open stays open.
+4. A confirmation dialog (6.5) stays open on an error. The codes its spec names show as an `Alert` inside it; any other error is a toast over it.
+
 | Status / code | What the interface does |
 |---|---|
 | network failure (no response) | toast, or inline `Alert` on screens that must keep the message: "Sem conexão com o servidor. Confira a internet e tente de novo." |
@@ -1234,12 +1244,12 @@ The client turns `{ error: { code, message, field } }` into an `ApiError` (`stat
 | 401 `unauthenticated` | clear the cache; go to `/entrar?retorno={relative path}&motivo=sessao`. Never on `/entrar`, `/cadastro`, `/confirmar` |
 | 403 `forbidden` | `ForbiddenState` for a page; toast for an action |
 | 404 `not_found` | `Not found` state (6.7); on a module route that the company's kind does not serve, `NotAvailableState` |
-| 409 with a specific `code` | show the API's message where the screen's spec places it |
-| 409 `conflict` (generic) | in the party module it means "changed at the same time": an `Alert` of the form with the API's message and an "Atualizar" button that loads the record again. In a module whose API is not built yet, the spec gives a fallback text for the field it most likely concerns (for example, the name of a product); where it gives none, the API's message in an `Alert` of the form |
+| 409 with a specific `code` | a toast with the API's message, unless the screen's spec names the code and places it (a field, an `Alert`) |
+| 409 `conflict` (generic) | a toast with the API's message, unless the spec names it. The party specs and the ones that follow them name it: it means "changed at the same time", and they show an `Alert` of the form with the API's message and an "Atualizar" button that loads the record again. In a module whose API is not built yet, the spec may give a fallback text under the field it most likely concerns (for example, the name of a product), and says so |
 | 409 with a duplicate code and no `field` (party: `email_in_use`, `phone_in_use`, `document_in_use`, `company_document_in_use`, `partner_document_in_use`, `member_already_exists`) | the API's message goes under the field the code names, which the screen's spec maps (`email_in_use` to E-mail, `phone_in_use` to Celular, and the three documents to CPF ou CNPJ; `member_already_exists` to the contact of the person), with the focus on it |
-| 422 `last_owner` (party) | the API's message, "A companhia precisa ter pelo menos um dono.", in an `Alert` inside the dialog or form that tried the removal or the demotion |
+| 422 `last_owner` (party) | the specs of the removal, the leaving, the demotion, and the removal of the account name it: the API's message, "A companhia precisa ter pelo menos um dono.", in an `Alert` inside the dialog or form that tried it |
 | 422 `invalid` | the message goes to the field named in `field`; if that field is not in the form, the message goes to the form's `Alert` |
-| 422 with another `code` (a business rule: `user_not_found`, `invalid_code`...) | the spec says where it appears; by default, the form's `Alert` |
+| 422 with another `code` (a business rule: `user_not_found`, `invalid_code`, `cancel_rejected`...) | a toast with the API's message, unless the spec names the code and says where it appears (a field, the form's or dialog's `Alert`, a state of the page) |
 | 429 `too_many_requests` | inline `Alert` on auth screens, toast elsewhere, with the API's message ("Muitas tentativas. Aguarde um minuto.") |
 | 500 `internal` | toast "Erro interno. Tente novamente."; for a page's first query, `ErrorState` |
 | 502 `gateway_error` | toast with the API's message |
@@ -1362,6 +1372,26 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 | Menu | "Abrir ou fechar o menu" |
 | Skip link | "Ir para o conteúdo" |
 | Dismiss button of a confirmation whose action is named "Cancelar…" | "Voltar" |
+
+### Accessible names and small texts of the shared controls
+
+Texts the shared components carry that are not on any screen's layout: accessible names, hidden descriptions, and short messages. They are confirmed here, so the components do not invent them. A visible word is always part of the accessible name (WCAG 2.5.3), compared without case.
+
+| Control | Text | Rule |
+|---|---|---|
+| `DateInput`, the icon button of the calendar | "Abrir calendário" | `aria-label`, and the `Tooltip` on desktop |
+| `QuantityInput`, the unit `Select` | "Unidade" | `aria-label` of the trigger, which shows the unit ("sc", "kg", "L", "un"); the visible suffix and the field's label give the rest of the context |
+| The pager of a list (6.1) | "Paginação" | `aria-label` of its `nav` |
+| A page number of the pager | "Página {n}" | `aria-label` of the link; the current one has `aria-current="page"` |
+| Previous and next of the pager | visible "Anterior" and "Próxima"; names "Ir para a página anterior" and "Ir para a próxima página" | `aria-label`, which contains the visible word; on phones the visible text is "Anterior" and "Próxima" too |
+| The ellipsis of the pager | "Mais páginas" | hidden text (`sr-only`) |
+| The row checkbox of the permissions matrix (6.10) | "Marcar linha {recurso}" (for example, "Marcar linha Parceiros") | `aria-label`; the column button is "Marcar coluna {ação}" ("Marcar coluna Ver") |
+| A required CEP, empty | "Informe o CEP." | the other CEP message stays "CEP inválido. Use 8 números." (incomplete; 7.8) |
+| The sheet of the filters on phones (6.2) | title "Filtros"; hidden description "Escolha os filtros da lista." | the buttons are "Aplicar" and "Limpar" |
+| The sheet of the period on phones (6.2) | title "Período"; hidden description "Escolha o período da lista." | the presets are the radio options of 6.2 |
+| The sheet of a picker on phones (6.12) | title = the field's label ("Produto", "Parceiro", "Safra", "Município"), not the search label; hidden description "Digite para buscar e escolha uma opção." | the search field inside keeps its own label ("Buscar produto") |
+| `Spinner` alone (an inline "salvando", or inside a region that loads) | "Carregando" | `role="status"` with that `aria-label`; the hidden text of a region that loads stays "Carregando…" |
+| `Spinner` inside a button | no name | decorative (`aria-hidden`): the button's pending label ("Salvando…") is what is announced |
 
 ---
 
@@ -1595,6 +1625,7 @@ Each was designed with the recommended option so that work can go on; when the a
 | Q58 | The page "Dados da companhia" has two danger sections, "Remover a companhia" (takes it out of use and keeps the data) and "Apagar a companhia" (the export and the end). The backend has both and the owner can go straight to "Apagar" without removing first | A) both sections, each saying what the other does not · B) one section "Encerrar a companhia" with the two choices · C) only "Apagar", and "Remover" becomes a step the system takes | A, designed so, as the backend has both. B or C are clearer for a person who does not know the difference; the product owner decides |
 | Q59 | The default of the channel that receives the purge's code (WhatsApp or e-mail) | A) WhatsApp, as at sign-up (Q13) · B) the channel the person used to sign in · C) no default: the person must choose | A, designed so, for consistency. The code goes to the owner's own contact, so the risk is low |
 | Q60 | The export's .zip is a plain link to the API (large, only the session cookie), so on a 404 (it expired between the list and the click) the browser shows the API's error instead of the page | A) a plain link, and the page refreshes its list on focus (designed) · B) the page checks with a `HEAD` request first and shows a message · C) the API redirects a 404 to a page of the app | A. It is rare (30 days apart), and B or C cost more than they save. The cookie must be sent on a top-level navigation to the API's subdomain (`SameSite=Lax` is enough) |
+| Q61 | Phone validation: the backend's `Phone` only normalizes (10 or 11 digits, no leading 0, second digit not 0); it does not check that the DDD exists or that an 11-digit number has a 9 as its third digit. The frontend had started to check both | A) the frontend matches the backend and is never stricter (7, 7.7), and the two checks are asked of the backend (`shared_kernel` `Phone`), to be added to the frontend in the same release · B) the frontend stays stricter in these two cases only · C) neither check, anywhere | A, designed so, because the backend is the authority and a stricter field refuses values the API accepts (numbers stored by integrations, a new area code). A real mobile number has the 9, so the check is worth asking for: the product owner decides and `backend-dev` adds it |
 
 The audit of the person's own profile (name, e-mail, phone, sessions) has no company, so it is not shown in any screen yet (audit "Pending", platform admin #23).
 

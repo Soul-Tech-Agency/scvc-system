@@ -104,7 +104,7 @@ A rule in a cell has the same menu on the cell's top right; the NCM table has it
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=tax_rule&registro={id}` |
 | Remover | owner or `tax_rule:delete`; after a `Separator`, `text-destructive` | the confirmation below |
 
-**Remover confirmation (`simple`):** title "Remover a regra {nome}?"; text "As próximas notas não usam mais esta regra, e as vendas para este tipo de cliente ficam sem regra até você cadastrar outra. As notas já emitidas não mudam."; buttons "Cancelar" and "Remover". Pending "Removendo…". Success: toast "Regra removida." and the grid updates, showing the empty cell. Errors: the API's message in an `Alert` inside the dialog.
+**Remover confirmation (`simple`):** title "Remover a regra {nome}?"; text "As próximas notas não usam mais esta regra, e as vendas para este tipo de cliente ficam sem regra até você cadastrar outra. As notas já emitidas não mudam."; buttons "Cancelar" and "Remover". Pending "Removendo…". Success: toast "Regra removida." and the grid updates, showing the empty cell. Errors: the module names no code for the removal of a rule, so the API's message is a toast and the dialog stays open (section 9).
 
 ## Actions
 

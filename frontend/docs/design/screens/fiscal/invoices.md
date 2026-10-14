@@ -119,7 +119,7 @@ The menu button is named "Ações da nota {número}".
 
 An issued note is never removed: the menu has no such item, and the text on the note's page says why.
 
-**Remover confirmation (`simple`):** title "Remover a nota {número}?"; text "Ela sai da lista de notas. Se ainda precisa guardar o XML, baixe-o antes. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Pending "Removendo…". Success: toast "Nota removida." and the list reloads. Errors: the API's message in an `Alert` inside the dialog.
+**Remover confirmation (`simple`):** title "Remover a nota {número}?"; text "Ela sai da lista de notas. Se ainda precisa guardar o XML, baixe-o antes. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Pending "Removendo…". Success: toast "Nota removida." and the list reloads. Errors: the module names no code for the removal of a received note, so the API's message is a toast and the dialog stays open (section 9).
 
 ## Actions
 

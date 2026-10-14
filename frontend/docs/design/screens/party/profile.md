@@ -84,7 +84,7 @@ If the person is the only owner of any company, the API refuses with 422 `last_o
 | Contact changed | the row shows the new value, the alert goes away, toast "E-mail alterado." or "Celular alterado." |
 | Contact not changed after about 15 seconds | `Alert` warning with the title "Seu e-mail ainda não mudou" (or "Seu celular ainda não mudou"), the text and the buttons "Atualizar" and "Alterar e-mail" of `contact-change.md` |
 | Removing | "Removendo…" on the dialog button |
-| Removal refused | `Alert` destructive inside the dialog with the API's message |
+| Removal refused: 422 `last_owner` | `Alert` destructive inside the dialog with the API's message; any other refusal is a toast (section 9) |
 | Success | toast "Alterações salvas." (name) or the redirect with the notice on `/entrar` (removal) |
 | Empty, no permission | not applicable |
 

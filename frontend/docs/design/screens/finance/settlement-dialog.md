@@ -110,7 +110,7 @@ Routes follow the API's standard and are assumed until `openapi.json` has them.
 - The body names the account and the parcela and, when the conta came from an operation that was undone (Desfeita), adds: "Depois do estorno, a conta fica em aberto." (nothing more is promised, Q38).
 - The confirm is `destructive`: "Estornar baixa"; pending "Estornando…", both buttons disabled. The dialog does not close until the API answers.
 - **Success:** toast "Baixa estornada."; the conta page reloads; the parcela shows its new situation. Focus goes to the "Baixas" heading.
-- **Error:** the API's message as an `Alert` inside the dialog; a 404 (someone estornou first) closes the dialog with the toast "Essa baixa não existe mais." and reloads the conta.
+- **Error:** a 404 (someone estornou first) closes the dialog with the toast "Essa baixa não existe mais." and reloads the conta; any other error is a toast with the API's message, and the dialog stays open (section 9).
 - A reason is not asked, because the API takes none (Q39).
 
 ## States and texts
