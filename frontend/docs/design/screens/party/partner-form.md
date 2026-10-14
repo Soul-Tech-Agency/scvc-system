@@ -1,0 +1,123 @@
+# Cadastrar ou editar parceiro
+
+**Routes:** `/parceiros/novo` (register) and `/parceiros/{id}` (edit; also the read-only view) · **Layout:** App · **Users:** the office clerk and the owner · **Permission to open:** `partner:create` (new), `partner:read` (view), `partner:update` (edit), `partner:delete` (remove)
+
+Rules: `backend/crates/party/CLAUDE.md` (Partner entity, Partner usecases), `backend/crates/shared_kernel/CLAUDE.md` (Document, Phone, Address, PartnerType). Patterns: `design-system.md` 6.3, 6.5, 7.6 to 7.8, 9.
+
+## Purpose
+
+Register a partner with what is needed to do business and, optionally, what is needed to issue notes to them (the inscrição estadual and the address). Speed matters: a clerk registers many partners in a row, so the form is short, ordered by what the clerk has in hand, and offers "Salvar e cadastrar outro".
+
+## Layout
+
+```
++------------------------------------------------------------------+
+| Parceiros / Novo parceiro                                        |
+|                                                                  |
+| Novo parceiro                         [ Remover parceiro ] (edit)|
+|                                                                  |
+| Nome                                                             |
+| [____________________________________________]                   |
+| CPF ou CNPJ                       Telefone                       |
+| [_____________________]           [_____________________]        |
+| Tipo de parceiro                                                 |
+| [ ] Cliente  [ ] Produtor  [ ] Transportadora                    |
+| [ ] Cerealista  [ ] Motorista                                    |
+| Escolha pelo menos um.                                           |
+|                                                                  |
+| Inscrição estadual (opcional)                                    |
+| [_____________________]  [ ] Isento                              |
+| Necessária nas notas emitidas para este parceiro, quando ele tem.|
+|                                                                  |
+| > Endereço (opcional)                                            |
+|   Necessário para emitir notas para este parceiro.               |
+|   CEP            Rua                                             |
+|   [_________]    [____________________________]                  |
+|   Número   Complemento (opcional)   Bairro                       |
+|   [______] [_____________________] [_______________]             |
+|   UF       Município                                             |
+|   [__ v]   [____________________________ v]                     |
+|                                      [ Limpar endereço ]         |
+|                                                                  |
+|       [ Cancelar ] [ Salvar e cadastrar outro ] [ Cadastrar parceiro ] |
++------------------------------------------------------------------+
+```
+
+`max-w-3xl`. The first row of fields (CPF ou CNPJ, Telefone) shares a line from 768 px. The "Endereço" block is a `Collapsible`, closed on a new partner, and open on an existing one that has an address or when a field in it has an error. In edit mode the title is the partner's name and "Remover parceiro" is an `outline` destructive button in the `PageHeader` actions (owner or `partner:delete`); the third footer button does not exist.
+
+## Components
+
+`PageHeader` with `Breadcrumb`, `FieldGroup`, `Field`, `Input`, `DocumentInput`, `PhoneInput`, `FieldSet` with a group of `Checkbox`, `Checkbox` ("Isento"), `Collapsible`, `CepInput`, `Select` (UF), a combobox (`Popover` + `Command`) for the município, `FormActions`, `ConfirmDialog` (`simple`), `Alert`, `Skeleton`, `Spinner`, `LabeledValue` (read-only mode).
+
+## Fields
+
+| Label | Type | Mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|---|
+| Nome | text | none | yes | empty; autofocus (new) | "Informe o nome." | `name` |
+| CPF ou CNPJ | `DocumentInput` | CPF `000.000.000-00` or CNPJ `AA.AAA.AAA/AAAA-00` | yes | empty | "Informe um CPF ou CNPJ." · "CPF inválido. Confira os números." · "CNPJ inválido. Confira os caracteres." · "Documento incompleto. Um CPF tem 11 caracteres e um CNPJ tem 14." | `document` (no punctuation, uppercase) |
+| Telefone | `PhoneInput` | `(00) 0000-0000` or `(00) 00000-0000` | yes | empty | "Informe o telefone com DDD." · "Confira o telefone. Exemplo: (14) 99999-9999." | `phone` (`+55…`) |
+| Tipo de parceiro | group of `Checkbox`: Cliente (`customer`), Produtor (`producer`), Transportadora (`carrier`), Cerealista (`grain_merchant`), Motorista (`driver`) | none | at least one | none checked | "Escolha pelo menos um tipo." | `types` (no duplicates) |
+| Inscrição estadual (opcional) | text; typing keeps only digits, or the word ISENTO in uppercase | digits only | no | empty | "Use só números ou escreva ISENTO." | `state_registration` |
+| Isento | `Checkbox` beside the field; checked sets the value to `ISENTO` and disables the text field; unchecked clears it | — | no | unchecked | — | `state_registration` (`ISENTO`) |
+| CEP | `CepInput` | `00000-000` | when the address has any field | empty | "Informe o CEP." · "CEP inválido. Use 8 números." | `address.zip` (8 digits) |
+| Rua | text, `autocomplete="address-line1"` | none | when the address has any field | empty | "Informe a rua." | `address.street` |
+| Número | text, short | none | when the address has any field | empty | "Informe o número. Use S/N se não houver." | `address.number` |
+| Complemento (opcional) | text | none | no | empty | — | `address.complement` |
+| Bairro | text | none | when the address has any field | empty | "Informe o bairro." | `address.district` |
+| UF | `Select` of the 27 states (two letters, name in the list: "SP · São Paulo") | none | when the address has any field | empty | "Escolha a UF." | `address.state` |
+| Município | combobox, searchable, filtered by the UF; choosing one fills both the name and the IBGE code | none | when the address has any field | empty; disabled until a UF is chosen | "Escolha o município." | `address.city` and `address.city_code` (7 digits) |
+
+**Address, all or nothing.** The address as a whole is optional, but it is stored as one group: if any field of it is filled, every field except the complemento is required, and the messages above appear when the form is submitted. "Limpar endereço" (ghost) empties the block and removes the requirement. The number accepts "S/N" as text.
+
+**The municipality list.** The IBGE code is not something a clerk knows, and the frontend does not call outside services, so the combobox draws from a municipality list bundled with the app (`lib/`). Until that list exists, the block shows instead a field "Código IBGE do município" (`inputMode="numeric"`, 7 digits, "Código IBGE inválido. Use 7 números.") and a text field "Município". This is Q6 in `design-system.md`, section 14.
+
+**Other rules the screen follows:**
+
+- The document must be unique within the company (the API refuses a duplicate).
+- The partner has at least one type and no duplicates (the checkboxes make duplicates impossible).
+- The state registration is digits only, or `ISENTO`.
+
+## Actions
+
+| Action | What it does | Call |
+|---|---|---|
+| Cadastrar parceiro (submit; Enter) | on 201: toast "Parceiro cadastrado.", back to `/parceiros` | `POST /partners` (party, partner register) |
+| Salvar e cadastrar outro (new only) | saves, toast "Parceiro cadastrado.", empties the form, focus on "Nome" | `POST /partners` |
+| Salvar (edit) | sends only the changed fields; the address goes as a whole when any of its fields changed, and as an empty address when it was cleared (assumed shape); toast "Alterações salvas."; back to `/parceiros` | `PATCH /partners/{id}` (party, partner update) |
+| Remover parceiro (edit) | `simple` `ConfirmDialog` as in `partners.md`; success toast "Parceiro removido." and back to the list | `DELETE /partners/{id}` |
+| Cancelar | back to `/parceiros`; with unsaved changes, asks "Descartar as alterações?" | none |
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading (edit) | the real title area, then skeleton blocks for the fields |
+| Submitting | "Cadastrando…" or "Salvando…" on the button; the form disabled |
+| 422 `invalid` | the API's message under the field in `field`; a field of the address opens the block; a field not in the form goes to an `Alert` at the top |
+| 409 `conflict` | under the document: the API's message when specific; with the generic one, "Já existe um parceiro com este CPF ou CNPJ." |
+| Not found (edit) | the not-found state (6.7), "Voltar para parceiros" |
+| Read-only (edit without `partner:update`) | the fields as `LabeledValue`s, no buttons except "Voltar", and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
+| No permission | `ForbiddenState` |
+| Error loading | `Alert` destructive with "Tentar de novo" |
+| Success | the toasts above |
+
+## Responsive
+
+360 px: one column, every field full width at 44 px; document and phone stacked; the type checkboxes in one column of 44 px rows; `FormActions` is a sticky bottom bar with "Cancelar" and the primary button side by side; "Salvar e cadastrar outro" moves to an `outline` button under the title. The address block's pairs (número and complemento, UF and município) also stack. Opening the address block scrolls it into view.
+
+## Accessibility
+
+- Every field has a visible label; optional ones say "(opcional)". The type group is a `fieldset` with the legend "Tipo de parceiro" and its error is read with the group.
+- The "Isento" checkbox is labelled "Isento de inscrição estadual" for screen readers.
+- The `Collapsible` trigger is a button with `aria-expanded`; its title is "Endereço (opcional)".
+- The municipality combobox is a `combobox` with a listbox, arrow keys, and type-ahead; the chosen value is read out.
+- Tab order follows the visual order; after "Salvar e cadastrar outro" focus lands on "Nome" and a polite status says "Parceiro cadastrado. Formulário limpo."
+
+## Acceptance criteria covered
+
+None (no feature spec). Derived: at least one type, no duplicates; unique document in the company; the state registration is digits or `ISENTO`; the address is optional and needed for the notes issued to the partner.
+
+## Open points
+
+- The municipality source (bundled list or an API route) and the exact shape of clearing an address in a `PATCH` are not documented (Q6).
+- Whether a partner's phone can be a landline is assumed yes (10 or 11 digits).

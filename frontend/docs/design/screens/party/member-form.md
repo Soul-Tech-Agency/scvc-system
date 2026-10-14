@@ -1,0 +1,117 @@
+# Adicionar ou editar membro
+
+**Routes:** `/membros/novo` (add) and `/membros/{id}` (edit) · **Layout:** App · **Users:** owners, and members with `member:create` (add) or `member:update` (edit) · **Permission to open:** the one for the mode; a member with only `member:read` sees the edit page read-only
+
+Rules: `backend/crates/party/CLAUDE.md` (Member register, update; This module's permissions, Against privilege escalation), `docs/product/features/add-member.md`. Patterns: `design-system.md` 6.3, 6.10, 7.8, 8, 9.
+
+## Purpose
+
+Give a person access to the company and choose how much. There is no invitation: the person must already have a confirmed account, and the owner identifies them by e-mail or celular. Editing changes the role and the permissions of someone already in.
+
+One primary action per mode: "Adicionar membro" or "Salvar".
+
+## Layout (add)
+
+```
++------------------------------------------------------------------+
+| Membros / Adicionar membro                                       |
+|                                                                  |
+| Adicionar membro                                                 |
+|                                                                  |
+| E-mail ou celular da pessoa                                      |
+| [____________________________________________]                   |
+| A pessoa precisa ter uma conta confirmada. Se ainda não tem,     |
+| peça para ela se cadastrar primeiro.                             |
+|                                                                  |
+| Perfil                                                           |
+| +--------------------------+  +--------------------------+       |
+| | ( ) Dono                 |  | (o) Restringido          |       |
+| | Tem todas as permissões  |  | Só acessa o que você     |       |
+| | e decide quem mais é     |  | marcar abaixo.           |       |
+| | dono.                    |  |                          |       |
+| +--------------------------+  +--------------------------+       |
+|                                                                  |
+| Permissões          (PermissionsField, section 6.10)             |
+| ...matrix...                                                     |
+|                                                                  |
+|                        [ Cancelar ] [ Adicionar membro ]         |
++------------------------------------------------------------------+
+```
+
+Edit mode: instead of the contact field, a block with the person's name, e-mail, and celular as `LabeledValue`s (they cannot be changed here). Title: the person's name. The rest is identical, and the button is "Salvar".
+
+When "Dono" is selected, the matrix is replaced by an `Alert` info: "Donos têm todas as permissões." The values chosen before in the matrix are kept in the form state in case the person goes back to "Restringido".
+
+## Components
+
+`PageHeader` with `Breadcrumb`, `FieldGroup`, `Field`, `ContactInput` (without the code helper), `LabeledValue`, `FieldSet` with `RadioGroup` (cards, as in `company-create.md`), `PermissionsField`, `Alert`, `FormActions`, `Spinner`.
+
+## Fields
+
+| Label | Type | Mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|---|
+| E-mail ou celular da pessoa (add only) | `ContactInput` | phone `(00) 00000-0000` when it starts with a digit | yes | empty; autofocus | "Informe o e-mail ou celular da pessoa." · "Confira o e-mail. Exemplo: nome@empresa.com.br." · "Confira o celular. Exemplo: (14) 99999-9999." | `contact` (e-mail lowercased or phone `+55…`) |
+| Perfil | `RadioGroup`: "Dono" (`owner`), "Restringido" (`restricted`) | none | yes | "Restringido" (add); the current role (edit) | none | `role` |
+| Permissões | `PermissionsField`; only when "Restringido" | — | no | none checked (add); the current ones (edit) | none from the screen; the API's message if it refuses | `permissions` (list of `resource:action`) |
+
+**Rules shown by the screen** (the API enforces them all):
+
+- "Dono" is available only to an owner. For anyone else the card is disabled, with the text "Só um dono pode tornar alguém dono."
+- A restricted member with `member:create` or `member:update` can tick only the permissions they hold themselves; the others are disabled in the matrix (6.10) with the helper "Você só pode liberar permissões que você mesmo tem."
+- Editing an owner's row is possible only for an owner; a restricted member who opens `/membros/{id}` of an owner sees it read-only.
+- A person with no permission ticked is allowed by the screen (the API decides); see the open points.
+
+## Actions
+
+| Action | What it does | Call |
+|---|---|---|
+| Adicionar membro (submit; add) | on 201: toast "Membro adicionado.", back to `/membros` | `POST /members` `{ contact, role, permissions }` (party, member register) |
+| Salvar (submit; edit) | sends only what changed; toast "Alterações salvas."; back to `/membros` | `PATCH /members/{id}` `{ role?, permissions? }` (party, member update) |
+| Cancelar | back to `/membros`; with unsaved changes, asks "Descartar as alterações?" | none |
+
+The success toast does not promise a message to the person: the notification that the person was added is sent by the system (feature #1), not by this screen.
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading (edit) | skeleton of the identity block and the matrix |
+| Submitting | "Adicionando…" or "Salvando…" on the button; the form disabled |
+| 422 `user_not_found` | under the contact field: the API's "Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar primeiro." Focus goes to the field |
+| 422 `invalid` | the API's message under the field in `field` |
+| 409 `conflict` (the person is already a member, or the company changed meanwhile) | `Alert` destructive at the top: the API's message when specific; with the generic one, "Esta pessoa já pode ser membro da companhia, ou a lista mudou. Confira os membros e tente de novo." with the link "Ver membros" |
+| 403 `forbidden` (privilege escalation, making an owner) | `Alert` destructive with the API's message "Você não tem permissão para esta ação." The matrix and the role are refreshed from the server |
+| Error loading (edit) | `Alert` destructive with "Tentar de novo" |
+| Not found (edit) | the not-found state (6.7), "Voltar para membros" |
+| No permission | `ForbiddenState`; with only `member:read` in edit mode, the read-only variant with `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
+| Edit of the last owner's role | the API refuses; its message appears in the `Alert` |
+
+## Responsive
+
+360 px: single column; the role cards stacked; the matrix switches to the stacked-blocks form (6.10); `FormActions` sticky at the bottom with the two buttons side by side. The contact field is `inputMode="email"` until the first digit.
+
+## Accessibility
+
+- The role is a `fieldset` with a legend "Perfil"; a disabled option has its reason in text, not only in a tooltip.
+- Every checkbox in the matrix is named "{ação} {recurso}".
+- After a failed submit, focus goes to the first invalid field or to the `Alert`.
+- Changing the role announces the area it opens or hides through a polite live region ("Permissões escolhidas pela pessoa" or "Donos têm todas as permissões").
+
+## Acceptance criteria covered
+
+From `docs/product/features/add-member.md`, as far as the screen is concerned:
+
+- **AC-1** adding by e-mail with a chosen permission: fields `contact`, `role`, `permissions`; 201 and the toast.
+- **AC-2** adding by a masked phone: the `ContactInput` mask and the `+55` normalization.
+- **AC-3** a contact with no confirmed account: the `user_not_found` message under the field.
+- **AC-4** a restricted member cannot grant more than they hold: disabled cells in the matrix; the API's refusal is shown if it happens anyway.
+- **AC-5** a restricted member cannot add an owner: the "Dono" card is disabled for them.
+- **AC-6** adding an existing member: the 409 `Alert`.
+
+AC-7 to AC-9 (messages sent to the person, the audit) are not screen behavior.
+
+## Open points
+
+- The catalog of permissions for the matrix, and the data of the editor's own permissions, are not exposed by any documented route (Q1 and Q2 in `design-system.md`, section 14).
+- Whether a `Restricted` member with no permission at all is valid is not in the docs; the screen lets it through and the API decides (Q14).
+- Whether an editor may remove a permission they do not hold themselves (from someone else's list) is not in the docs; the screen keeps such permissions checked and disabled (Q14).

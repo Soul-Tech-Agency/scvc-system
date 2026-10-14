@@ -1,0 +1,972 @@
+# Design system
+
+The base of every screen in the web app. Stack: Next.js (App Router), Tailwind CSS v4, shadcn/ui (Radix), lucide-react. Rules for code live in `frontend/CLAUDE.md`; this file says how things look, behave, and read.
+
+Language: this file is in English; every text the user reads is in pt-BR and is written exactly as shown here.
+
+- [1. Direction](#1-direction)
+- [2. Tokens](#2-tokens)
+- [3. App shell](#3-app-shell)
+- [4. Navigation by company kind](#4-navigation-by-company-kind)
+- [5. Components: what to use for what](#5-components-what-to-use-for-what)
+- [6. Patterns](#6-patterns)
+- [7. Inputs and formats](#7-inputs-and-formats)
+- [8. Permissions in the interface](#8-permissions-in-the-interface)
+- [9. Errors from the API](#9-errors-from-the-api)
+- [10. Accessibility](#10-accessibility)
+- [11. Voice and tone](#11-voice-and-tone)
+- [12. Screen index](#12-screen-index)
+- [13. How to write a screen spec](#13-how-to-write-a-screen-spec)
+- [14. Open decisions](#14-open-decisions)
+
+---
+
+## 1. Direction
+
+The product is an instrument, not a showcase: the clerk reads tables for hours, the scale operator reads a ticket in the sun, the farm manager types with one thumb. The look follows the work.
+
+- **Field green and grain amber.** The primary color is a deep silo-and-lavoura green. The only second color of the brand is a grain amber, used in one place: the marker of the active item in the sidebar, and the brand mark. Everything else is green-tinted gray, white, and the status colors.
+- **Firm edges.** Inputs have visible borders (3:1 against the page, on purpose): a field must be findable in sunlight. Dividers are light; controls are not.
+- **Numbers first.** Plex Sans has clean tabular figures. Money, weights, and dates are always right-aligned and tabular; units always follow the number.
+- **Quiet chrome.** No gradients, no decorative shadows, no cards inside cards. Borders do the structuring; shadows exist only on layers that float (menus, dialogs, sheets, toasts).
+- **One memorable thing:** the amber marker. Nothing else competes with the data.
+
+---
+
+## 2. Tokens
+
+Colors are shadcn CSS variables in OKLCH, in `app/globals.css`, with light (`:root`) and dark (`.dark`). Components use only the Tailwind names that map to them (`bg-primary`, `text-muted-foreground`, `border-input`...). Hard-coded colors, hex values, and arbitrary values (`bg-[#...]`, `w-[317px]`) are not allowed, except the sizes this file names.
+
+### 2.1 Color
+
+Hue 155 is the brand green, hue 85 the grain amber; neutrals carry a trace of the green (chroma 0.004 to 0.02), so the page feels cut from one material.
+
+```css
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.5rem;
+
+  --background: oklch(0.985 0.004 150);
+  --foreground: oklch(0.21 0.02 155);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.21 0.02 155);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.21 0.02 155);
+
+  --primary: oklch(0.42 0.09 155);
+  --primary-foreground: oklch(0.985 0.004 150);
+  --secondary: oklch(0.95 0.008 150);
+  --secondary-foreground: oklch(0.27 0.03 155);
+  --muted: oklch(0.962 0.006 150);
+  --muted-foreground: oklch(0.48 0.02 155);
+  --accent: oklch(0.94 0.014 150);
+  --accent-foreground: oklch(0.24 0.03 155);
+
+  --destructive: oklch(0.50 0.19 27);
+  --destructive-foreground: oklch(0.985 0.004 150);
+  --destructive-soft: oklch(0.955 0.03 27);
+
+  --success: oklch(0.45 0.11 155);
+  --success-foreground: oklch(0.985 0.004 150);
+  --success-soft: oklch(0.955 0.035 155);
+  --warning: oklch(0.50 0.11 65);
+  --warning-foreground: oklch(0.985 0.01 85);
+  --warning-soft: oklch(0.965 0.05 90);
+  --info: oklch(0.46 0.12 250);
+  --info-foreground: oklch(0.985 0.004 150);
+  --info-soft: oklch(0.955 0.03 250);
+
+  --grain: oklch(0.80 0.16 85);
+  --grain-foreground: oklch(0.27 0.06 80);
+
+  --border: oklch(0.90 0.007 150);
+  --input: oklch(0.62 0.012 155);
+  --ring: oklch(0.50 0.11 155);
+
+  --chart-1: oklch(0.52 0.11 155);
+  --chart-2: oklch(0.78 0.15 85);
+  --chart-3: oklch(0.52 0.11 250);
+  --chart-4: oklch(0.52 0.13 40);
+  --chart-5: oklch(0.55 0.09 305);
+
+  --sidebar: oklch(0.968 0.007 150);
+  --sidebar-foreground: oklch(0.27 0.025 155);
+  --sidebar-primary: oklch(0.80 0.16 85);
+  --sidebar-primary-foreground: oklch(0.27 0.06 80);
+  --sidebar-accent: oklch(0.925 0.016 150);
+  --sidebar-accent-foreground: oklch(0.21 0.03 155);
+  --sidebar-border: oklch(0.89 0.008 150);
+  --sidebar-ring: oklch(0.50 0.11 155);
+}
+
+.dark {
+  --background: oklch(0.19 0.012 155);
+  --foreground: oklch(0.95 0.006 150);
+  --card: oklch(0.225 0.014 155);
+  --card-foreground: oklch(0.95 0.006 150);
+  --popover: oklch(0.25 0.015 155);
+  --popover-foreground: oklch(0.95 0.006 150);
+
+  --primary: oklch(0.78 0.13 155);
+  --primary-foreground: oklch(0.20 0.03 155);
+  --secondary: oklch(0.29 0.016 155);
+  --secondary-foreground: oklch(0.95 0.006 150);
+  --muted: oklch(0.27 0.013 155);
+  --muted-foreground: oklch(0.73 0.014 155);
+  --accent: oklch(0.31 0.02 155);
+  --accent-foreground: oklch(0.95 0.006 150);
+
+  --destructive: oklch(0.72 0.17 25);
+  --destructive-foreground: oklch(0.17 0.03 25);
+  --destructive-soft: oklch(0.30 0.06 25);
+
+  --success: oklch(0.78 0.14 155);
+  --success-foreground: oklch(0.18 0.03 155);
+  --success-soft: oklch(0.30 0.05 155);
+  --warning: oklch(0.82 0.14 80);
+  --warning-foreground: oklch(0.22 0.05 80);
+  --warning-soft: oklch(0.32 0.05 80);
+  --info: oklch(0.78 0.10 250);
+  --info-foreground: oklch(0.18 0.03 250);
+  --info-soft: oklch(0.30 0.05 250);
+
+  --grain: oklch(0.82 0.15 85);
+  --grain-foreground: oklch(0.25 0.05 80);
+
+  --border: oklch(0.33 0.013 155);
+  --input: oklch(0.56 0.014 155);
+  --ring: oklch(0.78 0.13 155);
+
+  --chart-1: oklch(0.72 0.13 155);
+  --chart-2: oklch(0.82 0.15 85);
+  --chart-3: oklch(0.72 0.11 250);
+  --chart-4: oklch(0.72 0.13 40);
+  --chart-5: oklch(0.74 0.10 305);
+
+  --sidebar: oklch(0.16 0.012 155);
+  --sidebar-foreground: oklch(0.93 0.008 150);
+  --sidebar-primary: oklch(0.82 0.15 85);
+  --sidebar-primary-foreground: oklch(0.25 0.05 80);
+  --sidebar-accent: oklch(0.27 0.02 155);
+  --sidebar-accent-foreground: oklch(0.97 0.005 150);
+  --sidebar-border: oklch(0.30 0.013 155);
+  --sidebar-ring: oklch(0.78 0.13 155);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-soft: var(--info-soft);
+  --color-grain: var(--grain);
+  --color-grain-foreground: var(--grain-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --font-sans: var(--font-plex-sans);
+  --font-mono: var(--font-plex-mono);
+}
+```
+
+Color roles:
+
+| Token | Role |
+|---|---|
+| `background` / `foreground` | the page and its text |
+| `card` | surfaces that sit on the page: auth card, table container, dialogs (`popover` for floating layers) |
+| `primary` | the one main action of a screen; links; selected state of checkboxes, radios, switches |
+| `secondary` | quiet buttons and neutral badges |
+| `muted` / `muted-foreground` | table header background, skeletons, helper text, secondary lines |
+| `accent` | hover and keyboard-highlight background of menu items, rows, and options |
+| `destructive` / `destructive-soft` | removal and revoke actions, error text, error alerts (soft = background) |
+| `success`, `warning`, `info` (+ `-soft`) | status badges and alerts; the strong color is for text, icon, and border on the soft background, or as a fill with its `-foreground` |
+| `grain` | brand only: the sidebar's active marker and the brand mark. Never a button, link, or status |
+| `border` | dividers and card edges |
+| `input` | the border of every form control (3:1 against the page) |
+| `ring` | the focus ring |
+| `chart-1..5` | charts (Recharts through shadcn charts): field green, grain, sky, soil, grape; never as the only way to tell series apart |
+
+**Contrast targets** (WCAG 2.2 AA): text 4.5:1 (large text 3:1), icons, control borders, focus ring, and chart marks 3:1. The pairs below were estimated from OKLCH lightness; `frontend-dev` verifies them with the axe tests and a contrast checker, and if a pair fails, changes its lightness by at most 0.03 and updates this file.
+
+| Pair | Light | Dark |
+|---|---|---|
+| `foreground` on `background` | about 15:1 | about 14:1 |
+| `muted-foreground` on `background` and `muted` | about 6:1 | about 7:1 |
+| `primary-foreground` on `primary` | about 8:1 | about 8:1 |
+| `destructive-foreground` on `destructive` | about 6:1 | about 7:1 |
+| status color on its `-soft` | 5:1 or more | 5:1 or more |
+| `input` border on `background` | about 3.6:1 | about 3.6:1 |
+| `ring` on `background` | about 6:1 | about 9:1 |
+
+**Status is never color alone.** Every status badge and alert carries an icon and a word (see 6.9).
+
+### 2.2 Typography
+
+IBM Plex Sans for everything; IBM Plex Mono only for secrets that are copied (the integration key). Loaded with `next/font/google` (`IBM_Plex_Sans` weights 400, 500, 600, 700; `IBM_Plex_Mono` weight 400), `subsets: ['latin']`, `display: 'swap'`, exposed as `--font-plex-sans` and `--font-plex-mono`. `<html lang="pt-BR">`.
+
+| Use | Class | Size / line | Weight |
+|---|---|---|---|
+| Page title (h1) | `text-2xl`, `text-xl` below 640 px | 24/32, 20/28 | 600 |
+| Section title (h2), dialog title | `text-lg` | 18/28 | 600 |
+| Subsection (h3), card title | `text-base` | 16/24 | 600 |
+| Body, inputs on phones | `text-base` | 16/24 | 400 |
+| Table cell, button, menu, label, helper | `text-sm` | 14/20 | 400 (labels and buttons 500) |
+| Caption, badge, count | `text-xs` | 12/16 | 500 |
+
+- Inputs are `text-base` below 768 px (anything smaller makes iOS zoom the page on focus) and `text-sm` from 768 px (shadcn's default).
+- Headings have `tracking-tight`. Body text is never below 14 px; 12 px is only for badges and captions that repeat information shown elsewhere.
+- Numbers in tables, totals, money, quantities, dates, documents, and codes use `tabular-nums`. Table number columns are `text-right`.
+- Prose (descriptions, help, empty states) has `max-w-prose` (about 65 characters). Never center body text; headings and the auth page's brand are the only centered things.
+- Sentence case everywhere: no ALL CAPS labels, no Title Case Buttons.
+
+### 2.3 Spacing
+
+Tailwind's 4 px scale. Only these steps are used for layout: 1 (4), 2 (8), 3 (12), 4 (16), 6 (24), 8 (32), 12 (48).
+
+| Where | Value |
+|---|---|
+| Page padding | 16 px below 768 px, 24 px from 768 px |
+| Between fields in a form | 16 px (`gap-4`) |
+| Between sections of a page or form | 32 px (`gap-8`) |
+| Card padding | 16 px below 768 px, 24 px from 768 px |
+| Table cell | `px-3 py-2`; row height 40 px (`h-10`) from 768 px; list rows below 768 px grow with their content and are at least 56 px |
+| Header | 56 px (`h-14`) |
+| Sidebar | 16 rem expanded, 3 rem rail (shadcn defaults) |
+| Touch targets below 768 px | 44 px minimum (buttons `h-11`, inputs `h-11`, menu items `min-h-11`) |
+| Touch targets from 768 px | buttons and inputs `h-10`; icon buttons `size-9` at least; never below 24 px |
+
+Content widths: lists fill the width; settings and simple forms `max-w-2xl`; forms with a permissions matrix or an address `max-w-3xl`; the auth card `max-w-sm`; dialogs `sm:max-w-md`, and `sm:max-w-lg` for dialogs with forms.
+
+### 2.4 Radius, elevation, motion, icons
+
+- **Radius:** `--radius: 0.5rem`. Buttons, inputs, badges, and menu items `rounded-md` (about 6 px); cards, dialogs, sheets, and popovers `rounded-lg` (8 px); avatars `rounded-full`. One radius per component class; nothing is rounder than `rounded-xl`.
+- **Elevation:** none on the page. `shadow-md` on popovers, dropdowns, and toasts; `shadow-lg` on dialogs and sheets. Separation of regions uses `border`.
+- **Motion:** 150 ms ease-out for opening and closing layers (shadcn defaults via `tw-animate-css`). No entrance animations on page load, no hover lift. Skeletons pulse slowly (`animate-pulse`). Everything respects `prefers-reduced-motion`: pulse and slide are turned off, the content just appears.
+- **Icons:** `lucide-react`, 16 px (`size-4`) inside buttons, inputs, badges, and table cells; 20 px (`size-5`) in the sidebar and alerts; 24 px in the `Empty` media. Stroke 2 (default). An icon never replaces a word on a button, except the row "more actions" button (`MoreHorizontal`) and the close buttons, which have `aria-label`.
+
+### 2.5 Brand
+
+Working name `Management`, kept in one constant (`lib/brand.ts`, `APP_NAME`). The mark is a 32 px rounded square in `primary` with the app's initial in `primary-foreground` and a 3 px `grain` bar on its left edge. The final logo replaces it without changing sizes (see Q8 in section 14).
+
+---
+
+## 3. App shell
+
+Three layouts exist. Nothing else is allowed.
+
+| Layout | Used by | Contains |
+|---|---|---|
+| **Public** | `/entrar`, `/cadastro`, `/confirmar` | brand mark, one centered card |
+| **Bare** | `/companhias`, `/companhias/nova`, and `/perfil*` while there is no active company | header with brand mark and user menu; no sidebar, no company switcher |
+| **App** | everything else, with an active company | sidebar, header with company switcher and user menu, banner slot, content |
+
+The shell decides which one to render from `GET /me` and the active company: no session is a redirect to `/entrar?retorno={path}`; a session without an active company in a company page opens the picker (`/companhias`).
+
+### 3.1 App layout
+
+```
++-----------------------------------------------------------------------------+
+| [=] [ Cerealista Boa Safra  Cerealista v ]                     (LD) Luan v   |  header, h-14
++------------------+----------------------------------------------------------+
+| [M] Management   | (banner slot: company-wide notices; empty when none)     |
+|                  |                                                          |
+| Balança          | Parceiros                         [ + Novo parceiro ]    |
+|   (grain only)   | 134 parceiros                                            |
+| Estoque          |                                                          |
+| Financeiro       | [ Buscar por nome ou documento ] [ Tipo: Todos v ]       |
+| Fiscal           | +------------------------------------------------------+ |
+| Cadastros        | | table / form / settings                               | |
+| |Parceiros       | +------------------------------------------------------+ |
+| Companhia        |                                                          |
+|   Dados          |                                                          |
+|   Membros        |                                                          |
+|   Chaves         |                                                          |
+| Auditoria        |                                                          |
++------------------+----------------------------------------------------------+
+   sidebar            content, p-6
+```
+
+(`|Parceiros` is the active item: `bg-sidebar-accent`, medium weight, a 3 px `sidebar-primary` bar on its left edge, `aria-current="page"`. Groups of modules that do not exist yet or do not serve the company are simply absent. The sidebar shows only the groups of modules that exist; the wireframe lists them all to show the order.)
+
+Below 768 px:
+
+```
++--------------------------------+
+| [=] [Cerealista Boa Safra v] (LD)|  header, h-14
++--------------------------------+
+| Parceiros        [ + Novo ]    |  PageHeader (primary full width if it does not fit)
+| 134 parceiros                  |
+| [ Buscar...                  ] |
+| [ Tipo: Todos              v ] |
+| +----------------------------+ |
+| | João da Silva         [..] | |  list rows instead of table
+| | 123.456.789-09             | |
+| | (14) 99999-9999  [Cliente] | |
+| +----------------------------+ |
++--------------------------------+
+```
+
+The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does this by itself below 768 px). Tapping a link closes it.
+
+### 3.2 Sidebar
+
+`Sidebar` (collapsible `icon`) from shadcn, composed in `AppSidebar` (`components/shared`). `ui/sidebar.tsx` is not edited; the amber marker is applied in `AppSidebar` with a `before:` pseudo-element class on the active `SidebarMenuButton`.
+
+- **Initial state:** expanded from 1024 px; icon rail between 768 and 1023 px; sheet below 768 px. The user's choice is kept in the `sidebar_state` cookie (shadcn's own). `Ctrl/Cmd+B` toggles it (shadcn's own shortcut).
+- **Header:** the brand mark and `APP_NAME`. In the rail, only the mark.
+- **Groups:** `SidebarGroup` with a `SidebarGroupLabel` (sentence case, `text-xs`, `text-muted-foreground`), one per module area. Items are `SidebarMenuButton` with a 20 px icon and a label; in the rail, the label becomes a tooltip.
+- **Active item:** the route starts with the item's `href`.
+- **No footer.** The user menu is in the header.
+- **Navigation is data**, a registry in `lib/navigation.ts`; each module's specs add rows. A row:
+
+| Field | Meaning |
+|---|---|
+| `group` | one of the groups below |
+| `label` | pt-BR text |
+| `href` | pt-BR path |
+| `icon` | lucide icon |
+| `kinds` | company kinds that see it (`farm`, `grain_merchant`), copied from the module's `COMPANY_KINDS` |
+| `requires` | the permission that makes it visible (`partner:read`), or none when every member sees it |
+
+An item shows only when the active company's `kind` is in `kinds` **and** the member is an owner or holds `requires`. A group with no visible item is not rendered.
+
+### 3.3 Header
+
+`h-14`, `border-b`, `bg-background`, sticky. From left to right:
+
+1. `SidebarTrigger` (icon button, `aria-label` "Abrir ou fechar o menu").
+2. `CompanySwitcher`.
+3. Space.
+4. `UserMenu`.
+
+**CompanySwitcher** (`Popover` + `Command`). The trigger is an outline `Button` showing the company name (truncated at 240 px, full name in `title`) and a `ChevronsUpDown` icon; from 768 px a small neutral `Badge` with the kind ("Fazenda" or "Cerealista") sits between. The popover lists the user's companies (`GET /companies`): name, kind, and the document masked in `text-muted-foreground`; the active one has a `Check`. With more than 5 companies, a search field appears at the top ("Buscar companhia"). At the bottom, after a `Separator`, the item "Criar companhia" (`Plus`) goes to `/companhias/nova`.
+
+Choosing another company: store its id in `localStorage` (`active_company_id`), clear the query cache, go to `/`, and announce "Companhia ativa: {nome}" in a polite live region. No confirmation, no toast. Choosing the active one only closes the popover. With a single company the switcher still opens (to offer "Criar companhia").
+
+The same list is used by the `CompanyPickerDialog` that opens on `400 company_required` (see `screens/party/company-picker.md`).
+
+**UserMenu** (`DropdownMenu`). The trigger is a ghost button with an `Avatar` (the name's initials, `bg-secondary`) and, from 768 px, the first name and a `ChevronDown`. The content:
+
+| Item | Does |
+|---|---|
+| (label block) | full name, and the e-mail below in `text-muted-foreground`, truncated |
+| Meu perfil | `/perfil` |
+| Minhas sessões | `/perfil/sessoes` |
+| Tema | submenu with a radio group: Claro, Escuro, Automático |
+| Sair | ends the current session (`DELETE /auth/sessions/current`), clears the cache and `active_company_id`, goes to `/entrar` |
+
+The theme follows the system by default; the choice is kept in a `theme` cookie (not `localStorage`, which only holds `active_company_id`). See Q7 in section 14.
+
+### 3.4 Banner slot
+
+A region right under the header, above the page, for notices that concern the whole company and every screen (for example, a company scheduled to be erased). Empty in the foundation: nothing renders and it takes no space. A banner is an `Alert` (`role="status"`), full width, with an icon, one sentence, and at most one action. Later specs add banners to this slot; a screen never draws its own company-wide banner.
+
+The only banner the shell owns is the connection one: when the browser goes offline, `Alert` (`warning`) "Sem conexão com a internet. Você pode ver o que já carregou, mas não pode salvar." It disappears when the connection returns.
+
+### 3.5 Page templates
+
+All pages inside the App and Bare layouts start with `PageHeader`. Pages are one of these:
+
+| Template | Anatomy | Width |
+|---|---|---|
+| **List** | `PageHeader` (title, count, primary action) > `FilterBar` > `DataTable` > pagination | full |
+| **Form** | `PageHeader` with breadcrumb > form sections > sticky `FormActions` | `max-w-2xl` or `max-w-3xl` |
+| **Settings** | `PageHeader` > stacked sections, each with its own heading and its own save button | `max-w-2xl` |
+| **Choose** | `PageHeader` > list of options as large rows | `max-w-2xl` |
+| **Auth** | brand mark > `Card` with title, one form, links | `max-w-sm` |
+
+`PageHeader`: title (h1), optional description (`text-muted-foreground`, `max-w-prose`), optional count under the title ("134 parceiros"), and actions on the right. The primary action is a `Button` with a leading icon (`Plus` for creating). Below 640 px the actions go under the title and the primary one is full width. There is at most one primary button per screen.
+
+`SectionNav` (when a page belongs to a group of sibling routes, such as Perfil and Sessões) sits right under the `PageHeader`, before the content. Each page keeps its own h1 and `<title>`.
+
+Breadcrumb (`Breadcrumb`) only on pages that sit below a list (`Parceiros / Novo parceiro`); below 640 px it becomes a single `ghost` link with `ChevronLeft` and the parent's name ("Parceiros").
+
+The `<title>` of each page is "{Page} · {APP_NAME}". Each page has exactly one h1, and it is the same text as the `<title>` before the dot.
+
+### 3.6 Public layout
+
+```
++--------------------------------+
+|                                |
+|          [M] Management        |  brand mark, centered
+|                                |
+|  +--------------------------+  |
+|  | Entrar                   |  |  Card, max-w-sm
+|  | Informe seu e-mail ou... |  |
+|  |                          |  |
+|  | [ field                ] |  |
+|  | [ Receber código       ] |  |
+|  +--------------------------+  |
+|   Ainda não tem conta? Criar   |
++--------------------------------+
+```
+
+Background `bg-background`. The card has `border` and no shadow from 640 px; below 640 px the card has no border and no background (the form sits on the page) with 16 px padding, and the content starts at the top, not vertically centered, so the on-screen keyboard never hides the field. From 1024 px the card is centered both ways.
+
+---
+
+## 4. Navigation by company kind
+
+`CompanyKind`: `farm` (Fazenda) and `grain_merchant` (Cerealista). The kind decides the menu (see Company kinds in `backend/CLAUDE.md`); modules that do not serve the kind are absent from the sidebar, and a direct link to them shows the "not available" state (6.7).
+
+Group order in the sidebar, top to bottom. A group is added by the spec of the module that owns it.
+
+| Group (label) | Module | `farm` | `grain_merchant` | Entries |
+|---|---|---|---|---|
+| Balança | `weighing` | no | yes | defined by the weighing specs |
+| Estoque | `inventory` | yes | yes | defined by the inventory specs |
+| Financeiro | `finance` | yes | yes | defined by the finance specs |
+| Fiscal | `fiscal` | yes | yes | defined by the fiscal specs |
+| Cadastros | `party` | yes | yes | Parceiros |
+| Companhia | `party`, `auth` | yes | yes | Dados da companhia, Membros, Chaves de integração |
+| Auditoria | `audit` | yes | yes | defined by the audit specs |
+
+Entries defined by the foundation:
+
+| Group | Label | Route | Icon | Visible when |
+|---|---|---|---|---|
+| Cadastros | Parceiros | `/parceiros` | `Handshake` | `partner:read` |
+| Companhia | Dados da companhia | `/companhia` | `Building2` | every member |
+| Companhia | Membros | `/membros` | `Users` | `member:read` |
+| Companhia | Chaves de integração | `/chaves-de-integracao` | `KeyRound` | `integration_key:read` |
+
+Icon suggestions for the other groups, so later specs stay consistent: Balança `Scale`, Estoque `Warehouse`, Financeiro `Wallet`, Fiscal `FileText`, Auditoria `ScrollText`.
+
+**The home (`/`)** has no screen in the foundation: it redirects to the first visible item of the sidebar (today, Parceiros; or Dados da companhia when the member can see nothing else). When a module adds a real home, it replaces this redirect (see Q9 in section 14).
+
+---
+
+## 5. Components: what to use for what
+
+shadcn components are used as generated (`components/ui/`), changed only for theming. Anything composed from them and used by more than one module lives in `components/shared/`.
+
+### 5.1 shadcn components
+
+| Need | Component | Notes |
+|---|---|---|
+| Any button | `Button` | `default` (primary, one per screen), `secondary`, `outline` (cancel, filters, row-level actions), `ghost` (icon buttons, toolbar), `destructive` (only inside the confirmation of a removal, and the "Remover" of a settings danger zone), `link` (inline). Sizes: `sm` (table toolbars), `default`, `lg` (auth pages and mobile sticky bars), `icon`. A pending button shows `Spinner` before the pending label and is `disabled` |
+| Text, e-mail, number-like text | `Input` | always inside `Field` |
+| Several lines | `Textarea` | reasons, notes |
+| Field structure | `Field`, `FieldGroup`, `FieldLabel`, `FieldDescription`, `FieldError`, `FieldSet`, `FieldLegend` | with React Hook Form's `Controller`; `data-invalid` on `Field` and `aria-invalid` on the control |
+| A prefix or suffix inside an input (R$, kg, search icon, clear button) | `InputGroup` | |
+| Pick one of up to 7 options | `Select`; for 2 to 4 options that matter at a glance, `RadioGroup` | |
+| Pick one of many, searchable | `Popover` + `Command` (a combobox) | municipalities, companies when there are many |
+| Pick several of a few | group of `Checkbox` inside a `FieldSet` | partner types |
+| On or off that applies at once | `Switch` | never inside a form that has a Save button; use `Checkbox` there |
+| One option shown as a large card | `RadioGroup` with each item wrapped in a bordered label | company kind, role |
+| The 6-digit access code | `InputOTP` | see 7.9 |
+| A date | `Input` with mask + `Popover` + `Calendar` (react-day-picker, pt-BR) | see 7.5 |
+| A table | `Table` + TanStack Table | see 6.1 |
+| Pagination | `Pagination` + `Select` for the page size | |
+| A label that states a status | `Badge` | see 6.9 |
+| A grouped surface | `Card` | auth card, settings sections that need to be told apart. Never a card inside a card |
+| A message inside the page | `Alert` | see 6.8 |
+| A short message that goes away | `sonner` (`Toaster`) | see 6.8 |
+| A loading placeholder | `Skeleton` | shaped like the final content |
+| A spinner in a button | `Spinner` | only inside buttons and inline "salvando"; never alone on a page |
+| An empty list or result | `Empty` | see 6.6 |
+| A confirmation of a destructive or irreversible step | `AlertDialog` | see 6.5 |
+| A dialog with a short form or a result | `Dialog` | one task, at most 4 fields |
+| A side panel on desktop, a bottom panel on phones | `Sheet` | filters on phones; never for long forms |
+| A menu of actions | `DropdownMenu` | row actions, user menu |
+| Help that is not essential | `Tooltip` | desktop only, never the only place for information; it also labels icon-only buttons together with `aria-label` |
+| Collapsible optional block | `Collapsible` | the address in the partner form |
+| Navigation structure | `Sidebar`, `Breadcrumb`, `Separator`, `Avatar` | |
+
+Not used: `Tabs` for navigating between routes (its semantics are for panels in one page; see `SectionNav` below), `Drawer` (vaul; `Sheet` does the job), hover cards, carousels.
+
+### 5.2 Shared components
+
+Names are the contracts the specs use. Each one is described by behavior, not by code.
+
+| Component | Does |
+|---|---|
+| `AppShell`, `AppSidebar`, `AppHeader`, `CompanySwitcher`, `CompanyPickerDialog`, `UserMenu`, `AppBanner` | the shell (section 3) |
+| `PageHeader` | title, description, count, actions, breadcrumb (3.5) |
+| `SectionNav` | links styled as underlined tabs for sibling routes (Perfil, Sessões). A `nav` with `aria-label`, the current link has `aria-current="page"`. Created because `Tabs` is not for routes |
+| `DataTable` | TanStack Table in manual mode with `meta.total`, the loading, empty, and error states, the mobile list renderer, and the pagination footer (6.1) |
+| `FilterBar`, `SearchInput` | search box with debounce and filters synced to the URL (6.2) |
+| `EmptyState`, `ErrorState`, `ForbiddenState`, `NotAvailableState` | page-level and table-level states (6.6, 6.7) |
+| `FormActions` | the Save and Cancel bar, sticky on phones (6.3) |
+| `ConfirmDialog` | `AlertDialog` with the `simple` and `strong` variants (6.5) |
+| `MoneyInput`, `QuantityInput`, `DateInput`, `DocumentInput`, `PhoneInput`, `CepInput`, `ContactInput`, `CodeInput` | masked inputs (section 7) |
+| `PermissionsField` | the matrix of permissions (6.10) |
+| `LabeledValue` | a read-only label and value pair; an empty value shows "—" with the hidden text "não informado" |
+| `StatusBadge` | the badge variants of 6.9 |
+| `RequirePermission`, `useCan(permission)` | show or hide by the member's permission (section 8) |
+| `Money`, `Quantity`, `DateTime`, `Document`, `Phone` | display components for formatted values (7.10) |
+
+---
+
+## 6. Patterns
+
+### 6.1 Lists (the home of each area)
+
+A list is a dense table with search, filters, and a pager. Defaults are chosen so that the clerk opens the screen and already sees what matters (the active company, the latest harvest, today, when the module has them).
+
+```
++------------------------------------------------------------------------------+
+| Parceiros                                               [ + Novo parceiro ]  |
+| 134 parceiros                                                                |
+|                                                                              |
+| [ (lupa) Buscar por nome ou documento    (x) ]  [ Tipo: Todos v ]  Limpar    |
+| +--------------------------------------------------------------------------+ |
+| | Nome           Documento        Telefone         Tipos            [..]   | |
+| |--------------------------------------------------------------------------| |
+| | João da Silva  123.456.789-09   (14) 99999-9999  [Cliente]        [..]   | |
+| | ...                                                                      | |
+| +--------------------------------------------------------------------------+ |
+| 21–40 de 134      Linhas por página [20 v]     < Anterior  1 2 [3] 4  Próxima > |
++------------------------------------------------------------------------------+
+```
+
+- **Table:** `Table` with a visually hidden `caption` ("Lista de parceiros"). Header row in `bg-muted`, `text-sm`, `font-medium`, sticky under the page header when the table scrolls. Rows `h-10`, hover `bg-accent`, a 1 px `border-b`. No zebra stripes.
+- **Columns:** text left; money, quantities, counts, and dates right-aligned with `tabular-nums`; badges and status left. The first column is the row's main identifier and is a link (the whole row is not clickable; the link is, so keyboard and screen readers work). The last column is the actions menu.
+- **Row actions:** `DropdownMenu` on a `ghost` icon button (`MoreHorizontal`, `aria-label` "Ações de {nome}"). Items: the edit (or "Ver"), then a `Separator`, then the destructive one in `text-destructive`. The menu only has what the member may do (section 8).
+- **No sorting** unless the list's API offers it. The order is the API's.
+- **Mobile (< 768 px):** the table becomes a list of rows (`DataTable`'s `mobileRow`): the name as a link on the first line, the other main values below in `text-sm text-muted-foreground`, badges at the end, and the actions button at the top right. No horizontal scrolling for the main information. A table with more columns than the phone can show (reports) is the exception and scrolls inside its container with a visible scrollbar and sticky first column.
+- **Pagination footer:** "{início}–{fim} de {total}" on the left; "Linhas por página" `Select` (20, 50, 100; default 20) and `Pagination` (Anterior, up to 5 page numbers with ellipsis, Próxima) on the right. Below 768 px: "Anterior", "Página 3 de 7", "Próxima", full width. The footer is hidden when the total fits in the smallest page size (20) and only the count stays under the title.
+- **Small lists** (sessions, integration keys): the screen requests `per_page=100` and shows the pager only past 100 rows.
+- **Fetching:** while a page or a filter reloads, the old rows stay at `opacity-60` with `aria-busy="true"` on the table; no flash of skeleton. The skeleton appears only on the first load.
+- **State in the URL** (nuqs): `busca` (search), `tipo` and other filters named in pt-BR, `pagina`, `por_pagina`. The values of enum filters are the API's values (`tipo=customer`). Changing a filter or the search resets `pagina` to 1.
+
+### 6.2 Filters and search
+
+- `FilterBar`: the search box first (full width on phones), then selects. A `Limpar filtros` ghost button appears only when a filter or the search is active.
+- **Search:** `SearchInput` is an `InputGroup` with a `Search` icon on the left and a clear button (`X`, `aria-label` "Limpar busca") on the right when it has text. Debounced 300 ms; Enter searches at once. The API parameter is `search`. The label is hidden visually but present (`aria-label` or an `sr-only` `FieldLabel`) and the placeholder is the hint ("Buscar por nome ou documento"). The search value is never put in a toast or a log.
+- **Selects:** the first option is "Todos" (all); `Select` shows the filter name in the trigger ("Tipo: Todos") so the closed control still says what it filters.
+- **On phones:** the search is always visible; with up to 2 more filters they stay inline, stacked; with 3 or more, they go into a `Sheet` (side `bottom`) opened by a "Filtros" outline button that shows the count of active filters ("Filtros (2)"), with "Aplicar" and "Limpar" in the sheet's footer.
+- **Date ranges** (for later modules): a `Popover` with presets (Hoje, Ontem, Últimos 7 dias, Últimos 30 dias, Este mês, Personalizado) and two `DateInput`s; the default is the one the module's spec names.
+
+### 6.3 Forms
+
+Rules (the same everywhere):
+
+- React Hook Form + Zod, `mode: 'onTouched'` (validates when a field loses focus, then on every change once it was touched). One column. The label is above the control (`FieldLabel`), never inside it; placeholders are examples, not labels.
+- **Required is the default, optional is marked:** an optional field ends its label with " (opcional)" in `text-muted-foreground`. No asterisks.
+- **Helper text** under the control (`FieldDescription`, `text-sm text-muted-foreground`) when a rule or an example prevents an error. Not for the obvious.
+- **Error text** under the control (`FieldError`) replaces the helper: `AlertCircle` icon + the message in `text-destructive`, the control gets `aria-invalid="true"` and a destructive border. The message says what to do ("Informe o nome.", "Confira o e-mail. Exemplo: nome@empresa.com.br."). Never "Campo inválido".
+- **Masks and paste:** every masked input accepts pasting both formatted and unformatted text, and strips what it does not need.
+- **Autocomplete:** identity fields carry the right `autocomplete` (`name`, `email`, `tel-national`, `one-time-code`, `street-address`, `postal-code`, `username`); fields that must not be remembered use `autocomplete="off"`.
+- **Autofocus:** the first field of a form that opens on its own (not inside a long page) takes focus.
+- **Enter** submits (not inside a `Textarea`). The primary action is the form's `type="submit"` button.
+- **Submitting:** the form is wrapped in a `fieldset` that becomes `disabled`; the submit button shows `Spinner` + the pending label ("Salvando…") and is disabled. The form never submits twice.
+- **On submit with errors:** focus goes to the first invalid control and it scrolls into view. A form with more than 8 fields also shows an `Alert` (destructive) at the top: "Corrija os campos marcados para continuar."
+- **API errors:** a 422 `invalid` goes to its field (`setError(field, { message })`) and the field takes focus; other errors follow section 9.
+- **Leaving a dirty form:** `Cancelar` on a form with unsaved changes opens a `ConfirmDialog` ("Descartar as alterações?", "O que você digitou será perdido.", "Descartar" / "Continuar editando"). Closing the tab shows the browser's own warning.
+- **Sections:** a long form is divided by `h2` headings and a `Separator`, not by cards. Optional groups the user rarely needs go in a `Collapsible` that starts closed (and opens by itself when it has a value or an error).
+- **Field widths:** a field is as wide as its content needs, up to the form's width. Short codes (UF, CEP, number) are narrow (`max-w-32`). Pairs that belong together (cidade and UF, número and complemento) share a row from 768 px (`grid-cols-2` or `sm:grid-cols-[1fr_8rem]`); on phones every field is full width.
+
+**`FormActions`** (the bar with Save and Cancel):
+
+- From 768 px: at the end of the form, right-aligned: `Cancelar` (`outline`) then the primary button. A form that is also used to enter many records (a clerk's registry) adds a third, `secondary` button "Salvar e cadastrar outro" before the primary; it saves, clears the form, moves focus to the first field, and shows the success toast.
+- Below 768 px: a sticky bar at the bottom (`sticky bottom-0`, `bg-background`, `border-t`, padding `p-4` plus the safe-area inset), two buttons side by side (`Cancelar` outline, primary), each `flex-1` and `h-11`. "Salvar e cadastrar outro" moves into the top-right of the page as an `outline` button only if the spec asks for it.
+- The primary button's label is the verb + the object ("Salvar parceiro" only when needed; "Salvar" is enough on a page whose title names the object). Creating screens use the creating verb: "Cadastrar parceiro", "Adicionar membro", "Criar chave", "Criar companhia".
+
+Read-only mode: when the member may see but not change a record, the same page shows the fields as `LabeledValue`s (no disabled inputs), an `Alert` (`info`) "Você pode ver estes dados, mas não pode alterá-los.", and no `FormActions`.
+
+### 6.4 Dialogs and sheets
+
+| Use | Component |
+|---|---|
+| Confirm a destructive or irreversible step | `AlertDialog` (6.5) |
+| One short task or a result the user must read (a new key) | `Dialog` |
+| Filters and pickers on phones | `Sheet` side `bottom` |
+| Everything else (long forms, anything with a permissions matrix or an address) | its own page |
+
+- Every dialog has a title, a one-line description (`DialogDescription`), content, and a footer. Footer buttons: the dismiss on the left or top (`outline`), the confirm on the right or bottom (`default`, or `destructive`). Below 640 px the footer stacks and the confirm is on top.
+- Esc and the close button close a `Dialog`; an `AlertDialog` closes only by its buttons and Esc. A dialog whose closing loses something that cannot be recovered (the new integration key) closes only by its explicit button.
+- Focus goes to the first control (or to `Cancelar` in an `AlertDialog`, which is Radix's default), stays inside, and returns to the button that opened it.
+- A dialog never opens another dialog.
+
+### 6.5 Confirmations
+
+Two variants of `ConfirmDialog`:
+
+**simple**: for removals the system can live with.
+
+```
++------------------------------------------+
+| Remover o parceiro João da Silva?        |
+| Ele sai da lista de parceiros. Esta ação |
+| não pode ser desfeita.                   |
+|                                          |
+|              [ Cancelar ] [ Remover ]    |
++------------------------------------------+
+```
+
+- Title: the verb as a question + the object's name. Body: the consequence, in one or two sentences, and "Esta ação não pode ser desfeita." only when it is true. Buttons are named by the action (`Cancelar` and `Remover`), never "Sim" and "Não" or "OK".
+- While the request runs: the confirm button shows `Spinner` + "Removendo…", both buttons disabled. On success the dialog closes and a toast says "{Objeto} removido." On error the dialog stays open with an `Alert` inside it showing the API's message.
+
+**strong**: for the steps that end a company's access or an account. The same, plus a field: "Para confirmar, digite {texto}" with an `Input`; the confirm button stays disabled until the text matches exactly (case-insensitive, trimmed). The text is the company's name or the word shown in the spec.
+
+**Estorno** (reversing a posted record; used by later modules): a `Dialog` (not an `AlertDialog`, because it has a field) titled "Estornar {registro}?", explaining that the original stays in the history and a reversing record is created, with a required `Textarea` "Motivo do estorno" and the confirm button "Estornar" (`destructive`). The result is shown by a toast "{Registro} estornado." and the original row gains the `Estornado` badge. The length and rules of the reason come from the module's spec.
+
+### 6.6 Empty, loading, and error states
+
+Every view has all of them. Texts are in each screen's spec; the forms are fixed here.
+
+| State | Look | Rule |
+|---|---|---|
+| **Loading, first load** | `Skeleton` shaped like the final content: 8 table rows (or 5 list rows below 768 px), the form's field blocks, the settings sections. The page header shows its real title at once | no spinners on pages; no layout shift when data arrives |
+| **Loading, again** | old content at `opacity-60`, `aria-busy="true"` | |
+| **Empty, nothing yet** | `Empty` inside the table's container: a 24 px icon in `EmptyMedia`, a title ("Nenhum parceiro cadastrado"), one sentence that says what the list is for, and the primary action ("Cadastrar parceiro") if the member may create | the member without permission to create sees the sentence and no button |
+| **Empty, filtered** | `Empty` with title "Nada encontrado", the sentence names the search or filters, and a `Limpar filtros` button | |
+| **Error loading** | `Alert` (destructive) in the content area with the API's message (or the network text), and a `Tentar de novo` button; for a whole page `error.tsx` renders `ErrorState` with the same elements | a retry never reloads the whole page |
+| **Success** | a toast (6.8), plus the new state in the page | |
+
+### 6.7 Page-level states
+
+| State | Where | Text |
+|---|---|---|
+| **No permission** (`ForbiddenState`) | a page the member may not open (a 403 on its first query, or a deep link to it) | icon `Lock`, title "Sem permissão para ver esta página", text "Peça a um dono da companhia para liberar o acesso.", button "Voltar ao início" |
+| **Not found** | an id that does not exist in the company (404) | icon `SearchX`, title "Registro não encontrado", text "Ele pode ter sido removido. Volte para a lista e tente de novo.", button "Voltar para {lista}" |
+| **Not available** (`NotAvailableState`) | a module's route that the company's kind does not serve (404 on a module route) | icon `Ban`, title "Esta área não existe para a sua companhia", text "Ela não faz parte do tipo de companhia que você usa.", button "Voltar ao início" |
+| **Unknown route** | `not-found.tsx` | icon `SearchX`, title "Página não encontrada", text "Confira o endereço ou volte ao início.", button "Ir para o início" |
+| **Server error** | `error.tsx` | icon `TriangleAlert`, title "Não foi possível carregar", text "Tente de novo. Se continuar, avise quem cuida do sistema.", button "Tentar de novo" |
+
+### 6.8 Messages: toasts and alerts
+
+- **Toast** (`sonner`): the result of an action that left the user on the same page or took them elsewhere. Position bottom right; below 768 px full width at the bottom, lifted above the sticky bar (`mobileOffset` 80 px). Success toasts last 5 seconds. **Error toasts stay until dismissed** and have a close button, so a field worker who looked away does not miss them. Only one toast per action. A toast never carries an essential instruction (use an `Alert` for that), and never carries personal data beyond a record's name.
+- **Success text:** the object and the participle of the verb the button used: "Parceiro cadastrado.", "Membro adicionado.", "Companhia criada.", "Chave criada.", "Parceiro removido.", "Chave revogada.", "Alterações salvas." (the neutral one, for every edit). Short, a period at the end, no exclamation mark.
+- **Alert** (`Alert`) is for a message tied to the page or to a form that must stay visible: a form-level error, an explanation, a notice. It has an icon, an optional title (`AlertTitle`), and a description. Variants: `destructive` (error), `warning`, `info`, `success`. `role="alert"` for errors that appear after a submit; `role="status"` for the others.
+- Error messages from the API (`message`) are already in pt-BR and are shown as they come.
+
+### 6.9 Badges
+
+`Badge` with an icon (16 px) and a word. Never color alone.
+
+| Variant | Look | Used for |
+|---|---|---|
+| `outline` neutral | `border`, `text-foreground` | partner types, the company kind, counts |
+| `secondary` | `bg-secondary` | the role "Restringido" |
+| `default` (primary) | `bg-primary` | the role "Dono" (icon `ShieldCheck`) |
+| `success` | `bg-success-soft text-success` | done, active, confirmed (icon `CheckCircle2`) |
+| `warning` | `bg-warning-soft text-warning` | needs attention, pending (icon `Clock` or `TriangleAlert`) |
+| `destructive` | `bg-destructive-soft text-destructive` | error, revoked, rejected (icon `XCircle`) |
+| `info` | `bg-info-soft text-info` | neutral notices, "Este dispositivo" (icon `Info`) |
+
+`StatusBadge` takes the variant, the label, and the icon; the label is the status in the business's words.
+
+### 6.10 The permissions matrix (`PermissionsField`)
+
+Used to choose the permissions of a restricted member and of an integration key. The same component, the same look.
+
+```
++---------------------------------------------------------------+
+| Permissões                              [Marcar tudo] [Limpar] |
+|                                                               |
+|                       Ver   Criar   Editar   Remover          |
+| Dados da companhia     —      —     [x]        —              |
+| Membros               [x]    [ ]    [ ]       [ ]             |
+| Parceiros             [x]    [x]    [x]       [ ]             |
+| Chaves de integração  [ ]    [ ]    [ ]       [ ]             |
++---------------------------------------------------------------+
+```
+
+- A table-like grid in a `FieldSet` with a `FieldLegend` "Permissões". Rows are resources, columns are actions in this order: Ver (`read`), Criar (`create`), Editar (`update`), Remover (`delete`; "Revogar" for `integration_key`). Cells that do not exist for a resource are empty with a "—" and the hidden text "não existe".
+- Each row has a row-level checkbox ("Marcar linha"); the header has "Marcar tudo" and "Limpar" (`ghost`, `sm`). Each action column header is a text; a click on it marks the column (button).
+- Every checkbox has an accessible name: "{Ação} {recurso}" ("Ver Parceiros").
+- **Disabled cells:** a permission the person editing does not hold (when they are not an owner) is disabled and shown unchecked with a `Tooltip` and the helper under the matrix: "Você só pode liberar permissões que você mesmo tem." A permission a key or member already has but the editor lacks stays checked and disabled.
+- **Excluded resources** are not shown (`integration_key` in a key's matrix).
+- **Below 768 px** each resource is a block: the resource name as a `FieldLabel` and its actions as a wrap of four checkboxes with labels ("Ver", "Criar", "Editar", "Remover"), 44 px high.
+- **Source of the list and the labels:** the permissions come from the catalog (see Q2 in section 14); the pt-BR names live in `lib/permissions.ts`:
+
+| Resource | Label |
+|---|---|
+| `company` | Dados da companhia |
+| `member` | Membros |
+| `partner` | Parceiros |
+| `integration_key` | Chaves de integração |
+
+  Each module's spec adds its resources to this table. A resource not in the table is shown with its code (`finance_report`), so a missing label is visible and never breaks the screen.
+
+---
+
+## 7. Inputs and formats
+
+Money, quantities, dates, and documents are formatted by helpers in `lib/` (`formatters`, `units`, `masks`) and shown by the display components. The API's formats are in `frontend/CLAUDE.md`; here is how they look and behave.
+
+### 7.1 Money
+
+- **Display:** `Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })` → "R$ 1.234,56". Right-aligned, `tabular-nums`. Negative values use the minus sign "−" (U+2212) before the symbol ("−R$ 1.234,56") and `text-destructive`; the sign carries the meaning, the color only helps. Zero is "R$ 0,00". Null is "—".
+- **Input (`MoneyInput`):** `InputGroup` with the prefix "R$" and a right-aligned value. Typing digits fills from the right (typing 1, 2, 3, 4, 5 gives "123,45"); Backspace removes the last digit; `inputMode="numeric"`. Pasting "1.234,56" or "1234,56" is read as pt-BR; a pasted "1234.56" (one dot followed by one or two digits) is read as decimal. The form value is an integer of cents, computed with integer math. Messages: "Informe um valor." (empty), "Informe um valor maior que zero." (when the screen requires it).
+
+### 7.2 Quantities
+
+- **Units:** the API sends the smallest unit (grams, milliliters, units). The screen says the unit it shows; the number is always followed by it: "12.500 kg", "208,33 sc", "1.200 L". `sc` is a saca of 60 kg and only for grain, where the spec says so.
+- **Display:** `kg` and `L` show up to 3 decimals without trailing zeros ("12.500 kg", "12.500,5 kg"); `sc` always shows 2 decimals. Right-aligned, `tabular-nums`. A conversion to `sc` is for display only and rounds there; the stored value never changes.
+- **Input (`QuantityInput`):** `InputGroup` with a right suffix that is the unit (or a `Select` of units when the screen allows more than one, default `kg` for grain). Decimal comma; accepts a dot as decimal when pasted. Up to 3 decimals for `kg` and `L`, 2 for `sc`. The form value is an integer in the smallest unit, computed with integer math. Messages: "Informe a quantidade." and "Use até 3 casas decimais." (2 for sc).
+
+### 7.3 Percent, counts, and plain numbers
+
+Percent: "12,5%". Counts: "1.234". Never abbreviated (no "1,2 mil").
+
+### 7.4 Dates and times
+
+- **Display:** dates `dd/MM/yyyy`; time `HH:mm` (24 h); together in running text "14/10/2026 às 14:30", in tables "14/10/2026 14:30". Always in `America/Sao_Paulo`, through `date-fns` with `@date-fns/tz`. No relative times ("há 3 dias") in data.
+- **Dates without time** come as `yyyy-MM-dd` and are parsed as calendar dates, never through `new Date('2026-10-14')` (which shifts the day in Brasília).
+- **Hint format** in helpers: "dd/mm/aaaa".
+
+### 7.5 Date input (`DateInput`)
+
+`InputGroup`: a text `Input` with the mask `dd/mm/aaaa` (`inputMode="numeric"`) and a `CalendarDays` icon button that opens a `Popover` with `Calendar` (pt-BR, week starts on Sunday, "hoje" highlighted). Typing is the fast path; the calendar is the alternative. Messages: "Informe uma data." and "Data inválida. Use dd/mm/aaaa." Time (`HH:mm`) is a second `Input` with the mask `00:00`, "Hora inválida. Use hh:mm.".
+
+### 7.6 Documents (`DocumentInput`)
+
+One field for CPF or CNPJ.
+
+- **Mask:** up to 11 digits it shows the CPF mask `000.000.000-00`; as soon as a 12th character is typed, or any letter, it switches to the CNPJ mask `AA.AAA.AAA/AAAA-00`: the first 12 positions accept letters and digits, the last 2 only digits (alphanumeric CNPJ). Letters are shown in uppercase. Input is `inputMode="text"` with `autocapitalize="characters"` and `autocomplete="off"`.
+- **Value:** without punctuation, uppercase (`12ABC34501DE35`). The form keeps it so, and the API receives it so.
+- **Validation** (mirrors the backend): 11 characters → CPF check digits; 14 → CNPJ check digits (character value = ASCII − 48, weights and rules in `shared_kernel`); a sequence of one repeated character is invalid. Messages: "Informe um CPF ou CNPJ." (empty), "CPF inválido. Confira os números." (11 characters), "CNPJ inválido. Confira os caracteres." (14), "Documento incompleto. Um CPF tem 11 caracteres e um CNPJ tem 14." (other lengths, shown on blur).
+- **Display:** always masked (`Document` component): "123.456.789-09", "12.ABC.345/01DE-35".
+
+### 7.7 Phone (`PhoneInput`)
+
+- **Mask:** Brazilian, `(00) 00000-0000` for 11 digits and `(00) 0000-0000` for 10, switching at the 11th digit. `inputMode="tel"`, `autocomplete="tel-national"`.
+- **Value:** the digits with `+55` in front (`+5514999999999`); the field never asks for the country code, and pasting a number that starts with `+55` or `55` removes it.
+- **Messages:** "Informe o telefone com DDD." (empty or short), "Confira o telefone. Exemplo: (14) 99999-9999." (invalid DDD or length).
+- Sign-up uses the label "Celular" because the access code may go by WhatsApp; other forms use "Telefone".
+
+### 7.8 E-mail, CEP, contact
+
+- **E-mail:** `type="email"`, `inputMode="email"`, `autocomplete="email"`, trimmed, shown as typed and sent in lowercase. Message: "Confira o e-mail. Exemplo: nome@empresa.com.br.".
+- **CEP (`CepInput`):** mask `00000-000`, `inputMode="numeric"`, `autocomplete="postal-code"`; sent as 8 digits. Message: "CEP inválido. Use 8 números.". There is no lookup from the CEP: the frontend only talks to the Rust API.
+- **Contact (`ContactInput`):** one field that takes an e-mail or a phone. If the first character typed is a digit, `(`, or `+`, it behaves as `PhoneInput`; otherwise as free text for an e-mail. Under it, a helper that says where a code would go: "O código será enviado por WhatsApp." or "O código será enviado por e-mail." (only on screens that send a code). Messages: "Informe seu e-mail ou celular." and the e-mail or phone message above.
+
+### 7.9 Access code (`CodeInput`)
+
+`InputOTP` with 6 slots in a single group (`pattern` digits only), `inputMode="numeric"`, `autocomplete="one-time-code"`. Slots are 44 px wide and tall, `text-xl`, `tabular-nums`. It accepts paste of the whole code (with spaces or a dash, which are ignored) and the browser's or phone's code suggestion. It submits by itself when the 6th digit is typed, and says so in its helper text ("Ao digitar o último número, entramos sozinhos."), so the change is announced beforehand (WCAG 3.2.2); the form also has a visible submit button. On a wrong code the slots clear, an error appears under them, and focus returns to the first slot. Label: "Código de 6 dígitos". A paste is never blocked (WCAG 3.3.8).
+
+### 7.10 Display components
+
+`Money`, `Quantity`, `DateTime`, `Document`, `Phone` take the raw API value (cents, grams, ISO string, normalized text) and render it per this section, with `tabular-nums` and, in tables, `text-right` for money and quantities. An absent value renders "—" with the hidden text "não informado". They never show ids.
+
+---
+
+## 8. Permissions in the interface
+
+The member's role and permissions in the active company (see Q1 in section 14 about their source) decide what the interface offers. The API stays the authority: the interface only avoids offering what would fail.
+
+- `useCan('partner:create')` is true for an owner and for a member holding the permission.
+- **Hide, don't disable,** what the member can never do in this company: the "Novo parceiro" button without `partner:create`, the row's "Remover" without `partner:delete`, a menu item without its `:read`.
+- **Disable with a reason** what depends on a state: a checkbox of the matrix the editor does not hold (tooltip + helper text), the confirm button until the typed text matches.
+- **Owner-only actions** (removing the company, making someone an owner) are hidden from everyone who is not an owner.
+- A page the member may not open shows `ForbiddenState`. A 403 from the API on a page's first query does the same; a 403 on an action shows the API's message in a toast ("Você não tem permissão para esta ação.") and the interface refreshes the member's permissions.
+- Members without `:read` of a list never see its menu item, even though the API would answer 403.
+
+---
+
+## 9. Errors from the API
+
+The client turns `{ error: { code, message, field } }` into an `ApiError` (`status`, `code`, `message`, `field`). The `message` is already in pt-BR.
+
+| Status / code | What the interface does |
+|---|---|
+| network failure (no response) | toast, or inline `Alert` on screens that must keep the message: "Sem conexão com o servidor. Confira a internet e tente de novo." |
+| 400 `company_required` | opens `CompanyPickerDialog`; after choosing, the failed requests run again |
+| 400 `bad_request` | toast with the API's message; it is a defect, not a user error |
+| 401 `unauthenticated` | clear the cache; go to `/entrar?retorno={relative path}&motivo=sessao`. Never on `/entrar`, `/cadastro`, `/confirmar` |
+| 403 `forbidden` | `ForbiddenState` for a page; toast for an action |
+| 404 `not_found` | `Not found` state (6.7); on a module route that the company's kind does not serve, `NotAvailableState` |
+| 409 with a specific `code` | show the API's message where the screen's spec places it |
+| 409 `conflict` (generic) | the spec gives a fallback text for the field it most likely concerns (for example, the document of a partner); where it gives none, the API's message in an `Alert` of the form |
+| 422 `invalid` | the message goes to the field named in `field`; if that field is not in the form, the message goes to the form's `Alert` |
+| 422 with another `code` (a business rule: `user_not_found`, `invalid_code`...) | the spec says where it appears; by default, the form's `Alert` |
+| 429 `too_many_requests` | inline `Alert` on auth screens, toast elsewhere, with the API's message ("Muitas tentativas. Aguarde um minuto.") |
+| 500 `internal` | toast "Erro interno. Tente novamente."; for a page's first query, `ErrorState` |
+| 502 `gateway_error` | toast with the API's message |
+
+When a message names something the user can fix, the screen shows it next to what they can fix.
+
+---
+
+## 10. Accessibility
+
+WCAG 2.2 AA is the floor of every screen. Playwright runs `@axe-core/playwright` on each one.
+
+- **Structure:** `<html lang="pt-BR">`; landmarks `header`, `nav` (sidebar, `aria-label` "Menu principal"), `main` (`id="conteudo"`); a skip link "Ir para o conteúdo" as the first focusable element, visible on focus; one `h1` per page and no skipped heading levels; a unique `<title>`.
+- **Labels:** every control has a visible label tied to it (`FieldLabel htmlFor`); icon-only buttons have `aria-label` and a tooltip; placeholders never replace labels.
+- **Keyboard:** everything works with the keyboard; the tab order follows the reading order; there are no keyboard traps; `Esc` closes layers and returns focus to the opener; menus use arrow keys (Radix). No single-character shortcuts (WCAG 2.1.4); the only shortcut is `Ctrl/Cmd+B` for the sidebar.
+- **Focus:** always visible: a 2 px `ring` with a 2 px offset (`focus-visible:ring-2 ring-ring ring-offset-2 ring-offset-background`); never `outline-none` without a replacement. Focus is not hidden under sticky bars (`scroll-margin` on controls equal to the bar's height).
+- **Targets:** 44 px on phones; 24 px at least everywhere; space between adjacent targets.
+- **Color:** contrast per 2.1; status, required, errors, selected, and active states always have a second signal (icon, text, weight, shape). Charts have labels or patterns in addition to color.
+- **Text:** works at 200% zoom and at 320 px wide without horizontal scrolling (except wide tables in their own scroll container); line height and spacing survive the user's overrides; no text in images; line length at most about 65 characters in prose.
+- **Errors and status:** a field error is announced with the field (`aria-describedby` to the error, `aria-invalid`); a form-level error `Alert` has `role="alert"`; success toasts are polite live regions; loading regions have `aria-busy`; a counter that changes (resend countdown) updates its text every 10 seconds, not every second.
+- **Tables:** real `table`, `caption` (visually hidden), `th scope="col"`; actions columns have a visually hidden header ("Ações").
+- **Dialogs:** `role="dialog"` or `alertdialog` with a title and description; focus trapped and returned.
+- **Authentication:** no cognitive test; pasting and autofill work in the code field (WCAG 3.3.8); the code field is labeled and its error is not color alone.
+- **Motion:** reduced motion turns off pulse, slide, and fade; nothing blinks; nothing moves on its own.
+- **Names and abbreviations:** "sc" in tables has `title`/`abbr` "saca de 60 kg" the first time it appears on a page.
+- **Redundant entry and help:** a value the user already gave in the same flow is not asked again (the contact between sign-up and the code step); help (support, explanations) sits in the same place on every screen.
+
+---
+
+## 11. Voice and tone
+
+The reader is a clerk, a scale operator, an owner, or a farm manager. They know their business and not the system's insides.
+
+- **pt-BR, "você," sentence case.** Short sentences. One idea per sentence. Plain verbs: "Salvar", "Remover", "Adicionar".
+- **Use the business's words.** Never IT words ("token", "sessão expirada por timeout", "payload", "erro 500", "registro" for a partner).
+- **Buttons are verb + object** in the infinitive: "Cadastrar parceiro", "Adicionar membro", "Criar chave", "Receber código", "Entrar". An action keeps its name through the whole flow: the button "Remover", the dialog "Remover o parceiro…?", the toast "Parceiro removido.".
+- **Errors say what to do,** not who erred: "Informe o nome." not "Nome obrigatório" or "Você esqueceu o nome". No apologies, no "Ops", no "Erro!", no exclamation marks, no emojis. An error with a cause and a fix says both: "Sem conexão com o servidor. Confira a internet e tente de novo."
+- **Empty states are invitations:** what this is, why it is empty, the first step.
+- **Confirmations state the consequence** and name the button after the action.
+- **Success is brief:** "Alterações salvas." Not "Operação realizada com sucesso!".
+- **Numbers with units, dates in the Brazilian form,** always.
+- **Never reveal who has an account** on the public screens (the API answers the same either way; so does the text).
+- **Placeholders** are examples ("nome@empresa.com.br", "(14) 99999-9999"), never instructions.
+- **Time words:** "agora há pouco" is not used; show dates.
+
+### Glossary
+
+| Use | Do not use | Notes |
+|---|---|---|
+| Companhia | empresa, conta (as in company) | in sentences about the person's own account, "conta" is right |
+| Conta | usuário, login (as a noun) | "sua conta", "uma conta confirmada" |
+| Pessoa, membro | usuário | "membro" when it is about the company |
+| Dono | administrador, admin | |
+| Restringido | limitado, comum | the role with chosen permissions |
+| Permissão | acesso, privilégio | |
+| Parceiro | contato, cliente/fornecedor (as a generic word) | types: Cliente, Produtor, Transportadora, Cerealista, Motorista |
+| Fazenda, Cerealista | tipo de empresa, perfil | the company kind |
+| Código de acesso, código | senha, token, OTP | there is no password |
+| Sessão, sessões | login ativo | "Minhas sessões" |
+| Sair | deslogar, logout | "Sair" ends this session; "Sair de todos os dispositivos" ends all |
+| Deixar a companhia | sair da companhia | leaving a company; "Sair" is only for the account |
+| Chave de integração | API key, token de API | "revogar" a key |
+| Remover | excluir, deletar | partner, member, company, and the person's own account ("Remover minha conta"). "Apagar" is kept for a permanent erase (purge), which has no screen in the foundation |
+| Saca, sc | saco | 60 kg |
+| Safra, lousa, ticket, baixa, estorno | | as in the modules' glossaries |
+
+### Standard strings
+
+| Context | Text |
+|---|---|
+| Save | "Salvar" · pending "Salvando…" · toast "Alterações salvas." |
+| Cancel | "Cancelar" |
+| Retry | "Tentar de novo" |
+| Clear filters | "Limpar filtros" |
+| Loading (hidden text) | "Carregando…" |
+| Required field empty | "Informe {o/a} {campo}." |
+| Not informed | "—" (hidden text "não informado") |
+| Yes/no values | "Sim" / "Não" |
+| Count | "1 parceiro" / "134 parceiros" |
+| Page size | "Linhas por página" |
+| Pager | "{início}–{fim} de {total}" · "Anterior" · "Próxima" · "Página {n} de {total}" |
+| Menu | "Abrir ou fechar o menu" |
+| Skip link | "Ir para o conteúdo" |
+
+---
+
+## 12. Screen index
+
+Foundation (backlog #0). Specs in `screens/<module>/`.
+
+| Screen | Route | Spec |
+|---|---|---|
+| Entrar | `/entrar` | `screens/auth/sign-in.md` |
+| Confirmar o código | `/confirmar` | `screens/auth/confirm.md` |
+| Criar conta | `/cadastro` | `screens/party/sign-up.md` |
+| Escolher a companhia | `/companhias` | `screens/party/company-picker.md` |
+| Criar companhia | `/companhias/nova` | `screens/party/company-create.md` |
+| Dados da companhia | `/companhia` | `screens/party/company-settings.md` |
+| Membros | `/membros` | `screens/party/members.md` |
+| Adicionar ou editar membro | `/membros/novo`, `/membros/{id}` | `screens/party/member-form.md` |
+| Parceiros | `/parceiros` | `screens/party/partners.md` |
+| Cadastrar ou editar parceiro | `/parceiros/novo`, `/parceiros/{id}` | `screens/party/partner-form.md` |
+| Meu perfil | `/perfil` | `screens/party/profile.md` |
+| Minhas sessões | `/perfil/sessoes` | `screens/auth/sessions.md` |
+| Chaves de integração | `/chaves-de-integracao` | `screens/auth/integration-keys.md` |
+| Criar ou editar chave | `/chaves-de-integracao/nova`, `/chaves-de-integracao/{id}` | `screens/auth/integration-key-form.md` |
+
+Not in the foundation, and therefore not specified: changing e-mail or phone (#2), the company purge and its banner (#14, #22), the platform admin (#23), account recovery, and the document dispute.
+
+**URLs:** paths and query parameter names are in pt-BR; values that come from the API are kept as the API sends them. Parameters used so far: `busca`, `tipo`, `pagina`, `por_pagina` (lists), `retorno` (the relative path to return to after signing in; any value that is not a relative path starting with a single `/` is ignored), `motivo` (`sessao` after a 401, `conta-removida` after the person removed their account).
+
+---
+
+## 13. How to write a screen spec
+
+Each spec in `screens/<module>/<screen>.md` has, in this order:
+
+1. Purpose, users, route, and the permission that opens it.
+2. Layout: the regions, an ASCII wireframe (desktop and phone), and a Mermaid diagram for flows of more than one step.
+3. Components, by shadcn name (and the shared ones from 5.2).
+4. Fields: label, type, mask, required, default, validation message, and the API field.
+5. Actions: what each one does and the call it makes (the usecase's name when the route is not defined yet).
+6. States and their texts: loading, empty, error, no permission, success.
+7. Responsive behavior and accessibility notes.
+8. The acceptance criteria it covers, when there is a feature spec.
+9. Open points that depend on the backend or on a decision.
+
+A new pattern is added to this file first; a screen spec never defines one on its own.
+
+---
+
+## 14. Open decisions
+
+Points the docs do not settle. Each was designed with the recommended option so that work can go on; when the answer differs, the specs that cite it change. Remove an item when it is decided and written into the module's `CLAUDE.md` or here.
+
+| # | Decision | Options | Recommendation (designed so) |
+|---|---|---|---|
+| Q1 | Where the app learns the logged-in person's role, permissions, and member id in the active company (needed to hide menu items and buttons, to show "Seu perfil", and to call "Deixar a companhia") | A) `GET /company` and each item of `GET /companies` carry `membership: { member_id, role, permissions }` · B) `GET /me` lists the memberships · C) none: show everything and rely on 403 | A: the API already computes it for the `Actor` (`find_membership`). Without it the menu and the buttons cannot respect permissions |
+| Q2 | The catalog of permissions for the matrix (no route is documented; `app` builds it from every module's `PERMISSIONS`) | A) a route such as `GET /permissions` returning the catalog · B) a list kept in the frontend (`lib/permissions.ts`), which already holds the pt-BR labels | A for the codes, plus the labels in the frontend: a new permission then appears without a release (as a raw code until labelled) |
+| Q3 | The members list needs each person's name, e-mail, and celular, but `Member` holds only `user_id` | A) the list embeds the user's name, e-mail, phone · B) the frontend asks for the users separately (no route exists) | A, only for members with `member:read` |
+| Q4 | Session routes and the current session: the docs name only `DELETE /auth/sessions/current`; integration key routes are not named | A) `GET /auth/sessions` (with `current: boolean` on each item), `DELETE /auth/sessions/{id}`, a route for "remove all"; keys at `/integration-keys` · B) other names | A; the specs name usecases and the API's standard routes, to be confirmed in `openapi.json` |
+| Q5 | A 409 `conflict` says "already exists" without saying which value (sign-up has three unique values; partner and company have the document; a member can already exist; a key name) | A) specific errors: a 422 with `field` for duplicates in a form, or a 409 with a specific `code` and message per case · B) keep the generic 409 | A. With B the screens show the fallback texts written in the specs, which guess the field |
+| Q6 | The IBGE city code in the partner's address: the clerk does not know it, and the frontend only talks to the Rust API. And the shape of clearing an address in a `PATCH` | A) the frontend bundles the IBGE municipality list and fills `city` and `city_code` from one choice · B) the API offers a municipality search · C) the clerk types the 7-digit code | A (no new route, works offline in the field). For clearing: `address: null` in the `PATCH` |
+| Q7 | Dark mode and where the choice is kept: `frontend/CLAUDE.md` says `localStorage` holds only `active_company_id`, and `next-themes` is not in the stack | A) follow the system and keep a manual choice in a `theme` cookie, with `next-themes` (shadcn's documented setup) or a small hand-made provider · B) follow the system only, no toggle | A with the cookie. Needs the user's okay for the dependency, or a hand-made provider |
+| Q8 | Product name and logo (the working name is `Management`) | the owner supplies them | keep `APP_NAME` in `lib/brand.ts` so a change is one line |
+| Q9 | The home (`/`): the foundation has no dashboard | A) redirect to the first menu item · B) a home page with shortcuts (a later feature) | A until a module needs a home |
+| Q10 | Terms of use and privacy policy at sign-up (LGPD): no text or link exists | A) a line under the button with links, plus a record of the acceptance (a backend change) · B) links only · C) nothing now | A or B before production; the product owner decides. Not in the screen today |
+| Q11 | What "remover" promises and where the irreversible erase (`purge`) lives: the user's `POST /me/purge`, the partner's `POST /partners/{id}/purge`, and what happens to a removed company's data (#14, #22) | A) the foundation offers only "remover" and never says "apagar"; purges come with their features · B) a second action "Apagar meus dados" in the profile and "Apagar definitivamente" in the partner | A. The texts avoid promising that data is erased |
+| Q12 | A support contact to show where the screens can not help (a document already registered by someone else, a lost access to both contacts): both are "Pending" and decided as "contact support" | the owner supplies a contact (e-mail or WhatsApp) and the screens add a line with it | none shown until a contact exists |
+| Q13 | Default channel of the sign-up code | A) WhatsApp · B) e-mail | A for the field audience, one tap to change. A typo in the e-mail locks the signup for 24 hours; the "Receber por WhatsApp" option in `/confirmar` is the way out |
+| Q14 | Restricted members: is a member with no permission valid? May an editor remove a permission they do not hold from someone else's list? | the owner of the rule decides | the screens let both through and show the API's answer; permissions the editor does not hold stay checked and disabled |
+
+Left out on purpose, because they belong to other backlog items: changing e-mail or phone (#2), the company purge, its banner, and the list of removed companies (#14, #22), the platform admin (#23), account recovery, and the document dispute.

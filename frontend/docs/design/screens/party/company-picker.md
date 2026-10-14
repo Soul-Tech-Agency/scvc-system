@@ -1,0 +1,111 @@
+# Escolher a companhia
+
+**Route:** `/companhias` (page) and `CompanyPickerDialog` (the same list in a dialog) · **Layout:** Bare · **Users:** every logged-in person · **Permission:** none (any authenticated user)
+
+Rules: `backend/crates/party/CLAUDE.md` (Company, list), `backend/CLAUDE.md` (Company kinds), `frontend/CLAUDE.md` (Active company). Patterns: `design-system.md` 3, 3.3, 6.6, 9.
+
+## Purpose
+
+Pick which of their companies the person works in now. It is the step after login when there is no obvious choice, the place to start when the person has no company, and the dialog that opens when the API says `400 company_required`.
+
+One job: choose a company. The secondary action is "Criar companhia".
+
+## When it appears
+
+```mermaid
+flowchart TD
+    A["login ok"] --> B{"GET /companies"}
+    B -->|"guardada ainda existe, ou só 1"| C["companhia ativa; vai para / ou retorno"]
+    B -->|"mais de 1, sem guardada"| D["/companhias"]
+    B -->|"nenhuma"| E["/companhias (vazio)"]
+    F["qualquer chamada: 400 company_required"] --> G["CompanyPickerDialog"]
+    G -->|"escolhe"| H["define a ativa, limpa o cache, repete as chamadas"]
+    I["Trocar de companhia (cabeçalho)"] --> J["CompanySwitcher (popover), mesma lista"]
+    D -->|"escolhe"| K["define a ativa; vai para retorno ou /"]
+```
+
+The stored `active_company_id` that is no longer in `GET /companies` (the person left it, or it was removed) is discarded and the picker opens.
+
+## Layout (page)
+
+```
++------------------------------------------------------------------+
+| [M] Management                                       (LD) Luan v |  Bare header
++------------------------------------------------------------------+
+|                                                                  |
+|   Escolha a companhia                                            |
+|   Você pode trocar de companhia a qualquer momento, pelo menu    |
+|   no topo.                                                       |
+|                                                                  |
+|   +------------------------------------------------------------+ |
+|   | Cerealista Boa Safra                          [Cerealista] | |
+|   | CNPJ 12.345.678/0001-95            Dono                    | |
+|   +------------------------------------------------------------+ |
+|   | Fazenda Santa Luzia                              [Fazenda] | |
+|   | CPF 123.456.789-09                 Restringido             | |
+|   +------------------------------------------------------------+ |
+|                                                                  |
+|   [ + Criar outra companhia ]                                    |
++------------------------------------------------------------------+
+```
+
+Empty (no company):
+
+```
+|   +------------------------------------------------------------+ |
+|   |               (icon Building2)                             | |
+|   |   Você ainda não tem uma companhia                         | |
+|   |   Crie a sua ou peça a um dono para adicionar o seu        | |
+|   |   e-mail ou celular a uma que já existe.                   | |
+|   |                     [ Criar companhia ]                    | |
+|   +------------------------------------------------------------+ |
+```
+
+The dialog version has the same rows inside a `Dialog` titled "Escolha a companhia" with the description "Selecione a companhia para continuar.", and no "Criar" button (the person is in the middle of a task; the switcher and the picker page offer it).
+
+## Components
+
+`PageHeader`, a `RadioGroup`-like list of large rows (each row is a `button` with `role="option"` inside a `listbox`, or simply buttons in a `ul`; the choice acts at once, so plain buttons are used), `Badge` (kind), `Skeleton`, `Empty` (`EmptyMedia`, `EmptyTitle`, `EmptyDescription`, `EmptyContent`), `Alert`, `Button`, `Dialog` (the dialog version).
+
+Each row shows: the name (`font-medium`), the kind `Badge` ("Fazenda" or "Cerealista"), the document with its type ("CNPJ 12.345.678/0001-95"), and the role `Badge` ("Dono" or "Restringido") when the API gives it. The row is 64 px high, `border`, `rounded-lg`, hover `bg-accent`, with a `ChevronRight` at the end.
+
+## Fields
+
+None. Each row is a choice.
+
+## Actions
+
+| Action | What it does | Call |
+|---|---|---|
+| Choose a row | stores the id in `localStorage` (`active_company_id`), clears the query cache, goes to `retorno` (if present and relative) or `/`; in the dialog, closes it and runs the failed requests again | `GET /companies` (already loaded) |
+| Criar companhia / Criar outra companhia | goes to `/companhias/nova`, keeping `retorno` | none |
+| Sair (user menu in the Bare header) | ends the session | `DELETE /auth/sessions/current` |
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading | 3 skeleton rows of 64 px under the real title |
+| Loaded | the rows |
+| Empty | the `Empty` above |
+| Error | `Alert` destructive "Não foi possível carregar suas companhias." with the API's message when there is one, and "Tentar de novo" |
+| One company, no stored choice | never shown: the app goes straight in |
+| No permission | not applicable (any user lists their own companies) |
+
+## Responsive
+
+360 px: rows full width, name and badges wrap onto two lines, the role under the document. The "Criar outra companhia" button is full width at the end of the list.
+
+## Accessibility
+
+- `h1` "Escolha a companhia". The list is a `ul` of buttons; each button's name is "Abrir {nome}, {tipo}, {perfil}".
+- On load, focus goes to the first row (page version) so a keyboard user chooses with Enter; in the dialog, Radix puts it on the first row.
+- The kind and the role are words in badges, not colors.
+
+## Acceptance criteria covered
+
+None (no feature spec). Derived: `GET /companies` lists only the companies the user is a member of, and removed ones are not listed (the list of removed companies belongs to a later feature, #22, and is not designed here).
+
+## Open points
+
+- The role in each row needs the member's role in the `GET /companies` items. See Q1 in `design-system.md`, section 14; without it, the row omits the role badge.

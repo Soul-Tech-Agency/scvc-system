@@ -1,0 +1,104 @@
+# Parceiros
+
+**Route:** `/parceiros` · **Layout:** App · **Users:** the office clerk (all day), the owner or manager; read-only for anyone with only `partner:read` · **Permission to open:** owner or `partner:read`
+
+Rules: `backend/crates/party/CLAUDE.md` (Partner entity, Partner usecases, Value objects), `backend/crates/shared_kernel/CLAUDE.md` (PartnerType, Document). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 8.
+
+## Purpose
+
+Find a partner fast, and open, remove, or register one. Partners are the people and companies the company does business with: customers, producers, carriers, grain merchants, and drivers. The list is the home of the area; the clerk searches many times a day, so search is the first control and it works with a name, without accents, or a document with or without punctuation.
+
+## Layout
+
+```
++------------------------------------------------------------------------------+
+| Parceiros                                               [ + Novo parceiro ]  |
+| 134 parceiros                                                                |
+|                                                                              |
+| [ (lupa) Buscar por nome ou documento           (x) ]  [ Tipo: Todos v ]     |
+| +--------------------------------------------------------------------------+ |
+| | Nome              Documento           Telefone          Tipos        [..]| |
+| |--------------------------------------------------------------------------| |
+| | João da Silva     123.456.789-09      (14) 99999-1111   [Produtor]   [..]| |
+| | Transportes Alfa  12.345.678/0001-95  (14) 3333-2222    [Transportadora] [Cerealista] [..]| |
+| +--------------------------------------------------------------------------+ |
+| 1–20 de 134        Linhas por página [20 v]      < Anterior 1 2 3 Próxima >  |
++------------------------------------------------------------------------------+
+```
+
+Phone (360 px): search full width, the type `Select` below, then list rows: name as a link, document and phone below in `text-muted-foreground`, type badges at the end, actions button at the top right.
+
+## Components
+
+`PageHeader`, `FilterBar` (`SearchInput`, `Select`, "Limpar filtros"), `DataTable` with `mobileRow` and the pager, `Badge` (type, outline), `Document`, `Phone`, `DropdownMenu`, `ConfirmDialog` (`simple`), `Empty`, `Alert`, `Skeleton`, `Button`, `RequirePermission`.
+
+## Filters
+
+| Control | Label / placeholder | Options | URL | API parameter |
+|---|---|---|---|---|
+| Search | placeholder "Buscar por nome ou documento"; hidden label "Buscar parceiros" | free text, 300 ms debounce | `busca` | `search` |
+| Type | trigger shows "Tipo: Todos" | Todos os tipos; Cliente (`customer`), Produtor (`producer`), Transportadora (`carrier`), Cerealista (`grain_merchant`), Motorista (`driver`) | `tipo` | `type` |
+
+The default view is every partner, newest first (the API's order), 20 per page. `pagina` and `por_pagina` complete the URL. A change of search or type goes back to page 1.
+
+The search finds names containing the term ("joao" finds "JOÃO") and documents that start with it, typed with or without punctuation; the screen sends the text as typed.
+
+## Columns
+
+| Column | Content | Alignment | API field |
+|---|---|---|---|
+| Nome | a link to `/parceiros/{id}` | left | `name` |
+| Documento | `Document` (masked) | left, `tabular-nums` | `document` |
+| Telefone | `Phone` (masked) | left, `tabular-nums` | `phone` |
+| Tipos | one outline `Badge` per type, in the partner's order, wrapping | left | `types` |
+| (Ações) | `MoreHorizontal` menu | right | — |
+
+## Row actions
+
+| Item | Visible when | Call |
+|---|---|---|
+| Editar (or "Ver" without `partner:update`) | the viewer can open it (always, for who sees the list) | goes to `/parceiros/{id}` |
+| Remover | owner or `partner:delete` | `ConfirmDialog` then `DELETE /partners/{id}` |
+
+**Remover confirmation (`simple`):** title "Remover o parceiro {nome}?"; text "Ele sai da lista de parceiros. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Parceiro removido." and the list reloads; if it was the only row on the last page, the page goes back by one.
+
+## Actions
+
+| Action | What it does | Call |
+|---|---|---|
+| Novo parceiro (`partner:create`) | goes to `/parceiros/novo` | none |
+| Search, filter, page | change the URL, then the query | `GET /partners?page=&per_page=&search=&type=` |
+| Limpar filtros | clears `busca` and `tipo`, goes to page 1 | same list call |
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone) |
+| Loading, again | rows at `opacity-60`, `aria-busy` |
+| Empty, no partner yet | `Empty` with icon `Handshake`, title "Nenhum parceiro cadastrado", text "Cadastre quem negocia com a companhia: clientes, produtores, transportadoras e motoristas.", button "Cadastrar parceiro" (only with `partner:create`) |
+| Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum parceiro corresponde à busca ou ao tipo escolhido. Confira o que você digitou ou limpe os filtros.", button "Limpar filtros" |
+| Error | `Alert` destructive with the API's message and "Tentar de novo" |
+| No permission | `ForbiddenState` |
+| Removing | the dialog's confirm button "Removendo…" |
+| Success | toast "Parceiro removido." |
+
+## Responsive
+
+360 px: described above. The primary button "Novo parceiro" goes under the title, full width. From 768 px the table shows all columns; between 768 and 1023 px the "Telefone" column stays and the type badges wrap onto two lines.
+
+## Accessibility
+
+- The search is a labelled `search` landmark region; the `Select` is labelled "Tipo".
+- The table has a hidden `caption` "Lista de parceiros"; the first column is the link; the actions column header is the hidden text "Ações".
+- Type is a word in a badge. The result count changes with the filters and is announced politely ("21 parceiros encontrados").
+- Focus after removal goes to the page heading.
+
+## Acceptance criteria covered
+
+None (no feature spec). Derived: `list` filters `type` and `search`; the search matches the normalized name and the start of the document; removed partners are not listed.
+
+## Open points
+
+- Sorting is not offered: the API's order is fixed.
+- Purging a partner (owner only, irreversible) has no screen in the foundation; see Q11 in `design-system.md`, section 14.
