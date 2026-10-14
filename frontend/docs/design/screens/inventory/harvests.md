@@ -1,0 +1,112 @@
+# Safras
+
+**Route:** `/estoque/safras` · **Layout:** App · **Users:** the owner or manager, the office clerk, the farm manager (to find the harvest and see its costs); read-only for anyone with only `harvest:read` · **Permission to open:** owner or `harvest:read`
+
+Rules: `backend/crates/inventory/CLAUDE.md` (Harvest entity and invariant, Harvests, Harvest usecases). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 7.4, 8.
+
+## Purpose
+
+See the company's harvests (safras) and open, remove, or register one. A harvest belongs to one crop and has a period (for example, "Soja 2025/26", 01/09/2025 to 30/04/2026). Grain stock is kept per harvest, and the cost of fertilizer, diesel, and other supplies is counted per harvest, so this list is also the way into each harvest's costs.
+
+The newest harvest comes first (the API orders by `starts_on`, latest first), so the one the company is working in is on top without any filter.
+
+## Layout
+
+```
++------------------------------------------------------------------------------+
+| Safras                                                    [ + Nova safra ]   |
+| 6 safras                                                                     |
+|                                                                              |
+| [ Cultura: Todas v ]  [ Vigente em: __/__/____ [cal] ]   Limpar filtros      |
+| +--------------------------------------------------------------------------+ |
+| | Nome            Cultura     Situação          Início         Fim     [..] | |
+| |--------------------------------------------------------------------------| |
+| | Soja 2025/26    Soja        [Em andamento]    01/09/2025     30/04/2026 [..] | |
+| | Milho 2025      Milho       [Em andamento]    01/02/2025     31/07/2025 [..] | |
+| | Soja 2024/25    Soja                          01/09/2024     30/04/2025 [..] | |
+| +--------------------------------------------------------------------------+ |
++------------------------------------------------------------------------------+
+```
+
+Phone (360 px): the filters stacked; list rows: the name as a link with the badge "Em andamento", the crop and the period ("01/09/2025 a 30/04/2026") below in `text-muted-foreground`, the actions button at the top right.
+
+## Components
+
+`PageHeader`, `FilterBar` (a combobox, `DateInput`, "Limpar filtros"), `DataTable` with `mobileRow` and the pager, `Badge` (`success`), `DateTime` (date only), `DropdownMenu`, `ConfirmDialog` (`simple`), `Empty`, `Alert`, `Skeleton`, `Button`, `RequirePermission`.
+
+## Filters
+
+| Control | Label / placeholder | Options | URL | API parameter |
+|---|---|---|---|---|
+| Cultura | the trigger shows "Cultura: Todas" | Todas as culturas; the 43 crops of `product-categories.md` (a searchable combobox) | `cultura` (the API's value, `soybean`) | `crop` |
+| Vigente em | label "Vigente em"; `DateInput` (7.5); hint "dd/mm/aaaa" | a date: lists the harvests whose period contains it; empty means all | `vigente_em` (`yyyy-MM-dd`) | `date` (assumed) |
+
+No default filter. A change goes back to page 1.
+
+## Columns
+
+| Column | Content | Alignment | API field |
+|---|---|---|---|
+| Nome | a link to `/estoque/safras/{id}` | left | `name` |
+| Cultura | the crop in words | left | `crop` |
+| Situação | the `success` badge "Em andamento" (icon `CircleDot`) when today, in Brasília time, is inside the period; empty otherwise | left | derived from `starts_on`, `ends_on` |
+| Início | date | right, `tabular-nums` | `starts_on` |
+| Fim | date | right, `tabular-nums` | `ends_on` |
+| (Ações) | `MoreHorizontal` menu | right | — |
+
+"Em andamento" is only a reading of the dates; the system has no state of closing a harvest.
+
+## Row actions
+
+| Item | Visible when | Call |
+|---|---|---|
+| Editar (or "Ver" without `harvest:update`) | always | goes to `/estoque/safras/{id}` |
+| Ver custos | always (it needs `harvest:read`, which the list already needs) | goes to `/estoque/safras/{id}/custos` |
+| Ver saldos | owner or `stock_balance:read` | goes to `/estoque/saldos?safra={id}` |
+| Ver movimentos | owner or `movement:read` | goes to `/estoque/movimentos?safra={id}` |
+| Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=harvest&registro={id}` |
+| Remover | owner or `harvest:delete` | `ConfirmDialog` then `DELETE /harvests/{id}` |
+
+**Remover confirmation (`simple`):** title "Remover a safra {nome}?"; text "Ela sai da lista de safras. A safra precisa estar sem estoque. Os movimentos já registrados continuam no histórico. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Safra removida." and the list reloads. If the API refuses with `harvest_has_stock`, its message appears in an `Alert` inside the dialog, with the line "Zere o estoque desta safra e tente de novo." and the link "Ver saldos da safra" (with `stock_balance:read`).
+
+## Actions
+
+| Action | What it does | Call |
+|---|---|---|
+| Nova safra (`harvest:create`) | goes to `/estoque/safras/nova` | none |
+| Filter, page | change the URL, then the query | `GET /harvests?page=&per_page=&crop=&date=` |
+| Limpar filtros | clears `cultura` and `vigente_em`, goes to page 1 | same list call |
+
+Purging a harvest (owner only, only for one no movement ever used) has no screen (Q11).
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading, first | the real header and the filter bar; 6 skeleton rows (5 list items on a phone) |
+| Loading, again | rows at `opacity-60`, `aria-busy` |
+| Empty, no harvest yet | `Empty` with icon `Sprout`, title "Nenhuma safra cadastrada", text "Cadastre cada safra da companhia, com a cultura e o período. O estoque de grãos é guardado por safra, e o custo dos insumos também.", button "Cadastrar safra" (only with `harvest:create`) |
+| Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhuma safra corresponde à cultura ou à data escolhida. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
+| Error | `Alert` destructive with the API's message and "Tentar de novo" |
+| No permission | `ForbiddenState` |
+| Removing | the dialog's confirm button "Removendo…" |
+| Success | toast "Safra removida." |
+
+## Responsive
+
+360 px as above; the primary button "Nova safra" goes under the title, full width. The pager is shown only past 20 harvests (6.1).
+
+## Accessibility
+
+- Table `caption` "Lista de safras"; the first column is the link; "Situação" is a word in a badge with an icon; the dates are real text.
+- The `DateInput` is labelled "Vigente em" and accepts typing; its error is "Data inválida. Use dd/mm/aaaa."
+- The result count is announced politely after a filter changes; focus after a removal goes to the page heading.
+
+## Acceptance criteria covered
+
+None (no feature spec). Derived: `list` is ordered by `starts_on DESC, id DESC` and filters by `crop` and by a date (the harvests that contain it); removed harvests are not listed; removing is blocked while any balance of the harvest is not zero (`harvest_has_stock`).
+
+## Open points
+
+- The name of the date parameter is assumed (`date`); confirm in `openapi.json`.
+- Sorting is not offered: the API's order is fixed.

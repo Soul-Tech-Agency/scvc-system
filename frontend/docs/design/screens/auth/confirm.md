@@ -62,7 +62,7 @@ When the contact is not in memory (the page was reloaded or opened directly), a 
 
 ## Components
 
-`Card`, `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `ContactInput` (only when the contact is unknown), `CodeInput` (`InputOTP`, 7.9), `Button` (`lg`), `Button` variant `link` for the secondary actions, `Alert`, `Spinner`.
+`Card`, `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `ContactInput` (only when the contact is unknown), `CodeConfirmation` (6.11: the code field, its errors, the resend countdown, and the hourly-limit helper after a resend; the behavior below is the one it implements), `CodeInput` (`InputOTP`, 7.9), `Button` (`lg`), `Button` variant `link` for the secondary actions, `Alert`, `Spinner`.
 
 ## State carried between screens
 
@@ -132,5 +132,5 @@ None (no feature spec). Derived from auth: the same answer for a wrong code, an 
 
 ## Open points
 
-- A person who made a typo in the e-mail at sign-up can still confirm by the other contact ("Receber por WhatsApp"); fixing the wrong e-mail afterwards needs the contact-change feature (#2), which is not specified here.
+- A person who made a typo in the e-mail at sign-up can still confirm by the other contact ("Receber por WhatsApp"); fixing the wrong e-mail afterwards is the contact change (#2), in `screens/party/contact-change.md`, opened from Meu perfil.
 - The names of the request fields (`contact`, `code`) are assumed; confirm in `openapi.json`.

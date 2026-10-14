@@ -2,13 +2,13 @@
 
 **Route:** `/perfil` · **Layout:** App (or Bare when there is no active company) · **Users:** every logged-in person · **Permission:** none (actions on one's own user do not depend on company permissions)
 
-Rules: `backend/crates/party/CLAUDE.md` (User entity, User usecases: get, update, remove; Routes). Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.5, 7.6, 7.7, 9.
+Rules: `backend/crates/party/CLAUDE.md` (User entity, User usecases: get, update, remove, request_contact_change; Contact change; Routes), `docs/product/features/contact-change.md`. Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.4, 6.5, 7.6, 7.7, 9.
 
 ## Purpose
 
-Show the person's own data, let them change their name, and let them remove their account. It is the first of two pages of the "Minha conta" area, the second being `sessions.md`; a `SectionNav` with "Perfil" and "Sessões" sits under the title.
+Show the person's own data, let them change their name, their e-mail, and their celular, and let them remove their account. It is the first of two pages of the "Minha conta" area, the second being `sessions.md`; a `SectionNav` with "Perfil" and "Sessões" sits under the title.
 
-The e-mail and the celular are shown but not editable here: they change only through the contact-change feature (#2), which is not designed yet. The layout keeps a place for it: each contact row can receive an "Alterar" action without moving anything else.
+The name changes here with a plain save. The e-mail and the celular change only with a code sent to the new contact, in the dialog of `contact-change.md`, opened by the "Alterar" button on each row. The document does not change.
 
 ## Layout
 
@@ -20,9 +20,11 @@ The e-mail and the celular are shown but not editable here: they change only thr
 | Seus dados                                                       |
 |   Nome                                                           |
 |   [Luan Vinicius Dias______________________]                     |
-|   E-mail          luan@fazenda.com.br                            |
-|   Celular         (14) 99999-1111                                |
+|   E-mail          luan@fazenda.com.br          [ Alterar ]       |
+|   Celular         (14) 99999-1111              [ Alterar ]       |
 |   CPF             123.456.789-09                                 |
+|   Ao trocar o e-mail ou o celular, enviamos um código para o     |
+|   novo contato. Você sai dos outros aparelhos.                   |
 |                                              [ Salvar ]          |
 | ---------------------------------------------------------------- |
 | Remover minha conta                                              |
@@ -33,27 +35,37 @@ The e-mail and the celular are shown but not editable here: they change only thr
 +------------------------------------------------------------------+
 ```
 
-`max-w-2xl`. The e-mail, celular, and document are `LabeledValue` rows (label left, value right on desktop; stacked on a phone). The "Salvar" button is enabled only when the name changed.
+`max-w-2xl`. The e-mail, celular, and document are `LabeledValue` rows (label left, value in the middle, the "Alterar" button at the end on desktop; stacked on a phone). "Salvar" belongs to the name only and is enabled only when the name changed; the "Alterar" buttons are independent of it and of the form's dirty state.
+
+While a contact change is being applied (see `contact-change.md`, "After the confirmation"), an `Alert` sits right under the row it concerns:
+
+```
+|   E-mail          luan@fazenda.com.br          [ Alterar ]       |
+|   (spinner) Código confirmado. Estamos atualizando seu e-mail.   |
+```
 
 ## Components
 
-`PageHeader`, `SectionNav`, `FieldGroup`, `Field`, `Input`, `LabeledValue`, `Button`, `ConfirmDialog` (`strong`), `Alert`, `Skeleton`, `Spinner`.
+`PageHeader`, `SectionNav`, `FieldGroup`, `Field`, `Input`, `LabeledValue`, `Button`, `ContactChangeDialog` (`contact-change.md`), `ConfirmDialog` (`strong`), `Alert`, `Skeleton`, `Spinner`.
 
 ## Fields
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
 | Nome | text, `autocomplete="name"` | none | yes | the current name | "Informe seu nome." | `name` (`PATCH /me`) |
-| E-mail | read-only `LabeledValue` | — | — | — | — | `email` |
-| Celular | read-only `Phone` display | — | — | — | — | `phone` |
+| E-mail | read-only `LabeledValue` with the button "Alterar" | — | — | — | — | `email` |
+| Celular | read-only `Phone` display with the button "Alterar" | — | — | — | — | `phone` |
 | CPF or CNPJ | read-only `Document` display; the label is "CPF" or "CNPJ" by its length | — | — | — | — | `document` |
-| Confirmation text (inside the dialog) | text | none | yes | empty | the button stays disabled until it reads "REMOVER" (case-insensitive) | none (client only) |
+| Confirmation text (inside the removal dialog) | text | none | yes | empty | the button stays disabled until it reads "REMOVER" (case-insensitive) | none (client only) |
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
 | Salvar | changes the name; toast "Alterações salvas."; the user menu updates | `PATCH /me` `{ name }` (party, user update) |
+| Alterar (e-mail row) | opens `ContactChangeDialog` for the e-mail. Its accessible name is "Alterar e-mail" | the calls of `contact-change.md` |
+| Alterar (celular row) | opens `ContactChangeDialog` for the celular. Its accessible name is "Alterar celular" | the calls of `contact-change.md` |
+| Atualizar (in the "ainda não mudou" warning) | asks the profile again | `GET /me` |
 | Remover minha conta | opens a `strong` `ConfirmDialog`: title "Remover sua conta?"; text "Você perde o acesso a todas as companhias e não consegue mais entrar com este e-mail ou celular."; field "Para confirmar, digite REMOVER"; buttons "Cancelar" and "Remover minha conta" (destructive). On success, the session is already ended by the system: the app clears the cache and `active_company_id` and goes to `/entrar?motivo=conta-removida` | `DELETE /me` (party, user remove) |
 
 If the person is the only owner of any company, the API refuses and its message shows in an `Alert` inside the dialog (the screen cannot know this beforehand). The dialog then stays open with only "Fechar" as an action, and the text under the message sends the person to fix it: "Passe a posse para outra pessoa em Membros, ou remova a companhia em Dados da companhia." (when the screen has an active company).
@@ -67,6 +79,10 @@ If the person is the only owner of any company, the API refuses and its message 
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
 | Saving | "Salvando…" on the button; the name disabled |
 | 422 `invalid` | the API's message under the name |
+| Contact change in progress | the dialog (`contact-change.md`); the profile behind it does not change |
+| Contact change being applied | `Alert` info with `Spinner` under the row: "Código confirmado. Estamos atualizando seu e-mail." (or "…seu celular."); the old value stays on the row; the "Alterar" button of that row is disabled meanwhile |
+| Contact changed | the row shows the new value, the alert goes away, toast "E-mail alterado." or "Celular alterado." |
+| Contact not changed after about 15 seconds | `Alert` warning with the title "Seu e-mail ainda não mudou" (or "Seu celular ainda não mudou"), the text and the buttons "Atualizar" and "Alterar e-mail" of `contact-change.md` |
 | Removing | "Removendo…" on the dialog button |
 | Removal refused | `Alert` destructive inside the dialog with the API's message |
 | Success | toast "Alterações salvas." (name) or the redirect with the notice on `/entrar` (removal) |
@@ -74,18 +90,20 @@ If the person is the only owner of any company, the API refuses and its message 
 
 ## Responsive
 
-360 px: single column; the `LabeledValue` rows stack; both buttons full width (`h-11`). The `SectionNav` scrolls horizontally if needed (it has only two links, so it does not).
+360 px: single column; the `LabeledValue` rows stack (label, value, then the "Alterar" button as an `outline` button of `h-11` aligned to the start, not full width); the "Salvar" and "Remover minha conta" buttons are full width (`h-11`). The `SectionNav` scrolls horizontally if needed (it has only two links, so it does not).
 
 ## Accessibility
 
 - `h1` "Meu perfil" (the `<title>` is "Meu perfil · {APP_NAME}"); `SectionNav` is a `nav` with `aria-label` "Minha conta" and the current link has `aria-current="page"`; the sections are `h2` ("Seus dados", "Remover minha conta").
-- The read-only rows are `dl` pairs, so a screen reader reads "E-mail, luan@fazenda.com.br".
+- The read-only rows are `dl` pairs, so a screen reader reads "E-mail, luan@fazenda.com.br". The "Alterar" buttons show the word "Alterar" and carry `aria-label` "Alterar e-mail" and "Alterar celular" (the visible text is part of the name).
+- The progress and warning alerts are polite statuses placed right after the row they concern, so they are read in context; when the new value arrives a hidden status says "E-mail atualizado para {novo e-mail}".
 - The strong dialog's disabled button has its reason in the text above the field.
 
 ## Acceptance criteria covered
 
-None for the screen itself; the contact change (`docs/product/features/contact-change.md`, #2) is not covered and will add "Alterar" actions to the rows.
+The contact change (`docs/product/features/contact-change.md`, #2) is covered by `contact-change.md`. The profile itself has no feature spec; derived: only the name is edited here, the document never changes, and removing the account is blocked for the only owner of a company.
 
 ## Open points
 
-- "Remover minha conta" calls the user's `remove` (the account is deactivated and its sessions end). The user's `purge` (`POST /me/purge`, an irreversible erase) also exists; whether and where the screen offers it is Q11 in `design-system.md`, section 14. The texts above do not promise that the data is erased.
+- "Remover minha conta" calls the user's `remove` (the account is deactivated and its sessions end). The user's `purge` (`POST /me/purge`, an irreversible erase) also exists; whether and where the screen offers it was decided in Q11 (`design-system.md`, 14.1): the foundation offers only "remover". The texts above do not promise that the data is erased.
+- After a contact change the other sessions end; the sessions page then lists only this device (`sessions.md`).

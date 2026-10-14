@@ -1,0 +1,169 @@
+# Registro de alterações
+
+**Route:** `/auditoria/alteracoes` · **Layout:** App · **Users:** the owner and the manager who need to know who changed what; read-only for everyone · **Permission to open:** owner or `change_record:read`
+
+Rules: `backend/crates/audit/CLAUDE.md` (ChangeRecord, Records are never edited or deleted, Anonymization, Usecases: get / list, Retention), `backend/CLAUDE.md` (Audit). Patterns: `design-system.md` 6.1, 6.2 (period), 6.6, 7.4 (seconds), 8, 9.
+
+## Purpose
+
+Answer "who changed this, and when". Every change to data in the company is a row: who did it (a person, an integration key, or the system), what they did, to which record, and when. The detail (`change-record.md`) shows what changed.
+
+The records cannot be edited or deleted. When a person or a partner is erased from the system, their personal data in old records becomes "anonimizado", but the record stays. Reading the audit is audited too, and the page says so.
+
+Not on this screen, on purpose: the records that have no company (sign-up, login, a person's own profile, a contact change). They are only for the platform's admins, who do not exist yet (audit "Pending"); the API does not return them.
+
+## Layout
+
+```
++------------------------------------------------------------------------------+
+| Registro de alterações                                                       |
+| 1.248 registros                                                              |
+| Quem mudou o quê, e quando. Os registros não podem ser editados nem          |
+| apagados. Consultar esta página também fica registrado.                      |
+|                                                                              |
+| [ Período: Últimos 7 dias v ] [ Quem fez: Todos v ] [ Registro: Todos v ]    |
+| [ Ação: Todas v ]  Limpar filtros                                            |
+| +--------------------------------------------------------------------------+ |
+| | O que foi feito          Quem fez        Registro                Quando  | |
+| |--------------------------------------------------------------------------| |
+| | Alteração de parceiro    Ana Souza       Parceiro                         | |
+| |                                          João da Silva  14/10/2026 14:30:07 | |
+| | Registro de movimento    Automação da balança  Movimento  14/10/2026 14:12:55 | |
+| | Cadastro de produto      Luan Dias (Você)  Produto                        | |
+| |                                          Diesel S10     14/10/2026 09:02:41 | |
+| +--------------------------------------------------------------------------+ |
+| 1–20 de 1.248      Linhas por página [20 v]        < Anterior 1 2 3 Próxima > |
++------------------------------------------------------------------------------+
+```
+
+Phone (360 px): the period and "Quem fez" inline, the other two inside a "Filtros" sheet (6.2: three or more filters go into a `Sheet`); each row is a list item: the action as a link on the first line, "Quem fez" and the date below in `text-muted-foreground`, the record (entity and name) on the last line.
+
+## Components
+
+`PageHeader`, `FilterBar` (`PeriodFilter`, comboboxes), `DataTable` with `mobileRow` and the pager, `Badge` (outline, "Você"), `DateTime` (with seconds), `Empty`, `Alert`, `Skeleton`, `Button`, `RequirePermission`.
+
+## Filters
+
+The default view is the last 7 days, newest first (the API's order is `occurred_at DESC, id DESC`), 20 per page. A change in a filter goes back to page 1.
+
+| Control | Label (the closed control says it) | Options | URL | API parameter |
+|---|---|---|---|---|
+| Período | "Período: Últimos 7 dias" | the presets of 6.2; default Últimos 7 dias | `periodo`, `de`, `ate` | `from`, `to` (assumed) |
+| Quem fez | "Quem fez: Todos" | Todos; Você; the company's members by name; the integration keys by name. Searchable; each option has a hint ("Pessoa" or "Chave de integração") | `quem` (the id) | `actor_id` |
+| Registro | "Registro: Todos" | Todos; the kinds of record, in the business's words (table below). Searchable | `entidade` (the API's value, `partner`) | `entity` |
+| Ação | "Ação: Todas" | Todas; the actions, grouped by kind of record. With a kind chosen, only its actions | `acao` (the API's value, `party.partner.update`) | `action` |
+| (chip) Um registro | "Só este registro" with an `X` | none; it appears only when the page is opened from a record ("Ver histórico") | `registro` | `entity_id` |
+| (chip) Uma requisição | "Só esta requisição" with an `X` | none; it appears only when the page is opened from a record's detail | `requisicao` | `request_id` |
+
+When `registro` or `requisicao` is in the URL and `periodo` is not, no period is sent, so the whole history of that record shows (Q22 in `design-system.md`, 14.2). Choosing a period afterwards applies it.
+
+"Quem fez" gets its options from the members list (`member:read`) and the keys list (`integration_key:read`); a viewer without one of those permissions simply sees fewer options. The system (jobs and the handlers of events) has no id, so it can not be filtered; it still appears in the rows.
+
+### Names in the registry
+
+The kinds of record and the actions are shown in words. A registry in `features/audit/lib/audit-labels.ts` holds them; each module's spec adds its rows (as for permissions in 6.10). A code that is not in the registry is shown as it came, so a new action never breaks the screen and is still filterable once it appears in the data.
+
+| `entity` | Label |
+|---|---|
+| `partner` | Parceiro |
+| `member` | Membro |
+| `company` | Companhia |
+| `integration_key` | Chave de integração |
+| `product` | Produto |
+| `harvest` | Safra |
+| `movement` | Movimento |
+| `company_purge_request` | Pedido para apagar a companhia |
+| `delivery` | Mensagem enviada |
+
+An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} de {entity in lowercase}":
+
+| Usecase | Noun |
+|---|---|
+| `register` | Cadastro |
+| `update` | Alteração |
+| `remove` | Remoção |
+| `purge` | Apagamento |
+| `reverse` | Estorno |
+| `confirm` | Confirmação |
+| `cancel` | Cancelamento |
+
+("Cadastro de parceiro", "Alteração de membro", "Remoção de chave de integração", "Apagamento de produto".) The ones that read badly that way, or that are not a plain usecase, are written out:
+
+| Action | Label |
+|---|---|
+| `inventory.movement.register` | Registro de movimento |
+| `inventory.movement.reverse` | Estorno de movimento |
+| `party.company_purge_request.register` | Pedido para apagar a companhia |
+| `party.company_purge_request.confirm` | Confirmação do pedido para apagar a companhia |
+| `party.company_purge_request.cancel` | Cancelamento do pedido para apagar a companhia |
+| `party.company_purge_request.start` | Início do apagamento da companhia |
+| `party.company.purge` | Apagamento da companhia |
+| `notification.delivery.register` | Mensagem enviada |
+| `audit.records.anonymize` | Anonimização de dados pessoais |
+| `<module>.<event>` (a subscriber that erased or unlinked data, for example `weighing.partner_purged`) | the code as it came |
+
+## Columns
+
+| Column | Content | Alignment | API field |
+|---|---|---|---|
+| O que foi feito | the action in words, as a link to `/auditoria/alteracoes/{id}` | left | `action` |
+| Quem fez | see below | left | `actor_kind`, `actor_id` |
+| Registro | the kind of record in words; below it, in `text-muted-foreground`, the record's name when the saved data has one (`after.name`, else `before.name`: a partner, a product, a harvest), or "Dado anonimizado" when that value was anonymized | left | `entity`, `before`, `after` |
+| Quando | `DateTime` with seconds | right, `tabular-nums` | `occurred_at` |
+
+**Quem fez:**
+
+| `actor_kind` | Shows |
+|---|---|
+| `user` | the person's name, with the outline `Badge` "Você" when it is the viewer. A person that is not in the members list: "Ex-membro" (when the list was loaded) or "Pessoa" (when the viewer cannot read members). With `actor_name` in the response (Q18) it is used first |
+| `integration` | the key's name; without it, "Chave de integração" |
+| `system` | "Sistema" |
+| `anonymous` | "Sem login" (not expected in a company's records) |
+
+The row never shows an id. The order is the API's.
+
+## Row actions
+
+None in a menu: the first column is the link, and the detail has the related links.
+
+## Actions
+
+| Action | What it does | Call |
+|---|---|---|
+| Open the list; change filters or page | changes the URL, then the query | `GET /change-records?page=&per_page=&from=&to=&actor_id=&entity=&action=&entity_id=&request_id=` (audit, change record list; the route follows the API's standard and must be confirmed in `openapi.json`) |
+| Limpar filtros | clears `quem`, `entidade`, `acao`, `registro`, `requisicao`; the period goes back to Últimos 7 dias; page 1 | same list call |
+| Open a record | goes to its detail | none |
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone) |
+| Loading, again | rows at `opacity-60`, `aria-busy` |
+| Empty (no filter but the default period) | `Empty` with icon `History`, title "Nenhuma alteração neste período", text "Quando alguém cadastrar, alterar ou remover algo, o registro aparece aqui. Escolha um período maior para ver mais.", button "Mudar o período" (opens the period popover) |
+| Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum registro corresponde ao período e aos filtros escolhidos. Confira o período ou limpe os filtros.", button "Limpar filtros" |
+| Error | `Alert` destructive with the API's message and "Tentar de novo" |
+| No permission | `ForbiddenState` |
+| Loaded | the rows; the count under the title ("1.248 registros", "1 registro") |
+
+## Responsive
+
+360 px as above. The primary area has no button (the page only reads). From 768 px the four columns show; between 768 and 1023 px "Registro" goes below "O que foi feito" in the same cell, so the table keeps three columns.
+
+## Accessibility
+
+- Table `caption` "Registros de alterações"; the first column is the link; the last column header "Quando" is a real `th`. The result count changes with the filters and is announced politely ("21 registros encontrados").
+- The comboboxes are labelled by their visible name ("Quem fez", "Registro", "Ação"), have a listbox and arrow keys; the chips have a button named "Remover o filtro: só este registro".
+- The anonymized values are text ("Dado anonimizado"), not a blank, and have the icon `EyeOff` as a second signal.
+
+## Acceptance criteria covered
+
+None (no feature spec). Derived from the audit module: owner or `change_record:read` can list; only the company's records; newest first; the filters are a period, `actor_id`, `action`, `entity`, `entity_id`, and `request_id`; there is no way to edit or delete a record; anonymized values are shown as such.
+
+## Open points
+
+- The route and the parameter names are assumed (`/change-records`, `from`, `to`); confirm in `openapi.json`.
+- Names of people (Q18) and whether the period is required (Q22) are in `design-system.md`, 14.2.
+- `notification.delivery.register` records one row per message sent, for each person, including every login code (the code itself is never saved). If those rows have a company, they fill this list. The screen shows what the API returns; if it becomes noise, the answer is a default filter or hiding that action in the API, a decision for the product owner.
+- The saved `before` and `after` are the entity's state as each module builds it; their shape is not in the docs. The detail shows them generically (`change-record.md`) and each module's spec may add the labels of its fields.
+- The foundation lists (partners, members, keys) can add "Ver histórico" to their row menus, linking here with `entidade` and `registro` (6.1).

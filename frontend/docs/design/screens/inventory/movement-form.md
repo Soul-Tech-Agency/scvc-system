@@ -1,0 +1,199 @@
+# Registrar movimento
+
+**Route:** `/estoque/movimentos/novo` · **Layout:** App · **Users:** the office clerk (opening stock, adjustments, corrections), the farm manager on a phone (what was used in each harvest), the owner · **Permission to open:** owner or `movement:create`; a transfer to another company also needs `movement:create` (or ownership) in that company
+
+Rules: `backend/crates/inventory/CLAUDE.md` (Quantities, Stock and owners, Movement, MovementLine, Harvests, Average cost, Transfer purposes, Transfer between companies, Movement register, Concurrency). Patterns: `design-system.md` 6.3, 6.12, 7.1, 7.2, 7.5, 8, 9.
+
+## Purpose
+
+Register something that happened to the stock and has no scale ticket or purchase behind it: the opening stock, a count that did not match, supplies used in the field, a loss, a stock moved to another owner or harvest, a sale of stored grain. Entries and exits of tickets come from the scale, and a purchase comes from finance; neither is made here.
+
+One job, five kinds, and the form shows only the fields of the kind chosen. The farm manager's case is a "Saída" of a supply "usada na safra": the kind and the harvest come from the link on the harvest's costs page, so on the phone it is the product and the quantity.
+
+The registered movement is never edited or deleted. If it was a mistake, the way out is in `movement.md`.
+
+## Flow
+
+```mermaid
+flowchart TD
+    A["/estoque/movimentos/novo (com ou sem tipo, produto, dono, safra na URL)"] --> B{"Tipo de movimento"}
+    B -->|"Entrada"| E["produto, dono, safra (grão), quantidade, custo total (não grão)"]
+    B -->|"Saída"| S["produto, dono, safra (grão), quantidade, usado na safra (não grão)"]
+    B -->|"Transferência"| T{"Tipo de transferência"}
+    T -->|"Correção"| T1["produto, quantidade, de (dono, safra), para (dono, safra)"]
+    T -->|"Venda"| T2["produto, quantidade, safra, para (parceiro)"]
+    T -->|"Para outra companhia"| T3["produto, quantidade, de (dono, safra), companhia de destino, produto, dono e safra no destino"]
+    B -->|"Ajuste"| A1["direção, produto, dono, safra (grão), quantidade, custo total (não grão, aumento), motivo"]
+    B -->|"Perda"| P["produto, dono, safra (grão), quantidade, usado na safra (não grão), motivo"]
+    E --> R["POST /movements"]
+    S --> R
+    T1 --> R
+    T2 --> R
+    T3 --> R
+    A1 --> R
+    P --> R
+    R -->|"201"| L["toast e volta para /estoque/movimentos"]
+    R -->|"422 insufficient_stock"| Q["erro na quantidade, com o saldo disponível"]
+    R -->|"422 companies_not_same_owner, harvest_not_found, invalid"| F["erro no campo"]
+```
+
+## Layout
+
+Exit of a supply, desktop:
+
+```
++------------------------------------------------------------------+
+| Movimentos / Registrar movimento                                 |
+|                                                                  |
+| Registrar movimento                                              |
+|                                                                  |
+| Tipo de movimento                                                |
+| ( ) Entrada   (•) Saída   ( ) Transferência   ( ) Ajuste  ( ) Perda |
+| Tira do estoque: venda, uso na lavoura ou outra retirada.        |
+|                                                                  |
+| Produto                                                          |
+| [ Diesel S10  Combustíveis · Diesel S10 · L              v ]     |
+| De quem é o estoque                                              |
+| [ Estoque da companhia                                   v ]     |
+| Quantidade                                  Disponível: 3.000 L  |
+| [ 1.200____ ] L                                    Usar tudo     |
+| Custo estimado: R$ 7.320,00 (custo médio de R$ 6,10 por L)       |
+| Usado na safra (opcional)                                        |
+| [ Soja 2025/26                                           v ]     |
+|                                                                  |
+| > Mais detalhes (opcional)                                       |
+|   Data e hora · Comprador · Motivo                               |
+|                                                                  |
+|       [ Cancelar ] [ Registrar e adicionar outro ] [ Registrar saída ] |
++------------------------------------------------------------------+
+```
+
+`max-w-2xl`; a transfer with the "De" and "Para" blocks uses `max-w-3xl`. Until a kind is chosen, only the kind group shows, with the text "Escolha o tipo de movimento para continuar." The kind group is a `RadioGroup` of five bordered options (large rows from 768 px, a 2-column grid of 44 px options below, each with the kind's icon from 6.9), and a line under the group explains the chosen kind:
+
+| Kind | One line shown under the group |
+|---|---|
+| Entrada | "Coloca no estoque. Use para o saldo inicial, por exemplo." |
+| Saída | "Tira do estoque: venda, uso na lavoura ou outra retirada." |
+| Transferência | "Muda o dono ou a safra do estoque, ou leva para outra companhia sua." |
+| Ajuste | "Acerta o saldo depois de uma contagem. Precisa de um motivo." |
+| Perda | "Tira do estoque o que se perdeu. Precisa de um motivo." |
+
+Transfer, desktop (the "Correção" case; "Venda" shows one "Safra" and, under "Para", only the partner; "Para outra companhia" is below):
+
+```
+| Tipo de transferência                                            |
+| ( ) Correção de dono ou safra  ( ) Venda  ( ) Para outra companhia |
+| Muda o estoque de dono ou de safra dentro da companhia, por      |
+| exemplo para consertar um lançamento errado.                     |
+| Produto            [ Soja                              v ]       |
+| Quantidade         [ 8.000 ] [ kg v ]       Disponível: 12.500 kg |
+| De                                   Para                        |
+| Dono   [ João da Silva v ]           Dono   [ Estoque da companhia v ] |
+| Safra  [ Sem safra · 8.000 kg v ]    Safra  [ Soja 2025/26 v ]   |
+```
+
+"Para outra companhia": under "De" comes "Companhia de destino" (a `Select` of the person's other companies of the same owner), then "Produto no destino", "Dono no destino" (optional), and, for grain, "Safra no destino".
+
+## Components
+
+`PageHeader` with `Breadcrumb`, `FieldGroup`, `Field`, `RadioGroup` (kind and transfer type, bordered options), `ProductCombobox`, `PartnerCombobox` (with "Estoque da companhia"), `HarvestSelect` (with "Sem safra" and the available balance of each harvest), `QuantityInput`, `MoneyInput`, `DateInput`, `Input` (time), `Textarea`, `Select` (destination company, quantity unit), `Collapsible` ("Mais detalhes"), `Button` (`link`: "Usar tudo"), `FormActions`, `Alert`, `Skeleton`, `Spinner`.
+
+## Fields
+
+"Grain" below means the product's category is `grain`. The unit of the quantity is the product's own; for grain the suffix is a `Select` "kg" or "sc" (default kg, 7.2).
+
+| Field | Kinds | Type and mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|---|
+| Tipo de movimento | all | `RadioGroup` | yes | none, unless the URL has `tipo` | "Escolha o tipo de movimento." | `kind` (`entry`, `exit`, `transfer`, `adjustment`, `loss`) |
+| Tipo de transferência | transfer | `RadioGroup`: "Correção de dono ou safra", "Venda", "Para outra companhia" | yes | none (finance reads the purpose, so the person chooses) | "Escolha o tipo de transferência." | `transfer_purpose` (`correction`, `sale`); none for another company |
+| Direção | adjustment | `RadioGroup`: "Aumentar o saldo", "Diminuir o saldo" | yes | none | "Escolha se o saldo aumenta ou diminui." | `direction` (`increase`, `decrease`) |
+| Produto | all | `ProductCombobox` | yes | the URL's `produto`, else empty | "Escolha o produto." | the line's `product_id` |
+| De quem é o estoque (transfers: "Dono" in "De" and in "Para") | all | `PartnerCombobox` with "Estoque da companhia" first | yes | "Estoque da companhia", or the URL's `dono` | "Escolha de quem é o estoque." | the line's `owner_id` (`null` for the company's own) |
+| Safra (transfers: in "De" and in "Para") | grain only | `HarvestSelect` of the product's crop, with "Sem safra" last; each option shows the quantity available for the chosen owner (needs `stock_balance:read`) | yes (a harvest or "Sem safra") | the suggestion below, or the URL's `safra` | "Escolha a safra ou marque Sem safra." | the line's `harvest_id` |
+| Quantidade | all | `QuantityInput` in the product's unit (7.2) | yes | empty | "Informe a quantidade." · "A quantidade deve ser maior que zero." · "Use até 3 casas decimais." (2 for sc, "Use um número inteiro." for un) · from the API: `insufficient_stock` | the line's `quantity` (integer in the smallest unit) |
+| Custo total | entry and adjustment "Aumentar", only for a product that is not grain | `MoneyInput` (7.1) | yes (zero is valid) | empty | "Informe o custo. Use R$ 0,00 se não houver." | the line's `cost` (cents) |
+| Usado na safra (opcional) | exit and loss, only for a product that is not grain | `HarvestSelect` of any crop | no | the harvest in progress today when there is exactly one, else empty; the URL's `usada_na_safra` wins | none | `used_in_harvest_id` |
+| Companhia de destino | transfer to another company | `Select` of the person's other companies of the same owner | yes | empty | "Escolha a companhia de destino." · from the API: `companies_not_same_owner` | the destination line's `company_id` |
+| Produto no destino | transfer to another company | `ProductCombobox` over the destination's products, limited to the same category, type, and unit; the one with the same name is preselected when it exists | yes | as said | "Escolha o produto no destino." | the destination line's `product_id` |
+| Dono no destino (opcional) | transfer to another company | `PartnerCombobox` over the destination's partners, with "Estoque da companhia" | no | "Estoque da companhia" | none | the destination line's `owner_id` |
+| Safra no destino | transfer to another company, grain | `HarvestSelect` over the destination's harvests of the same crop, with "Sem safra" | yes | "Sem safra" | "Escolha a safra ou marque Sem safra." | the destination line's `harvest_id` |
+| Motivo | adjustment and loss: required; the others: optional (inside "Mais detalhes") | `Textarea`, 2 rows | adjustment and loss | empty | "Informe o motivo." (helper: "Explique em poucas palavras o que aconteceu.") | `reason` |
+| Comprador (opcional) | exit | `PartnerCombobox` | no | empty | none | `counterparty_id` |
+| Data e hora | all (inside "Mais detalhes") | `DateInput` and a time `Input` (`00:00`) | no | now | "Data inválida. Use dd/mm/aaaa." · "Hora inválida. Use hh:mm." · "A data não pode ser no futuro." | `occurred_at` |
+
+The same table by kind, as the form shows it (R = required, o = optional, – = absent):
+
+| Field | Entrada | Saída | Transferência | Ajuste | Perda |
+|---|---|---|---|---|---|
+| Produto, quantidade | R | R | R | R | R |
+| Dono | R | R | in "De" and "Para" | R | R |
+| Safra (grain) | R | R | in "De" and "Para" | R | R |
+| Custo total (not grain) | R | – | – | R if "Aumentar" | – |
+| Usado na safra (not grain) | – | o | – | – | o |
+| Comprador | – | o | – | – | – |
+| Motivo | o | o | o | R | R |
+| Direção | – | – | – | R | – |
+| Data e hora | o | o | o | o | o |
+
+**Rules the screen follows (the API enforces them):**
+
+- **Corrections of the transfer:** "Correção" needs the two sides to differ in owner, harvest, or both (message "Escolha outro dono ou outra safra para o destino."). "Venda" fixes "De" as "Estoque da companhia", asks for one "Safra" for both sides and for the partner who buys under "Para" ("Escolha o parceiro que comprou."); the line under it says "O preço e a cobrança ficam no financeiro." A "Compra" is never offered here: it comes only from finance.
+- **Another company:** the person must hold `movement:create` (or be owner) in both companies; the screen lists only the companies of the same owner (same CPF, or CNPJ with the same first 8 characters), and the API has the last word (`companies_not_same_owner`, 403). Its products, partners, and harvests are read with the destination's company id (Q23). A person with no such company sees the option disabled with "Você não tem outra companhia do mesmo dono." Transfers of weighed grain are not made here: when the grain is weighed at both ends the tickets already record the exit and the entry.
+- **The balance is never negative:** exits, losses, "Diminuir o saldo", and a transfer's origin are refused when the owner does not have the quantity (`insufficient_stock`, "Saldo insuficiente.").
+- **Cost:** an entry or an "Aumentar" of a product that is not grain carries the cost the person types, for the whole quantity ("Custo total", with the helper "O valor de toda a quantidade, não o preço de uma unidade. Pode ser R$ 0,00 no saldo inicial."). Under the field, a live line: "Custo por L: R$ 6,10" (the cost divided by the quantity, display only). An exit, loss, decrease, or transfer origin has no cost field: the system takes the average cost out. With the balance loaded (needs `stock_balance:read`), a line shows the estimate "Custo estimado: R$ 7.320,00 (custo médio de R$ 6,10 por L)"; it is an estimate, the system calculates it when it registers.
+- **Not allowed here:** a movement of a ticket, a purchase, a reversal (those come from other screens and modules).
+- **The harvest of grain is suggested by the same rules as tickets**, and the person can change it. For an entry: the harvest of the product's crop whose period contains the movement's date, else "Sem safra". For an exit, a loss, or a decrease: the most recent harvest of the crop (latest start on or before the date) in which the owner has the whole quantity, else the owner's stock "Sem safra". The suggestion is marked "Sugerida" under the field. For a transfer's "De", it is the same as an exit; for "Para", the same as an entry. The suggestion needs the owner's balances (`stock_balance:read`); without that permission there is none, and the field stays empty. Changing the owner or the quantity recalculates the suggestion until the person chooses a harvest by hand.
+- **"Disponível"** under the quantity is the balance of the chosen product, owner, and harvest; with "Usar tudo" (a `link` button) filling the quantity with it. Without `stock_balance:read` the line and the button are absent.
+
+## Actions
+
+| Action | What it does | Call |
+|---|---|---|
+| Registrar {entrada, saída, transferência, ajuste, perda} (submit; Enter) | the button is named for the kind ("Registrar saída"). On 201: toast "{Entrada registrada.}" ("Saída registrada.", "Transferência registrada.", "Ajuste registrado.", "Perda registrada."), back to `/estoque/movimentos` | `POST /movements` (inventory, movement register) |
+| Registrar e adicionar outro | registers, shows the toast, and keeps the kind, the owner, and (for an exit or loss) "Usado na safra"; clears the product, the quantity, the cost, and the details; focus on "Produto" | `POST /movements` |
+| Usar tudo | fills the quantity with the available balance | none |
+| Cancelar | back to `/estoque/movimentos`; with unsaved changes, asks "Descartar as alterações?" | none |
+
+**The request.** The docs name the usecase and the rules but not the body. The screen builds one movement with `kind`, `occurred_at`, `reason`, `counterparty_id`, `used_in_harvest_id`, `transfer_purpose`, `direction`, and a list of lines (`company_id` for a line in another company, `product_id`, `owner_id`, `harvest_id`, `quantity` as a positive integer in the smallest unit, `cost` for an entry or an increase); the system applies the sign by the kind and the direction. This is an assumption to confirm in `openapi.json`.
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Opening | the kind group alone, with "Escolha o tipo de movimento para continuar."; with `tipo` in the URL, the form of that kind |
+| Loading a prefilled product or owner | the field shows a `Skeleton` for the name |
+| Loading the balance | "Disponível:" with a short `Skeleton`; the form is usable meanwhile |
+| Submitting | "Registrando…" with `Spinner` on the button; the form disabled |
+| 422 `insufficient_stock` | `FieldError` under the quantity: the API's message, then "Disponível: 12.500 kg." when the balance is known |
+| 422 `companies_not_same_owner` | `FieldError` under "Companhia de destino": the API's message |
+| 422 `harvest_not_found`, `product_not_found`, `owner_not_found` | `FieldError` under the field concerned: the API's message; the picker is refreshed |
+| 422 `invalid` | the API's message under the field in `field` (`transfer_purpose` under the transfer type, `reason` under the reason, `occurred_at` under the date); a field not in the form goes to an `Alert` at the top |
+| 403 `forbidden` (for example, no `movement:create` in the destination company) | `Alert` destructive at the top with the API's message |
+| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| A picker without permission | the field says "Você não tem permissão para ver os produtos." (or partners, harvests); a required picker keeps the button disabled, with an `Alert` info at the top |
+| No permission | `ForbiddenState` |
+| Success | the toasts above |
+
+## Responsive
+
+360 px: one column, every field full width at 44 px; the kind options in a 2-column grid; "De" and "Para" stacked, each with its owner and harvest; "Mais detalhes" closed; `FormActions` is a sticky bottom bar with "Cancelar" and the primary button side by side; "Registrar e adicionar outro" moves to an `outline` button under the title. The pickers open as bottom sheets with the search at the top (6.12). The quantity field has `inputMode="decimal"` (`numeric` for `un`); the "Usar tudo" and "Mais detalhes" controls are 44 px high.
+
+The farm manager's route: the link "Registrar uso" on a harvest's costs page opens this form with `tipo=exit` and `usada_na_safra` set, so on the phone the person picks the product and types the quantity: two fields and one tap.
+
+## Accessibility
+
+- Every field has a visible label; the kind and the transfer type are `fieldset`s with legends, and the options are real radios with their one-line explanation tied by `aria-describedby`.
+- When the kind changes, the fields that appear or go away are announced politely ("Campos de saída mostrados"), and focus stays on the radio the person used.
+- "Disponível", "Custo por L", "Custo estimado", and "Sugerida" are plain text tied to their field with `aria-describedby`; the cost line updates politely, at most once per second.
+- The disabled "Para outra companhia" says why in text, not only in a tooltip.
+- After "Registrar e adicionar outro" focus lands on "Produto" and a polite status says "Saída registrada. Formulário limpo."
+
+## Acceptance criteria covered
+
+None (no feature spec). Derived from the inventory rules: the five manual kinds; a transfer inside the company needs a purpose that matches its lines, and a `Purchase` never comes from here; a transfer to another company needs the same owner and permission in both; the balance is never negative; adjustments and losses need a reason; the cost of an entry or an increase is typed and the cost of a decrease is calculated; grain is kept per harvest, with the suggestion rules of tickets; a movement can say which harvest a supply was used in; the date can not be in the future.
+
+## Open points
+
+- The request's body is assumed (see Actions); names, units, and the permission to read the destination's catalogs are Q15 and Q23 in `design-system.md`, 14.2.
+- Whether the "Sale" transfer is meant to be registered by the clerk here, or only after `finance` is designed (#9, #10), is not in the docs: the inventory rules allow it, so the form offers it with a neutral note about finance. If the finance screens take over sales, this option goes away.
+- The suggestion of the harvest for an exit asks the owner's balances by harvest; with many harvests it is one request (`GET /stock-balances?product_id=&owner_id=`).

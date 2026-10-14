@@ -1,0 +1,92 @@
+# Custos da safra
+
+**Route:** `/estoque/safras/{id}/custos` · **Layout:** App · **Users:** the owner or manager (what did this harvest cost), the farm manager (checks what was used) · **Permission to open:** owner or `harvest:read`
+
+Rules: `backend/crates/inventory/CLAUDE.md` (Average cost, Harvests, Harvest usecases: costs). Patterns: `design-system.md` 3.5 (Detail), 6.1, 6.6, 7.1, 7.2, 8.
+
+## Purpose
+
+Show what a harvest spent on supplies: for each product that is not grain (fuel, fertilizer, seed, defensivos, parts), how much was used in the harvest and what it cost, and the total. The numbers come from the exits and losses that said "usado na safra", minus their reversals, at the average cost each item had when it left the stock.
+
+It is a reading page. The way to feed it is `movement-form.md` (an exit or a loss with "Usado na safra"), which this page links to.
+
+## Layout
+
+```
++------------------------------------------------------------------------------+
+| Safras / Soja 2025/26 / Custos                                               |
+|                                                                              |
+| Custos da safra Soja 2025/26                          [ Registrar uso ]      |
+| 01/09/2025 a 30/04/2026                                                      |
+|                                                                              |
+| Total gasto em insumos                                                       |
+| R$ 18.320,00                                                                 |
+|                                                                              |
+| +--------------------------------------------------------------------------+ |
+| | Produto               Quantidade usada                       Custo       | |
+| |--------------------------------------------------------------------------| |
+| | Diesel S10                      1.200 L                 R$ 7.320,00      | |
+| | Ureia 46%                       5.000 kg               R$ 11.000,00      | |
+| |--------------------------------------------------------------------------| |
+| | Total                                                   R$ 18.320,00      | |
+| +--------------------------------------------------------------------------+ |
+| Saídas e perdas marcadas como usadas nesta safra, menos os estornos. O custo |
+| de cada uma é o custo médio do produto na hora em que saiu do estoque.       |
++------------------------------------------------------------------------------+
+```
+
+`max-w-3xl`. The total is shown twice on purpose: large above the table (what the manager asks) and as the table's last row (what the sums are). Both come from the API's total, not from adding the rows on the screen.
+
+Phone (360 px): the total as a large figure, then list rows: the product as a link, the quantity and the cost on the next line, the total as the last row.
+
+## Components
+
+`PageHeader` with `Breadcrumb`, `Table` (not `DataTable`: it has no paging, no filters, and a total row), `Money`, `Quantity`, `Button`, `Empty`, `Alert`, `Skeleton`, `RequirePermission`.
+
+## Columns
+
+| Column | Content | Alignment | API field |
+|---|---|---|---|
+| Produto | the product's name as a link to `/estoque/movimentos?produto={id}&usada_na_safra={harvest id}` (with `movement:read`; plain text otherwise) | left | the item's product |
+| Quantidade usada | `Quantity` in the product's own unit | right, `tabular-nums` | the item's quantity |
+| Custo | `Money` | right, `tabular-nums` | the item's cost |
+| Total (last row) | `Money` | right | the response's total |
+
+The order is the API's. A cost shown as zero is "R$ 0,00" (a product entered with no cost).
+
+## Actions
+
+| Action | What it does | Call |
+|---|---|---|
+| Open the page | loads the harvest (for the title and the period) and its costs | `GET /harvests/{id}` and `GET /harvests/{id}/costs` (inventory, harvest costs) |
+| Registrar uso (`movement:create`) | goes to `/estoque/movimentos/novo?tipo=exit&usada_na_safra={id}`, with the kind "Saída" and the harvest already chosen | none |
+| A product's name | opens the movements that used that product in this harvest | none |
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading | the breadcrumb and the title, then a skeleton for the total and 4 rows |
+| Loaded | as in the layout |
+| Empty (no supplies used) | `Empty` with icon `Receipt`, title "Nenhum insumo usado nesta safra", text "Quando você registrar uma saída ou uma perda de insumo dizendo que foi usado nesta safra, o custo aparece aqui.", button "Registrar uso" (only with `movement:create`) |
+| Not found | `Not found` state (6.7): "Registro não encontrado", button "Voltar para safras" |
+| Error | `Alert` destructive with the API's message and "Tentar de novo" |
+| No permission | `ForbiddenState` |
+
+## Responsive
+
+360 px as above; "Registrar uso" goes under the title, full width, as the page's one primary button.
+
+## Accessibility
+
+- `h1` "Custos da safra {nome}" (the `<title>` is "Custos da safra {nome} · {APP_NAME}"); the table has a hidden `caption` "Insumos usados na safra {nome}"; the total row is the table's `tfoot`, so it is announced as a total.
+- The figure above the table is text with a label ("Total gasto em insumos"), not an image. Quantities carry their unit in the same text.
+
+## Acceptance criteria covered
+
+None (no feature spec). Derived from `HarvestCostsUseCase`: for each product outside grain, the quantity and cost used in the harvest (exits and losses with that `used_in_harvest_id`, minus their reversals), and the total; owner or `harvest:read`.
+
+## Open points
+
+- The shape of the costs response (item names, units, the total's field) is not in the docs; it depends on Q15 (product name and unit with each item).
+- Only the cost of supplies is here. Revenue, the grain's price, and the margin per harvest belong to `finance` (#9, #10, #21).

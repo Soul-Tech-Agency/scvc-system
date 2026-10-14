@@ -17,7 +17,7 @@ Language: this file is in English; every text the user reads is in pt-BR and is 
 - [11. Voice and tone](#11-voice-and-tone)
 - [12. Screen index](#12-screen-index)
 - [13. How to write a screen spec](#13-how-to-write-a-screen-spec)
-- [14. Open decisions](#14-open-decisions)
+- [14. Decisions](#14-decisions)
 
 ---
 
@@ -35,7 +35,7 @@ The product is an instrument, not a showcase: the clerk reads tables for hours, 
 
 ## 2. Tokens
 
-Colors are shadcn CSS variables in OKLCH, in `app/globals.css`, with light (`:root`) and dark (`.dark`). Components use only the Tailwind names that map to them (`bg-primary`, `text-muted-foreground`, `border-input`...). Hard-coded colors, hex values, and arbitrary values (`bg-[#...]`, `w-[317px]`) are not allowed, except the sizes this file names.
+Colors are shadcn CSS variables in OKLCH, in `app/globals.css`, with light (`:root`) and dark (inside `@media (prefers-color-scheme: dark)`). Dark mode follows the system and nothing else: no toggle, no stored choice, no `.dark` class, no `next-themes` (decided, see 14.1). Components use only the Tailwind names that map to them (`bg-primary`, `text-muted-foreground`, `border-input`...). Hard-coded colors, hex values, and arbitrary values (`bg-[#...]`, `w-[317px]`) are not allowed, except the sizes this file names.
 
 ### 2.1 Color
 
@@ -46,9 +46,10 @@ Hue 155 is the brand green, hue 85 the grain amber; neutrals carry a trace of th
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (@media (prefers-color-scheme: dark));
 
 :root {
+  color-scheme: light dark;
   --radius: 0.5rem;
 
   --background: oklch(0.985 0.004 150);
@@ -104,58 +105,60 @@ Hue 155 is the brand green, hue 85 the grain amber; neutrals carry a trace of th
   --sidebar-ring: oklch(0.50 0.11 155);
 }
 
-.dark {
-  --background: oklch(0.19 0.012 155);
-  --foreground: oklch(0.95 0.006 150);
-  --card: oklch(0.225 0.014 155);
-  --card-foreground: oklch(0.95 0.006 150);
-  --popover: oklch(0.25 0.015 155);
-  --popover-foreground: oklch(0.95 0.006 150);
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: oklch(0.19 0.012 155);
+    --foreground: oklch(0.95 0.006 150);
+    --card: oklch(0.225 0.014 155);
+    --card-foreground: oklch(0.95 0.006 150);
+    --popover: oklch(0.25 0.015 155);
+    --popover-foreground: oklch(0.95 0.006 150);
 
-  --primary: oklch(0.78 0.13 155);
-  --primary-foreground: oklch(0.20 0.03 155);
-  --secondary: oklch(0.29 0.016 155);
-  --secondary-foreground: oklch(0.95 0.006 150);
-  --muted: oklch(0.27 0.013 155);
-  --muted-foreground: oklch(0.73 0.014 155);
-  --accent: oklch(0.31 0.02 155);
-  --accent-foreground: oklch(0.95 0.006 150);
+    --primary: oklch(0.78 0.13 155);
+    --primary-foreground: oklch(0.20 0.03 155);
+    --secondary: oklch(0.29 0.016 155);
+    --secondary-foreground: oklch(0.95 0.006 150);
+    --muted: oklch(0.27 0.013 155);
+    --muted-foreground: oklch(0.73 0.014 155);
+    --accent: oklch(0.31 0.02 155);
+    --accent-foreground: oklch(0.95 0.006 150);
 
-  --destructive: oklch(0.72 0.17 25);
-  --destructive-foreground: oklch(0.17 0.03 25);
-  --destructive-soft: oklch(0.30 0.06 25);
+    --destructive: oklch(0.72 0.17 25);
+    --destructive-foreground: oklch(0.17 0.03 25);
+    --destructive-soft: oklch(0.30 0.06 25);
 
-  --success: oklch(0.78 0.14 155);
-  --success-foreground: oklch(0.18 0.03 155);
-  --success-soft: oklch(0.30 0.05 155);
-  --warning: oklch(0.82 0.14 80);
-  --warning-foreground: oklch(0.22 0.05 80);
-  --warning-soft: oklch(0.32 0.05 80);
-  --info: oklch(0.78 0.10 250);
-  --info-foreground: oklch(0.18 0.03 250);
-  --info-soft: oklch(0.30 0.05 250);
+    --success: oklch(0.78 0.14 155);
+    --success-foreground: oklch(0.18 0.03 155);
+    --success-soft: oklch(0.30 0.05 155);
+    --warning: oklch(0.82 0.14 80);
+    --warning-foreground: oklch(0.22 0.05 80);
+    --warning-soft: oklch(0.32 0.05 80);
+    --info: oklch(0.78 0.10 250);
+    --info-foreground: oklch(0.18 0.03 250);
+    --info-soft: oklch(0.30 0.05 250);
 
-  --grain: oklch(0.82 0.15 85);
-  --grain-foreground: oklch(0.25 0.05 80);
+    --grain: oklch(0.82 0.15 85);
+    --grain-foreground: oklch(0.25 0.05 80);
 
-  --border: oklch(0.33 0.013 155);
-  --input: oklch(0.56 0.014 155);
-  --ring: oklch(0.78 0.13 155);
+    --border: oklch(0.33 0.013 155);
+    --input: oklch(0.56 0.014 155);
+    --ring: oklch(0.78 0.13 155);
 
-  --chart-1: oklch(0.72 0.13 155);
-  --chart-2: oklch(0.82 0.15 85);
-  --chart-3: oklch(0.72 0.11 250);
-  --chart-4: oklch(0.72 0.13 40);
-  --chart-5: oklch(0.74 0.10 305);
+    --chart-1: oklch(0.72 0.13 155);
+    --chart-2: oklch(0.82 0.15 85);
+    --chart-3: oklch(0.72 0.11 250);
+    --chart-4: oklch(0.72 0.13 40);
+    --chart-5: oklch(0.74 0.10 305);
 
-  --sidebar: oklch(0.16 0.012 155);
-  --sidebar-foreground: oklch(0.93 0.008 150);
-  --sidebar-primary: oklch(0.82 0.15 85);
-  --sidebar-primary-foreground: oklch(0.25 0.05 80);
-  --sidebar-accent: oklch(0.27 0.02 155);
-  --sidebar-accent-foreground: oklch(0.97 0.005 150);
-  --sidebar-border: oklch(0.30 0.013 155);
-  --sidebar-ring: oklch(0.78 0.13 155);
+    --sidebar: oklch(0.16 0.012 155);
+    --sidebar-foreground: oklch(0.93 0.008 150);
+    --sidebar-primary: oklch(0.82 0.15 85);
+    --sidebar-primary-foreground: oklch(0.25 0.05 80);
+    --sidebar-accent: oklch(0.27 0.02 155);
+    --sidebar-accent-foreground: oklch(0.97 0.005 150);
+    --sidebar-border: oklch(0.30 0.013 155);
+    --sidebar-ring: oklch(0.78 0.13 155);
+  }
 }
 
 @theme inline {
@@ -212,6 +215,13 @@ Hue 155 is the brand green, hue 85 the grain amber; neutrals carry a trace of th
 }
 ```
 
+**How dark mode is wired** (decided: it follows the system and has no toggle):
+
+- The `dark:` variant and the dark tokens both answer to `prefers-color-scheme`, in CSS only: no script, no cookie, no `localStorage`, no flash on load, nothing to hydrate. `color-scheme: light dark` makes native controls and scrollbars follow.
+- Token names did not change. A `globals.css` already generated with a `.dark { ... }` block only needs its selector replaced by `@media (prefers-color-scheme: dark) { :root { ... } }` and the `@custom-variant dark` line replaced as above.
+- shadcn's generated `components/ui/sonner.tsx` imports `useTheme` from `next-themes`. Without that package, remove the import and the hook and pass `theme="system"` to `Sonner`. Nothing else in the stack reads a theme.
+- Recharts colors come from the `--chart-*` tokens, so charts follow the system too.
+
 Color roles:
 
 | Token | Role |
@@ -246,7 +256,7 @@ Color roles:
 
 ### 2.2 Typography
 
-IBM Plex Sans for everything; IBM Plex Mono only for secrets that are copied (the integration key). Loaded with `next/font/google` (`IBM_Plex_Sans` weights 400, 500, 600, 700; `IBM_Plex_Mono` weight 400), `subsets: ['latin']`, `display: 'swap'`, exposed as `--font-plex-sans` and `--font-plex-mono`. `<html lang="pt-BR">`.
+IBM Plex Sans for everything; IBM Plex Mono only for secrets that are copied (the integration key) and for the raw JSON block of the audit detail (`screens/audit/change-record.md`). Loaded with `next/font/google` (`IBM_Plex_Sans` weights 400, 500, 600, 700; `IBM_Plex_Mono` weight 400), `subsets: ['latin']`, `display: 'swap'`, exposed as `--font-plex-sans` and `--font-plex-mono`. `<html lang="pt-BR">`.
 
 | Use | Class | Size / line | Weight |
 |---|---|---|---|
@@ -396,10 +406,9 @@ The same list is used by the `CompanyPickerDialog` that opens on `400 company_re
 | (label block) | full name, and the e-mail below in `text-muted-foreground`, truncated |
 | Meu perfil | `/perfil` |
 | Minhas sessões | `/perfil/sessoes` |
-| Tema | submenu with a radio group: Claro, Escuro, Automático |
 | Sair | ends the current session (`DELETE /auth/sessions/current`), clears the cache and `active_company_id`, goes to `/entrar` |
 
-The theme follows the system by default; the choice is kept in a `theme` cookie (not `localStorage`, which only holds `active_company_id`). See Q7 in section 14.
+There is no theme item: the colors follow the system (see 2.1).
 
 ### 3.4 Banner slot
 
@@ -417,6 +426,7 @@ All pages inside the App and Bare layouts start with `PageHeader`. Pages are one
 | **Form** | `PageHeader` with breadcrumb > form sections > sticky `FormActions` | `max-w-2xl` or `max-w-3xl` |
 | **Settings** | `PageHeader` > stacked sections, each with its own heading and its own save button | `max-w-2xl` |
 | **Choose** | `PageHeader` > list of options as large rows | `max-w-2xl` |
+| **Detail** | `PageHeader` with breadcrumb (title, status badges, actions) > sections of `LabeledValue`s (`h2`, a `dl` each) > related tables; the actions are what the record allows (estornar, ver histórico), never a form | `max-w-3xl`; a related table may use the full width |
 | **Auth** | brand mark > `Card` with title, one form, links | `max-w-sm` |
 
 `PageHeader`: title (h1), optional description (`text-muted-foreground`, `max-w-prose`), optional count under the title ("134 parceiros"), and actions on the right. The primary action is a `Button` with a leading icon (`Plus` for creating). Below 640 px the actions go under the title and the primary one is full width. There is at most one primary button per screen.
@@ -474,9 +484,20 @@ Entries defined by the foundation:
 | Companhia | Membros | `/membros` | `Users` | `member:read` |
 | Companhia | Chaves de integração | `/chaves-de-integracao` | `KeyRound` | `integration_key:read` |
 
-Icon suggestions for the other groups, so later specs stay consistent: Balança `Scale`, Estoque `Warehouse`, Financeiro `Wallet`, Fiscal `FileText`, Auditoria `ScrollText`.
+Entries defined by the stock and audit specs (backlog #4 and #5); both groups serve both company kinds:
 
-**The home (`/`)** has no screen in the foundation: it redirects to the first visible item of the sidebar (today, Parceiros; or Dados da companhia when the member can see nothing else). When a module adds a real home, it replaces this redirect (see Q9 in section 14).
+| Group | Label | Route | Icon | Visible when |
+|---|---|---|---|---|
+| Estoque | Saldos | `/estoque/saldos` | `Boxes` | `stock_balance:read` |
+| Estoque | Movimentos | `/estoque/movimentos` | `ArrowLeftRight` | `movement:read` |
+| Estoque | Produtos | `/estoque/produtos` | `Package` | `product:read` |
+| Estoque | Safras | `/estoque/safras` | `Sprout` | `harvest:read` |
+| Auditoria | Alterações | `/auditoria/alteracoes` | `History` | `change_record:read` |
+| Auditoria | Requisições | `/auditoria/requisicoes` | `Activity` | `request_record:read` |
+
+Icon suggestions for the other groups, so later specs stay consistent: Balança `Scale`, Estoque `Warehouse` (the group's own icon, when the rail needs one), Financeiro `Wallet`, Fiscal `FileText`, Auditoria `ScrollText`.
+
+**The home (`/`)** has no screen: it redirects to the first visible item of the sidebar (Saldos once the stock screens exist for a member who may read balances; before that, Parceiros; or Dados da companhia when the member can see nothing else). When a module adds a real home, it replaces this redirect (see Q9 in section 14).
 
 ---
 
@@ -505,7 +526,7 @@ shadcn components are used as generated (`components/ui/`), changed only for the
 | A label that states a status | `Badge` | see 6.9 |
 | A grouped surface | `Card` | auth card, settings sections that need to be told apart. Never a card inside a card |
 | A message inside the page | `Alert` | see 6.8 |
-| A short message that goes away | `sonner` (`Toaster`) | see 6.8 |
+| A short message that goes away | `sonner` (`Toaster`, `theme="system"`) | see 6.8 |
 | A loading placeholder | `Skeleton` | shaped like the final content |
 | A spinner in a button | `Spinner` | only inside buttons and inline "salvando"; never alone on a page |
 | An empty list or result | `Empty` | see 6.6 |
@@ -529,7 +550,9 @@ Names are the contracts the specs use. Each one is described by behavior, not by
 | `PageHeader` | title, description, count, actions, breadcrumb (3.5) |
 | `SectionNav` | links styled as underlined tabs for sibling routes (Perfil, Sessões). A `nav` with `aria-label`, the current link has `aria-current="page"`. Created because `Tabs` is not for routes |
 | `DataTable` | TanStack Table in manual mode with `meta.total`, the loading, empty, and error states, the mobile list renderer, and the pagination footer (6.1) |
-| `FilterBar`, `SearchInput` | search box with debounce and filters synced to the URL (6.2) |
+| `FilterBar`, `SearchInput`, `PeriodFilter` | search box with debounce, filters synced to the URL, and the period filter with presets (6.2) |
+| `CodeConfirmation` | the step where the person types the 6-digit code they received: `/confirmar`, the contact-change dialog, later the company purge (6.11) |
+| `ProductCombobox`, `PartnerCombobox`, `HarvestSelect` | pickers of a product, a partner, and a harvest, for forms and filters (6.12) |
 | `EmptyState`, `ErrorState`, `ForbiddenState`, `NotAvailableState` | page-level and table-level states (6.6, 6.7) |
 | `FormActions` | the Save and Cancel bar, sticky on phones (6.3) |
 | `ConfirmDialog` | `AlertDialog` with the `simple` and `strong` variants (6.5) |
@@ -566,7 +589,7 @@ A list is a dense table with search, filters, and a pager. Defaults are chosen s
 
 - **Table:** `Table` with a visually hidden `caption` ("Lista de parceiros"). Header row in `bg-muted`, `text-sm`, `font-medium`, sticky under the page header when the table scrolls. Rows `h-10`, hover `bg-accent`, a 1 px `border-b`. No zebra stripes.
 - **Columns:** text left; money, quantities, counts, and dates right-aligned with `tabular-nums`; badges and status left. The first column is the row's main identifier and is a link (the whole row is not clickable; the link is, so keyboard and screen readers work). The last column is the actions menu.
-- **Row actions:** `DropdownMenu` on a `ghost` icon button (`MoreHorizontal`, `aria-label` "Ações de {nome}"). Items: the edit (or "Ver"), then a `Separator`, then the destructive one in `text-destructive`. The menu only has what the member may do (section 8).
+- **Row actions:** `DropdownMenu` on a `ghost` icon button (`MoreHorizontal`, `aria-label` "Ações de {nome}"). Items: the edit (or "Ver"), then other ways into the record ("Ver movimentos", "Ver histórico"), then a `Separator`, then the destructive one in `text-destructive`. The menu only has what the member may do (section 8). **"Ver histórico"** opens the audit list filtered to that record (`/auditoria/alteracoes?entidade={entity}&registro={id}`, see `screens/audit/change-records.md`) and is shown only to an owner or a holder of `change_record:read`; the lists of the stock specs have it, and the foundation lists (partners, members, keys) can add it with no other change.
 - **No sorting** unless the list's API offers it. The order is the API's.
 - **Mobile (< 768 px):** the table becomes a list of rows (`DataTable`'s `mobileRow`): the name as a link on the first line, the other main values below in `text-sm text-muted-foreground`, badges at the end, and the actions button at the top right. No horizontal scrolling for the main information. A table with more columns than the phone can show (reports) is the exception and scrolls inside its container with a visible scrollbar and sticky first column.
 - **Pagination footer:** "{início}–{fim} de {total}" on the left; "Linhas por página" `Select` (20, 50, 100; default 20) and `Pagination` (Anterior, up to 5 page numbers with ellipsis, Próxima) on the right. Below 768 px: "Anterior", "Página 3 de 7", "Próxima", full width. The footer is hidden when the total fits in the smallest page size (20) and only the count stays under the title.
@@ -580,7 +603,10 @@ A list is a dense table with search, filters, and a pager. Defaults are chosen s
 - **Search:** `SearchInput` is an `InputGroup` with a `Search` icon on the left and a clear button (`X`, `aria-label` "Limpar busca") on the right when it has text. Debounced 300 ms; Enter searches at once. The API parameter is `search`. The label is hidden visually but present (`aria-label` or an `sr-only` `FieldLabel`) and the placeholder is the hint ("Buscar por nome ou documento"). The search value is never put in a toast or a log.
 - **Selects:** the first option is "Todos" (all); `Select` shows the filter name in the trigger ("Tipo: Todos") so the closed control still says what it filters.
 - **On phones:** the search is always visible; with up to 2 more filters they stay inline, stacked; with 3 or more, they go into a `Sheet` (side `bottom`) opened by a "Filtros" outline button that shows the count of active filters ("Filtros (2)"), with "Aplicar" and "Limpar" in the sheet's footer.
-- **Date ranges** (for later modules): a `Popover` with presets (Hoje, Ontem, Últimos 7 dias, Últimos 30 dias, Este mês, Personalizado) and two `DateInput`s; the default is the one the module's spec names.
+- **Period** (`PeriodFilter`): an outline button that shows the period in words ("Últimos 7 dias") or in dates ("01/10/2026 a 14/10/2026") and opens a `Popover` with the presets (Hoje, Ontem, Últimos 7 dias, Últimos 30 dias, Este mês, Personalizado). "Personalizado" shows two `DateInput`s ("De", "Até") and an "Aplicar" button; the end can not be before the start ("A data final não pode ser antes da inicial."). The screen's spec names the default. The presets are a list of radio options (arrow keys move, Enter chooses, the chosen one shows `Check`); choosing a preset applies it and closes the popover, Esc closes without changing, and focus returns to the button. Below 768 px the popover opens as a bottom `Sheet`.
+  - **URL:** `periodo` (`hoje`, `ontem`, `7d`, `30d`, `mes`, `personalizado`) and, for `personalizado`, `de` and `ate` (`yyyy-MM-dd`). A preset is resolved to dates when the page loads, so a saved link of "hoje" opens on the day it is used.
+  - **API:** the start of the first day and the end of the last day, in Brasília time with offset. The parameter names are not in the docs; the specs assume `from` and `to` (confirm in `openapi.json`).
+  - A list that is opened from a record (a deep link with `registro` or `requisicao`) opens with no period, so the record's whole history shows (see Q22 in section 14).
 
 ### 6.3 Forms
 
@@ -622,6 +648,7 @@ Read-only mode: when the member may see but not change a record, the same page s
 - Esc and the close button close a `Dialog`; an `AlertDialog` closes only by its buttons and Esc. A dialog whose closing loses something that cannot be recovered (the new integration key) closes only by its explicit button.
 - Focus goes to the first control (or to `Cancelar` in an `AlertDialog`, which is Radix's default), stays inside, and returns to the button that opened it.
 - A dialog never opens another dialog.
+- **Two steps in one dialog** are allowed when the second step needs the first one's answer and both are short (type a contact, then the code that arrived). The title names the step ("Alterar e-mail", then "Confirme o novo e-mail"); the footer changes with the step; focus moves to the first control of the new step; a visually hidden `aria-live="polite"` text announces "Passo 2 de 2". A link inside the second step ("Corrigir o e-mail") goes back to the first. Never more than two steps: a longer flow is a page. Closing the dialog (Esc, the close button, "Cancelar") is allowed in any step and asks nothing, as long as what was typed can be typed again.
 
 ### 6.5 Confirmations
 
@@ -692,6 +719,19 @@ Every view has all of them. Texts are in each screen's spec; the forms are fixed
 
 `StatusBadge` takes the variant, the label, and the icon; the label is the status in the business's words.
 
+**Movement kinds** (stock ledger, used by the movements list and detail and by the reports that follow):
+
+| Kind | Variant | Icon | API value |
+|---|---|---|---|
+| Entrada | `outline` neutral | `ArrowDownToLine` | `entry` |
+| Saída | `outline` neutral | `ArrowUpFromLine` | `exit` |
+| Transferência | `info` | `ArrowLeftRight` | `transfer` |
+| Ajuste | `warning` | `SlidersHorizontal` | `adjustment` |
+| Perda | `destructive` | `PackageX` | `loss` |
+| Estorno | `secondary` | `Undo2` | `reversal` |
+
+A record that was reversed carries the extra badge `Estornado` (`secondary`, `Undo2`), as 6.5 says. Entrada and Saída are neutral on purpose: neither is good or bad news, and green or red would suggest a verdict.
+
 ### 6.10 The permissions matrix (`PermissionsField`)
 
 Used to choose the permissions of a restricted member and of an integration key. The same component, the same look.
@@ -722,8 +762,56 @@ Used to choose the permissions of a restricted member and of an integration key.
 | `member` | Membros |
 | `partner` | Parceiros |
 | `integration_key` | Chaves de integração |
+| `product` | Produtos |
+| `harvest` | Safras |
+| `movement` | Movimentos |
+| `stock_balance` | Saldos de estoque |
+| `request_record` | Registros de requisições |
+| `change_record` | Registros de alterações |
 
-  Each module's spec adds its resources to this table. A resource not in the table is shown with its code (`finance_report`), so a missing label is visible and never breaks the screen.
+  Each module's spec adds its resources to this table. A resource not in the table is shown with its code (`finance_report`), so a missing label is visible and never breaks the screen. A resource that has only some actions (`movement` has only Ver and Criar; `stock_balance`, `request_record`, and `change_record` only Ver) shows "—" in the others.
+
+### 6.11 Code confirmation (`CodeConfirmation`)
+
+The step where the person types the 6-digit code they received. One component for `/confirmar` (sign-up and login), the contact-change dialog (`screens/party/contact-change.md`), and later the company-purge confirmation (#14), so all of them behave the same. The host (a page or a dialog) owns the title, the description, the submit button, and what happens on success.
+
+```
+Código de 6 dígitos
+[ ][ ][ ][ ][ ][ ]
+Ao digitar o último número, confirmamos sozinhos.      (error text replaces it)
+
+Pedir novo código em 0:45
+Corrigir o e-mail                                      (only when the host gives one)
+```
+
+- **Field:** `CodeInput` (7.9), label "Código de 6 dígitos", autofocus when the step opens. The helper is "Ao digitar o último número, {verbo} sozinhos." with the host's verb ("entramos" on `/confirmar`, "confirmamos" in a contact change). The code submits by itself on the 6th digit and the host also has a visible submit button.
+- **Incomplete submit:** "Digite os 6 números do código."
+- **Wrong, expired, or unknown (one answer for all, `invalid_code`):** the slots clear, focus returns to the first slot, and `FieldError` shows the API's message, with the fallback "Código incorreto ou vencido. Confira os números ou peça um novo código." After the third wrong attempt in a row, a line is added: "Depois de 5 erros o código deixa de valer. Peça um novo código."
+- **Resend:** a plain-text line "Pedir novo código em 0:45" during the 60 seconds after a code was asked, then the `link` button "Pedir novo código". The countdown is visual (`aria-hidden`) and updates its text every 10 seconds for assistive technology; when it ends a hidden status says "Você já pode pedir um novo código." After a resend: toast "Pedimos um novo código. Ele pode levar alguns instantes para chegar." and, under the field from then on, "Por segurança, enviamos no máximo 5 códigos por hora para o mesmo contato." The component never says a code was "enviado": the API answers 202 even when it sent nothing because a limit was reached (1 per minute and 5 per hour per destination).
+- **Back link (optional):** a `link` button the host names ("Corrigir o e-mail"), which leaves the step without asking.
+- **429:** `Alert` (destructive) in the step: "Muitas tentativas. Aguarde um minuto." **Network failure:** `Alert` (destructive) "Sem conexão com o servidor. Confira a internet e tente de novo."; the typed code stays.
+- **Targets:** the `link` buttons of the step ("Pedir novo código", the host's back link) are `min-h-11` on phones and at least 24 px high elsewhere, with space around them (WCAG 2.5.8).
+- **While verifying:** the slots are disabled and the host's button shows `Spinner` and its pending label.
+- A paste is never blocked and the browser's or phone's code suggestion works (WCAG 3.3.8).
+
+### 6.12 Pickers of records (`ProductCombobox`, `PartnerCombobox`, `HarvestSelect`)
+
+Used by the filters and the forms of the stock screens, and by finance and weighing later, so every module chooses a product, a partner, or a harvest the same way. Each is a combobox (`Popover` + `Command`) except `HarvestSelect`, a `Select`, because a company has few harvests per crop.
+
+| Component | Chooses | Source | Each option shows |
+|---|---|---|---|
+| `ProductCombobox` | a product | `GET /products?search=` (needs `product:read`) | the name; below, in `text-muted-foreground`, "Categoria · Tipo · unidade" ("Combustíveis · Diesel S10 · L") |
+| `PartnerCombobox` | a partner | `GET /partners?search=` and `type=` (needs `partner:read`) | the name; below, the masked document |
+| `HarvestSelect` | a harvest | `GET /harvests?crop=` (needs `harvest:read`) | the name; below, the period ("01/09/2025 a 30/04/2026"); when the form passes a balance (exits and transfers), also the quantity available in it |
+
+- **Search:** the API does it (`search`), debounced 300 ms; at most 20 options are listed, with "Digite para encontrar outros." under them when there are more. While loading, 3 skeleton options; on error, the option "Não foi possível carregar. Tentar de novo."; nothing found: "Nenhum produto encontrado." / "Nenhum parceiro encontrado." with, for a member who may create it, the link "Cadastrar produto" / "Cadastrar parceiro" (opens in the same tab).
+- **Special first option:** `PartnerCombobox` can show "Estoque da companhia" (no partner) first, for a field that names the stock's owner; `HarvestSelect` can show "Sem safra" last, for grain. The screen's spec says when.
+- **Trigger:** an outline button with the chosen name (truncated, full name in `title`) and `ChevronsUpDown`; empty, it shows the placeholder "Escolha o produto" (and so on). An optional field has a clear button (`X`, `aria-label` "Limpar {campo}"). The chosen name is kept from the option that was clicked and, after a reload, from `GET /products/{id}` (and the same for the others), so the trigger never shows an id.
+- **Without permission to read the list** the field is replaced by the text "Você não tem permissão para ver {produtos/parceiros/safras}." If the field is required, the form shows the same text in an `Alert` (info) and the submit button stays disabled.
+- **Keyboard and screen readers:** a `combobox` role with a listbox, arrow keys, Enter to choose, Esc to close; the result count is announced politely ("5 produtos").
+- **Phones:** `h-11`; the popover opens as a full-width `Sheet` (side `bottom`) with the search at the top, so the on-screen keyboard never hides the options.
+
+The pickers for the stock's categories and sub-items (`CategoryCombobox`, `SubcategoryCombobox`) and the crop (`CropCombobox`) are local to the stock screens (`features/inventory`) and follow the same trigger and option rules; they search a list bundled with the app (Q16), not the API.
 
 ---
 
@@ -738,9 +826,11 @@ Money, quantities, dates, and documents are formatted by helpers in `lib/` (`for
 
 ### 7.2 Quantities
 
-- **Units:** the API sends the smallest unit (grams, milliliters, units). The screen says the unit it shows; the number is always followed by it: "12.500 kg", "208,33 sc", "1.200 L". `sc` is a saca of 60 kg and only for grain, where the spec says so.
-- **Display:** `kg` and `L` show up to 3 decimals without trailing zeros ("12.500 kg", "12.500,5 kg"); `sc` always shows 2 decimals. Right-aligned, `tabular-nums`. A conversion to `sc` is for display only and rounds there; the stored value never changes.
-- **Input (`QuantityInput`):** `InputGroup` with a right suffix that is the unit (or a `Select` of units when the screen allows more than one, default `kg` for grain). Decimal comma; accepts a dot as decimal when pasted. Up to 3 decimals for `kg` and `L`, 2 for `sc`. The form value is an integer in the smallest unit, computed with integer math. Messages: "Informe a quantidade." and "Use até 3 casas decimais." (2 for sc).
+- **Units:** the API sends the smallest unit (grams, milliliters, units). The screen says the unit it shows; the number is always followed by it: "12.500 kg", "208,33 sc", "1.200 L", "40 un". `sc` is a saca of 60 kg and only for grain, where the spec says so; `un` (unidade) is for products measured in units.
+- **Display:** `kg` and `L` show up to 3 decimals without trailing zeros ("12.500 kg", "12.500,5 kg"); `sc` always shows 2 decimals; `un` is a whole number. Right-aligned, `tabular-nums`. A conversion to `sc` is for display only and rounds there; the stored value never changes. A signed quantity (a movement) takes "+" or "−" (U+2212) before the number.
+- **Input (`QuantityInput`):** `InputGroup` with a right suffix that is the unit (or a `Select` of units when the screen allows more than one, default `kg` for grain). Decimal comma; accepts a dot as decimal when pasted. Up to 3 decimals for `kg` and `L`, 2 for `sc`, none for `un`. The form value is an integer in the smallest unit, computed with integer math (`kg` × 1.000 = g; `sc` × 60.000 = g, which stays whole with 2 decimals; `L` × 1.000 = ml). Messages: "Informe a quantidade.", "Use até 3 casas decimais." (2 for sc), "Use um número inteiro." (un), and "A quantidade deve ser maior que zero.".
+- **Grain in two units:** where a screen shows grain stock, it shows the kilos and, under them in `text-muted-foreground`, the sacas ("12.500 kg" over "208,33 sc"); in a single-line cell the sacas go in parentheses. Products outside grain show their own unit only.
+- **Unit of a product:** the unit comes with the product (`kilogram` is shown as "kg", `liter` as "L", `unit` as "un"); a screen that shows a quantity of a product always has the product's unit at hand (see Q15 in section 14).
 
 ### 7.3 Percent, counts, and plain numbers
 
@@ -751,6 +841,7 @@ Percent: "12,5%". Counts: "1.234". Never abbreviated (no "1,2 mil").
 - **Display:** dates `dd/MM/yyyy`; time `HH:mm` (24 h); together in running text "14/10/2026 às 14:30", in tables "14/10/2026 14:30". Always in `America/Sao_Paulo`, through `date-fns` with `@date-fns/tz`. No relative times ("há 3 dias") in data.
 - **Dates without time** come as `yyyy-MM-dd` and are parsed as calendar dates, never through `new Date('2026-10-14')` (which shifts the day in Brasília).
 - **Hint format** in helpers: "dd/mm/aaaa".
+- **Audit screens** (many records happen within the same minute) show seconds: "14/10/2026 14:30:07".
 
 ### 7.5 Date input (`DateInput`)
 
@@ -924,9 +1015,30 @@ Foundation (backlog #0). Specs in `screens/<module>/`.
 | Chaves de integração | `/chaves-de-integracao` | `screens/auth/integration-keys.md` |
 | Criar ou editar chave | `/chaves-de-integracao/nova`, `/chaves-de-integracao/{id}` | `screens/auth/integration-key-form.md` |
 
-Not in the foundation, and therefore not specified: changing e-mail or phone (#2), the company purge and its banner (#14, #22), the platform admin (#23), account recovery, and the document dispute.
+Contact change, audit, and stock (backlog #2, #4, #5):
 
-**URLs:** paths and query parameter names are in pt-BR; values that come from the API are kept as the API sends them. Parameters used so far: `busca`, `tipo`, `pagina`, `por_pagina` (lists), `retorno` (the relative path to return to after signing in; any value that is not a relative path starting with a single `/` is ignored), `motivo` (`sessao` after a 401, `conta-removida` after the person removed their account).
+| Screen | Route | Spec |
+|---|---|---|
+| Alterar e-mail ou celular (a dialog opened from Meu perfil) | none (`/perfil`) | `screens/party/contact-change.md` |
+| Registro de alterações | `/auditoria/alteracoes` | `screens/audit/change-records.md` |
+| Uma alteração | `/auditoria/alteracoes/{id}` | `screens/audit/change-record.md` |
+| Registro de requisições | `/auditoria/requisicoes` | `screens/audit/request-records.md` |
+| Uma requisição | `/auditoria/requisicoes/{id}` | `screens/audit/request-record.md` |
+| Saldos | `/estoque/saldos` | `screens/inventory/stock-balances.md` |
+| Movimentos | `/estoque/movimentos` | `screens/inventory/movements.md` |
+| Registrar movimento | `/estoque/movimentos/novo` | `screens/inventory/movement-form.md` |
+| Um movimento (com o estorno) | `/estoque/movimentos/{id}` | `screens/inventory/movement.md` |
+| Produtos | `/estoque/produtos` | `screens/inventory/products.md` |
+| Cadastrar ou editar produto | `/estoque/produtos/novo`, `/estoque/produtos/{id}` | `screens/inventory/product-form.md` |
+| Safras | `/estoque/safras` | `screens/inventory/harvests.md` |
+| Cadastrar ou editar safra | `/estoque/safras/nova`, `/estoque/safras/{id}` | `screens/inventory/harvest-form.md` |
+| Custos da safra | `/estoque/safras/{id}/custos` | `screens/inventory/harvest-costs.md` |
+
+Modules with no screen: `notification` (#3) has no route, no permission, and nothing a person sees or sets in the app; the messages it sends (e-mail and WhatsApp) are read outside the app, and the screens that start them (sign-in, sign-up, contact change, adding a member) never promise delivery.
+
+Not specified yet: the company purge and its banner (#14, #22), the platform admin (#23), account recovery, and the document dispute.
+
+**URLs:** paths and query parameter names are in pt-BR; values that come from the API are kept as the API sends them. Parameters used so far: `busca`, `tipo`, `pagina`, `por_pagina` (lists; `tipo` means the filter named "Tipo" on that screen), `periodo`, `de`, `ate` (6.2), `retorno` (the relative path to return to after signing in; any value that is not a relative path starting with a single `/` is ignored), `motivo` (`sessao` after a 401, `conta-removida` after the person removed their account). The stock and audit parameters (`produto`, `dono`, `safra`, `categoria`, `cultura`, `entidade`, `registro`, `requisicao`, `quem`, and so on) are in each list's spec.
 
 ---
 
@@ -948,25 +1060,47 @@ A new pattern is added to this file first; a screen spec never defines one on it
 
 ---
 
-## 14. Open decisions
+## 14. Decisions
 
-Points the docs do not settle. Each was designed with the recommended option so that work can go on; when the answer differs, the specs that cite it change. Remove an item when it is decided and written into the module's `CLAUDE.md` or here.
+Points the docs did not settle. 14.1 lists the ones the user decided; 14.2 the ones still open.
+
+### 14.1 Decided
+
+The user decided these on 2026-10-14. The specs are written to them. The API items (Q1 to Q6) are agreed as the API's contract and still have to reach the backend's module docs and `openapi.json`; until then the specs say "assumed".
+
+| # | Decision | What was decided |
+|---|---|---|
+| Q1 | Where the app learns the person's role, permissions, and member id | `GET /company` and each item of `GET /companies` carry `membership: { member_id, role, permissions }` |
+| Q2 | The catalog of permissions for the matrix | `GET /permissions` returns the codes; the pt-BR labels stay in the frontend (`lib/permissions.ts`), and a code with no label shows as the code |
+| Q3 | Name, e-mail, and celular in the members list | the list embeds them, only for members with `member:read` |
+| Q4 | Session routes and the current session | `GET /auth/sessions` with `current: boolean` on each item, `DELETE /auth/sessions/{id}`, and a route for "remove all"; keys at `/integration-keys`; exact names confirmed in `openapi.json` |
+| Q5 | A duplicate says which value | specific error codes, or a 422 with `field`, for duplicates |
+| Q6 | The IBGE code and clearing an address | the frontend bundles the IBGE municipality list; `address: null` in the `PATCH` clears the address |
+| Q7 | Dark mode | follows the system only; no toggle, no stored choice, no `next-themes` (2.1, 3.3) |
+| Q8 | Product name and logo | `APP_NAME` in `lib/brand.ts` until the owner supplies them |
+| Q9 | The home (`/`) | redirects to the first visible menu item |
+| Q11 | What "remover" promises | the screens offer only "remover" and never say "apagar"; purges come with their features |
+| Q13 | Default channel of the sign-up code | WhatsApp, one tap to change |
+
+### 14.2 Open
+
+Each was designed with the recommended option so that work can go on; when the answer differs, the specs that cite it change. Move an item to 14.1 when it is decided and written into the module's `CLAUDE.md` or here.
 
 | # | Decision | Options | Recommendation (designed so) |
 |---|---|---|---|
-| Q1 | Where the app learns the logged-in person's role, permissions, and member id in the active company (needed to hide menu items and buttons, to show "Seu perfil", and to call "Deixar a companhia") | A) `GET /company` and each item of `GET /companies` carry `membership: { member_id, role, permissions }` · B) `GET /me` lists the memberships · C) none: show everything and rely on 403 | A: the API already computes it for the `Actor` (`find_membership`). Without it the menu and the buttons cannot respect permissions |
-| Q2 | The catalog of permissions for the matrix (no route is documented; `app` builds it from every module's `PERMISSIONS`) | A) a route such as `GET /permissions` returning the catalog · B) a list kept in the frontend (`lib/permissions.ts`), which already holds the pt-BR labels | A for the codes, plus the labels in the frontend: a new permission then appears without a release (as a raw code until labelled) |
-| Q3 | The members list needs each person's name, e-mail, and celular, but `Member` holds only `user_id` | A) the list embeds the user's name, e-mail, phone · B) the frontend asks for the users separately (no route exists) | A, only for members with `member:read` |
-| Q4 | Session routes and the current session: the docs name only `DELETE /auth/sessions/current`; integration key routes are not named | A) `GET /auth/sessions` (with `current: boolean` on each item), `DELETE /auth/sessions/{id}`, a route for "remove all"; keys at `/integration-keys` · B) other names | A; the specs name usecases and the API's standard routes, to be confirmed in `openapi.json` |
-| Q5 | A 409 `conflict` says "already exists" without saying which value (sign-up has three unique values; partner and company have the document; a member can already exist; a key name) | A) specific errors: a 422 with `field` for duplicates in a form, or a 409 with a specific `code` and message per case · B) keep the generic 409 | A. With B the screens show the fallback texts written in the specs, which guess the field |
-| Q6 | The IBGE city code in the partner's address: the clerk does not know it, and the frontend only talks to the Rust API. And the shape of clearing an address in a `PATCH` | A) the frontend bundles the IBGE municipality list and fills `city` and `city_code` from one choice · B) the API offers a municipality search · C) the clerk types the 7-digit code | A (no new route, works offline in the field). For clearing: `address: null` in the `PATCH` |
-| Q7 | Dark mode and where the choice is kept: `frontend/CLAUDE.md` says `localStorage` holds only `active_company_id`, and `next-themes` is not in the stack | A) follow the system and keep a manual choice in a `theme` cookie, with `next-themes` (shadcn's documented setup) or a small hand-made provider · B) follow the system only, no toggle | A with the cookie. Needs the user's okay for the dependency, or a hand-made provider |
-| Q8 | Product name and logo (the working name is `Management`) | the owner supplies them | keep `APP_NAME` in `lib/brand.ts` so a change is one line |
-| Q9 | The home (`/`): the foundation has no dashboard | A) redirect to the first menu item · B) a home page with shortcuts (a later feature) | A until a module needs a home |
 | Q10 | Terms of use and privacy policy at sign-up (LGPD): no text or link exists | A) a line under the button with links, plus a record of the acceptance (a backend change) · B) links only · C) nothing now | A or B before production; the product owner decides. Not in the screen today |
-| Q11 | What "remover" promises and where the irreversible erase (`purge`) lives: the user's `POST /me/purge`, the partner's `POST /partners/{id}/purge`, and what happens to a removed company's data (#14, #22) | A) the foundation offers only "remover" and never says "apagar"; purges come with their features · B) a second action "Apagar meus dados" in the profile and "Apagar definitivamente" in the partner | A. The texts avoid promising that data is erased |
 | Q12 | A support contact to show where the screens can not help (a document already registered by someone else, a lost access to both contacts): both are "Pending" and decided as "contact support" | the owner supplies a contact (e-mail or WhatsApp) and the screens add a line with it | none shown until a contact exists |
-| Q13 | Default channel of the sign-up code | A) WhatsApp · B) e-mail | A for the field audience, one tap to change. A typo in the e-mail locks the signup for 24 hours; the "Receber por WhatsApp" option in `/confirmar` is the way out |
 | Q14 | Restricted members: is a member with no permission valid? May an editor remove a permission they do not hold from someone else's list? | the owner of the rule decides | the screens let both through and show the API's answer; permissions the editor does not hold stay checked and disabled |
+| Q15 | Names and units in the stock responses: a movement line and a balance carry `product_id`, `owner_id`, `harvest_id`, and a quantity in grams, milliliters, or units; to show them the screen needs the product's name and unit, and the owner's and harvest's names. `inventory` already has the `PartnerDirectory.names` port | A) the responses embed them: `product` (`id`, `name`, `category`, `subcategory`, `unit`), `owner` (`id`, `name`) or null, `harvest` (`id`, `name`) or null, and `counterparty` · B) the frontend resolves them from the products, harvests, and partners lists (needs `product:read`, `harvest:read`, and `partner:read`, and one request per partner) | A. Without the unit a quantity can be shown in the wrong scale, and B hides names from a member who may read the ledger but not the lists. The stock specs assume A |
+| Q16 | The catalog of categories and sub-items of a product, with the units each allows (`inventory/docs/product-categories.md`); there is no route | A) the frontend bundles the table (labels, sub-items, allowed units) in `features/inventory/lib/product-categories.ts`, and shows an unknown code as the code · B) a route returns codes and allowed units, labels stay in the frontend | A (as for the municipalities); a new sub-item then needs a frontend release before it can be chosen, and shows as its code until then. B if the team wants the list to update without a release |
+| Q17 | Filtering by "the company's own stock" (`owner_id` empty) and by "sem safra" (`harvest_id` empty) in the balances and movements lists: the docs give only `owner_id` and `harvest_id` filters | A) explicit parameters, for example `owner=company` and `harvest=none` · B) no such filters | A. The two options "Estoque da companhia" and "Sem safra" are in the filters of the specs; without A the screens hide them |
+| Q18 | Who did it, in the audit lists: the records hold `actor_kind` and `actor_id` only | A) the API embeds `actor_name` (a port to `party` and `auth`; an anonymized user has none) · B) the frontend matches the id against the members list and the keys list (needs `member:read` and `integration_key:read`; a person who left shows as "Ex-membro") | A. The audit specs work with B and use `actor_name` when it exists |
+| Q19 | Balances that reached zero stay in `stock_balances`; the list has no filter for them | A) the API hides them by default and takes `include_zero=true` · B) the list shows them all | A. Without it the list fills with zeros; the spec shows them in `text-muted-foreground` |
+| Q20 | Does `POST /movements/{id}/reverse` take a reason? (`reason` is optional on the other kinds) | A) an optional `reason` · B) no body | A. The estorno dialog has "Motivo (opcional)"; with B the field goes away |
+| Q21 | How a screen knows a movement was already reversed (the `Estornado` badge, and hiding "Estornar") | A) the movement carries `reversed_by_id` · B) the screen asks `GET /movements?origin=reversal&origin_id={id}` | A. B works with what exists, at the cost of one request per detail page |
+| Q22 | Is the period required in the audit lists? Every request is a row, in monthly partitions | A) optional; the screens send one except when opened from a record (`registro`, `requisicao`) · B) required, with a maximum span | A for the record history, plus the screens' defaults (Hoje, Últimos 7 dias). The backend decides if B protects the database |
+| Q23 | A transfer to another company of the same owner needs the destination's products, harvests, and partners; the client sends `X-Company-Id` of the active company only | A) the form sends the destination's id in `X-Company-Id` on those reads (the person is a member of both) · B) the API offers the destination's choices in one route | A, in the movement form only (`movement-form.md`). It touches the rule in `frontend/CLAUDE.md` that the header is the active company's |
 
-Left out on purpose, because they belong to other backlog items: changing e-mail or phone (#2), the company purge, its banner, and the list of removed companies (#14, #22), the platform admin (#23), account recovery, and the document dispute.
+The audit of the person's own profile (name, e-mail, phone, sessions) has no company, so it is not shown in any screen yet (audit "Pending", platform admin #23).
+
+Left out on purpose, because they belong to other backlog items: the company purge, its banner, and the list of removed companies (#14, #22), the platform admin (#23), account recovery, and the document dispute.
