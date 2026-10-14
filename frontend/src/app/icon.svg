@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <clipPath id="mark">
+    <rect width="32" height="32" rx="6.4" />
+  </clipPath>
+  <g clip-path="url(#mark)">
+    <rect width="32" height="32" fill="#185b37" />
+    <rect width="3" height="32" fill="#edb417" />
+  </g>
+  <text x="17.5" y="22" text-anchor="middle" font-family="'IBM Plex Sans', system-ui, sans-serif" font-size="17" font-weight="600" fill="#f8fbf9">M</text>
+</svg>

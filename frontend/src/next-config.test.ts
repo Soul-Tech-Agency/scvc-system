@@ -1,0 +1,125 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+async function loadHeaders(environment: Record<string, string | undefined>) {
+  vi.resetModules();
+  for (const [name, value] of Object.entries(environment)) {
+    if (value === undefined) vi.stubEnv(name, "");
+    else vi.stubEnv(name, value);
+  }
+  const { default: config } = await import("../next.config");
+  const rules = (await config.headers?.()) ?? [];
+  const headers = new Map(rules.flatMap((rule) => rule.headers).map((h) => [h.key, h.value]));
+  return { rules, headers };
+}
+
+function directives(policy: string): Map<string, string[]> {
+  return new Map(
+    policy
+      .split(";")
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((part) => {
+        const [name, ...values] = part.split(/\s+/);
+        return [name, values] as const;
+      }),
+  );
+}
+
+async function policyFor(environment: Record<string, string | undefined>) {
+  const { headers } = await loadHeaders(environment);
+  return directives(headers.get("Content-Security-Policy") ?? "");
+}
+
+describe("security headers in next.config", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("applies to every path", async () => {
+    const { rules } = await loadHeaders({ NODE_ENV: "production" });
+
+    expect(rules.map((rule) => rule.source)).toEqual(["/(.*)"]);
+  });
+
+  it("sends the five protections the rules ask for", async () => {
+    const { headers } = await loadHeaders({ NODE_ENV: "production" });
+
+    expect(headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    expect(headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
+    expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(headers.get("Permissions-Policy")).toContain("camera=()");
+  });
+
+  it("lets the page connect only to itself when no API URL is set", async () => {
+    const csp = await policyFor({ NODE_ENV: "production", NEXT_PUBLIC_API_URL: undefined });
+
+    expect(csp.get("connect-src")).toEqual(["'self'"]);
+    expect(csp.has("upgrade-insecure-requests")).toBe(false);
+  });
+
+  it("adds the API's origin, and only the origin, to connect-src", async () => {
+    const csp = await policyFor({
+      NODE_ENV: "production",
+      NEXT_PUBLIC_API_URL: "https://api.exemplo.com.br/v1/",
+    });
+
+    expect(csp.get("connect-src")).toEqual(["'self'", "https://api.exemplo.com.br"]);
+  });
+
+  it("upgrades insecure requests when the API is on https", async () => {
+    const csp = await policyFor({
+      NODE_ENV: "production",
+      NEXT_PUBLIC_API_URL: "https://api.exemplo.com.br",
+    });
+
+    expect(csp.has("upgrade-insecure-requests")).toBe(true);
+  });
+
+  it("allows a local http API for development without upgrading", async () => {
+    const csp = await policyFor({
+      NODE_ENV: "development",
+      NEXT_PUBLIC_API_URL: "http://localhost:8080",
+    });
+
+    expect(csp.get("connect-src")).toEqual(["'self'", "http://localhost:8080"]);
+    expect(csp.has("upgrade-insecure-requests")).toBe(false);
+  });
+
+  it("ignores an API URL that is not a URL", async () => {
+    const csp = await policyFor({
+      NODE_ENV: "production",
+      NEXT_PUBLIC_API_URL: "api.exemplo.com.br",
+    });
+
+    expect(csp.get("connect-src")).toEqual(["'self'"]);
+  });
+
+  it("allows eval only in development", async () => {
+    const development = await policyFor({ NODE_ENV: "development" });
+    const production = await policyFor({ NODE_ENV: "production" });
+
+    expect(development.get("script-src")).toContain("'unsafe-eval'");
+    expect(production.get("script-src")).not.toContain("'unsafe-eval'");
+  });
+
+  it("never opens a source to every origin", async () => {
+    const csp = await policyFor({
+      NODE_ENV: "production",
+      NEXT_PUBLIC_API_URL: "https://api.exemplo.com.br",
+    });
+
+    for (const [name, values] of csp) {
+      expect(values, name).not.toContain("*");
+      expect(values, name).not.toContain("https:");
+      expect(values, name).not.toContain("http:");
+    }
+    expect(csp.get("script-src")).not.toContain("data:");
+  });
+
+  it("does not announce the framework", async () => {
+    vi.resetModules();
+    const { default: config } = await import("../next.config");
+
+    expect(config.poweredByHeader).toBe(false);
+  });
+});

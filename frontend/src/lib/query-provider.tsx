@@ -1,0 +1,30 @@
+"use client";
+
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { useState, type ReactNode } from "react";
+
+import { createQueryClient } from "@/lib/query-client";
+import { sessionLostHref } from "@/lib/return-path";
+import { closeSessionGate, openSessionGate } from "@/lib/session-gate";
+
+export function QueryProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const [queryClient] = useState<QueryClient>(() => {
+    openSessionGate();
+    const client: QueryClient = createQueryClient({
+      onUnauthenticated: () => {
+        const href = sessionLostHref(window.location);
+        if (!href || !closeSessionGate(window.location.pathname)) return;
+        void client.cancelQueries();
+        client.clear();
+        router.replace(href);
+      },
+    });
+    return client;
+  });
+
+  return (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+}

@@ -1,0 +1,80 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { PageHeader } from "./page-header";
+
+describe("PageHeader", () => {
+  it("renders the title as the page's h1", () => {
+    render(<PageHeader title="Parceiros" />);
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Parceiros" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders the count, the description, the actions, and the breadcrumb", () => {
+    render(
+      <PageHeader
+        title="Parceiros"
+        count="134 parceiros"
+        description="Clientes, produtores e transportadoras da companhia."
+        actions={<button type="button">Novo parceiro</button>}
+        breadcrumb={<nav aria-label="Trilha">Parceiros</nav>}
+      />,
+    );
+
+    expect(screen.getByText("134 parceiros")).toBeInTheDocument();
+    expect(
+      screen.getByText("Clientes, produtores e transportadoras da companhia."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Novo parceiro" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Trilha" })).toBeInTheDocument();
+  });
+
+  it("makes only the primary action full width below 640 px", () => {
+    render(
+      <PageHeader
+        title="Parceiros"
+        actions={<button type="button">Exportar</button>}
+        primaryAction={<button type="button">Novo parceiro</button>}
+      />,
+    );
+
+    const primary = screen.getByRole("button", { name: "Novo parceiro" });
+    const secondary = screen.getByRole("button", { name: "Exportar" });
+    expect(primary.parentElement).toHaveClass("max-sm:w-full", "max-sm:*:w-full");
+    expect(secondary.parentElement).not.toHaveClass("max-sm:*:w-full");
+  });
+
+  it("renders nothing optional when not given", () => {
+    const { container } = render(<PageHeader title="Parceiros" />);
+
+    expect(container.querySelectorAll("p")).toHaveLength(0);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+});
+
+describe("PageHeader actions", () => {
+  it("makes only the primary action full width on a phone", () => {
+    render(
+      <PageHeader
+        title="Parceiros"
+        actions={<button type="button">Importar</button>}
+        primaryAction={<button type="button">Cadastrar parceiro</button>}
+      />,
+    );
+
+    const primary = screen.getByRole("button", { name: "Cadastrar parceiro" })
+      .parentElement;
+    expect(primary).toHaveAttribute("data-slot", "page-header-primary");
+    expect(primary?.className).toContain("max-sm:w-full");
+    expect(screen.getByRole("button", { name: "Importar" }).parentElement?.className)
+      .not.toContain("max-sm:w-full");
+  });
+
+  it("renders no action area without actions", () => {
+    const { container } = render(<PageHeader title="Parceiros" />);
+
+    expect(container.querySelector("[data-slot=page-header-primary]")).toBeNull();
+  });
+});
