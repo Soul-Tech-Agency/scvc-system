@@ -1,0 +1,111 @@
+# Frontend
+
+The web app of the system, for farms and grain merchants. It talks only to the Rust API in `backend/`.
+
+**Stack:** Next.js (App Router) with TypeScript in strict mode, pnpm, Tailwind CSS, shadcn/ui (Radix), lucide-react, TanStack Query, TanStack Table, React Hook Form, Zod, nuqs, date-fns with `@date-fns/tz`, sonner, Recharts (through shadcn's charts), and openapi-typescript with openapi-fetch (the API's types and client, generated from the backend's OpenAPI spec). Tests: Vitest, Testing Library, MSW, Playwright, and `@axe-core/playwright`. Use the latest stable versions when the project is created, and keep them pinned in `pnpm-lock.yaml`.
+
+## Docs to read
+
+Read only what the task needs.
+
+| Task | Docs |
+|---|---|
+| Any task | this file |
+| A screen | `docs/design/design-system.md` and the screen's spec in `docs/design/screens/<module>/` |
+| Calling an endpoint | its types in `src/lib/api/schema.ts`, and its usecase rules in `backend/crates/<module>/CLAUDE.md` (only those parts) |
+| A feature | its spec in `docs/product/features/` (at the repository root) |
+
+## Structure
+
+```
+frontend/
+├── CLAUDE.md
+├── docs/design/            # design system and screen specs (written by the UX/UI designer)
+├── e2e/                    # Playwright tests
+├── public/
+└── src/
+    ├── app/                # routes only: layouts, pages, loading and error files
+    │   ├── (public)/       # /entrar, /cadastro, /confirmar
+    │   └── (app)/          # the logged-in area, with the active company
+    ├── components/
+    │   ├── ui/             # shadcn/ui components, as generated; changed only for theming
+    │   └── shared/         # app-wide components: DataTable, MoneyInput, DocumentInput, PageHeader...
+    ├── features/<module>/  # one folder per backend module: party, auth, inventory, weighing, finance, fiscal, audit
+    │   ├── api/            # fetch functions over the typed client, query keys, query and mutation hooks
+    │   ├── schemas/        # form schemas (Zod)
+    │   └── components/     # the module's components and forms
+    ├── lib/                # api/ (generated types and client), query client, formatters, units, masks, utils
+    └── test/               # test setup, MSW handlers, factories
+```
+
+- URL paths are in pt-BR, because users see them (`/estoque/movimentos`, `/financeiro/contas-a-pagar`); identifiers and file names are in English.
+- A feature never imports from another feature's folder: what both need goes to `components/shared/` or `lib/`.
+
+## Data and the API
+
+- **Where data is fetched.** The API lives on its own subdomain (`api.<domain>`) with an `HttpOnly` session cookie that the frontend can't read. So Server Components render the layout, and data comes from TanStack Query in Client Components, calling the API from the browser with `credentials: 'include'`. No Next.js route handlers or server actions for business data.
+- **Authentication.** `GET /me` tells whether the user is logged in; a 401 from any request sends the user to `/entrar`, keeping the path to return to (only relative paths). There is no auth logic in Next.js middleware: the cookie belongs to the API's domain.
+- **Active company.** Chosen after login (`GET /companies`), kept in `localStorage` (`active_company_id`, the only thing stored there), and sent in the `X-Company-Id` header on every request. Changing it clears the query cache. A 400 `company_required` opens the company picker. The company's `kind` decides the menu: modules that don't serve that kind are hidden (see Company kinds in `backend/CLAUDE.md`).
+- **API types and client** (`lib/api/`):
+  - `schema.ts` is generated from `backend/openapi.json` by `pnpm api:types` (openapi-typescript) and never edited by hand. When the backend's spec changes, regenerate it and fix what the compiler points out.
+  - `client.ts` is an `openapi-fetch` client typed with it: the base URL from `NEXT_PUBLIC_API_URL`, `credentials: 'include'`, and a middleware that adds `X-Company-Id` and turns `{ error: { code, message, field } }` into an `ApiError` with `status`, `code`, `message`, and `field`.
+  - Every call goes through this client, so a path, parameter, or field that doesn't exist in the API fails at compile time.
+- **TanStack Query.** Query keys come from a factory per feature (`partnerKeys.list(filters)`). Default `staleTime` of 30 seconds. A mutation invalidates the queries it affects. Never fetch in `useEffect`.
+- **Lists.** Paginated and filtered by the API (`page`, `per_page`, filters); the page and the filters live in the URL with nuqs, so a list survives a reload and the back button. TanStack Table in manual mode, with `meta.total`.
+
+## Forms
+
+- React Hook Form with `zodResolver`, one Zod schema per form in `features/<module>/schemas/`, mirroring the backend's validations. The backend is the authority.
+- API errors: a 422 `invalid` goes to its field with `setError(field, { message })`; any other error shows the API's `message` (already in pt-BR) in a toast.
+- The submit button is disabled while the request runs; a form never submits twice.
+
+## Formats
+
+Match the backend:
+
+- **Money**: integer cents in the API. Shown with `Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })`; inputs take reais and convert to cents with integer math, never floats.
+- **Quantities**: the product's smallest unit in the API (grams, milliliters, units). Shown in kg or L, and in sacas of 60 kg for grain where the screen says so. Helpers in `lib/units.ts`.
+- **Dates**: the API sends ISO 8601 with offset; they are shown in Brasília time (`America/Sao_Paulo`), as `dd/MM/yyyy` and `HH:mm`. Dates without time are sent as `yyyy-MM-dd`.
+- **Documents**: CPF and CNPJ inputs with masks; a CNPJ can be alphanumeric (12 letters or digits, then 2 digits), so the mask accepts letters in its first 12 positions. Sent without punctuation, in uppercase.
+- **Phones** with a Brazilian mask, sent with `+55`; **CEP** with 8 digits.
+
+## UI
+
+- shadcn/ui components first: compose them, don't fork them. A component used by two modules goes to `components/shared/`.
+- Every view has loading (Skeleton), empty, and error states. Destructive actions are confirmed with an `AlertDialog`; success shows a toast.
+- Accessible (WCAG 2.2 AA): labels on every input, keyboard navigation, visible focus, enough contrast, and color never as the only signal.
+- Designed for desktop first, but every screen works at 360 px wide.
+- Colors, fonts, spacing, and radius only from the theme tokens in `design-system.md`; no hard-coded colors.
+- Texts users read are in pt-BR and come from the screen spec.
+
+## Conventions
+
+- Minimal changes: only what the task needs. No inline comments in code.
+- TypeScript strict; no `any`; no non-null assertions (`!`) outside tests.
+- `"use client"` only on the components that need it, as low in the tree as possible.
+- Named exports, except where Next.js requires a default (pages, layouts).
+- File names in kebab-case; components in PascalCase.
+- The only public environment variable is `NEXT_PUBLIC_API_URL`; never put a secret in `NEXT_PUBLIC_*`.
+- Security headers in `next.config` (CSP, `frame-ancestors 'none'`, `Referrer-Policy`, `Permissions-Policy`, `X-Content-Type-Options`); no `dangerouslySetInnerHTML`.
+- A new dependency only with a reason, preferring what is already in the stack.
+
+## Tests
+
+- Unit and integration: Vitest, Testing Library, and MSW, next to the file (`*.test.tsx`). MSW handlers are typed with the generated `paths` (openapi-msw), so they return the backend's exact shapes.
+- End to end: Playwright in `e2e/`, with axe on each screen.
+- A hook, form, or component is finished only when its tests are written and pass.
+
+## Validation
+
+Before finishing any task, run once from `frontend/`:
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+## Pending (do not implement until defined)
+
+Nothing for now.

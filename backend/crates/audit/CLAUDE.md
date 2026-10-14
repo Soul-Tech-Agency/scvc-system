@@ -1,0 +1,158 @@
+# Module: audit
+
+Records everything that happens in the system: every request that reaches the API, reads included, and every change to data, with who did it, when, and what changed.
+
+**Not this module's responsibility:**
+- Producing the records: `app` produces the request records and each module produces its change records (see Audit in `backend/CLAUDE.md`)
+
+## Glossary
+
+Business terms (as users say them, in Portuguese) and their names in code.
+
+| Business term (pt-BR) | Code name |
+|---|---|
+| Registro de requisição | `RequestRecord` |
+| Registro de alteração | `ChangeRecord` |
+| Quem fez | `actor_kind` / `actor_id` |
+| Anonimizar | anonymize |
+
+## Entities
+
+### RequestRecord
+
+One request that reached the API. Fed by the `RequestHandled` event.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | the id of the `RequestHandled` event |
+| request_id | `Uuid` | |
+| company_id | `Option<Uuid>` | `None` for requests without an active company (sign-up, login, the user's own profile) |
+| actor_kind | `ActorKind` | `User`, `Integration`, or `Anonymous` |
+| actor_id | `Option<Uuid>` | the user's or integration key's id; `None` for `Anonymous` |
+| method | `String` | the HTTP method |
+| route | `String` | the route template (e.g., `/partners/{id}`), or the raw path when no route matched |
+| params | `serde_json::Value` | the route parameters and the query string; `app` already records the values of `search` and `document` as `[anonymized]` |
+| status | `i16` | the HTTP status |
+| duration_ms | `i32` | |
+| ip | `Option<String>` | personal data |
+| user_agent | `Option<String>` | personal data |
+| occurred_at | `DateTime<Utc>` | |
+| anonymized_at | `Option<DateTime<Utc>>` | set when its personal data is anonymized |
+
+### ChangeRecord
+
+One change to data. Fed by the `ActionPerformed` event.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | the id of the `ActionPerformed` event |
+| request_id | `Option<Uuid>` | the request that caused the change; `None` for internal jobs |
+| company_id | `Option<Uuid>` | `None` for changes outside a company (sign-up, the user's own profile) |
+| actor_kind | `ActorKind` | `User`, `Integration`, `System`, or `Anonymous` (sign-up and access codes) |
+| actor_id | `Option<Uuid>` | the user's or integration key's id; `None` for `System` and `Anonymous` |
+| action | `String` | e.g., `inventory.movement.register` |
+| entity | `String` | e.g., `movement` |
+| entity_id | `Uuid` | |
+| before | `Option<serde_json::Value>` | the state before the change; `None` for `register` |
+| after | `Option<serde_json::Value>` | the state after the change; `None` for `purge` |
+| personal_fields | `Vec<String>` | JSON Pointer paths (RFC 6901) of the values in `before`/`after` that hold personal data, e.g., `/name`, `/participants/0/name` |
+| subject_ids | `Vec<Uuid>` | the ids of the people the data is about (users, partners) |
+| occurred_at | `DateTime<Utc>` | |
+| anonymized_at | `Option<DateTime<Utc>>` | set when its personal data is anonymized |
+
+### Value objects
+
+- `ActorKind`: `User`, `Integration`, `System`, or `Anonymous`. Stored as `user` / `integration` / `system` / `anonymous`.
+
+## Records are never edited or deleted
+
+- The only change ever made to a record is anonymization (see below). There is no `update`, `remove`, or `purge`, not even when the company is purged.
+- Registering a record does **not** produce an `ActionPerformed`: otherwise every record would create another one, forever. This is the only change to data without an `ActionPerformed`.
+- Registering is idempotent by the event id: the same event delivered twice creates one record.
+
+## Anonymization
+
+Personal data is anonymized, never deleted, when its owner is purged. Anonymized values become the text `"[anonymized]"`.
+
+| Event | Source | What happens |
+|---|---|---|
+| `UserPurged` | `party` | A random UUID is generated for the user. In the records where the user is the actor, `actor_id` becomes that UUID (so the user's records stay grouped, but can no longer be linked to the person), and `ip` and `user_agent` are cleared. In the change records whose `subject_ids` contain the user, the `personal_fields` in `before`/`after` are anonymized and the user's id in `subject_ids` becomes the same random UUID. |
+| `PartnerPurged` | `party` | In the change records whose `subject_ids` contain the partner, the `personal_fields` in `before`/`after` are anonymized and the partner's id in `subject_ids` becomes a random UUID. |
+| `CompanyPurged` | `party` | In every change record of the company, the `personal_fields` in `before`/`after` are anonymized. The actors' ids, IPs, and user agents stay, because those users still exist. |
+
+- Anonymization runs in Rust, not in SQL: for each path in `personal_fields`, it replaces the value with `serde_json::Value::pointer_mut` in `before` and in `after`, skipping paths that don't exist in one of them. Records with an empty `personal_fields` keep `before`/`after` untouched.
+- Anonymization sets `anonymized_at` and runs in a single transaction per event, in batches when there are many records.
+- Each anonymization produces one `ActionPerformed` (action `audit.records.anonymize`, actor `System`, no personal data), so the anonymization itself is on record.
+
+### Records that arrive late
+
+Events don't arrive in order, so a record about a person can arrive after that person was purged (e.g., the record of the request that purged them). So `audit` keeps who was purged in `audit.purged_subjects`: `subject_hash` (SHA-256 of the purged user's, partner's, or company's id, so the purged ids aren't kept in plain text), `kind` (`user`, `partner`, or `company`), `replacement_id` (the random UUID that replaces a user's or partner's id), and `purged_at`.
+
+- On `UserPurged`, `PartnerPurged`, and `CompanyPurged`, the subject is recorded there first, in the same transaction as the anonymization.
+- Before registering any record, `audit` checks its `actor_id`, each id in `subject_ids`, and its `company_id` against that table, and anonymizes the new record by the same rules when any of them was purged.
+
+## This module's permissions
+
+Exported in `pub const PERMISSIONS`:
+
+```
+request_record:read
+change_record:read
+```
+
+## Usecases
+
+### RequestRecord
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | `System` only | called by the `RequestHandled` subscriber; idempotent by event id; see Records that arrive late |
+| get / list | owner or `request_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `route`, `method`, `status` |
+| update / remove / purge | — | not exposed |
+
+### ChangeRecord
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | `System` only | called by the `ActionPerformed` subscriber; idempotent by event id; see Records that arrive late |
+| get / list | owner or `change_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `action`, `entity`, `entity_id`, `request_id` |
+| update / remove / purge | — | not exposed; only anonymization changes a record |
+
+Records without a company aren't exposed by the API for now (see Pending). Reading the audit is audited too, like any other request.
+
+Two more usecases, both `System` only:
+- `AnonymizeRecordsUseCase`: called by the `UserPurged`, `PartnerPurged`, and `CompanyPurged` subscribers (see Anonymization).
+- `EnsurePartitionsUseCase`: called by `app` at startup and daily; creates the missing partitions of the current month and the next two.
+
+## Events
+
+**Publishes:** `ActionPerformed`, only for anonymizations (see Anonymization).
+
+**Consumes**
+
+| Event | Source module | What it does |
+|---|---|---|
+| `RequestHandled` | `app` | registers a `RequestRecord` |
+| `ActionPerformed` | every module | registers a `ChangeRecord` |
+| `UserPurged` | `party` | anonymizes (see Anonymization) |
+| `PartnerPurged` | `party` | anonymizes (see Anonymization) |
+| `CompanyPurged` | `party` | anonymizes (see Anonymization) |
+
+## Tables
+
+All tables live in the `audit` schema (see Migrations in `backend/CLAUDE.md`) and follow Table design in `backend/CLAUDE.md`.
+
+| Table | Description |
+|---|---|
+| `audit.request_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at)` and `(actor_id)` |
+| `audit.change_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at)`, `(entity, entity_id)`, `(actor_id)`, and a GIN index on `subject_ids` |
+| `audit.purged_subjects` | who was purged; primary key `subject_hash` (see Records that arrive late) |
+| `audit.inbox` | events already processed (see Events in `backend/CLAUDE.md`); also what makes registering idempotent, since a partitioned table can't have a unique id alone |
+
+- Partitioning: `PARTITION BY RANGE (occurred_at)`, with the partitions created by `EnsurePartitionsUseCase`.
+- Volume: every request becomes a row, so these tables grow fast. Partitions make it cheap to archive old months later.
+
+## Pending (do not implement until defined)
+
+1. **Records without a company:** who can see them (sign-up, login, a user's own profile)? There is no platform administrator role yet.
+2. **Retention:** are records kept forever, or archived after some time?
