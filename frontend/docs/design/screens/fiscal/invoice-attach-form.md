@@ -1,0 +1,150 @@
+# Anexar ou editar nota recebida
+
+**Route:** `/fiscal/notas/anexar` (attach) and `/fiscal/notas/{id}/editar` (edit); the attach route takes `operacao`, `operacao_id`, and `retorno` (a relative path to go back to) · **Layout:** App · **Users:** the office clerk, with the supplier's XML or PDF in hand; the owner · **Permission to open:** owner or `invoice:create` (attach) and `invoice:update` (edit); the operation picker needs the read permission of the operation it lists (`purchase:read`, `input_purchase:read`, `freight:read`, or `sale:read`) · **Company kinds:** farm and grain merchant
+
+Rules: `backend/crates/fiscal/CLAUDE.md` (Invoice, Keeping a note issued elsewhere, Usecases: invoice attach, invoice update). Patterns: `design-system.md` 3.5 (Form), 6.3, 6.12 (fiscal pickers), 6.17 (`FileInput`), 7.1, 7.6, 7.11, 9.
+
+## Purpose
+
+Keep a note the company did not issue: the producer's note on a purchase, the supplier's NF-e of the diesel, the carrier's CT-e of a freight, or a paper note. The user sends the XML, the PDF, or both, and may say which purchase, sale, freight, or purchase of supplies it belongs to. The producer issues the note of what he sells, and not every purchase has one, so the link is optional.
+
+One job: **get the note into the list with as little typing as possible.** With the XML, the system reads everything from it, and the form asks only for the link. With only a PDF, the clerk types the few data of the note.
+
+```mermaid
+flowchart TD
+    A["Arquivos"] --> B{"Escolheu o XML?"}
+    B -->|"sim"| C["O sistema lê os dados do XML"]
+    B -->|"só o PDF"| D["Digita: espécie, chave, número, emitente, data, total"]
+    C --> E["Vínculo (opcional)"]
+    D --> E
+    E --> F["POST /invoices (multipart)"]
+    F -->|"201"| G["Volta para a lista ou para a operação"]
+    F -->|"409 chave já anexada"| H["Mensagem; abre a nota que já existe"]
+    F -->|"422 o XML não confere ou não abre"| A
+```
+
+## Layout
+
+Attach, with only a PDF chosen (desktop):
+
+```
++------------------------------------------------------------------+
+| Notas / Anexar nota recebida                                     |
+| Anexar nota recebida                                             |
+|                                                                  |
+| Arquivos                                                         |
+| Envie o XML, o PDF ou os dois. Com o XML, lemos os dados da      |
+| nota sozinhos; só com o PDF, você digita.                        |
+| XML da nota (opcional)                                           |
+| [ Escolher arquivo ]  Nenhum arquivo escolhido                   |
+| PDF da nota (opcional)                                           |
+| [ Escolher arquivo ]  nf-4821.pdf  (310 KB)               [x]    |
+| ---------------------------------------------------------------- |
+| Dados da nota                          (only without an XML)     |
+| Espécie                                                          |
+| (•) NF-e   ( ) CT-e   ( ) Outra                                  |
+| Chave de acesso                                                  |
+| [______________________________________________]                |
+| Número                         Série (opcional)                  |
+| [ 4821 ]                       [ 1 ]                             |
+| Nome de quem emitiu                                              |
+| [Agro Insumos Ltda_________________________________]            |
+| CPF ou CNPJ de quem emitiu     CPF ou CNPJ do destinatário (opcional) |
+| [98.765.432/0001-10]           [______________________]          |
+| Data da nota                   Valor total                       |
+| [14/10/2026]                   [R$ 21.960,00]                    |
+| ---------------------------------------------------------------- |
+| A que a nota se refere (opcional)                                |
+| [ Compra de insumos v ]  [ Compra de Agro Insumos, 10/10 v ]     |
+|                                                                  |
+|                         [ Cancelar ] [ Anexar nota ]             |
++------------------------------------------------------------------+
+```
+
+`max-w-2xl`. With an XML chosen, the section "Dados da nota" is replaced by the line "Vamos ler os dados da nota no XML. Se houver diferença com o que está no sistema, avisamos." — it shows no field. The attach route opened from an operation (the purchase's page, for example) starts with the link already chosen and shown as text ("Compra de Soja · Ana · 12/10/2026") with the link "Trocar".
+
+Edit mode (`/fiscal/notas/{id}/editar`): the title is "Editar a nota {número}"; the files are listed read-only with their download buttons and the line "Os arquivos não mudam. Para trocar um arquivo, remova a nota e anexe de novo."; the section "Dados da nota" appears only when the note has no XML (the module lets the typed fields change only then); the link is always editable.
+
+Phone (360 px): one column, every field full width at 44 px; the pairs stack; `FormActions` is the sticky bottom bar.
+
+## Components
+
+`PageHeader` with `Breadcrumb`, `FieldGroup`, `Field`, `FileInput` (6.17), `RadioGroup`, `Input`, `AccessKeyInput` (7.11), `DocumentInput`, `DateInput`, `MoneyInput`, `OperationPicker` (6.12, fiscal pickers), `FormActions`, `Alert`, `Skeleton`, `Spinner`, `ConfirmDialog` (`simple`, leaving a dirty form).
+
+## Fields
+
+| Label | Type and mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|
+| XML da nota (opcional) | `FileInput`, `accept=".xml"`, up to 1 MB | one of XML or PDF | empty | "Envie o XML, o PDF ou os dois." · "Use o arquivo XML da nota, com final .xml." · "O XML passa de 1 MB. Escolha um arquivo menor." | `xml` (multipart) |
+| PDF da nota (opcional) | `FileInput`, `accept=".pdf"`, up to 5 MB | one of XML or PDF | empty | "Use o arquivo PDF da nota, com final .pdf." · "O PDF passa de 5 MB. Escolha um arquivo menor." | `pdf` (multipart) |
+| Espécie | `RadioGroup`: NF-e (`nfe`), CT-e (`cte`), Outra (`other`); only without an XML | yes | NF-e | "Escolha a espécie da nota." | `kind` |
+| Chave de acesso | `AccessKeyInput` (7.11): 44 digits shown in groups of four; only without an XML; "(opcional)" when the species is Outra | yes for NF-e and CT-e | empty | "Informe a chave de acesso." · "A chave de acesso tem 44 números." · "Chave de acesso inválida. Confira os números." (the check digit of the module's rule) | `access_key` |
+| Número | text, `inputMode="numeric"`; only without an XML | yes | empty | "Informe o número da nota." | `number` |
+| Série (opcional) | text, `max-w-32`; only without an XML | no | empty | — | `series` |
+| Nome de quem emitiu | text; only without an XML | yes | empty | "Informe o nome de quem emitiu a nota." | `issuer_name` |
+| CPF ou CNPJ de quem emitiu | `DocumentInput` (7.6); only without an XML | yes | empty | the messages of 7.6 | `issuer_document` |
+| CPF ou CNPJ do destinatário (opcional) | `DocumentInput` | no | empty | the messages of 7.6 | `recipient_document` |
+| Data da nota | `DateInput` (7.5) | yes | empty | "Informe uma data." · "Data inválida. Use dd/mm/aaaa." | `issued_on` (`yyyy-MM-dd`) |
+| Valor total | `MoneyInput` (7.1) | yes | empty | "Informe o valor total." · "Informe um valor maior que zero." | `total` (cents) |
+| A que a nota se refere (opcional) | `OperationPicker`: a `Select` of the kind ("Sem vínculo", "Compra de grão", "Compra de insumos", "Frete", "Venda") and, after it, a combobox of the records of that kind | no | "Sem vínculo", or the operation of the URL | "Escolha a que a nota se refere, ou deixe sem vínculo." (when the kind is chosen and the record is not) | `operation` and `operation_id` |
+
+- **With an XML,** none of the typed fields is sent. The module reads the note from the XML and, if the user also sent fields, they must match; the form sends no fields, so the XML is the only source. A XML the module cannot read or whose data contradicts the link comes back as a 422, shown under the XML field.
+- **The access key is checked** with the module's rule (44 digits, the last is a check digit, modulo 11 of the first 43), so a typo is found before sending. A paste with spaces or dots is accepted and cleaned.
+- **Dates and totals** of a typed note are the note's own, not today's.
+- **The link** can point to a sale too, as the module allows; the picker lists the four kinds it accepts.
+
+## The operation picker
+
+`OperationPicker` (local to `features/fiscal`, 6.12) reads the operation lists through the API; it does not import the finance feature.
+
+- The kind chooses the list: `GET /purchases`, `GET /input-purchases`, `GET /freights`, or `GET /sales`, newest first. The combobox loads the 50 newest and filters them on the screen by what the person types (the partner's name, the product); under the options, "Mostrando as 50 mais recentes. Digite para filtrar." The lists have no search (Q54).
+- Each option shows the operation and its partner ("Compra de Soja · Ana"), and below, in `text-muted-foreground`, the date and the value ("12/10/2026 · R$ 21.960,00").
+- Nothing found: "Nenhum registro encontrado nas 50 mais recentes. Abra a compra e anexe a nota por lá." The page of each operation has the button "Anexar nota" (`issue-invoice-dialog.md`, the block "Notas fiscais"), which opens this form with the link already set.
+- Without permission to read the list of that kind: "Você não tem permissão para ver {as compras / as compras de insumos / os fretes / as vendas}." and the kind stays on "Sem vínculo".
+
+## Actions
+
+Routes follow the API's standard and are assumed until `openapi.json` has them.
+
+| Action | What it does | Call |
+|---|---|---|
+| Anexar nota (submit; Enter) | sends the files and the fields as `multipart/form-data`. On 201: toast "Nota anexada." and the user goes to `retorno` (the operation's page) or, without it, to the note (`/fiscal/notas/{id}`) | `POST /invoices` (fiscal, invoice attach) |
+| Salvar (edit) | sends only what changed: the link and, without an XML, the typed fields. Toast "Alterações salvas." and back to the note | `PATCH /invoices/{id}` (fiscal, invoice update) |
+| Trocar (the preset link) | turns the text back into the picker | none |
+| Cancelar | back to `retorno` or to the list; a dirty form asks "Descartar as alterações?" (6.3) | none |
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading (edit, or an operation in the URL) | the real title; the form's skeleton blocks; the preset link shows a `Skeleton` |
+| Submitting | "Anexando…" or "Salvando…" on the button, the form disabled (a 1 MB XML and a 5 MB PDF can take a few seconds) |
+| 422 `invalid` | the API's message under the field in `field` (`xml`, `access_key`, `number`...); a field not in the form goes to an `Alert` at the top |
+| 409 `conflict` (the access key is already attached) | under "Chave de acesso" when typed, or an `Alert` at the top when it came from the XML: the API's message, with the fallback "Já existe uma nota com esta chave de acesso." and the link "Procurar na lista de notas" (`/fiscal/notas`) |
+| 404 `not_found` (the operation was removed) | under the picker: the API's message; the picker is refreshed |
+| Not found (edit) | `Not found` state (6.7): "Voltar para notas" |
+| Read-only (edit without `invoice:update`) | the fields as `LabeledValue`s and the `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
+| An issued note in the edit route | the page redirects to the note: only a received note is edited |
+| No permission | `ForbiddenState` |
+| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays, and the chosen files too |
+| Success | the toasts above |
+
+## Responsive
+
+360 px as above. The file buttons are full width at 44 px; the species options stack at 44 px; the picker's combobox opens as a bottom `Sheet` (6.12).
+
+## Accessibility
+
+- Every field has a visible label; the two file fields explain the "one of them" rule in the section's text, tied with `aria-describedby`. The chosen files are announced politely.
+- When the XML is chosen or cleared, the section "Dados da nota" appears or goes away, and a polite status says "Campos da nota mostrados" or "Campos da nota ocultos".
+- The access key's error names the digit count and is not color alone. Focus goes to the first invalid control on submit.
+
+## Acceptance criteria covered
+
+None (no feature spec). Derived from the module: the user uploads the XML, the PDF, or both (up to 1 MB and 5 MB); with an XML the fields are read from it, with only a PDF the user types them; a link to a purchase, a sale, a freight, or a purchase of supplies is optional and checked by the module; a repeated access key is a conflict; only a received note is updated, and only its link and, with no XML, its typed fields.
+
+## Open points
+
+- The body of `POST /invoices` (multipart parts and field names) and of `PATCH /invoices/{id}` is assumed.
+- The finance lists have no search, so the picker filters the 50 newest on the screen (Q54).
+- Reading the XML in the browser to show the data before sending would help the clerk check it, and it is left out on purpose: the module is the one that reads it.

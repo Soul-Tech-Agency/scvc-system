@@ -37,9 +37,9 @@ There is no search or filter: the API defines none for members, and a company ha
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Nome | the person's name; a link to `/membros/{id}` when the viewer may edit that member, plain text otherwise; the viewer's own row has an outline `Badge` "Você" | left | the member's user name (assumed, see open points) |
-| E-mail | e-mail | left | user e-mail (assumed) |
-| Celular | `Phone` display | left | user phone (assumed) |
+| Nome | the person's name; a link to `/membros/{id}` when the viewer may edit that member, plain text otherwise; the viewer's own row (its `id` equals `membership.member_id` of `GET /company`) has an outline `Badge` "Você" | left | `name` |
+| E-mail | e-mail | left | `email` |
+| Celular | `Phone` display | left | `phone` |
 | Perfil | `Badge`: "Dono" (default variant, `ShieldCheck`) or "Restringido" (secondary) | left | `role` (`owner`, `restricted`) |
 | Permissões | "Todas" for an owner; "1 permissão" / "{n} permissões" for a restricted member; "Nenhuma" when empty | left | `permissions` (count) |
 | (Ações) | `MoreHorizontal` menu | right | — |
@@ -56,9 +56,9 @@ The order is the API's (newest first, `created_at DESC, id DESC`).
 
 A restricted member never sees "Editar" or "Remover" on an owner's row (the rule against privilege escalation); an owner sees them on every row.
 
-**Remover confirmation (`simple`):** title "Remover {nome} da companhia?"; text "{nome} perde o acesso à companhia na hora. A conta da pessoa continua existindo."; buttons "Cancelar" and "Remover". Success: toast "Membro removido." and the row leaves the list. If the API refuses because the company would be left without an owner, its message appears in an `Alert` inside the dialog.
+**Remover confirmation (`simple`):** title "Remover {nome} da companhia?"; text "{nome} perde o acesso à companhia na hora. A conta da pessoa continua existindo."; buttons "Cancelar" and "Remover". Success: toast "Membro removido." and the row leaves the list. If the API refuses with 422 `last_owner` (the company would be left without an owner), its message, "A companhia precisa ter pelo menos um dono.", appears in an `Alert` inside the dialog, which stays open; the line under it says "Torne outra pessoa dona antes." and the dialog's button becomes "Fechar".
 
-**Deixar a companhia:** the same as in `company-settings.md` (title "Deixar a companhia {nome da companhia}?"); on success the person goes to `/companhias`.
+**Deixar a companhia:** the same as in `company-settings.md` (title "Deixar a companhia {nome da companhia}?"), with the same `last_owner` handling; on success the person goes to `/companhias`.
 
 ## Actions
 
@@ -91,9 +91,9 @@ A restricted member never sees "Editar" or "Remover" on an owner's row (the rule
 
 ## Acceptance criteria covered
 
-None (the list has no feature spec). Derived: owners and holders of `member:read` list members; a restricted member cannot change or remove an owner; the company always keeps one owner (enforced by the API, whose message is shown).
+None (the list has no feature spec). Derived: owners and holders of `member:read` list members; a restricted member cannot change or remove an owner; the company always keeps one owner (enforced by the API with 422 `last_owner`, whose message is shown).
 
 ## Open points
 
-- `GET /members` must return the person's name, e-mail, and phone with each member; the `Member` entity has only `user_id`. See Q3 in `design-system.md`, section 14.
-- The viewer's own member id and role come with the company or the membership data (Q1).
+- Q3 is answered by the API: `GET /members` and `GET /members/{id}` return `name`, `email`, and `phone` as flat fields next to `id`, `user_id`, `role`, `permissions`, and `created_at` (`MemberDetailsData` in `openapi.json`). The register and update responses (`MemberData`) do not carry them, so the list is asked again after a change.
+- Q1 is answered by the API: the viewer's own member id, role, and permissions come as `membership { member_id, role, permissions }` on `GET /company` and on each item of `GET /companies`.

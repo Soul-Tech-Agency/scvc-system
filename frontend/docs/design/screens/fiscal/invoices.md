@@ -1,0 +1,175 @@
+# Notas
+
+**Route:** `/fiscal/notas` · **Layout:** App · **Users:** the office clerk (finds a note, sees which ones were rejected, attaches the ones received), the owner or manager (what was issued, to whom); read-only for anyone with only `invoice:read` · **Permission to open:** owner or `invoice:read`; the actions need `invoice:create` (attach a received note, send a rejected one again), `invoice:update` (cancel, edit a received note), and `invoice:delete` (remove a received note) · **Company kinds:** farm and grain merchant
+
+Rules: `backend/crates/fiscal/CLAUDE.md` (Invoice, IssueData, Keeping a note issued elsewhere, Issuing a note for a sale, Usecases: invoice get / list / download). Patterns: `design-system.md` 6.1, 6.2 (period, with "Todo o período"), 6.6, 6.9 (fiscal), 6.13, 6.16 (attention strip), 6.18, 7.1, 7.4, 7.11, 8.
+
+## Purpose
+
+The home of the Fiscal group: every nota fiscal of the company in one list, the ones it issues and the ones it keeps.
+
+- **Emitidas:** NF-e issued for a sale. They are never typed here: the clerk issues one from the sale (`issue-invoice-dialog.md`), and it appears in this list with its situation at SEFAZ.
+- **Recebidas:** notes issued elsewhere that the company keeps (the producer's note on a purchase, the supplier's NF-e, the carrier's CT-e), attached as XML, PDF, or both.
+
+The list answers two questions, in this order: "Is there a note that needs me?" (rejected by SEFAZ, or still waiting) and "Where is the note of that sale or that purchase?"
+
+The law requires keeping the XML of every note for 5 years, and the list is where they are found; each row downloads its files (`invoice.md`).
+
+## Layout
+
+Desktop:
+
+```
++------------------------------------------------------------------------------------------------------+
+| Notas                                                              [ + Anexar nota recebida ]        |
+| 46 notas                                                                                             |
+| As notas que você emite pelas vendas e as que recebe e anexa. Para emitir uma nota, abra a venda e   |
+| use Emitir nota fiscal.                                                                              |
+|                                                                                                      |
+| (!) Notas que precisam de você                                                                       |
+|     2 notas foram rejeitadas pela SEFAZ e esperam correção.                          [ Ver notas ]  |
+|     1 nota ainda espera a resposta da SEFAZ.                                          [ Ver notas ]  |
+|                                                                                                      |
+| [ Período: Últimos 30 dias v ] [ Sentido: Todas v ] [ Espécie: Todas v ] [ Situação: Todas v ]      |
+| [ CPF ou CNPJ                ]                                                         Limpar filtros |
+| +--------------------------------------------------------------------------------------------------+ |
+| | Nota                  Cliente ou fornecedor    Data        Total          Situação     Vínculo [..]| |
+| |--------------------------------------------------------------------------------------------------| |
+| | 12                    Empresa B                14/10/2026  R$ 78.000,00   [Autorizada]            | |
+| | [NF-e] [Emitida]      12.345.678/0001-95                                  [Homologação]  Venda de Soja | |
+| | 11                    João da Silva            13/10/2026  R$ 13.150,00   [Rejeitada]   Venda de Soja | |
+| | [NF-e] [Emitida]      123.456.789-09                                                          | |
+| | 4821                  Agro Insumos Ltda        10/10/2026  R$ 21.960,00   —        Compra de insumos | |
+| | [NF-e] [Recebida]     98.765.432/0001-10                                                      | |
+| +--------------------------------------------------------------------------------------------------+ |
+| 1–20 de 46         Linhas por página [20 v]               < Anterior 1 2 3 Próxima >                  |
++------------------------------------------------------------------------------------------------------+
+```
+
+Phone (360 px): the search-like field is the document filter; the period stays inline and the other filters go into a "Filtros" sheet. Each note is a list item:
+
+```
++--------------------------------+
+| Nota 12 · série 1           [..]|
+| Empresa B                       |
+| 14/10/2026 · R$ 78.000,00       |
+| [NF-e] [Emitida]                |
+| [Autorizada] [Homologação]      |
++--------------------------------+
+```
+
+## Components
+
+`PageHeader` (primary action "Anexar nota recebida" with `Paperclip`, owner or `invoice:create`), `Alert` (warning, the attention strip, 6.16), `FilterBar` (`PeriodFilter` with "Todo o período", `Select`, a document filter, the "Filtros" `Sheet` on phones, "Limpar filtros"), `DataTable` with `mobileRow` and the pager, `Badge` (6.9, fiscal), `Money`, `DateTime`, `Document`, `DropdownMenu`, `ConfirmDialog` (`simple`), `Empty`, `Skeleton`, `Button`, `RequirePermission`.
+
+## The attention strip
+
+An `Alert` (`warning`, `role="status"`) between the header and the filters, titled "Notas que precisam de você", built as 6.16 says. It counts the notes of the whole company, whatever the filters say, with two list calls that read only `meta.total` (`per_page=1`, no period): `direction=issued&status=rejected` and `direction=issued&status=processing`.
+
+| Line | Shown when | Text | Button |
+|---|---|---|---|
+| Rejeitadas | the count is above 0 and the list is not already filtered to it | "{n} notas foram rejeitadas pela SEFAZ e esperam correção." ("1 nota foi rejeitada pela SEFAZ e espera correção.") | "Ver notas" (sets `situacao=rejected&sentido=issued&periodo=todos`) |
+| Processando | the count is above 0 and the list is not already filtered to it | "{n} notas ainda esperam a resposta da SEFAZ." ("1 nota ainda espera a resposta da SEFAZ.") | "Ver notas" (sets `situacao=processing&sentido=issued&periodo=todos`) |
+
+A denied note is not in the strip: nothing can be done with it (`invoice.md` says so). With both counts at 0 the strip is not drawn; the table waits for the counts before leaving its skeleton.
+
+## Filters
+
+The default view is the last 30 days by the note's date, 20 per page, newest first (the API's order).
+
+| Control | Label | Options | URL | API parameter |
+|---|---|---|---|---|
+| Período | "Período: Últimos 30 dias" | the presets of 6.2 plus "Todo o período"; on the note's date (`issued_on`) | `periodo`, `de`, `ate` | `from`, `to` (assumed names, Q50) |
+| Sentido | "Sentido: Todas" | Todas; Emitidas (`issued`); Recebidas (`received`) | `sentido` (the API's value) | `direction` |
+| Espécie | "Espécie: Todas" | Todas; NF-e (`nfe`); CT-e (`cte`); Outra (`other`) | `especie` | `kind` |
+| Situação | "Situação: Todas" | Todas; Processando (`processing`); Autorizada (`authorized`); Rejeitada (`rejected`); Denegada (`denied`); Cancelada (`canceled`). It filters the issued notes only; with "Recebidas" chosen it is disabled with the helper "Só as notas emitidas têm situação." | `situacao` | `status` |
+| CPF ou CNPJ | an `InputGroup` with `Search`, label hidden "CPF ou CNPJ do cliente ou fornecedor", placeholder "CPF ou CNPJ", the mask of 7.6; applies when the document is complete (11 or 14 characters) or empty, with the message "Documento incompleto. Um CPF tem 11 caracteres e um CNPJ tem 14." | masked | `documento` (without punctuation) | `document` |
+| (chip) Um vínculo | "Só desta venda" · "Só desta compra" · "Só desta compra de insumos" · "Só deste frete", with an `X`; appears only when opened from an operation | none | `operacao` (`sale`, `purchase`, `input_purchase`, `freight`) and `operacao_id` | `operation` and `operation_id` |
+
+A change in any filter goes back to page 1. "Limpar filtros" clears every filter and chip and puts the period back to Últimos 30 dias. The strip's buttons send `periodo=todos`, so the whole history of that situation shows.
+
+There is no search by number, access key, or name: the module's filters are the ones above. The clerk who has the number of a note in hand uses the period and the document. This is the same gap as the tickets' search (Q25), and the list is designed with the module's filters (Q50).
+
+## Columns
+
+| Column | Content | Alignment | API field |
+|---|---|---|---|
+| Nota | the number as a link to `/fiscal/notas/{id}`; below it "Série {s}" in `text-muted-foreground` when there is one; below that the badges of the species (NF-e, CT-e, Outra) and of the direction (Emitida, Recebida) | left, `tabular-nums` | `number`, `series`, `kind`, `direction` |
+| Cliente ou fornecedor | for an issued note, the buyer (the recipient); for a received one, who issued it; below, the masked document in `text-muted-foreground`; "—" for a recipient with no document | left | `counterparty.name`, `counterparty.document` (Q49) |
+| Data | `issued_on` as `dd/MM/yyyy` | right, `tabular-nums` | `issued_on` |
+| Total | `Money` | right, `tabular-nums` | `total` |
+| Situação | for an issued note, the situation badge (6.9, fiscal) and, beside it, the mark "Homologação" when it was sent to the test environment; "—" for a received note | left | `issue.status`, `issue.environment` |
+| Vínculo | the operation as text and a link when the member may read it: "Venda de Soja", "Compra de Soja", "Compra de insumos", "Frete"; "—" when none. Hidden below 1024 px | left | `operation` (Q49) |
+| (Ações) | `MoreHorizontal` menu | right | — |
+
+## Row actions
+
+The menu button is named "Ações da nota {número}".
+
+| Item | Visible when | What it does |
+|---|---|---|
+| Ver nota | always | goes to `/fiscal/notas/{id}` |
+| Baixar XML | the note has an XML (an issued one that is Autorizada or Cancelada; a received one with an XML) | downloads it (6.18) |
+| Baixar DANFE (PDF) | an issued note that is Autorizada or Cancelada | downloads it |
+| Baixar PDF | a received note with a PDF | downloads it |
+| Editar | a received note, owner or `invoice:update` | goes to `/fiscal/notas/{id}/editar` |
+| Ver a venda, a compra… | the note has an operation the member may read | goes to it |
+| Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=invoice&registro={id}` |
+| Remover | a received note, owner or `invoice:delete`; after a `Separator`, `text-destructive` | the confirmation below |
+
+An issued note is never removed: the menu has no such item, and the text on the note's page says why.
+
+**Remover confirmation (`simple`):** title "Remover a nota {número}?"; text "Ela sai da lista de notas. Se ainda precisa guardar o XML, baixe-o antes. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Pending "Removendo…". Success: toast "Nota removida." and the list reloads. Errors: the API's message in an `Alert` inside the dialog.
+
+## Actions
+
+Routes follow the API's standard and are assumed until `openapi.json` has them.
+
+| Action | What it does | Call |
+|---|---|---|
+| Open the list; filter; page | changes the URL, then the query | `GET /invoices?page=1&per_page=20&direction=&kind=&status=&document=&operation=&operation_id=&from=&to=` (fiscal, invoice list) |
+| Anexar nota recebida | goes to `/fiscal/notas/anexar` | none |
+| Baixar … | downloads the file with the session and the company header | `GET /invoices/{id}/xml` or `GET /invoices/{id}/pdf` (fiscal, invoice download) |
+| Remover | the confirmation above | `DELETE /invoices/{id}` (fiscal, invoice remove) |
+| Strip counts | two small list calls | `GET /invoices?direction=issued&status=rejected&per_page=1` and `...status=processing&per_page=1` |
+
+## What the response must carry
+
+Designed with the recommended option of Q49.
+
+| Part | Needed |
+|---|---|
+| Invoice | `counterparty: { name, document }` (an issued note keeps only the recipient's document, so the name comes from the sale's buyer; a received note has the issuer's name and document), `operation: { kind, id, label }` or null (for example `{ kind: "sale", id, label: "Venda de Soja" }`) |
+| Issue data | `issue: { status, environment }` on an issued note |
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading, first | the real header; the strip waits for its counts; 8 skeleton rows (5 list items on a phone) |
+| Loaded | as in the layout |
+| Empty, nothing yet | `Empty` with icon `FileText`, title "Nenhuma nota ainda", text "As notas que você emitir pelas vendas e as que anexar aparecem aqui.", and, with `invoice:create`, the button "Anexar nota recebida" |
+| Empty, filtered | `Empty` with `SearchX`, title "Nada encontrado", text "Nenhuma nota corresponde aos filtros.", button "Limpar filtros" |
+| Error | `Alert` destructive with the API's message and "Tentar de novo" |
+| No permission | `ForbiddenState` |
+| A name or link the member may not open | plain text instead of the link |
+| Success | the toast of the removal |
+
+## Responsive
+
+360 px as above: the document filter is the search field and stays visible, the period too; Espécie, Sentido, and Situação are in the "Filtros" sheet ("Filtros (2)"). The primary button goes under the title, full width. The actions button is at the top right of each item, the badges at the bottom.
+
+## Accessibility
+
+- Table `caption` "Lista de notas fiscais"; the species, the direction, the situation, and "Homologação" are words with icons. The link of the first column is named "Nota 12, série 1".
+- The strip is `role="status"`. A download button announces "Baixando…" and, when it ends, "Arquivo baixado." politely.
+- Focus after a removal goes to the page heading.
+
+## Acceptance criteria covered
+
+None (no feature spec for the list). Derived from the module: filters `direction`, `kind`, `status`, `operation` with `operation_id`, `document`, and a period by `issued_on`; an issued note has its answers and cancellation; `Received` notes may be removed and issued ones never are.
+
+## Open points
+
+- Names, links, and the counterparty of an issued note (Q49), and the filters and parameters the docs do not give: a `search`, the period parameter names (Q50).
+- `invoice purge` (owner only, received notes only) has no screen: there is no list of removed notes to purge from, and "apagar" is not offered (Q11).

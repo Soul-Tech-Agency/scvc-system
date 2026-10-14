@@ -55,7 +55,7 @@ Desktop:
 
 ## Components
 
-`PageHeader` with `Breadcrumb`, `Alert` (the status block, with `AlertTitle` as an `h2`), `Badge` (6.9), `LabeledValue` (`dl`), `Table`, `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `ReverseMovementDialog` (`components/shared`), `Skeleton`, `RequirePermission`.
+`PageHeader` with `Breadcrumb`, `Alert` (the status block, with `AlertTitle` as an `h2`), `Badge` (6.9), `LabeledValue` (`dl`), `Table`, `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `ReverseMovementDialog` (`components/shared`), `OperationInvoices` (`components/shared`, the block "Notas fiscais"), `Skeleton`, `RequirePermission`.
 
 ## Header
 
@@ -101,6 +101,10 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Custo por unidade | `Money` per unit ("R$ 6,00 / L"), cost ÷ quantity, display only | right | derived |
 | Total (last row, the `tfoot`) | the sum of the costs, from the API's total | right | `total` |
 
+### Notas fiscais
+
+The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal/issue-invoice-dialog.md`), for `operation="input_purchase"`: the supplier's nota (XML, PDF, or both) attached to this purchase, and the button "Anexar nota" (owner or `invoice:create`), which opens `screens/fiscal/invoice-attach-form.md` with the purchase already set as the link. The purchase is usually typed from the supplier's nota, and this is where the nota itself is kept. It is drawn for a member who is an owner or holds `invoice:read` or `invoice:create`.
+
 ### Como corrigir
 
 | The purchase | Text | Action |
@@ -124,6 +128,7 @@ Routes follow the API's standard and are assumed until `openapi.json` has them.
 | Estornar compra | the dialog above | `POST /movements/{id}/reverse` |
 | Atualizar (after the wait ran out) | asks the purchase again | `GET /input-purchases/{id}` |
 | Ver a conta a pagar; Ver os movimentos; Ver histórico; Editar a conta | navigate | none |
+| Anexar nota; ver as notas da compra | the block "Notas fiscais" | `GET /invoices?operation=input_purchase&operation_id={id}&direction=received`; the attach form (fiscal) |
 
 ## What the response must carry
 
@@ -163,4 +168,4 @@ None (no feature spec). Derived from `InputPurchase` and the stock: the purchase
 ## Open points
 
 - The embedded names and the conta (Q34) and a conta kept by an undone purchase (Q38) are in `design-system.md`, 14.2.
-- The nota's XML or PDF is attached in `fiscal` (#11) and is not on this page.
+- The nota's XML or PDF is attached in `fiscal` (#11): the block "Notas fiscais" above lists them and opens the attach form. The "Nota" row of "A compra" is still the number typed in the purchase (`invoice_number`).

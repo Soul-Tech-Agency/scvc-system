@@ -1,0 +1,221 @@
+# Apagar a companhia
+
+**Route:** `/companhia/apagar` (the active company) and `/companhias/removidas/{id}/apagar` (a removed company the user owns) · **Layout:** App for the first, Bare for the second · **Users:** the owners of the company; nobody else · **Permission to open:** owner only (the module makes the purge request and its cancel owner only, and the section on `/companhia` is hidden from everyone else; a direct link shows `ForbiddenState`) · **Company kinds:** farm and grain merchant
+
+Rules: `backend/crates/party/CLAUDE.md` (CompanyPurgeRequest, Purging a company, Routes), `backend/crates/auth/CLAUDE.md` (Company purge confirmation), `backend/crates/data_export/CLAUDE.md` (Contents), `backend/crates/notification/CLAUDE.md` (Templates `CompanyPurgeCode`, `CompanyPurgeScheduled`). Feature: `docs/product/features/company-data-export.md` (#14, #22). Patterns: `design-system.md` 3.4 (banner slot), 6.3, 6.5, 6.11 (`CodeConfirmation`), 6.19, 8, 9.
+
+## Purpose
+
+An owner who wants the company gone asks here, and the system makes the end safe: the owner gets **all the company's data in a .zip** before anything is deleted, and has **24 hours to desist**. Nothing is deleted when the owner asks.
+
+One job: *ask to erase this company, and confirm it with a code.* The page explains in plain words what will happen, takes the owner's choice of where the code goes, and takes the code. Then it shows the request as scheduled, where any owner can cancel it.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Explicando : abre a página
+    Explicando --> Aguardando_codigo : Receber código (POST purge, 202)
+    Aguardando_codigo --> Aguardando_codigo : Pedir novo código (POST purge de novo)
+    Aguardando_codigo --> Explicando : Mudar onde receber o código
+    Aguardando_codigo --> Registrando : código certo (POST /auth/company-purge-confirmations, 200)
+    Registrando --> Agendado : o app lê purge_at
+    Registrando --> Nao_registrado : 15 s sem purge_at
+    Nao_registrado --> Explicando : Pedir de novo
+    Agendado --> Explicando : Cancelar o pedido (qualquer dono)
+    Agendado --> Em_exportacao : passaram as 24 horas
+    Em_exportacao --> [*] : a companhia sai do ar; o arquivo é montado
+```
+
+What the system does after the code (not screens, but the page says it): the request is `Scheduled` for 24 hours later and every owner is told by e-mail and WhatsApp; for 24 hours the company works as usual and every member sees a banner (`purge-banner.md`); after 24 hours nobody opens the company and its integration keys stop working, `data_export` builds the .zip, and only when it is saved is every module's data deleted; the owner who asked is told when the file is ready, and downloads it in the app for 30 days (`screens/data_export/company-exports.md`).
+
+## Layout
+
+### Step 1, explaining and choosing (the active company, desktop)
+
+```
++------------------------------------------------------------------+
+| Dados da companhia / Apagar a companhia                          |
+| Apagar a companhia                                               |
+| Cerealista Boa Safra · CNPJ 12.345.678/0001-95                   |
+|                                                                  |
+| (!) Apagar é definitivo.                                         |
+|     Depois do prazo, os dados saem do Management. A única cópia  |
+|     fica no arquivo .zip que você vai baixar.                    |
+|                                                                  |
+| Como funciona                                                    |
+|  1. Você confirma o pedido com um código que enviamos para você. |
+|  2. Por 24 horas a companhia funciona como sempre. Todos os      |
+|     membros veem um aviso, e qualquer dono pode cancelar.        |
+|  3. Passadas as 24 horas, ninguém mais abre a companhia e as     |
+|     chaves de integração deixam de funcionar.                    |
+|  4. Reunimos os dados num arquivo .zip e só então apagamos tudo. |
+|  5. Você baixa o arquivo aqui, com a sua conta, por 30 dias.     |
+|     Depois ele é apagado.                                        |
+|                                                                  |
+| O que vai no arquivo                                             |
+|  Planilhas (CSV) da companhia, do estoque, da balança, do        |
+|  financeiro, do fiscal e da auditoria, e o XML e o PDF de cada   |
+|  nota fiscal. Vão também o e-mail e o celular dos membros.       |
+|  Não vão: o certificado digital, as chaves de integração, as     |
+|  sessões e os códigos.                                           |
+|  Guarde os XMLs das notas por 5 anos: é uma obrigação legal da   |
+|  empresa.                                                        |
+|  Só você poderá baixar o arquivo. Os outros donos são avisados.  |
+|                                                                  |
+| Onde você quer receber o código?                                 |
+| (•) WhatsApp   (14) •••••-1111                                   |
+| ( ) E-mail     l•••@fazenda.com.br                               |
+|                                                                  |
+|                        [ Cancelar ] [ Receber código ]           |
++------------------------------------------------------------------+
+```
+
+`max-w-2xl`, the Form template with a breadcrumb ("Dados da companhia / Apagar a companhia"; below 640 px a single link "Dados da companhia"). The warning at the top is an `Alert` (`warning`) with the sentence "Apagar é definitivo." as its title. "Como funciona" is an ordered list (`ol`). The sections "Como funciona" and "O que vai no arquivo" are `h2`s.
+
+### Step 2, the code
+
+```
++------------------------------------------------------------------+
+| Apagar a companhia                                               |
+| Confirme o pedido                                                |
+| Enviamos um código de 6 dígitos por WhatsApp para                |
+| (14) •••••-1111. O código vale por 10 minutos. Depois de         |
+| confirmado, você e os outros donos têm 24 horas para cancelar.   |
+|                                                                  |
+| Código de 6 dígitos                                              |
+| [ ][ ][ ][ ][ ][ ]                                               |
+| Ao digitar o último número, confirmamos sozinhos.                |
+|                                                                  |
+| Pedir novo código em 0:45                                        |
+| Receber em outro lugar                                           |
+|                                                                  |
+|                        [ Voltar ] [ Confirmar pedido ]           |
++------------------------------------------------------------------+
+```
+
+The explanation is replaced by the code step (the host owns the title, the description, and the buttons; `CodeConfirmation` owns the field, the countdown, and the errors, 6.11). "Receber em outro lugar" is the optional back link of 6.11: it goes to step 1 with the choice kept. The primary button is `destructive` (it schedules the end of the company), named "Confirmar pedido". The request's id is kept in the URL as `pedido` (`/companhia/apagar?pedido={id}`) so a reload stays on step 2; the id is not a secret, and it works only for the owner that asked.
+
+### Registering, then scheduled
+
+After the code is accepted the page shows an `Alert` (`info`, `role="status"`, with `Spinner`): "Código confirmado. Estamos registrando o pedido." (6.19). When the company answers with the date, the page shows:
+
+```
++------------------------------------------------------------------+
+| Apagar a companhia                                               |
+| +--------------------------------------------------------------+ |
+| | (!) Pedido registrado                                        | |
+| |     A companhia será apagada em 15/10/2026 às 14:30.         | |
+| |     Pedido por Luan Dias.                                    | |
+| +--------------------------------------------------------------+ |
+|                                                                  |
+| Até lá, a companhia funciona como sempre, e o que for registrado |
+| também vai no arquivo. Qualquer dono pode cancelar o pedido.     |
+| Depois do prazo, o pedido não pode mais ser cancelado.           |
+|                                                                  |
+|                                    [ Cancelar o pedido ]         |
++------------------------------------------------------------------+
+```
+
+This is also what any owner sees when opening `/companhia/apagar` while a purge is scheduled, even if they did not ask. "Pedido por {nome}" appears when the company response carries the name of who asked (Q55). The date and time are Brasília time. "Cancelar o pedido" (`outline`) opens the confirmation of `purge-banner.md`.
+
+### A removed company (`/companhias/removidas/{id}/apagar`)
+
+Bare layout, the title "Apagar os dados de {nome}", the breadcrumb "Companhias removidas / Apagar os dados". Same steps, with these differences:
+
+- The warning reads "Esta companhia já foi removida e ninguém a abre mais. Apagar os dados é definitivo: a única cópia fica no arquivo .zip que você vai baixar."
+- Step 2 of "Como funciona" reads "Passadas as 24 horas, reunimos os dados. Como a companhia já está fora de uso, não há aviso para os membros; qualquer dono pode cancelar em Companhias removidas." and the list has no sentence about the integration keys (they were revoked when it was removed).
+- The scheduled view lists "Preparando o arquivo" after the date, once the 24 hours are over, with the link "Dados exportados" (`/companhias/exportacoes`).
+- Reads and cancel use the routes of the removed company (below). The page is found from `removed-companies.md`.
+
+Phone (360 px): one column, the buttons stacked and full width at 44 px (the primary on top); the radio options are 44 px rows; the six code slots are 44 px (about 310 px with the gaps, as in `confirm.md`). The ordered list is `text-base`.
+
+## Components
+
+`PageHeader` with `Breadcrumb`, `Alert`, `Separator`, an ordered list, `FieldSet` with `RadioGroup`, `CodeConfirmation` (6.11, which holds `CodeInput`), `ConfirmDialog` (`simple`, to cancel), `Button`, `Spinner`, `Skeleton`, `RequirePermission` (owner).
+
+## Fields
+
+| Label | Type | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|
+| Onde você quer receber o código? | `RadioGroup` with two options: "WhatsApp" with the owner's celular masked, and "E-mail" with the owner's e-mail masked (from `GET /me`) | yes | "WhatsApp" (as in the sign-up, Q13; the person changes it in one tap) | none (one is always selected) | `channel` (`whatsapp` or `email`) |
+| Código de 6 dígitos | `CodeInput` inside `CodeConfirmation` | yes | empty; focus when step 2 opens | as in 6.11 | `code` (assumed name) |
+
+Masking: the e-mail keeps its first letter and the domain ("l•••@fazenda.com.br"); the celular keeps the area code and the last four digits ("(14) •••••-1111"). The code goes only to the owner's own contact; the screen never offers another destination. A person who has no celular on the account sees only the e-mail option.
+
+## Actions
+
+Routes follow the API's standard; the purge routes are in `backend/CLAUDE.md` and the module docs and are assumed until `openapi.json` has them (Q55).
+
+| Action | What it does | Call |
+|---|---|---|
+| Open the page | reads the company: if a purge is scheduled, the scheduled view shows; otherwise step 1 (or step 2 when `pedido` is in the URL) | `GET /company` (`purge_at`, who asked); for a removed company, the item of `GET /companies?removed=true` |
+| Receber código (step 1 submit; Enter) | asks the purge with the chosen channel. On 202 the request's id goes to the URL and step 2 opens, with the 60-second wait before another code can be asked | `POST /company/purge` `{ channel }` (party, request purge; owner only), or `POST /companies/{id}/purge` for a removed company |
+| Confirmar pedido (step 2 submit; also automatic on the 6th digit) | sends the request's id and the code. On 200 the page goes to "Registrando" | `POST /auth/company-purge-confirmations` `{ purge_request_id, code }` (auth, confirm company purge; assumed body) |
+| Pedir novo código | asks the purge again with the same channel (the new request replaces the one awaiting its code, and its code); the URL takes the new id; toast and helper as in 6.11 | `POST /company/purge` (or the removed company's) → 202 |
+| Receber em outro lugar (step 2 link) | back to step 1 with the choice kept | none |
+| Cancelar (step 1) | goes back to `/companhia` (or to `/companhias/removidas`) | none |
+| Cancelar o pedido (scheduled view) | the confirmation of `purge-banner.md` | `POST /company/purge/cancel` (party, cancel purge; any owner), or `POST /companies/{id}/purge/cancel` for a removed company |
+| Atualizar (after the wait) | asks the company again | `GET /company` |
+
+### After the code (6.19)
+
+The code is accepted at once (200), but the request is scheduled a moment later, when `party` handles the event. The page shows "Registrando", then asks the company again every 1.5 seconds, up to 10 times (about 15 seconds). When `purge_at` arrives, the scheduled view appears and a toast says "Pedido registrado. A companhia será apagada em {dd/mm/aaaa} às {HH:mm}." If it does not arrive, the `Alert` becomes `warning`: title "O pedido ainda não apareceu", text "Confirmamos o código, mas a companhia ainda não mostra a data. Pode ser só uma demora. Se não aparecer, peça de novo.", buttons "Atualizar" and "Pedir de novo" (back to step 1). It is the same wait as the contact change (`contact-change.md`).
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading | the real title; the skeleton of the warning, the list, and the radio group |
+| Step 1 | as in the layout |
+| Asking the code | "Pedindo código…" with `Spinner` on the button; the radio group disabled |
+| Step 2, waiting | as in the layout; the countdown "Pedir novo código em 0:45" |
+| Verifying | the slots disabled; "Confirmando…" with `Spinner` |
+| Wrong, expired, or used code (`invalid_code`) | as in 6.11: the slots clear, focus to the first slot, the API's message with the fallback "Código incorreto ou vencido. Confira os números ou peça um novo código." |
+| 422 `purge_already_scheduled` | the API's message, "Já existe um pedido para apagar esta companhia.", in an `Alert` (info); the page reads the company again and shows the scheduled view |
+| Registering | the `Alert` info above |
+| Not registered | the `Alert` warning above |
+| Scheduled | the view above |
+| Canceled | after "Cancelar o pedido": toast "Pedido cancelado."; the page returns to step 1 with the company's data read again |
+| 403 | `ForbiddenState` for a page; for an action, a toast with the API's message |
+| 404 `not_found` (the removed company is gone, or the request) | `Not found` state (6.7): "Voltar para companhias removidas" (or "Voltar para a companhia") |
+| 429 `too_many_requests` | `Alert` destructive: "Muitas tentativas. Aguarde um minuto." |
+| Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo."; the typed code stays |
+| Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
+
+The page never says the code was "enviado" as a fact: the API answers 202 even when it sent nothing because a limit was reached (6.11).
+
+## Responsive
+
+360 px as above. The warning is the first and largest block; "Como funciona" is `text-base`. With the on-screen keyboard open the code step scrolls and the focused slot is not hidden.
+
+## Accessibility
+
+- `h1` "Apagar a companhia" (`<title>` "Apagar a companhia · {APP_NAME}"); the step's title is an `h2`; the steps are announced politely ("Passo 2 de 2: confirme o pedido").
+- Focus: the first radio on step 1; the first code slot when step 2 opens; the scheduled view's heading when it appears; the button that opened a dialog after it closes.
+- The warning is a visible `Alert`, not only a color; "Apagar é definitivo" is its title in text. The destructive button has the verb "Confirmar pedido", not only a color.
+- The countdown is `aria-hidden` and re-announced every 10 seconds (6.11).
+- The date and time of the scheduled view are text; they are repeated in the banner.
+
+## Acceptance criteria covered
+
+From `docs/product/features/company-data-export.md`:
+
+| AC | Where |
+|---|---|
+| AC-1 (asking returns 202, nothing changes in the company, and a code goes to the owner's e-mail or WhatsApp) | step 1 → step 2; "Receber código" |
+| AC-2 (a `Restricted` member cannot ask: 403) | the section on `/companhia` and this page are owner only; `ForbiddenState` |
+| AC-3 (with the right code the request is scheduled for 24 hours later and every owner is told) | "Registrando" → the scheduled view with the date and time; the owners are told by the system |
+| AC-4 (a wrong or expired code is `invalid_code`, nothing is scheduled) | the state `invalid_code` |
+| AC-5 (a scheduled purge shows `purge_at`; everyone keeps working) | the scheduled view and `purge-banner.md` |
+| AC-6 (any owner cancels within 24 hours) | "Cancelar o pedido" |
+| AC-7 (another owner asking again: `purge_already_scheduled`) | the state `purge_already_scheduled`; the section on `/companhia` shows the scheduled block instead of the button |
+| AC-9 (after 24 hours nobody opens the company, and it cannot be canceled anymore) | the sentence under the scheduled view; the dialog of `purge-banner.md` |
+| #22 (a removed company is purged by its owners, from their list of removed companies) | the route `/companhias/removidas/{id}/apagar` |
+| AC-8, AC-10, AC-11, AC-12 to AC-16 | the system and `screens/data_export/company-exports.md` |
+
+## Open points
+
+- The shape of the purge request in the company's responses (`purge_at`, who asked, the status, for a removed company too) is assumed (Q55). The body of `POST /auth/company-purge-confirmations` (`purge_request_id`, `code`) is assumed.
+- A request awaiting its code is not returned by the company, so after the 10 minutes of the code (or a reload without `pedido`) the owner asks again.
+- The default channel is WhatsApp, as at sign-up (Q59).
+- Keeping both "Remover a companhia" and "Apagar a companhia" (Q58).
+- If whoever asked is no longer an owner when the 24 hours end, the request is canceled by the system and the owners are told (AC-8): the page shows nothing for it; the banner disappears (`purge-banner.md`).

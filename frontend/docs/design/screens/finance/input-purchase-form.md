@@ -127,4 +127,4 @@ None (no feature spec). Derived from `InputPurchase`: at least one item of a pro
 ## Open points
 
 - The body of the request and the quantity unit of each product (Q15, Q34) are in `design-system.md`, 14.2.
-- Attaching the nota's XML or PDF belongs to `fiscal` (#11) and is not in this form.
+- Attaching the nota's XML or PDF belongs to `fiscal` (#11) and is not in this form: it is done from the purchase's page, in the block "Notas fiscais" (`input-purchase.md`), or from the notes list.

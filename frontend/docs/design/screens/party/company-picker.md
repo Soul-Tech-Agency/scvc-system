@@ -104,8 +104,9 @@ None. Each row is a choice.
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived: `GET /companies` lists only the companies the user is a member of, and removed ones are not listed (the list of removed companies belongs to a later feature, #22, and is not designed here).
+None (no feature spec). Derived: `GET /companies` lists only the companies the user is a member of, and removed ones are not listed (the removed companies the user owns have their own page, `removed-companies.md`, #22).
 
 ## Open points
 
-- The role in each row needs the member's role in the `GET /companies` items. See Q1 in `design-system.md`, section 14; without it, the row omits the role badge.
+- Q1 is answered by the API: each `GET /companies` item carries `membership { member_id, role, permissions }`, so the row shows the role badge.
+- Under the list (and in the empty state) the page offers two links for what happens to a company after it is gone: "Companhias removidas" (`/companhias/removidas`, `removed-companies.md`), shown when the user owns a removed company, and "Dados exportados" (`/companhias/exportacoes`, `screens/data_export/company-exports.md`), shown when the user has an export being built or ready. Both use the reads of the shell (3.7).

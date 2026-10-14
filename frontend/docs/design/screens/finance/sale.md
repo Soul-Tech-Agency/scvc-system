@@ -67,7 +67,7 @@ Phone (360 px): the status block comes first and is the largest thing on the pag
 
 ## Components
 
-`PageHeader` with `Breadcrumb`, `Alert` (the status block, with `AlertTitle` as an `h2`), `Badge` (6.9), `LabeledValue` (`dl`), `Table`, `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (define buyer and price), `ConfirmDialog` (`simple`: cancelar venda), `ReverseMovementDialog` (`components/shared`), `PartnerCombobox`, `ContractSelect`, `MoneyInput`, `Skeleton`, `RequirePermission`.
+`PageHeader` with `Breadcrumb`, `Alert` (the status block, with `AlertTitle` as an `h2`), `Badge` (6.9), `LabeledValue` (`dl`), `Table`, `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (define buyer and price), `ConfirmDialog` (`simple`: cancelar venda), `ReverseMovementDialog` (`components/shared`), `OperationInvoices` (`components/shared`, the block "Notas fiscais"), `PartnerCombobox`, `ContractSelect`, `MoneyInput`, `Skeleton`, `RequirePermission`.
 
 ## Header
 
@@ -136,6 +136,10 @@ The last row, "Valor da parte com preço", is the sum of the items that have one
 | Conta a receber | the description as a link to `/financeiro/contas-a-receber/{id}` with its value and situation badge. For a sale priced by fixations there is no conta of its own: "O valor está na conta da fixação:" and one line per fixation that priced an item. "Ainda não há: ela nasce quando a venda tiver comprador e preço." while Pendente | `title`, `items[].fixation.receivable` |
 | Movimento | "Ver o movimento" (a link with `movement:read`) | `movement` |
 | Ticket | "Ver o ticket {código}" (a link with `ticket:read`; a grain merchant only) | `ticket` |
+
+### Notas fiscais
+
+The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal/issue-invoice-dialog.md`), for `operation="sale"`. It lists the notes issued for this sale and has the button "Emitir nota fiscal" (owner or `invoice:create`), enabled only when the sale is Precificada and has no note Processando or Autorizada. It is drawn for a member who is an owner or holds `invoice:read` or `invoice:create`; for anyone else it is absent. The sale gives the block its buyer (id and name), product, quantity text, and whether it is Precificada; the dialog and the refusals are in the fiscal spec. The block is not part of the status block: a sale is Precificada without a note, and the note is the fiscal side of it.
 
 ### Como corrigir
 
@@ -223,6 +227,7 @@ Routes follow the API's standard and are assumed until `openapi.json` has them.
 | Lançar lousa | opens the dialog of `board-prices.md` | `POST /board-prices` |
 | Registrar fixação no contrato | goes to the contract | none |
 | Ver o ticket; Ver o movimento; Ver as contas; Ver histórico | navigate | none |
+| Emitir nota fiscal; ver as notas da venda | the block "Notas fiscais" and its dialog | `GET /invoices?operation=sale&operation_id={id}&direction=issued`, `POST /invoices/issue` (fiscal; `screens/fiscal/issue-invoice-dialog.md`) |
 
 ## What the response must carry
 

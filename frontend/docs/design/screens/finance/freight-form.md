@@ -94,6 +94,10 @@ The module lets any field but the ticket change. The form follows it, with two c
 - **A freight whose conta has a baixa is read-only,** with an `Alert` (info): "A conta a pagar deste frete já tem baixa, então o frete não pode mudar. Para mudá-lo, estorne a baixa na conta." and the link "Ver a conta a pagar". The module refuses the update then (`title_has_settlements`). A freight the company does not pay has no conta and is always editable.
 - Changing the value or the due date of a freight that the company pays recalculates it and updates the conta; the helper under the save button says "A conta a pagar do frete é atualizada junto."
 
+## Notas fiscais do frete (edit mode)
+
+The freight has no detail page, so in edit mode, under the form and the buttons, the page shows the block `OperationInvoices` (`components/shared`, specified in `screens/fiscal/issue-invoice-dialog.md`) for `operation="freight"`: the carrier's CT-e (or another note) attached to this freight, and the button "Anexar nota" (owner or `invoice:create`), which opens `screens/fiscal/invoice-attach-form.md` with the freight already set as the link and returns here. It is drawn for a member who is an owner or holds `invoice:read` or `invoice:create`; a new freight, not yet saved, has no block. A freight whose conta has a baixa is read-only, but its block still lets a note be attached: the note is a record, not a change to the freight.
+
 ## Actions
 
 Routes follow the API's standard and are assumed until `openapi.json` has them.

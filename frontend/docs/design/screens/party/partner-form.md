@@ -57,7 +57,7 @@ Register a partner with what is needed to do business and, optionally, what is n
 | CPF ou CNPJ | `DocumentInput` | CPF `000.000.000-00` or CNPJ `AA.AAA.AAA/AAAA-00` | yes | empty | "Informe um CPF ou CNPJ." · "CPF inválido. Confira os números." · "CNPJ inválido. Confira os caracteres." · "Documento incompleto. Um CPF tem 11 caracteres e um CNPJ tem 14." | `document` (no punctuation, uppercase) |
 | Telefone | `PhoneInput` | `(00) 0000-0000` or `(00) 00000-0000` | yes | empty | "Informe o telefone com DDD." · "Confira o telefone. Exemplo: (14) 99999-9999." | `phone` (`+55…`) |
 | Tipo de parceiro | group of `Checkbox`: Cliente (`customer`), Produtor (`producer`), Transportadora (`carrier`), Cerealista (`grain_merchant`), Motorista (`driver`) | none | at least one | none checked | "Escolha pelo menos um tipo." | `types` (no duplicates) |
-| Inscrição estadual (opcional) | text; typing keeps only digits, or the word ISENTO in uppercase | digits only | no | empty | "Use só números ou escreva ISENTO." | `state_registration` |
+| Inscrição estadual (opcional) | text; typing keeps only digits, or the word ISENTO in uppercase | digits only | no | empty | "Use só números ou escreva ISENTO." | `state_registration` (`null` in the `PATCH` clears it) |
 | Isento | `Checkbox` beside the field; checked sets the value to `ISENTO` and disables the text field; unchecked clears it | — | no | unchecked | — | `state_registration` (`ISENTO`) |
 | CEP | `CepInput` | `00000-000` | when the address has any field | empty | "Informe o CEP." · "CEP inválido. Use 8 números." | `address.zip` (8 digits) |
 | Rua | text, `autocomplete="address-line1"` | none | when the address has any field | empty | "Informe a rua." | `address.street` |
@@ -83,7 +83,7 @@ Register a partner with what is needed to do business and, optionally, what is n
 |---|---|---|
 | Cadastrar parceiro (submit; Enter) | on 201: toast "Parceiro cadastrado.", back to `/parceiros` | `POST /partners` (party, partner register) |
 | Salvar e cadastrar outro (new only) | saves, toast "Parceiro cadastrado.", empties the form, focus on "Nome" | `POST /partners` |
-| Salvar (edit) | sends only the changed fields; the address goes as a whole when any of its fields changed, and as an empty address when it was cleared (assumed shape); toast "Alterações salvas."; back to `/parceiros` | `PATCH /partners/{id}` (party, partner update) |
+| Salvar (edit) | sends only the changed fields. The address goes as a whole object when any of its fields changed, and as `address: null` when "Limpar endereço" emptied it; an inscrição estadual that was emptied goes as `state_registration: null`; a field that did not change is not sent. Toast "Alterações salvas."; back to `/parceiros` | `PATCH /partners/{id}` (party, partner update; `UpdatePartnerBody` in `openapi.json`) |
 | Remover parceiro (edit) | `simple` `ConfirmDialog` as in `partners.md`; success toast "Parceiro removido." and back to the list | `DELETE /partners/{id}` |
 | Cancelar | back to `/parceiros`; with unsaved changes, asks "Descartar as alterações?" | none |
 
@@ -94,7 +94,8 @@ Register a partner with what is needed to do business and, optionally, what is n
 | Loading (edit) | the real title area, then skeleton blocks for the fields |
 | Submitting | "Cadastrando…" or "Salvando…" on the button; the form disabled |
 | 422 `invalid` | the API's message under the field in `field`; a field of the address opens the block; a field not in the form goes to an `Alert` at the top |
-| 409 `conflict` | under the document: the API's message when specific; with the generic one, "Já existe um parceiro com este CPF ou CNPJ." |
+| 409 `partner_document_in_use` (on register and on update; the 409 has no `field`) | under "CPF ou CNPJ", with the focus on it: the API's message, "Já existe um parceiro com este CPF ou CNPJ nesta companhia." |
+| 409 `conflict` (on update: the partner was changed at the same time) | `Alert` destructive at the top: the API's message with the button "Atualizar", which loads the partner again |
 | Not found (edit) | the not-found state (6.7), "Voltar para parceiros" |
 | Read-only (edit without `partner:update`) | the fields as `LabeledValue`s, no buttons except "Voltar", and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
 | No permission | `ForbiddenState` |
@@ -119,5 +120,5 @@ None (no feature spec). Derived: at least one type, no duplicates; unique docume
 
 ## Open points
 
-- The municipality source (bundled list or an API route) and the exact shape of clearing an address in a `PATCH` are not documented (Q6).
+- The municipality list is bundled with the app (Q6, decided; the API has no route for it). Clearing an address and clearing the inscrição estadual are `null` in the `PATCH` (`openapi.json`); they are no longer assumed.
 - Whether a partner's phone can be a landline is assumed yes (10 or 11 digits).

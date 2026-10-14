@@ -79,12 +79,13 @@ The success toast does not promise a message to the person: the notification tha
 | Submitting | "Adicionando…" or "Salvando…" on the button; the form disabled |
 | 422 `user_not_found` | under the contact field: the API's "Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar primeiro." Focus goes to the field |
 | 422 `invalid` | the API's message under the field in `field` |
-| 409 `conflict` (the person is already a member, or the company changed meanwhile) | `Alert` destructive at the top: the API's message when specific; with the generic one, "Esta pessoa já pode ser membro da companhia, ou a lista mudou. Confira os membros e tente de novo." with the link "Ver membros" |
+| 409 `member_already_exists` (add only; the 409 has no `field`) | under the contact field, with the focus on it: the API's message, "Esta pessoa já é membro da companhia.", and the link "Ver membros" |
+| 409 `conflict` (the company was changed at the same time) | `Alert` destructive at the top: the API's message with the button "Atualizar", which loads the company's members again |
 | 403 `forbidden` (privilege escalation, making an owner) | `Alert` destructive with the API's message "Você não tem permissão para esta ação." The matrix and the role are refreshed from the server |
 | Error loading (edit) | `Alert` destructive with "Tentar de novo" |
 | Not found (edit) | the not-found state (6.7), "Voltar para membros" |
 | No permission | `ForbiddenState`; with only `member:read` in edit mode, the read-only variant with `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
-| Edit of the last owner's role | the API refuses; its message appears in the `Alert` |
+| 422 `last_owner` (edit: the last owner would be demoted) | `Alert` destructive at the top with the API's message, "A companhia precisa ter pelo menos um dono."; the role card goes back to "Dono" |
 
 ## Responsive
 
@@ -106,12 +107,13 @@ From `docs/product/features/add-member.md`, as far as the screen is concerned:
 - **AC-3** a contact with no confirmed account: the `user_not_found` message under the field.
 - **AC-4** a restricted member cannot grant more than they hold: disabled cells in the matrix; the API's refusal is shown if it happens anyway.
 - **AC-5** a restricted member cannot add an owner: the "Dono" card is disabled for them.
-- **AC-6** adding an existing member: the 409 `Alert`.
+- **AC-6** adding an existing member: the 409 `member_already_exists` under the contact field.
 
 AC-7 to AC-9 (messages sent to the person, the audit) are not screen behavior.
 
 ## Open points
 
-- The catalog of permissions for the matrix, and the data of the editor's own permissions, are not exposed by any documented route (Q1 and Q2 in `design-system.md`, section 14).
+- The editor's own permissions come with the company (`membership { member_id, role, permissions }` on `GET /company`, Q1, answered). The catalog of permissions for the matrix is still not in `openapi.json` (Q2: `GET /permissions`).
+- In edit mode the person's name, e-mail, and celular come from `GET /members/{id}` (flat `name`, `email`, `phone`, Q3, answered).
 - Whether a `Restricted` member with no permission at all is valid is not in the docs; the screen lets it through and the API decides (Q14).
 - Whether an editor may remove a permission they do not hold themselves (from someone else's list) is not in the docs; the screen keeps such permissions checked and disabled (Q14).

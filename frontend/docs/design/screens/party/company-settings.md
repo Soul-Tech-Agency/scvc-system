@@ -30,12 +30,20 @@ Show the company's identity, let whoever may change its name do it, let any memb
 | ---------------------------------------------------------------- |
 | Remover a companhia                       (only for owners)      |
 |   Ninguém mais consegue abrir a companhia e as chaves de         |
-|   integração dela deixam de funcionar.                           |
+|   integração dela deixam de funcionar. Os dados continuam        |
+|   guardados.                                                     |
 |                                    [ Remover companhia ]         |
+| ---------------------------------------------------------------- |
+| Apagar a companhia                        (only for owners)      |
+|   Os dados são reunidos num arquivo .zip para você e saem do     |
+|   sistema. Você tem 24 horas para desistir.                      |
+|                                    [ Apagar a companhia ]        |
 +------------------------------------------------------------------+
 ```
 
-`max-w-2xl`. Sections are separated by `Separator`, with an `h2` each. The danger section has a `border-destructive/40` outline around its content (a bordered block, not a card) and the destructive button.
+`max-w-2xl`. Sections are separated by `Separator`, with an `h2` each. The two danger sections ("Remover a companhia" and "Apagar a companhia") each have a `border-destructive/40` outline around their content (a bordered block, not a card) and a destructive button. "Remover" takes the company out of use and keeps its data; "Apagar" is the permanent end, with the export (`company-purge.md`). The second section is drawn only for an owner.
+
+While a purge is scheduled, the section "Apagar a companhia" is replaced by a block that says so (the date and time, who asked) and has the button "Cancelar o pedido" (`purge-banner.md`, which also shows the banner to every member).
 
 ## Components
 
@@ -48,7 +56,7 @@ Show the company's identity, let whoever may change its name do it, let any memb
 | Nome da companhia | text, `autocomplete="organization"` | none | yes | the current name | "Informe o nome da companhia." | `name` (`PATCH /company`, only when changed) |
 | CPF / CNPJ | read-only `LabeledValue`; the label is "CPF" or "CNPJ" by the document's length | masked display | — | — | — | `document` |
 | Tipo | read-only `Badge` ("Fazenda" or "Cerealista") | — | — | — | — | `kind` |
-| Seu perfil | read-only `Badge` ("Dono" or "Restringido") | — | — | — | — | the member's role (see open points) |
+| Seu perfil | read-only `Badge` ("Dono" or "Restringido") | — | — | — | — | `membership.role` of `GET /company` |
 
 Without `company:update` (and not an owner), the name is also a `LabeledValue`, the "Salvar" button is absent, and an `Alert` info says "Você pode ver estes dados, mas não pode alterá-los."
 
@@ -57,8 +65,10 @@ Without `company:update` (and not an owner), the name is also a `LabeledValue`, 
 | Action | What it does | Call |
 |---|---|---|
 | Salvar | renames; toast "Alterações salvas."; the company switcher in the header updates | `PATCH /company` `{ name }` (party, company update) |
-| Deixar a companhia | opens a `simple` `ConfirmDialog`: title "Deixar a companhia {nome}?", text "Você perde o acesso a ela. Para voltar, um dono precisa adicionar você de novo.", buttons "Cancelar" and "Deixar a companhia". On success: toast "Você deixou {nome}.", clears the active company and the cache, goes to `/companhias`. If the person is the last owner, the API refuses; its message shows in an `Alert` inside the dialog | `DELETE /members/{id}` with the person's own member id (party, member remove) |
-| Remover companhia (owner only) | opens a `strong` `ConfirmDialog`: title "Remover a companhia {nome}?"; text "A companhia some da lista de todos os membros, ninguém mais consegue abri-la e as chaves de integração dela deixam de funcionar."; field "Para confirmar, digite o nome da companhia"; buttons "Cancelar" and "Remover companhia" (destructive, disabled until the text matches). On success: toast "Companhia removida.", clears the active company and the cache, goes to `/companhias` | `DELETE /company` (party, company remove) |
+| Deixar a companhia | opens a `simple` `ConfirmDialog`: title "Deixar a companhia {nome}?", text "Você perde o acesso a ela. Para voltar, um dono precisa adicionar você de novo.", buttons "Cancelar" and "Deixar a companhia". On success: toast "Você deixou {nome}.", clears the active company and the cache, goes to `/companhias`. If the person is the last owner, the API refuses with 422 `last_owner`; its message, "A companhia precisa ter pelo menos um dono.", shows in an `Alert` inside the dialog, which stays open with "Fechar" as its only button and the line "Torne outra pessoa dona antes, ou apague a companhia." | `DELETE /members/{id}` with the person's own member id, `membership.member_id` of `GET /company` (party, member remove) |
+| Remover companhia (owner only) | opens a `strong` `ConfirmDialog`: title "Remover a companhia {nome}?"; text "A companhia some da lista de todos os membros, ninguém mais consegue abri-la e as chaves de integração dela deixam de funcionar. Os dados continuam guardados: para apagá-los de vez, peça em Companhias removidas."; field "Para confirmar, digite o nome da companhia"; buttons "Cancelar" and "Remover companhia" (destructive, disabled until the text matches). On success: toast "Companhia removida.", clears the active company and the cache, goes to `/companhias` | `DELETE /company` (party, company remove) |
+| Apagar a companhia (owner only) | goes to `/companhia/apagar`, the page that explains what happens and asks for the code (`company-purge.md`). It opens no dialog: the code is the confirmation | none |
+| Cancelar o pedido (owner only; only while a purge is scheduled) | opens the `simple` `ConfirmDialog` of `purge-banner.md` | `POST /company/purge/cancel` |
 
 ## States and texts
 
@@ -70,6 +80,7 @@ Without `company:update` (and not an owner), the name is also a `LabeledValue`, 
 | Saving | "Salvando…" on the button, the name field disabled |
 | 422 `invalid` | the API's message under the name |
 | 409 `conflict` | `Alert` destructive: the API's message ("Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente.") with a "Atualizar" button that reloads the data |
+| 422 `last_owner` (leaving) | the `Alert` inside the dialog described in "Actions" |
 | 403 | toast with the API's message; the page reloads the member's permissions |
 | Leaving or removing | the dialog shows the pending label ("Saindo…", "Removendo…"); on error the dialog stays open with the API's message |
 | Success | the toasts above |
@@ -90,6 +101,7 @@ None (no feature spec). Derived: only the name changes; the document and kind ar
 
 ## Open points
 
-- The member's own role and member id (needed for the "Seu perfil" row and for "Deixar a companhia") must come with `GET /company` (and `GET /companies`). See Q1 in `design-system.md`, section 14.
-- What happens to the removed company's data, and how the owners later ask for it to be purged or exported, belongs to #14 and #22 and is not promised in the texts (Q11).
-- The scheduled-purge banner (#14) goes to the shell's banner slot, not to this page.
+- Q1 is answered by the API: the member's own role and member id come as `membership { member_id, role, permissions }` on `GET /company` and on each item of `GET /companies`.
+- The purge (#14) and the list of removed companies (#22) now have screens: `company-purge.md`, `removed-companies.md`, and `screens/data_export/company-exports.md`. The texts of this page may now say "apagar", which Q11 had kept out until the purge existed.
+- Having both "Remover a companhia" and "Apagar a companhia" on one page can confuse; the texts of each say what the other does not (Q58).
+- The scheduled-purge banner is in the shell's banner slot (`purge-banner.md`), not on this page; this page only shows the block that replaces "Apagar a companhia" while a purge is scheduled.

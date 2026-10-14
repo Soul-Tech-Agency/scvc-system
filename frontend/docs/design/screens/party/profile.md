@@ -68,7 +68,7 @@ While a contact change is being applied (see `contact-change.md`, "After the con
 | Atualizar (in the "ainda não mudou" warning) | asks the profile again | `GET /me` |
 | Remover minha conta | opens a `strong` `ConfirmDialog`: title "Remover sua conta?"; text "Você perde o acesso a todas as companhias e não consegue mais entrar com este e-mail ou celular."; field "Para confirmar, digite REMOVER"; buttons "Cancelar" and "Remover minha conta" (destructive). On success, the session is already ended by the system: the app clears the cache and `active_company_id` and goes to `/entrar?motivo=conta-removida` | `DELETE /me` (party, user remove) |
 
-If the person is the only owner of any company, the API refuses and its message shows in an `Alert` inside the dialog (the screen cannot know this beforehand). The dialog then stays open with only "Fechar" as an action, and the text under the message sends the person to fix it: "Passe a posse para outra pessoa em Membros, ou remova a companhia em Dados da companhia." (when the screen has an active company).
+If the person is the only owner of any company, the API refuses with 422 `last_owner` and its message ("A companhia precisa ter pelo menos um dono.") shows in an `Alert` inside the dialog (the screen cannot know this beforehand; the response does not name the company). The dialog then stays open with only "Fechar" as an action, and the text under the message sends the person to fix it: "Passe a posse para outra pessoa em Membros, ou remova a companhia em Dados da companhia." (when the screen has an active company).
 
 ## States and texts
 

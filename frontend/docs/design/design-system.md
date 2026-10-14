@@ -262,7 +262,7 @@ The light amber of `chart-2` and `sidebar-primary` had to go well below the bran
 
 ### 2.2 Typography
 
-IBM Plex Sans for everything; IBM Plex Mono only for secrets that are copied (the integration key), for identifiers that are copied into another system (a scale's identifier, `screens/weighing/scale-form.md`), and for the raw JSON block of the audit detail (`screens/audit/change-record.md`). Loaded with `next/font/google` (`IBM_Plex_Sans` weights 400, 500, 600, 700; `IBM_Plex_Mono` weight 400), `subsets: ['latin']`, `display: 'swap'`, exposed as `--font-plex-sans` and `--font-plex-mono`. `<html lang="pt-BR">`.
+IBM Plex Sans for everything; IBM Plex Mono only for secrets that are copied (the integration key), for identifiers that are copied into another system (a scale's identifier, `screens/weighing/scale-form.md`; the access key of a nota fiscal, `screens/fiscal/invoice.md`), and for the raw JSON block of the audit detail (`screens/audit/change-record.md`). Loaded with `next/font/google` (`IBM_Plex_Sans` weights 400, 500, 600, 700; `IBM_Plex_Mono` weight 400), `subsets: ['latin']`, `display: 'swap'`, exposed as `--font-plex-sans` and `--font-plex-mono`. `<html lang="pt-BR">`.
 
 | Use | Class | Size / line | Weight |
 |---|---|---|---|
@@ -318,7 +318,7 @@ Three layouts exist. Nothing else is allowed.
 | Layout | Used by | Contains |
 |---|---|---|
 | **Public** | `/entrar`, `/cadastro`, `/confirmar` | brand mark, one centered card |
-| **Bare** | `/companhias`, `/companhias/nova`, and `/perfil*` while there is no active company | header with brand mark and user menu; no sidebar, no company switcher; the connection banner (3.4) |
+| **Bare** | `/companhias`, `/companhias/nova`, and `/perfil*` while there is no active company; `/companhias/removidas`, `/companhias/removidas/{id}/apagar`, and `/companhias/exportacoes` always (3.7) | header with brand mark and user menu; no sidebar, no company switcher; the connection banner (3.4) |
 | **App** | everything else, with an active company | sidebar, header with company switcher and user menu, banner slot, content |
 
 The shell decides which one to render from `GET /me` and the active company: no session is a redirect to `/entrar?retorno={path}`; a session without an active company in a company page opens the picker (`/companhias`).
@@ -387,9 +387,9 @@ The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does th
 | `href` | pt-BR path |
 | `icon` | lucide icon |
 | `kinds` | company kinds that see it (`farm`, `grain_merchant`), copied from the module's `COMPANY_KINDS` |
-| `requires` | the permission that makes it visible (`partner:read`), or none when every member sees it; a list means any one of them is enough |
+| `requires` | the permission that makes it visible (`partner:read`), or none when every member sees it; a list means any one of them is enough; the word `owner` means only an owner sees it (the fiscal profile) |
 
-An item shows only when the active company's `kind` is in `kinds` **and** the member is an owner or holds `requires` (any of them, when it is a list). A group with no visible item is not rendered.
+An item shows only when the active company's `kind` is in `kinds` **and** the member is an owner or holds `requires` (any of them, when it is a list); with `requires: owner`, only an owner. A group with no visible item is not rendered.
 
 ### 3.3 Header
 
@@ -400,7 +400,7 @@ An item shows only when the active company's `kind` is in `kinds` **and** the me
 3. Space.
 4. `UserMenu`.
 
-**CompanySwitcher** (`Popover` + `Command`). The trigger is an outline `Button` showing the company name (truncated at 240 px, full name in `title`) and a `ChevronsUpDown` icon; from 768 px a small neutral `Badge` with the kind ("Fazenda" or "Cerealista") sits between. The popover lists the user's companies (`GET /companies`): name, kind, and the document masked in `text-muted-foreground`; the active one has a `Check`. With more than 5 companies, a search field appears at the top ("Buscar companhia"). At the bottom, after a `Separator`, the item "Criar companhia" (`Plus`) goes to `/companhias/nova`.
+**CompanySwitcher** (`Popover` + `Command`). The trigger is an outline `Button` showing the company name (truncated at 240 px, full name in `title`) and a `ChevronsUpDown` icon; from 768 px a small neutral `Badge` with the kind ("Fazenda" or "Cerealista") sits between. The popover lists the user's companies (`GET /companies`): name, kind, and the document masked in `text-muted-foreground`; the active one has a `Check`. With more than 5 companies, a search field appears at the top ("Buscar companhia"). At the bottom, after a `Separator`, the item "Criar companhia" (`Plus`) goes to `/companhias/nova`. Under it, "Companhias removidas" (`Archive`) goes to `/companhias/removidas`; it is shown only when the user owns at least one removed company (3.7).
 
 Choosing another company: store its id in `localStorage` (`active_company_id`), clear the query cache, go to `/`, and announce "Companhia ativa: {nome}" in a polite live region. No confirmation, no toast. Choosing the active one only closes the popover. With a single company the switcher still opens (to offer "Criar companhia").
 
@@ -413,6 +413,7 @@ The same list is used by the `CompanyPickerDialog` that opens on `400 company_re
 | (label block) | full name, and the e-mail below in `text-muted-foreground`, truncated |
 | Meu perfil | `/perfil` |
 | Minhas sessões | `/perfil/sessoes` |
+| Dados exportados | `/companhias/exportacoes`; shown only when the user has an export being built or ready (3.7) |
 | Sair | ends the current session (`DELETE /auth/sessions/current`), clears the cache and `active_company_id`, goes to `/entrar` |
 
 There is no theme item: the colors follow the system (see 2.1).
@@ -422,6 +423,14 @@ There is no theme item: the colors follow the system (see 2.1).
 A region right under the header, above the page, for notices that concern the whole company and every screen (for example, a company scheduled to be erased). Empty in the foundation: nothing renders and it takes no space. A banner is an `Alert` (`role="status"`), full width, with an icon, one sentence, and at most one action. Later specs add banners to this slot; a screen never draws its own company-wide banner.
 
 The only banner the shell owns is the connection one: when the browser goes offline, `Alert` (`warning`) "Sem conexão com a internet. Você pode ver o que já carregou, mas não pode salvar." It disappears when the connection returns. It shows in the Bare layout too (the company picker, creating a company, the profile with no active company), right under its header, not only in the App layout.
+
+**Catalog and order.** Several banners can show at once. They stack with 8 px between them, in this order, and none of them can be dismissed: each goes away when its cause does. A banner's action is an `outline` `sm` `Button` inside the `Alert` (to the right of the sentence on desktop; under it, full width at 44 px, on phones).
+
+| Order | Banner | Who sees it | Variant | Spec |
+|---|---|---|---|---|
+| 1 | Connection | everyone, in both layouts | `warning` | this section |
+| 2 | Company to be erased | every member of the company (App layout); the owners also get the button | `warning` | `screens/party/purge-banner.md` |
+| 3 | Digital certificate expiring or expired | the owners of the company (App layout) | `info`, `warning`, or `destructive` | `screens/fiscal/certificate-expiry-notice.md` |
 
 ### 3.5 Page templates
 
@@ -463,6 +472,17 @@ The `<title>` of each page is "{Page} · {APP_NAME}". Each page has exactly one 
 ```
 
 Background `bg-background`. The card has `border` and no shadow from 640 px; below 640 px the card has no border and no background (the form sits on the page) with 16 px padding, and the content starts at the top, not vertically centered, so the on-screen keyboard never hides the field. From 1024 px the card is centered both ways.
+
+### 3.7 Pages about companies that are not in use
+
+Three pages concern companies the person does not work in now, so they always use the **Bare** layout, even when there is an active company: `/companhias/removidas` and `/companhias/removidas/{id}/apagar` (the removed companies the user owns, and the request to erase one's data; `screens/party/removed-companies.md`, `company-purge.md`) and `/companhias/exportacoes` (the .zip of a company that was erased; `screens/data_export/company-exports.md`). They have a `Breadcrumb` whose first item is "Companhias" (`/companhias`). When there is an active company, the Bare header also shows the `ghost` link "Voltar para {nome da companhia}" (`/`), so the person is never stranded without a sidebar.
+
+The shell offers the way into them only when they have something to show, so most people never see them:
+
+- **"Companhias removidas"** (in the company switcher and as a link on the company picker) when `GET /companies?removed=true&per_page=1` has a total above 0.
+- **"Dados exportados"** (in the user menu and as a link on the company picker) when `GET /company-exports` has at least one export `building` or `ready`.
+
+Both reads happen once after the first paint, with `staleTime` 5 minutes, refreshed after the person removes a company, asks for a purge, or opens either page. An error or a slow answer hides the entry and shows nothing: the pages are also reachable by their address.
 
 ---
 
@@ -531,6 +551,18 @@ Entries defined by the finance and contract specs (backlog #9 and #10). `finance
 | Financeiro | Configurações | `/financeiro/configuracoes` | `SlidersHorizontal` | any of `sale:read`, `withdrawal:read` |
 
 The settings page has no permission of its own in the module (any member may read it, only an owner changes it); the entry shows to the members who work with sales and withdrawals, so a member with no finance permission does not see a menu item that leads nowhere.
+
+Entries defined by the fiscal specs (backlog #11 to #13); the group serves both company kinds. The order is the one below: the daily work first, the set-up after it. "Perfil fiscal" is owner only (`requires: owner`, 3.2). The icons may be aliases in the installed `lucide-react`.
+
+| Group | Label | Route | Icon | Visible when |
+|---|---|---|---|---|
+| Fiscal | Notas | `/fiscal/notas` | `FileText` | `invoice:read` |
+| Fiscal | Regras fiscais | `/fiscal/regras` | `Grid3x3` | `tax_rule:read` |
+| Fiscal | Perfis de cliente | `/fiscal/perfis` (opens the first of Perfis and Parceiros the member may read, as Códigos da balança does) | `UserRoundCog` | any of `tax_profile:read`, `partner_tax_profile:read` |
+| Fiscal | NCM dos produtos | `/fiscal/produtos` | `ScanBarcode` | `product_tax:read` |
+| Fiscal | Perfil fiscal | `/fiscal/perfil` | `Stamp` | owner only |
+
+The two pages about a company that is gone (`/companhias/removidas`, `/companhias/exportacoes`) are not in the sidebar: they are in the Bare layout and are reached as 3.7 says.
 
 Icon suggestions for the other groups, so later specs stay consistent: Balança `Scale`, Estoque `Warehouse` (the group's own icon, when the rail needs one), Comercial `Wheat`, Financeiro `Wallet`, Fiscal `FileText`, Auditoria `ScrollText`.
 
@@ -601,6 +633,12 @@ Names are the contracts the specs use. Each one is described by behavior, not by
 | `StatusBadge` | the badge variants of 6.9 |
 | `RequirePermission`, `useCan(permission)` | show or hide by the member's permission (section 8) |
 | `Money`, `Quantity`, `DateTime`, `Document`, `Phone` | display components for formatted values (7.10) |
+| `Ncm`, `AccessKey`, `FileSize` | display components for the fiscal and file formats (7.11); `AccessKey` has the "Copiar" button |
+| `NcmInput`, `AccessKeyInput` | masked inputs for the NCM and the 44-digit access key (7.11) |
+| `FileInput` | choosing a file to send: the certificate, the XML and the PDF of a note (6.17) |
+| `AddressFields` | the address group (CEP, rua, número, complemento, bairro, UF, município with its IBGE code): the group of the partner form, moved here because the fiscal profile needs it too. Props: all required but the complemento, or all-or-nothing (the partner form wraps it in its `Collapsible` and "Limpar endereço"). The behavior and messages are those of `screens/party/partner-form.md` |
+| `OperationInvoices`, `IssueInvoiceDialog` | the block "Notas fiscais" of a sale, a purchase, a purchase of supplies, and a freight, and the dialog that issues the note of a sale (`screens/fiscal/issue-invoice-dialog.md`); shared because finance pages and the fiscal module meet there, as `ReverseMovementDialog` does |
+| `CancelPurgeDialog` | the `simple` `ConfirmDialog` that cancels a company's purge, used by the banner, `/companhia`, `/companhia/apagar`, and the list of removed companies. Props: the target (the active company, or a removed one by id) and its name. The texts of the active company are in `screens/party/purge-banner.md`; those of a removed one, in `screens/party/removed-companies.md` |
 
 ---
 
@@ -820,6 +858,26 @@ The mark **Vencida** (`destructive`, `CalendarX2`) sits beside the situation whe
 
 The origin of a conta (Manual, Compra, Venda, Fixação, Retirada, Frete, Compra de insumos) is written as plain text, and as a link to the origin when the member may read it; it is not a badge.
 
+**Fiscal** (notes, certificate, tax profiles, products). Every badge has an icon and a word.
+
+*Situation of an issued note* (`IssueStatus`; the API's values in the filters are `processing`, `authorized`, `rejected`, `denied`, `canceled`):
+
+| Situation | Variant | Icon | Meaning |
+|---|---|---|---|
+| Processando | `info` | `Hourglass` | sent; SEFAZ has not answered (transitional, static icon) |
+| Autorizada | `success` | `CheckCircle2` | SEFAZ authorized it |
+| Rejeitada | `destructive` | `XCircle` | SEFAZ refused it; it can be corrected and sent again with the same number |
+| Denegada | `destructive` | `OctagonX` | SEFAZ denied its use; it cannot be sent again |
+| Cancelada | `outline` neutral | `Ban` | canceled after being authorized |
+
+Marks and kinds, all `outline` neutral unless said: **Homologação** (`warning`, `FlaskConical`; title "Nota de teste, sem valor fiscal") sits beside the situation of a note sent to the test environment and never replaces it; **Emitida** (`FileUp`) and **Recebida** (`FileDown`) are the direction; **NF-e** (`FileText`), **CT-e** (`Truck`), and **Outra** (`File`) are the species. The environment of the company is **Homologação** (`warning`, `FlaskConical`) or **Produção** (`success`, `BadgeCheck`).
+
+*The A1 certificate:* **Válido** (`success`, `CheckCircle2`) with more than 30 days left; **Vence em {n} dias**, **Vence amanhã**, and **Vence hoje** (`warning`, `CalendarClock`); **Vencido** (`destructive`, `CalendarX2`).
+
+*Tax profiles and products:* **Do sistema** is the badge of 6.9 (finance, `secondary`, `Lock`); **Automático** (`outline` neutral, `Wand2`) and **Definido** (`outline` neutral, `PencilLine`) tell whether a partner's profile was derived or chosen; **Sem NCM** (`warning`, `TriangleAlert`) marks a product with no fiscal data; **Sem regra** is text with `AlertCircle` in `text-warning`, not a badge (it sits in a grid cell).
+
+*Purging a company and its export:* **Será apagada em {dd/mm/aaaa HH:mm}** (`warning`, `CalendarClock`) and **Preparando o arquivo** (`info`, `Hourglass`) for a removed company's request; an export is **Preparando** (`info`, `Hourglass`), **Pronto** (`success`, `CheckCircle2`), or **Expirado** (`secondary`, `FileX`).
+
 ### 6.10 The permissions matrix (`PermissionsField`)
 
 Used to choose the permissions of a restricted member and of an integration key. The same component, the same look.
@@ -876,10 +934,17 @@ Used to choose the permissions of a restricted member and of an integration key.
 | `input_purchase` | Compras de insumos |
 | `category` | Categorias |
 | `finance_report` | Relatórios financeiros |
+| `invoice` | Notas fiscais |
+| `tax_rule` | Regras fiscais |
+| `tax_profile` | Perfis fiscais de cliente |
+| `partner_tax_profile` | Perfis fiscais dos parceiros |
+| `product_tax` | Dados fiscais dos produtos |
 
   `ticket:update` ("Editar" in the matrix) covers correcting a ticket, relaunching it into the stock, and undoing its launch. A key for the scale automation needs "Criar" in Tickets. Each module's spec adds its resources to this table. A resource not in the table is shown with its code (`finance_report`), so a missing label is visible and never breaks the screen. A resource that has only some actions (`movement` has only Ver and Criar; `stock_balance`, `request_record`, `change_record`, and `discount_alias` only Ver; `participant_alias` and `product_alias` only Ver and Editar) shows "—" in the others.
 
   **Finance resources** and the actions each one has (the others show "—"): `account`, `title`, `contract`, `contract_link`, `freight`, and `category` have the four; `transaction`, `settlement`, `fixation`, and `board_price` have Ver, Criar, and Remover; `purchase` has Ver, Criar, and Editar; `sale` and `withdrawal` have Ver and Editar; `input_purchase` has Ver and Criar; `finance_report` has only Ver. In this module "Editar" has a wider meaning in four places, and the screens say so in their spec: `contract:update` also closes a contract; `sale:update` also cancels a sale; `withdrawal:update` also cancels a withdrawal; `purchase:update` and `sale:update` set the price. Sales and withdrawals have no "Criar": they follow the stock and are never typed.
+
+  **Fiscal resources:** `invoice`, `tax_rule`, and `tax_profile` have the four actions; `partner_tax_profile` and `product_tax` have only Ver and Editar (the others show "—"). In `invoice`, "Criar" also issues a note for a sale, sends a rejected one again, and attaches a received one; "Editar" also cancels an issued note and edits a received one; "Remover" removes a received note only. The fiscal profile and the certificate have no permission: they are owner only (`screens/fiscal/profile.md`), so no row exists for them. The company's data export (`data_export`) has none either: only the owner who asked reaches it.
 
 ### 6.11 Code confirmation (`CodeConfirmation`)
 
@@ -942,6 +1007,15 @@ The pickers for the stock's categories and sub-items (`CategoryCombobox`, `Subca
 
 Money, quantity, and date fields of finance forms use `MoneyInput`, `QuantityInput` (default unit `sc`, see 7.2), and `DateInput`.
 
+**Fiscal pickers** (local to `features/fiscal`; same trigger, loading, error, keyboard, and phone rules as above; the reads go through the API, never through another feature's folder).
+
+| Component | Chooses | Source | Each option shows |
+|---|---|---|---|
+| `TaxProfileSelect` | a customer tax profile | `GET /tax-profiles?per_page=100` (needs `tax_profile:read`); a `Select`, because a company has few. It can offer "Automático" first (the partner's profile dialog) | the name; "Do sistema" beside the three the system derives |
+| `OperationPicker` | the record a received note belongs to | a `Select` of the kind ("Sem vínculo", "Compra de grão", "Compra de insumos", "Frete", "Venda") and, after it, a combobox over the 50 newest records of that kind (`GET /purchases`, `/input-purchases`, `/freights`, or `/sales`); the lists have no search, so it filters them on the screen | the operation and its partner ("Compra de Soja · Ana"); below, "12/10/2026 · R$ 21.960,00". Nothing found: "Nenhum registro encontrado nas 50 mais recentes. Abra a compra e anexe a nota por lá." |
+
+A picker that reads a list the member may not read is replaced by "Você não tem permissão para ver {os perfis de cliente / as compras / os fretes / as vendas}.", as the finance pickers are.
+
 ### 6.13 A record waiting for another module
 
 Some records change their situation a moment after the person acts, because another module answers by event (a ticket sent to the stock, a reversal asked of the stock) or because a job moves them (a ticket whose links were just made). The screen never leaves the person guessing whether something happened.
@@ -951,6 +1025,8 @@ Some records change their situation a moment after the person acts, because anot
 - **When the time runs out,** the badge stays and a line says "{Módulo} ainda não respondeu. Isso pode levar alguns minutos." with an `outline` `sm` button "Atualizar".
 - The wait never blocks the page: the person can read, correct what is free to change, or leave.
 - **A purchase of grain just registered** is Precificada at once, but the grain moves a moment later: `inventory` carries it out and can refuse, which cancels the purchase. While the purchase has no movement yet, its status block adds the line "Aguardando o estoque" (not a badge: the purchase's situation is its own) and the page follows the same window as above. When the movement exists the line becomes the link "Ver o movimento"; when the stock refuses, the badge becomes Cancelada and an `Alert` says why (`screens/finance/purchase.md`).
+- **A note sent to SEFAZ** is Processando until SEFAZ answers, and follows the same window as above (every 3 seconds, up to 40 times), with the same closing line ("A SEFAZ ainda não respondeu. Isso pode levar alguns minutos.") and button (`screens/fiscal/invoice.md`).
+- **A job that takes minutes** (the building of a company's data export) is asked for every 15 seconds, up to 10 minutes, paused while the tab is hidden; a polite status says when it settles (`screens/data_export/company-exports.md`).
 
 ### 6.14 Parcelas (`InstallmentsField`)
 
@@ -1013,6 +1089,40 @@ An `Alert` (`warning`, `role="status"`) between the page header and the filters,
 - A line shows only when its count is above 0 and the list is not already filtered to that situation. With every count at 0 the strip is not drawn. The table waits for the counts before leaving its skeleton, so the page does not move under the finger.
 - A failed count draws no strip; the list works.
 - The strip never says a message was delivered, and never decides anything: it only says where to look.
+
+### 6.17 Choosing a file to send (`FileInput`)
+
+Used by the certificate (`screens/fiscal/certificate-dialog.md`) and by the XML and PDF of a received note (`screens/fiscal/invoice-attach-form.md`). The file stays in the browser until the form is submitted; nothing uploads on choosing.
+
+```
+XML da nota (opcional)
+[ Escolher arquivo ]  Nenhum arquivo escolhido
+Arquivo (after choosing):  [ Trocar arquivo ]  nf-4821.xml  (310 KB)  [x]
+```
+
+- **Control:** a real `<input type="file">` (kept in the tab order, visually hidden) with an `outline` `Button` as its visible face, "Escolher arquivo" and, once there is a file, "Trocar arquivo"; to its right the name (truncated, full name in `title`), the size (`FileSize`, 7.11), and a `ghost` icon button `X` named "Remover o arquivo". Always inside a `Field` with its label, helper, and error. There is no drop zone: the button is the one way, so the keyboard, the phone, and the screen reader have the same path.
+- **Props:** `accept` (extensions and types), `maxBytes`, and whether it is required. The screen's spec gives the three.
+- **Checks before sending** (the API stays the authority): the extension and type, then the size, then an empty file. Messages, with the spec's own wording for the kind of file: "Use o arquivo {XML/PDF/do certificado}, com final {.xml/.pdf/.pfx}." · "O arquivo passa de {1 MB}. Escolha um menor." · "O arquivo está vazio." A refused file is not kept. Choosing a new file replaces the old one.
+- **Phones:** the button is full width at 44 px and opens the system picker; no camera is requested.
+- **Accessibility:** the visible button is the native input's label and takes the focus ring; the choice is announced politely ("Arquivo escolhido: nf-4821.xml, 310 KB"); the error is tied with `aria-describedby`.
+- **Sending:** a form with files is submitted as `multipart/form-data`, with the submit button's pending label; a file is never read into the page's memory beyond what the browser needs.
+
+### 6.18 Downloading a file
+
+Two cases, both a button (or a link styled as one) that says what it downloads and, when it is large, its size: "Baixar XML", "Baixar DANFE (PDF)", "Baixar PDF", "Baixar .zip".
+
+- **A company file** (a note's XML or PDF, `GET /invoices/{id}/xml`): the route needs the session and `X-Company-Id`, which a plain link cannot send. The button calls the API client, shows `Spinner` and "Baixando…", saves the blob with the name from `Content-Disposition` (fallback "nota-{chave de acesso}.xml"), and says "Arquivo baixado." in a polite status. An error is a toast with the API's message. These files are small (an XML up to 1 MB, a PDF up to 5 MB).
+- **A user's file with no company** (the company export, `GET /company-exports/{id}/download`): large, and it needs only the session cookie. It is a plain `<a href>` to the API styled as a `Button` with `Download`: the browser downloads it without loading it into memory, and `Content-Disposition: attachment` keeps the page where it is. The page cannot show the API's message if it answers 404; it refreshes its list on focus and draws the link only for a file that still exists.
+- The button is drawn only for a file that exists and that the member may read; the size is shown from the response when known.
+
+### 6.19 Waiting for the effect of a confirmed code
+
+A code confirmed in `auth` is accepted at once (200), but the change itself happens a moment later, when another module handles the event: the new contact (`screens/party/contact-change.md`), the scheduled purge (`screens/party/company-purge.md`). The page never shows the change as done before it is.
+
+1. The host closes or replaces the code step and shows an `Alert` (`info`, `role="status"`, with `Spinner`): "Código confirmado. Estamos {atualizando seu e-mail / registrando o pedido}." The old state stays visible.
+2. It reads the record again every 1.5 seconds, up to 10 times (about 15 seconds).
+3. When the record shows the change, the alert goes away, the page shows the new state, and a toast says it (it fires when the page really shows it, never before).
+4. If it does not change, the alert becomes `warning` with the title "{O pedido / Seu e-mail} ainda não {apareceu / mudou}", the sentence "Confirmamos o código, mas ... Pode ser só uma demora.", and two buttons: "Atualizar" (one more read) and the action that starts over.
 
 ---
 
@@ -1083,6 +1193,20 @@ One field for CPF or CNPJ.
 
 `Money`, `Quantity`, `DateTime`, `Document`, `Phone` take the raw API value (cents, grams, ISO string, normalized text) and render it per this section, with `tabular-nums` and, in tables, `text-right` for money and quantities. An absent value renders "—" with the hidden text "não informado". They never show ids.
 
+### 7.11 Fiscal and file formats
+
+| Value | Display | Input | Messages |
+|---|---|---|---|
+| NCM | 8 digits as `0000.00.00` ("1201.90.00"), `tabular-nums` (`Ncm`) | `NcmInput`: mask `0000.00.00`, `inputMode="numeric"`, accepts a paste with or without dots, sends 8 digits | "Informe o NCM." · "NCM inválido. Use 8 números." |
+| CFOP | 4 digits as typed ("5101") | a text field, `inputMode="numeric"`, `max-w-32`, no mask | "Informe o CFOP com 4 números." |
+| Chave de acesso | 44 digits in 11 groups of four, separated by spaces, `font-mono`, selectable, with a "Copiar" button (`AccessKey`) | `AccessKeyInput`: digits only, grouped by four as typed, accepts a paste with spaces, dots, or dashes, sends 44 digits | "Informe a chave de acesso." · "A chave de acesso tem 44 números." · "Chave de acesso inválida. Confira os números." (the last digit is a check digit: modulo 11 of the first 43, weights 2 to 9 from the right, repeating; remainder 0 or 1 gives 0, otherwise 11 minus the remainder) |
+| Inscrição estadual | as stored; "Isento" for `ISENTO`; "Sem inscrição" when none | digits only (and the word ISENTO where the form allows it) | "Informe a inscrição estadual. Use só números." |
+| Número and série of a note | whole numbers without separators, `tabular-nums` | digits | "Informe o número da nota." |
+| Size of a file | `FileSize`: base 1.024, with "KB" and "MB", no decimal under 1 MB and one from 1 MB ("310 KB", "1,2 MB", "48,3 MB") | — | — |
+| A contact, partly hidden | the e-mail keeps its first letter and the domain ("l•••@fazenda.com.br"); the celular keeps the area code and the last four digits ("(14) •••••-1111") | — | — |
+
+Dates of a note's answers use the seconds format of the audit screens ("14/10/2026 14:31:07", 7.4).
+
 ---
 
 ## 8. Permissions in the interface
@@ -1092,7 +1216,7 @@ The member's role and permissions in the active company (see Q1 in section 14 ab
 - `useCan('partner:create')` is true for an owner and for a member holding the permission.
 - **Hide, don't disable,** what the member can never do in this company: the "Novo parceiro" button without `partner:create`, the row's "Remover" without `partner:delete`, a menu item without its `:read`.
 - **Disable with a reason** what depends on a state: a checkbox of the matrix the editor does not hold (tooltip + helper text), the confirm button until the typed text matches.
-- **Owner-only actions** (removing the company, making someone an owner) are hidden from everyone who is not an owner.
+- **Owner-only actions** (removing the company, making someone an owner, asking for the company to be erased and cancelling that request, the fiscal profile and its certificate) are hidden from everyone who is not an owner.
 - A page the member may not open shows `ForbiddenState`. A 403 from the API on a page's first query does the same; a 403 on an action shows the API's message in a toast ("Você não tem permissão para esta ação.") and the interface refreshes the member's permissions.
 - Members without `:read` of a list never see its menu item, even though the API would answer 403.
 
@@ -1111,7 +1235,9 @@ The client turns `{ error: { code, message, field } }` into an `ApiError` (`stat
 | 403 `forbidden` | `ForbiddenState` for a page; toast for an action |
 | 404 `not_found` | `Not found` state (6.7); on a module route that the company's kind does not serve, `NotAvailableState` |
 | 409 with a specific `code` | show the API's message where the screen's spec places it |
-| 409 `conflict` (generic) | the spec gives a fallback text for the field it most likely concerns (for example, the document of a partner); where it gives none, the API's message in an `Alert` of the form |
+| 409 `conflict` (generic) | in the party module it means "changed at the same time": an `Alert` of the form with the API's message and an "Atualizar" button that loads the record again. In a module whose API is not built yet, the spec gives a fallback text for the field it most likely concerns (for example, the name of a product); where it gives none, the API's message in an `Alert` of the form |
+| 409 with a duplicate code and no `field` (party: `email_in_use`, `phone_in_use`, `document_in_use`, `company_document_in_use`, `partner_document_in_use`, `member_already_exists`) | the API's message goes under the field the code names, which the screen's spec maps (`email_in_use` to E-mail, `phone_in_use` to Celular, and the three documents to CPF ou CNPJ; `member_already_exists` to the contact of the person), with the focus on it |
+| 422 `last_owner` (party) | the API's message, "A companhia precisa ter pelo menos um dono.", in an `Alert` inside the dialog or form that tried the removal or the demotion |
 | 422 `invalid` | the message goes to the field named in `field`; if that field is not in the form, the message goes to the form's `Alert` |
 | 422 with another `code` (a business rule: `user_not_found`, `invalid_code`...) | the spec says where it appears; by default, the form's `Alert` |
 | 429 `too_many_requests` | inline `Alert` on auth screens, toast elsewhere, with the API's message ("Muitas tentativas. Aguarde um minuto.") |
@@ -1155,7 +1281,7 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 - **Confirmations state the consequence** and name the button after the action.
 - **Success is brief:** "Alterações salvas." Not "Operação realizada com sucesso!".
 - **Numbers with units, dates in the Brazilian form,** always.
-- **Never reveal who has an account** on the public screens (the API answers the same either way; so does the text).
+- **Never reveal who has an account** on the public screens (the API answers the same either way; so does the text). One exception is the API's own contract (Q5): sign-up says which of the e-mail, the celular, or the document is already taken (`screens/party/sign-up.md`).
 - **Placeholders** are examples ("nome@empresa.com.br", "(14) 99999-9999"), never instructions.
 - **Time words:** "agora há pouco" is not used; show dates.
 
@@ -1176,7 +1302,7 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 | Sair | deslogar, logout | "Sair" ends this session; "Sair de todos os dispositivos" ends all |
 | Deixar a companhia | sair da companhia | leaving a company; "Sair" is only for the account |
 | Chave de integração | API key, token de API | "revogar" a key |
-| Remover | excluir, deletar | partner, member, company, and the person's own account ("Remover minha conta"). "Apagar" is kept for a permanent erase (purge), which has no screen in the foundation |
+| Remover | excluir, deletar | partner, member, company, and the person's own account ("Remover minha conta"). "Apagar" is kept for a permanent erase (purge), which had no screen in the foundation and now has one for the company (see "Apagar a companhia" below) |
 | Saca, sc | saco | 60 kg |
 | Safra, lousa, ticket, baixa, estorno | | as in the modules' glossaries |
 | Vincular, vínculo, código da balança | associar, mapear, de-para, alias | linking what the scale registered (a producer, a product) to the system's registry |
@@ -1202,6 +1328,21 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 | Compra de insumos; nota | compra de material | supplies bought from a supplier, from its nota |
 | Frete, CIF, FOB | | the freight of a trip; who pays it |
 | Categoria, despesa, receita | setor, centro de custo | what a conta or a lançamento is for |
+| Nota fiscal, nota; NF-e, CT-e | fatura, documento fiscal (as a generic word) | "nota" in sentences, "nota fiscal" in titles; "emitida" is the one the company issues, "recebida" the one it keeps |
+| Emitir nota fiscal | gerar nota, faturar | issuing the note of a sale; the button of a sale |
+| Reenviar nota | reprocessar, retransmitir | sending a rejected note again, with the same number |
+| Cancelar nota | anular | canceling an authorized note, with a reason; the dismiss button is "Voltar" |
+| Rejeitada, Denegada, Autorizada, Processando | recusada (for a SEFAZ answer), em análise | the situations of an issued note; "a SEFAZ recusou" is allowed in a sentence |
+| SEFAZ | receita, governo | the tax authority that authorizes the note |
+| DANFE, XML, chave de acesso, protocolo | espelho, arquivo da nota (for the XML), código da nota | the files and identifiers of a note |
+| Homologação, Produção | teste, ambiente de teste (as the name) | the environment of the notes; "nota de teste, sem valor fiscal" explains homologação |
+| Certificado digital, certificado A1 | token, assinatura | the file (`.pfx`) that signs the notes; "certificado" alone in short sentences |
+| Perfil fiscal (of the company), Perfil fiscal de cliente | tipo de cliente (as the name of the record) | the company as the issuer; and a kind of customer for taxes. The grid says "Tipo de cliente" as a column title |
+| Regra fiscal, natureza da operação, CFOP, NCM | regra de imposto, tabela de impostos | the accountant's data for a note; the screens never suggest values |
+| Dentro do estado, fora do estado | interna, interestadual | the destination of a sale for a tax rule |
+| Apagar a companhia; apagar os dados | excluir, deletar | the permanent end of a company, after the .zip; "Remover a companhia" is the earlier step that keeps the data |
+| Pedido para apagar | solicitação de exclusão | the request an owner makes and confirms with a code |
+| Dados exportados, arquivo .zip | backup | the file with a company's data that the owner downloads for 30 days |
 
 ### Standard strings
 
@@ -1322,9 +1463,38 @@ There is no list of baixas of its own: a baixa is read in its conta (`title.md`)
 
 Modules with no screen: `notification` (#3) has no route, no permission, and nothing a person sees or sets in the app; the messages it sends (e-mail and WhatsApp) are read outside the app, and the screens that start them (sign-in, sign-up, contact change, adding a member) never promise delivery.
 
-Not specified yet: the company purge and its banner (#14, #22), the platform admin (#23), account recovery, and the document dispute.
+Fiscal (backlog #11 to #13), both company kinds. The group is Fiscal, and the profile of the issuer is owner only. `backend/openapi.json` has no fiscal route yet, so every route in these specs follows the API's standard and is marked "assumed" until it does:
+
+| Screen | Route | Spec |
+|---|---|---|
+| Notas | `/fiscal/notas` | `screens/fiscal/invoices.md` |
+| Uma nota (com o reenvio e o cancelamento) | `/fiscal/notas/{id}` | `screens/fiscal/invoice.md` |
+| Anexar ou editar nota recebida | `/fiscal/notas/anexar`, `/fiscal/notas/{id}/editar` | `screens/fiscal/invoice-attach-form.md` |
+| Notas fiscais de uma operação e Emitir nota fiscal (a block and a dialog opened from a sale, a purchase, a purchase of supplies, and a freight) | none | `screens/fiscal/issue-invoice-dialog.md` |
+| Regras fiscais (a grade) | `/fiscal/regras` | `screens/fiscal/tax-rules.md` |
+| Cadastrar ou editar regra fiscal | `/fiscal/regras/nova`, `/fiscal/regras/{id}` | `screens/fiscal/tax-rule-form.md` |
+| Perfis fiscais de cliente (with the dialog to create and rename) | `/fiscal/perfis` | `screens/fiscal/tax-profiles.md` |
+| Perfil fiscal dos parceiros (with the dialog to change it) | `/fiscal/perfis/parceiros` | `screens/fiscal/partner-tax-profiles.md` |
+| Dados fiscais dos produtos (with the dialog to edit) | `/fiscal/produtos` | `screens/fiscal/product-taxes.md` |
+| Perfil fiscal (dados do emitente, certificado e ambiente) | `/fiscal/perfil` | `screens/fiscal/profile.md` |
+| Enviar certificado digital (a dialog opened from the profile and by `?certificado=enviar`) | none | `screens/fiscal/certificate-dialog.md` |
+| Aviso de certificado a vencer (a banner in the shell) | none | `screens/fiscal/certificate-expiry-notice.md` |
+
+The company purge and the data export (backlog #14 and #22). The pages about companies that are gone use the Bare layout (3.7); the banner is in the shell (3.4):
+
+| Screen | Route | Spec |
+|---|---|---|
+| Apagar a companhia (the request, the code, and the scheduled view) | `/companhia/apagar` | `screens/party/company-purge.md` |
+| Apagar os dados de uma companhia removida | `/companhias/removidas/{id}/apagar` | `screens/party/company-purge.md` |
+| Aviso de companhia a ser apagada (a banner in the shell, with the cancel) | none | `screens/party/purge-banner.md` |
+| Companhias removidas | `/companhias/removidas` | `screens/party/removed-companies.md` |
+| Dados exportados (the .zip of a company that was erased) | `/companhias/exportacoes` | `screens/data_export/company-exports.md` |
+
+Not specified yet: the platform admin (#23), account recovery, and the document dispute. Fiscal Pending items (the exact fields of a rule's taxes, the note of a sale a fixar, CC-e, inutilização, contingency) are not designed.
 
 **URLs:** paths and query parameter names are in pt-BR; values that come from the API are kept as the API sends them. Parameters used so far: `busca`, `tipo`, `pagina`, `por_pagina` (lists; `tipo` means the filter named "Tipo" on that screen), `periodo`, `de`, `ate` (6.2), `retorno` (the relative path to return to after signing in; any value that is not a relative path starting with a single `/` is ignored), `motivo` (`sessao` after a 401, `conta-removida` after the person removed their account). The stock, audit, and weighing parameters (`produto`, `dono`, `safra`, `categoria`, `cultura`, `entidade`, `registro`, `requisicao`, `quem`, `codigo`, `balanca`, `sentido`, `situacao`, `avulsa`, `corrigido`, `parceiro`, `papel`, `participante`, `produto_balanca`, `vinculado`, and so on) are in each list's spec; a yes-or-no filter keeps the API's `true` or `false`. The finance parameters (each list's spec has its own table): `conta` (an account's id), `contrato`, `produtor`, `comprador`, `fornecedor`, `transportadora`, `parceiro`, `categoria` (in finance, a category's id), `produto`, `safra`, `situacao`, `tipo` (a contract's kind, `purchase` or `sale`; a category's, `expense` or `income`), `pagamento` (a modality: `term`, `on_fixation`, `on_delivery`), `sentido` (`in` or `out`), `origem` and `origem_id` (where a conta came from), `ticket` (a ticket's id), and `periodo`, `de`, `ate` with the due-date presets of 6.2.
+
+The fiscal parameters (each list's spec has its own table): `sentido` (`issued` or `received`), `especie` (`nfe`, `cte`, `other`), `situacao` (`processing`, `authorized`, `rejected`, `denied`, `canceled`), `documento` (a CPF or CNPJ without punctuation), `operacao` and `operacao_id` (the operation a note belongs to; in the tax rules, `operacao` is the operation of the rule), `perfil` (a tax profile's id) and `destino` (`in_state` or `out_of_state`) in the rules, `origem` (`derived` or `set`) and `perfil` in the partners' profiles, `fiscal` (`true` or `false`) in the products' fiscal data, `retorno` also in the attach form, and `certificado=enviar` on `/fiscal/perfil` (opens the certificate dialog). The purge pages use `pedido` (the id of the purge request awaiting its code) on `/companhia/apagar`.
 
 ---
 
@@ -1352,7 +1522,7 @@ Points the docs did not settle. 14.1 lists the ones the user decided; 14.2 the o
 
 ### 14.1 Decided
 
-The user decided these on 2026-10-14. The specs are written to them. The API items (Q1 to Q6) are agreed as the API's contract and still have to reach the backend's module docs and `openapi.json`; until then the specs say "assumed".
+The user decided these on 2026-10-14. The specs are written to them. The API items (Q1 to Q6) are agreed as the API's contract. Q1 (`membership` on `GET /company` and each `GET /companies` item), Q3 (`name`, `email`, `phone` flat in `GET /members` and `GET /members/{id}`), Q5 (specific 409 codes with no `field`: `email_in_use`, `phone_in_use`, `document_in_use`, `company_document_in_use`, `partner_document_in_use`, `member_already_exists`; and `last_owner` as a 422), and Q6 (`address: null` and `state_registration: null` clear in `PATCH /partners/{id}`) are now in `openapi.json`, and the specs of party use them without "assumed". Q2 (`GET /permissions`) and Q4 (the session and integration-key routes) are not in `openapi.json` yet, and their specs still say "assumed".
 
 | # | Decision | What was decided |
 |---|---|---|
@@ -1367,6 +1537,8 @@ The user decided these on 2026-10-14. The specs are written to them. The API ite
 | Q9 | The home (`/`) | redirects to the first visible menu item |
 | Q11 | What "remover" promises | the screens offer only "remover" and never say "apagar"; purges come with their features |
 | Q13 | Default channel of the sign-up code | WhatsApp, one tap to change |
+
+Follow-up on Q11: the purge (#14) and the list of removed companies (#22) now have screens, so "apagar" is used for them and only for them (glossary, section 11); "remover" stays for everything the system keeps.
 
 ### 14.2 Open
 
@@ -1409,7 +1581,21 @@ Each was designed with the recommended option so that work can go on; when the a
 | Q44 | A contract closed by mistake: the docs have `close` and no way back | A) no way back (as the docs) · B) a `reopen` usecase | B. Designed with A: the confirmation says it can not be undone |
 | Q45 | A purchase, sale, or fixation above what the contract still has (the quantity registered is more than "falta entregar") | A) the API refuses (a new code) · B) it is allowed and the contract shows more delivered than its quantity | A for fixations (the docs already refuse them: `fixation_exceeds_contract`); for purchases and sales the docs are silent. Designed as a warning in the form (non-blocking) until decided |
 | Q46 | Editing an existing freight so that who pays changes (CIF to FOB, or the other way): the docs say the update recalculates and updates the payable "when `company_pays`", and say nothing about creating a payable that did not exist, or removing one that did | A) the update creates the payable when the company starts to pay and removes it (without baixa) when it stops · B) the terms and who pays are fixed after registering; a mistake is a remove and a new freight | B for now (it is what the freight form offers: those fields are locked on edit). A when the owner wants to correct a freight in place |
+| Q47 | The fiscal profile's API. `backend/openapi.json` has no fiscal route, and the docs say "profile get / update", "set certificate", "set environment" without saying how the profile is created the first time, what `get` answers when nothing was set up, or the routes and part names | A) `GET /fiscal-profile` answers 404 `not_found` until the first save; `PATCH /fiscal-profile` creates the profile when it does not exist (all required fields then); `POST /fiscal-profile/certificate` (multipart `file`, `password`) and `POST /fiscal-profile/environment` `{ environment }` · B) an explicit `POST /fiscal-profile` to create and a `GET` that always answers with an empty profile | A, designed so (`profile.md`, `certificate-dialog.md`). B changes only the first save and the "not set up" state |
+| Q48 | May the environment go back from `Produção` to `Homologação`? The docs say how to go to production (owner, complete profile, valid certificate), not how to come back | A) it is allowed, and the profile shows a button "Voltar para homologação" · B) it is not offered: once in production the section shows the state and no button | B, designed so. A mistaken return would make a company issue test notes, without fiscal value, believing they are real, with a truck at the gate. If the owner needs A, it is one more button and a `strong` confirmation |
+| Q49 | Names and links in the fiscal responses (as Q15, Q24, Q34). An issued note keeps only the recipient's document, a rule holds a `profile_id`, a partner's profile holds ids, and a product's data holds a `product_id` | A) the responses embed what the screen shows: an invoice's `counterparty` (`{ name, document }`; for an issued note, the sale's buyer) and `operation` (`{ kind, id, label }`); a rule's `profile` (`{ id, name, system_key }`) and an issued note's `tax_rule` (`{ id, name }`); a partner profile's `partner` (`{ id, name, document, state_registration }`), `profile`, `source` (`set` or `derived`), and `derived_profile`; a product tax's `product` (`{ id, name, category, subcategory, unit }`) · B) the frontend resolves them from the lists of partners, products, sales, and profiles | A, as in Q15, Q24, and Q34. B needs `partner:read`, `product:read`, `sale:read`, and so on, and hides names from a member who may read notes but not those lists. The fiscal specs assume A and list "What the response must carry" |
+| Q50 | Lists, parameters, and routes the fiscal docs do not give: a `search` on the notes (number, access key, name); the names of the period parameters (assumed `from`, `to`, on `issued_on`); the product tax list including products that have no fiscal data yet (and ordering them first); the partner profile list's `search`, `profile_id`, and `source`; a flag or a total that says whether any note was issued (the profile's "próximo número" is locked after the first), which the page reads from `GET /invoices?direction=issued&per_page=1`; the download of a cancellation's XML (the module names only `/xml` and `/pdf`); and, for the block of a sale, whether a new note should be allowed while a Rejeitada one exists (the API refuses only while another is Processando or Autorizada) | A) the API adds them: `search` on `GET /invoices`; a product list that includes products without data; the partner-profile filters; a download for the cancellation XML (`GET /invoices/{id}/cancellation-xml`); and the screen keeps steering a sale with a rejected note to the retry · B) the screens go without | A. A clerk with a number in hand cannot find the note by it (the same gap as Q25); a product with no NCM is exactly the one the page must show; and the cancellation XML is one the law asks the company to keep. The specs mark each as assumed |
+| Q51 | The exact fields of `TaxRule.taxes` (Pending 1 of the fiscal module): the CST or CSOSN and the rates of ICMS (with the deferral), PIS, COFINS, IBS, and CBS, and the IBS/CBS classification, defined with the accountant during the homologation tests | the accountant and the product owner decide; the shape must also stay readable by later versions (`backend/CLAUDE.md`, Stored JSON) | **Blocked.** The rule form (`tax-rule-form.md`) places the section "Tributos" and leaves its fields to be specified once the shape exists; the form is not released, and a rule with empty taxes must never be saved. Production waits for it too |
+| Q52 | The unit of a product on a note (`ProductTax.unit`, default `KG`) while the note's quantity is in kilograms and the unit price is the saca's price ÷ 60 | A) the unit is editable, with the helper "A nota leva a quantidade em quilos. Mude só se o seu contador pedir." · B) the unit is fixed at `KG` for grain until the engine converts quantities | A, designed so, because the docs make it a field. B is safer: a unit other than KG with a quantity in kilos would be a wrong note. Ask the accountant |
+| Q53 | A clerk with `invoice:create` cannot read the fiscal profile (owner only), so they do not know the environment or whether the certificate is valid before issuing a note; they learn from the module's refusal | A) a small read for `invoice:read` or `invoice:create`: `GET /fiscal-profile/status` → `{ ready, environment, certificate_expires_at }` (no secrets), so the sale's block shows "Homologação" and disables the button with a reason · B) only owners know | A, small and harmless. Designed with B: the dialog shows the environment to owners only, and the refusal `fiscal_profile_incomplete` carries the instruction for everyone else |
+| Q54 | Attaching a received note to an operation from the notes list needs to find the purchase, input purchase, freight, or sale; those lists have no search | A) `search` on those lists (partner and product names) · B) the picker filters the 50 newest on the screen, and the pages of the operations have "Anexar nota" with the link already set | B, designed so, plus A when the finance lists get a search. The common path is B: the clerk is on the purchase |
+| Q55 | The purge request in the company responses. The docs say company `get` returns the scheduled request (`purge_at`, `requested_by`) and `list` with `removed=true` shows the removed companies, but not their shape, nor the request's status for a removed company | A) `GET /company` carries `purge: { status: "scheduled", purge_at, requested_by: { id, name } }` or null; each item of `GET /companies?removed=true` carries `purge: { status: "scheduled" \| "exporting", purge_at, requested_by }` or null, and `deleted_at`; the purge routes are `POST /company/purge`, `POST /company/purge/cancel`, `POST /companies/{id}/purge`, `POST /companies/{id}/purge/cancel`; the confirmation is `POST /auth/company-purge-confirmations` `{ purge_request_id, code }` · B) the screen cannot show who asked or the state of a removed company's request | A, designed so (`company-purge.md`, `purge-banner.md`, `removed-companies.md`). The names of the fields are assumed |
+| Q56 | How the shell knows to offer "Companhias removidas" and "Dados exportados" without asking on every page: two small reads after the first paint (`GET /companies?removed=true&per_page=1`, `GET /company-exports`), cached for 5 minutes | A) the two reads, as designed (3.7) · B) `GET /me` carries `has_removed_companies` and `has_exports` · C) the items are always shown | A, designed so, because it needs nothing from the backend. B is cheaper for every page load and is the better long-term answer. C puts two items nobody needs in front of most people |
+| Q57 | The data export can fail and is retried by the job; the list shows only `building`, `ready`, and `expired` and never `attempts`, so the page cannot tell a slow build from a failing one | A) the list item carries `attempts` (or `failing: true`), and the row says "Está demorando mais que o normal. Vamos tentar de novo sozinhos." after the first failure · B) nothing | A. The owner asked for the company to be erased and is waiting for the only copy of its data. Designed with B: the row says "Montando o arquivo" |
+| Q58 | The page "Dados da companhia" has two danger sections, "Remover a companhia" (takes it out of use and keeps the data) and "Apagar a companhia" (the export and the end). The backend has both and the owner can go straight to "Apagar" without removing first | A) both sections, each saying what the other does not · B) one section "Encerrar a companhia" with the two choices · C) only "Apagar", and "Remover" becomes a step the system takes | A, designed so, as the backend has both. B or C are clearer for a person who does not know the difference; the product owner decides |
+| Q59 | The default of the channel that receives the purge's code (WhatsApp or e-mail) | A) WhatsApp, as at sign-up (Q13) · B) the channel the person used to sign in · C) no default: the person must choose | A, designed so, for consistency. The code goes to the owner's own contact, so the risk is low |
+| Q60 | The export's .zip is a plain link to the API (large, only the session cookie), so on a 404 (it expired between the list and the click) the browser shows the API's error instead of the page | A) a plain link, and the page refreshes its list on focus (designed) · B) the page checks with a `HEAD` request first and shows a message · C) the API redirects a 404 to a page of the app | A. It is rare (30 days apart), and B or C cost more than they save. The cookie must be sent on a top-level navigation to the API's subdomain (`SameSite=Lax` is enough) |
 
 The audit of the person's own profile (name, e-mail, phone, sessions) has no company, so it is not shown in any screen yet (audit "Pending", platform admin #23).
 
-Left out on purpose, because they belong to other backlog items: the company purge, its banner, and the list of removed companies (#14, #22), the platform admin (#23), account recovery, and the document dispute.
+Left out on purpose, because they belong to other backlog items or to "Pending" in the module docs: the platform admin (#23), account recovery, the document dispute, and, in fiscal, the exact taxes of a rule (Pending 1, Q51), the note of a sale a fixar (#15), the correction letter (#16), voiding unused numbers (#17), contingency (#18), the return of stored grain (#19), and the transfer to another owner's company (#20). `invoice purge` (owner only, received notes) has no screen: there is no list of removed notes to purge from.

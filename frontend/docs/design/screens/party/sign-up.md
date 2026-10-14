@@ -70,7 +70,9 @@ One primary action: "Criar conta".
 | Default | as in the layout |
 | Submitting | "Criando conta…" with `Spinner`; the fields are disabled |
 | 422 `invalid` | the API's message under the field named in `field` (`name`, `email`, `phone`, `document`); focus goes to it |
-| 409 `conflict` (the e-mail, phone, or document is taken) | `Alert` destructive at the top of the form: the API's message when it has a specific code; with the generic one: "Já existe uma conta com este e-mail, celular ou documento. Se ela é sua e ainda não foi confirmada, use Entrar para receber um novo código." with the link "Entrar" |
+| 409 `email_in_use` | under "E-mail", with the focus on it: the API's message, "Este e-mail já está em uso por outra conta." |
+| 409 `phone_in_use` | under "Celular", with the focus on it: the API's message, "Este telefone já está em uso por outra conta." |
+| 409 `document_in_use` | under "CPF ou CNPJ", with the focus on it: the API's message, "Este CPF ou CNPJ já está em uso por outra conta." |
 | 429 | `Alert` destructive: "Muitas tentativas. Aguarde um minuto." |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo." |
 | Loading, empty, no permission | not applicable |
@@ -84,7 +86,7 @@ One primary action: "Criar conta".
 - `h1` "Criar conta"; every field has a visible label; the radio group is a `fieldset` with a legend.
 - Masked fields accept paste with or without punctuation; the password manager's autofill fills name, e-mail, and phone through `autocomplete`.
 - Errors are tied with `aria-describedby`; after a failed submit focus goes to the first invalid field.
-- The conflict `Alert` has `role="alert"`.
+- The 409 errors are field errors (`aria-describedby`, `aria-invalid`), read with the field. Under each one, a second line with the link "Entrar" says: "Se a conta é sua e ainda não foi confirmada, use Entrar para receber um novo código." (an unconfirmed account holds its e-mail, celular, and document for 24 hours).
 
 ## Acceptance criteria covered
 
@@ -92,6 +94,7 @@ None (no feature spec). Derived from party and auth: unique e-mail, phone, and d
 
 ## Open points
 
-- A 409 does not say which of the three values is taken. See Q5 in `design-system.md`, section 14; with a 422 per field, each message would sit under its field.
+- Q5 is answered by the API: the 409 carries a specific code (`email_in_use`, `phone_in_use`, `document_in_use`) and no `field`, so the screen maps each code to its field. The API checks them in this order (e-mail, then celular, then document) and answers the first it finds, so a person with two taken values learns the second after fixing the first.
+- Saying which value is taken tells anyone who tries a sign-up that an e-mail, a celular, or a document has an account, on a public screen (see "Voice and tone", 11, which otherwise never reveals who has an account). It is the contract the API chose (Q5); worth a look from `security-qa`, with the sign-up's rate limit as the only brake.
 - Terms of use and privacy policy: no text exists, so the screen has no consent line (Q10).
 - Someone who mistypes the e-mail and picks "E-mail" as the channel never gets the code and cannot sign up again for 24 hours; the "Receber por WhatsApp" link in `/confirmar` is the way out.

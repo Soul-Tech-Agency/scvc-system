@@ -70,7 +70,7 @@ Phone (360 px): the status block comes first and is the largest thing on the pag
 
 ## Components
 
-`PageHeader` with `Breadcrumb`, `Alert` (the status block, with `AlertTitle` as an `h2`), `Badge` (6.9), `LabeledValue` (`dl`), `Table`, `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (define the price), `ReverseMovementDialog` (`components/shared`), `Skeleton`, `RequirePermission`.
+`PageHeader` with `Breadcrumb`, `Alert` (the status block, with `AlertTitle` as an `h2`), `Badge` (6.9), `LabeledValue` (`dl`), `Table`, `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (define the price), `ReverseMovementDialog` (`components/shared`), `OperationInvoices` (`components/shared`, the block "Notas fiscais"), `Skeleton`, `RequirePermission`.
 
 ## Header
 
@@ -141,6 +141,10 @@ Under it, when the price came from the lousa: "A lousa muda ao longo do dia. Est
 | Conta a pagar | the description as a link to `/financeiro/contas-a-pagar/{id}`, "vence em {data}" (or "{n} parcelas") and the situation badge; "Ainda não há: ela nasce quando o preço for definido." while Sem preço; "Removida." when Cancelada | `title` |
 | Movimento | "Ver o movimento" (a link to `/estoque/movimentos/{id}`, with `movement:read`); "Aguardando o estoque" while it does not exist | `stock_movement_id` |
 
+### Notas fiscais
+
+The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal/issue-invoice-dialog.md`), for `operation="purchase"`: the notes the company received about this purchase (the producer's note, for example) and the button "Anexar nota" (owner or `invoice:create`), which opens `screens/fiscal/invoice-attach-form.md` with the purchase already set as the link. The producer issues the note of what he sells and not every purchase has one, so an empty block says only "Nenhuma nota anexada a esta compra." It is drawn for a member who is an owner or holds `invoice:read` or `invoice:create`.
+
 ### Como corrigir
 
 | Situation | Text | Action |
@@ -196,6 +200,7 @@ Routes follow the API's standard and are assumed until `openapi.json` has them.
 | Estornar compra | the dialog above | `POST /movements/{id}/reverse` |
 | Atualizar (after the wait ran out) | asks the purchase again | `GET /purchases/{id}` |
 | Ver o movimento; Ver a conta a pagar; Ver histórico | navigate | none |
+| Anexar nota; ver as notas da compra | the block "Notas fiscais" | `GET /invoices?operation=purchase&operation_id={id}&direction=received`; the attach form (fiscal) |
 
 ## What the response must carry
 

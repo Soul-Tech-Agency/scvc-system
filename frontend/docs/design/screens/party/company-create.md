@@ -68,7 +68,7 @@ One primary action: "Criar companhia".
 | Default | as in the layout |
 | Submitting | "Criando companhia…" with `Spinner`; the form disabled |
 | 422 `invalid` | the API's message under the field |
-| 409 `conflict` | under the document: the API's message when it has a specific code; with the generic one, "Já existe uma companhia com este CPF ou CNPJ." |
+| 409 `company_document_in_use` (the 409 has no `field`) | under "CPF ou CNPJ", with the focus on it: the API's message, "Já existe uma companhia com este CPF ou CNPJ." |
 | 403 `forbidden`, 401 | the standard handling (`design-system.md` section 9); a person with an unconfirmed account cannot reach this screen |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo." |
 | Success | toast "Companhia criada." and the app opens on the new company |
