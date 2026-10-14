@@ -84,6 +84,7 @@ dependencies = [
  "axum",
  "clap",
  "dotenvy",
+ "party",
  "serde",
  "serde_json",
  "shared_kernel",
@@ -1082,6 +1083,25 @@ dependencies = [
  "redox_syscall",
  "smallvec",
  "windows-link",
+]
+
+[[package]]
+name = "party"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "chrono",
+ "serde",
+ "serde_json",
+ "shared_kernel",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
+ "unicode-normalization",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

@@ -1,0 +1,348 @@
+use std::sync::Mutex;
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use shared_kernel::RepositoryError;
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::value_objects::{Document, Email, Phone};
+use uuid::Uuid;
+
+use crate::application::repositories::traits::user_repository::{TakenFields, UserRepository};
+use crate::enterprise::entities::company::Company;
+use crate::enterprise::entities::user::User;
+use crate::enterprise::value_objects::contact::Contact;
+
+#[derive(Default)]
+pub struct FakeUserRepository {
+    users: Mutex<Vec<User>>,
+    actions: Mutex<Vec<ActionPerformed>>,
+    events: Mutex<Vec<EventEnvelope>>,
+    inbox: Mutex<Vec<InboxEntry>>,
+    companies: Mutex<Vec<Company>>,
+}
+
+impl FakeUserRepository {
+    pub fn with(users: Vec<User>) -> Self {
+        Self {
+            users: Mutex::new(users),
+            ..Self::default()
+        }
+    }
+
+    pub fn stored(&self, id: Uuid) -> Option<User> {
+        self.users
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|user| user.id() == id)
+            .cloned()
+    }
+
+    pub fn actions(&self) -> Vec<ActionPerformed> {
+        self.actions.lock().unwrap().clone()
+    }
+
+    pub fn events(&self) -> Vec<EventEnvelope> {
+        self.events.lock().unwrap().clone()
+    }
+
+    pub fn inbox(&self) -> Vec<InboxEntry> {
+        self.inbox.lock().unwrap().clone()
+    }
+
+    pub fn companies(&self) -> Vec<Company> {
+        self.companies.lock().unwrap().clone()
+    }
+
+    fn active(&self) -> Vec<User> {
+        self.users
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|user| user.deleted_at().is_none())
+            .cloned()
+            .collect()
+    }
+
+    fn replace(&self, user: &User) -> Result<(), RepositoryError> {
+        let mut users = self.users.lock().unwrap();
+        let Some(index) = users
+            .iter()
+            .position(|stored| stored.id() == user.id() && stored.deleted_at().is_none())
+        else {
+            return Err(RepositoryError::Conflict("party.users".to_string()));
+        };
+        users[index] = user.clone();
+        Ok(())
+    }
+
+    fn record(&self, action: &ActionPerformed, events: &[EventEnvelope]) {
+        self.actions.lock().unwrap().push(action.clone());
+        self.events.lock().unwrap().extend_from_slice(events);
+    }
+}
+
+#[async_trait]
+impl UserRepository for FakeUserRepository {
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<User>, RepositoryError> {
+        Ok(self.active().into_iter().find(|user| user.id() == id))
+    }
+
+    async fn find_by_contact(&self, contact: &Contact) -> Result<Option<User>, RepositoryError> {
+        Ok(self.active().into_iter().find(|user| match contact {
+            Contact::Email(email) => user.email() == email,
+            Contact::Phone(phone) => user.phone() == phone,
+        }))
+    }
+
+    async fn find_taken(
+        &self,
+        email: &Email,
+        phone: &Phone,
+        document: &Document,
+    ) -> Result<TakenFields, RepositoryError> {
+        let users = self.active();
+        Ok(TakenFields {
+            email: users.iter().any(|user| user.email() == email),
+            phone: users.iter().any(|user| user.phone() == phone),
+            document: users.iter().any(|user| user.document() == document),
+        })
+    }
+
+    async fn list_unconfirmed(
+        &self,
+        created_before: DateTime<Utc>,
+    ) -> Result<Vec<User>, RepositoryError> {
+        Ok(self
+            .active()
+            .into_iter()
+            .filter(|user| !user.is_confirmed() && user.created_at() < created_before)
+            .collect())
+    }
+
+    async fn register(
+        &self,
+        user: &User,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<(), RepositoryError> {
+        let mut users = self.users.lock().unwrap();
+        let taken = users.iter().any(|stored| {
+            stored.id() == user.id()
+                || (stored.deleted_at().is_none()
+                    && user.deleted_at().is_none()
+                    && (stored.email() == user.email()
+                        || stored.phone() == user.phone()
+                        || stored.document() == user.document()))
+        });
+        if taken {
+            return Err(RepositoryError::Conflict("party.users".to_string()));
+        }
+        users.push(user.clone());
+        drop(users);
+        self.record(action, events);
+        Ok(())
+    }
+
+    async fn save(&self, user: &User, action: &ActionPerformed) -> Result<(), RepositoryError> {
+        self.replace(user)?;
+        self.record(action, &[]);
+        Ok(())
+    }
+
+    async fn confirm(
+        &self,
+        user: &User,
+        action: &ActionPerformed,
+        inbox: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        if self.inbox.lock().unwrap().contains(inbox) {
+            return Ok(false);
+        }
+        self.inbox.lock().unwrap().push(*inbox);
+        let pending = self
+            .active()
+            .into_iter()
+            .any(|stored| stored.id() == user.id() && !stored.is_confirmed());
+        if !pending {
+            return Ok(false);
+        }
+        self.replace(user)?;
+        self.record(action, &[]);
+        Ok(true)
+    }
+
+    async fn record_inbox(&self, inbox: &InboxEntry) -> Result<(), RepositoryError> {
+        let mut entries = self.inbox.lock().unwrap();
+        if !entries.contains(inbox) {
+            entries.push(*inbox);
+        }
+        Ok(())
+    }
+
+    async fn remove(
+        &self,
+        user: &User,
+        companies: &[Company],
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<(), RepositoryError> {
+        self.replace(user)?;
+        self.companies.lock().unwrap().extend_from_slice(companies);
+        self.record(action, events);
+        Ok(())
+    }
+
+    async fn purge(
+        &self,
+        user: &User,
+        companies: &[Company],
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<(), RepositoryError> {
+        let mut users = self.users.lock().unwrap();
+        let before = users.len();
+        users.retain(|stored| stored.id() != user.id() || stored.deleted_at().is_some());
+        if users.len() == before {
+            return Err(RepositoryError::Conflict("party.users".to_string()));
+        }
+        drop(users);
+        self.companies.lock().unwrap().extend_from_slice(companies);
+        self.record(action, events);
+        Ok(())
+    }
+
+    async fn purge_unconfirmed(
+        &self,
+        user: &User,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<bool, RepositoryError> {
+        let mut users = self.users.lock().unwrap();
+        let before = users.len();
+        users.retain(|stored| stored.id() != user.id() || stored.is_confirmed());
+        if users.len() == before {
+            return Ok(false);
+        }
+        drop(users);
+        self.record(action, events);
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::{
+        ana, anonymous, bruno, confirmed_user, unconfirmed_user,
+    };
+
+    fn action(user: &User) -> ActionPerformed {
+        ActionPerformed::new(&anonymous(), "party.user.test", "user", user.id())
+    }
+
+    #[tokio::test]
+    async fn each_contact_is_unique_among_the_users_not_removed() {
+        let repository = FakeUserRepository::with(vec![ana()]);
+        let same_email =
+            confirmed_user("Outra", "ana@example.com", "+5514900000001", "11144477735");
+        let same_phone = confirmed_user(
+            "Outra",
+            "outra@example.com",
+            "+5514999999999",
+            "11144477735",
+        );
+        let same_document = confirmed_user(
+            "Outra",
+            "outra@example.com",
+            "+5514900000001",
+            "52998224725",
+        );
+
+        for user in [same_email, same_phone, same_document] {
+            assert!(matches!(
+                repository.register(&user, &action(&user), &[]).await,
+                Err(RepositoryError::Conflict(_))
+            ));
+        }
+        assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_removed_user_frees_the_contacts() {
+        let mut gone = ana();
+        gone.remove();
+        let repository = FakeUserRepository::with(vec![gone]);
+        let again = ana();
+
+        assert!(
+            repository
+                .register(&again, &action(&again), &[])
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn confirm_does_not_touch_a_user_already_confirmed() {
+        let user = ana();
+        let repository = FakeUserRepository::with(vec![user.clone()]);
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "party.UserConfirmed",
+        };
+
+        let confirmed = repository
+            .confirm(&user, &action(&user), &entry)
+            .await
+            .unwrap();
+
+        assert!(!confirmed);
+        assert_eq!(repository.inbox(), [entry]);
+        assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn confirm_with_a_repeated_entry_is_a_no_op() {
+        let mut user = unconfirmed_user("Ana", "ana@example.com", "+5514999999999", "52998224725");
+        let repository = FakeUserRepository::with(vec![user.clone()]);
+        user.confirm(Utc::now());
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "party.UserConfirmed",
+        };
+
+        assert!(
+            repository
+                .confirm(&user, &action(&user), &entry)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !repository
+                .confirm(&user, &action(&user), &entry)
+                .await
+                .unwrap()
+        );
+        assert_eq!(repository.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn writing_a_user_that_is_gone_is_a_conflict() {
+        let user = bruno();
+        let repository = FakeUserRepository::default();
+
+        assert!(matches!(
+            repository.save(&user, &action(&user)).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(matches!(
+            repository.remove(&user, &[], &action(&user), &[]).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(matches!(
+            repository.purge(&user, &[], &action(&user), &[]).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+    }
+}

@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["party"]
+table-name = "party._sqlx_migrations"

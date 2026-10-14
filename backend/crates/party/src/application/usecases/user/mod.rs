@@ -1,0 +1,74 @@
+pub mod confirm;
+pub mod get;
+pub mod purge;
+pub mod purge_unconfirmed;
+pub mod register;
+pub mod remove;
+pub mod update;
+
+use serde_json::json;
+use shared_kernel::{Caller, CallerKind, UseCaseError};
+
+use crate::enterprise::entities::user::User;
+
+const PERSONAL_FIELDS: [&str; 4] = ["/name", "/email", "/phone", "/document"];
+
+fn user_json(user: &User) -> serde_json::Value {
+    json!({
+        "id": user.id(),
+        "name": user.name(),
+        "email": user.email().as_str(),
+        "phone": user.phone().as_str(),
+        "document": user.document().as_str(),
+        "confirmed_at": user.confirmed_at(),
+        "created_at": user.created_at(),
+        "deleted_at": user.deleted_at(),
+    })
+}
+
+fn require_system(caller: &Caller) -> Result<(), UseCaseError> {
+    match caller.kind() {
+        CallerKind::System => Ok(()),
+        _ => Err(UseCaseError::Forbidden("system")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::ana;
+
+    #[test]
+    fn every_personal_field_points_to_a_value_of_the_audited_user() {
+        let json = user_json(&ana());
+
+        for pointer in PERSONAL_FIELDS {
+            assert!(
+                json.pointer(pointer).is_some_and(|value| value.is_string()),
+                "{pointer}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_personal_fields_of_a_user_are_the_name_the_email_the_phone_and_the_document() {
+        assert_eq!(PERSONAL_FIELDS, ["/name", "/email", "/phone", "/document"]);
+    }
+
+    #[test]
+    fn only_the_system_passes_require_system() {
+        use shared_kernel::{Caller, CallerKind};
+
+        assert!(require_system(&Caller::system(None)).is_ok());
+        for kind in [
+            CallerKind::Anonymous,
+            CallerKind::User(uuid::Uuid::now_v7()),
+            CallerKind::Integration(uuid::Uuid::now_v7()),
+        ] {
+            assert!(matches!(
+                require_system(&Caller::new(None, kind)),
+                Err(UseCaseError::Forbidden("system"))
+            ));
+        }
+    }
+}

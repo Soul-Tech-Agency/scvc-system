@@ -772,4 +772,96 @@ mod tests {
         assert_eq!(requeued, 1);
         assert!(!stored(&pool, id).await.unwrap().failed);
     }
+
+    async fn insert_unconfirmed_user(pool: &PgPool) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO party.users (id, name, email, phone, document, created_at)
+             VALUES ($1, 'Ana', 'ana@example.com', '+5514999999999', '52998224725', now())",
+        )
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[sqlx::test]
+    async fn the_party_subscriber_confirms_the_user_and_the_event_leaves_the_outbox(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let user_id = insert_unconfirmed_user(&pool).await;
+        let event = EventEnvelope::new(
+            &Caller::system(None),
+            &shared_kernel::events::UserConfirmed { user_id },
+        );
+        let occurred_at = event.occurred_at;
+        let id = publish(&pool, event).await;
+
+        let dispatched = Dispatcher::new(pool.clone(), party::subscribers(pool.clone()))
+            .dispatch_batch()
+            .await
+            .unwrap();
+
+        assert_eq!(dispatched, 1);
+        assert!(stored(&pool, id).await.is_none());
+        let confirmed_at_the_event_time: Option<bool> =
+            sqlx::query_scalar("SELECT confirmed_at = $2 FROM party.users WHERE id = $1")
+                .bind(user_id)
+                .bind(occurred_at)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(confirmed_at_the_event_time, Some(true));
+    }
+
+    #[sqlx::test]
+    async fn a_second_user_confirmed_event_for_a_confirmed_user_changes_nothing(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let user_id = insert_unconfirmed_user(&pool).await;
+        let event = EventEnvelope::new(
+            &Caller::system(None),
+            &shared_kernel::events::UserConfirmed { user_id },
+        );
+        let dispatcher = Dispatcher::new(pool.clone(), party::subscribers(pool.clone()));
+
+        publish(&pool, event.clone()).await;
+        dispatcher.dispatch_batch().await.unwrap();
+        let later = EventEnvelope::new(
+            &Caller::system(None),
+            &shared_kernel::events::UserConfirmed { user_id },
+        );
+        assert_ne!(later.id, event.id);
+        publish(&pool, later).await;
+        dispatcher.dispatch_batch().await.unwrap();
+
+        let confirmed_at_the_first_event: Option<bool> =
+            sqlx::query_scalar("SELECT confirmed_at = $2 FROM party.users WHERE id = $1")
+                .bind(user_id)
+                .bind(event.occurred_at)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let audits: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE payload->'payload'->>'action' = 'party.user.confirm'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(confirmed_at_the_first_event, Some(true));
+        assert_eq!(audits, 1);
+    }
+
+    #[sqlx::test]
+    async fn party_events_without_a_subscriber_wait_in_the_outbox(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let id = publish(&pool, user_purged()).await;
+
+        let dispatched = Dispatcher::new(pool.clone(), party::subscribers(pool.clone()))
+            .dispatch_batch()
+            .await
+            .unwrap();
+
+        assert_eq!(dispatched, 0);
+        assert_eq!(stored(&pool, id).await.unwrap().attempts, 0);
+    }
 }

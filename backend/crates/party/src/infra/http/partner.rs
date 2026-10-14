@@ -1,0 +1,459 @@
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::value_objects::{Address, AddressFields, PartnerType};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::PartyState;
+use super::common::present;
+use crate::application::usecases::partner::get::GetPartnerRequest;
+use crate::application::usecases::partner::list::ListPartnersRequest;
+use crate::application::usecases::partner::purge::PurgePartnerRequest;
+use crate::application::usecases::partner::register::RegisterPartnerRequest;
+use crate::application::usecases::partner::remove::RemovePartnerRequest;
+use crate::application::usecases::partner::update::UpdatePartnerRequest;
+use crate::enterprise::entities::partner::Partner;
+use crate::enterprise::value_objects::partner::state_registration::StateRegistration;
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct PartnerAddressInput {
+    #[schema(example = "Rua das Flores")]
+    street: String,
+    #[schema(example = "100")]
+    number: String,
+    #[serde(default)]
+    complement: Option<String>,
+    #[schema(example = "Centro")]
+    district: String,
+    #[schema(example = "Bauru")]
+    city: String,
+    #[schema(example = "3506003")]
+    city_code: String,
+    #[schema(example = "SP")]
+    state: String,
+    #[schema(example = "17010-000")]
+    zip: String,
+}
+
+impl From<PartnerAddressInput> for AddressFields {
+    fn from(input: PartnerAddressInput) -> Self {
+        Self {
+            street: input.street,
+            number: input.number,
+            complement: input.complement,
+            district: input.district,
+            city: input.city,
+            city_code: input.city_code,
+            state: input.state,
+            zip: input.zip,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RegisterPartnerBody {
+    #[schema(example = "João da Silva")]
+    name: String,
+    #[schema(example = "(14) 98888-7777")]
+    phone: String,
+    #[schema(example = "529.982.247-25")]
+    document: String,
+    types: Vec<PartnerType>,
+    #[serde(default)]
+    #[schema(example = "ISENTO")]
+    state_registration: Option<String>,
+    #[serde(default)]
+    address: Option<PartnerAddressInput>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct UpdatePartnerBody {
+    name: Option<String>,
+    phone: Option<String>,
+    document: Option<String>,
+    types: Option<Vec<PartnerType>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    state_registration: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<PartnerAddressInput>)]
+    address: Option<Option<PartnerAddressInput>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PartnerAddressData {
+    street: String,
+    number: String,
+    complement: Option<String>,
+    district: String,
+    city: String,
+    city_code: String,
+    state: String,
+    #[schema(example = "17010000")]
+    zip: String,
+}
+
+impl From<&Address> for PartnerAddressData {
+    fn from(address: &Address) -> Self {
+        Self {
+            street: address.street().to_string(),
+            number: address.number().to_string(),
+            complement: address.complement().map(str::to_string),
+            district: address.district().to_string(),
+            city: address.city().to_string(),
+            city_code: address.city_code().to_string(),
+            state: address.state().to_string(),
+            zip: address.zip().to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PartnerData {
+    id: Uuid,
+    name: String,
+    #[schema(example = "+5514988887777")]
+    phone: String,
+    #[schema(example = "52998224725")]
+    document: String,
+    types: Vec<PartnerType>,
+    state_registration: Option<String>,
+    address: Option<PartnerAddressData>,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+impl From<&Partner> for PartnerData {
+    fn from(partner: &Partner) -> Self {
+        Self {
+            id: partner.id(),
+            name: partner.name().to_string(),
+            phone: partner.phone().as_str().to_string(),
+            document: partner.document().as_str().to_string(),
+            types: partner.types().to_vec(),
+            state_registration: partner
+                .state_registration()
+                .map(StateRegistration::as_str)
+                .map(str::to_string),
+            address: partner.address().map(PartnerAddressData::from),
+            created_at: partner.created_at(),
+            deleted_at: partner.deleted_at(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PartnerBody {
+    data: PartnerData,
+}
+
+impl From<&Partner> for PartnerBody {
+    fn from(partner: &Partner) -> Self {
+        Self {
+            data: PartnerData::from(partner),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PartnerListBody {
+    data: Vec<PartnerData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PartnerListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+    #[serde(rename = "type")]
+    #[param(rename = "type")]
+    partner_type: Option<PartnerType>,
+    #[param(example = "joao")]
+    search: Option<String>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/partners",
+    tag = "party",
+    security(("session" = []), ("integration_key" = [])),
+    params(("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users")),
+    request_body = RegisterPartnerBody,
+    responses(
+        (status = 201, description = "The partner", body = PartnerBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `partner:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company does not exist (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another partner of the company has this document (`partner_document_in_use`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(usecases): PartyState,
+    actor: Actor,
+    ApiJson(body): ApiJson<RegisterPartnerBody>,
+) -> Result<(StatusCode, Json<PartnerBody>), UseCaseError> {
+    let response = usecases
+        .register_partner
+        .handle(
+            &actor,
+            RegisterPartnerRequest {
+                name: body.name,
+                phone: body.phone,
+                document: body.document,
+                types: body.types,
+                state_registration: body.state_registration,
+                address: body.address.map(AddressFields::from),
+            },
+        )
+        .await?;
+
+    Ok((StatusCode::CREATED, Json(PartnerBody::from(&response.data))))
+}
+
+#[utoipa::path(
+    get,
+    path = "/partners",
+    tag = "party",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
+        PartnerListQuery,
+    ),
+    responses(
+        (status = 200, description = "The company's partners, newest first; `search` matches the name without accents or case, or the start of the document", body = PartnerListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `partner:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company does not exist (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(usecases): PartyState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<PartnerListQuery>,
+) -> Result<Json<PartnerListBody>, UseCaseError> {
+    let response = usecases
+        .list_partners
+        .handle(
+            &actor,
+            ListPartnersRequest {
+                page: query.page,
+                per_page: query.per_page,
+                partner_type: query.partner_type,
+                search: query.search,
+            },
+        )
+        .await?;
+
+    Ok(Json(PartnerListBody {
+        data: response.data.iter().map(PartnerData::from).collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/partners/{id}",
+    tag = "party",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
+        ("id" = Uuid, Path, description = "The partner's id"),
+    ),
+    responses(
+        (status = 200, description = "The partner", body = PartnerBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `partner:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such partner in the company (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(usecases): PartyState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<PartnerBody>, UseCaseError> {
+    let response = usecases
+        .get_partner
+        .handle(&actor, GetPartnerRequest { id })
+        .await?;
+    Ok(Json(PartnerBody::from(&response.data)))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/partners/{id}",
+    tag = "party",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
+        ("id" = Uuid, Path, description = "The partner's id"),
+    ),
+    request_body(
+        content = UpdatePartnerBody,
+        description = "Only the fields that change; `null` in `state_registration` or `address` clears it"
+    ),
+    responses(
+        (status = 200, description = "The partner with the changes", body = PartnerBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `partner:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such partner in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another partner of the company has this document (`partner_document_in_use`), or the partner was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn update(
+    State(usecases): PartyState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdatePartnerBody>,
+) -> Result<Json<PartnerBody>, UseCaseError> {
+    let response = usecases
+        .update_partner
+        .handle(
+            &actor,
+            UpdatePartnerRequest {
+                id,
+                name: body.name,
+                phone: body.phone,
+                document: body.document,
+                types: body.types,
+                state_registration: body.state_registration,
+                address: body.address.map(|address| address.map(AddressFields::from)),
+            },
+        )
+        .await?;
+    Ok(Json(PartnerBody::from(&response.data)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/partners/{id}",
+    tag = "party",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
+        ("id" = Uuid, Path, description = "The partner's id"),
+    ),
+    responses(
+        (status = 200, description = "The partner, removed", body = PartnerBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `partner:delete` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such partner in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The partner was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn remove(
+    State(usecases): PartyState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<PartnerBody>, UseCaseError> {
+    let response = usecases
+        .remove_partner
+        .handle(&actor, RemovePartnerRequest { id })
+        .await?;
+    Ok(Json(PartnerBody::from(&response.data)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/partners/{id}/purge",
+    tag = "party",
+    security(("session" = [])),
+    params(
+        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
+        ("id" = Uuid, Path, description = "The partner's id"),
+    ),
+    responses(
+        (status = 200, description = "The partner as it was before being deleted for good, removed or not", body = PartnerBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only an owner purges (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such partner in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The partner was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn purge(
+    State(usecases): PartyState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<PartnerBody>, UseCaseError> {
+    let response = usecases
+        .purge_partner
+        .handle(&actor, PurgePartnerRequest { id })
+        .await?;
+    Ok(Json(PartnerBody::from(&response.data)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body(json: serde_json::Value) -> UpdatePartnerBody {
+        serde_json::from_value(json).unwrap()
+    }
+
+    #[test]
+    fn an_absent_address_keeps_it() {
+        let body = body(serde_json::json!({ "name": "João" }));
+
+        assert!(body.address.is_none());
+        assert!(body.state_registration.is_none());
+    }
+
+    #[test]
+    fn a_null_address_clears_it() {
+        let body = body(serde_json::json!({ "address": null, "state_registration": null }));
+
+        assert!(matches!(body.address, Some(None)));
+        assert!(matches!(body.state_registration, Some(None)));
+    }
+
+    #[test]
+    fn an_address_object_replaces_it() {
+        let body = body(serde_json::json!({
+            "address": {
+                "street": "Rua das Flores",
+                "number": "100",
+                "district": "Centro",
+                "city": "Bauru",
+                "city_code": "3506003",
+                "state": "SP",
+                "zip": "17010-000"
+            }
+        }));
+
+        let fields = AddressFields::from(body.address.unwrap().unwrap());
+        assert_eq!(fields.city_code, "3506003");
+        assert_eq!(fields.complement, None);
+    }
+
+    #[test]
+    fn the_list_query_reads_the_type_filter() {
+        let query: PartnerListQuery =
+            serde_json::from_value(serde_json::json!({ "type": "carrier", "search": "joao" }))
+                .unwrap();
+
+        assert_eq!(query.partner_type, Some(PartnerType::Carrier));
+        assert_eq!(query.search.as_deref(), Some("joao"));
+    }
+}

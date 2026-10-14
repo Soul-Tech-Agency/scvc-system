@@ -1,0 +1,116 @@
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use chrono::Utc;
+use shared_kernel::events::{Event, EventEnvelope};
+use shared_kernel::value_objects::{CompanyKind, Document, Email, PartnerType, Permission, Phone};
+use shared_kernel::{Actor, Caller, CallerKind};
+use uuid::Uuid;
+
+use crate::enterprise::entities::company::Company;
+use crate::enterprise::entities::partner::Partner;
+use crate::enterprise::entities::user::User;
+
+pub const CATALOG: &[&str] = &[
+    "company:update",
+    "member:create",
+    "member:read",
+    "member:update",
+    "member:delete",
+    "partner:create",
+    "partner:read",
+    "partner:update",
+    "partner:delete",
+    "ticket:read",
+    "ticket:update",
+];
+
+pub fn catalog() -> Arc<[&'static str]> {
+    CATALOG.into()
+}
+
+pub fn permissions(values: &[&str]) -> BTreeSet<Permission> {
+    values
+        .iter()
+        .map(|value| Permission::new(value, CATALOG).unwrap())
+        .collect()
+}
+
+pub fn unconfirmed_user(name: &str, email: &str, phone: &str, document: &str) -> User {
+    User::new(
+        name,
+        Email::new(email).unwrap(),
+        Phone::new(phone).unwrap(),
+        Document::new(document).unwrap(),
+    )
+    .unwrap()
+}
+
+pub fn confirmed_user(name: &str, email: &str, phone: &str, document: &str) -> User {
+    let mut user = unconfirmed_user(name, email, phone, document);
+    user.confirm(Utc::now());
+    user
+}
+
+pub fn ana() -> User {
+    confirmed_user("Ana", "ana@example.com", "+5514999999999", "52998224725")
+}
+
+pub fn bruno() -> User {
+    confirmed_user(
+        "Bruno",
+        "bruno@example.com",
+        "+5514988888888",
+        "11144477735",
+    )
+}
+
+pub fn company_owned_by(user_id: Uuid) -> Company {
+    Company::new(
+        "Cerealista Boa Safra",
+        Document::new("11222333000181").unwrap(),
+        CompanyKind::GrainMerchant,
+        user_id,
+    )
+    .unwrap()
+}
+
+pub fn owner_of(company: &Company, user_id: Uuid) -> Actor {
+    Actor::user(None, user_id, company.id(), true, BTreeSet::new())
+}
+
+pub fn restricted_in(company: &Company, user_id: Uuid, granted: &[&str]) -> Actor {
+    Actor::user(
+        None,
+        user_id,
+        company.id(),
+        false,
+        granted.iter().map(|value| value.to_string()).collect(),
+    )
+}
+
+pub fn user_caller(user_id: Uuid) -> Caller {
+    Caller::new(Some(Uuid::now_v7()), CallerKind::User(user_id))
+}
+
+pub fn anonymous() -> Caller {
+    Caller::new(Some(Uuid::now_v7()), CallerKind::Anonymous)
+}
+
+pub fn partner(company_id: Uuid, name: &str, document: &str) -> Partner {
+    Partner::new(
+        company_id,
+        name,
+        Phone::new("+5514966666666").unwrap(),
+        Document::new(document).unwrap(),
+        vec![PartnerType::Producer],
+        None,
+        None,
+    )
+    .unwrap()
+}
+
+pub fn decode<E: Event>(envelope: &EventEnvelope) -> E {
+    assert_eq!(envelope.event_type, E::TYPE);
+    envelope.decode().unwrap()
+}

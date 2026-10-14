@@ -1,0 +1,18 @@
+use shared_kernel::value_objects::{Address, Document, PartnerType};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerSummary {
+    pub id: Uuid,
+    pub name: String,
+    pub types: Vec<PartnerType>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerDetails {
+    pub id: Uuid,
+    pub name: String,
+    pub document: Document,
+    pub state_registration: Option<String>,
+    pub address: Option<Address>,
+}

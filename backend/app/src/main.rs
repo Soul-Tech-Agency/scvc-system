@@ -88,7 +88,7 @@ async fn serve() -> Result<(), BoxError> {
     let router = router::build(pool.clone(), &config, openapi::spec());
     let shutdown = CancellationToken::new();
     let dispatcher =
-        tokio::spawn(Dispatcher::new(pool.clone(), subscribers()).run(shutdown.clone()));
+        tokio::spawn(Dispatcher::new(pool.clone(), subscribers(&pool)).run(shutdown.clone()));
 
     let listener = TcpListener::bind(config.bind_address).await?;
     tracing::info!(address = %config.bind_address, "listening");
@@ -115,12 +115,14 @@ async fn connect(database_url: &str) -> Result<PgPool, sqlx::Error> {
         .await
 }
 
-async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    sqlx::migrate!().run(pool).await
+async fn migrate(pool: &PgPool) -> Result<(), BoxError> {
+    sqlx::migrate!().run(pool).await?;
+    party::migrate(pool).await?;
+    Ok(())
 }
 
-fn subscribers() -> Vec<Arc<dyn EventSubscriber>> {
-    Vec::new()
+fn subscribers(pool: &PgPool) -> Vec<Arc<dyn EventSubscriber>> {
+    party::subscribers(pool.clone())
 }
 
 async fn shutdown_signal() {

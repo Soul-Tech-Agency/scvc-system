@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -58,8 +60,12 @@ async fn method_not_allowed() -> Response {
     )
 }
 
-fn api_routes() -> Router {
-    Router::new()
+fn permission_catalog() -> Arc<[&'static str]> {
+    party::PERMISSIONS.iter().copied().collect()
+}
+
+fn api_routes(pool: PgPool) -> Router {
+    Router::new().merge(party::router(pool, permission_catalog()))
 }
 
 fn api(routes: Router, config: &Config) -> Router {
@@ -72,7 +78,7 @@ fn api(routes: Router, config: &Config) -> Router {
 }
 
 pub fn build(pool: PgPool, config: &Config, spec: utoipa::openapi::OpenApi) -> Router {
-    let api = api(api_routes(), config);
+    let api = api(api_routes(pool.clone()), config);
     let router = Router::new().route("/health", get(health)).with_state(pool);
 
     let router = match config.environment {
@@ -173,7 +179,7 @@ mod tests {
     async fn an_unknown_route_goes_through_the_middleware(pool: PgPool) {
         let router = build(pool, &config(Environment::Production), openapi::spec());
 
-        let response = get_path(router, "/partners").await;
+        let response = get_path(router, "/nothing-here").await;
 
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
         assert!(response.headers().contains_key("x-request-id"));
@@ -295,5 +301,144 @@ mod tests {
 
         assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
         assert_eq!(body_of(response).await, method_not_allowed_body());
+    }
+
+    fn sign_up_request(email: &str, phone: &str, document: &str) -> Request<Body> {
+        Request::post("/users")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                json!({
+                    "name": "Dora",
+                    "email": email,
+                    "phone": phone,
+                    "document": document,
+                    "confirmation_channel": "whatsapp"
+                })
+                .to_string(),
+            ))
+            .unwrap()
+    }
+
+    #[sqlx::test]
+    async fn the_sign_up_route_of_party_is_mounted_behind_the_middleware(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let router = build(
+            pool.clone(),
+            &config(Environment::Production),
+            openapi::spec(),
+        );
+
+        let response = router
+            .oneshot(sign_up_request(
+                "dora@example.com",
+                "(14) 95555-5555",
+                "390.533.447-05",
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::CREATED);
+        assert!(response.headers().contains_key("x-request-id"));
+        let body = body_of(response).await;
+        assert_eq!(body["data"]["email"], "dora@example.com");
+        assert!(body["data"]["confirmed_at"].is_null());
+        let events: Vec<String> =
+            sqlx::query_scalar("SELECT event_type FROM outbox.events ORDER BY event_type")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(events, ["ActionPerformed", "UserRegistered"]);
+    }
+
+    #[sqlx::test]
+    async fn a_second_sign_up_with_the_same_email_answers_409_through_the_app(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let router = build(
+            pool.clone(),
+            &config(Environment::Production),
+            openapi::spec(),
+        );
+        router
+            .clone()
+            .oneshot(sign_up_request(
+                "dora@example.com",
+                "(14) 95555-5555",
+                "390.533.447-05",
+            ))
+            .await
+            .unwrap();
+
+        let response = router
+            .oneshot(sign_up_request(
+                "dora@example.com",
+                "(14) 94444-4444",
+                "529.982.247-25",
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(body_of(response).await["error"]["code"], "email_in_use");
+    }
+
+    #[sqlx::test]
+    async fn the_other_party_routes_answer_401_to_an_anonymous_request(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+
+        for path in ["/me", "/companies", "/company", "/members", "/partners"] {
+            let router = build(
+                pool.clone(),
+                &config(Environment::Production),
+                openapi::spec(),
+            );
+
+            let response = get_path(router, path).await;
+
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+            assert!(response.headers().contains_key("x-request-id"), "{path}");
+            assert_eq!(body_of(response).await["error"]["code"], "unauthenticated");
+        }
+    }
+
+    #[sqlx::test]
+    async fn a_wrong_method_on_a_party_route_answers_405_with_the_error_body(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let router = build(pool, &config(Environment::Production), openapi::spec());
+
+        let response = router
+            .oneshot(Request::delete("/users").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert!(response.headers().contains_key("x-request-id"));
+        assert_eq!(body_of(response).await, method_not_allowed_body());
+    }
+
+    #[sqlx::test]
+    async fn a_malformed_sign_up_body_answers_400_with_the_error_body(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let router = build(pool, &config(Environment::Production), openapi::spec());
+
+        let response = router
+            .oneshot(
+                Request::post("/users")
+                    .header("content-type", "application/json")
+                    .body(Body::from("{\"name\":"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await["error"]["code"], "bad_request");
+    }
+
+    #[test]
+    fn the_permission_catalog_is_the_one_party_exports() {
+        let catalog = permission_catalog();
+
+        assert_eq!(catalog.len(), party::PERMISSIONS.len());
+        assert!(catalog.contains(&"member:create"));
     }
 }

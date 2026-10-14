@@ -1,0 +1,260 @@
+use std::sync::Mutex;
+
+use async_trait::async_trait;
+use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::value_objects::Document;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use super::paginate;
+use crate::application::repositories::traits::partner_repository::{
+    PartnerFilter, PartnerRepository,
+};
+use crate::enterprise::entities::partner::Partner;
+
+fn shares_a_document(stored: &Partner, other: &Partner) -> bool {
+    stored.company_id() == other.company_id()
+        && stored.deleted_at().is_none()
+        && other.deleted_at().is_none()
+        && stored.document() == other.document()
+}
+
+#[derive(Default)]
+pub struct FakePartnerRepository {
+    partners: Mutex<Vec<Partner>>,
+    actions: Mutex<Vec<ActionPerformed>>,
+    events: Mutex<Vec<EventEnvelope>>,
+}
+
+impl FakePartnerRepository {
+    pub fn with(partners: Vec<Partner>) -> Self {
+        Self {
+            partners: Mutex::new(partners),
+            ..Self::default()
+        }
+    }
+
+    pub fn stored(&self, id: Uuid) -> Option<Partner> {
+        self.all().into_iter().find(|partner| partner.id() == id)
+    }
+
+    pub fn actions(&self) -> Vec<ActionPerformed> {
+        self.actions.lock().unwrap().clone()
+    }
+
+    pub fn events(&self) -> Vec<EventEnvelope> {
+        self.events.lock().unwrap().clone()
+    }
+
+    fn all(&self) -> Vec<Partner> {
+        self.partners.lock().unwrap().clone()
+    }
+
+    fn record(&self, action: &ActionPerformed, events: &[EventEnvelope]) {
+        self.actions.lock().unwrap().push(action.clone());
+        self.events.lock().unwrap().extend_from_slice(events);
+    }
+}
+
+#[async_trait]
+impl PartnerRepository for FakePartnerRepository {
+    async fn find_by_id(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Partner>, RepositoryError> {
+        Ok(self
+            .find_any(company_id, id)
+            .await?
+            .filter(|partner| partner.deleted_at().is_none()))
+    }
+
+    async fn find_any(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Partner>, RepositoryError> {
+        Ok(self
+            .all()
+            .into_iter()
+            .find(|partner| partner.company_id() == company_id && partner.id() == id))
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &PartnerFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Partner>, RepositoryError> {
+        let mut partners: Vec<Partner> = self
+            .all()
+            .into_iter()
+            .filter(|partner| partner.company_id() == company_id && partner.deleted_at().is_none())
+            .filter(|partner| {
+                filter
+                    .partner_type
+                    .is_none_or(|partner_type| partner.types().contains(&partner_type))
+            })
+            .filter(|partner| {
+                filter.search.as_ref().is_none_or(|search| {
+                    partner
+                        .normalized_name()
+                        .as_str()
+                        .contains(search.name.as_str())
+                        || search.document.as_deref().is_some_and(|document| {
+                            partner.document().as_str().starts_with(document)
+                        })
+                })
+            })
+            .collect();
+        partners.sort_by_key(|partner| std::cmp::Reverse((partner.created_at(), partner.id())));
+        Ok(paginate(partners, page))
+    }
+
+    async fn document_taken(
+        &self,
+        company_id: Uuid,
+        document: &Document,
+        except: Option<Uuid>,
+    ) -> Result<bool, RepositoryError> {
+        Ok(self.all().iter().any(|partner| {
+            partner.company_id() == company_id
+                && partner.deleted_at().is_none()
+                && partner.document() == document
+                && Some(partner.id()) != except
+        }))
+    }
+
+    async fn register(
+        &self,
+        partner: &Partner,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut partners = self.partners.lock().unwrap();
+        if partners
+            .iter()
+            .any(|stored| stored.id() == partner.id() || shares_a_document(stored, partner))
+        {
+            return Err(RepositoryError::Conflict("party.partners".to_string()));
+        }
+        partners.push(partner.clone());
+        drop(partners);
+        self.record(action, &[]);
+        Ok(())
+    }
+
+    async fn save(
+        &self,
+        partner: &Partner,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut partners = self.partners.lock().unwrap();
+        let Some(index) = partners.iter().position(|stored| {
+            stored.id() == partner.id() && stored.company_id() == partner.company_id()
+        }) else {
+            return Err(RepositoryError::Conflict("party.partners".to_string()));
+        };
+        if partners
+            .iter()
+            .any(|stored| stored.id() != partner.id() && shares_a_document(stored, partner))
+        {
+            return Err(RepositoryError::Conflict(
+                "party.partners_company_document_key".to_string(),
+            ));
+        }
+        partners[index] = partner.clone();
+        drop(partners);
+        self.record(action, &[]);
+        Ok(())
+    }
+
+    async fn purge(
+        &self,
+        partner: &Partner,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<(), RepositoryError> {
+        let mut partners = self.partners.lock().unwrap();
+        let before = partners.len();
+        partners.retain(|stored| {
+            stored.id() != partner.id() || stored.company_id() != partner.company_id()
+        });
+        if partners.len() == before {
+            return Err(RepositoryError::Conflict("party.partners".to_string()));
+        }
+        drop(partners);
+        self.record(action, events);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::{anonymous, partner};
+
+    fn action(partner: &Partner) -> ActionPerformed {
+        ActionPerformed::new(&anonymous(), "party.partner.test", "partner", partner.id())
+    }
+
+    #[tokio::test]
+    async fn the_document_is_unique_within_the_company_among_partners_not_removed() {
+        let company_id = Uuid::now_v7();
+        let first = partner(company_id, "João", "52998224725");
+        let twin = partner(company_id, "Outro", "52998224725");
+        let elsewhere = partner(Uuid::now_v7(), "Outro", "52998224725");
+        let repository = FakePartnerRepository::default();
+        repository.register(&first, &action(&first)).await.unwrap();
+
+        assert!(matches!(
+            repository.register(&twin, &action(&twin)).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(
+            repository
+                .register(&elsewhere, &action(&elsewhere))
+                .await
+                .is_ok()
+        );
+
+        let mut removed = first.clone();
+        removed.remove();
+        repository.save(&removed, &action(&removed)).await.unwrap();
+        assert!(repository.register(&twin, &action(&twin)).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn save_refuses_the_document_of_another_active_partner() {
+        let company_id = Uuid::now_v7();
+        let first = partner(company_id, "João", "52998224725");
+        let mut second = partner(company_id, "Maria", "11144477735");
+        let repository = FakePartnerRepository::with(vec![first.clone(), second.clone()]);
+        second.change_document(first.document().clone());
+
+        assert!(matches!(
+            repository.save(&second, &action(&second)).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn save_and_purge_stay_inside_the_company() {
+        let existing = partner(Uuid::now_v7(), "João", "52998224725");
+        let repository = FakePartnerRepository::with(vec![existing.clone()]);
+        let mut moved = existing.clone();
+        moved.rename("Outro nome").unwrap();
+        let foreign = partner(Uuid::now_v7(), "Fora", "11144477735");
+
+        assert!(matches!(
+            repository.save(&foreign, &action(&foreign)).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(matches!(
+            repository.purge(&foreign, &action(&foreign), &[]).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(repository.stored(existing.id()).is_some());
+        assert!(repository.save(&moved, &action(&moved)).await.is_ok());
+    }
+}

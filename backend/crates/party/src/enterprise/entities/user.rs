@@ -1,0 +1,200 @@
+use chrono::{DateTime, Utc};
+use shared_kernel::DomainError;
+use shared_kernel::value_objects::{Document, Email, Phone};
+use uuid::Uuid;
+
+use super::required_name;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct User {
+    id: Uuid,
+    name: String,
+    email: Email,
+    phone: Phone,
+    document: Document,
+    confirmed_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+pub struct UserRecord {
+    pub id: Uuid,
+    pub name: String,
+    pub email: Email,
+    pub phone: Phone,
+    pub document: Document,
+    pub confirmed_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub deleted_at: Option<DateTime<Utc>>,
+}
+
+impl User {
+    pub fn new(
+        name: &str,
+        email: Email,
+        phone: Phone,
+        document: Document,
+    ) -> Result<Self, DomainError> {
+        Ok(Self {
+            id: Uuid::now_v7(),
+            name: required_name(name)?,
+            email,
+            phone,
+            document,
+            confirmed_at: None,
+            created_at: Utc::now(),
+            deleted_at: None,
+        })
+    }
+
+    pub fn restore(record: UserRecord) -> Result<Self, DomainError> {
+        Ok(Self {
+            id: record.id,
+            name: required_name(&record.name)?,
+            email: record.email,
+            phone: record.phone,
+            document: record.document,
+            confirmed_at: record.confirmed_at,
+            created_at: record.created_at,
+            deleted_at: record.deleted_at,
+        })
+    }
+
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn email(&self) -> &Email {
+        &self.email
+    }
+
+    pub fn phone(&self) -> &Phone {
+        &self.phone
+    }
+
+    pub fn document(&self) -> &Document {
+        &self.document
+    }
+
+    pub fn confirmed_at(&self) -> Option<DateTime<Utc>> {
+        self.confirmed_at
+    }
+
+    pub fn created_at(&self) -> DateTime<Utc> {
+        self.created_at
+    }
+
+    pub fn deleted_at(&self) -> Option<DateTime<Utc>> {
+        self.deleted_at
+    }
+
+    pub fn is_confirmed(&self) -> bool {
+        self.confirmed_at.is_some()
+    }
+
+    pub fn rename(&mut self, name: &str) -> Result<(), DomainError> {
+        self.name = required_name(name)?;
+        Ok(())
+    }
+
+    pub fn confirm(&mut self, at: DateTime<Utc>) {
+        if self.confirmed_at.is_none() {
+            self.confirmed_at = Some(at);
+        }
+    }
+
+    pub fn remove(&mut self) {
+        if self.deleted_at.is_none() {
+            self.deleted_at = Some(Utc::now());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn new_user(name: &str) -> Result<User, DomainError> {
+        User::new(
+            name,
+            Email::new("ana@example.com").unwrap(),
+            Phone::new("+5514999999999").unwrap(),
+            Document::new("52998224725").unwrap(),
+        )
+    }
+
+    #[test]
+    fn a_new_user_is_unconfirmed_and_not_removed() {
+        let user = new_user("Ana").unwrap();
+
+        assert!(!user.is_confirmed());
+        assert_eq!(user.deleted_at(), None);
+        assert_eq!(user.name(), "Ana");
+    }
+
+    #[test]
+    fn trims_the_name() {
+        assert_eq!(new_user("  Ana Souza ").unwrap().name(), "Ana Souza");
+    }
+
+    #[test]
+    fn rejects_an_empty_name() {
+        assert!(matches!(
+            new_user("   "),
+            Err(DomainError::Invalid { field: "name", .. })
+        ));
+    }
+
+    #[test]
+    fn rename_rejects_an_empty_name_and_keeps_the_old_one() {
+        let mut user = new_user("Ana").unwrap();
+
+        assert!(user.rename(" ").is_err());
+        assert_eq!(user.name(), "Ana");
+    }
+
+    #[test]
+    fn confirm_keeps_the_first_confirmation() {
+        let mut user = new_user("Ana").unwrap();
+        let first = Utc::now();
+
+        user.confirm(first);
+        user.confirm(first + chrono::Duration::hours(1));
+
+        assert_eq!(user.confirmed_at(), Some(first));
+    }
+
+    #[test]
+    fn remove_sets_deleted_at_once() {
+        let mut user = new_user("Ana").unwrap();
+
+        user.remove();
+        let removed_at = user.deleted_at();
+        user.remove();
+
+        assert!(removed_at.is_some());
+        assert_eq!(user.deleted_at(), removed_at);
+    }
+
+    #[test]
+    fn restore_keeps_the_stored_id() {
+        let user = new_user("Ana").unwrap();
+        let restored = User::restore(UserRecord {
+            id: user.id(),
+            name: user.name().to_string(),
+            email: user.email().clone(),
+            phone: user.phone().clone(),
+            document: user.document().clone(),
+            confirmed_at: None,
+            created_at: user.created_at(),
+            deleted_at: None,
+        })
+        .unwrap();
+
+        assert_eq!(restored, user);
+    }
+}

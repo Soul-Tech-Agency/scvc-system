@@ -1,0 +1,90 @@
+mod application;
+mod enterprise;
+mod infra;
+
+use shared_kernel::value_objects::CompanyKind;
+use sqlx::{Acquire, Postgres};
+
+pub use application::queries::company::CompanySummary;
+pub use application::queries::member::{MemberContact, MembershipSummary};
+pub use application::queries::partner::{PartnerDetails, PartnerSummary};
+pub use application::queries::user::{UserContact, UserSummary};
+pub use enterprise::value_objects::contact::Contact;
+pub use infra::database::queries::{
+    find_companies, find_member_contacts, find_membership, find_partner_details, find_partners,
+    find_user_by_contact, find_user_contacts,
+};
+pub use infra::events::subscribers;
+pub use infra::http::{ApiDoc, router};
+pub use infra::jobs::purge_unconfirmed_users;
+
+pub const PERMISSIONS: &[&str] = &[
+    "company:update",
+    "member:create",
+    "member:read",
+    "member:update",
+    "member:delete",
+    "partner:create",
+    "partner:read",
+    "partner:update",
+    "partner:delete",
+];
+
+pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+
+pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
+    sqlx::migrate!().run(db).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::value_objects::Permission;
+
+    use super::*;
+
+    #[test]
+    fn exports_exactly_the_permissions_the_module_doc_lists() {
+        assert_eq!(
+            PERMISSIONS,
+            [
+                "company:update",
+                "member:create",
+                "member:read",
+                "member:update",
+                "member:delete",
+                "partner:create",
+                "partner:read",
+                "partner:update",
+                "partner:delete",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_exported_permission_is_valid_in_its_own_catalog() {
+        for permission in PERMISSIONS {
+            assert!(
+                Permission::new(permission, PERMISSIONS).is_ok(),
+                "{permission}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_permission_covers_a_purge_or_a_company_removal() {
+        assert!(
+            PERMISSIONS
+                .iter()
+                .all(|permission| !permission.contains("purge") && *permission != "company:delete")
+        );
+    }
+
+    #[test]
+    fn serves_both_company_kinds() {
+        assert_eq!(
+            COMPANY_KINDS,
+            [CompanyKind::Farm, CompanyKind::GrainMerchant]
+        );
+    }
+}

@@ -1,0 +1,488 @@
+use std::collections::BTreeSet;
+
+use shared_kernel::RepositoryError;
+use shared_kernel::value_objects::{CompanyKind, Document, Email, Phone};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::corrupt;
+use super::partner_repository::{AddressRow, partner_types};
+use crate::application::queries::company::CompanySummary;
+use crate::application::queries::member::{MemberContact, MembershipSummary};
+use crate::application::queries::partner::{PartnerDetails, PartnerSummary};
+use crate::application::queries::user::{UserContact, UserSummary};
+use crate::enterprise::value_objects::contact::Contact;
+use crate::enterprise::value_objects::member::role::Role;
+
+#[derive(sqlx::FromRow)]
+struct PartnerDetailsRow {
+    id: Uuid,
+    name: String,
+    document: String,
+    state_registration: Option<String>,
+    #[sqlx(flatten)]
+    address: AddressRow,
+}
+
+#[derive(sqlx::FromRow)]
+struct ContactRow {
+    id: Uuid,
+    name: String,
+    email: String,
+    phone: String,
+    owner: bool,
+}
+
+pub async fn find_partners(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<PartnerSummary>, RepositoryError> {
+    let rows: Vec<(Uuid, String, Vec<String>)> = sqlx::query_as(
+        "SELECT id, name, types FROM party.partners
+         WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|(id, name, types)| {
+            Ok(PartnerSummary {
+                id,
+                name,
+                types: partner_types(&types)?,
+            })
+        })
+        .collect()
+}
+
+pub async fn find_partner_details(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<PartnerDetails>, RepositoryError> {
+    let rows: Vec<PartnerDetailsRow> = sqlx::query_as(
+        "SELECT p.id, p.name, p.document, p.state_registration,
+                a.street, a.number, a.complement, a.district, a.city, a.city_code, a.state, a.zip
+         FROM party.partners p
+         LEFT JOIN party.partner_addresses a ON a.partner_id = p.id
+         WHERE p.company_id = $1 AND p.id = ANY($2) AND p.deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|row| {
+            Ok(PartnerDetails {
+                id: row.id,
+                name: row.name,
+                document: Document::new(&row.document).map_err(corrupt)?,
+                state_registration: row.state_registration,
+                address: row.address.into_address()?,
+            })
+        })
+        .collect()
+}
+
+pub async fn find_membership(
+    pool: &PgPool,
+    company_id: Uuid,
+    user_id: Uuid,
+) -> Result<Option<MembershipSummary>, RepositoryError> {
+    let row: Option<(Uuid, String, Vec<String>, String)> = sqlx::query_as(
+        "SELECT m.id, m.role,
+                ARRAY(SELECT p.permission FROM party.member_permissions p
+                      WHERE p.member_id = m.id ORDER BY p.permission),
+                c.kind
+         FROM party.members m
+         JOIN party.companies c ON c.id = m.company_id
+         WHERE m.company_id = $1 AND m.user_id = $2
+           AND m.deleted_at IS NULL AND c.deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
+
+    row.map(|(member_id, role, permissions, kind)| {
+        Ok(MembershipSummary {
+            member_id,
+            owner: role.parse::<Role>().map_err(corrupt)? == Role::Owner,
+            permissions: permissions.into_iter().collect::<BTreeSet<_>>(),
+            company_kind: kind.parse::<CompanyKind>().map_err(corrupt)?,
+        })
+    })
+    .transpose()
+}
+
+pub async fn find_member_contacts(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<MemberContact>, RepositoryError> {
+    let rows: Vec<ContactRow> = sqlx::query_as(
+        "SELECT u.id, u.name, u.email, u.phone, m.role = 'owner' AS owner
+         FROM party.members m
+         JOIN party.users u ON u.id = m.user_id
+         JOIN party.companies c ON c.id = m.company_id
+         WHERE m.company_id = $1
+           AND m.deleted_at IS NULL AND u.deleted_at IS NULL AND c.deleted_at IS NULL
+         ORDER BY m.created_at, m.id",
+    )
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|row| {
+            Ok(MemberContact {
+                user_id: row.id,
+                name: row.name,
+                email: Email::new(&row.email).map_err(corrupt)?,
+                phone: Phone::new(&row.phone).map_err(corrupt)?,
+                owner: row.owner,
+            })
+        })
+        .collect()
+}
+
+pub async fn find_companies(
+    pool: &PgPool,
+    ids: &[Uuid],
+) -> Result<Vec<CompanySummary>, RepositoryError> {
+    let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(
+        "SELECT id, name, document, kind FROM party.companies
+         WHERE id = ANY($1) AND deleted_at IS NULL",
+    )
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|(id, name, document, kind)| {
+            Ok(CompanySummary {
+                id,
+                name,
+                document: Document::new(&document).map_err(corrupt)?,
+                kind: kind.parse::<CompanyKind>().map_err(corrupt)?,
+            })
+        })
+        .collect()
+}
+
+pub async fn find_user_by_contact(
+    pool: &PgPool,
+    contact: &Contact,
+) -> Result<Option<UserSummary>, RepositoryError> {
+    let (email, phone) = match contact {
+        Contact::Email(email) => (Some(email.as_str()), None),
+        Contact::Phone(phone) => (None, Some(phone.as_str())),
+    };
+    let row: Option<(Uuid, String, String, bool)> = sqlx::query_as(
+        "SELECT id, email, phone, confirmed_at IS NOT NULL FROM party.users
+         WHERE deleted_at IS NULL AND (email = $1 OR phone = $2)",
+    )
+    .bind(email)
+    .bind(phone)
+    .fetch_optional(pool)
+    .await?;
+
+    row.map(|(id, email, phone, confirmed)| {
+        Ok(UserSummary {
+            id,
+            email: Email::new(&email).map_err(corrupt)?,
+            phone: Phone::new(&phone).map_err(corrupt)?,
+            confirmed,
+        })
+    })
+    .transpose()
+}
+
+pub async fn find_user_contacts(
+    pool: &PgPool,
+    ids: &[Uuid],
+) -> Result<Vec<UserContact>, RepositoryError> {
+    let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(
+        "SELECT id, name, email, phone FROM party.users
+         WHERE id = ANY($1) AND deleted_at IS NULL",
+    )
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|(user_id, name, email, phone)| {
+            Ok(UserContact {
+                user_id,
+                name,
+                email: Email::new(&email).map_err(corrupt)?,
+                phone: Phone::new(&phone).map_err(corrupt)?,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::events::ActionPerformed;
+    use shared_kernel::value_objects::PartnerType;
+
+    use super::*;
+    use crate::application::repositories::traits::company_repository::CompanyRepository;
+    use crate::application::repositories::traits::partner_repository::PartnerRepository;
+    use crate::application::repositories::traits::user_repository::UserRepository;
+    use crate::application::usecases::fixtures::{
+        ana, anonymous, bruno, company_owned_by, partner, permissions, unconfirmed_user,
+    };
+    use crate::enterprise::entities::company::Company;
+    use crate::enterprise::entities::user::User;
+    use crate::infra::database::company_repository::PgCompanyRepository;
+    use crate::infra::database::partner_repository::PgPartnerRepository;
+    use crate::infra::database::testing::migrate;
+    use crate::infra::database::user_repository::PgUserRepository;
+
+    fn action(id: Uuid) -> ActionPerformed {
+        ActionPerformed::new(&anonymous(), "party.test", "test", id)
+    }
+
+    struct Fixture {
+        owner: User,
+        ana: User,
+        company: Company,
+    }
+
+    async fn fixture(pool: &PgPool) -> Fixture {
+        let (owner, ana) = (bruno(), ana());
+        let users = PgUserRepository::new(pool.clone());
+        for user in [&owner, &ana] {
+            users.register(user, &action(user.id()), &[]).await.unwrap();
+        }
+        let mut company = company_owned_by(owner.id());
+        company
+            .add_member(ana.id(), Role::Restricted, permissions(&["ticket:read"]))
+            .unwrap();
+        PgCompanyRepository::new(pool.clone())
+            .register(&company, &action(company.id()))
+            .await
+            .unwrap();
+        Fixture {
+            owner,
+            ana,
+            company,
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_membership_gives_the_role_permissions_and_kind(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+
+        let restricted = find_membership(&pool, f.company.id(), f.ana.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let owner = find_membership(&pool, f.company.id(), f.owner.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let stranger = find_membership(&pool, f.company.id(), Uuid::now_v7())
+            .await
+            .unwrap();
+
+        assert!(!restricted.owner);
+        assert_eq!(
+            restricted.permissions,
+            BTreeSet::from(["ticket:read".to_string()])
+        );
+        assert_eq!(restricted.company_kind, CompanyKind::GrainMerchant);
+        assert!(owner.owner);
+        assert!(owner.permissions.is_empty());
+        assert_eq!(stranger, None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removed_company_has_no_membership_nor_contacts(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut company = repository
+            .find_by_id(f.company.id())
+            .await
+            .unwrap()
+            .unwrap();
+        company.remove();
+        repository
+            .save(&company, &action(company.id()), &[])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            find_membership(&pool, f.company.id(), f.owner.id())
+                .await
+                .unwrap(),
+            None
+        );
+        assert!(
+            find_member_contacts(&pool, f.company.id())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            find_companies(&pool, &[f.company.id()])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_member_contacts_lists_each_member_with_the_owner_flag(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+
+        let contacts = find_member_contacts(&pool, f.company.id()).await.unwrap();
+
+        assert_eq!(
+            contacts,
+            [
+                MemberContact {
+                    user_id: f.owner.id(),
+                    name: "Bruno".to_string(),
+                    email: f.owner.email().clone(),
+                    phone: f.owner.phone().clone(),
+                    owner: true,
+                },
+                MemberContact {
+                    user_id: f.ana.id(),
+                    name: "Ana".to_string(),
+                    email: f.ana.email().clone(),
+                    phone: f.ana.phone().clone(),
+                    owner: false,
+                },
+            ]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_companies_gives_the_kind_and_document(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+
+        let companies = find_companies(&pool, &[f.company.id(), Uuid::now_v7()])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            companies,
+            [CompanySummary {
+                id: f.company.id(),
+                name: "Cerealista Boa Safra".to_string(),
+                document: f.company.document().clone(),
+                kind: CompanyKind::GrainMerchant,
+            }]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_user_by_contact_finds_by_email_or_phone_and_tells_if_confirmed(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let pending = unconfirmed_user("Dora", "dora@example.com", "+5514955555555", "39053344705");
+        PgUserRepository::new(pool.clone())
+            .register(&pending, &action(pending.id()), &[])
+            .await
+            .unwrap();
+
+        let by_email = find_user_by_contact(&pool, &Contact::Email(f.ana.email().clone()))
+            .await
+            .unwrap()
+            .unwrap();
+        let by_phone = find_user_by_contact(&pool, &Contact::Phone(pending.phone().clone()))
+            .await
+            .unwrap()
+            .unwrap();
+        let unknown = find_user_by_contact(
+            &pool,
+            &Contact::Email(Email::new("nobody@example.com").unwrap()),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(by_email.id, f.ana.id());
+        assert!(by_email.confirmed);
+        assert_eq!(by_phone.id, pending.id());
+        assert!(!by_phone.confirmed);
+        assert_eq!(unknown, None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_user_contacts_skips_unknown_ids(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+
+        let contacts = find_user_contacts(&pool, &[f.ana.id(), Uuid::now_v7()])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            contacts,
+            [UserContact {
+                user_id: f.ana.id(),
+                name: "Ana".to_string(),
+                email: f.ana.email().clone(),
+                phone: f.ana.phone().clone(),
+            }]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_partners_and_details_ignore_removed_and_other_companies(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let active = partner(f.company.id(), "João", "52998224725");
+        let mut removed = partner(f.company.id(), "Maria", "11144477735");
+        for partner in [&active, &removed] {
+            repository
+                .register(partner, &action(partner.id()))
+                .await
+                .unwrap();
+        }
+        removed.remove();
+        repository
+            .save(&removed, &action(removed.id()))
+            .await
+            .unwrap();
+        let ids = [active.id(), removed.id()];
+
+        let summaries = find_partners(&pool, f.company.id(), &ids).await.unwrap();
+        let details = find_partner_details(&pool, f.company.id(), &ids)
+            .await
+            .unwrap();
+        let elsewhere = find_partners(&pool, Uuid::now_v7(), &ids).await.unwrap();
+
+        assert_eq!(
+            summaries,
+            [PartnerSummary {
+                id: active.id(),
+                name: "João".to_string(),
+                types: vec![PartnerType::Producer],
+            }]
+        );
+        assert_eq!(
+            details,
+            [PartnerDetails {
+                id: active.id(),
+                name: "João".to_string(),
+                document: active.document().clone(),
+                state_registration: None,
+                address: None,
+            }]
+        );
+        assert!(elsewhere.is_empty());
+    }
+}

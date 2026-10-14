@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["app", "crates/shared_kernel"]
+members = ["app", "crates/party", "crates/shared_kernel"]
 
 [workspace.package]
 edition = "2024"
@@ -8,6 +8,7 @@ rust-version = "1.94"
 publish = false
 
 [workspace.dependencies]
+party = { path = "crates/party" }
 shared_kernel = { path = "crates/shared_kernel" }
 
 async-trait = "0.1"
@@ -25,6 +26,7 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+unicode-normalization = "0.1"
 utoipa = { version = "6", features = ["chrono", "uuid"] }
 utoipa-scalar = { version = "0.4", features = ["axum"] }
 uuid = { version = "1", features = ["serde", "v7"] }

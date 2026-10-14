@@ -1,0 +1,72 @@
+use std::sync::Arc;
+
+use shared_kernel::{Actor, UseCaseError};
+
+use crate::application::repositories::traits::company_repository::CompanyRepository;
+use crate::enterprise::entities::company::Company;
+
+pub struct GetCompanyRequest;
+
+pub struct GetCompanyResponse {
+    pub data: Company,
+}
+
+pub struct GetCompanyUseCase {
+    company_repository: Arc<dyn CompanyRepository>,
+}
+
+impl GetCompanyUseCase {
+    pub fn new(company_repository: Arc<dyn CompanyRepository>) -> Self {
+        Self { company_repository }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        _request: GetCompanyRequest,
+    ) -> Result<GetCompanyResponse, UseCaseError> {
+        let company = self
+            .company_repository
+            .find_by_id(actor.company_id())
+            .await?
+            .ok_or(UseCaseError::NotFound("company"))?;
+
+        Ok(GetCompanyResponse { data: company })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
+    use crate::application::usecases::fixtures::{company_owned_by, restricted_in};
+
+    #[tokio::test]
+    async fn any_member_gets_the_active_company() {
+        let company = company_owned_by(uuid::Uuid::now_v7());
+        let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
+        let actor = restricted_in(&company, uuid::Uuid::now_v7(), &[]);
+
+        let response = GetCompanyUseCase::new(repository)
+            .handle(&actor, GetCompanyRequest)
+            .await
+            .unwrap();
+
+        assert_eq!(response.data, company);
+    }
+
+    #[tokio::test]
+    async fn a_removed_company_is_not_found() {
+        let mut company = company_owned_by(uuid::Uuid::now_v7());
+        company.remove();
+        let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
+        let actor = restricted_in(&company, uuid::Uuid::now_v7(), &[]);
+
+        assert!(matches!(
+            GetCompanyUseCase::new(repository)
+                .handle(&actor, GetCompanyRequest)
+                .await,
+            Err(UseCaseError::NotFound("company"))
+        ));
+    }
+}

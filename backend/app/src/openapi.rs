@@ -59,7 +59,9 @@ impl Modify for Conventions {
 }
 
 pub fn spec() -> utoipa::openapi::OpenApi {
-    ApiDoc::openapi()
+    let mut spec = ApiDoc::openapi();
+    spec.merge(party::ApiDoc::openapi());
+    spec
 }
 
 pub fn spec_json() -> Result<String, serde_json::Error> {
@@ -202,5 +204,87 @@ mod tests {
             committed == spec_json().unwrap(),
             "backend/openapi.json is out of date: run `cargo run -p app -- export-openapi`"
         );
+    }
+
+    #[test]
+    fn every_operation_documents_the_responses_its_inputs_and_security_can_cause() {
+        let spec = serde_json::to_value(spec()).unwrap();
+
+        for (path, methods) in spec["paths"].as_object().unwrap() {
+            for (method, operation) in methods.as_object().unwrap() {
+                let responses = operation["responses"].as_object().unwrap();
+                let has = |status: &str| responses.contains_key(status);
+                let parameters = operation["parameters"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                let takes_input = operation["requestBody"].is_object()
+                    || parameters.iter().any(|parameter| {
+                        matches!(parameter["in"].as_str(), Some("path") | Some("query"))
+                            || parameter["name"] == "X-Company-Id"
+                    });
+                let is_paged = parameters
+                    .iter()
+                    .any(|parameter| parameter["name"] == "per_page");
+
+                assert!(has("500"), "{method} {path} has no 500");
+                if operation["security"].is_array() {
+                    assert!(has("401"), "{method} {path} has no 401");
+                }
+                if takes_input {
+                    assert!(has("400"), "{method} {path} has no 400");
+                }
+                if is_paged {
+                    assert!(has("422"), "{method} {path} has no 422 for the page");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_route_of_a_module_sits_under_its_tag() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let party_paths = [
+            "/users",
+            "/me",
+            "/me/purge",
+            "/companies",
+            "/company",
+            "/members",
+            "/members/{id}",
+            "/members/{id}/purge",
+            "/partners",
+            "/partners/{id}",
+            "/partners/{id}/purge",
+        ];
+
+        for path in party_paths {
+            for (method, operation) in spec["paths"][path].as_object().unwrap() {
+                assert_eq!(
+                    operation["tags"],
+                    serde_json::json!(["party"]),
+                    "{method} {path}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_merged_spec_keeps_the_apps_own_schemas_and_adds_the_modules() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let schemas = spec["components"]["schemas"].as_object().unwrap();
+
+        for name in [
+            "ErrorBody",
+            "PageMeta",
+            "HealthBody",
+            "CompanyBody",
+            "PartnerListBody",
+            "MemberDetailsBody",
+        ] {
+            assert!(schemas.contains_key(name), "{name}");
+        }
+        assert!(spec["paths"]["/health"]["get"].is_object());
+        assert_eq!(spec["tags"].as_array().unwrap().len(), 2);
     }
 }

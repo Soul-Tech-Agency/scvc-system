@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+party.workspace = true
 shared_kernel = { workspace = true, features = ["http", "postgres"] }
 
 axum.workspace = true

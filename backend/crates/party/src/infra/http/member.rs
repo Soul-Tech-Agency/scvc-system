@@ -1,0 +1,331 @@
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::value_objects::Permission;
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::PartyState;
+use super::common::{MemberRole, PageQuery};
+use crate::application::repositories::traits::member_repository::MemberDetails;
+use crate::application::usecases::member::get::GetMemberRequest;
+use crate::application::usecases::member::list::ListMembersRequest;
+use crate::application::usecases::member::purge::PurgeMemberRequest;
+use crate::application::usecases::member::register::RegisterMemberRequest;
+use crate::application::usecases::member::remove::RemoveMemberRequest;
+use crate::application::usecases::member::update::UpdateMemberRequest;
+use crate::enterprise::entities::member::Member;
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RegisterMemberBody {
+    #[schema(example = "ana@example.com")]
+    contact: String,
+    role: MemberRole,
+    #[serde(default)]
+    #[schema(example = json!(["ticket:read"]))]
+    permissions: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct UpdateMemberBody {
+    role: Option<MemberRole>,
+    permissions: Option<Vec<String>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MemberData {
+    id: Uuid,
+    user_id: Uuid,
+    role: MemberRole,
+    permissions: Vec<String>,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MemberBody {
+    data: MemberData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MemberDetailsData {
+    id: Uuid,
+    user_id: Uuid,
+    name: String,
+    #[schema(example = "ana@example.com")]
+    email: String,
+    #[schema(example = "+5514999999999")]
+    phone: String,
+    role: MemberRole,
+    permissions: Vec<String>,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MemberDetailsBody {
+    data: MemberDetailsData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MemberListBody {
+    data: Vec<MemberDetailsData>,
+    meta: PageMeta,
+}
+
+fn permissions_of(member: &Member) -> Vec<String> {
+    member
+        .permissions()
+        .iter()
+        .map(|permission| Permission::as_str(permission).to_string())
+        .collect()
+}
+
+impl From<&Member> for MemberBody {
+    fn from(member: &Member) -> Self {
+        Self {
+            data: MemberData {
+                id: member.id(),
+                user_id: member.user_id(),
+                role: member.role().into(),
+                permissions: permissions_of(member),
+                created_at: member.created_at(),
+                deleted_at: member.deleted_at(),
+            },
+        }
+    }
+}
+
+impl From<&MemberDetails> for MemberDetailsData {
+    fn from(details: &MemberDetails) -> Self {
+        Self {
+            id: details.member.id(),
+            user_id: details.member.user_id(),
+            name: details.name.clone(),
+            email: details.email.as_str().to_string(),
+            phone: details.phone.as_str().to_string(),
+            role: details.member.role().into(),
+            permissions: permissions_of(&details.member),
+            created_at: details.member.created_at(),
+        }
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/members",
+    tag = "party",
+    security(("session" = []), ("integration_key" = [])),
+    params(("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users")),
+    request_body = RegisterMemberBody,
+    responses(
+        (status = 201, description = "The person, found by e-mail or phone, is now a member", body = MemberBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `member:create`, granting a permission the caller lacks, or adding an owner without being one (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company does not exist (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The person is already a member (`member_already_exists`)", body = ErrorBody),
+        (status = 422, description = "No confirmed account with this contact (`user_not_found`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(usecases): PartyState,
+    actor: Actor,
+    ApiJson(body): ApiJson<RegisterMemberBody>,
+) -> Result<(StatusCode, Json<MemberBody>), UseCaseError> {
+    let response = usecases
+        .register_member
+        .handle(
+            &actor,
+            RegisterMemberRequest {
+                contact: body.contact,
+                role: body.role.into(),
+                permissions: body.permissions,
+            },
+        )
+        .await?;
+
+    Ok((StatusCode::CREATED, Json(MemberBody::from(&response.data))))
+}
+
+#[utoipa::path(
+    get,
+    path = "/members",
+    tag = "party",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
+        PageQuery,
+    ),
+    responses(
+        (status = 200, description = "The company's members, newest first, with each user's name, e-mail, and phone", body = MemberListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `member:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company does not exist (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(usecases): PartyState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<PageQuery>,
+) -> Result<Json<MemberListBody>, UseCaseError> {
+    let response = usecases
+        .list_members
+        .handle(
+            &actor,
+            ListMembersRequest {
+                page: query.page,
+                per_page: query.per_page,
+            },
+        )
+        .await?;
+
+    Ok(Json(MemberListBody {
+        data: response.data.iter().map(MemberDetailsData::from).collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/members/{id}",
+    tag = "party",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
+        ("id" = Uuid, Path, description = "The member's id"),
+    ),
+    responses(
+        (status = 200, description = "The member, with the user's name, e-mail, and phone", body = MemberDetailsBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `member:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such member in the company (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(usecases): PartyState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<MemberDetailsBody>, UseCaseError> {
+    let response = usecases
+        .get_member
+        .handle(&actor, GetMemberRequest { id })
+        .await?;
+    Ok(Json(MemberDetailsBody {
+        data: MemberDetailsData::from(&response.data),
+    }))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/members/{id}",
+    tag = "party",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
+        ("id" = Uuid, Path, description = "The member's id"),
+    ),
+    request_body = UpdateMemberBody,
+    responses(
+        (status = 200, description = "The member with the new role and permissions", body = MemberBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `member:update`, granting a permission the caller lacks, or changing or making an owner without being one (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such member in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The company was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The company would have no owner (`last_owner`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn update(
+    State(usecases): PartyState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdateMemberBody>,
+) -> Result<Json<MemberBody>, UseCaseError> {
+    let response = usecases
+        .update_member
+        .handle(
+            &actor,
+            UpdateMemberRequest {
+                id,
+                role: body.role.map(Into::into),
+                permissions: body.permissions,
+            },
+        )
+        .await?;
+    Ok(Json(MemberBody::from(&response.data)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/members/{id}",
+    tag = "party",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
+        ("id" = Uuid, Path, description = "The member's id"),
+    ),
+    responses(
+        (status = 200, description = "The member, removed; any member can remove their own membership", body = MemberBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `member:delete`, or removing an owner without being one (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such member in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The company was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The company would have no owner (`last_owner`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn remove(
+    State(usecases): PartyState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<MemberBody>, UseCaseError> {
+    let response = usecases
+        .remove_member
+        .handle(&actor, RemoveMemberRequest { id })
+        .await?;
+    Ok(Json(MemberBody::from(&response.data)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/members/{id}/purge",
+    tag = "party",
+    security(("session" = [])),
+    params(
+        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
+        ("id" = Uuid, Path, description = "The member's id"),
+    ),
+    responses(
+        (status = 200, description = "The member as it was before being deleted for good", body = MemberBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only an owner purges (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such member in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The company was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The company would have no owner (`last_owner`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn purge(
+    State(usecases): PartyState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<MemberBody>, UseCaseError> {
+    let response = usecases
+        .purge_member
+        .handle(&actor, PurgeMemberRequest { id })
+        .await?;
+    Ok(Json(MemberBody::from(&response.data)))
+}
