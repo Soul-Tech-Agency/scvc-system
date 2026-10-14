@@ -1,0 +1,151 @@
+use crate::error::DomainError;
+
+const ACTIONS: [&str; 4] = ["create", "read", "update", "delete"];
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Permission(String);
+
+impl Permission {
+    pub fn new(value: &str, catalog: &[&str]) -> Result<Self, DomainError> {
+        if !has_valid_format(value) {
+            return Err(invalid("Permissão inválida."));
+        }
+
+        if !catalog.contains(&value) {
+            return Err(invalid("Permissão desconhecida."));
+        }
+
+        Ok(Self(value.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+fn invalid(message: &str) -> DomainError {
+    DomainError::Invalid {
+        field: "permission",
+        message: message.to_string(),
+    }
+}
+
+fn has_valid_format(value: &str) -> bool {
+    let Some((resource, action)) = value.split_once(':') else {
+        return false;
+    };
+
+    let mut characters = resource.chars();
+    let starts_with_letter = characters
+        .next()
+        .is_some_and(|character| character.is_ascii_lowercase());
+
+    starts_with_letter
+        && characters.all(|character| {
+            character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_'
+        })
+        && ACTIONS.contains(&action)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CATALOG: &[&str] = &["partner:create", "partner:read", "participant_alias:update"];
+
+    fn assert_invalid(value: &str, message: &str) {
+        match Permission::new(value, CATALOG) {
+            Err(DomainError::Invalid {
+                field: "permission",
+                message: actual,
+            }) => assert_eq!(actual, message, "{value}"),
+            other => panic!("{value} should be invalid, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn accepts_a_permission_in_the_catalog() {
+        assert_eq!(
+            Permission::new("partner:create", CATALOG).unwrap().as_str(),
+            "partner:create"
+        );
+        assert_eq!(
+            Permission::new("participant_alias:update", CATALOG)
+                .unwrap()
+                .as_str(),
+            "participant_alias:update"
+        );
+    }
+
+    #[test]
+    fn rejects_a_well_formed_permission_outside_the_catalog() {
+        assert_invalid("partner:delete", "Permissão desconhecida.");
+    }
+
+    #[test]
+    fn rejects_an_unknown_action() {
+        assert_invalid("partner:purge", "Permissão inválida.");
+    }
+
+    #[test]
+    fn rejects_a_value_without_action() {
+        assert_invalid("partner", "Permissão inválida.");
+        assert_invalid("partner:", "Permissão inválida.");
+    }
+
+    #[test]
+    fn rejects_a_resource_that_is_not_snake_case() {
+        assert_invalid("Partner:read", "Permissão inválida.");
+        assert_invalid("participant-alias:read", "Permissão inválida.");
+        assert_invalid(":read", "Permissão inválida.");
+        assert_invalid("1partner:read", "Permissão inválida.");
+    }
+
+    #[test]
+    fn rejects_extra_parts() {
+        assert_invalid("partner:read:all", "Permissão inválida.");
+    }
+
+    #[test]
+    fn rejects_an_action_in_another_case_or_with_spaces() {
+        assert_invalid("partner:Read", "Permissão inválida.");
+        assert_invalid("partner:read ", "Permissão inválida.");
+        assert_invalid(" partner:read", "Permissão inválida.");
+    }
+
+    #[test]
+    fn accepts_each_of_the_four_actions() {
+        let catalog = [
+            "partner:create",
+            "partner:read",
+            "partner:update",
+            "partner:delete",
+        ];
+
+        for permission in catalog {
+            assert_eq!(
+                Permission::new(permission, &catalog).unwrap().as_str(),
+                permission
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_everything_against_an_empty_catalog() {
+        assert!(matches!(
+            Permission::new("partner:read", &[]),
+            Err(DomainError::Invalid {
+                field: "permission",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn permissions_with_the_same_value_are_equal() {
+        assert_eq!(
+            Permission::new("partner:read", CATALOG).unwrap(),
+            Permission::new("partner:read", CATALOG).unwrap()
+        );
+    }
+}

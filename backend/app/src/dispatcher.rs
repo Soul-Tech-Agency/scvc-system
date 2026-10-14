@@ -1,0 +1,722 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use shared_kernel::RepositoryError;
+use shared_kernel::events::{EventEnvelope, EventSubscriber};
+use shared_kernel::outbox;
+use sqlx::postgres::PgListener;
+use sqlx::{PgConnection, PgPool};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+const BATCH_SIZE: i64 = 20;
+const POLL_INTERVAL: Duration = Duration::from_secs(5);
+const CHANNEL: &str = "outbox";
+
+pub struct Dispatcher {
+    pool: PgPool,
+    subscribers: HashMap<&'static str, Vec<Arc<dyn EventSubscriber>>>,
+    event_types: Vec<String>,
+}
+
+enum Wake {
+    Shutdown,
+    Timer,
+    Notification,
+    ListenerLost,
+}
+
+impl Dispatcher {
+    pub fn new(pool: PgPool, subscribers: Vec<Arc<dyn EventSubscriber>>) -> Self {
+        let mut by_type: HashMap<&'static str, Vec<Arc<dyn EventSubscriber>>> = HashMap::new();
+        for subscriber in subscribers {
+            by_type
+                .entry(subscriber.event_type())
+                .or_default()
+                .push(subscriber);
+        }
+        let event_types = by_type
+            .keys()
+            .map(|event_type| event_type.to_string())
+            .collect();
+
+        Self {
+            pool,
+            subscribers: by_type,
+            event_types,
+        }
+    }
+
+    pub async fn run(self, shutdown: CancellationToken) {
+        let mut listener: Option<PgListener> = None;
+
+        while !shutdown.is_cancelled() {
+            if listener.is_none() {
+                listener = self.listen().await;
+            }
+
+            self.drain(&shutdown).await;
+
+            let wake = tokio::select! {
+                _ = shutdown.cancelled() => Wake::Shutdown,
+                _ = tokio::time::sleep(POLL_INTERVAL) => Wake::Timer,
+                received = next_notification(&mut listener) => {
+                    if received { Wake::Notification } else { Wake::ListenerLost }
+                }
+            };
+
+            match wake {
+                Wake::Shutdown => break,
+                Wake::ListenerLost => listener = None,
+                Wake::Timer | Wake::Notification => {}
+            }
+        }
+
+        tracing::info!("outbox dispatcher stopped");
+    }
+
+    async fn listen(&self) -> Option<PgListener> {
+        let connected = async {
+            let mut listener = PgListener::connect_with(&self.pool).await?;
+            listener.listen(CHANNEL).await?;
+            Ok::<_, sqlx::Error>(listener)
+        }
+        .await;
+
+        match connected {
+            Ok(listener) => Some(listener),
+            Err(error) => {
+                tracing::warn!(error = %error, "could not listen to the outbox channel; polling only");
+                None
+            }
+        }
+    }
+
+    async fn drain(&self, shutdown: &CancellationToken) {
+        loop {
+            match self.dispatch_batch().await {
+                Ok(claimed) if claimed == BATCH_SIZE as usize && !shutdown.is_cancelled() => {}
+                Ok(_) => break,
+                Err(error) => {
+                    tracing::error!(error = %error, "outbox dispatch failed");
+                    break;
+                }
+            }
+        }
+    }
+
+    async fn dispatch_batch(&self) -> Result<usize, RepositoryError> {
+        if self.event_types.is_empty() {
+            return Ok(0);
+        }
+
+        let mut tx = self.pool.begin().await?;
+        let events = outbox::claim(&mut tx, &self.event_types, BATCH_SIZE).await?;
+
+        for event in &events {
+            let failures = self.deliver(event).await;
+
+            if failures.is_empty() {
+                outbox::delete(&mut tx, event.id).await?;
+                continue;
+            }
+
+            outbox::retry(&mut tx, event.id, &failures.join("; ")).await?;
+            if has_failed(&mut tx, event.id).await? {
+                tracing::error!(
+                    event_id = %event.id,
+                    event_type = %event.event_type,
+                    "outbox event failed for good"
+                );
+            }
+        }
+
+        tx.commit().await?;
+        Ok(events.len())
+    }
+
+    async fn deliver(&self, event: &EventEnvelope) -> Vec<String> {
+        let mut failures = Vec::new();
+        let subscribers = self
+            .subscribers
+            .get(event.event_type.as_str())
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+
+        for subscriber in subscribers {
+            let name = subscriber.name();
+            let handler = Arc::clone(subscriber);
+            let envelope = event.clone();
+            let outcome = tokio::spawn(async move {
+                handler
+                    .handle(&envelope)
+                    .await
+                    .map_err(|error| error.to_string())
+            })
+            .await
+            .unwrap_or_else(|_| Err("the subscriber panicked".to_string()));
+
+            if let Err(error) = outcome {
+                tracing::warn!(
+                    event_id = %event.id,
+                    event_type = %event.event_type,
+                    subscriber = name,
+                    error = %error,
+                    "subscriber failed"
+                );
+                failures.push(format!("{name}: {error}"));
+            }
+        }
+
+        failures
+    }
+}
+
+async fn next_notification(listener: &mut Option<PgListener>) -> bool {
+    match listener {
+        Some(listener) => match listener.recv().await {
+            Ok(_) => true,
+            Err(error) => {
+                tracing::warn!(error = %error, "lost the outbox channel");
+                false
+            }
+        },
+        None => std::future::pending().await,
+    }
+}
+
+async fn has_failed(conn: &mut PgConnection, id: Uuid) -> Result<bool, RepositoryError> {
+    let failed =
+        sqlx::query_scalar("SELECT failed_at IS NOT NULL FROM outbox.events WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *conn)
+            .await?;
+    Ok(failed)
+}
+
+pub async fn requeue_failed(
+    pool: &PgPool,
+    id: Option<Uuid>,
+    event_type: Option<&str>,
+) -> Result<u64, RepositoryError> {
+    let mut conn = pool.acquire().await?;
+    outbox::requeue(&mut conn, id, event_type).await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use async_trait::async_trait;
+    use shared_kernel::Caller;
+    use shared_kernel::events::{LoginCodeRequested, PartnerPurged, UserPurged};
+
+    use super::*;
+
+    #[derive(Clone, Copy)]
+    enum Behavior {
+        Succeed,
+        Fail,
+        Panic,
+    }
+
+    struct Recorder {
+        name: &'static str,
+        event_type: &'static str,
+        behavior: Behavior,
+        received: Mutex<Vec<Uuid>>,
+    }
+
+    impl Recorder {
+        fn new(name: &'static str, event_type: &'static str, behavior: Behavior) -> Arc<Self> {
+            Arc::new(Self {
+                name,
+                event_type,
+                behavior,
+                received: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn received(&self) -> Vec<Uuid> {
+            self.received.lock().unwrap().clone()
+        }
+    }
+
+    #[async_trait]
+    impl EventSubscriber for Recorder {
+        fn name(&self) -> &'static str {
+            self.name
+        }
+
+        fn event_type(&self) -> &'static str {
+            self.event_type
+        }
+
+        async fn handle(
+            &self,
+            event: &EventEnvelope,
+        ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            self.received.lock().unwrap().push(event.id);
+            match self.behavior {
+                Behavior::Succeed => Ok(()),
+                Behavior::Fail => Err("smtp down".into()),
+                Behavior::Panic => panic!("subscriber bug"),
+            }
+        }
+    }
+
+    #[derive(Debug, sqlx::FromRow)]
+    struct Stored {
+        attempts: i32,
+        last_error: Option<String>,
+        failed: bool,
+    }
+
+    async fn stored(pool: &PgPool, id: Uuid) -> Option<Stored> {
+        sqlx::query_as(
+            "SELECT attempts, last_error, failed_at IS NOT NULL AS failed FROM outbox.events WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+    }
+
+    async fn publish(pool: &PgPool, event: EventEnvelope) -> Uuid {
+        let id = event.id;
+        let mut conn = pool.acquire().await.unwrap();
+        outbox::enqueue_events(&mut conn, &[event]).await.unwrap();
+        id
+    }
+
+    fn user_purged() -> EventEnvelope {
+        EventEnvelope::new(
+            &Caller::system(None),
+            &UserPurged {
+                user_id: Uuid::now_v7(),
+            },
+        )
+    }
+
+    fn partner_purged() -> EventEnvelope {
+        EventEnvelope::new(
+            &Caller::system(None),
+            &PartnerPurged {
+                partner_id: Uuid::now_v7(),
+                company_id: Uuid::now_v7(),
+            },
+        )
+    }
+
+    fn dispatcher(pool: &PgPool, subscribers: &[Arc<Recorder>]) -> Dispatcher {
+        Dispatcher::new(
+            pool.clone(),
+            subscribers
+                .iter()
+                .map(|subscriber| Arc::clone(subscriber) as Arc<dyn EventSubscriber>)
+                .collect(),
+        )
+    }
+
+    #[sqlx::test]
+    async fn delivers_an_event_to_every_subscriber_of_its_type_and_deletes_it(pool: PgPool) {
+        let auth = Recorder::new("auth.UserPurged", "UserPurged", Behavior::Succeed);
+        let audit = Recorder::new("audit.UserPurged", "UserPurged", Behavior::Succeed);
+        let id = publish(&pool, user_purged()).await;
+
+        let claimed = dispatcher(&pool, &[auth.clone(), audit.clone()])
+            .dispatch_batch()
+            .await
+            .unwrap();
+
+        assert_eq!(claimed, 1);
+        assert_eq!(auth.received(), vec![id]);
+        assert_eq!(audit.received(), vec![id]);
+        assert!(stored(&pool, id).await.is_none());
+    }
+
+    #[sqlx::test]
+    async fn leaves_events_without_subscribers_waiting(pool: PgPool) {
+        let auth = Recorder::new("auth.UserPurged", "UserPurged", Behavior::Succeed);
+        let id = publish(&pool, partner_purged()).await;
+
+        dispatcher(&pool, std::slice::from_ref(&auth))
+            .dispatch_batch()
+            .await
+            .unwrap();
+
+        assert!(auth.received().is_empty());
+        let waiting = stored(&pool, id).await.unwrap();
+        assert_eq!(waiting.attempts, 0);
+        assert!(!waiting.failed);
+    }
+
+    #[sqlx::test]
+    async fn without_subscribers_takes_nothing(pool: PgPool) {
+        let id = publish(&pool, user_purged()).await;
+
+        let claimed = dispatcher(&pool, &[]).dispatch_batch().await.unwrap();
+
+        assert_eq!(claimed, 0);
+        assert!(stored(&pool, id).await.is_some());
+    }
+
+    #[sqlx::test]
+    async fn schedules_a_retry_when_a_subscriber_fails(pool: PgPool) {
+        let auth = Recorder::new("auth.UserPurged", "UserPurged", Behavior::Succeed);
+        let notification = Recorder::new("notification.UserPurged", "UserPurged", Behavior::Fail);
+        let id = publish(&pool, user_purged()).await;
+
+        dispatcher(&pool, &[auth.clone(), notification.clone()])
+            .dispatch_batch()
+            .await
+            .unwrap();
+
+        assert_eq!(auth.received(), vec![id]);
+        assert_eq!(notification.received(), vec![id]);
+        let retried = stored(&pool, id).await.unwrap();
+        assert_eq!(retried.attempts, 1);
+        assert!(!retried.failed);
+        assert_eq!(
+            retried.last_error.as_deref(),
+            Some("notification.UserPurged: smtp down")
+        );
+    }
+
+    #[sqlx::test]
+    async fn a_panicking_subscriber_counts_as_a_failure(pool: PgPool) {
+        let broken = Recorder::new("audit.UserPurged", "UserPurged", Behavior::Panic);
+        let id = publish(&pool, user_purged()).await;
+
+        dispatcher(&pool, &[broken]).dispatch_batch().await.unwrap();
+
+        let retried = stored(&pool, id).await.unwrap();
+        assert_eq!(retried.attempts, 1);
+        assert_eq!(
+            retried.last_error.as_deref(),
+            Some("audit.UserPurged: the subscriber panicked")
+        );
+    }
+
+    #[sqlx::test]
+    async fn keeps_an_event_that_fails_for_good(pool: PgPool) {
+        let notification = Recorder::new("notification.UserPurged", "UserPurged", Behavior::Fail);
+        let id = publish(&pool, user_purged()).await;
+        sqlx::query("UPDATE outbox.events SET attempts = 9 WHERE id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        dispatcher(&pool, &[notification])
+            .dispatch_batch()
+            .await
+            .unwrap();
+
+        let failed = stored(&pool, id).await.unwrap();
+        assert_eq!(failed.attempts, 10);
+        assert!(failed.failed);
+    }
+
+    #[sqlx::test]
+    async fn drain_takes_every_pending_event_in_batches(pool: PgPool) {
+        let auth = Recorder::new("auth.UserPurged", "UserPurged", Behavior::Succeed);
+        let events: Vec<EventEnvelope> = (0..45).map(|_| user_purged()).collect();
+        let mut conn = pool.acquire().await.unwrap();
+        outbox::enqueue_events(&mut conn, &events).await.unwrap();
+
+        dispatcher(&pool, std::slice::from_ref(&auth))
+            .drain(&CancellationToken::new())
+            .await;
+
+        assert_eq!(auth.received().len(), 45);
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox.events")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[sqlx::test]
+    async fn run_delivers_on_notification_and_stops_on_shutdown(pool: PgPool) {
+        let auth = Recorder::new("auth.UserPurged", "UserPurged", Behavior::Succeed);
+        let shutdown = CancellationToken::new();
+        let running =
+            tokio::spawn(dispatcher(&pool, std::slice::from_ref(&auth)).run(shutdown.clone()));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        let id = publish(&pool, user_purged()).await;
+        let delivered = tokio::time::timeout(Duration::from_secs(3), async {
+            while auth.received().is_empty() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+        shutdown.cancel();
+
+        assert!(delivered.is_ok());
+        assert_eq!(auth.received(), vec![id]);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(5), running)
+                .await
+                .is_ok()
+        );
+    }
+
+    struct Flaky {
+        name: &'static str,
+        event_type: &'static str,
+        failures_left: AtomicUsize,
+        received: Mutex<Vec<Uuid>>,
+    }
+
+    impl Flaky {
+        fn failing(name: &'static str, event_type: &'static str, times: usize) -> Arc<Self> {
+            Arc::new(Self {
+                name,
+                event_type,
+                failures_left: AtomicUsize::new(times),
+                received: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn received(&self) -> Vec<Uuid> {
+            self.received.lock().unwrap().clone()
+        }
+    }
+
+    #[async_trait]
+    impl EventSubscriber for Flaky {
+        fn name(&self) -> &'static str {
+            self.name
+        }
+
+        fn event_type(&self) -> &'static str {
+            self.event_type
+        }
+
+        async fn handle(
+            &self,
+            event: &EventEnvelope,
+        ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            self.received.lock().unwrap().push(event.id);
+            let failed = self
+                .failures_left
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                    left.checked_sub(1)
+                })
+                .is_ok();
+            if failed {
+                Err("smtp down".into())
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    async fn make_retry_due(pool: &PgPool) {
+        sqlx::query("UPDATE outbox.events SET next_attempt_at = now() - interval '1 second'")
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    async fn pending(pool: &PgPool) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM outbox.events")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test]
+    async fn delivers_events_in_the_order_they_were_published(pool: PgPool) {
+        let auth = Recorder::new("auth.UserPurged", "UserPurged", Behavior::Succeed);
+        let mut published = Vec::new();
+        for _ in 0..5 {
+            published.push(publish(&pool, user_purged()).await);
+        }
+
+        dispatcher(&pool, std::slice::from_ref(&auth))
+            .dispatch_batch()
+            .await
+            .unwrap();
+
+        assert_eq!(auth.received(), published);
+    }
+
+    #[sqlx::test]
+    async fn a_retried_event_goes_to_every_subscriber_again_until_all_succeed(pool: PgPool) {
+        let steady = Recorder::new("auth.UserPurged", "UserPurged", Behavior::Succeed);
+        let flaky = Flaky::failing("notification.UserPurged", "UserPurged", 1);
+        let id = publish(&pool, user_purged()).await;
+        let dispatcher = Dispatcher::new(
+            pool.clone(),
+            vec![
+                Arc::clone(&steady) as Arc<dyn EventSubscriber>,
+                Arc::clone(&flaky) as Arc<dyn EventSubscriber>,
+            ],
+        );
+
+        dispatcher.dispatch_batch().await.unwrap();
+        assert_eq!(stored(&pool, id).await.unwrap().attempts, 1);
+        make_retry_due(&pool).await;
+        dispatcher.dispatch_batch().await.unwrap();
+
+        assert_eq!(steady.received(), vec![id, id]);
+        assert_eq!(flaky.received(), vec![id, id]);
+        assert!(stored(&pool, id).await.is_none());
+    }
+
+    #[sqlx::test]
+    async fn a_failed_event_waits_for_its_retry_time_before_it_is_delivered_again(pool: PgPool) {
+        let flaky = Flaky::failing("notification.UserPurged", "UserPurged", 1);
+        let id = publish(&pool, user_purged()).await;
+        let dispatcher = Dispatcher::new(
+            pool.clone(),
+            vec![Arc::clone(&flaky) as Arc<dyn EventSubscriber>],
+        );
+
+        dispatcher.dispatch_batch().await.unwrap();
+        let claimed_again = dispatcher.dispatch_batch().await.unwrap();
+
+        assert_eq!(claimed_again, 0);
+        assert_eq!(flaky.received(), vec![id]);
+        assert!(stored(&pool, id).await.is_some());
+    }
+
+    #[sqlx::test]
+    async fn drain_stops_after_the_current_batch_once_shutdown_was_requested(pool: PgPool) {
+        let auth = Recorder::new("auth.UserPurged", "UserPurged", Behavior::Succeed);
+        let events: Vec<EventEnvelope> = (0..45).map(|_| user_purged()).collect();
+        let mut conn = pool.acquire().await.unwrap();
+        outbox::enqueue_events(&mut conn, &events).await.unwrap();
+        let shutdown = CancellationToken::new();
+        shutdown.cancel();
+
+        dispatcher(&pool, std::slice::from_ref(&auth))
+            .drain(&shutdown)
+            .await;
+
+        assert_eq!(auth.received().len(), 20);
+        assert_eq!(pending(&pool).await, 25);
+    }
+
+    #[sqlx::test]
+    async fn a_failed_event_is_not_delivered_until_it_is_requeued(pool: PgPool) {
+        let auth = Recorder::new("auth.UserPurged", "UserPurged", Behavior::Succeed);
+        let id = publish(&pool, user_purged()).await;
+        sqlx::query("UPDATE outbox.events SET attempts = 10, failed_at = now() WHERE id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let dispatcher = dispatcher(&pool, std::slice::from_ref(&auth));
+
+        let before = dispatcher.dispatch_batch().await.unwrap();
+        requeue_failed(&pool, Some(id), None).await.unwrap();
+        let after = dispatcher.dispatch_batch().await.unwrap();
+
+        assert_eq!(before, 0);
+        assert_eq!(after, 1);
+        assert_eq!(auth.received(), vec![id]);
+        assert!(stored(&pool, id).await.is_none());
+    }
+
+    #[sqlx::test]
+    async fn an_event_waits_in_the_outbox_until_a_subscriber_for_it_exists(pool: PgPool) {
+        let other = Recorder::new("audit.PartnerPurged", "PartnerPurged", Behavior::Succeed);
+        let late = Recorder::new("auth.UserPurged", "UserPurged", Behavior::Succeed);
+        let id = publish(&pool, user_purged()).await;
+
+        dispatcher(&pool, std::slice::from_ref(&other))
+            .dispatch_batch()
+            .await
+            .unwrap();
+        assert!(stored(&pool, id).await.is_some());
+        dispatcher(&pool, std::slice::from_ref(&late))
+            .dispatch_batch()
+            .await
+            .unwrap();
+
+        assert_eq!(late.received(), vec![id]);
+        assert!(stored(&pool, id).await.is_none());
+    }
+
+    #[sqlx::test]
+    async fn a_sensitive_event_that_fails_for_good_stays_without_its_payload(pool: PgPool) {
+        let notification = Recorder::new(
+            "notification.LoginCodeRequested",
+            "LoginCodeRequested",
+            Behavior::Fail,
+        );
+        let login_code: LoginCodeRequested = serde_json::from_value(serde_json::json!({
+            "user_id": Uuid::now_v7(),
+            "purpose": "login",
+            "channel": "email",
+            "destination": "maria@example.com",
+            "code": "123456",
+            "expires_at": "2026-10-14T19:00:00Z",
+        }))
+        .unwrap();
+        let event = EventEnvelope::new(&Caller::system(None), &login_code);
+        let id = publish(&pool, event).await;
+        sqlx::query("UPDATE outbox.events SET attempts = 9 WHERE id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        dispatcher(&pool, std::slice::from_ref(&notification))
+            .dispatch_batch()
+            .await
+            .unwrap();
+
+        let (failed, payload): (bool, serde_json::Value) = sqlx::query_as(
+            "SELECT failed_at IS NOT NULL, payload FROM outbox.events WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(failed);
+        assert_eq!(payload, serde_json::json!({}));
+        let requeued = requeue_failed(&pool, Some(id), None).await.unwrap();
+        assert_eq!(requeued, 0);
+    }
+
+    #[sqlx::test]
+    async fn events_of_several_types_are_each_delivered_to_their_own_subscribers(pool: PgPool) {
+        let users = Recorder::new("auth.UserPurged", "UserPurged", Behavior::Succeed);
+        let partners = Recorder::new("audit.PartnerPurged", "PartnerPurged", Behavior::Succeed);
+        let user_event = publish(&pool, user_purged()).await;
+        let partner_event = publish(&pool, partner_purged()).await;
+
+        dispatcher(&pool, &[users.clone(), partners.clone()])
+            .dispatch_batch()
+            .await
+            .unwrap();
+
+        assert_eq!(users.received(), vec![user_event]);
+        assert_eq!(partners.received(), vec![partner_event]);
+        assert_eq!(pending(&pool).await, 0);
+    }
+
+    #[sqlx::test]
+    async fn requeue_failed_puts_failed_events_back(pool: PgPool) {
+        let id = publish(&pool, user_purged()).await;
+        sqlx::query("UPDATE outbox.events SET attempts = 10, failed_at = now() WHERE id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let requeued = requeue_failed(&pool, None, Some("UserPurged"))
+            .await
+            .unwrap();
+
+        assert_eq!(requeued, 1);
+        assert!(!stored(&pool, id).await.unwrap().failed);
+    }
+}

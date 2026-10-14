@@ -1,0 +1,190 @@
+macro_rules! text_enum {
+    ($name:ident, $field:literal, $message:literal, { $($variant:ident => $text:literal),+ $(,)? }) => {
+        impl $name {
+            pub const ALL: &'static [$name] = &[$($name::$variant),+];
+
+            pub fn as_str(&self) -> &'static str {
+                match self {
+                    $($name::$variant => $text),+
+                }
+            }
+        }
+
+        impl std::str::FromStr for $name {
+            type Err = $crate::error::DomainError;
+
+            fn from_str(value: &str) -> Result<Self, Self::Err> {
+                match value {
+                    $($text => Ok($name::$variant),)+
+                    _ => Err($crate::error::DomainError::Invalid {
+                        field: $field,
+                        message: $message.to_string(),
+                    }),
+                }
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str(self.as_str())
+            }
+        }
+    };
+}
+
+#[cfg(test)]
+macro_rules! text_enum_tests {
+    ($name:ident) => {
+        #[test]
+        fn every_variant_is_stored_and_serialized_as_the_same_text() {
+            for variant in $name::ALL {
+                let json = serde_json::to_value(variant).unwrap();
+                assert_eq!(
+                    json,
+                    serde_json::Value::String(variant.as_str().to_string())
+                );
+            }
+        }
+
+        #[test]
+        fn every_variant_round_trips_through_its_text() {
+            for variant in $name::ALL {
+                assert_eq!(variant.as_str().parse::<$name>().unwrap(), *variant);
+                assert_eq!(
+                    serde_json::from_value::<$name>(serde_json::Value::String(
+                        variant.as_str().to_string()
+                    ))
+                    .unwrap(),
+                    *variant
+                );
+            }
+        }
+
+        #[test]
+        fn rejects_an_unknown_value() {
+            assert!(matches!(
+                "unknown".parse::<$name>(),
+                Err($crate::error::DomainError::Invalid { .. })
+            ));
+        }
+    };
+}
+
+mod address;
+mod channel;
+mod company_kind;
+mod document;
+mod email;
+mod login_code_purpose;
+mod movement_kind;
+mod partner_type;
+mod permission;
+mod phone;
+mod ticket_stock_kind;
+mod transfer_purpose;
+
+pub use address::{Address, AddressFields};
+pub use channel::Channel;
+pub use company_kind::CompanyKind;
+pub use document::{Document, DocumentKind};
+pub use email::Email;
+pub use login_code_purpose::LoginCodePurpose;
+pub use movement_kind::MovementKind;
+pub use partner_type::PartnerType;
+pub use permission::Permission;
+pub use phone::Phone;
+pub use ticket_stock_kind::TicketStockKind;
+pub use transfer_purpose::TransferPurpose;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::DomainError;
+
+    fn texts<T>(all: &[T], as_str: fn(&T) -> &'static str) -> Vec<&'static str> {
+        all.iter().map(as_str).collect()
+    }
+
+    #[test]
+    fn enums_hold_exactly_the_values_the_kernel_doc_lists() {
+        assert_eq!(texts(Channel::ALL, Channel::as_str), ["email", "whatsapp"]);
+        assert_eq!(
+            texts(LoginCodePurpose::ALL, LoginCodePurpose::as_str),
+            ["sign_up", "login", "contact_change", "company_purge"]
+        );
+        assert_eq!(
+            texts(TicketStockKind::ALL, TicketStockKind::as_str),
+            ["entry", "exit"]
+        );
+        assert_eq!(
+            texts(MovementKind::ALL, MovementKind::as_str),
+            [
+                "entry",
+                "exit",
+                "transfer",
+                "adjustment",
+                "loss",
+                "reversal"
+            ]
+        );
+        assert_eq!(
+            texts(TransferPurpose::ALL, TransferPurpose::as_str),
+            ["purchase", "sale", "correction"]
+        );
+        assert_eq!(
+            texts(CompanyKind::ALL, CompanyKind::as_str),
+            ["farm", "grain_merchant"]
+        );
+        assert_eq!(
+            texts(PartnerType::ALL, PartnerType::as_str),
+            [
+                "customer",
+                "producer",
+                "carrier",
+                "grain_merchant",
+                "driver"
+            ]
+        );
+    }
+
+    #[test]
+    fn whatsapp_does_not_accept_the_snake_case_spelling() {
+        assert!("whats_app".parse::<Channel>().is_err());
+        assert!(serde_json::from_value::<Channel>(serde_json::json!("whats_app")).is_err());
+        assert!(serde_json::from_value::<Channel>(serde_json::json!("WhatsApp")).is_err());
+    }
+
+    #[test]
+    fn enums_reject_another_case_and_surrounding_spaces() {
+        assert!("Farm".parse::<CompanyKind>().is_err());
+        assert!("farm ".parse::<CompanyKind>().is_err());
+        assert!("GRAIN_MERCHANT".parse::<PartnerType>().is_err());
+        assert!("Entry".parse::<MovementKind>().is_err());
+        assert!("".parse::<TicketStockKind>().is_err());
+    }
+
+    #[test]
+    fn an_unknown_value_is_invalid_on_the_enum_field_with_a_pt_br_message() {
+        match "unknown".parse::<CompanyKind>() {
+            Err(DomainError::Invalid { field, message }) => {
+                assert_eq!(field, "company_kind");
+                assert_eq!(message, "Tipo de companhia inválido.");
+            }
+            other => panic!("expected invalid company_kind, got {other:?}"),
+        }
+        match "unknown".parse::<PartnerType>() {
+            Err(DomainError::Invalid { field, message }) => {
+                assert_eq!(field, "partner_type");
+                assert_eq!(message, "Tipo de parceiro inválido.");
+            }
+            other => panic!("expected invalid partner_type, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn enums_display_as_their_stored_text() {
+        assert_eq!(CompanyKind::GrainMerchant.to_string(), "grain_merchant");
+        assert_eq!(Channel::WhatsApp.to_string(), "whatsapp");
+        assert_eq!(LoginCodePurpose::CompanyPurge.to_string(), "company_purge");
+    }
+}

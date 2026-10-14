@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["outbox"]
+table-name = "outbox._sqlx_migrations"

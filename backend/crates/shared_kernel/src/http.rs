@@ -1,0 +1,682 @@
+use axum::Json;
+use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request};
+use axum::http::StatusCode;
+use axum::http::request::Parts;
+use axum::response::{IntoResponse, Response};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use crate::actor::{Actor, Caller, CallerKind};
+use crate::error::{DomainError, RepositoryError, UseCaseError};
+
+const BAD_REQUEST_MESSAGE: &str = "Requisição inválida.";
+const COMPANY_REQUIRED_MESSAGE: &str = "Selecione uma companhia.";
+const UNAUTHENTICATED_MESSAGE: &str = "Faça login para continuar.";
+const FORBIDDEN_MESSAGE: &str = "Você não tem permissão para esta ação.";
+const NOT_FOUND_MESSAGE: &str = "Registro não encontrado.";
+const GATEWAY_MESSAGE: &str = "Serviço externo indisponível. Tente novamente em instantes.";
+const CONFLICT_MESSAGE: &str =
+    "Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente.";
+const INTERNAL_MESSAGE: &str = "Erro interno. Tente novamente.";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ErrorBody {
+    pub error: ErrorDetail,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ErrorDetail {
+    pub code: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+}
+
+impl ErrorBody {
+    pub fn new(code: &str, message: &str) -> Self {
+        Self {
+            error: ErrorDetail {
+                code: code.to_string(),
+                message: message.to_string(),
+                field: None,
+            },
+        }
+    }
+
+    fn with_field(mut self, field: &str) -> Self {
+        self.error.field = Some(field.to_string());
+        self
+    }
+}
+
+pub fn error_response(status: StatusCode, code: &str, message: &str) -> Response {
+    (status, Json(ErrorBody::new(code, message))).into_response()
+}
+
+impl IntoResponse for UseCaseError {
+    fn into_response(self) -> Response {
+        match self {
+            UseCaseError::Domain(DomainError::Invalid { field, message }) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(ErrorBody::new("invalid", &message).with_field(field)),
+            )
+                .into_response(),
+            UseCaseError::Domain(DomainError::Rule { code, message }) => {
+                error_response(StatusCode::UNPROCESSABLE_ENTITY, code, &message)
+            }
+            UseCaseError::Unauthenticated => error_response(
+                StatusCode::UNAUTHORIZED,
+                "unauthenticated",
+                UNAUTHENTICATED_MESSAGE,
+            ),
+            UseCaseError::Forbidden(_) => {
+                error_response(StatusCode::FORBIDDEN, "forbidden", FORBIDDEN_MESSAGE)
+            }
+            UseCaseError::NotFound(_) => {
+                error_response(StatusCode::NOT_FOUND, "not_found", NOT_FOUND_MESSAGE)
+            }
+            UseCaseError::Conflict { code, message } => {
+                error_response(StatusCode::CONFLICT, code, &message)
+            }
+            UseCaseError::Gateway { service, source } => {
+                tracing::error!(service, error = %source, "external service failed");
+                error_response(StatusCode::BAD_GATEWAY, "gateway_error", GATEWAY_MESSAGE)
+            }
+            UseCaseError::Repository(RepositoryError::Conflict(_)) => {
+                error_response(StatusCode::CONFLICT, "conflict", CONFLICT_MESSAGE)
+            }
+            UseCaseError::Repository(RepositoryError::Unexpected(source)) => {
+                tracing::error!(error = %source, "unexpected repository error");
+                internal_error_response()
+            }
+        }
+    }
+}
+
+fn internal_error_response() -> Response {
+    error_response(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        INTERNAL_MESSAGE,
+    )
+}
+
+fn bad_request() -> Response {
+    error_response(StatusCode::BAD_REQUEST, "bad_request", BAD_REQUEST_MESSAGE)
+}
+
+fn missing_caller() -> Response {
+    tracing::error!("the request has no caller: the route is outside the caller middleware");
+    internal_error_response()
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ApiJson<T>(pub T);
+
+impl<S, T> FromRequest<S> for ApiJson<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        Json::<T>::from_request(request, state)
+            .await
+            .map(|Json(value)| Self(value))
+            .map_err(|_| bad_request())
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ApiQuery<T>(pub T);
+
+impl<S, T> FromRequestParts<S> for ApiQuery<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        Query::<T>::from_request_parts(parts, state)
+            .await
+            .map(|Query(value)| Self(value))
+            .map_err(|_| bad_request())
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ApiPath<T>(pub T);
+
+impl<S, T> FromRequestParts<S> for ApiPath<T>
+where
+    T: DeserializeOwned + Send,
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        Path::<T>::from_request_parts(parts, state)
+            .await
+            .map(|Path(value)| Self(value))
+            .map_err(|_| bad_request())
+    }
+}
+
+impl<S> FromRequestParts<S> for Caller
+where
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get::<Caller>()
+            .cloned()
+            .ok_or_else(missing_caller)
+    }
+}
+
+impl<S> FromRequestParts<S> for Actor
+where
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        if let Some(actor) = parts.extensions.get::<Actor>() {
+            return Ok(actor.clone());
+        }
+
+        match parts.extensions.get::<Caller>().map(Caller::kind) {
+            Some(CallerKind::Anonymous) => Err(UseCaseError::Unauthenticated.into_response()),
+            Some(_) => Err(error_response(
+                StatusCode::BAD_REQUEST,
+                "company_required",
+                COMPANY_REQUIRED_MESSAGE,
+            )),
+            None => Err(missing_caller()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use axum::Router;
+    use axum::body::{Body, to_bytes};
+    use axum::http::Request as HttpRequest;
+    use axum::routing::{get, post};
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+    use uuid::Uuid;
+
+    use super::*;
+
+    async fn body_of(response: Response) -> Value {
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    async fn assert_error(error: UseCaseError, status: StatusCode, expected: Value) {
+        let response = error.into_response();
+
+        assert_eq!(response.status(), status);
+        assert_eq!(body_of(response).await, expected);
+    }
+
+    #[tokio::test]
+    async fn invalid_answers_422_with_its_field() {
+        assert_error(
+            DomainError::Invalid {
+                field: "document",
+                message: "CPF inválido.".to_string(),
+            }
+            .into(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": { "code": "invalid", "message": "CPF inválido.", "field": "document" } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn rule_answers_422_with_its_code_and_no_field() {
+        assert_error(
+            DomainError::Rule {
+                code: "insufficient_stock",
+                message: "Saldo insuficiente.".to_string(),
+            }
+            .into(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": { "code": "insufficient_stock", "message": "Saldo insuficiente." } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn unauthenticated_answers_401() {
+        assert_error(
+            UseCaseError::Unauthenticated,
+            StatusCode::UNAUTHORIZED,
+            json!({ "error": { "code": "unauthenticated", "message": "Faça login para continuar." } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn forbidden_answers_403_without_naming_the_permission() {
+        assert_error(
+            UseCaseError::Forbidden("partner:create"),
+            StatusCode::FORBIDDEN,
+            json!({ "error": { "code": "forbidden", "message": "Você não tem permissão para esta ação." } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn not_found_answers_404() {
+        assert_error(
+            UseCaseError::NotFound("partner"),
+            StatusCode::NOT_FOUND,
+            json!({ "error": { "code": "not_found", "message": "Registro não encontrado." } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn usecase_conflict_answers_409_with_its_code() {
+        assert_error(
+            UseCaseError::Conflict {
+                code: "ticket_changed",
+                message: "O ticket foi reenviado com outros dados.".to_string(),
+            },
+            StatusCode::CONFLICT,
+            json!({ "error": { "code": "ticket_changed", "message": "O ticket foi reenviado com outros dados." } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn gateway_answers_502_without_details() {
+        assert_error(
+            UseCaseError::Gateway {
+                service: "smtp",
+                source: "connection refused by 10.0.0.1".into(),
+            },
+            StatusCode::BAD_GATEWAY,
+            json!({ "error": { "code": "gateway_error", "message": "Serviço externo indisponível. Tente novamente em instantes." } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn repository_conflict_answers_409() {
+        assert_error(
+            RepositoryError::Conflict("users_email_key".to_string()).into(),
+            StatusCode::CONFLICT,
+            json!({ "error": { "code": "conflict", "message": "Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente." } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn unexpected_answers_500_without_details() {
+        assert_error(
+            RepositoryError::Unexpected("relation party.users does not exist".into()).into(),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({ "error": { "code": "internal", "message": "Erro interno. Tente novamente." } }),
+        )
+        .await;
+    }
+
+    #[derive(Deserialize, Serialize)]
+    struct Input {
+        name: String,
+    }
+
+    #[derive(Deserialize)]
+    struct Filters {
+        page: u32,
+    }
+
+    async fn echo_json(ApiJson(input): ApiJson<Input>) -> Json<Input> {
+        Json(input)
+    }
+
+    async fn echo_query(ApiQuery(filters): ApiQuery<Filters>) -> String {
+        filters.page.to_string()
+    }
+
+    async fn echo_path(ApiPath(id): ApiPath<Uuid>) -> String {
+        id.to_string()
+    }
+
+    async fn caller_kind(caller: Caller) -> String {
+        format!("{:?}", caller.kind())
+    }
+
+    async fn actor_company(actor: Actor) -> String {
+        actor.company_id().to_string()
+    }
+
+    fn router() -> Router {
+        Router::new()
+            .route("/json", post(echo_json))
+            .route("/query", get(echo_query))
+            .route("/path/{id}", get(echo_path))
+            .route("/caller", get(caller_kind))
+            .route("/actor", get(actor_company))
+    }
+
+    async fn send(request: HttpRequest<Body>) -> Response {
+        router().oneshot(request).await.unwrap()
+    }
+
+    fn bad_request_body() -> Value {
+        json!({ "error": { "code": "bad_request", "message": "Requisição inválida." } })
+    }
+
+    #[tokio::test]
+    async fn api_json_reads_a_valid_body() {
+        let response = send(
+            HttpRequest::post("/json")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"name":"Maria"}"#))
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(body_of(response).await, json!({ "name": "Maria" }));
+    }
+
+    #[tokio::test]
+    async fn api_json_rejects_malformed_json_with_bad_request() {
+        let response = send(
+            HttpRequest::post("/json")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"name":"#))
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await, bad_request_body());
+    }
+
+    #[tokio::test]
+    async fn api_json_rejects_a_missing_content_type_with_bad_request() {
+        let response = send(
+            HttpRequest::post("/json")
+                .body(Body::from(r#"{"name":"Maria"}"#))
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await, bad_request_body());
+    }
+
+    #[tokio::test]
+    async fn api_json_rejects_a_body_with_a_missing_field_with_bad_request() {
+        let response = send(
+            HttpRequest::post("/json")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{}"#))
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await, bad_request_body());
+    }
+
+    #[tokio::test]
+    async fn api_json_rejects_a_field_of_the_wrong_type_with_bad_request() {
+        let response = send(
+            HttpRequest::post("/json")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"name":42}"#))
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await, bad_request_body());
+    }
+
+    #[tokio::test]
+    async fn api_json_rejects_an_empty_body_with_bad_request() {
+        let response = send(
+            HttpRequest::post("/json")
+                .header("content-type", "application/json")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await, bad_request_body());
+    }
+
+    #[tokio::test]
+    async fn api_query_rejects_a_missing_parameter_with_bad_request() {
+        let response = send(HttpRequest::get("/query").body(Body::empty()).unwrap()).await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await, bad_request_body());
+    }
+
+    #[tokio::test]
+    async fn api_query_rejects_a_negative_page_with_bad_request() {
+        let response = send(
+            HttpRequest::get("/query?page=-1")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await, bad_request_body());
+    }
+
+    #[tokio::test]
+    async fn api_query_reads_valid_parameters() {
+        let response = send(
+            HttpRequest::get("/query?page=3")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn api_query_rejects_invalid_parameters_with_bad_request() {
+        let response = send(
+            HttpRequest::get("/query?page=abc")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await, bad_request_body());
+    }
+
+    #[tokio::test]
+    async fn api_path_rejects_an_invalid_uuid_with_bad_request() {
+        let response = send(
+            HttpRequest::get("/path/not-a-uuid")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await, bad_request_body());
+    }
+
+    #[tokio::test]
+    async fn api_path_reads_a_valid_uuid() {
+        let id = Uuid::now_v7();
+        let response = send(
+            HttpRequest::get(format!("/path/{id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn caller_extractor_reads_the_extensions() {
+        let mut request = HttpRequest::get("/caller").body(Body::empty()).unwrap();
+        request
+            .extensions_mut()
+            .insert(Caller::new(None, CallerKind::Anonymous));
+
+        let response = send(request).await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn caller_extractor_fails_with_internal_error_when_missing() {
+        let response = send(HttpRequest::get("/caller").body(Body::empty()).unwrap()).await;
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[tokio::test]
+    async fn actor_extractor_reads_the_extensions() {
+        let company_id = Uuid::now_v7();
+        let user_id = Uuid::now_v7();
+        let mut request = HttpRequest::get("/actor").body(Body::empty()).unwrap();
+        request
+            .extensions_mut()
+            .insert(Caller::new(None, CallerKind::User(user_id)));
+        request.extensions_mut().insert(Actor::user(
+            None,
+            user_id,
+            company_id,
+            true,
+            BTreeSet::new(),
+        ));
+
+        let response = send(request).await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(bytes, company_id.to_string());
+    }
+
+    #[tokio::test]
+    async fn actor_extractor_answers_401_for_an_anonymous_caller() {
+        let mut request = HttpRequest::get("/actor").body(Body::empty()).unwrap();
+        request
+            .extensions_mut()
+            .insert(Caller::new(None, CallerKind::Anonymous));
+
+        let response = send(request).await;
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            body_of(response).await,
+            json!({ "error": { "code": "unauthenticated", "message": "Faça login para continuar." } })
+        );
+    }
+
+    #[tokio::test]
+    async fn actor_extractor_answers_company_required_for_integration_and_system_callers() {
+        for kind in [CallerKind::Integration(Uuid::now_v7()), CallerKind::System] {
+            let mut request = HttpRequest::get("/actor").body(Body::empty()).unwrap();
+            request.extensions_mut().insert(Caller::new(None, kind));
+
+            let response = send(request).await;
+
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(
+                body_of(response).await,
+                json!({ "error": { "code": "company_required", "message": "Selecione uma companhia." } })
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn actor_extractor_fails_with_internal_error_without_a_caller() {
+        let response = send(HttpRequest::get("/actor").body(Body::empty()).unwrap()).await;
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(
+            body_of(response).await,
+            json!({ "error": { "code": "internal", "message": "Erro interno. Tente novamente." } })
+        );
+    }
+
+    #[tokio::test]
+    async fn caller_extractor_hands_over_the_caller_of_the_request() {
+        let user_id = Uuid::now_v7();
+        let mut request = HttpRequest::get("/caller").body(Body::empty()).unwrap();
+        request
+            .extensions_mut()
+            .insert(Caller::new(None, CallerKind::User(user_id)));
+
+        let response = send(request).await;
+
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(bytes, format!("{:?}", CallerKind::User(user_id)));
+    }
+
+    #[tokio::test]
+    async fn error_response_carries_the_given_status_code_and_message() {
+        let response = error_response(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_requests",
+            "Aguarde.",
+        );
+
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            body_of(response).await,
+            json!({ "error": { "code": "too_many_requests", "message": "Aguarde." } })
+        );
+    }
+
+    #[tokio::test]
+    async fn error_body_without_a_field_never_serializes_one() {
+        let body =
+            serde_json::to_value(ErrorBody::new("not_found", "Registro não encontrado.")).unwrap();
+
+        assert!(body["error"].get("field").is_none());
+        assert!(
+            serde_json::from_value::<ErrorBody>(body)
+                .unwrap()
+                .error
+                .field
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn actor_extractor_answers_company_required_for_a_user_without_company() {
+        let mut request = HttpRequest::get("/actor").body(Body::empty()).unwrap();
+        request
+            .extensions_mut()
+            .insert(Caller::new(None, CallerKind::User(Uuid::now_v7())));
+
+        let response = send(request).await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            body_of(response).await,
+            json!({ "error": { "code": "company_required", "message": "Selecione uma companhia." } })
+        );
+    }
+}

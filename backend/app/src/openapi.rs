@@ -1,0 +1,206 @@
+use std::path::{Path, PathBuf};
+
+use shared_kernel::PageMeta;
+use shared_kernel::http::{ErrorBody, ErrorDetail};
+use utoipa::openapi::path::{ParameterBuilder, ParameterIn};
+use utoipa::openapi::security::{ApiKey, ApiKeyValue, Http, HttpAuthScheme, SecurityScheme};
+use utoipa::openapi::{KnownFormat, ObjectBuilder, Required, SchemaFormat, Type};
+use utoipa::{Modify, OpenApi};
+
+pub const COMPANY_HEADER_PARAMETER: &str = "XCompanyId";
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Management API",
+        description = "API for managing grain storage and trading."
+    ),
+    paths(crate::router::health),
+    components(schemas(ErrorBody, ErrorDetail, PageMeta)),
+    modifiers(&Conventions),
+    tags((name = "app", description = "The binary's own routes"))
+)]
+struct ApiDoc;
+
+struct Conventions;
+
+impl Modify for Conventions {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        openapi.info.license = None;
+
+        let components = openapi.components.get_or_insert_with(Default::default);
+
+        components.add_security_scheme(
+            "session",
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("session"))),
+        );
+        components.add_security_scheme(
+            "integration_key",
+            SecurityScheme::Http(Http::new(HttpAuthScheme::Bearer)),
+        );
+        components.parameters.insert(
+            COMPANY_HEADER_PARAMETER.to_string(),
+            ParameterBuilder::new()
+                .name("X-Company-Id")
+                .parameter_in(ParameterIn::Header)
+                .required(Required::False)
+                .description(Some(
+                    "The active company of a user. Ignored for integration keys, which carry their own company.",
+                ))
+                .schema(Some(
+                    ObjectBuilder::new()
+                        .schema_type(Type::String)
+                        .format(Some(SchemaFormat::KnownFormat(KnownFormat::Uuid))),
+                ))
+                .build()
+                .into(),
+        );
+    }
+}
+
+pub fn spec() -> utoipa::openapi::OpenApi {
+    ApiDoc::openapi()
+}
+
+pub fn spec_json() -> Result<String, serde_json::Error> {
+    let mut json = spec().to_pretty_json()?;
+    json.push('\n');
+    Ok(json)
+}
+
+pub fn export_path() -> PathBuf {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest_dir
+        .parent()
+        .unwrap_or(manifest_dir)
+        .join("openapi.json")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn declares_the_security_schemes() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let schemes = &spec["components"]["securitySchemes"];
+
+        assert_eq!(
+            schemes["session"],
+            serde_json::json!({ "type": "apiKey", "in": "cookie", "name": "session" })
+        );
+        assert_eq!(
+            schemes["integration_key"],
+            serde_json::json!({ "type": "http", "scheme": "bearer" })
+        );
+    }
+
+    #[test]
+    fn declares_the_company_header() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let parameter = &spec["components"]["parameters"][COMPANY_HEADER_PARAMETER];
+
+        assert_eq!(parameter["name"], "X-Company-Id");
+        assert_eq!(parameter["in"], "header");
+        assert_eq!(parameter["schema"]["format"], "uuid");
+    }
+
+    #[test]
+    fn documents_the_health_route_and_the_shared_schemas() {
+        let spec = serde_json::to_value(spec()).unwrap();
+
+        assert!(spec["paths"]["/health"]["get"].is_object());
+        assert!(spec["components"]["schemas"]["ErrorBody"].is_object());
+        assert!(spec["components"]["schemas"]["PageMeta"].is_object());
+        assert_eq!(spec["info"]["title"], "Management API");
+    }
+
+    #[test]
+    fn every_operation_has_a_tag_and_every_error_response_uses_the_error_body() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let paths = spec["paths"].as_object().unwrap();
+
+        assert!(!paths.is_empty());
+        for (path, methods) in paths {
+            for (method, operation) in methods.as_object().unwrap() {
+                let tags = operation["tags"].as_array().unwrap();
+                assert!(!tags.is_empty(), "{method} {path} has no tag");
+
+                for (status, response) in operation["responses"].as_object().unwrap() {
+                    let is_error = status
+                        .parse::<u16>()
+                        .map(|status| status >= 400)
+                        .unwrap_or(false);
+                    if is_error {
+                        assert_eq!(
+                            response["content"]["application/json"]["schema"]["$ref"],
+                            "#/components/schemas/ErrorBody",
+                            "{method} {path} {status}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_health_route_documents_its_success_and_its_failure() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let responses = &spec["paths"]["/health"]["get"]["responses"];
+
+        assert_eq!(
+            responses["200"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/HealthBody"
+        );
+        assert!(responses["500"].is_object());
+        assert_eq!(spec["paths"]["/health"]["get"]["tags"][0], "app");
+    }
+
+    #[test]
+    fn the_error_detail_documents_field_as_optional() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let detail = &spec["components"]["schemas"]["ErrorDetail"];
+        let required: Vec<&str> = detail["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| name.as_str().unwrap())
+            .collect();
+
+        assert_eq!(required, ["code", "message"]);
+        assert!(detail["properties"]["field"].is_object());
+    }
+
+    #[test]
+    fn the_exported_spec_is_pretty_printed_and_ends_with_a_newline() {
+        let json = spec_json().unwrap();
+
+        assert!(json.ends_with("}\n"));
+        assert!(json.contains("\n  \"openapi\""));
+    }
+
+    #[test]
+    fn the_export_path_is_the_backend_openapi_file() {
+        let path = export_path();
+
+        assert_eq!(path.file_name().unwrap(), "openapi.json");
+        assert!(
+            path.parent()
+                .unwrap()
+                .join("app")
+                .join("Cargo.toml")
+                .is_file()
+        );
+        assert!(path.parent().unwrap().join("Cargo.toml").is_file());
+    }
+
+    #[test]
+    fn the_committed_spec_is_up_to_date() {
+        let committed = std::fs::read_to_string(export_path()).unwrap_or_default();
+
+        assert!(
+            committed == spec_json().unwrap(),
+            "backend/openapi.json is out of date: run `cargo run -p app -- export-openapi`"
+        );
+    }
+}
