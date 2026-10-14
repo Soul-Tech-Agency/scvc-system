@@ -72,6 +72,7 @@ pub struct RegisterPartnerBody {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdatePartnerBody {
     name: Option<String>,
     phone: Option<String>,
@@ -89,6 +90,7 @@ pub struct UpdatePartnerBody {
 pub struct PartnerAddressData {
     street: String,
     number: String,
+    #[schema(required = true)]
     complement: Option<String>,
     district: String,
     city: String,
@@ -122,9 +124,12 @@ pub struct PartnerData {
     #[schema(example = "52998224725")]
     document: String,
     types: Vec<PartnerType>,
+    #[schema(required = true)]
     state_registration: Option<String>,
+    #[schema(required = true)]
     address: Option<PartnerAddressData>,
     created_at: DateTime<Utc>,
+    #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
 }
 
@@ -185,7 +190,6 @@ pub struct PartnerListQuery {
     path = "/partners",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
-    params(("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users")),
     request_body = RegisterPartnerBody,
     responses(
         (status = 201, description = "The partner", body = PartnerBody),
@@ -227,7 +231,6 @@ pub async fn register(
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
-        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
         PartnerListQuery,
     ),
     responses(
@@ -270,7 +273,6 @@ pub async fn list(
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
-        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
         ("id" = Uuid, Path, description = "The partner's id"),
     ),
     responses(
@@ -300,7 +302,6 @@ pub async fn get(
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
-        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
         ("id" = Uuid, Path, description = "The partner's id"),
     ),
     request_body(
@@ -348,7 +349,6 @@ pub async fn update(
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
-        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
         ("id" = Uuid, Path, description = "The partner's id"),
     ),
     responses(
@@ -379,7 +379,6 @@ pub async fn remove(
     tag = "party",
     security(("session" = [])),
     params(
-        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
         ("id" = Uuid, Path, description = "The partner's id"),
     ),
     responses(

@@ -43,6 +43,7 @@ backend/
 crates/<module>/                # English name, snake_case
 ├── Cargo.toml
 ├── CLAUDE.md                   # the module's business rules
+├── build.rs                    # cargo:rerun-if-changed=migrations, so a new migration is embedded on incremental builds
 ├── sqlx.toml                   # schema and migrations table (see Migrations)
 ├── migrations/
 └── src/
@@ -63,12 +64,13 @@ crates/<module>/                # English name, snake_case
         ├── database/           # repository implementations (sqlx)
         ├── gateways/           # gateway implementations
         ├── http/               # Axum handlers and router
-        └── events/             # subscribers
+        ├── events/             # subscribers
+        └── jobs/               # entry points of the module's jobs, which app schedules
 ```
 
 - Every folder has a `mod.rs`, and every file or folder is declared in the `mod.rs` one level up: `usecases/mod.rs` → `person/mod.rs` → `get.rs`.
 - `gateways/` and `ports/` also have a `fakes/` folder. Every `fakes` module is declared as `#[cfg(test)] pub(crate) mod fakes;`.
-- `lib.rs` declares the layers without `pub` (`mod application; mod enterprise; mod infra;`) and exposes with `pub use` only what `app` uses: the router builder, the subscribers, `migrate`, `PERMISSIONS`, `COMPANY_KINDS`, `ApiDoc`, the port traits, the public queries, and the gateway implementations.
+- `lib.rs` declares the layers without `pub` (`mod application; mod enterprise; mod infra;`) and exposes with `pub use` only what `app` uses: the router builder, the subscribers, the job entry points, `migrate`, `PERMISSIONS`, `COMPANY_KINDS`, `ApiDoc`, the port traits, the public queries, and the gateway implementations.
 
 ## Layers
 
@@ -86,6 +88,7 @@ crates/<module>/                # English name, snake_case
 - `database/`: `Pg<Entity>Repository` implements the trait with sqlx. Rows are private `FromRow` structs turned into entities with `restore`. No sqlx type leaves `infra` (see Errors).
 - `http/`: handlers only turn the HTTP request into the usecase's `Request`, call `handle`, and turn `data` into a response type that derives `Serialize` (see HTTP). No business rules.
 - `events/` and `gateways/`: see Events and Gateways.
+- `jobs/`: one function per job that `app` runs on a schedule (e.g., `party::purge_unconfirmed_users(pool, request_id)`). It builds the usecase with its `Pg` repositories and calls it as `System`; `app` only schedules it (see Jobs in `app/CLAUDE.md`).
 
 ## Usecases
 

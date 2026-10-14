@@ -31,6 +31,7 @@ pub struct RegisterUserBody {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateUserBody {
     name: Option<String>,
 }
@@ -45,8 +46,10 @@ pub struct UserData {
     phone: String,
     #[schema(example = "52998224725")]
     document: String,
+    #[schema(required = true)]
     confirmed_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
+    #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
 }
 

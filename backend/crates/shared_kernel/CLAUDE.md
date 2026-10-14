@@ -48,12 +48,12 @@ CPF or CNPJ. Input may come masked; the value is kept without punctuation, in up
 ### The others
 
 - `Phone`: kept in E.164 (`+5514999999999`). Input may come masked; a Brazilian number without a country code gets `+55`.
-- `Email`: kept in lowercase, trimmed, with a simple format check.
+- `Email`: kept in lowercase, trimmed, with a simple format check; whitespace and control characters (such as NUL) are rejected.
 - `Permission`: `resource:action`, where the action is `create`, `read`, `update`, or `delete`. `Permission::new(value, catalog: &[&str])` also requires it to be in the catalog `app` builds from every module's `PERMISSIONS`.
 - `Channel`: `Email` or `WhatsApp` (`email` / `whatsapp`). SMS isn't used for now.
 - `LoginCodePurpose`: `SignUp`, `Login`, `ContactChange`, or `CompanyPurge` (`sign_up` / `login` / `contact_change` / `company_purge`).
 - `TicketStockKind`: `Entry` or `Exit` (`entry` / `exit`).
-- `Address`: `street`, `number`, `complement` (optional), `district`, `city`, `city_code` (the IBGE code, 7 digits), `state` (one of the 27 UFs, two uppercase letters), and `zip` (the CEP, 8 digits, kept without the mask). Used by `party` (partners) and `fiscal` (the issuer). Built with `Address::new(AddressFields { .. })`, a struct with the same fields (`complement: Option<String>`); text fields are trimmed, a blank complement becomes `None`, and each field has a getter.
+- `Address`: `street`, `number`, `complement` (optional), `district`, `city`, `city_code` (the IBGE code, 7 digits), `state` (one of the 27 UFs, two uppercase letters), and `zip` (the CEP, 8 digits, kept without the mask). Used by `party` (partners) and `fiscal` (the issuer). Built with `Address::new(AddressFields { .. })`, a struct with the same fields (`complement: Option<String>`); text fields (`street`, `number`, `complement`, `district`, `city`) are trimmed, a blank complement becomes `None`, and each field has a getter. A text field with a control character (such as a line break or NUL) or above 200 characters is `DomainError::Invalid` on that field ("A rua tem caracteres inválidos.", "A rua deve ter no máximo 200 caracteres."); the 200-character limit is a technical guard, to be confirmed with the user.
 - `MovementKind`: `Entry`, `Exit`, `Transfer`, `Adjustment`, `Loss`, or `Reversal` (`entry` / `exit` / `transfer` / `adjustment` / `loss` / `reversal`). Used by `inventory` (its movements) and `finance` (reading `MovementRegistered`).
 - `TransferPurpose`: `Purchase`, `Sale`, or `Correction` (`purchase` / `sale` / `correction`): why a transfer inside a company changes the stock's owner. Used by `inventory` (its transfers) and `finance` (reading `MovementRegistered`).
 - `CompanyKind`: `Farm` or `GrainMerchant` (`farm` / `grain_merchant`; Fazenda / Cerealista): the kind of business a company is. Used by `party` (a company's kind) and by every module's `COMPANY_KINDS` (see Company kinds in `backend/CLAUDE.md`).

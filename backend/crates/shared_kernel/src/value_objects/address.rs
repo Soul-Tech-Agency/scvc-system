@@ -6,6 +6,7 @@ const STATES: [&str; 27] = [
 ];
 const CITY_CODE_LENGTH: usize = 7;
 const ZIP_LENGTH: usize = 8;
+const MAX_TEXT_LENGTH: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddressFields {
@@ -33,14 +34,22 @@ pub struct Address {
 
 impl Address {
     pub fn new(fields: AddressFields) -> Result<Self, DomainError> {
-        let street = required(&fields.street, "street", "Informe a rua.")?;
-        let number = required(&fields.number, "number", "Informe o número.")?;
-        let district = required(&fields.district, "district", "Informe o bairro.")?;
-        let city = required(&fields.city, "city", "Informe a cidade.")?;
+        let street = required(&fields.street, "street", "A rua", "Informe a rua.")?;
+        let number = required(&fields.number, "number", "O número", "Informe o número.")?;
+        let district = required(
+            &fields.district,
+            "district",
+            "O bairro",
+            "Informe o bairro.",
+        )?;
+        let city = required(&fields.city, "city", "A cidade", "Informe a cidade.")?;
         let complement = fields
             .complement
-            .map(|complement| complement.trim().to_string())
-            .filter(|complement| !complement.is_empty());
+            .as_deref()
+            .map(str::trim)
+            .filter(|complement| !complement.is_empty())
+            .map(|complement| text(complement, "complement", "O complemento"))
+            .transpose()?;
 
         let city_code = fields.city_code.trim().to_string();
         if !is_digits(&city_code, CITY_CODE_LENGTH) {
@@ -116,11 +125,34 @@ fn invalid(field: &'static str, message: &str) -> DomainError {
     }
 }
 
-fn required(value: &str, field: &'static str, message: &str) -> Result<String, DomainError> {
+fn required(
+    value: &str,
+    field: &'static str,
+    label: &str,
+    missing: &str,
+) -> Result<String, DomainError> {
     let value = value.trim();
 
     if value.is_empty() {
-        return Err(invalid(field, message));
+        return Err(invalid(field, missing));
+    }
+
+    text(value, field, label)
+}
+
+fn text(value: &str, field: &'static str, label: &str) -> Result<String, DomainError> {
+    if value.chars().any(char::is_control) {
+        return Err(invalid(
+            field,
+            &format!("{label} tem caracteres inválidos."),
+        ));
+    }
+
+    if value.chars().count() > MAX_TEXT_LENGTH {
+        return Err(invalid(
+            field,
+            &format!("{label} deve ter no máximo {MAX_TEXT_LENGTH} caracteres."),
+        ));
     }
 
     Ok(value.to_string())
@@ -406,5 +438,77 @@ mod tests {
             },
             "zip",
         );
+    }
+
+    fn with_text(field: &str, value: &str) -> AddressFields {
+        let mut fields = fields();
+        match field {
+            "street" => fields.street = value.to_string(),
+            "number" => fields.number = value.to_string(),
+            "complement" => fields.complement = Some(value.to_string()),
+            "district" => fields.district = value.to_string(),
+            "city" => fields.city = value.to_string(),
+            other => panic!("not a text field: {other}"),
+        }
+        fields
+    }
+
+    fn invalid_message(fields: AddressFields, expected: &str) -> String {
+        match Address::new(fields) {
+            Err(DomainError::Invalid { field, message }) => {
+                assert_eq!(field, expected);
+                message
+            }
+            other => panic!("expected invalid {expected}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn rejects_control_characters_in_every_text_field() {
+        for field in ["street", "number", "complement", "district", "city"] {
+            for value in ["Rua\u{0}Um", "Rua\nUm", "Rua\u{7}"] {
+                assert_invalid(with_text(field, value), field);
+            }
+        }
+    }
+
+    #[test]
+    fn a_control_character_gets_a_pt_br_message_naming_the_field() {
+        assert_eq!(
+            invalid_message(with_text("street", "Rua\u{0}"), "street"),
+            "A rua tem caracteres inválidos."
+        );
+        assert_eq!(
+            invalid_message(with_text("complement", "Sala\t2"), "complement"),
+            "O complemento tem caracteres inválidos."
+        );
+    }
+
+    #[test]
+    fn accepts_two_hundred_characters_in_every_text_field() {
+        for field in ["street", "number", "complement", "district", "city"] {
+            assert!(
+                Address::new(with_text(field, &"ã".repeat(200))).is_ok(),
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_more_than_two_hundred_characters_in_every_text_field() {
+        for field in ["street", "number", "complement", "district", "city"] {
+            assert_invalid(with_text(field, &"a".repeat(201)), field);
+        }
+        assert_eq!(
+            invalid_message(with_text("city", &"a".repeat(201)), "city"),
+            "A cidade deve ter no máximo 200 caracteres."
+        );
+    }
+
+    #[test]
+    fn surrounding_whitespace_is_trimmed_before_the_checks() {
+        let address = Address::new(with_text("street", "\t Rua das Flores \n")).unwrap();
+
+        assert_eq!(address.street(), "Rua das Flores");
     }
 }

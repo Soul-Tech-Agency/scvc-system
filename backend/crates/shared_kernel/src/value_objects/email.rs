@@ -26,7 +26,11 @@ impl Email {
 }
 
 fn is_valid(value: &str) -> bool {
-    if value.len() > MAX_LENGTH || value.chars().any(char::is_whitespace) {
+    if value.len() > MAX_LENGTH
+        || value
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control())
+    {
         return false;
     }
 
@@ -155,5 +159,11 @@ mod tests {
             Err(DomainError::Invalid { message, .. }) => assert_eq!(message, "E-mail inválido."),
             other => panic!("expected invalid email, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn rejects_control_characters() {
+        assert_invalid("ana\u{0}@example.com");
+        assert_invalid("ana@example.com\u{7}");
     }
 }

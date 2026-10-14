@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::extract::{Request, State};
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use shared_kernel::http::error_response;
@@ -78,9 +78,12 @@ impl RateLimit {
     }
 }
 
+fn is_limited(method: &Method, path: &str) -> bool {
+    path == "/auth" || path.starts_with("/auth/") || (method == Method::POST && path == "/users")
+}
+
 pub async fn limit(State(rate_limit): State<RateLimit>, request: Request, next: Next) -> Response {
-    let path = request.uri().path();
-    if path != "/auth" && !path.starts_with("/auth/") {
+    if !is_limited(request.method(), request.uri().path()) {
         return next.run(request).await;
     }
 

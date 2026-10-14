@@ -9,7 +9,8 @@ use std::sync::Arc;
 use axum::Router;
 use axum::routing::{get, post};
 use sqlx::PgPool;
-use utoipa::OpenApi;
+use utoipa::openapi::{Ref, RefOr};
+use utoipa::{Modify, OpenApi};
 
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::application::repositories::traits::member_repository::MemberRepository;
@@ -193,9 +194,47 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         partner::PartnerBody,
         partner::PartnerListBody,
     )),
+    modifiers(&ActiveCompanyHeader),
     tags((name = "party", description = "Users, companies, members, and partners"))
 )]
 pub struct ApiDoc;
+
+const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
+
+const COMPANY_PATHS: [&str; 7] = [
+    "/company",
+    "/members",
+    "/members/{id}",
+    "/members/{id}/purge",
+    "/partners",
+    "/partners/{id}",
+    "/partners/{id}/purge",
+];
+
+struct ActiveCompanyHeader;
+
+impl Modify for ActiveCompanyHeader {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        for (path, item) in openapi.paths.paths.iter_mut() {
+            if !COMPANY_PATHS.contains(&path.as_str()) {
+                continue;
+            }
+            let operations = [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.patch,
+                &mut item.delete,
+            ];
+            for operation in operations.into_iter().flatten() {
+                operation
+                    .parameters
+                    .get_or_insert_with(Vec::new)
+                    .insert(0, RefOr::Ref(Ref::new(COMPANY_HEADER)));
+            }
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -1884,6 +1923,212 @@ mod tests {
                 status == StatusCode::BAD_REQUEST || status == StatusCode::UNAUTHORIZED,
                 "{method} {path} answered {status}"
             );
+        }
+    }
+    fn partner_body() -> Value {
+        json!({
+            "name": "João",
+            "phone": "(14) 98888-7777",
+            "document": "529.982.247-25",
+            "types": ["producer"]
+        })
+    }
+
+    fn assert_invalid_field((status, body): (StatusCode, Value), field: &str) {
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(body["error"]["field"], field);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_control_character_in_a_text_field_answers_422_on_that_field(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let owner_in = || As::Owner(owner.id(), company.id());
+        let mut name = sign_up();
+        name["name"] = json!("Dora\u{0}");
+        let mut email = sign_up();
+        email["email"] = json!("dora\u{0}@example.com");
+        let mut street = partner_body();
+        street["address"] = json!({
+            "street": "Rua\u{0}", "number": "1", "district": "Centro",
+            "city": "Bauru", "city_code": "3506003", "state": "SP", "zip": "17010000"
+        });
+
+        assert_invalid_field(
+            send(&pool, As::Anonymous, Method::POST, "/users", Some(name)).await,
+            "name",
+        );
+        assert_invalid_field(
+            send(&pool, As::Anonymous, Method::POST, "/users", Some(email)).await,
+            "email",
+        );
+        assert_invalid_field(
+            send(&pool, owner_in(), Method::POST, "/partners", Some(street)).await,
+            "street",
+        );
+        assert_invalid_field(
+            send(
+                &pool,
+                owner_in(),
+                Method::PATCH,
+                "/company",
+                Some(json!({ "name": "Nova\u{1b}" })),
+            )
+            .await,
+            "name",
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_name_above_two_hundred_characters_answers_422(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, _) = seed(&pool).await;
+
+        assert_invalid_field(
+            send(
+                &pool,
+                As::User(owner.id()),
+                Method::PATCH,
+                "/me",
+                Some(json!({ "name": "a".repeat(201) })),
+            )
+            .await,
+            "name",
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_patch_with_an_unknown_field_answers_400_and_changes_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        let owner_in = || As::Owner(owner.id(), company.id());
+        let member_id = company.active_member_of(owner.id()).unwrap().id();
+        let (_, partner) = send(
+            &pool,
+            owner_in(),
+            Method::POST,
+            "/partners",
+            Some(partner_body()),
+        )
+        .await;
+        let partner_id = partner["data"]["id"].as_str().unwrap().to_string();
+
+        let answers = [
+            send(
+                &pool,
+                As::User(owner.id()),
+                Method::PATCH,
+                "/me",
+                Some(json!({ "email": "other@example.com" })),
+            )
+            .await,
+            send(
+                &pool,
+                owner_in(),
+                Method::PATCH,
+                "/company",
+                Some(json!({ "name": "Nova", "document": "11444777000161" })),
+            )
+            .await,
+            send(
+                &pool,
+                owner_in(),
+                Method::PATCH,
+                &format!("/members/{member_id}"),
+                Some(json!({ "user_id": ana.id() })),
+            )
+            .await,
+            send(
+                &pool,
+                owner_in(),
+                Method::PATCH,
+                &format!("/partners/{partner_id}"),
+                Some(json!({ "name": "Outro", "company_id": Uuid::now_v7() })),
+            )
+            .await,
+        ];
+
+        for (status, body) in answers {
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(body["error"]["code"], "bad_request");
+        }
+        let (_, me) = send(&pool, As::User(owner.id()), Method::GET, "/me", None).await;
+        let (_, current) = send(&pool, owner_in(), Method::GET, "/company", None).await;
+        let (_, stored) = send(
+            &pool,
+            owner_in(),
+            Method::GET,
+            &format!("/partners/{partner_id}"),
+            None,
+        )
+        .await;
+        assert_eq!(me["data"]["email"], "bruno@example.com");
+        assert_eq!(current["data"]["name"], company.name());
+        assert_eq!(stored["data"]["name"], "João");
+    }
+
+    fn party_spec() -> Value {
+        serde_json::to_value(ApiDoc::openapi()).unwrap()
+    }
+
+    #[test]
+    fn always_present_nullable_fields_are_required_and_nullable() {
+        let spec = party_spec();
+        let expected: [(&str, &[&str]); 5] = [
+            ("UserData", &["confirmed_at", "deleted_at"]),
+            ("CompanyData", &["deleted_at", "membership"]),
+            ("MemberData", &["deleted_at"]),
+            (
+                "PartnerData",
+                &["state_registration", "address", "deleted_at"],
+            ),
+            ("PartnerAddressData", &["complement"]),
+        ];
+
+        for (name, fields) in expected {
+            let schema = &spec["components"]["schemas"][name];
+            let required = schema["required"].as_array().unwrap();
+            for field in fields {
+                assert!(
+                    required.contains(&json!(field)),
+                    "{name}.{field} is not required"
+                );
+                assert!(
+                    schema["properties"][field].to_string().contains("\"null\""),
+                    "{name}.{field} is not nullable"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_company_routes_reference_the_company_header_component() {
+        let spec = party_spec();
+
+        for (path, methods) in spec["paths"].as_object().unwrap() {
+            for (method, operation) in methods.as_object().unwrap() {
+                let parameters = operation["parameters"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                let references = parameters
+                    .iter()
+                    .filter(|parameter| parameter["$ref"] == COMPANY_HEADER)
+                    .count();
+
+                assert_eq!(
+                    references,
+                    usize::from(COMPANY_PATHS.contains(&path.as_str())),
+                    "{method} {path}"
+                );
+                assert!(
+                    parameters
+                        .iter()
+                        .all(|parameter| parameter["name"] != "X-Company-Id"),
+                    "{method} {path} declares the header inline"
+                );
+            }
         }
     }
 }

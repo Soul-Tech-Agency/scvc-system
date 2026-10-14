@@ -217,17 +217,7 @@
         "operationId": "get",
         "parameters": [
           {
-            "name": "X-Company-Id",
-            "in": "header",
-            "description": "The active company; required for users",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/XCompanyId"
           }
         ],
         "responses": {
@@ -308,17 +298,7 @@
         "operationId": "remove",
         "parameters": [
           {
-            "name": "X-Company-Id",
-            "in": "header",
-            "description": "The active company; required for users",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/XCompanyId"
           }
         ],
         "responses": {
@@ -406,17 +386,7 @@
         "operationId": "update",
         "parameters": [
           {
-            "name": "X-Company-Id",
-            "in": "header",
-            "description": "The active company; required for users",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/XCompanyId"
           }
         ],
         "requestBody": {
@@ -895,17 +865,7 @@
         "operationId": "list",
         "parameters": [
           {
-            "name": "X-Company-Id",
-            "in": "header",
-            "description": "The active company; required for users",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/XCompanyId"
           },
           {
             "name": "page",
@@ -1019,17 +979,7 @@
         "operationId": "register",
         "parameters": [
           {
-            "name": "X-Company-Id",
-            "in": "header",
-            "description": "The active company; required for users",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/XCompanyId"
           }
         ],
         "requestBody": {
@@ -1142,17 +1092,7 @@
         "operationId": "get",
         "parameters": [
           {
-            "name": "X-Company-Id",
-            "in": "header",
-            "description": "The active company; required for users",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/XCompanyId"
           },
           {
             "name": "id",
@@ -1243,17 +1183,7 @@
         "operationId": "remove",
         "parameters": [
           {
-            "name": "X-Company-Id",
-            "in": "header",
-            "description": "The active company; required for users",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/XCompanyId"
           },
           {
             "name": "id",
@@ -1364,17 +1294,7 @@
         "operationId": "update",
         "parameters": [
           {
-            "name": "X-Company-Id",
-            "in": "header",
-            "description": "The active company; required for users",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/XCompanyId"
           },
           {
             "name": "id",
@@ -1497,17 +1417,7 @@
         "operationId": "purge",
         "parameters": [
           {
-            "name": "X-Company-Id",
-            "in": "header",
-            "description": "The active company; required for users",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/XCompanyId"
           },
           {
             "name": "id",
@@ -1617,17 +1527,7 @@
         "operationId": "list",
         "parameters": [
           {
-            "name": "X-Company-Id",
-            "in": "header",
-            "description": "The active company; required for users",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/XCompanyId"
           },
           {
             "name": "page",
@@ -1758,17 +1658,7 @@
         "operationId": "register",
         "parameters": [
           {
-            "name": "X-Company-Id",
-            "in": "header",
-            "description": "The active company; required for users",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/XCompanyId"
           }
         ],
         "requestBody": {
@@ -1881,17 +1771,7 @@
         "operationId": "get",
         "parameters": [
           {
-            "name": "X-Company-Id",
-            "in": "header",
-            "description": "The active company; required for users",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/XCompanyId"
           },
           {
             "name": "id",
@@ -1982,17 +1862,7 @@
         "operationId": "remove",
         "parameters": [
           {
-            "name": "X-Company-Id",
-            "in": "header",
-            "description": "The active company; required for users",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/XCompanyId"
           },
           {
             "name": "id",
@@ -2093,17 +1963,7 @@
         "operationId": "update",
         "parameters": [
           {
-            "name": "X-Company-Id",
-            "in": "header",
-            "description": "The active company; required for users",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/XCompanyId"
           },
           {
             "name": "id",
@@ -2227,17 +2087,7 @@
         "operationId": "purge",
         "parameters": [
           {
-            "name": "X-Company-Id",
-            "in": "header",
-            "description": "The active company; required for users",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/XCompanyId"
           },
           {
             "name": "id",
@@ -2427,7 +2277,9 @@
           "name",
           "document",
           "kind",
-          "created_at"
+          "created_at",
+          "deleted_at",
+          "membership"
         ],
         "properties": {
           "created_at": {
@@ -2565,7 +2417,8 @@
           "user_id",
           "role",
           "permissions",
-          "created_at"
+          "created_at",
+          "deleted_at"
         ],
         "properties": {
           "created_at": {
@@ -2736,6 +2589,7 @@
         "required": [
           "street",
           "number",
+          "complement",
           "district",
           "city",
           "city_code",
@@ -2840,7 +2694,10 @@
           "phone",
           "document",
           "types",
-          "created_at"
+          "state_registration",
+          "address",
+          "created_at",
+          "deleted_at"
         ],
         "properties": {
           "address": {
@@ -3053,7 +2910,8 @@
               "null"
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdateMemberBody": {
         "type": "object",
@@ -3077,7 +2935,8 @@
               }
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdatePartnerBody": {
         "type": "object",
@@ -3125,7 +2984,8 @@
               "$ref": "#/components/schemas/PartnerType"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdateUserBody": {
         "type": "object",
@@ -3136,7 +2996,8 @@
               "null"
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UserBody": {
         "type": "object",
@@ -3157,7 +3018,9 @@
           "email",
           "phone",
           "document",
-          "created_at"
+          "confirmed_at",
+          "created_at",
+          "deleted_at"
         ],
         "properties": {
           "confirmed_at": {

@@ -31,6 +31,7 @@ pub struct RegisterMemberBody {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateMemberBody {
     role: Option<MemberRole>,
     permissions: Option<Vec<String>>,
@@ -43,6 +44,7 @@ pub struct MemberData {
     role: MemberRole,
     permissions: Vec<String>,
     created_at: DateTime<Utc>,
+    #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
 }
 
@@ -119,7 +121,6 @@ impl From<&MemberDetails> for MemberDetailsData {
     path = "/members",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
-    params(("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users")),
     request_body = RegisterMemberBody,
     responses(
         (status = 201, description = "The person, found by e-mail or phone, is now a member", body = MemberBody),
@@ -158,7 +159,6 @@ pub async fn register(
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
-        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
         PageQuery,
     ),
     responses(
@@ -199,7 +199,6 @@ pub async fn list(
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
-        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
         ("id" = Uuid, Path, description = "The member's id"),
     ),
     responses(
@@ -231,7 +230,6 @@ pub async fn get(
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
-        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
         ("id" = Uuid, Path, description = "The member's id"),
     ),
     request_body = UpdateMemberBody,
@@ -272,7 +270,6 @@ pub async fn update(
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
-        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
         ("id" = Uuid, Path, description = "The member's id"),
     ),
     responses(
@@ -304,7 +301,6 @@ pub async fn remove(
     tag = "party",
     security(("session" = [])),
     params(
-        ("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users"),
         ("id" = Uuid, Path, description = "The member's id"),
     ),
     responses(

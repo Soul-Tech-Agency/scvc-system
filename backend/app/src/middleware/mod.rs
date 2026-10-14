@@ -330,6 +330,7 @@ mod tests {
                 .route("/auth/code", post(|| async { "ok" }))
                 .route("/authors", post(|| async { "ok" }))
                 .route("/authentication", post(|| async { "ok" }))
+                .route("/users", post(|| async { "ok" }).get(|| async { "ok" }))
                 .route(
                     "/things",
                     post(|| async { "ok" })
@@ -415,6 +416,62 @@ mod tests {
                 .status(),
             StatusCode::TOO_MANY_REQUESTS
         );
+    }
+
+    #[tokio::test]
+    async fn sign_up_answers_429_after_twenty_requests_per_minute() {
+        let router = router_with(ClientIpHeader::XForwardedFor);
+        let headers = [("x-forwarded-for", "203.0.113.7")];
+        for _ in 0..20 {
+            assert_eq!(
+                send(&router, call("POST", "/users", &headers))
+                    .await
+                    .status(),
+                StatusCode::OK
+            );
+        }
+
+        let response = send(&router, call("POST", "/users", &headers)).await;
+
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn sign_up_shares_the_auth_budget() {
+        let router = router_with(ClientIpHeader::XForwardedFor);
+        let headers = [("x-forwarded-for", "203.0.113.7")];
+        for _ in 0..10 {
+            send(&router, call("POST", "/auth/login", &headers)).await;
+            send(&router, call("POST", "/users", &headers)).await;
+        }
+
+        assert_eq!(
+            send(&router, call("POST", "/users", &headers))
+                .await
+                .status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(
+            send(&router, call("POST", "/auth/login", &headers))
+                .await
+                .status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+    }
+
+    #[tokio::test]
+    async fn only_the_sign_up_is_limited_on_users() {
+        let router = router_with(ClientIpHeader::XForwardedFor);
+        let headers = [("x-forwarded-for", "203.0.113.7")];
+
+        for _ in 0..25 {
+            assert_eq!(
+                send(&router, call("GET", "/users", &headers))
+                    .await
+                    .status(),
+                StatusCode::OK
+            );
+        }
     }
 
     #[tokio::test]

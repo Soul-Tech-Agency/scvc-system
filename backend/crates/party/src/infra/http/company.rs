@@ -28,6 +28,7 @@ pub struct RegisterCompanyBody {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateCompanyBody {
     name: Option<String>,
 }
@@ -48,7 +49,9 @@ pub struct CompanyData {
     document: String,
     kind: CompanyKind,
     created_at: DateTime<Utc>,
+    #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
     membership: Option<MembershipData>,
 }
 
@@ -178,7 +181,6 @@ pub async fn list(
     path = "/company",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
-    params(("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users")),
     responses(
         (status = 200, description = "The active company, with the caller's membership (`null` for an integration key)", body = CompanyBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
@@ -204,7 +206,6 @@ pub async fn get(
     path = "/company",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
-    params(("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users")),
     request_body = UpdateCompanyBody,
     responses(
         (status = 200, description = "The company with its new name; the document and the kind never change", body = CompanyBody),
@@ -234,7 +235,6 @@ pub async fn update(
     path = "/company",
     tag = "party",
     security(("session" = [])),
-    params(("X-Company-Id" = Option<Uuid>, Header, description = "The active company; required for users")),
     responses(
         (status = 200, description = "The company, removed; its members are kept", body = CompanyBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),

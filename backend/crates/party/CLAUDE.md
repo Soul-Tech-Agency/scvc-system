@@ -35,7 +35,7 @@ A person who accesses the system. Can be an individual (CPF) or a legal entity (
 | Field | Type | Rules |
 |---|---|---|
 | id | `Uuid` | generated in `new` |
-| name | `String` | required, cannot be empty |
+| name | `String` | required, cannot be empty; at most 200 characters, without control characters (see Text fields) |
 | email | `Email` | required; unique among users |
 | phone | `Phone` | required; unique among users |
 | document | `Document` | required; CPF or CNPJ; unique among users |
@@ -64,7 +64,7 @@ Aggregate: loaded and saved together with its members (see Concurrency).
 | Field | Type | Rules |
 |---|---|---|
 | id | `Uuid` | generated in `new` |
-| name | `String` | required, cannot be empty |
+| name | `String` | required, cannot be empty; at most 200 characters, without control characters (see Text fields) |
 | document | `Document` | required; CPF or CNPJ; unique in the system; cannot be changed after creation |
 | kind | `CompanyKind` | required; cannot be changed after creation; decides which modules the company uses (see Company kinds in `backend/CLAUDE.md`) |
 | version | `i64` | concurrency control |
@@ -110,12 +110,12 @@ A person or company the company does business with. Belongs to a company.
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
-| name | `String` | required, cannot be empty |
+| name | `String` | required, cannot be empty; at most 200 characters, without control characters (see Text fields) |
 | normalized_name | `String` | derived from `name`, used only for searching: lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation removed, spaces trimmed and collapsed |
 | phone | `Phone` | required |
 | document | `Document` | required; CPF or CNPJ; unique within the company |
 | types | `Vec<PartnerType>` | at least one type; no duplicates |
-| state_registration | `Option<String>` | the inscrição estadual: digits only, or `ISENTO`; needed on the notes the company issues to the partner, when he has one |
+| state_registration | `Option<String>` | the inscrição estadual: 1 to 14 digits, or `ISENTO`; typed with or without dots, dashes, slashes, and spaces, which are dropped, and `isento` in any case; a blank value means none; needed on the notes the company issues to the partner, when he has one |
 | address | `Option<Address>` (shared_kernel) | needed on the notes the company issues to the partner |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
@@ -127,6 +127,11 @@ A person or company the company does business with. Belongs to a company.
 - `Permission`: from `shared_kernel`; only permissions in the catalog `app` builds can be granted.
 - `CompanyKind`: from `shared_kernel`, because every module declares the kinds it serves; stored as `farm` or `grain_merchant`.
 - `PartnerType`: fixed enum from `shared_kernel`, because `weighing` uses it too; stored as `customer`, `producer`, `carrier`, `grain_merchant`, or `driver`. Companies cannot create their own types. A partner can have several types.
+- `Contact`: the e-mail or phone that identifies a user when adding a member. An input with `@` is an e-mail (the kernel's `Email`); anything else is a phone (`Phone`). An invalid one is `DomainError::Invalid` on `contact` ("Informe um e-mail ou telefone válido.").
+
+### Text fields
+
+Names (user, company, partner) are trimmed, and are `DomainError::Invalid` on `name` when empty ("Informe o nome."), when they hold a control character such as a line break or NUL ("O nome tem caracteres inválidos."), or above 200 characters ("O nome deve ter no máximo 200 caracteres."). The address's text fields follow the same limits in the kernel's `Address`. The 200-character limit is a technical guard, to be confirmed with the user.
 
 ## This module's permissions
 
@@ -143,6 +148,7 @@ partner:create  partner:read  partner:update  partner:delete
 **Against privilege escalation:**
 - A `Restricted` member with `member:update` can only grant permissions they hold themselves.
 - A `Restricted` member cannot change or remove an owner.
+- Breaking any of these rules, or an owner-only one, answers 403 `forbidden`. When adding a member, every permission granted must be held; on member update, only the permissions being added must be held, so a permission the member already has can be kept.
 
 ## Usecases
 
@@ -185,18 +191,18 @@ Actions on one's own user don't depend on company permissions.
 | register | owner or `member:create` | adds a user who already has a confirmed account; there is no invitation, so a person without one signs up first. The request identifies the user by `contact` (an e-mail or a phone, normalized with the kernel's `Email` or `Phone`), with the `role` and the `permissions`. A contact that matches no user, or only a removed or unconfirmed one, gets `DomainError::Rule` with code `user_not_found` ("Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar primeiro."). Publishes `MemberAdded`, and `notification` tells the person, by e-mail and WhatsApp |
 | get / list | owner or `member:read` | |
 | update | owner or `member:update` | changes role and permissions, following the privilege-escalation rules |
-| remove | owner or `member:delete` | cannot leave the company without an owner; any member can remove their own membership (leave the company), as long as they aren't the last owner |
-| purge | owner only | same rules as `remove` |
+| remove | owner or `member:delete` | cannot leave the company without an owner; any member can remove their own membership (leave the company), as long as they aren't the last owner. Without `member:delete`, removing another member answers 403, even for an id that doesn't exist, so the answer doesn't reveal which members exist |
+| purge | owner only | same rules as `remove`; also works on a removed member |
 
 ### Partner
 
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `partner:create` | document unique within the company; at least one type, no duplicates; the state registration and the address are optional |
-| get / list | owner or `partner:read` | `list` filters: `type`, and `search`, which finds the partners whose name contains the term (compared through `normalized_name`, so "joao" finds "JOÃO") or whose document starts with it (typed with or without punctuation) |
+| get / list | owner or `partner:read` | `list` filters: `type`, and `search`, which finds the partners whose name contains the term (compared through `normalized_name`, so "joao" finds "JOÃO") or whose document starts with it (typed with or without punctuation); a blank or punctuation-only `search` returns every partner |
 | update | owner or `partner:update` | same rules as `register` |
 | remove | owner or `partner:delete` | |
-| purge | owner only | publishes `PartnerPurged` |
+| purge | owner only | also works on a removed partner; publishes `PartnerPurged` |
 
 ## Routes
 
@@ -211,6 +217,29 @@ Users and companies don't follow the standard routes, because they act on the lo
 | company get, update, remove (the active company) | `GET /company`, `PATCH /company`, `DELETE /company` |
 | company request_purge, cancel_purge (the active company) | `POST /company/purge` (202), `POST /company/purge/cancel` |
 | company request_purge, cancel_purge (a removed company the user owns) | `POST /companies/{id}/purge` (202), `POST /companies/{id}/purge/cancel` |
+
+- `GET /company` and each item of `GET /companies` carry `membership: { member_id, role, permissions }`, the calling user's membership (`null` for an integration key).
+- `GET /members` and `GET /members/{id}` embed each member's user `name`, `email`, and `phone`. The member writes answer the member without them.
+- `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. In `PATCH /partners/{id}`, `address: null` and `state_registration: null` clear them.
+- An update that changes nothing writes nothing and records no `ActionPerformed`.
+
+## Errors
+
+The codes this module answers besides the kernel's (see Errors in `backend/CLAUDE.md`):
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `email_in_use` | 409 | Este e-mail já está em uso por outra conta. | sign-up with the e-mail of a user not removed |
+| `phone_in_use` | 409 | Este telefone já está em uso por outra conta. | sign-up with the phone of a user not removed |
+| `document_in_use` | 409 | Este CPF ou CNPJ já está em uso por outra conta. | sign-up with the document of a user not removed |
+| `company_document_in_use` | 409 | Já existe uma companhia com este CPF ou CNPJ. | company `register` with the document of a company not removed |
+| `partner_document_in_use` | 409 | Já existe um parceiro com este CPF ou CNPJ nesta companhia. | partner `register` or `update` with the document of another partner of the company, not removed |
+| `member_already_exists` | 409 | Esta pessoa já é membro da companhia. | member `register` for a user who is already a member |
+| `user_not_found` | 422 | Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar primeiro. | member `register` with a contact of no confirmed user (see Member) |
+| `last_owner` | 422 | A companhia precisa ter pelo menos um dono. | a change that would leave a company without an owner: member `update`, `remove`, or `purge`, and user `remove` or `purge` |
+| `member_not_found` | 422 | Membro não encontrado. | the `Company` entity's guard for a member it doesn't hold; the usecases answer 404 `not_found` before reaching it |
+
+The 409 answers carry no `field`. Two requests at the same time can still get the kernel's generic 409 `conflict` from the database's unique index.
 
 ## Contact change
 

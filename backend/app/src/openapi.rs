@@ -218,10 +218,11 @@ mod tests {
                     .as_array()
                     .cloned()
                     .unwrap_or_default();
+                let company_header = format!("#/components/parameters/{COMPANY_HEADER_PARAMETER}");
                 let takes_input = operation["requestBody"].is_object()
                     || parameters.iter().any(|parameter| {
                         matches!(parameter["in"].as_str(), Some("path") | Some("query"))
-                            || parameter["name"] == "X-Company-Id"
+                            || parameter["$ref"] == company_header.as_str()
                     });
                 let is_paged = parameters
                     .iter()
@@ -286,5 +287,41 @@ mod tests {
         }
         assert!(spec["paths"]["/health"]["get"].is_object());
         assert_eq!(spec["tags"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn every_parameter_reference_resolves_to_a_component() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let components = &spec["components"]["parameters"];
+        let mut references = 0;
+
+        for (path, methods) in spec["paths"].as_object().unwrap() {
+            for (method, operation) in methods.as_object().unwrap() {
+                for parameter in operation["parameters"].as_array().into_iter().flatten() {
+                    if let Some(reference) = parameter["$ref"].as_str() {
+                        let name = reference
+                            .strip_prefix("#/components/parameters/")
+                            .unwrap_or_else(|| panic!("{method} {path}: {reference}"));
+                        assert!(components[name].is_object(), "{method} {path}: {reference}");
+                        references += 1;
+                    }
+                }
+            }
+        }
+
+        assert!(references > 0);
+    }
+
+    #[test]
+    fn the_company_routes_use_the_single_company_header_definition() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let header = format!("#/components/parameters/{COMPANY_HEADER_PARAMETER}");
+
+        assert_eq!(
+            spec["paths"]["/partners/{id}"]["patch"]["parameters"][0]["$ref"],
+            header.as_str()
+        );
+        assert!(spec["paths"]["/me"]["get"]["parameters"].is_null());
+        assert_eq!(spec.to_string().matches("\"X-Company-Id\"").count(), 1);
     }
 }

@@ -7,6 +7,7 @@ The binary. It builds everything, wires the modules together, and runs what cros
 ```
 app/
 ├── Cargo.toml
+├── build.rs           # cargo:rerun-if-changed=migrations
 ├── sqlx.toml          # create-schemas = ["outbox"], table-name = "outbox._sqlx_migrations"
 ├── migrations/        # creates outbox.events
 └── src/
@@ -58,7 +59,7 @@ From the outermost layer in:
 1. **Request id:** a new UUID per request, returned in `X-Request-Id`.
 2. **Audit:** produces `RequestHandled` (see below).
 3. **CORS:** only `ALLOWED_ORIGINS`, with credentials; methods `GET`, `POST`, `PATCH`, and `DELETE`; request headers `Content-Type`, `Authorization`, and `X-Company-Id`; exposes `X-Request-Id`. The frontend and the API must be on the same site (e.g., `app.example.com` and `api.example.com`), or the browser won't send the `SameSite=Lax` cookie.
-4. **Rate limit:** at most 20 requests per minute per IP on `/auth` and `/auth/*`; above that, 429 `too_many_requests` ("Muitas tentativas. Aguarde um minuto.").
+4. **Rate limit:** at most 20 requests per minute per IP on `/auth`, `/auth/*`, and the sign-up (`POST /users`, which sends a code), all sharing one budget per IP; above that, 429 `too_many_requests` ("Muitas tentativas. Aguarde um minuto.").
 5. **Authentication:** the `session` cookie is checked with `auth::authenticate_session`, and `Authorization: Bearer <key>` with `auth::authenticate_key`. A cookie or key that doesn't authenticate gets 401 `unauthenticated`. A request with neither is anonymous.
 6. **CSRF:** a request that changes data (any method but `GET`, `HEAD`, and `OPTIONS`) and carries the cookie must have an `Origin` in `ALLOWED_ORIGINS`, or it gets 403 `forbidden`.
 7. **Caller and Actor:** puts a `Caller` in the request extensions, with the request id and who is calling, and an `Actor` when there is an active company:
@@ -111,7 +112,7 @@ CREATE INDEX events_pending_idx ON outbox.events (created_at, id) WHERE failed_a
 
 ## OpenAPI
 
-- `openapi.rs` merges every module's `ApiDoc` into one spec, with the API's title and version, its security schemes (`session`: the `session` cookie; `integration_key`: `Authorization: Bearer`), and the `X-Company-Id` header.
+- `openapi.rs` merges every module's `ApiDoc` into one spec, with the API's title and version, its security schemes (`session`: the `session` cookie; `integration_key`: `Authorization: Bearer`), and the `X-Company-Id` header, defined once as the component parameter `XCompanyId`. A module's operations that need an active company reference it (`#/components/parameters/XCompanyId`, added by a `Modify` in the module's `ApiDoc`) instead of declaring the header.
 - `export-openapi` writes the spec, pretty-printed, to `backend/openapi.json` and exits. It needs no database or environment variables.
 - With `APP_ENV=development`, the API also serves the spec at `GET /openapi.json` and a reference UI (`utoipa-scalar`) at `GET /docs`, outside the middleware. In production neither exists.
 
