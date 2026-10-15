@@ -1,5 +1,7 @@
+pub mod confirm_company_purge;
 pub mod confirm_contact_change;
 pub mod register;
+pub mod send_company_purge_code;
 pub mod send_contact_change_code;
 pub mod send_sign_up_code;
 
@@ -43,6 +45,7 @@ struct CodeOrder<'a> {
     action: &'static str,
     user_id: Uuid,
     purpose: LoginCodePurpose,
+    purge_request_id: Option<Uuid>,
     channel: Channel,
     destination: &'a str,
     requested_at: Option<DateTime<Utc>>,
@@ -59,7 +62,7 @@ async fn issue(
     let login_code = LoginCode::new(
         order.user_id,
         order.purpose,
-        None,
+        order.purge_request_id,
         order.channel,
         order.destination,
         secret.hash(&code),

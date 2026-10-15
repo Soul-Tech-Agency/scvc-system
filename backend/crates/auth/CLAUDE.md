@@ -58,8 +58,8 @@ A user's new e-mail or phone takes effect only after the user confirms a code se
 An owner's request to purge a company takes effect only after the owner confirms a code. `party` keeps the request (see Purging a company in `crates/party/CLAUDE.md`); `auth` owns the code.
 
 1. `party` publishes `CompanyPurgeRequested` (`purge_request_id`, `company_id`, `user_id`, `channel`, and the owner's own e-mail or phone as `destination`).
-2. `SendCompanyPurgeCodeUseCase` creates a `CompanyPurge` code for that user, destination, and channel, keeping the request in its `purge_request_id`, and publishes `LoginCodeRequested`; `notification` sends it. The Security rules apply.
-3. The logged-in owner sends the request's id and the code (`ConfirmCompanyPurgeUseCase`, `POST /auth/company-purge-confirmations`, with `&Caller`). It accepts only an unused, unexpired `CompanyPurge` code of that user for that request; anything else gets `invalid_code`, and wrong attempts count as in a login. If it matches, in one transaction, it marks the code used and publishes `CompanyPurgeConfirmed` (`purge_request_id`, `user_id`). `party` then schedules the purge.
+2. `SendCompanyPurgeCodeUseCase` creates a `CompanyPurge` code for that user, destination, and channel, keeping the request in its `purge_request_id`, and publishes `LoginCodeRequested`; `notification` sends it. The Security rules apply. As in a contact change, the code's `created_at` is the event's `occurred_at` (when the owner asked), so the newest code of a request is the one asked last even when two are handled in swapped order; it still expires 10 minutes after it is generated.
+3. The logged-in owner sends the request's id and the code (`ConfirmCompanyPurgeUseCase`, `POST /auth/company-purge-confirmations`, with `&Caller`). The newest code is per purge request: only the user's newest `CompanyPurge` code for that request is checked, and only if it is unused and unexpired, so an owner confirms the purges of two companies independently. A request with no code of that user answers `invalid_code` without counting an attempt; a wrong code counts the attempt as in a login. If it matches, in one transaction, it marks the code used and publishes `CompanyPurgeConfirmed` (`purge_request_id`, `user_id`). `party` then schedules the purge.
 4. A `CompanyPurge` code never opens a session, and `POST /auth/codes` never creates one.
 
 - The confirmation records one `ActionPerformed` (`auth.login_code.confirm_company_purge`), with the user in `subject_ids`; the code never goes there.
@@ -80,7 +80,7 @@ An owner's request to purge a company takes effect only after the owner confirms
 | attempts | `i16` | tries, each counted before the code is compared; at 5 the code stops working, so five wrong tries invalidate it (a right try uses the code) |
 | expires_at | `DateTime<Utc>` | 10 minutes after the code is generated |
 | used_at | `Option<DateTime<Utc>>` | set when the code is confirmed; a code works only once |
-| created_at | `DateTime<Utc>` | set in `new`; for a `ContactChange` code, the `occurred_at` of its `ContactChangeRequested` (never later than when the code is generated), which decides which code is the newest (see Contact change) |
+| created_at | `DateTime<Utc>` | set in `new`; for a `ContactChange` or `CompanyPurge` code, the `occurred_at` of its `ContactChangeRequested` or `CompanyPurgeRequested` (never later than when the code is generated), which decides which code is the newest (see Contact change and Company purge confirmation) |
 
 ### Session
 
@@ -126,12 +126,13 @@ Rules for a key's permissions:
 ## Security rules
 
 - Codes have 6 digits, drawn uniformly from the operating system's random generator (`OsRng`), keeping leading zeros.
-- A code is valid for 10 minutes and works once. Five wrong attempts invalidate it. Asking for a new code invalidates the user's previous unused codes of the same purpose: only the newest code of a user and purpose can be confirmed.
+- A code is valid for 10 minutes and works once. Five wrong attempts invalidate it. Asking for a new code invalidates the user's previous unused codes of the same purpose: only the newest code of a user and purpose can be confirmed. For `CompanyPurge`, the newest code is per purge request (user, purpose, and `purge_request_id`), so the codes of two requests don't replace each other.
 - At most 1 code per minute and 5 per hour for the same destination. Above that, `POST /auth/codes` still answers `202` but sends nothing.
 - A wrong code, an expired code, and a contact that doesn't exist all get the same answer: `DomainError::Rule` with code `invalid_code`.
 - Session tokens are 32 random bytes from `OsRng`. Codes, tokens, and key secrets are compared in constant time.
 - Codes, tokens, and key secrets never appear in logs, in audit records, or in any event other than `LoginCodeRequested`. The only exception: when `APP_ENV=development`, the code is also printed in the log, so `auth` can be used before `notification` exists.
 - The session cookie is named `session`, with `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, and a `Max-Age` of 30 days.
+- An answer that carries a key secret or sets the session cookie (`POST /integration-keys`, `POST /auth/sessions`) has `Cache-Control: no-store` and `Pragma: no-cache`, so no cache keeps it.
 - A daily job (`CleanUpUseCase`, actor `System`) deletes codes older than 24 hours and sessions that ended or expired more than 30 days ago.
 
 ## This module's permissions
@@ -177,6 +178,7 @@ integration_key:create  integration_key:read  integration_key:update  integratio
 | update | owner or `integration_key:update` | only the name and the permissions can change; see the rules for a key's permissions |
 | remove | owner or `integration_key:delete` | revokes the key |
 | revoke_of_company | `System` only | `RevokeCompanyKeysUseCase`, called by the `CompanyRemoved` subscriber: revokes every key of the company; one `ActionPerformed` (`auth.company_removed`) with the count |
+| purge_of_company | `System` only | `PurgeCompanyKeysUseCase`, called by the `CompanyPurged` subscriber: deletes every key of the company, revoked ones included (the keys are all `auth` keeps of a company); one `ActionPerformed` (`auth.company_purged`) with the count; without keys it records only the inbox entry |
 | purge | — | not exposed; keys are purged together with the company |
 
 ## Routes
@@ -185,6 +187,7 @@ integration_key:create  integration_key:read  integration_key:update  integratio
 |---|---|
 | login code register | `POST /auth/codes` (202, always the same body) |
 | login code confirm_contact_change | `POST /auth/contact-changes` (200), with `{ "email", "code" }` or `{ "phone", "code" }`; answers `channel` and `destination` of the confirmed contact; needs the `session` cookie, whose session is the one kept |
+| login code confirm_company_purge | `POST /auth/company-purge-confirmations` (200), with `{ "purge_request_id", "code" }`; answers the confirmed `purge_request_id`; needs a logged-in user |
 | session register (log in) | `POST /auth/sessions` (201, sets the `session` cookie) |
 | session list | `GET /auth/sessions`; each item has `current: true` when it is the session of the request |
 | session remove | `DELETE /auth/sessions/{id}`; `DELETE /auth/sessions/current` ends the session of the request (logout); both clear the cookie when they end the session of the request |
@@ -201,7 +204,7 @@ The codes this module answers besides the kernel's (see Errors in `backend/CLAUD
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `invalid_code` | 422 | Código incorreto ou vencido. Confira os números ou peça um novo código. | `POST /auth/sessions` with a wrong, expired, used, or replaced code, a code of another purpose, or a contact without an account (see Security rules); `POST /auth/contact-changes` with a wrong, expired, used, or replaced `ContactChange` code, or a contact other than the one the user's newest `ContactChange` code went to |
+| `invalid_code` | 422 | Código incorreto ou vencido. Confira os números ou peça um novo código. | `POST /auth/sessions` with a wrong, expired, used, or replaced code, a code of another purpose, or a contact without an account (see Security rules); `POST /auth/contact-changes` with a wrong, expired, used, or replaced `ContactChange` code, or a contact other than the one the user's newest `ContactChange` code went to; `POST /auth/company-purge-confirmations` with a wrong, expired, used, or replaced `CompanyPurge` code, or a request for which the user has no `CompanyPurge` code |
 | `integration_key_name_in_use` | 409 | Já existe uma chave de integração com este nome nesta companhia. | integration key `register` or `update` with the name of another key of the company, not revoked |
 
 - The 409 answers carry no `field`. Two requests at the same time can still get the kernel's generic 409 `conflict` from the database's unique index.
@@ -246,7 +249,7 @@ The first two are used by `app`'s middleware to authenticate every request.
 | `UserRemoved` | `party` | ends all of the user's sessions |
 | `UserPurged` | `party` | deletes the user's sessions and codes |
 | `CompanyRemoved` | `party` | revokes the company's integration keys |
-| `CompanyPurged` | `party` | deletes the company's integration keys |
+| `CompanyPurged` | `party` | deletes the company's integration keys, revoked ones included |
 
 ## Tables
 

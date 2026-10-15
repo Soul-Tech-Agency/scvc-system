@@ -21,6 +21,12 @@ pub trait LoginCodeRepository: Send + Sync {
         purposes: &[LoginCodePurpose],
     ) -> Result<Vec<LoginCode>, RepositoryError>;
 
+    async fn latest_of_purge_request(
+        &self,
+        user_id: Uuid,
+        purge_request_id: Uuid,
+    ) -> Result<Option<LoginCode>, RepositoryError>;
+
     async fn issue(
         &self,
         code: &LoginCode,
@@ -34,5 +40,12 @@ pub trait LoginCodeRepository: Send + Sync {
         &self,
         code: &LoginCode,
         action: &ActionPerformed,
+    ) -> Result<bool, RepositoryError>;
+
+    async fn confirm(
+        &self,
+        used_code: &LoginCode,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
     ) -> Result<bool, RepositoryError>;
 }

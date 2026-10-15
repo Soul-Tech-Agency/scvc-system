@@ -54,6 +54,7 @@ impl SendContactChangeCodeUseCase {
                 action: "auth.login_code.send_contact_change_code",
                 user_id: request.user_id,
                 purpose: LoginCodePurpose::ContactChange,
+                purge_request_id: None,
                 channel: request.channel,
                 destination: &request.destination,
                 requested_at: Some(request.requested_at),

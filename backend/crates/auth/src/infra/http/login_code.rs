@@ -6,8 +6,10 @@ use shared_kernel::http::{ApiJson, ErrorBody};
 use shared_kernel::value_objects::Channel;
 use shared_kernel::{Caller, UseCaseError};
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 use super::{AuthState, CurrentSession};
+use crate::application::usecases::login_code::confirm_company_purge::ConfirmCompanyPurgeRequest;
 use crate::application::usecases::login_code::confirm_contact_change::{
     ConfirmContactChangeRequest, NewContact,
 };
@@ -75,6 +77,23 @@ pub struct ConfirmedContactChangeData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ConfirmedContactChangeBody {
     data: ConfirmedContactChangeData,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ConfirmCompanyPurgeBody {
+    purge_request_id: Uuid,
+    #[schema(example = "012345")]
+    code: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ConfirmedCompanyPurgeData {
+    purge_request_id: Uuid,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ConfirmedCompanyPurgeBody {
+    data: ConfirmedCompanyPurgeData,
 }
 
 #[utoipa::path(
@@ -169,6 +188,50 @@ pub async fn confirm_contact_change(
         data: ConfirmedContactChangeData {
             channel: response.data.channel(),
             destination: response.data.destination().to_string(),
+        },
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/auth/company-purge-confirmations",
+    operation_id = "auth_login_code_confirm_company_purge",
+    tag = "auth",
+    security(("session" = [])),
+    request_body(
+        content = ConfirmCompanyPurgeBody,
+        description = "The id of the purge request (answered by the request to purge the company) and the 6-digit code sent to the owner who asked"
+    ),
+    responses(
+        (status = 200, description = "The code matched: the purge request is confirmed, and the company's purge is scheduled a moment later", body = ConfirmedCompanyPurgeBody),
+        (status = 400, description = "Malformed request (`bad_request`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "The caller is not a user (`forbidden`), or the `Origin` is not allowed (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "A wrong, expired, used, or replaced code, or a code of another request, of another user, or of another purpose (`invalid_code`); five wrong tries invalidate the code", body = ErrorBody),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn confirm_company_purge(
+    State(usecases): AuthState,
+    caller: Caller,
+    ApiJson(body): ApiJson<ConfirmCompanyPurgeBody>,
+) -> Result<Json<ConfirmedCompanyPurgeBody>, UseCaseError> {
+    let purge_request_id = body.purge_request_id;
+    let response = usecases
+        .confirm_company_purge
+        .handle(
+            &caller,
+            ConfirmCompanyPurgeRequest {
+                purge_request_id,
+                code: body.code,
+            },
+        )
+        .await?;
+
+    Ok(Json(ConfirmedCompanyPurgeBody {
+        data: ConfirmedCompanyPurgeData {
+            purge_request_id: response.data.purge_request_id().unwrap_or(purge_request_id),
         },
     }))
 }

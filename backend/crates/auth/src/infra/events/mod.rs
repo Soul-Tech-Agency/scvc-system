@@ -1,3 +1,5 @@
+mod company_purge_requested;
+mod company_purged;
 mod company_removed;
 mod contact_change_requested;
 mod user_purged;
@@ -10,7 +12,9 @@ use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
 use super::Settings;
+use crate::application::usecases::integration_key::purge_of_company::PurgeCompanyKeysUseCase;
 use crate::application::usecases::integration_key::revoke_of_company::RevokeCompanyKeysUseCase;
+use crate::application::usecases::login_code::send_company_purge_code::SendCompanyPurgeCodeUseCase;
 use crate::application::usecases::login_code::send_contact_change_code::SendContactChangeCodeUseCase;
 use crate::application::usecases::login_code::send_sign_up_code::SendSignUpCodeUseCase;
 use crate::application::usecases::purge_user_credentials::PurgeUserCredentialsUseCase;
@@ -19,6 +23,8 @@ use crate::infra::database::credential_repository::PgCredentialRepository;
 use crate::infra::database::integration_key_repository::PgIntegrationKeyRepository;
 use crate::infra::database::login_code_repository::PgLoginCodeRepository;
 use crate::infra::database::session_repository::PgSessionRepository;
+use company_purge_requested::CompanyPurgeRequestedSubscriber;
+use company_purged::CompanyPurgedSubscriber;
 use company_removed::CompanyRemovedSubscriber;
 use contact_change_requested::ContactChangeRequestedSubscriber;
 use user_purged::UserPurgedSubscriber;
@@ -37,7 +43,11 @@ pub fn subscribers(pool: PgPool, settings: Settings) -> Vec<Arc<dyn EventSubscri
             settings.clone(),
         )),
         Arc::new(ContactChangeRequestedSubscriber::new(
-            SendContactChangeCodeUseCase::new(login_codes, settings.code_secret.clone()),
+            SendContactChangeCodeUseCase::new(login_codes.clone(), settings.code_secret.clone()),
+            settings.clone(),
+        )),
+        Arc::new(CompanyPurgeRequestedSubscriber::new(
+            SendCompanyPurgeCodeUseCase::new(login_codes, settings.code_secret.clone()),
             settings,
         )),
         Arc::new(UserRemovedSubscriber::new(EndUserSessionsUseCase::new(
@@ -47,8 +57,11 @@ pub fn subscribers(pool: PgPool, settings: Settings) -> Vec<Arc<dyn EventSubscri
             credentials,
         ))),
         Arc::new(CompanyRemovedSubscriber::new(
-            RevokeCompanyKeysUseCase::new(keys),
+            RevokeCompanyKeysUseCase::new(keys.clone()),
         )),
+        Arc::new(CompanyPurgedSubscriber::new(PurgeCompanyKeysUseCase::new(
+            keys,
+        ))),
     ]
 }
 
@@ -78,9 +91,11 @@ mod tests {
             [
                 ("auth.UserRegistered", "UserRegistered"),
                 ("auth.ContactChangeRequested", "ContactChangeRequested"),
+                ("auth.CompanyPurgeRequested", "CompanyPurgeRequested"),
                 ("auth.UserRemoved", "UserRemoved"),
                 ("auth.UserPurged", "UserPurged"),
                 ("auth.CompanyRemoved", "CompanyRemoved"),
+                ("auth.CompanyPurged", "CompanyPurged"),
             ]
         );
     }

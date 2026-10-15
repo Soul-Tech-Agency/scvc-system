@@ -9,7 +9,9 @@ use uuid::Uuid;
 
 use super::Inbox;
 use crate::application::repositories::traits::login_code_repository::{Issue, LoginCodeRepository};
-use crate::enterprise::entities::login_code::{LoginCode, MAX_ATTEMPTS, SendLimit};
+use crate::enterprise::entities::login_code::{
+    LoginCode, LoginCodeRecord, MAX_ATTEMPTS, SendLimit,
+};
 
 #[derive(Default)]
 pub struct FakeLoginCodeRepository {
@@ -57,7 +59,23 @@ impl FakeLoginCodeRepository {
         }) else {
             return false;
         };
-        *stored = code.clone();
+        let record = LoginCodeRecord {
+            id: stored.id(),
+            user_id: stored.user_id(),
+            purpose: stored.purpose(),
+            purge_request_id: stored.purge_request_id(),
+            channel: stored.channel(),
+            destination: stored.destination().to_string(),
+            code_hash: stored.code_hash().to_string(),
+            attempts: stored.attempts(),
+            expires_at: stored.expires_at(),
+            used_at: code.used_at().or(Some(now)),
+            created_at: stored.created_at(),
+        };
+        let Ok(used) = LoginCode::restore(record) else {
+            return false;
+        };
+        *stored = used;
         true
     }
 
@@ -92,6 +110,22 @@ impl LoginCodeRepository for FakeLoginCodeRepository {
                     .cloned()
             })
             .collect())
+    }
+
+    async fn latest_of_purge_request(
+        &self,
+        user_id: Uuid,
+        purge_request_id: Uuid,
+    ) -> Result<Option<LoginCode>, RepositoryError> {
+        Ok(self
+            .all()
+            .into_iter()
+            .filter(|code| {
+                code.user_id() == user_id
+                    && code.purpose() == LoginCodePurpose::CompanyPurge
+                    && code.purge_request_id() == Some(purge_request_id)
+            })
+            .max_by_key(|code| (code.created_at(), code.id())))
     }
 
     async fn issue(
@@ -145,6 +179,22 @@ impl LoginCodeRepository for FakeLoginCodeRepository {
         }
         drop(codes);
         self.record(action, &[]);
+        Ok(true)
+    }
+
+    async fn confirm(
+        &self,
+        used_code: &LoginCode,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<bool, RepositoryError> {
+        let Some(used_at) = used_code.used_at() else {
+            return Ok(false);
+        };
+        if !self.consume(used_code, used_at) {
+            return Ok(false);
+        }
+        self.record(action, events);
         Ok(true)
     }
 }

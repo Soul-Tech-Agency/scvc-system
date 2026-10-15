@@ -350,6 +350,16 @@ mod tests {
             Ok(vec![self.code.clone()])
         }
 
+        async fn latest_of_purge_request(
+            &self,
+            user_id: Uuid,
+            purge_request_id: Uuid,
+        ) -> Result<Option<LoginCode>, shared_kernel::RepositoryError> {
+            self.counted
+                .latest_of_purge_request(user_id, purge_request_id)
+                .await
+        }
+
         async fn issue(
             &self,
             code: &LoginCode,
@@ -372,6 +382,15 @@ mod tests {
             action: &ActionPerformed,
         ) -> Result<bool, shared_kernel::RepositoryError> {
             self.counted.record_attempt(code, action).await
+        }
+
+        async fn confirm(
+            &self,
+            used_code: &LoginCode,
+            action: &ActionPerformed,
+            events: &[EventEnvelope],
+        ) -> Result<bool, shared_kernel::RepositoryError> {
+            self.counted.confirm(used_code, action, events).await
         }
     }
 

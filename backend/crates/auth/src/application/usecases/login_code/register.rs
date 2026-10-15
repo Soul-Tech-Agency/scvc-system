@@ -59,6 +59,7 @@ impl RegisterLoginCodeUseCase {
                 action: "auth.login_code.register",
                 user_id: user.id,
                 purpose,
+                purge_request_id: None,
                 channel: contact.channel(),
                 destination: contact.as_str(),
                 requested_at: None,

@@ -1,5 +1,6 @@
 pub mod get;
 pub mod list;
+pub mod purge_of_company;
 pub mod register;
 pub mod remove;
 pub mod revoke_of_company;

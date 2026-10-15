@@ -234,6 +234,37 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         Ok(true)
     }
 
+    async fn count_of_company(&self, company_id: Uuid) -> Result<i64, RepositoryError> {
+        Ok(
+            sqlx::query_scalar("SELECT count(*) FROM auth.integration_keys WHERE company_id = $1")
+                .bind(company_id)
+                .fetch_one(&self.pool)
+                .await?,
+        )
+    }
+
+    async fn purge_company(
+        &self,
+        company_id: Uuid,
+        action: &ActionPerformed,
+        entry: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !inbox::record(&mut tx, INBOX, entry).await? {
+            return Ok(false);
+        }
+
+        let purged = sqlx::query("DELETE FROM auth.integration_keys WHERE company_id = $1")
+            .bind(company_id)
+            .execute(&mut *tx)
+            .await?;
+        if purged.rows_affected() > 0 {
+            outbox::enqueue(&mut tx, action, &[]).await?;
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
     async fn record_inbox(&self, entry: &InboxEntry) -> Result<(), RepositoryError> {
         let mut conn = self.pool.acquire().await?;
         inbox::record(&mut conn, INBOX, entry).await?;
@@ -487,5 +518,92 @@ mod tests {
             repository.active_ids(foreign.company_id()).await.unwrap(),
             vec![foreign.id()]
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purging_a_company_deletes_all_its_keys_revoked_ones_included_once(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgIntegrationKeyRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let active = key(company_id, "Balança", &["ticket:create"]);
+        let revoked = key(company_id, "ERP", &["partner:read"]);
+        let foreign = key(Uuid::now_v7(), "Balança", &["ticket:create"]);
+        for stored in [&active, &revoked, &foreign] {
+            registered(&repository, stored).await;
+        }
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "auth.CompanyPurged",
+        };
+        repository
+            .revoke(
+                company_id,
+                &[revoked.id()],
+                Utc::now(),
+                &action(&revoked),
+                &InboxEntry {
+                    event_id: Uuid::now_v7(),
+                    subscriber: "auth.CompanyRemoved",
+                },
+            )
+            .await
+            .unwrap();
+        let purge = ActionPerformed::new(
+            &Caller::system(None),
+            "auth.company_purged",
+            "company",
+            company_id,
+        );
+        let actions_before = outbox_types(&pool).await.len();
+
+        let first = repository
+            .purge_company(company_id, &purge, &entry)
+            .await
+            .unwrap();
+        let second = repository
+            .purge_company(company_id, &purge, &entry)
+            .await
+            .unwrap();
+
+        assert!(first);
+        assert!(!second);
+        assert_eq!(repository.count_of_company(company_id).await.unwrap(), 0);
+        assert_eq!(
+            repository
+                .count_of_company(foreign.company_id())
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(outbox_types(&pool).await.len(), actions_before + 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purging_a_company_without_keys_writes_no_action(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgIntegrationKeyRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let purge = ActionPerformed::new(
+            &Caller::system(None),
+            "auth.company_purged",
+            "company",
+            company_id,
+        );
+
+        assert!(
+            repository
+                .purge_company(
+                    company_id,
+                    &purge,
+                    &InboxEntry {
+                        event_id: Uuid::now_v7(),
+                        subscriber: "auth.CompanyPurged",
+                    },
+                )
+                .await
+                .unwrap()
+        );
+
+        assert!(outbox_types(&pool).await.is_empty());
     }
 }

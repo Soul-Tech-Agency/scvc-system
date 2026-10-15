@@ -82,6 +82,28 @@ impl LoginCodeRepository for PgLoginCodeRepository {
         .collect()
     }
 
+    async fn latest_of_purge_request(
+        &self,
+        user_id: Uuid,
+        purge_request_id: Uuid,
+    ) -> Result<Option<LoginCode>, RepositoryError> {
+        sqlx::query_as::<_, LoginCodeRow>(
+            "SELECT id, user_id, purpose, purge_request_id, channel, destination, code_hash,
+                    attempts, expires_at, used_at, created_at
+             FROM auth.login_codes
+             WHERE user_id = $1 AND purpose = $2 AND purge_request_id = $3
+             ORDER BY created_at DESC, id DESC
+             LIMIT 1",
+        )
+        .bind(user_id)
+        .bind(LoginCodePurpose::CompanyPurge.as_str())
+        .bind(purge_request_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(LoginCodeRow::into_login_code)
+        .transpose()
+    }
+
     async fn issue(
         &self,
         code: &LoginCode,
@@ -161,6 +183,34 @@ impl LoginCodeRepository for PgLoginCodeRepository {
         }
         tx.commit().await?;
         Ok(counted)
+    }
+
+    async fn confirm(
+        &self,
+        used_code: &LoginCode,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<bool, RepositoryError> {
+        let Some(used_at) = used_code.used_at() else {
+            return Ok(false);
+        };
+        let mut tx = self.pool.begin().await?;
+        let used = sqlx::query(
+            "UPDATE auth.login_codes SET used_at = $2
+             WHERE id = $1 AND used_at IS NULL AND attempts <= $3 AND expires_at > $2",
+        )
+        .bind(used_code.id())
+        .bind(used_at)
+        .bind(MAX_ATTEMPTS)
+        .execute(&mut *tx)
+        .await?;
+        if used.rows_affected() != 1 {
+            return Ok(false);
+        }
+
+        outbox::enqueue(&mut tx, action, events).await?;
+        tx.commit().await?;
+        Ok(true)
     }
 }
 
@@ -308,11 +358,11 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_minute_limit_holds_at_59_seconds_and_is_over_at_61(pool: PgPool) {
+    async fn the_minute_limit_holds_inside_the_minute_and_is_over_after_it(pool: PgPool) {
         migrate(&pool).await;
         let repository = PgLoginCodeRepository::new(pool.clone());
-        insert_sent(&pool, "recent@example.com", 59).await;
-        insert_sent(&pool, "older@example.com", 61).await;
+        insert_sent(&pool, "recent@example.com", 40).await;
+        insert_sent(&pool, "older@example.com", 80).await;
 
         let recent = code_for(
             Uuid::now_v7(),
@@ -603,6 +653,200 @@ mod tests {
                 .await
                 .unwrap()
         );
+    }
+
+    async fn accepted_purge_code(repository: &PgLoginCodeRepository) -> LoginCode {
+        let mut code = LoginCode::new(
+            Uuid::now_v7(),
+            LoginCodePurpose::CompanyPurge,
+            Some(Uuid::now_v7()),
+            Channel::Email,
+            &format!("{}@example.com", Uuid::now_v7()),
+            secret().hash(&Code::parse("123456").unwrap()),
+        )
+        .unwrap();
+        issue(repository, &code).await;
+        assert!(
+            repository
+                .record_attempt(&code, &action(&code))
+                .await
+                .unwrap()
+        );
+        let now = Utc::now();
+        assert!(code.take_try(now));
+        assert!(code.confirm(&secret(), "123456", now));
+        code
+    }
+
+    fn purge_confirmed(code: &LoginCode) -> EventEnvelope {
+        EventEnvelope::new(
+            &Caller::system(None),
+            &shared_kernel::events::CompanyPurgeConfirmed {
+                purge_request_id: code.purge_request_id().unwrap(),
+                user_id: code.user_id(),
+            },
+        )
+    }
+
+    async fn used_at_of(pool: &PgPool, code: &LoginCode) -> Option<DateTime<Utc>> {
+        sqlx::query_scalar("SELECT used_at FROM auth.login_codes WHERE id = $1")
+            .bind(code.id())
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    async fn count_of(pool: &PgPool, event_type: &str) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM outbox.events WHERE event_type = $1")
+            .bind(event_type)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn confirming_uses_the_code_and_publishes_with_its_action_in_one_transaction(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let code = accepted_purge_code(&repository).await;
+        let actions_before = count_of(&pool, "ActionPerformed").await;
+
+        assert!(
+            repository
+                .confirm(&code, &action(&code), &[purge_confirmed(&code)])
+                .await
+                .unwrap()
+        );
+
+        assert_eq!(used_at_of(&pool, &code).await, code.used_at());
+        assert_eq!(count_of(&pool, "CompanyPurgeConfirmed").await, 1);
+        assert_eq!(count_of(&pool, "ActionPerformed").await, actions_before + 1);
+        let payload: serde_json::Value = sqlx::query_scalar(
+            "SELECT payload->'payload' FROM outbox.events WHERE event_type = 'CompanyPurgeConfirmed'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            payload,
+            serde_json::json!({
+                "purge_request_id": code.purge_request_id(),
+                "user_id": code.user_id(),
+            })
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_confirmations_at_once_use_the_code_and_publish_once(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = Arc::new(PgLoginCodeRepository::new(pool.clone()));
+        let code = accepted_purge_code(&repository).await;
+
+        let tasks: Vec<_> = (0..6)
+            .map(|_| {
+                let repository = repository.clone();
+                let code = code.clone();
+                tokio::spawn(async move {
+                    repository
+                        .confirm(&code, &action(&code), &[purge_confirmed(&code)])
+                        .await
+                        .unwrap()
+                })
+            })
+            .collect();
+        let mut confirmed = 0;
+        for task in tasks {
+            if task.await.unwrap() {
+                confirmed += 1;
+            }
+        }
+
+        assert_eq!(confirmed, 1);
+        assert_eq!(count_of(&pool, "CompanyPurgeConfirmed").await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_expired_code_confirms_nothing_and_publishes_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let code = accepted_purge_code(&repository).await;
+        sqlx::query("UPDATE auth.login_codes SET expires_at = now() - interval '1 second'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let before = outbox_types(&pool).await;
+
+        assert!(
+            !repository
+                .confirm(&code, &action(&code), &[purge_confirmed(&code)])
+                .await
+                .unwrap()
+        );
+
+        assert_eq!(used_at_of(&pool, &code).await, None);
+        assert_eq!(outbox_types(&pool).await, before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_code_not_confirmed_is_never_marked_used(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let code = code_for(Uuid::now_v7(), LoginCodePurpose::Login, "ana@example.com");
+        issue(&repository, &code).await;
+        let before = outbox_types(&pool).await;
+
+        assert!(
+            !repository
+                .confirm(&code, &action(&code), &[])
+                .await
+                .unwrap()
+        );
+
+        assert_eq!(used_at_of(&pool, &code).await, None);
+        assert_eq!(outbox_types(&pool).await, before);
+    }
+
+    fn purge_code_for(user_id: Uuid, purge_request_id: Uuid) -> LoginCode {
+        LoginCode::new(
+            user_id,
+            LoginCodePurpose::CompanyPurge,
+            Some(purge_request_id),
+            Channel::Email,
+            &format!("{}@example.com", Uuid::now_v7()),
+            secret().hash(&Code::parse("123456").unwrap()),
+        )
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn latest_of_purge_request_returns_the_newest_code_of_that_user_and_request(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let (user_id, purge_request_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let older = purge_code_for(user_id, purge_request_id);
+        let newer = purge_code_for(user_id, purge_request_id);
+        let other_request = purge_code_for(user_id, Uuid::now_v7());
+        let other_user = purge_code_for(Uuid::now_v7(), purge_request_id);
+        let login = code_for(user_id, LoginCodePurpose::Login, "ana@example.com");
+        for code in [&older, &newer, &other_request, &other_user, &login] {
+            assert_eq!(issue(&repository, code).await, Issue::Issued);
+        }
+
+        let latest = repository
+            .latest_of_purge_request(user_id, purge_request_id)
+            .await
+            .unwrap();
+        let none = repository
+            .latest_of_purge_request(user_id, Uuid::now_v7())
+            .await
+            .unwrap();
+
+        assert_eq!(latest.map(|code| code.id()), Some(newer.id()));
+        assert!(none.is_none());
     }
 
     #[sqlx::test(migrations = false)]

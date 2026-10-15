@@ -6,6 +6,8 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::http::HeaderName;
+use axum::http::header::{CACHE_CONTROL, PRAGMA};
 use axum::routing::{delete, get, post};
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -23,6 +25,7 @@ use crate::application::usecases::integration_key::list::ListIntegrationKeysUseC
 use crate::application::usecases::integration_key::register::RegisterIntegrationKeyUseCase;
 use crate::application::usecases::integration_key::remove::RemoveIntegrationKeyUseCase;
 use crate::application::usecases::integration_key::update::UpdateIntegrationKeyUseCase;
+use crate::application::usecases::login_code::confirm_company_purge::ConfirmCompanyPurgeUseCase;
 use crate::application::usecases::login_code::confirm_contact_change::ConfirmContactChangeUseCase;
 use crate::application::usecases::login_code::register::RegisterLoginCodeUseCase;
 use crate::application::usecases::session::list::ListSessionsUseCase;
@@ -39,6 +42,8 @@ pub struct ClientIp(pub IpAddr);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CurrentSession(pub Uuid);
 
+const NO_STORE: [(HeaderName, &str); 2] = [(CACHE_CONTROL, "no-store"), (PRAGMA, "no-cache")];
+
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct PageQuery {
@@ -52,6 +57,7 @@ struct UseCases {
     settings: Settings,
     register_login_code: RegisterLoginCodeUseCase,
     confirm_contact_change: ConfirmContactChangeUseCase,
+    confirm_company_purge: ConfirmCompanyPurgeUseCase,
     register_session: RegisterSessionUseCase,
     list_sessions: ListSessionsUseCase,
     remove_session: RemoveSessionUseCase,
@@ -87,6 +93,10 @@ pub fn router(
             sessions.clone(),
             settings.code_secret.clone(),
         ),
+        confirm_company_purge: ConfirmCompanyPurgeUseCase::new(
+            login_codes.clone(),
+            settings.code_secret.clone(),
+        ),
         register_session: RegisterSessionUseCase::new(
             login_codes,
             sessions.clone(),
@@ -114,6 +124,10 @@ pub fn router(
             post(login_code::confirm_contact_change),
         )
         .route(
+            "/auth/company-purge-confirmations",
+            post(login_code::confirm_company_purge),
+        )
+        .route(
             "/auth/sessions",
             post(session::register)
                 .get(session::list)
@@ -139,6 +153,7 @@ pub fn router(
     paths(
         login_code::register,
         login_code::confirm_contact_change,
+        login_code::confirm_company_purge,
         session::register,
         session::list,
         session::remove_current,
@@ -159,6 +174,9 @@ pub fn router(
         login_code::ConfirmContactChangeBody,
         login_code::ConfirmedContactChangeData,
         login_code::ConfirmedContactChangeBody,
+        login_code::ConfirmCompanyPurgeBody,
+        login_code::ConfirmedCompanyPurgeData,
+        login_code::ConfirmedCompanyPurgeBody,
         shared_kernel::value_objects::Channel,
         session::RegisterSessionBody,
         session::SessionData,
@@ -212,7 +230,7 @@ mod tests {
 
     use axum::body::{Body, to_bytes};
     use axum::http::header::{COOKIE, SET_COOKIE};
-    use axum::http::{Method, Request, StatusCode};
+    use axum::http::{HeaderMap, Method, Request, StatusCode};
     use serde_json::{Value, json};
     use shared_kernel::{Actor, Caller, CallerKind};
     use tower::ServiceExt;
@@ -237,6 +255,7 @@ mod tests {
     struct Reply {
         status: StatusCode,
         cookie: Option<String>,
+        headers: HeaderMap,
         body: Value,
     }
 
@@ -315,11 +334,13 @@ mod tests {
             .headers()
             .get(SET_COOKIE)
             .map(|value| value.to_str().unwrap().to_string());
+        let headers = response.headers().clone();
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         Reply {
             status,
             cookie,
+            headers,
             body,
         }
     }
@@ -1473,6 +1494,884 @@ mod tests {
         assert_eq!(integration.status, StatusCode::FORBIDDEN);
     }
 
+    fn assert_never_cached(reply: &Reply) {
+        assert_eq!(reply.headers["cache-control"], "no-store");
+        assert_eq!(reply.headers["pragma"], "no-cache");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_answer_with_a_new_integration_key_is_never_stored_by_a_cache(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(&pool, vec![]);
+
+        let created = send(
+            &app,
+            As::Owner(Uuid::now_v7(), Uuid::now_v7()),
+            Method::POST,
+            "/integration-keys",
+            Some(json!({ "name": "Balança", "permissions": ["ticket:create"] })),
+        )
+        .await;
+
+        assert_eq!(created.status, StatusCode::CREATED);
+        assert!(created.body["key"].is_string());
+        assert_never_cached(&created);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_answer_that_sets_the_session_cookie_is_never_stored_by_a_cache(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(
+            &pool,
+            vec![directory_user("ana@example.com", "+5514999999999", true)],
+        );
+        send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/codes",
+            Some(json!({ "contact": "ana@example.com" })),
+        )
+        .await;
+        let code = last_code(&pool, "ana@example.com").await;
+
+        let opened = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/sessions",
+            Some(json!({ "contact": "ana@example.com", "code": code })),
+        )
+        .await;
+
+        assert_eq!(opened.status, StatusCode::CREATED);
+        assert!(opened.cookie.is_some());
+        assert_never_cached(&opened);
+    }
+
+    async fn company_purge_code_sent(
+        pool: &PgPool,
+        user_id: Uuid,
+        destination: &str,
+    ) -> (Uuid, String) {
+        let settings = Settings {
+            code_secret: CodeSecret::new(&[7; 32]).unwrap(),
+            log_codes: false,
+        };
+        let subscriber = crate::infra::events::subscribers(pool.clone(), settings)
+            .into_iter()
+            .find(|subscriber| subscriber.name() == "auth.CompanyPurgeRequested")
+            .unwrap();
+        let purge_request_id = Uuid::now_v7();
+        subscriber
+            .handle(&shared_kernel::events::EventEnvelope::new(
+                &Caller::system(None),
+                &shared_kernel::events::CompanyPurgeRequested {
+                    purge_request_id,
+                    company_id: Uuid::now_v7(),
+                    user_id,
+                    channel: shared_kernel::value_objects::Channel::Email,
+                    destination: destination.to_string(),
+                },
+            ))
+            .await
+            .unwrap();
+        (purge_request_id, last_code(pool, destination).await)
+    }
+
+    async fn purges_confirmed(pool: &PgPool) -> Vec<Value> {
+        sqlx::query_scalar(
+            "SELECT payload->'payload' FROM outbox.events WHERE event_type = 'CompanyPurgeConfirmed'",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    fn other_than(code: &str) -> &'static str {
+        if code == "000000" { "111111" } else { "000000" }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac1_a_purge_request_sends_a_company_purge_code_to_the_owners_email(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+
+        let (purge_request_id, _) =
+            company_purge_code_sent(&pool, user.id, "ana@example.com").await;
+
+        let requested: Value = sqlx::query_scalar(
+            "SELECT payload->'payload' FROM outbox.events WHERE event_type = 'LoginCodeRequested'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(requested["user_id"], json!(user.id));
+        assert_eq!(requested["purpose"], "company_purge");
+        assert_eq!(requested["channel"], "email");
+        assert_eq!(requested["destination"], "ana@example.com");
+        let bound: Uuid = sqlx::query_scalar(
+            "SELECT purge_request_id FROM auth.login_codes WHERE purpose = 'company_purge'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(bound, purge_request_id);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac3_the_right_code_answers_200_and_publishes_company_purge_confirmed(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (purge_request_id, code) =
+            company_purge_code_sent(&pool, user.id, "ana@example.com").await;
+
+        let reply = send(
+            &app,
+            As::User(user.id, Some(Uuid::now_v7())),
+            Method::POST,
+            "/auth/company-purge-confirmations",
+            Some(json!({ "purge_request_id": purge_request_id, "code": code })),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        assert_eq!(
+            reply.body,
+            json!({ "data": { "purge_request_id": purge_request_id } })
+        );
+        assert!(reply.cookie.is_none());
+        assert_eq!(
+            purges_confirmed(&pool).await,
+            [json!({ "purge_request_id": purge_request_id, "user_id": user.id })]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac4_a_wrong_code_answers_422_invalid_code_and_confirms_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (purge_request_id, code) =
+            company_purge_code_sent(&pool, user.id, "ana@example.com").await;
+
+        let reply = send(
+            &app,
+            As::User(user.id, Some(Uuid::now_v7())),
+            Method::POST,
+            "/auth/company-purge-confirmations",
+            Some(json!({ "purge_request_id": purge_request_id, "code": other_than(&code) })),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            reply.body,
+            json!({ "error": {
+                "code": "invalid_code",
+                "message": "Código incorreto ou vencido. Confira os números ou peça um novo código."
+            } })
+        );
+        assert!(purges_confirmed(&pool).await.is_empty());
+        let attempts: i16 = sqlx::query_scalar(
+            "SELECT attempts FROM auth.login_codes WHERE purpose = 'company_purge'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(attempts, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac4_an_expired_code_answers_422_invalid_code_and_confirms_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (purge_request_id, code) =
+            company_purge_code_sent(&pool, user.id, "ana@example.com").await;
+        sqlx::query(
+            "UPDATE auth.login_codes
+             SET created_at = created_at - interval '11 minutes',
+                 expires_at = expires_at - interval '11 minutes'
+             WHERE purpose = 'company_purge'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let reply = send(
+            &app,
+            As::User(user.id, Some(Uuid::now_v7())),
+            Method::POST,
+            "/auth/company-purge-confirmations",
+            Some(json!({ "purge_request_id": purge_request_id, "code": code })),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.body["error"]["code"], "invalid_code");
+        assert!(purges_confirmed(&pool).await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac4_after_five_wrong_tries_even_the_right_code_answers_invalid_code(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (purge_request_id, code) =
+            company_purge_code_sent(&pool, user.id, "ana@example.com").await;
+        let confirm =
+            |code: &str| Some(json!({ "purge_request_id": purge_request_id, "code": code }));
+
+        for _ in 0..5 {
+            let wrong = send(
+                &app,
+                As::User(user.id, Some(Uuid::now_v7())),
+                Method::POST,
+                "/auth/company-purge-confirmations",
+                confirm(other_than(&code)),
+            )
+            .await;
+            assert_eq!(wrong.body["error"]["code"], "invalid_code");
+        }
+        let right = send(
+            &app,
+            As::User(user.id, Some(Uuid::now_v7())),
+            Method::POST,
+            "/auth/company-purge-confirmations",
+            confirm(&code),
+        )
+        .await;
+
+        assert_eq!(right.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(right.body["error"]["code"], "invalid_code");
+        assert!(purges_confirmed(&pool).await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac4_a_company_purge_code_never_opens_a_session(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (_, code) = company_purge_code_sent(&pool, user.id, "ana@example.com").await;
+
+        let reply = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/sessions",
+            Some(json!({ "contact": "ana@example.com", "code": code })),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.body["error"]["code"], "invalid_code");
+        assert!(reply.cookie.is_none());
+        let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.sessions")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(sessions, 0);
+        let (attempts, used_at): (i16, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
+            "SELECT attempts, used_at FROM auth.login_codes WHERE purpose = 'company_purge'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((attempts, used_at), (0, None));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_code_of_another_purge_request_answers_invalid_code(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (_, code) = company_purge_code_sent(&pool, user.id, "ana@example.com").await;
+
+        let reply = send(
+            &app,
+            As::User(user.id, Some(Uuid::now_v7())),
+            Method::POST,
+            "/auth/company-purge-confirmations",
+            Some(json!({ "purge_request_id": Uuid::now_v7(), "code": code })),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.body["error"]["code"], "invalid_code");
+        assert!(purges_confirmed(&pool).await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_code_of_another_user_does_not_confirm_a_purge(pool: PgPool) {
+        migrate(&pool).await;
+        let (user, stranger) = (
+            directory_user("ana@example.com", "+5514999999999", true),
+            directory_user("bruno@example.com", "+5514988888888", true),
+        );
+        let app = app(&pool, vec![user.clone(), stranger.clone()]);
+        let (purge_request_id, code) =
+            company_purge_code_sent(&pool, stranger.id, "bruno@example.com").await;
+
+        let reply = send(
+            &app,
+            As::User(user.id, Some(Uuid::now_v7())),
+            Method::POST,
+            "/auth/company-purge-confirmations",
+            Some(json!({ "purge_request_id": purge_request_id, "code": code })),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.body["error"]["code"], "invalid_code");
+        assert!(purges_confirmed(&pool).await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_purge_confirmation_needs_a_logged_in_user(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(&pool, vec![]);
+        let body = || Some(json!({ "purge_request_id": Uuid::now_v7(), "code": "123456" }));
+
+        let anonymous = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/company-purge-confirmations",
+            body(),
+        )
+        .await;
+        let integration = send(
+            &app,
+            As::Integration(Uuid::now_v7(), Uuid::now_v7()),
+            Method::POST,
+            "/auth/company-purge-confirmations",
+            body(),
+        )
+        .await;
+
+        assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(anonymous.body["error"]["code"], "unauthenticated");
+        assert_eq!(integration.status, StatusCode::FORBIDDEN);
+        assert_eq!(integration.body["error"]["code"], "forbidden");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_malformed_purge_confirmation_answers_400(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(&pool, vec![]);
+
+        for body in [
+            json!({ "purge_request_id": "not-a-uuid", "code": "123456" }),
+            json!({ "code": "123456" }),
+            json!({ "purge_request_id": Uuid::now_v7() }),
+        ] {
+            let reply = send(
+                &app,
+                As::User(Uuid::now_v7(), Some(Uuid::now_v7())),
+                Method::POST,
+                "/auth/company-purge-confirmations",
+                Some(body.clone()),
+            )
+            .await;
+
+            assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(reply.body["error"]["code"], "bad_request");
+        }
+    }
+
+    fn purge_requested(
+        purge_request_id: Uuid,
+        user_id: Uuid,
+        channel: shared_kernel::value_objects::Channel,
+        destination: &str,
+    ) -> shared_kernel::events::EventEnvelope {
+        shared_kernel::events::EventEnvelope::new(
+            &Caller::system(None),
+            &shared_kernel::events::CompanyPurgeRequested {
+                purge_request_id,
+                company_id: Uuid::now_v7(),
+                user_id,
+                channel,
+                destination: destination.to_string(),
+            },
+        )
+    }
+
+    async fn deliver(pool: &PgPool, name: &str, envelope: &shared_kernel::events::EventEnvelope) {
+        let settings = Settings {
+            code_secret: CodeSecret::new(&[7; 32]).unwrap(),
+            log_codes: false,
+        };
+        crate::infra::events::subscribers(pool.clone(), settings)
+            .into_iter()
+            .find(|subscriber| subscriber.name() == name)
+            .unwrap()
+            .handle(envelope)
+            .await
+            .unwrap();
+    }
+
+    async fn confirm_purge(
+        app: &Router,
+        user_id: Uuid,
+        purge_request_id: Uuid,
+        code: &str,
+    ) -> Reply {
+        send(
+            app,
+            As::User(user_id, Some(Uuid::now_v7())),
+            Method::POST,
+            "/auth/company-purge-confirmations",
+            Some(json!({ "purge_request_id": purge_request_id, "code": code })),
+        )
+        .await
+    }
+
+    async fn confirm_purge_in_parallel(
+        app: &Router,
+        user_id: Uuid,
+        purge_request_id: Uuid,
+        codes: &[&str],
+    ) -> Vec<Reply> {
+        let tasks: Vec<_> = codes
+            .iter()
+            .map(|code| {
+                let (app, code) = (app.clone(), code.to_string());
+                tokio::spawn(
+                    async move { confirm_purge(&app, user_id, purge_request_id, &code).await },
+                )
+            })
+            .collect();
+        let mut replies = Vec::new();
+        for task in tasks {
+            replies.push(task.await.unwrap());
+        }
+        replies
+    }
+
+    async fn purge_code_row(pool: &PgPool) -> (i16, Option<chrono::DateTime<chrono::Utc>>) {
+        sqlx::query_as(
+            "SELECT attempts, used_at FROM auth.login_codes WHERE purpose = 'company_purge'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    async fn action_payloads(pool: &PgPool, action: &str) -> Vec<Value> {
+        sqlx::query_scalar(
+            "SELECT payload->'payload' FROM outbox.events
+             WHERE event_type = 'ActionPerformed' AND payload->'payload'->>'action' = $1
+             ORDER BY created_at, id",
+        )
+        .bind(action)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn simultaneous_confirmations_with_the_right_code_answer_200_once_and_publish_once(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (purge_request_id, code) =
+            company_purge_code_sent(&pool, user.id, "ana@example.com").await;
+
+        let replies = confirm_purge_in_parallel(
+            &app,
+            user.id,
+            purge_request_id,
+            &[&code, &code, &code, &code],
+        )
+        .await;
+
+        let confirmed = replies
+            .iter()
+            .filter(|reply| reply.status == StatusCode::OK)
+            .count();
+        let refused: Vec<_> = replies
+            .iter()
+            .filter(|reply| reply.status != StatusCode::OK)
+            .collect();
+        assert_eq!(confirmed, 1);
+        for reply in refused {
+            assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(reply.body["error"]["code"], "invalid_code");
+        }
+        assert_eq!(
+            purges_confirmed(&pool).await,
+            [json!({ "purge_request_id": purge_request_id, "user_id": user.id })]
+        );
+        assert_eq!(
+            action_payloads(&pool, "auth.login_code.confirm_company_purge")
+                .await
+                .len(),
+            1
+        );
+        assert!(purge_code_row(&pool).await.1.is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn simultaneous_wrong_tries_count_five_at_most_and_the_right_code_then_fails(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (purge_request_id, code) =
+            company_purge_code_sent(&pool, user.id, "ana@example.com").await;
+        let wrong = other_than(&code);
+
+        let replies = confirm_purge_in_parallel(
+            &app,
+            user.id,
+            purge_request_id,
+            &[wrong, wrong, wrong, wrong, wrong, wrong, wrong, wrong],
+        )
+        .await;
+        let after = confirm_purge(&app, user.id, purge_request_id, &code).await;
+
+        for reply in replies.iter().chain([&after]) {
+            assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(reply.body["error"]["code"], "invalid_code");
+        }
+        assert_eq!(purge_code_row(&pool).await, (5, None));
+        assert_eq!(
+            action_payloads(&pool, "auth.login_code.attempt")
+                .await
+                .len(),
+            5
+        );
+        assert!(purges_confirmed(&pool).await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_login_code_never_confirms_a_company_purge(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (purge_request_id, purge_code) =
+            company_purge_code_sent(&pool, user.id, "ana@example.com").await;
+        send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/codes",
+            Some(json!({ "contact": "+5514999999999" })),
+        )
+        .await;
+        let login_code = last_code(&pool, "+5514999999999").await;
+
+        let with_login_code = confirm_purge(&app, user.id, purge_request_id, &login_code).await;
+        let with_login_code_and_unknown_request =
+            confirm_purge(&app, user.id, Uuid::now_v7(), &login_code).await;
+
+        assert_ne!(login_code, purge_code);
+        for reply in [&with_login_code, &with_login_code_and_unknown_request] {
+            assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(reply.body["error"]["code"], "invalid_code");
+        }
+        assert!(purges_confirmed(&pool).await.is_empty());
+        let (login_attempts, login_used): (i16, Option<chrono::DateTime<chrono::Utc>>) =
+            sqlx::query_as(
+                "SELECT attempts, used_at FROM auth.login_codes WHERE purpose = 'login'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!((login_attempts, login_used), (0, None));
+        assert_eq!(purge_code_row(&pool).await, (1, None));
+        let right = confirm_purge(&app, user.id, purge_request_id, &purge_code).await;
+        assert_eq!(right.status, StatusCode::OK, "{}", right.body);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_code_works_once_and_a_second_confirmation_publishes_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (purge_request_id, code) =
+            company_purge_code_sent(&pool, user.id, "ana@example.com").await;
+
+        let first = confirm_purge(&app, user.id, purge_request_id, &code).await;
+        let again = confirm_purge(&app, user.id, purge_request_id, &code).await;
+
+        assert_eq!(first.status, StatusCode::OK);
+        assert_eq!(again.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(again.body["error"]["code"], "invalid_code");
+        assert_eq!(purges_confirmed(&pool).await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn neither_the_code_nor_its_hash_reaches_an_audit_record_or_an_event_but_the_request(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (purge_request_id, code) =
+            company_purge_code_sent(&pool, user.id, "ana@example.com").await;
+        let wrong = other_than(&code);
+        confirm_purge(&app, user.id, purge_request_id, wrong).await;
+        let confirmed = confirm_purge(&app, user.id, purge_request_id, &code).await;
+        assert_eq!(confirmed.status, StatusCode::OK);
+        let hash: String = sqlx::query_scalar("SELECT code_hash FROM auth.login_codes")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+        let others: Vec<Value> = sqlx::query_scalar(
+            "SELECT payload FROM outbox.events WHERE event_type <> 'LoginCodeRequested'",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+        assert!(others.len() >= 4);
+        for payload in others {
+            let text = payload.to_string();
+            assert!(!text.contains(&format!("\"{code}\"")), "{text}");
+            assert!(!text.contains(&format!("\"{wrong}\"")), "{text}");
+            assert!(!text.contains(&hash), "{text}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purge_request_delivered_twice_sends_one_code_and_one_event(pool: PgPool) {
+        migrate(&pool).await;
+        let user_id = Uuid::now_v7();
+        let envelope = purge_requested(
+            Uuid::now_v7(),
+            user_id,
+            shared_kernel::value_objects::Channel::Email,
+            "ana@example.com",
+        );
+
+        deliver(&pool, "auth.CompanyPurgeRequested", &envelope).await;
+        deliver(&pool, "auth.CompanyPurgeRequested", &envelope).await;
+
+        let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.login_codes")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let sent: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'LoginCodeRequested'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let inbox: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth.inbox WHERE subscriber = 'auth.CompanyPurgeRequested'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((codes, sent, inbox), (1, 1, 1));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_second_request_to_the_same_destination_within_a_minute_sends_nothing_but_is_remembered(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let user_id = Uuid::now_v7();
+        let first = purge_requested(
+            Uuid::now_v7(),
+            user_id,
+            shared_kernel::value_objects::Channel::Email,
+            "ana@example.com",
+        );
+        let second = purge_requested(
+            Uuid::now_v7(),
+            user_id,
+            shared_kernel::value_objects::Channel::Email,
+            "ana@example.com",
+        );
+
+        deliver(&pool, "auth.CompanyPurgeRequested", &first).await;
+        deliver(&pool, "auth.CompanyPurgeRequested", &second).await;
+        deliver(&pool, "auth.CompanyPurgeRequested", &second).await;
+
+        let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.login_codes")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let inbox: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.inbox")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!((codes, inbox), (1, 2));
+        assert_eq!(
+            action_payloads(&pool, "auth.login_code.send_company_purge_code")
+                .await
+                .len(),
+            1
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_request_asked_last_decides_which_code_confirms_even_when_handled_first(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let purge_request_id = Uuid::now_v7();
+        let mut asked_first = purge_requested(
+            purge_request_id,
+            user.id,
+            shared_kernel::value_objects::Channel::Email,
+            "ana@example.com",
+        );
+        let mut asked_last = purge_requested(
+            purge_request_id,
+            user.id,
+            shared_kernel::value_objects::Channel::WhatsApp,
+            "+5514999999999",
+        );
+        asked_first.occurred_at = chrono::Utc::now() - chrono::TimeDelta::seconds(8);
+        asked_last.occurred_at = chrono::Utc::now() - chrono::TimeDelta::seconds(4);
+
+        deliver(&pool, "auth.CompanyPurgeRequested", &asked_last).await;
+        deliver(&pool, "auth.CompanyPurgeRequested", &asked_first).await;
+        let email_code = last_code(&pool, "ana@example.com").await;
+        let phone_code = last_code(&pool, "+5514999999999").await;
+
+        let replaced = confirm_purge(&app, user.id, purge_request_id, &email_code).await;
+        let newest = confirm_purge(&app, user.id, purge_request_id, &phone_code).await;
+
+        assert_ne!(email_code, phone_code);
+        assert_eq!(replaced.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(replaced.body["error"]["code"], "invalid_code");
+        assert_eq!(newest.status, StatusCode::OK, "{}", newest.body);
+        assert_eq!(purges_confirmed(&pool).await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_company_purged_event_deletes_every_key_of_that_company_and_no_other(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(&pool, vec![]);
+        let (user_id, company_id, other_company_id) =
+            (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let mut keys = Vec::new();
+        for (company, name) in [
+            (company_id, "Automação da balança"),
+            (company_id, "ERP do escritório"),
+            (other_company_id, "Automação da balança"),
+        ] {
+            let created = send(
+                &app,
+                As::Owner(user_id, company),
+                Method::POST,
+                "/integration-keys",
+                Some(json!({ "name": name, "permissions": ["ticket:create"] })),
+            )
+            .await;
+            assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+            keys.push((
+                created.body["key"].as_str().unwrap().to_string(),
+                created.body["data"]["id"].as_str().unwrap().to_string(),
+            ));
+        }
+        let revoked = send(
+            &app,
+            As::Owner(user_id, company_id),
+            Method::DELETE,
+            &format!("/integration-keys/{}", keys[1].1),
+            None,
+        )
+        .await;
+        assert_eq!(revoked.status, StatusCode::OK);
+        let purged = shared_kernel::events::EventEnvelope::new(
+            &Caller::system(None),
+            &shared_kernel::events::CompanyPurged { company_id },
+        );
+
+        deliver(&pool, "auth.CompanyPurged", &purged).await;
+        deliver(&pool, "auth.CompanyPurged", &purged).await;
+
+        let left: Vec<(Uuid,)> = sqlx::query_as("SELECT company_id FROM auth.integration_keys")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(left, [(other_company_id,)]);
+        assert_eq!(authenticate_key(&pool, &keys[0].0).await.unwrap(), None);
+        assert_eq!(authenticate_key(&pool, &keys[1].0).await.unwrap(), None);
+        assert!(authenticate_key(&pool, &keys[2].0).await.unwrap().is_some());
+        let actions = action_payloads(&pool, "auth.company_purged").await;
+        assert_eq!(actions.len(), 1);
+        let action = &actions[0];
+        assert_eq!(action["entity"], "company");
+        assert_eq!(action["entity_id"], json!(company_id));
+        assert_eq!(action["company_id"], json!(company_id));
+        assert_eq!(action["before"], Value::Null);
+        assert_eq!(action["after"], json!({ "integration_keys": 2 }));
+        let text = action.to_string();
+        assert!(!text.contains("balança"));
+        for (key, _) in &keys {
+            assert!(!text.contains(key.split('.').nth(1).unwrap()));
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_company_purged_event_for_a_company_without_keys_records_only_the_inbox(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let purged = shared_kernel::events::EventEnvelope::new(
+            &Caller::system(None),
+            &shared_kernel::events::CompanyPurged {
+                company_id: Uuid::now_v7(),
+            },
+        );
+
+        deliver(&pool, "auth.CompanyPurged", &purged).await;
+        deliver(&pool, "auth.CompanyPurged", &purged).await;
+
+        assert!(
+            action_payloads(&pool, "auth.company_purged")
+                .await
+                .is_empty()
+        );
+        let inbox: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth.inbox WHERE subscriber = 'auth.CompanyPurged'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(inbox, 1);
+    }
+
+    #[test]
+    fn documents_every_answer_of_the_purge_confirmation() {
+        let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
+        let operation = &spec["paths"]["/auth/company-purge-confirmations"]["post"];
+
+        assert_eq!(
+            operation["operationId"],
+            "auth_login_code_confirm_company_purge"
+        );
+        for status in ["200", "400", "401", "403", "422", "429", "500"] {
+            assert!(operation["responses"].get(status).is_some(), "{status}");
+        }
+    }
+
+    #[test]
+    fn documents_that_the_answers_with_a_secret_are_never_cached() {
+        let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
+
+        for (path, status) in [("/integration-keys", "201"), ("/auth/sessions", "201")] {
+            let headers = &spec["paths"][path]["post"]["responses"][status]["headers"];
+            assert!(headers.get("Cache-Control").is_some(), "{path}");
+            assert!(headers.get("Pragma").is_some(), "{path}");
+        }
+    }
+
     #[test]
     fn documents_the_active_company_header_only_on_the_key_routes() {
         let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
@@ -1483,7 +2382,12 @@ mod tests {
                 assert_eq!(operation["parameters"][0], header, "{path}");
             }
         }
-        for path in ["/auth/codes", "/auth/sessions", "/auth/sessions/current"] {
+        for path in [
+            "/auth/codes",
+            "/auth/sessions",
+            "/auth/sessions/current",
+            "/auth/company-purge-confirmations",
+        ] {
             for operation in spec["paths"][path].as_object().unwrap().values() {
                 let parameters = operation["parameters"]
                     .as_array()

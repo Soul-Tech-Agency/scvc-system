@@ -11,7 +11,7 @@ use shared_kernel::{Caller, PageMeta, RepositoryError, UseCaseError};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{AuthState, ClientIp, CurrentSession, PageQuery};
+use super::{AuthState, ClientIp, CurrentSession, NO_STORE, PageQuery};
 use crate::application::usecases::session::list::ListSessionsRequest;
 use crate::application::usecases::session::register::RegisterSessionRequest;
 use crate::application::usecases::session::remove::RemoveSessionRequest;
@@ -106,7 +106,11 @@ fn current_of(current: Option<Extension<CurrentSession>>) -> Option<Uuid> {
     ),
     responses(
         (status = 201, description = "The session, logged in; a sign-up code also confirms the account", body = SessionBody,
-            headers(("Set-Cookie" = String, description = "`session=<token>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`"))),
+            headers(
+                ("Set-Cookie" = String, description = "`session=<token>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`"),
+                ("Cache-Control" = String, description = "`no-store`: the session token is never kept by a cache"),
+                ("Pragma" = String, description = "`no-cache`")
+            )),
         (status = 400, description = "Malformed request (`bad_request`)", body = ErrorBody),
         (status = 401, description = "A `session` cookie or a key that does not authenticate (`unauthenticated`); a stale cookie is also cleared", body = ErrorBody),
         (status = 403, description = "Sent with the `session` cookie from an `Origin` that is not allowed (`forbidden`)", body = ErrorBody),
@@ -144,6 +148,7 @@ pub async fn register(
     Ok((
         StatusCode::CREATED,
         [(SET_COOKIE, session_cookie(&response.token)?)],
+        NO_STORE,
         Json(body),
     )
         .into_response())

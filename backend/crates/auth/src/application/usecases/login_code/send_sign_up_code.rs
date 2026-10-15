@@ -52,6 +52,7 @@ impl SendSignUpCodeUseCase {
                 action: "auth.login_code.send_sign_up_code",
                 user_id: request.user_id,
                 purpose: LoginCodePurpose::SignUp,
+                purge_request_id: None,
                 channel: request.channel,
                 destination: &request.destination,
                 requested_at: None,

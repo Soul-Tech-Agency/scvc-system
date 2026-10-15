@@ -536,6 +536,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_company_purge_code_never_confirms_a_contact_change() {
+        let user_id = Uuid::now_v7();
+        let current = session_of(user_id);
+        let other = session_of(user_id);
+        let purge = LoginCode::new(
+            user_id,
+            LoginCodePurpose::CompanyPurge,
+            Some(Uuid::now_v7()),
+            Channel::Email,
+            "nova@example.com",
+            code_secret().hash(&Code::parse("123456").unwrap()),
+        )
+        .unwrap();
+        let setup = setup(vec![purge.clone()], vec![current.clone(), other.clone()]);
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(
+                    &user_caller(user_id),
+                    email("nova@example.com", "123456", &current),
+                )
+                .await,
+        );
+
+        let stored = setup.codes.stored(purge.id()).unwrap();
+        assert_eq!((stored.attempts(), stored.used_at()), (0, None));
+        assert_eq!(setup.sessions.stored(other.id()).unwrap().ended_at(), None);
+        assert!(setup.sessions.events().is_empty());
+        assert!(setup.codes.actions().is_empty());
+    }
+
+    #[tokio::test]
     async fn an_older_code_is_not_revived_when_the_newest_one_was_already_used() {
         let user_id = Uuid::now_v7();
         let current = session_of(user_id);

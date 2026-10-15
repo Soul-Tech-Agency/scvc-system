@@ -50,5 +50,14 @@ pub trait IntegrationKeyRepository: Send + Sync {
         inbox: &InboxEntry,
     ) -> Result<bool, RepositoryError>;
 
+    async fn count_of_company(&self, company_id: Uuid) -> Result<i64, RepositoryError>;
+
+    async fn purge_company(
+        &self,
+        company_id: Uuid,
+        action: &ActionPerformed,
+        inbox: &InboxEntry,
+    ) -> Result<bool, RepositoryError>;
+
     async fn record_inbox(&self, entry: &InboxEntry) -> Result<(), RepositoryError>;
 }

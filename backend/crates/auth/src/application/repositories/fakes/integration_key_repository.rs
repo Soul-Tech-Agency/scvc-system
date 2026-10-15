@@ -173,6 +173,34 @@ impl IntegrationKeyRepository for FakeIntegrationKeyRepository {
         Ok(true)
     }
 
+    async fn count_of_company(&self, company_id: Uuid) -> Result<i64, RepositoryError> {
+        Ok(self
+            .all()
+            .iter()
+            .filter(|key| key.company_id() == company_id)
+            .count() as i64)
+    }
+
+    async fn purge_company(
+        &self,
+        company_id: Uuid,
+        action: &ActionPerformed,
+        inbox: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        if !self.inbox.record(inbox) {
+            return Ok(false);
+        }
+        let mut keys = self.keys.lock().unwrap();
+        let before = keys.len();
+        keys.retain(|key| key.company_id() != company_id);
+        let purged = before - keys.len();
+        drop(keys);
+        if purged > 0 {
+            self.actions.lock().unwrap().push(action.clone());
+        }
+        Ok(true)
+    }
+
     async fn record_inbox(&self, entry: &InboxEntry) -> Result<(), RepositoryError> {
         self.inbox.record(entry);
         Ok(())
@@ -251,6 +279,19 @@ impl IntegrationKeyRepository for FakeKeyReadBeforeItsRevocation {
         self.inner
             .revoke(company_id, ids, revoked_at, action, inbox)
             .await
+    }
+
+    async fn count_of_company(&self, company_id: Uuid) -> Result<i64, RepositoryError> {
+        self.inner.count_of_company(company_id).await
+    }
+
+    async fn purge_company(
+        &self,
+        company_id: Uuid,
+        action: &ActionPerformed,
+        inbox: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        self.inner.purge_company(company_id, action, inbox).await
     }
 
     async fn record_inbox(&self, entry: &InboxEntry) -> Result<(), RepositoryError> {

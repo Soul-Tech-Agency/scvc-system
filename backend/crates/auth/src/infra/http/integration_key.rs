@@ -1,6 +1,7 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::IntoResponse;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
@@ -9,7 +10,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{AuthState, PageQuery};
+use super::{AuthState, NO_STORE, PageQuery};
 use crate::application::usecases::integration_key::get::GetIntegrationKeyRequest;
 use crate::application::usecases::integration_key::list::ListIntegrationKeysRequest;
 use crate::application::usecases::integration_key::register::RegisterIntegrationKeyRequest;
@@ -101,7 +102,11 @@ pub struct IntegrationKeyListBody {
     security(("session" = [])),
     request_body = RegisterIntegrationKeyBody,
     responses(
-        (status = 201, description = "The key; `key` is the full key (`<id>.<secret>`), shown only this once", body = NewIntegrationKeyBody),
+        (status = 201, description = "The key; `key` is the full key (`<id>.<secret>`), shown only this once", body = NewIntegrationKeyBody,
+            headers(
+                ("Cache-Control" = String, description = "`no-store`: the full key is never kept by a cache"),
+                ("Pragma" = String, description = "`no-cache`")
+            )),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `integration_key:create`, or a permission the member does not hold (`forbidden`)", body = ErrorBody),
@@ -115,7 +120,7 @@ pub async fn register(
     State(usecases): AuthState,
     actor: Actor,
     ApiJson(body): ApiJson<RegisterIntegrationKeyBody>,
-) -> Result<(StatusCode, Json<NewIntegrationKeyBody>), UseCaseError> {
+) -> Result<impl IntoResponse, UseCaseError> {
     let response = usecases
         .register_integration_key
         .handle(
@@ -129,6 +134,7 @@ pub async fn register(
 
     Ok((
         StatusCode::CREATED,
+        NO_STORE,
         Json(NewIntegrationKeyBody {
             data: IntegrationKeyData::from(&response.data),
             key: response.key,
