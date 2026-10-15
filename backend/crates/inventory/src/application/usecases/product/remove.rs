@@ -142,4 +142,29 @@ mod tests {
             Err(UseCaseError::NotFound("product"))
         ));
     }
+
+    #[tokio::test]
+    async fn a_removal_that_finds_stock_committed_meanwhile_is_a_conflict_and_writes_nothing() {
+        let company_id = Uuid::now_v7();
+        let product = diesel(company_id);
+        let repository = Arc::new(
+            FakeProductRepository::with(vec![product.clone()]).with_stock_arriving(product.id()),
+        );
+
+        let result = RemoveProductUseCase::new(repository.clone())
+            .handle(
+                &member(company_id, &["product:delete"]),
+                RemoveProductRequest { id: product.id() },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Conflict(_)
+            ))
+        ));
+        assert!(!repository.stored(product.id()).unwrap().is_removed());
+        assert!(repository.actions().is_empty());
+    }
 }

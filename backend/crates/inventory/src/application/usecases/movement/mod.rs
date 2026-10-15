@@ -28,6 +28,7 @@ pub const OWNER_NOT_FOUND: &str = "owner_not_found";
 pub const HARVEST_NOT_FOUND: &str = "harvest_not_found";
 pub const MOVEMENT_NOT_FOUND: &str = "movement_not_found";
 pub const INSUFFICIENT_STOCK: &str = "insufficient_stock";
+pub const INVALID: &str = "invalid";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -120,6 +121,14 @@ fn movement_registered(
     )
 }
 
+fn unavailable_code(entity: &str) -> &'static str {
+    if entity == "harvest" {
+        HARVEST_NOT_FOUND
+    } else {
+        PRODUCT_NOT_FOUND
+    }
+}
+
 fn insufficient_stock() -> UseCaseError {
     rule(INSUFFICIENT_STOCK, "Saldo insuficiente.")
 }
@@ -132,6 +141,7 @@ fn registered(registration: Registration) -> Result<Vec<Movement>, UseCaseError>
     match registration {
         Registration::Registered(movements) => Ok(movements),
         Registration::InsufficientStock => Err(insufficient_stock()),
+        Registration::Unavailable(entity) => Err(UseCaseError::NotFound(entity)),
         Registration::AlreadyProcessed => Err(unexpected(
             "a movement without an inbox entry was reported as already processed",
         )),

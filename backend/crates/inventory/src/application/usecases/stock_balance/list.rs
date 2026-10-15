@@ -336,4 +336,60 @@ mod tests {
             Err(UseCaseError::Forbidden("stock_balance:read"))
         ));
     }
+
+    #[tokio::test]
+    async fn shows_the_stock_of_removed_products_and_harvests_with_their_names() {
+        let company_id = Uuid::now_v7();
+        let mut diesel = diesel(company_id);
+        let mut soybean = soybean(company_id);
+        let mut harvest = soybean_harvest(company_id);
+        diesel.remove();
+        soybean.remove();
+        harvest.remove();
+        let joao = Uuid::now_v7();
+        let balances = FakeMovementRepository::default()
+            .with_products(&[diesel.clone(), soybean.clone()])
+            .with_balance((company_id, diesel.id(), None, None), 1_000, 600)
+            .with_balance(
+                (company_id, soybean.id(), Some(joao), Some(harvest.id())),
+                50,
+                0,
+            )
+            .with_balance((company_id, soybean.id(), None, None), 0, 0);
+        let usecase = ListStockBalancesUseCase::new(
+            Arc::new(balances),
+            Arc::new(FakeProductRepository::with(vec![
+                diesel.clone(),
+                soybean.clone(),
+            ])),
+            Arc::new(FakeHarvestRepository::with(vec![harvest.clone()])),
+            Arc::new(FakePartnerDirectory::default().with(company_id, joao, "João da Silva")),
+        );
+        let actor = member(company_id, &["stock_balance:read"]);
+
+        let shown = usecase.handle(&actor, request()).await.unwrap();
+        let with_zeros = usecase
+            .handle(
+                &actor,
+                ListStockBalancesRequest {
+                    include_zero: true,
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(shown.meta.total, 2);
+        assert_eq!(
+            shown.labels.product(diesel.id()).unwrap().name(),
+            "Diesel S10"
+        );
+        assert_eq!(shown.labels.product(soybean.id()).unwrap().name(), "Soja");
+        assert_eq!(
+            shown.labels.harvest(harvest.id()).unwrap().name(),
+            "Soja 2025/26"
+        );
+        assert_eq!(shown.labels.partner(joao), Some("João da Silva"));
+        assert_eq!(with_zeros.meta.total, 3);
+    }
 }

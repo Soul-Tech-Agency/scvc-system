@@ -16,6 +16,7 @@ use crate::enterprise::entities::product::Product;
 pub struct FakeProductRepository {
     products: Mutex<Vec<Product>>,
     with_stock: Mutex<HashSet<Uuid>>,
+    stock_arriving: Mutex<HashSet<Uuid>>,
     in_use: Mutex<HashSet<Uuid>>,
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
@@ -31,6 +32,11 @@ impl FakeProductRepository {
 
     pub fn holding_stock(self, product_id: Uuid) -> Self {
         self.with_stock.lock().unwrap().insert(product_id);
+        self
+    }
+
+    pub fn with_stock_arriving(self, product_id: Uuid) -> Self {
+        self.stock_arriving.lock().unwrap().insert(product_id);
         self
     }
 
@@ -195,6 +201,13 @@ impl ProductRepository for FakeProductRepository {
         {
             return Err(RepositoryError::Conflict(
                 "products_company_name_key".to_string(),
+            ));
+        }
+        let holds_stock = self.with_stock.lock().unwrap().contains(&product.id())
+            || self.stock_arriving.lock().unwrap().contains(&product.id());
+        if product.is_removed() && !products[index].is_removed() && holds_stock {
+            return Err(RepositoryError::Conflict(
+                "inventory.stock_balances".to_string(),
             ));
         }
         products[index] = product.clone();

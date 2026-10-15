@@ -30,7 +30,6 @@ impl StockBalanceRepository for FakeMovementRepository {
                 |((company, product_id, owner_id, harvest_id), (quantity, _))| {
                     let product = products.get(product_id);
                     *company == company_id
-                        && product.is_none_or(|product| !product.is_removed())
                         && filter.product_id.is_none_or(|id| id == *product_id)
                         && filter.owner.matches(*owner_id)
                         && filter.harvest.matches(*harvest_id)

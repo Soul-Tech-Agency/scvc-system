@@ -254,6 +254,34 @@ impl HarvestRepository for PgHarvestRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        let stored: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
+            "SELECT deleted_at FROM inventory.harvests
+             WHERE id = $1 AND company_id = $2
+             FOR UPDATE",
+        )
+        .bind(harvest.id())
+        .bind(harvest.company_id())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(stored) = stored else {
+            return Err(RepositoryError::Conflict("inventory.harvests".to_string()));
+        };
+        if stored.is_none() && harvest.deleted_at().is_some() {
+            let has_stock: bool = sqlx::query_scalar(
+                "SELECT EXISTS (
+                   SELECT 1 FROM inventory.stock_balances
+                   WHERE company_id = $1 AND harvest_id = $2 AND quantity <> 0)",
+            )
+            .bind(harvest.company_id())
+            .bind(harvest.id())
+            .fetch_one(&mut *tx)
+            .await?;
+            if has_stock {
+                return Err(RepositoryError::Conflict(
+                    "inventory.stock_balances".to_string(),
+                ));
+            }
+        }
         let updated = sqlx::query(
             "UPDATE inventory.harvests SET name = $3, starts_on = $4, ends_on = $5, deleted_at = $6
              WHERE id = $1 AND company_id = $2",
@@ -530,5 +558,90 @@ mod tests {
         }
 
         assert_eq!(registered, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn removing_a_harvest_that_holds_stock_is_a_conflict(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgHarvestRepository::new(pool.clone());
+        let mut harvest = soybean_harvest(Uuid::now_v7());
+        repository
+            .register(&harvest, &action(harvest.id()))
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances (company_id, product_id, harvest_id, quantity, value)
+             VALUES ($1, $2, $3, 10, 0)",
+        )
+        .bind(harvest.company_id())
+        .bind(Uuid::now_v7())
+        .bind(harvest.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+        harvest.remove();
+
+        assert!(matches!(
+            repository.save(&harvest, &action(harvest.id())).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(
+            repository
+                .find_by_id(harvest.company_id(), harvest.id())
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_harvest_with_only_zero_balances_can_be_removed_and_one_that_is_gone_conflicts(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgHarvestRepository::new(pool.clone());
+        let mut harvest = soybean_harvest(Uuid::now_v7());
+        repository
+            .register(&harvest, &action(harvest.id()))
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances
+               (company_id, product_id, harvest_id, quantity, value)
+             VALUES ($1, $2, $3, 0, 0)",
+        )
+        .bind(harvest.company_id())
+        .bind(Uuid::now_v7())
+        .bind(harvest.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let never_stored = soybean_harvest(Uuid::now_v7());
+        let mut never_stored_removed = never_stored.clone();
+        never_stored_removed.remove();
+        harvest.remove();
+
+        repository
+            .save(&harvest, &action(harvest.id()))
+            .await
+            .unwrap();
+        repository
+            .save(&harvest, &action(harvest.id()))
+            .await
+            .unwrap();
+
+        assert!(
+            repository
+                .find_by_id(harvest.company_id(), harvest.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(matches!(
+            repository
+                .save(&never_stored_removed, &action(never_stored.id()))
+                .await,
+            Err(RepositoryError::Conflict(_))
+        ));
     }
 }

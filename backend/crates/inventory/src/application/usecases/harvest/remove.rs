@@ -126,4 +126,29 @@ mod tests {
             Err(UseCaseError::Forbidden("harvest:delete"))
         ));
     }
+
+    #[tokio::test]
+    async fn a_removal_that_finds_stock_committed_meanwhile_is_a_conflict_and_writes_nothing() {
+        let company_id = Uuid::now_v7();
+        let harvest = soybean_harvest(company_id);
+        let repository = Arc::new(
+            FakeHarvestRepository::with(vec![harvest.clone()]).with_stock_arriving(harvest.id()),
+        );
+
+        let result = RemoveHarvestUseCase::new(repository.clone())
+            .handle(
+                &member(company_id, &["harvest:delete"]),
+                RemoveHarvestRequest { id: harvest.id() },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Conflict(_)
+            ))
+        ));
+        assert!(!repository.stored(harvest.id()).unwrap().is_removed());
+        assert!(repository.actions().is_empty());
+    }
 }

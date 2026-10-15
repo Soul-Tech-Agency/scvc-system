@@ -17,6 +17,7 @@ use crate::enterprise::value_objects::crop::Crop;
 pub struct FakeHarvestRepository {
     harvests: Mutex<Vec<Harvest>>,
     with_stock: Mutex<HashSet<Uuid>>,
+    stock_arriving: Mutex<HashSet<Uuid>>,
     in_use: Mutex<HashSet<Uuid>>,
     actions: Mutex<Vec<ActionPerformed>>,
 }
@@ -31,6 +32,11 @@ impl FakeHarvestRepository {
 
     pub fn holding_stock(self, harvest_id: Uuid) -> Self {
         self.with_stock.lock().unwrap().insert(harvest_id);
+        self
+    }
+
+    pub fn with_stock_arriving(self, harvest_id: Uuid) -> Self {
+        self.stock_arriving.lock().unwrap().insert(harvest_id);
         self
     }
 
@@ -183,6 +189,13 @@ impl HarvestRepository for FakeHarvestRepository {
             .any(|stored| Self::conflicts(stored, harvest))
         {
             return Err(RepositoryError::Conflict("inventory.harvests".to_string()));
+        }
+        let holds_stock = self.with_stock.lock().unwrap().contains(&harvest.id())
+            || self.stock_arriving.lock().unwrap().contains(&harvest.id());
+        if harvest.is_removed() && !harvests[index].is_removed() && holds_stock {
+            return Err(RepositoryError::Conflict(
+                "inventory.stock_balances".to_string(),
+            ));
         }
         harvests[index] = harvest.clone();
         drop(harvests);

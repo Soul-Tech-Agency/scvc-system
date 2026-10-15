@@ -9,7 +9,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    INSUFFICIENT_STOCK, MOVEMENT_NOT_FOUND, Outcome, PRODUCT_NOT_FOUND, movement_action,
+    INSUFFICIENT_STOCK, INVALID, MOVEMENT_NOT_FOUND, Outcome, PRODUCT_NOT_FOUND, movement_action,
     movement_registered,
 };
 use crate::application::repositories::traits::movement_repository::{
@@ -58,7 +58,14 @@ impl ReverseTicketStockUseCase {
             .movement_repository
             .find_by_id(company_id, request.movement_id)
             .await?;
-        if let Some(reversal_id) = movement.as_ref().and_then(Movement::reversed_by_id) {
+        let Some(movement) = movement.filter(|movement| {
+            movement.company_id() == company_id
+                && matches!(movement.kind(), MovementKind::Entry | MovementKind::Exit)
+                && movement.origin() == MovementOrigin::Ticket(request.ticket_id)
+        }) else {
+            return self.reject(actor, &request, MOVEMENT_NOT_FOUND).await;
+        };
+        if let Some(reversal_id) = movement.reversed_by_id() {
             let event = self.reversed(actor, &request, reversal_id);
             let answered = self
                 .movement_repository
@@ -73,13 +80,6 @@ impl ReverseTicketStockUseCase {
             });
         }
 
-        let Some(movement) = movement.filter(|movement| {
-            movement.company_id() == company_id
-                && matches!(movement.kind(), MovementKind::Entry | MovementKind::Exit)
-                && movement.origin() == MovementOrigin::Ticket(request.ticket_id)
-        }) else {
-            return self.reject(actor, &request, MOVEMENT_NOT_FOUND).await;
-        };
         let Some(product) = self
             .product_repository
             .find_by_id(company_id, movement.first_line().product_id())
@@ -88,7 +88,9 @@ impl ReverseTicketStockUseCase {
             return self.reject(actor, &request, PRODUCT_NOT_FOUND).await;
         };
 
-        let reversal = Movement::reversal(&movement, Utc::now())?;
+        let Ok(reversal) = Movement::reversal(&movement, Utc::now()) else {
+            return self.reject(actor, &request, INVALID).await;
+        };
         let category = product.category().category();
         let records = |saved: &[Movement]| MovementRecords {
             actions: saved
@@ -117,6 +119,7 @@ impl ReverseTicketStockUseCase {
             Registration::Registered(saved) => Ok(ReverseTicketStockResponse {
                 data: Outcome::Registered(saved),
             }),
+            Registration::Unavailable(_) => self.reject(actor, &request, PRODUCT_NOT_FOUND).await,
             Registration::InsufficientStock => {
                 self.reject(actor, &request, INSUFFICIENT_STOCK).await
             }
@@ -503,5 +506,110 @@ mod tests {
         assert_eq!(outcomes[1], Outcome::Duplicate);
         assert_eq!(movements.events().len(), 1);
         assert!(movements.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_reversed_movement_of_another_ticket_is_rejected_as_not_found() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let posted = ticket_entry(&product, Uuid::now_v7(), 1_000);
+        let reversal = Movement::reversal(&posted, Utc::now()).unwrap();
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(posted.clone())
+                .with_movement(reversal),
+        );
+
+        let outcome = ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product])),
+        )
+        .handle(&system(company_id), request(Uuid::now_v7(), posted.id()))
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(outcome, Outcome::Rejected("movement_not_found"));
+        let rejected: TicketStockReversalRejected = decode(&movements.events()[0]);
+        assert_eq!(rejected.code, "movement_not_found");
+    }
+
+    fn unflippable_exit(product: &Product, ticket_id: Uuid, quantity: i64, cost: i64) -> Movement {
+        Movement::new(MovementDraft {
+            company_id: product.company_id(),
+            kind: MovementKind::Exit,
+            origin: MovementOrigin::Ticket(ticket_id),
+            transfer_purpose: None,
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![crate::enterprise::entities::movement::MovementLine::new(
+                product.company_id(),
+                product.id(),
+                None,
+                None,
+                quantity,
+                crate::enterprise::value_objects::movement::line_cost::LineCost::Known(cost),
+            )],
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_movement_that_cannot_be_flipped_is_rejected_as_invalid_and_recorded() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+
+        for (quantity, cost) in [(i64::MIN, 0), (-1, i64::MIN)] {
+            let ticket_id = Uuid::now_v7();
+            let posted = unflippable_exit(&product, ticket_id, quantity, cost);
+            let movements =
+                Arc::new(FakeMovementRepository::default().with_movement(posted.clone()));
+            let request = request(ticket_id, posted.id());
+            let entry = request.inbox;
+
+            let outcome = ReverseTicketStockUseCase::new(
+                movements.clone(),
+                Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            )
+            .handle(&system(company_id), request)
+            .await
+            .unwrap()
+            .data;
+
+            assert_eq!(outcome, Outcome::Rejected("invalid"));
+            let rejected: TicketStockReversalRejected = decode(&movements.events()[0]);
+            assert_eq!(rejected.code, "invalid");
+            assert_eq!(rejected.ticket_id, ticket_id);
+            assert!(movements.recorded(&entry));
+            assert_eq!(movements.stored().len(), 1);
+            assert!(movements.actions().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_movement_of_another_company_is_not_found_even_when_it_was_reversed() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let ticket_id = Uuid::now_v7();
+        let posted = ticket_entry(&product, ticket_id, 1_000);
+        let reversal = Movement::reversal(&posted, Utc::now()).unwrap();
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(posted.clone())
+                .with_movement(reversal),
+        );
+
+        let outcome = ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product])),
+        )
+        .handle(&system(Uuid::now_v7()), request(ticket_id, posted.id()))
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(outcome, Outcome::Rejected("movement_not_found"));
     }
 }

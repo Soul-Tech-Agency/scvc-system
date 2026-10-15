@@ -15,8 +15,7 @@ macro_rules! filter_balances {
     () => {
         " FROM inventory.stock_balances b
           JOIN inventory.products p ON p.id = b.product_id
-          LEFT JOIN inventory.harvests h ON h.id = b.harvest_id
-          WHERE b.company_id = $1 AND p.deleted_at IS NULL AND h.deleted_at IS NULL
+          WHERE b.company_id = $1
             AND ($2::uuid IS NULL OR b.product_id = $2)
             AND ($3::text = 'any' OR ($3 = 'none' AND b.owner_id IS NULL)
                  OR ($3 = 'one' AND b.owner_id = $4))
@@ -164,10 +163,31 @@ mod tests {
         quantity: i64,
         cost: i64,
     ) {
+        enter_from(
+            pool,
+            MovementOrigin::Manual,
+            product,
+            owner_id,
+            harvest_id,
+            quantity,
+            cost,
+        )
+        .await;
+    }
+
+    async fn enter_from(
+        pool: &PgPool,
+        origin: MovementOrigin,
+        product: &Product,
+        owner_id: Option<Uuid>,
+        harvest_id: Option<Uuid>,
+        quantity: i64,
+        cost: i64,
+    ) {
         let movement = Movement::new(MovementDraft {
             company_id: product.company_id(),
             kind: MovementKind::Entry,
-            origin: MovementOrigin::Manual,
+            origin,
             transfer_purpose: None,
             reason: None,
             counterparty_id: None,
@@ -201,7 +221,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn lists_the_balances_with_their_filters_hiding_zeros_and_removed_products(pool: PgPool) {
+    async fn lists_the_balances_with_their_filters_hiding_only_the_zero_ones(pool: PgPool) {
         migrate(&pool).await;
         let company_id = Uuid::now_v7();
         let products = PgProductRepository::new(pool.clone());
@@ -278,7 +298,7 @@ mod tests {
         assert_eq!(without.total, 2);
         assert_eq!(in_harvest.items[0].owner_id(), Some(joao));
         assert_eq!(fuel.items[0].value(), 1_830_000);
-        assert_eq!(zeros.total, 3);
+        assert_eq!(zeros.total, 4);
 
         let quantities = repository
             .quantities_by_harvest(company_id, soybean.id(), Some(joao))
@@ -346,7 +366,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "defect: the list hides the stock an input purchase put into a product removed meanwhile"]
     async fn the_stock_of_a_product_removed_meanwhile_still_shows_in_the_list(pool: PgPool) {
         migrate(&pool).await;
         let company_id = Uuid::now_v7();
@@ -358,7 +377,16 @@ mod tests {
             .unwrap();
         diesel.remove();
         products.save(&diesel, &action(diesel.id())).await.unwrap();
-        enter(&pool, &diesel, None, None, 1_000, 600).await;
+        enter_from(
+            &pool,
+            MovementOrigin::InputPurchase(Uuid::now_v7()),
+            &diesel,
+            None,
+            None,
+            1_000,
+            600,
+        )
+        .await;
 
         let listed = PgStockBalanceRepository::new(pool.clone())
             .list(
@@ -370,5 +398,168 @@ mod tests {
             .unwrap();
 
         assert_eq!(listed.total, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_stock_a_reversal_puts_back_into_a_removed_harvest_still_shows_in_the_list(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        let mut harvest = soybean_harvest(company_id);
+        PgProductRepository::new(pool.clone())
+            .register(&soybean, &action(soybean.id()))
+            .await
+            .unwrap();
+        let harvests = PgHarvestRepository::new(pool.clone());
+        harvests
+            .register(&harvest, &action(harvest.id()))
+            .await
+            .unwrap();
+        let joao = Uuid::now_v7();
+        let movements = PgMovementRepository::new(pool.clone());
+        let line = |quantity| {
+            MovementLine::new(
+                company_id,
+                soybean.id(),
+                Some(joao),
+                Some(harvest.id()),
+                quantity,
+                LineCost::Known(0),
+            )
+        };
+        let draft = |kind, lines| MovementDraft {
+            company_id,
+            kind,
+            origin: MovementOrigin::Manual,
+            transfer_purpose: None,
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines,
+        };
+        let entry = Movement::new(draft(MovementKind::Entry, vec![line(100)])).unwrap();
+        let exit = Movement::new(draft(MovementKind::Exit, vec![line(-100)])).unwrap();
+        for movement in [entry, exit] {
+            movements
+                .register(&[movement], None, &records)
+                .await
+                .unwrap();
+        }
+        harvest.remove();
+        harvests
+            .save(&harvest, &action(harvest.id()))
+            .await
+            .unwrap();
+        let repository = PgStockBalanceRepository::new(pool.clone());
+        let page = PageRequest::new(None, None).unwrap();
+        let hidden = repository
+            .list(company_id, &StockBalanceFilter::default(), &page)
+            .await
+            .unwrap();
+
+        let exits = movements
+            .list(
+                company_id,
+                &crate::application::repositories::traits::movement_repository::MovementFilter {
+                    kind: Some(MovementKind::Exit),
+                    ..Default::default()
+                },
+                &page,
+            )
+            .await
+            .unwrap();
+        let reversal = Movement::reversal(&exits.items[0], Utc::now()).unwrap();
+        movements
+            .register(&[reversal], None, &records)
+            .await
+            .unwrap();
+        let shown = repository
+            .list(company_id, &StockBalanceFilter::default(), &page)
+            .await
+            .unwrap();
+        let in_harvest = repository
+            .list(
+                company_id,
+                &StockBalanceFilter {
+                    harvest: HarvestScope::Harvest(harvest.id()),
+                    ..StockBalanceFilter::default()
+                },
+                &page,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(hidden.total, 0);
+        assert_eq!(shown.total, 1);
+        assert_eq!(shown.items[0].harvest_id(), Some(harvest.id()));
+        assert_eq!(shown.items[0].quantity(), 100);
+        assert_eq!(in_harvest.total, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_total_and_the_pages_count_the_removed_products_too(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let products = PgProductRepository::new(pool.clone());
+        let mut stocked = Vec::new();
+        let template = diesel(company_id);
+        for (index, name) in ["Diesel A", "Diesel B", "Diesel C"].into_iter().enumerate() {
+            let product =
+                Product::new(company_id, name, *template.category(), template.unit()).unwrap();
+            products
+                .register(&product, &action(product.id()))
+                .await
+                .unwrap();
+            let removed_later = index == 1;
+            let origin = if removed_later {
+                MovementOrigin::InputPurchase(Uuid::now_v7())
+            } else {
+                MovementOrigin::Manual
+            };
+            enter_from(&pool, origin, &product, None, None, 10, 5).await;
+            if removed_later {
+                sqlx::query("UPDATE inventory.products SET deleted_at = now() WHERE id = $1")
+                    .bind(product.id())
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+            stocked.push(product);
+        }
+        let repository = PgStockBalanceRepository::new(pool.clone());
+
+        let first = repository
+            .list(
+                company_id,
+                &StockBalanceFilter::default(),
+                &PageRequest::new(Some(1), Some(2)).unwrap(),
+            )
+            .await
+            .unwrap();
+        let second = repository
+            .list(
+                company_id,
+                &StockBalanceFilter::default(),
+                &PageRequest::new(Some(2), Some(2)).unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(first.total, 3);
+        assert_eq!(second.total, 3);
+        let ids: Vec<Uuid> = first
+            .items
+            .iter()
+            .chain(&second.items)
+            .map(|balance| balance.product_id())
+            .collect();
+        assert_eq!(
+            ids,
+            stocked.iter().map(Product::id).collect::<Vec<_>>(),
+            "ordered by product name, the removed one in its place"
+        );
     }
 }

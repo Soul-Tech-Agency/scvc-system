@@ -7,8 +7,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    HARVEST_NOT_FOUND, INSUFFICIENT_STOCK, OWNER_NOT_FOUND, Outcome, PRODUCT_NOT_FOUND,
-    movement_action, movement_registered, not_after_now,
+    HARVEST_NOT_FOUND, INSUFFICIENT_STOCK, INVALID, OWNER_NOT_FOUND, Outcome, PRODUCT_NOT_FOUND,
+    movement_action, movement_registered, not_after_now, unavailable_code,
 };
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
@@ -64,6 +64,13 @@ impl RegisterPurchaseTransferUseCase {
     ) -> Result<RegisterPurchaseTransferResponse, UseCaseError> {
         require_system(actor)?;
         let company_id = actor.company_id();
+        let Some(taken) = request
+            .quantity
+            .checked_neg()
+            .filter(|_| request.quantity > 0)
+        else {
+            return self.reject(actor, &request, INVALID).await;
+        };
 
         let Some(product) = self
             .product_repository
@@ -96,7 +103,7 @@ impl RegisterPurchaseTransferUseCase {
         } else {
             (LineCost::Average, LineCost::FromOrigin)
         };
-        let movement = Movement::new(MovementDraft {
+        let Ok(movement) = Movement::new(MovementDraft {
             company_id,
             kind: MovementKind::Transfer,
             origin: MovementOrigin::Purchase(request.purchase_id),
@@ -111,7 +118,7 @@ impl RegisterPurchaseTransferUseCase {
                     product.id(),
                     Some(request.producer_id),
                     request.harvest_id,
-                    -request.quantity,
+                    taken,
                     from_cost,
                 ),
                 MovementLine::new(
@@ -123,7 +130,9 @@ impl RegisterPurchaseTransferUseCase {
                     to_cost,
                 ),
             ],
-        })?;
+        }) else {
+            return self.reject(actor, &request, INVALID).await;
+        };
 
         let category = product.category().category();
         let records = |saved: &[Movement]| MovementRecords {
@@ -148,6 +157,9 @@ impl RegisterPurchaseTransferUseCase {
             Registration::Registered(saved) => Ok(RegisterPurchaseTransferResponse {
                 data: Outcome::Registered(saved),
             }),
+            Registration::Unavailable(entity) => {
+                self.reject(actor, &request, unavailable_code(entity)).await
+            }
             Registration::InsufficientStock => {
                 self.reject(actor, &request, INSUFFICIENT_STOCK).await
             }
@@ -383,5 +395,105 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("system"))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_quantity_that_is_not_positive_is_rejected_as_invalid_and_recorded() {
+        let purchase = purchase(10_000);
+
+        for quantity in [0, -5, i64::MIN] {
+            let request = request(&purchase, quantity);
+            let entry = request.inbox;
+
+            assert_eq!(
+                register(&purchase, request).await,
+                Outcome::Rejected("invalid")
+            );
+            let rejected: PurchaseRejected = decode(purchase.movements.events().last().unwrap());
+            assert_eq!(rejected.code, "invalid");
+            assert!(purchase.movements.recorded(&entry));
+        }
+        assert!(purchase.movements.stored().is_empty());
+    }
+
+    fn with_stale_references(
+        purchase: &Purchase,
+        removed_product: bool,
+        removed_harvest: bool,
+    ) -> (Arc<FakeMovementRepository>, RegisterPurchaseTransferUseCase) {
+        let mut product = purchase.soybean.clone();
+        let mut harvest = purchase.harvest.clone();
+        if removed_product {
+            product.remove();
+        }
+        if removed_harvest {
+            harvest.remove();
+        }
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_balance(
+                    (
+                        purchase.company_id,
+                        purchase.soybean.id(),
+                        Some(purchase.producer),
+                        Some(purchase.harvest.id()),
+                    ),
+                    10_000,
+                    0,
+                )
+                .with_products(&[product])
+                .with_harvests(&[harvest]),
+        );
+        let usecase = RegisterPurchaseTransferUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![purchase.soybean.clone()])),
+            Arc::new(FakeHarvestRepository::with(vec![purchase.harvest.clone()])),
+            Arc::new(FakePartnerDirectory::default().with(
+                purchase.company_id,
+                purchase.producer,
+                "João",
+            )),
+        );
+        (movements, usecase)
+    }
+
+    #[tokio::test]
+    async fn a_product_or_harvest_removed_meanwhile_answers_its_code_and_moves_nothing() {
+        let purchase = purchase(10_000);
+
+        for (removed_product, removed_harvest, code) in [
+            (true, false, "product_not_found"),
+            (false, true, "harvest_not_found"),
+        ] {
+            let (movements, usecase) =
+                with_stale_references(&purchase, removed_product, removed_harvest);
+            let request = request(&purchase, 8_000);
+            let (purchase_id, entry) = (request.purchase_id, request.inbox);
+
+            let outcome = usecase
+                .handle(&system(purchase.company_id), request)
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(outcome, Outcome::Rejected(code));
+            let events = movements.events();
+            assert_eq!(events.len(), 1);
+            let rejected: PurchaseRejected = decode(&events[0]);
+            assert_eq!(rejected.code, code);
+            assert_eq!(rejected.purchase_id, purchase_id);
+            assert!(movements.recorded(&entry));
+            assert!(movements.stored().is_empty());
+            assert!(movements.actions().is_empty());
+            assert_eq!(
+                movements.balance((
+                    purchase.company_id,
+                    purchase.soybean.id(),
+                    Some(purchase.producer),
+                    Some(purchase.harvest.id())
+                )),
+                (10_000, 0)
+            );
+        }
     }
 }

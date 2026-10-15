@@ -915,4 +915,149 @@ mod tests {
         let (_, movements) = api.owner(Method::GET, "/movements", None).await;
         assert_eq!(movements["meta"]["total"], 0);
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_destination_company_that_does_not_exist_answers_like_one_the_user_cannot_use(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (matriz, filial, ghost) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let user_id = Uuid::now_v7();
+        let router = router(
+            pool.clone(),
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(FakeMembershipDirectory::default()),
+            Arc::new(
+                FakeCompanyDirectory::default()
+                    .with(matriz, "11222333000181")
+                    .with(filial, "11222333000262"),
+            ),
+        );
+        let api = Api {
+            router,
+            company_id: matriz,
+            user_id,
+            joao: Uuid::now_v7(),
+        };
+        let diesel = api
+            .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
+            .await;
+        api.created(
+            "/movements",
+            json!({ "kind": "entry", "lines": [{ "product_id": diesel["id"], "quantity": 1_000, "cost": 600 }] }),
+        )
+        .await;
+        let transfer_to = |company: Uuid| {
+            api.owner(
+                Method::POST,
+                "/movements",
+                Some(json!({
+                    "kind": "transfer",
+                    "lines": [
+                        { "product_id": diesel["id"], "quantity": 100 },
+                        { "company_id": company, "product_id": Uuid::now_v7(), "quantity": 100 }
+                    ]
+                })),
+            )
+        };
+
+        let (existing_status, existing_body) = transfer_to(filial).await;
+        let (ghost_status, ghost_body) = transfer_to(ghost).await;
+
+        assert_eq!(existing_status, StatusCode::FORBIDDEN);
+        assert_eq!(ghost_status, StatusCode::FORBIDDEN);
+        assert_eq!(ghost_body["error"]["code"], "forbidden");
+        assert_eq!(ghost_body, existing_body);
+        let (_, movements) = api.owner(Method::GET, "/movements", None).await;
+        assert_eq!(movements["meta"]["total"], 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "defect: an entry that overflows the balance's bigint answers 500 instead of a 422"]
+    async fn an_entry_that_would_overflow_the_balance_is_refused_as_invalid(pool: PgPool) {
+        let api = api(&pool).await;
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        let entry = json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "quantity": i64::MAX }] });
+        api.created("/movements", entry.clone()).await;
+
+        let (status, body) = api.owner(Method::POST, "/movements", Some(entry)).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        let (_, movements) = api.owner(Method::GET, "/movements", None).await;
+        assert_eq!(movements["meta"]["total"], 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_stock_an_input_purchase_put_into_a_removed_product_still_shows_with_its_names(
+        pool: PgPool,
+    ) {
+        use crate::application::repositories::traits::movement_repository::{
+            MovementRecords, MovementRepository,
+        };
+        use crate::enterprise::entities::movement::{Movement, MovementDraft, MovementLine};
+        use crate::enterprise::value_objects::movement::line_cost::LineCost;
+        use crate::enterprise::value_objects::movement::origin::MovementOrigin;
+        use crate::infra::database::movement_repository::PgMovementRepository;
+        use shared_kernel::value_objects::MovementKind;
+
+        let api = api(&pool).await;
+        let diesel = api
+            .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
+            .await;
+        let product_id: Uuid = diesel["id"].as_str().unwrap().parse().unwrap();
+        let (status, _) = api
+            .owner(Method::DELETE, &format!("/products/{product_id}"), None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let entry = Movement::new(MovementDraft {
+            company_id: api.company_id,
+            kind: MovementKind::Entry,
+            origin: MovementOrigin::InputPurchase(Uuid::now_v7()),
+            transfer_purpose: None,
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: chrono::Utc::now(),
+            lines: vec![MovementLine::new(
+                api.company_id,
+                product_id,
+                None,
+                None,
+                2_000,
+                LineCost::Known(1_200),
+            )],
+        })
+        .unwrap();
+        let records = |_: &[Movement]| MovementRecords {
+            actions: Vec::new(),
+            events: Vec::new(),
+        };
+        PgMovementRepository::new(pool.clone())
+            .register(&[entry], None, &records)
+            .await
+            .unwrap();
+
+        let (status, listed) = api.owner(Method::GET, "/stock-balances", None).await;
+        let (_, with_filter) = api
+            .owner(
+                Method::GET,
+                &format!("/stock-balances?product_id={product_id}&category=fuel"),
+                None,
+            )
+            .await;
+        let (_, products) = api.owner(Method::GET, "/products", None).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(listed["meta"]["total"], 1);
+        assert_eq!(listed["data"][0]["product_name"], "Diesel S10");
+        assert_eq!(listed["data"][0]["category"], "fuel");
+        assert_eq!(listed["data"][0]["subcategory"], "diesel_s10");
+        assert_eq!(listed["data"][0]["unit"], "liter");
+        assert_eq!(listed["data"][0]["quantity"], 2_000);
+        assert_eq!(listed["data"][0]["average_cost"], 600);
+        assert_eq!(with_filter["meta"]["total"], 1);
+        assert_eq!(products["meta"]["total"], 0);
+    }
 }

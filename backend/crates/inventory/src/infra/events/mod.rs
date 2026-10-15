@@ -536,5 +536,177 @@ mod tests {
             assert_eq!(purges[0]["payload"]["after"]["movements"], 1);
             assert_eq!(purges[0]["payload"]["after"]["products"], 2);
         }
+
+        #[sqlx::test(migrations = false)]
+        async fn quantities_that_are_not_positive_are_answered_invalid_once_and_write_nothing(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            let tickets: Vec<TicketStockRequested> = [0, -1, i64::MIN]
+                .into_iter()
+                .map(|grams| world.ticket(TicketStockKind::Entry, grams))
+                .collect();
+            let purchases: Vec<PurchaseRegistered> = [0, -5, i64::MIN]
+                .into_iter()
+                .map(|quantity| PurchaseRegistered {
+                    purchase_id: Uuid::now_v7(),
+                    company_id: world.company_id,
+                    producer_id: world.joao,
+                    product_id: world.soybean.id(),
+                    harvest_id: None,
+                    quantity,
+                    occurred_at: Utc::now(),
+                })
+                .collect();
+
+            for ticket in &tickets {
+                world.deliver(ticket).await;
+            }
+            for purchase in &purchases {
+                world.deliver(purchase).await;
+            }
+
+            let rejected = world.published::<TicketStockRejected>().await;
+            assert_eq!(
+                rejected
+                    .iter()
+                    .map(|event| (event.ticket_id, event.code.as_str()))
+                    .collect::<Vec<_>>(),
+                tickets
+                    .iter()
+                    .map(|ticket| (ticket.ticket_id, "invalid"))
+                    .collect::<Vec<_>>()
+            );
+            let refused = world.published::<PurchaseRejected>().await;
+            assert_eq!(
+                refused
+                    .iter()
+                    .map(|event| (event.purchase_id, event.code.as_str()))
+                    .collect::<Vec<_>>(),
+                purchases
+                    .iter()
+                    .map(|purchase| (purchase.purchase_id, "invalid"))
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(world.movements().await.total, 0);
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (0, 0)
+            );
+            let inbox: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.inbox")
+                .fetch_one(&world.pool)
+                .await
+                .unwrap();
+            assert_eq!(inbox, 6);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn an_input_purchase_with_an_invalid_item_fails_every_time_and_enters_nothing(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            let subscriber = world
+                .subscribers
+                .iter()
+                .find(|subscriber| {
+                    subscriber.event_type()
+                        == <InputPurchaseRegistered as shared_kernel::events::Event>::TYPE
+                })
+                .unwrap();
+
+            for (quantity, cost) in [(0, 10), (-3, 10), (i64::MIN, 0), (5, -1)] {
+                let purchase = InputPurchaseRegistered {
+                    input_purchase_id: Uuid::now_v7(),
+                    company_id: world.company_id,
+                    occurred_at: Utc::now(),
+                    items: vec![
+                        InputPurchaseItem {
+                            product_id: world.diesel.id(),
+                            quantity: 100,
+                            cost: 50,
+                        },
+                        InputPurchaseItem {
+                            product_id: world.diesel.id(),
+                            quantity,
+                            cost,
+                        },
+                    ],
+                };
+                let envelope = EventEnvelope::new(&Caller::system(None), &purchase);
+
+                for _ in 0..2 {
+                    let error = subscriber.handle(&envelope).await.unwrap_err().to_string();
+                    assert!(
+                        error.ends_with(
+                            "Um item da compra de insumos tem quantidade ou custo inválido."
+                        ),
+                        "{error}"
+                    );
+                }
+            }
+
+            assert_eq!(world.movements().await.total, 0);
+            assert_eq!(world.balance(&world.diesel, None).await, (0, 0));
+            let inbox: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.inbox")
+                .fetch_one(&world.pool)
+                .await
+                .unwrap();
+            assert_eq!(inbox, 0);
+            assert!(world.published::<MovementRegistered>().await.is_empty());
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_removed_product_refuses_a_ticket_and_a_purchase_but_takes_an_input_purchase(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            let mut soybean = world.soybean.clone();
+            let mut diesel = world.diesel.clone();
+            soybean.remove();
+            diesel.remove();
+            let products = PgProductRepository::new(world.pool.clone());
+            products
+                .save(&soybean, &action(soybean.id()))
+                .await
+                .unwrap();
+            products.save(&diesel, &action(diesel.id())).await.unwrap();
+            let ticket = world.ticket(TicketStockKind::Entry, 1_000);
+            let purchase = PurchaseRegistered {
+                purchase_id: Uuid::now_v7(),
+                company_id: world.company_id,
+                producer_id: world.joao,
+                product_id: world.soybean.id(),
+                harvest_id: None,
+                quantity: 10,
+                occurred_at: Utc::now(),
+            };
+            let input = InputPurchaseRegistered {
+                input_purchase_id: Uuid::now_v7(),
+                company_id: world.company_id,
+                occurred_at: Utc::now(),
+                items: vec![InputPurchaseItem {
+                    product_id: world.diesel.id(),
+                    quantity: 100,
+                    cost: 50,
+                }],
+            };
+
+            world.deliver(&ticket).await;
+            world.deliver(&purchase).await;
+            world.deliver(&input).await;
+
+            let rejected = world.published::<TicketStockRejected>().await;
+            assert_eq!(rejected.len(), 1);
+            assert_eq!(rejected[0].code, "product_not_found");
+            let refused = world.published::<PurchaseRejected>().await;
+            assert_eq!(refused.len(), 1);
+            assert_eq!(refused[0].code, "product_not_found");
+            assert_eq!(world.movements().await.total, 1);
+            assert_eq!(world.balance(&world.diesel, None).await, (100, 50));
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (0, 0)
+            );
+        }
     }
 }

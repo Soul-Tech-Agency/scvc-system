@@ -199,7 +199,7 @@ Example: the company buys 2,000 L of diesel for R$ 12.000,00, then 1,000 L for R
 
 ## Input purchases
 
-`finance` registers purchases of supplies and publishes `InputPurchaseRegistered` (see Events). `RegisterInputPurchaseEntriesUseCase` registers one `Entry` per item, with origin `InputPurchase(input_purchase_id)`, the event's `occurred_at`, and one line in the company's own stock (`owner_id` is `None`) with the item's `quantity` and `cost`, all in one transaction. The purchase already happened, so it registers them even if a product was removed since.
+`finance` registers purchases of supplies and publishes `InputPurchaseRegistered` (see Events). `RegisterInputPurchaseEntriesUseCase` registers one `Entry` per item, with origin `InputPurchase(input_purchase_id)`, the event's `occurred_at`, and one line in the company's own stock (`owner_id` is `None`) with the item's `quantity` and `cost`, all in one transaction. The purchase already happened, so it registers them even if a product was removed since. An item whose `quantity` isn't positive or whose `cost` is negative fails the event with a fixed error ("Um item da compra de insumos tem quantidade ou custo inválido."), registering nothing: there is no rejection event for input purchases, so the event is retried until it fails for good, to be investigated.
 
 A purchase typed wrong is undone by reversing any of its entries (see Reversing a movement): all of its entries are reversed together, or none if the stock no longer has them all (`insufficient_stock`). `finance` then cancels the purchase.
 
@@ -207,7 +207,7 @@ A purchase typed wrong is undone by reversing any of its entries (see Reversing 
 
 A grain purchase is registered in `finance`, with its price and payment, which publishes `PurchaseRegistered`. `RegisterPurchaseTransferUseCase` carries it out: a `Transfer` with purpose `Purchase`, origin `Purchase(purchase_id)`, and the event's `occurred_at`, whose lines take the event's `quantity` from `(producer_id, harvest_id)` and add it to the company's own stock in the same harvest.
 
-- It checks, in this order, and at the first failure answers `PurchaseRejected` with the code: the product exists in the company and isn't removed (`product_not_found`); the producer exists in the company (`owner_not_found`, `PartnerDirectory`); the harvest, when set, exists and is of the product's crop (`harvest_not_found`); the producer has the quantity (`insufficient_stock`). An answer without a movement writes only the inbox entry and the event, with `outbox::enqueue_events`, as for tickets.
+- It checks, in this order, and at the first failure answers `PurchaseRejected` with the code: the `quantity` is positive (`invalid`); the product exists in the company and isn't removed (`product_not_found`); the producer exists in the company (`owner_not_found`, `PartnerDirectory`); the harvest, when set, exists and is of the product's crop (`harvest_not_found`); the producer has the quantity (`insufficient_stock`). An answer without a movement writes only the inbox entry and the event, with `outbox::enqueue_events`, as for tickets.
 - A purchase registered by mistake is undone by reversing its transfer (see Reversing a movement).
 
 ## Transfer purposes
@@ -245,13 +245,14 @@ A `Transfer` whose destination line is in another company moves stock from the a
 `weighing` asks for the entry or exit of each ticket with `TicketStockRequested`, and for its reversal with `TicketStockReversalRequested` (payloads in Events). The subscribers call these usecases with `Actor::system(event.request_id, company_id)`.
 
 `PostTicketStockUseCase`:
-1. It checks, in this order, and at the first failure answers `TicketStockRejected` with the code: the product exists in the company and isn't removed (`product_not_found`); it is measured in kilograms (`product_unit_not_kilogram`); the owner exists in the company, checked with `PartnerDirectory` (`owner_not_found`); for a `Grain` product, the event's `harvest_id`, when set, is a harvest of the company of the product's crop, not removed (`harvest_not_found`).
+1. It checks, in this order, and at the first failure answers `TicketStockRejected` with the code: `quantity_grams` is positive (`invalid`); the product exists in the company and isn't removed (`product_not_found`); it is measured in kilograms (`product_unit_not_kilogram`); the owner exists in the company, checked with `PartnerDirectory` (`owner_not_found`); for a `Grain` product, the event's `harvest_id`, when set, is a harvest of the company of the product's crop, not removed (`harvest_not_found`).
 2. Otherwise, it registers the `Entry` or `Exit` (origin `Ticket(ticket_id)`; `occurred_at` = the event's, or now if that is in the future; for an `Exit`, `counterparty_id` = the event's; one line with the product, the owner, `quantity_grams` with the kind's sign, and, for a `Grain` product, the event's `harvest_id` or else the one Harvests gives) and answers `TicketStockPosted` with the movement's id, in the same transaction. If an `Exit` hits `insufficient_stock` (see Concurrency), the movement is not written, and it answers `TicketStockRejected` with that code.
 
 `ReverseTicketStockUseCase`:
-1. If the movement in `movement_id` was already reversed, it answers `TicketStockReversed` with that reversal's id and does nothing else.
-2. It checks that the movement is an `Entry` or `Exit` with origin `Ticket` of that ticket in the company (`movement_not_found`) and that its product isn't removed (`product_not_found`), and answers `TicketStockReversalRejected` with the code at the first failure.
-3. Otherwise, it registers the `Reversal` (origin `Reversal(movement_id)`; `occurred_at` = now) and answers `TicketStockReversed` with the reversal's id, in the same transaction. Reversing an `Entry` takes the quantity back out of the owner's balance: if it hits `insufficient_stock`, nothing is written, and it answers `TicketStockReversalRejected` with that code.
+1. It checks that the movement is an `Entry` or `Exit` with origin `Ticket` of that ticket in the company, and answers `TicketStockReversalRejected` with `movement_not_found` otherwise.
+2. If that movement was already reversed, it answers `TicketStockReversed` with that reversal's id and does nothing else.
+3. It checks that the movement's product isn't removed, and answers `TicketStockReversalRejected` with `product_not_found` otherwise. A reversal that can't be built from the stored lines answers `invalid`.
+4. Otherwise, it registers the `Reversal` (origin `Reversal(movement_id)`; `occurred_at` = now) and answers `TicketStockReversed` with the reversal's id, in the same transaction. Reversing an `Entry` takes the quantity back out of the owner's balance: if it hits `insufficient_stock`, nothing is written, and it answers `TicketStockReversalRejected` with that code.
 
 An answer without a movement changes no data: it writes only the inbox entry and the event, with `outbox::enqueue_events` and no `ActionPerformed`. `weighing` records the result on the ticket.
 
@@ -316,7 +317,7 @@ The standard routes (`/products`, `/harvests`, `/movements`, `/stock-balances`),
 - Stock responses embed what the screens show: each movement line and each balance carries its product's `product_name`, `category`, `subcategory`, and `unit`, the owner's `owner_name` (`PartnerDirectory.names`), and the `harvest_name`; a movement also carries `counterparty_name` and `used_in_harvest_name`. Names come only for the lines of the active company: a line in another company carries only its ids. A removed product or harvest keeps its name; a partner `party` no longer finds has `owner_name` `null`.
 - The categories, sub-items, and allowed units are bundled in the frontend; the API validates them (`invalid` on `category`, `subcategory`, or `unit`).
 - `GET /stock-balances` and `GET /movements` take `company_stock=true` (only the company's own stock) and `without_harvest=true` (only stock without harvest) besides `owner_id` and `harvest_id`; an `owner_id` with `company_stock`, or a `harvest_id` with `without_harvest`, is `invalid`. In movements, `product_id`, the owner, and the harvest match one same line of the active company; `from` and `to` are ISO 8601 times with an offset on `occurred_at`, both included; `origin_id` needs `origin`.
-- Balances at zero are hidden unless `include_zero=true`. Each balance has its `value` in cents and its `average_cost` in cents per kilogram, liter, or unit (rounded half up), `null` for grain and for an empty balance. They are ordered by product name, then product, owner, and harvest (`None` first).
+- Balances at zero are hidden unless `include_zero=true`. A balance shows whatever the removal of its product or harvest (e.g., the stock an input purchase puts into a product removed since), with their names. Each balance has its `value` in cents and its `average_cost` in cents per kilogram, liter, or unit (rounded half up), `null` for grain and for an empty balance. They are ordered by product name, then product, owner, and harvest (`None` first).
 - Movements are ordered by `created_at DESC, id DESC`. A movement carries `reversed_by_id`, the reversal that undid it; a reversal's `origin_id` is the movement it undid.
 - `POST /movements` takes `kind`, `transfer_purpose`, `direction`, `reason`, `counterparty_id`, `used_in_harvest_id`, `occurred_at`, and `lines`: one line, or two for a transfer (the origin, then the destination), each with `company_id` (only on a destination in another company), `product_id`, `owner_id`, `harvest_id`, a positive `quantity`, and `cost` (only on an entry or an increase of a product outside `Grain`). The kind and `direction` give the signs. An `invalid` error on a line names its field as `lines.<index>.<field>` (`lines.1.quantity`).
 - `POST /movements/{id}/reverse` has no body and answers the reversed movement, with its `reversed_by_id`.
@@ -341,7 +342,9 @@ The codes this module answers besides the kernel's (see Errors in `backend/CLAUD
 | `movement_not_reversible` | 422 | Este movimento não pode ser estornado. | `reverse` of a movement that isn't reversible or already was |
 | `companies_not_same_owner` | 422 | A companhia de destino não é do mesmo dono. Entre donos diferentes, o grão vai como venda. | a transfer to a company of another owner |
 
-A product, harvest, partner, or destination company that doesn't exist where the request says answers 404 `not_found`. Two requests at the same time can still get the kernel's generic 409 `conflict` from a unique index or the harvests' exclusion constraint.
+A product, harvest, or partner that doesn't exist where the request says answers 404 `not_found`. A destination company that doesn't exist, or where the user lacks `movement:create`, answers 403 `forbidden`, so the answer never tells whether a company exists.
+
+The answers to `weighing` and `finance` (`TicketStockRejected`, `TicketStockReversalRejected`, `PurchaseRejected`) carry the codes of Tickets and Purchases, plus `invalid` for an event whose quantity isn't positive. Two requests at the same time can still get the kernel's generic 409 `conflict` from a unique index, the harvests' exclusion constraint, or a removal that finds the stock a movement just put in (see Concurrency).
 
 ## Concurrency
 
@@ -353,6 +356,7 @@ Each line updates its balance with a single atomic SQL statement, never read and
 - A movement with two lines touches two balances. Update them in a consistent order, by `(company_id, product_id, owner_id, harvest_id)` with `None` first, so that two opposite transfers can't deadlock.
 - For a product outside `Grain`, the same statements update `value`: an increase adds the cost; a decrease computes the cost from the row's `quantity` and `value` before the update, takes it out (setting `value` to 0 when the quantity reaches 0), and returns it.
 - `stock_balances` also has `CHECK (quantity >= 0)` and `CHECK (value >= 0)` as a safety net.
+- Removing a product or a harvest locks its row (`FOR UPDATE`) and checks its balances in the same transaction. A movement locks the rows of its lines' products and harvests (`FOR SHARE`, in id order) before touching the balances and, unless it is an input purchase's entry or a reversal, writes nothing when one of them was removed meanwhile (`not_found` for a request, `product_not_found` or `harvest_not_found` for an event). So a product or harvest with stock is never removed by a removal running at the same time as a movement.
 
 ## Ports
 

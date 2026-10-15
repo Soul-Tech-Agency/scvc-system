@@ -4,7 +4,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::InboxEntry;
 use shared_kernel::value_objects::MovementKind;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{Outcome, insufficient_stock, movement_action, movement_registered, not_after_now};
@@ -69,6 +69,19 @@ impl RegisterInputPurchaseEntriesUseCase {
             });
         }
 
+        if request
+            .items
+            .iter()
+            .any(|item| item.quantity <= 0 || item.cost < 0)
+        {
+            return Err(DomainError::Invalid {
+                field: "items",
+                message: "Um item da compra de insumos tem quantidade ou custo inválido."
+                    .to_string(),
+            }
+            .into());
+        }
+
         let ids: Vec<Uuid> = request.items.iter().map(|item| item.product_id).collect();
         let products: HashMap<Uuid, _> = self
             .product_repository
@@ -126,6 +139,7 @@ impl RegisterInputPurchaseEntriesUseCase {
                 Registration::Registered(saved) => Outcome::Registered(saved),
                 Registration::AlreadyProcessed => Outcome::Duplicate,
                 Registration::InsufficientStock => return Err(insufficient_stock()),
+                Registration::Unavailable(entity) => return Err(UseCaseError::NotFound(entity)),
             },
         })
     }
@@ -286,5 +300,113 @@ mod tests {
             .await,
             Err(UseCaseError::Forbidden("system"))
         ));
+    }
+
+    #[tokio::test]
+    async fn an_item_with_a_quantity_not_positive_or_a_negative_cost_fails_with_a_fixed_error() {
+        let company_id = Uuid::now_v7();
+        let diesel = diesel(company_id);
+        let movements = Arc::new(FakeMovementRepository::default());
+        let usecase = RegisterInputPurchaseEntriesUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![diesel.clone()])),
+        );
+
+        for (quantity, cost) in [(0, 5), (-1, 5), (i64::MIN, 0), (10, -1)] {
+            let request = request(vec![
+                InputPurchaseItemInput {
+                    product_id: diesel.id(),
+                    quantity: 10,
+                    cost: 5,
+                },
+                InputPurchaseItemInput {
+                    product_id: diesel.id(),
+                    quantity,
+                    cost,
+                },
+            ]);
+            let entry = request.inbox;
+
+            match usecase.handle(&system(company_id), request).await {
+                Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                    assert_eq!(field, "items");
+                    assert_eq!(
+                        message,
+                        "Um item da compra de insumos tem quantidade ou custo inválido."
+                    );
+                }
+                other => panic!("expected a fixed invalid error, got {:?}", other.err()),
+            }
+            assert!(!movements.recorded(&entry));
+        }
+        assert!(movements.stored().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_entry_for_a_product_removed_meanwhile_is_still_registered() {
+        let company_id = Uuid::now_v7();
+        let diesel = diesel(company_id);
+        let mut removed = diesel.clone();
+        removed.remove();
+        let movements = Arc::new(FakeMovementRepository::default().with_products(&[removed]));
+        let usecase = RegisterInputPurchaseEntriesUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![diesel.clone()])),
+        );
+
+        let outcome = usecase
+            .handle(
+                &system(company_id),
+                request(vec![InputPurchaseItemInput {
+                    product_id: diesel.id(),
+                    quantity: 10,
+                    cost: 5,
+                }]),
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(matches!(outcome, Outcome::Registered(entries) if entries.len() == 1));
+        assert_eq!(
+            movements.balance((company_id, diesel.id(), None, None)),
+            (10, 5)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_zero_cost_is_valid_and_an_empty_purchase_is_only_recorded() {
+        let company_id = Uuid::now_v7();
+        let diesel = diesel(company_id);
+        let movements = Arc::new(FakeMovementRepository::default());
+        let usecase = RegisterInputPurchaseEntriesUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![diesel.clone()])),
+        );
+
+        let free = usecase
+            .handle(
+                &system(company_id),
+                request(vec![InputPurchaseItemInput {
+                    product_id: diesel.id(),
+                    quantity: 10,
+                    cost: 0,
+                }]),
+            )
+            .await
+            .unwrap()
+            .data;
+        let empty_request = request(Vec::new());
+        let entry = empty_request.inbox;
+        let empty = usecase
+            .handle(&system(company_id), empty_request)
+            .await
+            .unwrap()
+            .data;
+
+        assert!(matches!(free, Outcome::Registered(entries) if entries.len() == 1));
+        assert_eq!(empty, Outcome::Registered(Vec::new()));
+        assert!(movements.recorded(&entry));
+        assert_eq!(movements.stored().len(), 1);
     }
 }

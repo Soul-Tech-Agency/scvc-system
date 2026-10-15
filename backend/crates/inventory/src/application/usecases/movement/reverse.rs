@@ -410,4 +410,36 @@ mod tests {
             Err(UseCaseError::Forbidden("movement:create"))
         ));
     }
+
+    #[tokio::test]
+    async fn a_movement_of_a_product_removed_since_is_still_reversed() {
+        let company_id = Uuid::now_v7();
+        let mut removed = diesel(company_id);
+        let purchase_id = Uuid::now_v7();
+        let purchased = input_entry(&removed, purchase_id, 1_000, 600);
+        removed.remove();
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_products(std::slice::from_ref(&removed))
+                .with_movement(purchased.clone())
+                .with_balance((company_id, removed.id(), None, None), 1_000, 600),
+        );
+
+        let reversed = usecase(movements.clone(), vec![removed.clone()])
+            .handle(
+                &member(company_id, &["movement:create"]),
+                ReverseMovementRequest { id: purchased.id() },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(reversed.reversed_by_id().is_some());
+        assert_eq!(
+            movements.balance((company_id, removed.id(), None, None)),
+            (0, 0)
+        );
+        let event: MovementRegistered = decode(&movements.events()[0]);
+        assert_eq!(event.category, "fuel");
+    }
 }

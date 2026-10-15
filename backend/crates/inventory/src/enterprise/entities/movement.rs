@@ -76,9 +76,10 @@ impl MovementLine {
                 "O custo do movimento estornado ainda não foi calculado.",
             )
         })?;
+        let out_of_range = || invalid("quantity", "A quantidade está fora do limite.");
         Ok(Self {
-            quantity: -self.quantity,
-            cost: LineCost::Known(-cost),
+            quantity: self.quantity.checked_neg().ok_or_else(out_of_range)?,
+            cost: LineCost::Known(cost.checked_neg().ok_or_else(out_of_range)?),
             ..self.clone()
         })
     }
@@ -288,6 +289,11 @@ impl Movement {
 
     pub fn costs_are_known(&self) -> bool {
         self.lines.iter().all(|line| line.cost.known().is_some())
+    }
+
+    pub fn needs_active_references(&self) -> bool {
+        self.kind != MovementKind::Reversal
+            && !matches!(self.origin, MovementOrigin::InputPurchase(_))
     }
 
     pub fn is_reversible(&self) -> bool {
@@ -1129,5 +1135,62 @@ mod tests {
             Movement::restore(record(settled.lines().to_vec())).unwrap(),
             settled
         );
+    }
+
+    #[test]
+    fn a_reversal_refuses_a_line_that_cannot_be_flipped_without_overflow() {
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+
+        for (quantity, cost) in [(i64::MIN, 0), (-1, i64::MIN)] {
+            let exit = Movement::new(draft(
+                MovementKind::Exit,
+                vec![line(
+                    company_id,
+                    product_id,
+                    None,
+                    quantity,
+                    LineCost::Known(cost),
+                )],
+            ))
+            .unwrap();
+
+            assert_eq!(field_of(Movement::reversal(&exit, Utc::now())), "quantity");
+        }
+        let largest = entry(company_id, product_id, i64::MAX, i64::MAX);
+        let reversal = Movement::reversal(&largest, Utc::now()).unwrap();
+        assert_eq!(reversal.lines()[0].quantity(), -i64::MAX);
+        assert_eq!(reversal.lines()[0].cost(), LineCost::Known(-i64::MAX));
+    }
+
+    #[test]
+    fn only_an_input_purchase_entry_and_a_reversal_ignore_a_removed_reference() {
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+        let manual = entry(company_id, product_id, 10, 5);
+        let with_origin = |origin| {
+            Movement::new(MovementDraft {
+                origin,
+                ..draft(
+                    MovementKind::Entry,
+                    vec![line(company_id, product_id, None, 10, LineCost::Known(5))],
+                )
+            })
+            .unwrap()
+        };
+        let ticket = with_origin(MovementOrigin::Ticket(Uuid::now_v7()));
+        let input = with_origin(MovementOrigin::InputPurchase(Uuid::now_v7()));
+        let reversal = Movement::reversal(&manual, Utc::now()).unwrap();
+        let purchase = Movement::new(MovementDraft {
+            origin: MovementOrigin::Purchase(Uuid::now_v7()),
+            ..transfer(Some(TransferPurpose::Purchase), Some(Uuid::now_v7()), None)
+        })
+        .unwrap();
+
+        assert!(manual.needs_active_references());
+        assert!(ticket.needs_active_references());
+        assert!(purchase.needs_active_references());
+        assert!(!input.needs_active_references());
+        assert!(!reversal.needs_active_references());
     }
 }

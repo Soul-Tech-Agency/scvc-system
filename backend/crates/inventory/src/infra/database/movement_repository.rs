@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -320,6 +320,70 @@ async fn insert_lines(
     Ok(())
 }
 
+async fn active_ids(
+    conn: &mut PgConnection,
+    query: &'static str,
+    ids: Vec<Uuid>,
+) -> Result<HashSet<Uuid>, RepositoryError> {
+    let mut ids = ids;
+    ids.sort();
+    ids.dedup();
+    if ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let rows: Vec<(Uuid, bool)> = sqlx::query_as(query)
+        .bind(&ids)
+        .fetch_all(&mut *conn)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(id, active)| active.then_some(id))
+        .collect())
+}
+
+async fn lock_references(
+    conn: &mut PgConnection,
+    movements: &[Movement],
+) -> Result<Option<&'static str>, RepositoryError> {
+    let lines = || movements.iter().flat_map(|movement| movement.lines());
+    let products = active_ids(
+        conn,
+        "SELECT id, deleted_at IS NULL FROM inventory.products
+         WHERE id = ANY($1) ORDER BY id FOR SHARE",
+        lines().map(MovementLine::product_id).collect(),
+    )
+    .await?;
+    let harvests = active_ids(
+        conn,
+        "SELECT id, deleted_at IS NULL FROM inventory.harvests
+         WHERE id = ANY($1) ORDER BY id FOR SHARE",
+        lines().filter_map(MovementLine::harvest_id).collect(),
+    )
+    .await?;
+
+    for movement in movements
+        .iter()
+        .filter(|movement| movement.needs_active_references())
+    {
+        if movement
+            .lines()
+            .iter()
+            .any(|line| !products.contains(&line.product_id()))
+        {
+            return Ok(Some("product"));
+        }
+        if movement
+            .lines()
+            .iter()
+            .filter_map(MovementLine::harvest_id)
+            .any(|harvest_id| !harvests.contains(&harvest_id))
+        {
+            return Ok(Some("harvest"));
+        }
+    }
+    Ok(None)
+}
+
 async fn apply_lines(
     conn: &mut PgConnection,
     movements: &[Movement],
@@ -509,6 +573,9 @@ impl MovementRepository for PgMovementRepository {
             return Ok(Registration::AlreadyProcessed);
         }
 
+        if let Some(entity) = lock_references(&mut tx, movements).await? {
+            return Ok(Registration::Unavailable(entity));
+        }
         insert_headers(&mut tx, movements).await?;
         let Some(costs) = apply_lines(&mut tx, movements).await? else {
             return Ok(Registration::InsufficientStock);
@@ -553,13 +620,16 @@ mod tests {
     use shared_kernel::value_objects::MovementKind;
 
     use super::*;
+    use crate::application::repositories::traits::harvest_repository::HarvestRepository;
     use crate::application::repositories::traits::movement_repository::MovementRecords;
     use crate::application::repositories::traits::product_repository::ProductRepository;
     use crate::application::repositories::traits::scope::{HarvestScope, OwnerScope};
-    use crate::application::usecases::fixtures::{diesel, inbox, soybean};
+    use crate::application::usecases::fixtures::{diesel, inbox, soybean, soybean_harvest};
+    use crate::enterprise::entities::harvest::Harvest;
     use crate::enterprise::entities::movement::MovementDraft;
     use crate::enterprise::entities::product::Product;
     use crate::enterprise::value_objects::period::Period;
+    use crate::infra::database::harvest_repository::PgHarvestRepository;
     use crate::infra::database::product_repository::PgProductRepository;
     use crate::infra::database::testing::{action, migrate, outbox_types};
 
@@ -1370,5 +1440,603 @@ mod tests {
         assert_eq!(first, Some(60));
         assert_eq!(second, None);
         assert_eq!(left, (50, 30));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removed_product_takes_only_an_input_purchase_entry(pool: PgPool) {
+        migrate(&pool).await;
+        let mut diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        diesel.remove();
+        PgProductRepository::new(pool.clone())
+            .save(&diesel, &action(diesel.id()))
+            .await
+            .unwrap();
+        let repository = PgMovementRepository::new(pool.clone());
+
+        let manual = register(&repository, &entry_of(&diesel, None, 10, 5)).await;
+        let purchased = register(
+            &repository,
+            &movement(
+                MovementKind::Entry,
+                MovementOrigin::InputPurchase(Uuid::now_v7()),
+                vec![line(&diesel, None, 10, LineCost::Known(5))],
+            ),
+        )
+        .await;
+
+        assert_eq!(manual, Registration::Unavailable("product"));
+        assert!(matches!(purchased, Registration::Registered(_)));
+        assert_eq!(balance(&pool, &diesel, None).await, (10, 5));
+        assert_eq!(count(&pool, "inventory.movements").await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removal_and_an_entry_at_the_same_time_never_leave_a_removed_product_with_stock(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let products: Vec<Product> = (0..8)
+            .map(|index| {
+                Product::new(
+                    company_id,
+                    &format!("Diesel {index}"),
+                    crate::enterprise::value_objects::product::category::ProductCategory::new(
+                        "fuel",
+                        Some("diesel_s10"),
+                    )
+                    .unwrap(),
+                    crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit::Liter,
+                )
+                .unwrap()
+            })
+            .collect();
+        stored(&pool, &products.iter().collect::<Vec<_>>()).await;
+
+        let mut tasks = Vec::new();
+        for product in &products {
+            let entry_pool = pool.clone();
+            let entry = entry_of(product, None, 10, 5);
+            tasks.push(tokio::spawn(async move {
+                PgMovementRepository::new(entry_pool)
+                    .register(std::slice::from_ref(&entry), None, &records)
+                    .await
+                    .map(|_| ())
+            }));
+            let remove_pool = pool.clone();
+            let mut removed = product.clone();
+            removed.remove();
+            tasks.push(tokio::spawn(async move {
+                match PgProductRepository::new(remove_pool)
+                    .save(&removed, &action(removed.id()))
+                    .await
+                {
+                    Ok(()) | Err(RepositoryError::Conflict(_)) => Ok(()),
+                    Err(other) => Err(other),
+                }
+            }));
+        }
+        for task in tasks {
+            task.await.unwrap().unwrap();
+        }
+
+        let broken: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM inventory.products p
+             JOIN inventory.stock_balances b ON b.product_id = p.id
+             WHERE p.deleted_at IS NOT NULL AND b.quantity <> 0",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(broken, 0);
+    }
+
+    async fn hold_removal(
+        pool: &PgPool,
+        table: &'static str,
+        id: Uuid,
+    ) -> sqlx::Transaction<'static, sqlx::Postgres> {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE {table} SET deleted_at = now() WHERE id = $1"
+        )))
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx
+    }
+
+    async fn hold_share_lock(
+        pool: &PgPool,
+        table: &'static str,
+        id: Uuid,
+    ) -> sqlx::Transaction<'static, sqlx::Postgres> {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT id FROM {table} WHERE id = $1 FOR SHARE"
+        )))
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        tx
+    }
+
+    fn grain_line(
+        product: &Product,
+        owner_id: Option<Uuid>,
+        harvest_id: Option<Uuid>,
+        quantity: i64,
+    ) -> MovementLine {
+        MovementLine::new(
+            product.company_id(),
+            product.id(),
+            owner_id,
+            harvest_id,
+            quantity,
+            LineCost::Known(0),
+        )
+    }
+
+    async fn stored_harvest(pool: &PgPool, harvest: &Harvest) {
+        PgHarvestRepository::new(pool.clone())
+            .register(harvest, &action(harvest.id()))
+            .await
+            .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_movement_that_waited_for_a_removal_finds_the_product_removed_and_writes_nothing(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let removal = hold_removal(&pool, "inventory.products", diesel.id()).await;
+        let entry = entry_of(&diesel, None, 10, 5);
+        let waiting_pool = pool.clone();
+        let waiting = tokio::spawn(async move {
+            PgMovementRepository::new(waiting_pool)
+                .register(std::slice::from_ref(&entry), None, &records)
+                .await
+                .unwrap()
+        });
+        wait_until_a_statement_waits_for_a_lock(&pool).await;
+
+        removal.commit().await.unwrap();
+
+        assert_eq!(waiting.await.unwrap(), Registration::Unavailable("product"));
+        assert_eq!(count(&pool, "inventory.movements").await, 0);
+        assert_eq!(count(&pool, "inventory.movement_lines").await, 0);
+        assert_eq!(count(&pool, "inventory.stock_balances").await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_movement_that_waited_for_a_removal_finds_the_harvest_removed_and_writes_nothing(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        let harvest = soybean_harvest(company_id);
+        stored(&pool, &[&soybean]).await;
+        stored_harvest(&pool, &harvest).await;
+        let removal = hold_removal(&pool, "inventory.harvests", harvest.id()).await;
+        let entry = movement(
+            MovementKind::Entry,
+            MovementOrigin::Manual,
+            vec![grain_line(&soybean, None, Some(harvest.id()), 10)],
+        );
+        let waiting_pool = pool.clone();
+        let waiting = tokio::spawn(async move {
+            PgMovementRepository::new(waiting_pool)
+                .register(std::slice::from_ref(&entry), None, &records)
+                .await
+                .unwrap()
+        });
+        wait_until_a_statement_waits_for_a_lock(&pool).await;
+
+        removal.commit().await.unwrap();
+
+        assert_eq!(waiting.await.unwrap(), Registration::Unavailable("harvest"));
+        assert_eq!(count(&pool, "inventory.movements").await, 0);
+        assert_eq!(count(&pool, "inventory.stock_balances").await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_input_purchase_entry_and_a_reversal_that_waited_for_a_removal_still_register(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let earlier = settled(
+            &repository,
+            &movement(
+                MovementKind::Entry,
+                MovementOrigin::InputPurchase(Uuid::now_v7()),
+                vec![line(&diesel, None, 40, LineCost::Known(20))],
+            ),
+        )
+        .await;
+        let removal = hold_removal(&pool, "inventory.products", diesel.id()).await;
+        let purchased = movement(
+            MovementKind::Entry,
+            MovementOrigin::InputPurchase(Uuid::now_v7()),
+            vec![line(&diesel, None, 10, LineCost::Known(5))],
+        );
+        let reversal = Movement::reversal(&earlier, Utc::now()).unwrap();
+        let tasks: Vec<_> = [purchased, reversal]
+            .into_iter()
+            .map(|movement| {
+                let pool = pool.clone();
+                tokio::spawn(async move {
+                    PgMovementRepository::new(pool)
+                        .register(std::slice::from_ref(&movement), None, &records)
+                        .await
+                        .unwrap()
+                })
+            })
+            .collect();
+        wait_until_a_statement_waits_for_a_lock(&pool).await;
+
+        removal.commit().await.unwrap();
+
+        for task in tasks {
+            assert!(matches!(task.await.unwrap(), Registration::Registered(_)));
+        }
+        assert_eq!(balance(&pool, &diesel, None).await, (10, 5));
+        assert_eq!(count(&pool, "inventory.movements").await, 3);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_product_removal_that_waited_for_a_movement_finds_its_stock_and_is_refused(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let mut diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let in_progress = hold_share_lock(&pool, "inventory.products", diesel.id()).await;
+        diesel.remove();
+        let removed = diesel.clone();
+        let removing_pool = pool.clone();
+        let removing = tokio::spawn(async move {
+            PgProductRepository::new(removing_pool)
+                .save(&removed, &action(removed.id()))
+                .await
+        });
+        wait_until_a_statement_waits_for_a_lock(&pool).await;
+
+        let mut in_progress = in_progress;
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances (company_id, product_id, quantity, value)
+             VALUES ($1, $2, 10, 5)",
+        )
+        .bind(diesel.company_id())
+        .bind(diesel.id())
+        .execute(&mut *in_progress)
+        .await
+        .unwrap();
+        in_progress.commit().await.unwrap();
+
+        assert!(matches!(
+            removing.await.unwrap(),
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(
+            PgProductRepository::new(pool.clone())
+                .find_by_id(diesel.company_id(), diesel.id())
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_harvest_removal_that_waited_for_a_movement_finds_its_stock_and_is_refused(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let mut harvest = soybean_harvest(Uuid::now_v7());
+        stored_harvest(&pool, &harvest).await;
+        let in_progress = hold_share_lock(&pool, "inventory.harvests", harvest.id()).await;
+        harvest.remove();
+        let removed = harvest.clone();
+        let removing_pool = pool.clone();
+        let removing = tokio::spawn(async move {
+            PgHarvestRepository::new(removing_pool)
+                .save(&removed, &action(removed.id()))
+                .await
+        });
+        wait_until_a_statement_waits_for_a_lock(&pool).await;
+
+        let mut in_progress = in_progress;
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances
+               (company_id, product_id, harvest_id, quantity, value)
+             VALUES ($1, $2, $3, 10, 0)",
+        )
+        .bind(harvest.company_id())
+        .bind(Uuid::now_v7())
+        .bind(harvest.id())
+        .execute(&mut *in_progress)
+        .await
+        .unwrap();
+        in_progress.commit().await.unwrap();
+
+        assert!(matches!(
+            removing.await.unwrap(),
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(
+            PgHarvestRepository::new(pool.clone())
+                .find_by_id(harvest.company_id(), harvest.id())
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_refused_registration_leaves_the_inbox_free_for_the_answer(pool: PgPool) {
+        migrate(&pool).await;
+        let mut diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        diesel.remove();
+        PgProductRepository::new(pool.clone())
+            .save(&diesel, &action(diesel.id()))
+            .await
+            .unwrap();
+        let repository = PgMovementRepository::new(pool.clone());
+        let entry = inbox("inventory.test");
+        let ticket = movement(
+            MovementKind::Entry,
+            MovementOrigin::Ticket(Uuid::now_v7()),
+            vec![line(&diesel, None, 10, LineCost::Known(0))],
+        );
+
+        let refused = repository
+            .register(std::slice::from_ref(&ticket), Some(&entry), &records)
+            .await
+            .unwrap();
+        let first_answer = repository.answer(&entry, &[]).await.unwrap();
+        let second_answer = repository.answer(&entry, &[]).await.unwrap();
+
+        assert_eq!(refused, Registration::Unavailable("product"));
+        assert!(first_answer);
+        assert!(!second_answer);
+        assert_eq!(count(&pool, "inventory.inbox").await, 1);
+        assert_eq!(count(&pool, "inventory.movements").await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_transfer_into_a_removed_product_of_another_company_writes_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let here = diesel(Uuid::now_v7());
+        let mut there = diesel(Uuid::now_v7());
+        stored(&pool, &[&here, &there]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&here, None, 100, 60)).await;
+        there.remove();
+        PgProductRepository::new(pool.clone())
+            .save(&there, &action(there.id()))
+            .await
+            .unwrap();
+
+        let refused = register(
+            &repository,
+            &movement(
+                MovementKind::Transfer,
+                MovementOrigin::Manual,
+                vec![
+                    line(&here, None, -40, LineCost::Average),
+                    line(&there, None, 40, LineCost::FromOrigin),
+                ],
+            ),
+        )
+        .await;
+
+        assert_eq!(refused, Registration::Unavailable("product"));
+        assert_eq!(balance(&pool, &here, None).await, (100, 60));
+        assert_eq!(balance(&pool, &there, None).await, (0, 0));
+        assert_eq!(count(&pool, "inventory.movements").await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removed_harvest_refuses_a_manual_entry_but_takes_a_reversal(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        let mut harvest = soybean_harvest(company_id);
+        stored(&pool, &[&soybean]).await;
+        stored_harvest(&pool, &harvest).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let joao = Some(Uuid::now_v7());
+        let harvest_id = Some(harvest.id());
+        settled(
+            &repository,
+            &movement(
+                MovementKind::Entry,
+                MovementOrigin::Manual,
+                vec![grain_line(&soybean, joao, harvest_id, 100)],
+            ),
+        )
+        .await;
+        let exit = settled(
+            &repository,
+            &movement(
+                MovementKind::Exit,
+                MovementOrigin::Manual,
+                vec![grain_line(&soybean, joao, harvest_id, -100)],
+            ),
+        )
+        .await;
+        harvest.remove();
+        PgHarvestRepository::new(pool.clone())
+            .save(&harvest, &action(harvest.id()))
+            .await
+            .unwrap();
+
+        let manual = register(
+            &repository,
+            &movement(
+                MovementKind::Entry,
+                MovementOrigin::Manual,
+                vec![grain_line(&soybean, joao, harvest_id, 5)],
+            ),
+        )
+        .await;
+        let reversal = register(&repository, &Movement::reversal(&exit, Utc::now()).unwrap()).await;
+
+        assert_eq!(manual, Registration::Unavailable("harvest"));
+        assert!(matches!(reversal, Registration::Registered(_)));
+        let held: i64 = sqlx::query_scalar(
+            "SELECT quantity FROM inventory.stock_balances
+             WHERE company_id = $1 AND harvest_id = $2",
+        )
+        .bind(company_id)
+        .bind(harvest.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(held, 100);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn opposite_transfers_between_companies_batches_and_renames_at_once_never_deadlock(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let here = diesel(Uuid::now_v7());
+        let there = diesel(Uuid::now_v7());
+        let urea = crate::application::usecases::fixtures::urea(here.company_id());
+        stored(&pool, &[&here, &there, &urea]).await;
+        let repository = std::sync::Arc::new(PgMovementRepository::new(pool.clone()));
+        settled(&repository, &entry_of(&here, None, 1_000, 600)).await;
+        settled(&repository, &entry_of(&there, None, 1_000, 600)).await;
+        let transfer = |from: &Product, to: &Product| {
+            movement(
+                MovementKind::Transfer,
+                MovementOrigin::Manual,
+                vec![
+                    line(from, None, -10, LineCost::Average),
+                    line(to, None, 10, LineCost::FromOrigin),
+                ],
+            )
+        };
+        let batch = |first: &Product, second: &Product| {
+            vec![
+                movement(
+                    MovementKind::Entry,
+                    MovementOrigin::InputPurchase(Uuid::now_v7()),
+                    vec![line(first, None, 1, LineCost::Known(1))],
+                ),
+                movement(
+                    MovementKind::Entry,
+                    MovementOrigin::InputPurchase(Uuid::now_v7()),
+                    vec![line(second, None, 1, LineCost::Known(1))],
+                ),
+            ]
+        };
+
+        let mut tasks = Vec::new();
+        for index in 0..24 {
+            let repository = repository.clone();
+            let movements = match index % 4 {
+                0 => vec![transfer(&here, &there)],
+                1 => vec![transfer(&there, &here)],
+                2 => batch(&here, &urea),
+                _ => batch(&urea, &here),
+            };
+            tasks.push(tokio::spawn(async move {
+                repository.register(&movements, None, &records).await
+            }));
+            if index % 6 == 0 {
+                let products = PgProductRepository::new(pool.clone());
+                let mut renamed = here.clone();
+                renamed.rename(&format!("Diesel {index}")).unwrap();
+                tasks.push(tokio::spawn(async move {
+                    products
+                        .save(&renamed, &action(renamed.id()))
+                        .await
+                        .map(|_| Registration::AlreadyProcessed)
+                }));
+            }
+        }
+        for task in tasks {
+            let result = task.await.unwrap();
+            assert!(
+                matches!(
+                    result,
+                    Ok(Registration::Registered(_) | Registration::AlreadyProcessed)
+                ),
+                "{result:?}"
+            );
+        }
+
+        let (here_quantity, here_value) = balance(&pool, &here, None).await;
+        let (there_quantity, there_value) = balance(&pool, &there, None).await;
+        assert_eq!(here_quantity + there_quantity, 2_000 + 12);
+        assert_eq!(here_value + there_value, 1_200 + 12);
+        assert_eq!(balance(&pool, &urea, None).await, (12, 12));
+    }
+
+    #[sqlx::test(migrations = false)]
+    #[ignore = "defect: a purge that waited for a movement's lock deletes a product the movement just wrote lines for"]
+    async fn a_purge_that_waited_for_a_movement_does_not_delete_a_product_with_lines(pool: PgPool) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let mut in_progress = hold_share_lock(&pool, "inventory.products", diesel.id()).await;
+        let purged = diesel.clone();
+        let purging_pool = pool.clone();
+        let purging = tokio::spawn(async move {
+            PgProductRepository::new(purging_pool)
+                .purge(&purged, &action(purged.id()), &[])
+                .await
+        });
+        wait_until_a_statement_waits_for_a_lock(&pool).await;
+        let movement_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO inventory.movements (id, company_id, kind, origin, occurred_at, created_at)
+             VALUES ($1, $2, 'entry', 'manual', now(), now())",
+        )
+        .bind(movement_id)
+        .bind(diesel.company_id())
+        .execute(&mut *in_progress)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO inventory.movement_lines
+               (movement_id, line, company_id, product_id, quantity, cost)
+             VALUES ($1, 1, $2, $3, 10, 5)",
+        )
+        .bind(movement_id)
+        .bind(diesel.company_id())
+        .bind(diesel.id())
+        .execute(&mut *in_progress)
+        .await
+        .unwrap();
+        in_progress.commit().await.unwrap();
+
+        let purged = purging.await.unwrap();
+
+        assert!(
+            matches!(purged, Err(RepositoryError::Conflict(_))),
+            "{purged:?}"
+        );
+        let lines: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM inventory.movement_lines l
+             WHERE l.product_id = $1
+               AND NOT EXISTS (SELECT 1 FROM inventory.products p WHERE p.id = l.product_id)",
+        )
+        .bind(diesel.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(lines, 0, "movement lines point to a purged product");
     }
 }

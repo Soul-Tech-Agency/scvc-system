@@ -386,7 +386,7 @@ impl RegisterMovementUseCase {
                 "companies_not_same_owner",
                 "A companhia de destino não é do mesmo dono. Entre donos diferentes, o grão vai como venda.",
             )),
-            _ => Err(UseCaseError::NotFound("company")),
+            _ => Err(UseCaseError::Forbidden("movement:create")),
         }
     }
 
@@ -1397,5 +1397,99 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("movement:create"))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_destination_company_that_does_not_exist_is_forbidden() {
+        let world = world();
+        let mut request = to_other_company(&world, &world.other_soybean, None);
+        let unknown = Uuid::now_v7();
+        request.lines[1].company_id = Some(unknown);
+        let usecase = RegisterMovementUseCase::new(
+            world.movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![world.soybean.clone()])),
+            Arc::new(FakeHarvestRepository::default()),
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(FakeMembershipDirectory::default().allowing(
+                unknown,
+                world.actor.user_id().unwrap(),
+                "movement:create",
+            )),
+            Arc::new(FakeCompanyDirectory::default().with(world.company_id, "11222333000181")),
+        );
+
+        assert!(matches!(
+            usecase.handle(&world.actor, request).await,
+            Err(UseCaseError::Forbidden("movement:create"))
+        ));
+    }
+
+    fn removed_meanwhile(
+        world: &World,
+        product: Option<&Product>,
+        harvest: Option<&Harvest>,
+    ) -> (Arc<FakeMovementRepository>, RegisterMovementUseCase) {
+        let mut stale_products = Vec::new();
+        let mut stale_harvests = Vec::new();
+        if let Some(product) = product {
+            let mut product = product.clone();
+            product.remove();
+            stale_products.push(product);
+        }
+        if let Some(harvest) = harvest {
+            let mut harvest = harvest.clone();
+            harvest.remove();
+            stale_harvests.push(harvest);
+        }
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_products(&stale_products)
+                .with_harvests(&stale_harvests),
+        );
+        let usecase = RegisterMovementUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![
+                world.soybean.clone(),
+                world.diesel.clone(),
+            ])),
+            Arc::new(FakeHarvestRepository::with(vec![world.harvest.clone()])),
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(FakeMembershipDirectory::default()),
+            Arc::new(FakeCompanyDirectory::default()),
+        );
+        (movements, usecase)
+    }
+
+    #[tokio::test]
+    async fn a_product_removed_while_the_movement_is_registered_is_not_found_and_writes_nothing() {
+        let world = world();
+        let (movements, usecase) = removed_meanwhile(&world, Some(&world.diesel), None);
+
+        let result = usecase
+            .handle(&world.actor, entry_of(&world.diesel, 10, 5))
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("product"))));
+        assert!(movements.stored().is_empty());
+        assert!(movements.actions().is_empty());
+        assert!(movements.events().is_empty());
+        assert_eq!(movements.balance(own(&world, &world.diesel)), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn a_harvest_removed_while_the_movement_is_registered_is_not_found_and_writes_nothing() {
+        let world = world();
+        let (movements, usecase) = removed_meanwhile(&world, None, Some(&world.harvest));
+        let mut grain = line(&world.soybean, 10);
+        grain.harvest_id = Some(world.harvest.id());
+
+        let result = usecase
+            .handle(&world.actor, request(MovementKind::Entry, vec![grain]))
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("harvest"))));
+        assert!(movements.stored().is_empty());
+        assert!(movements.actions().is_empty());
+        assert!(movements.events().is_empty());
     }
 }

@@ -11,7 +11,8 @@ use super::paginate;
 use crate::application::repositories::traits::movement_repository::{
     MovementFilter, MovementRepository, RecordMovements, Registration, UsedItem,
 };
-use crate::enterprise::entities::movement::Movement;
+use crate::enterprise::entities::harvest::Harvest;
+use crate::enterprise::entities::movement::{Movement, MovementLine};
 use crate::enterprise::entities::product::Product;
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
@@ -23,6 +24,7 @@ pub struct FakeMovementRepository {
     pub(super) movements: Mutex<Vec<Movement>>,
     pub(super) balances: Mutex<HashMap<BalanceKey, (i64, i64)>>,
     pub(super) products: Mutex<HashMap<Uuid, Product>>,
+    harvests: Mutex<HashMap<Uuid, Harvest>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
@@ -45,6 +47,15 @@ impl FakeMovementRepository {
             products
                 .iter()
                 .map(|product| (product.id(), product.clone())),
+        );
+        self
+    }
+
+    pub fn with_harvests(self, harvests: &[Harvest]) -> Self {
+        self.harvests.lock().unwrap().extend(
+            harvests
+                .iter()
+                .map(|harvest| (harvest.id(), harvest.clone())),
         );
         self
     }
@@ -284,6 +295,29 @@ impl MovementRepository for FakeMovementRepository {
                 ));
             }
             taken.push(origin);
+        }
+
+        let products = self.products.lock().unwrap().clone();
+        let harvests = self.harvests.lock().unwrap().clone();
+        for movement in movements
+            .iter()
+            .filter(|movement| movement.needs_active_references())
+        {
+            if movement.lines().iter().any(|line| {
+                products
+                    .get(&line.product_id())
+                    .is_some_and(Product::is_removed)
+            }) {
+                return Ok(Registration::Unavailable("product"));
+            }
+            if movement
+                .lines()
+                .iter()
+                .filter_map(MovementLine::harvest_id)
+                .any(|id| harvests.get(&id).is_some_and(Harvest::is_removed))
+            {
+                return Ok(Registration::Unavailable("harvest"));
+            }
         }
 
         let mut balances = self.balances.lock().unwrap().clone();

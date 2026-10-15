@@ -4072,7 +4072,7 @@
             }
           },
           "403": {
-            "description": "Missing `movement:create` here or in the destination company, or a transfer between companies by an integration key (`forbidden`)",
+            "description": "Missing `movement:create` here or in the destination company, a destination company that does not exist, or a transfer between companies by an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4082,7 +4082,7 @@
             }
           },
           "404": {
-            "description": "A product, harvest, partner, or the destination company does not exist there (`not_found`)",
+            "description": "A product, harvest, or partner does not exist there (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {

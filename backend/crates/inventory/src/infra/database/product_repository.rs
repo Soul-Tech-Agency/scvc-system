@@ -233,6 +233,34 @@ impl ProductRepository for PgProductRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        let stored: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
+            "SELECT deleted_at FROM inventory.products
+             WHERE id = $1 AND company_id = $2
+             FOR UPDATE",
+        )
+        .bind(product.id())
+        .bind(product.company_id())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(stored) = stored else {
+            return Err(RepositoryError::Conflict("inventory.products".to_string()));
+        };
+        if stored.is_none() && product.deleted_at().is_some() {
+            let has_stock: bool = sqlx::query_scalar(
+                "SELECT EXISTS (
+                   SELECT 1 FROM inventory.stock_balances
+                   WHERE company_id = $1 AND product_id = $2 AND quantity <> 0)",
+            )
+            .bind(product.company_id())
+            .bind(product.id())
+            .fetch_one(&mut *tx)
+            .await?;
+            if has_stock {
+                return Err(RepositoryError::Conflict(
+                    "inventory.stock_balances".to_string(),
+                ));
+            }
+        }
         let updated = sqlx::query(
             "UPDATE inventory.products SET name = $3, normalized_name = $4, deleted_at = $5
              WHERE id = $1 AND company_id = $2",
@@ -524,5 +552,136 @@ mod tests {
         }
 
         assert_eq!(registered, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn removing_a_product_that_holds_stock_is_a_conflict_and_writes_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgProductRepository::new(pool.clone());
+        let mut product = diesel(Uuid::now_v7());
+        repository
+            .register(&product, &action(product.id()))
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances (company_id, product_id, quantity, value)
+             VALUES ($1, $2, 10, 5)",
+        )
+        .bind(product.company_id())
+        .bind(product.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let before = outbox_types(&pool).await.len();
+        product.remove();
+
+        assert!(matches!(
+            repository.save(&product, &action(product.id())).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(
+            repository
+                .find_by_id(product.company_id(), product.id())
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(outbox_types(&pool).await.len(), before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_rename_or_a_removal_over_zero_balances_ignores_the_stock_check(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgProductRepository::new(pool.clone());
+        let mut product = diesel(Uuid::now_v7());
+        repository
+            .register(&product, &action(product.id()))
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances (company_id, product_id, quantity, value)
+             VALUES ($1, $2, 0, 0)",
+        )
+        .bind(product.company_id())
+        .bind(product.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances (company_id, product_id, owner_id, quantity, value)
+             VALUES ($1, $2, $3, 0, 0)",
+        )
+        .bind(product.company_id())
+        .bind(product.id())
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        product.rename("Diesel S10 Aditivado").unwrap();
+        repository
+            .save(&product, &action(product.id()))
+            .await
+            .unwrap();
+        product.remove();
+        repository
+            .save(&product, &action(product.id()))
+            .await
+            .unwrap();
+        repository
+            .save(&product, &action(product.id()))
+            .await
+            .unwrap();
+
+        let stored = repository
+            .find_any(product.company_id(), product.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.name(), "Diesel S10 Aditivado");
+        assert!(stored.is_removed());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn saving_a_product_that_is_gone_or_of_another_company_is_a_conflict(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgProductRepository::new(pool.clone());
+        let product = diesel(Uuid::now_v7());
+        repository
+            .register(&product, &action(product.id()))
+            .await
+            .unwrap();
+        let before = outbox_types(&pool).await.len();
+        let never_stored = diesel(Uuid::now_v7());
+        let mut elsewhere = Product::restore(ProductRecord {
+            id: product.id(),
+            company_id: Uuid::now_v7(),
+            name: product.name().to_string(),
+            category: *product.category(),
+            unit: product.unit(),
+            created_at: product.created_at(),
+            deleted_at: None,
+        })
+        .unwrap();
+        elsewhere.remove();
+
+        assert!(matches!(
+            repository
+                .save(&never_stored, &action(never_stored.id()))
+                .await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(matches!(
+            repository.save(&elsewhere, &action(elsewhere.id())).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(
+            repository
+                .find_by_id(product.company_id(), product.id())
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(outbox_types(&pool).await.len(), before);
     }
 }
