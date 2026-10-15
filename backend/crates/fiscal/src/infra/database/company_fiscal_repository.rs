@@ -1,0 +1,201 @@
+use async_trait::async_trait;
+use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::{RepositoryError, inbox, outbox};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::INBOX;
+use crate::application::repositories::traits::company_fiscal_repository::{
+    CompanyFiscalCounts, CompanyFiscalRepository,
+};
+
+pub struct PgCompanyFiscalRepository {
+    pool: PgPool,
+}
+
+impl PgCompanyFiscalRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl CompanyFiscalRepository for PgCompanyFiscalRepository {
+    async fn count(&self, company_id: Uuid) -> Result<CompanyFiscalCounts, RepositoryError> {
+        let (profiles, product_taxes, tax_profiles, partner_tax_profiles, tax_rules, invoices): (
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+        ) = sqlx::query_as(
+            "SELECT
+               (SELECT count(*) FROM fiscal.profiles WHERE company_id = $1),
+               (SELECT count(*) FROM fiscal.product_taxes WHERE company_id = $1),
+               (SELECT count(*) FROM fiscal.customer_tax_profiles WHERE company_id = $1),
+               (SELECT count(*) FROM fiscal.partner_tax_profiles WHERE company_id = $1),
+               (SELECT count(*) FROM fiscal.tax_rules WHERE company_id = $1),
+               (SELECT count(*) FROM fiscal.invoices WHERE company_id = $1)",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(CompanyFiscalCounts {
+            profiles,
+            product_taxes,
+            tax_profiles,
+            partner_tax_profiles,
+            tax_rules,
+            invoices,
+        })
+    }
+
+    async fn purge(
+        &self,
+        company_id: Uuid,
+        action: &ActionPerformed,
+        entry: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !inbox::record(&mut tx, INBOX, entry).await? {
+            return Ok(false);
+        }
+        sqlx::query("DELETE FROM fiscal.invoices WHERE company_id = $1")
+            .bind(company_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "WITH partners AS (DELETE FROM fiscal.partner_tax_profiles WHERE company_id = $1)
+             DELETE FROM fiscal.tax_rules WHERE company_id = $1",
+        )
+        .bind(company_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "WITH taxes AS (DELETE FROM fiscal.product_taxes WHERE company_id = $1),
+                  profiles AS (DELETE FROM fiscal.profiles WHERE company_id = $1)
+             DELETE FROM fiscal.customer_tax_profiles WHERE company_id = $1",
+        )
+        .bind(company_id)
+        .execute(&mut *tx)
+        .await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn record_inbox(&self, entry: &InboxEntry) -> Result<(), RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        inbox::record(&mut conn, INBOX, entry).await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
+    use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
+    use crate::application::repositories::traits::invoice_repository::{
+        InvoiceRepository, NewFile,
+    };
+    use crate::application::repositories::traits::partner_tax_profile_repository::PartnerTaxProfileRepository;
+    use crate::application::repositories::traits::product_tax_repository::ProductTaxRepository;
+    use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
+    use crate::application::usecases::fixtures::{
+        inbox as entry, product_tax, ready_profile, received, tax_profile, tax_rule,
+    };
+    use crate::enterprise::entities::partner_tax_profile::PartnerTaxProfile;
+    use crate::enterprise::value_objects::destination::Destination;
+    use crate::enterprise::value_objects::invoice::FileKind;
+    use crate::infra::database::customer_tax_profile_repository::PgCustomerTaxProfileRepository;
+    use crate::infra::database::fiscal_profile_repository::PgFiscalProfileRepository;
+    use crate::infra::database::invoice_repository::PgInvoiceRepository;
+    use crate::infra::database::partner_tax_profile_repository::PgPartnerTaxProfileRepository;
+    use crate::infra::database::product_tax_repository::PgProductTaxRepository;
+    use crate::infra::database::tax_rule_repository::PgTaxRuleRepository;
+    use crate::infra::database::testing::{action, migrate};
+
+    async fn fill(pool: &PgPool, company_id: Uuid) {
+        PgFiscalProfileRepository::new(pool.clone())
+            .save(&ready_profile(company_id), &action(company_id))
+            .await
+            .unwrap();
+        let tax = product_tax(company_id, Uuid::now_v7());
+        PgProductTaxRepository::new(pool.clone())
+            .save(&tax, &action(tax.product_id()))
+            .await
+            .unwrap();
+        let profile = tax_profile(company_id, "Cooperativa");
+        PgCustomerTaxProfileRepository::new(pool.clone())
+            .register(&profile, &action(profile.id()))
+            .await
+            .unwrap();
+        let set = PartnerTaxProfile::new(company_id, Uuid::now_v7(), profile.id());
+        PgPartnerTaxProfileRepository::new(pool.clone())
+            .set(&set, &action(set.partner_id()))
+            .await
+            .unwrap();
+        let rule = tax_rule(company_id, profile.id(), Destination::InState, None, "5101");
+        PgTaxRuleRepository::new(pool.clone())
+            .register(&rule, &action(rule.id()))
+            .await
+            .unwrap();
+        let invoice = received(company_id, None);
+        PgInvoiceRepository::new(pool.clone())
+            .register_received(
+                &invoice,
+                &[NewFile {
+                    kind: FileKind::ReceivedPdf,
+                    bytes: b"%PDF".to_vec(),
+                }],
+                &action(invoice.id()),
+            )
+            .await
+            .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purges_every_fiscal_record_of_the_company_once_and_nothing_else(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgCompanyFiscalRepository::new(pool.clone());
+        let (company_id, other) = (Uuid::now_v7(), Uuid::now_v7());
+        fill(&pool, company_id).await;
+        fill(&pool, other).await;
+        let event = entry("fiscal.CompanyPurged");
+
+        let counts = repository.count(company_id).await.unwrap();
+        assert_eq!(
+            counts,
+            CompanyFiscalCounts {
+                profiles: 1,
+                product_taxes: 1,
+                tax_profiles: 1,
+                partner_tax_profiles: 1,
+                tax_rules: 1,
+                invoices: 1,
+            }
+        );
+        assert!(
+            repository
+                .purge(company_id, &action(company_id), &event)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !repository
+                .purge(company_id, &action(company_id), &event)
+                .await
+                .unwrap()
+        );
+
+        assert!(repository.count(company_id).await.unwrap().is_empty());
+        assert_eq!(repository.count(other).await.unwrap(), counts);
+        let files: i64 = sqlx::query_scalar("SELECT count(*) FROM fiscal.invoice_files")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(files, 1);
+    }
+}

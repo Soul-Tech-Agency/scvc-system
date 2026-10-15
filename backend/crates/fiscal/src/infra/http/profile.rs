@@ -1,0 +1,373 @@
+use axum::Json;
+use axum::extract::State;
+use axum::extract::multipart::{Field, Multipart, MultipartRejection};
+use axum::response::{IntoResponse, Response};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ErrorBody};
+use shared_kernel::value_objects::{Address, AddressFields, Document};
+use shared_kernel::{Actor, UseCaseError};
+use utoipa::ToSchema;
+
+use super::{FiscalState, bad_request, double_option};
+use crate::application::usecases::profile::get::GetProfileRequest;
+use crate::application::usecases::profile::set_certificate::{
+    MAX_PFX_BYTES, SetCertificateRequest,
+};
+use crate::application::usecases::profile::set_environment::SetEnvironmentRequest;
+use crate::application::usecases::profile::update::UpdateProfileRequest;
+use crate::enterprise::entities::fiscal_profile::FiscalProfile;
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AddressBody {
+    #[schema(example = "Rodovia PR 317")]
+    street: String,
+    #[schema(example = "km 12")]
+    number: String,
+    complement: Option<String>,
+    #[schema(example = "Zona Rural")]
+    district: String,
+    #[schema(example = "Toledo")]
+    city: String,
+    #[schema(example = "4127700")]
+    city_code: String,
+    #[schema(example = "PR")]
+    state: String,
+    #[schema(example = "85900000")]
+    zip: String,
+}
+
+impl From<AddressBody> for AddressFields {
+    fn from(body: AddressBody) -> Self {
+        AddressFields {
+            street: body.street,
+            number: body.number,
+            complement: body.complement,
+            district: body.district,
+            city: body.city,
+            city_code: body.city_code,
+            state: body.state,
+            zip: body.zip,
+        }
+    }
+}
+
+impl From<&Address> for AddressBody {
+    fn from(address: &Address) -> Self {
+        Self {
+            street: address.street().to_string(),
+            number: address.number().to_string(),
+            complement: address.complement().map(str::to_string),
+            district: address.district().to_string(),
+            city: address.city().to_string(),
+            city_code: address.city_code().to_string(),
+            state: address.state().to_string(),
+            zip: address.zip().to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateProfileBody {
+    #[schema(example = "Cerealista Boa Safra Ltda")]
+    legal_name: Option<String>,
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(nullable = true)]
+    trade_name: Option<Option<String>>,
+    #[schema(example = "9012345678")]
+    state_registration: Option<String>,
+    #[schema(example = "normal")]
+    tax_regime: Option<String>,
+    address: Option<AddressBody>,
+    #[schema(example = 1)]
+    series: Option<i32>,
+    #[schema(example = 1)]
+    next_number: Option<i64>,
+}
+
+#[derive(Debug, ToSchema)]
+#[allow(dead_code)]
+pub struct CertificateForm {
+    #[schema(value_type = String, format = Binary)]
+    file: Vec<u8>,
+    #[schema(format = Password)]
+    password: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetEnvironmentBody {
+    #[schema(example = "production")]
+    environment: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CertificateData {
+    #[schema(example = "CEREALISTA BOA SAFRA LTDA")]
+    owner: String,
+    expires_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ProfileData {
+    company_id: uuid::Uuid,
+    #[schema(example = "11222333000181")]
+    document: String,
+    #[schema(example = "cnpj")]
+    document_kind: String,
+    legal_name: String,
+    #[schema(required = true)]
+    trade_name: Option<String>,
+    state_registration: String,
+    #[schema(example = "normal")]
+    tax_regime: String,
+    address: AddressBody,
+    #[schema(example = "homologation")]
+    environment: String,
+    series: i32,
+    next_number: i64,
+    #[schema(required = true)]
+    certificate: Option<CertificateData>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ProfileBody {
+    data: ProfileData,
+}
+
+fn body(profile: &FiscalProfile, document: &Document) -> ProfileBody {
+    ProfileBody {
+        data: ProfileData {
+            company_id: profile.company_id(),
+            document: document.as_str().to_string(),
+            document_kind: match document.kind() {
+                shared_kernel::value_objects::DocumentKind::Cnpj => "cnpj",
+                shared_kernel::value_objects::DocumentKind::Cpf => "cpf",
+            }
+            .to_string(),
+            legal_name: profile.legal_name().to_string(),
+            trade_name: profile.trade_name().map(str::to_string),
+            state_registration: profile.state_registration().to_string(),
+            tax_regime: profile.tax_regime().as_str().to_string(),
+            address: AddressBody::from(profile.address()),
+            environment: profile.environment().as_str().to_string(),
+            series: profile.series(),
+            next_number: profile.next_number(),
+            certificate: profile.certificate().map(|certificate| CertificateData {
+                owner: certificate.owner().to_string(),
+                expires_at: certificate.expires_at(),
+            }),
+            updated_at: profile.updated_at(),
+        },
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/fiscal-profile",
+    operation_id = "fiscal_profile_get",
+    tag = "fiscal",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The company as issuer of notes, with its document (CNPJ or CPF) from party and only the owner and expiry of its A1 certificate", body = ProfileBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only an owner reads it (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The profile was not set up yet (`not_found`)", body = ErrorBody),
+        (status = 502, description = "party could not be read (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(usecases): FiscalState,
+    actor: Actor,
+) -> Result<Json<ProfileBody>, UseCaseError> {
+    let response = usecases
+        .get_profile
+        .handle(&actor, GetProfileRequest)
+        .await?;
+    Ok(Json(body(&response.data, &response.document)))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/fiscal-profile",
+    operation_id = "fiscal_profile_update",
+    tag = "fiscal",
+    security(("session" = [])),
+    request_body(
+        content = UpdateProfileBody,
+        description = "Only the fields that change; the first save creates the profile (in homologation) and needs every field but `trade_name`, `series` (default 1), and `next_number` (default 1). `trade_name: null` clears it. The environment and the certificate have their own routes, and any other field answers 400"
+    ),
+    responses(
+        (status = 200, description = "The profile with the changes", body = ProfileBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only an owner changes it (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company was not found in party (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`), or `next_number` changed after the first issued note (`next_number_locked`)", body = ErrorBody),
+        (status = 502, description = "party could not be read (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn update(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiJson(body_in): ApiJson<UpdateProfileBody>,
+) -> Result<Json<ProfileBody>, UseCaseError> {
+    let response = usecases
+        .update_profile
+        .handle(
+            &actor,
+            UpdateProfileRequest {
+                legal_name: body_in.legal_name,
+                trade_name: body_in.trade_name,
+                state_registration: body_in.state_registration,
+                tax_regime: body_in.tax_regime,
+                address: body_in.address.map(AddressFields::from),
+                series: body_in.series,
+                next_number: body_in.next_number,
+            },
+        )
+        .await?;
+    Ok(Json(body(&response.data, &response.document)))
+}
+
+async fn capped(mut field: Field<'_>, limit: usize) -> Result<Vec<u8>, Response> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = field.chunk().await.map_err(|_| bad_request())? {
+        let room = limit + 1 - bytes.len();
+        bytes.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        if bytes.len() > limit {
+            break;
+        }
+    }
+    Ok(bytes)
+}
+
+async fn certificate_form(mut multipart: Multipart) -> Result<SetCertificateRequest, Response> {
+    let mut file = None;
+    let mut password = None;
+    while let Some(field) = multipart.next_field().await.map_err(|_| bad_request())? {
+        match field.name() {
+            Some("file") => {
+                let bytes = capped(field, MAX_PFX_BYTES).await?;
+                let too_big = bytes.len() > MAX_PFX_BYTES;
+                file = Some(bytes);
+                if too_big {
+                    break;
+                }
+            }
+            Some("password") => {
+                password = Some(field.text().await.map_err(|_| bad_request())?);
+            }
+            _ => return Err(bad_request()),
+        }
+    }
+    Ok(SetCertificateRequest {
+        file: file.unwrap_or_default(),
+        password: password.unwrap_or_default(),
+    })
+}
+
+#[utoipa::path(
+    post,
+    path = "/fiscal-profile/certificate",
+    operation_id = "fiscal_profile_set_certificate",
+    tag = "fiscal",
+    security(("session" = [])),
+    request_body(
+        content = CertificateForm,
+        content_type = "multipart/form-data",
+        description = "The A1 certificate: `file` (the .pfx, up to 64 KB) and its `password`. Both are kept encrypted and never returned, logged, or audited"
+    ),
+    responses(
+        (status = 200, description = "The profile with the new certificate's owner and expiry; its expiry warnings start over", body = ProfileBody),
+        (status = 400, description = "Not a multipart form, an unknown part, a body over 128 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only an owner sends it (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The profile was not set up yet (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The file is missing or too big, does not open with the password, is expired, or is not of the company's CNPJ root or CPF (`invalid`, with `field` `file` or `password`)", body = ErrorBody),
+        (status = 502, description = "party could not be read, or the certificate key failed (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn set_certificate(
+    State(usecases): FiscalState,
+    actor: Actor,
+    multipart: Result<Multipart, MultipartRejection>,
+) -> Response {
+    let Ok(multipart) = multipart else {
+        return bad_request();
+    };
+    let request = match certificate_form(multipart).await {
+        Ok(request) => request,
+        Err(response) => return response,
+    };
+    match usecases.set_certificate.handle(&actor, request).await {
+        Ok(response) => Json(body(&response.data, &response.document)).into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/fiscal-profile/environment",
+    operation_id = "fiscal_profile_set_environment",
+    tag = "fiscal",
+    security(("session" = [])),
+    request_body = SetEnvironmentBody,
+    responses(
+        (status = 200, description = "The profile in the environment asked", body = ProfileBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only an owner changes it (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The profile was not set up yet (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "An unknown environment (`invalid`), or production without a valid certificate (`fiscal_profile_incomplete`)", body = ErrorBody),
+        (status = 502, description = "party could not be read (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn set_environment(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiJson(body_in): ApiJson<SetEnvironmentBody>,
+) -> Result<Json<ProfileBody>, UseCaseError> {
+    let response = usecases
+        .set_environment
+        .handle(
+            &actor,
+            SetEnvironmentRequest {
+                environment: body_in.environment,
+            },
+        )
+        .await?;
+    Ok(Json(body(&response.data, &response.document)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_update_body_refuses_the_environment_and_tells_a_null_from_an_absent_trade_name() {
+        assert!(
+            serde_json::from_value::<UpdateProfileBody>(
+                serde_json::json!({ "environment": "production" })
+            )
+            .is_err()
+        );
+        let cleared: UpdateProfileBody =
+            serde_json::from_value(serde_json::json!({ "trade_name": null })).unwrap();
+        let absent: UpdateProfileBody = serde_json::from_value(serde_json::json!({})).unwrap();
+
+        assert_eq!(cleared.trade_name, Some(None));
+        assert_eq!(absent.trade_name, None);
+    }
+}

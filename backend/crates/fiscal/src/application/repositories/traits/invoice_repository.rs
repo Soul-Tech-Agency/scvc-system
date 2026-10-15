@@ -1,0 +1,123 @@
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::invoice::Invoice;
+use crate::enterprise::value_objects::invoice::{
+    FileKind, InvoiceDirection, InvoiceKind, InvoiceOperation, IssueStatus, OperationKind,
+};
+
+pub const ACTIVE_SALE_CONFLICT: &str = "issued_invoices_active_sale_key";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InvoiceFilter {
+    pub direction: Option<InvoiceDirection>,
+    pub kind: Option<InvoiceKind>,
+    pub status: Option<IssueStatus>,
+    pub operation: Option<OperationKind>,
+    pub operation_id: Option<Uuid>,
+    pub document: Option<String>,
+    pub from: Option<NaiveDate>,
+    pub to: Option<NaiveDate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewFile {
+    pub kind: FileKind,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileInfo {
+    pub kind: FileKind,
+    pub content_type: String,
+    pub size: i64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredFile {
+    pub info: FileInfo,
+    pub bytes: Vec<u8>,
+}
+
+#[async_trait]
+pub trait InvoiceRepository: Send + Sync {
+    async fn find_by_id(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Invoice>, RepositoryError>;
+
+    async fn find_any(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Invoice>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &InvoiceFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Invoice>, RepositoryError>;
+
+    async fn issued_for(
+        &self,
+        company_id: Uuid,
+        operation: InvoiceOperation,
+    ) -> Result<Vec<Invoice>, RepositoryError>;
+
+    async fn processing(
+        &self,
+        company_id: Uuid,
+        processing_before: DateTime<Utc>,
+    ) -> Result<Vec<Invoice>, RepositoryError>;
+
+    async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError>;
+
+    async fn files(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Vec<FileInfo>>, RepositoryError>;
+
+    async fn file(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        kind: FileKind,
+    ) -> Result<Option<StoredFile>, RepositoryError>;
+
+    async fn register_received(
+        &self,
+        invoice: &Invoice,
+        files: &[NewFile],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn register_issued(
+        &self,
+        invoice: &Invoice,
+        number: i64,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn save(
+        &self,
+        invoice: &Invoice,
+        previous: Option<IssueStatus>,
+        files: &[NewFile],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn purge(
+        &self,
+        invoice: &Invoice,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+}

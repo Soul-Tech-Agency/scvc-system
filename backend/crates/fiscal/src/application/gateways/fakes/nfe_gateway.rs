@@ -1,0 +1,222 @@
+use std::collections::VecDeque;
+use std::sync::Mutex;
+
+use async_trait::async_trait;
+use chrono::Utc;
+use shared_kernel::UseCaseError;
+
+use crate::application::gateways::nfe_gateway::{
+    CancelReply, CancelRequest, NfeDocument, NfeGateway, QueryReply, SefazReply, SignedNfe,
+    gateway_error,
+};
+use crate::enterprise::value_objects::access_key::{AccessKey, check_digit};
+use crate::enterprise::value_objects::invoice::IssueStatus;
+use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::sealed_secret::CertificateSecret;
+
+pub fn access_key_for(number: i64) -> AccessKey {
+    let body = format!(
+        "4126101122233300018155001{number:09}1{:08}",
+        number % 100_000_000
+    );
+    let digit = check_digit(body.as_bytes());
+    AccessKey::new(&format!("{body}{digit}")).unwrap()
+}
+
+pub fn reply(result: IssueStatus, code: &str, reference: Option<&str>) -> SefazReply {
+    SefazReply {
+        result,
+        code: code.to_string(),
+        message: match result {
+            IssueStatus::Authorized => "Autorizado o uso da NF-e",
+            IssueStatus::Rejected => "Rejeição: CNPJ do destinatário inválido",
+            IssueStatus::Denied => "Uso Denegado: Irregularidade fiscal do destinatário",
+            IssueStatus::Processing => "Lote recebido com sucesso",
+            IssueStatus::Canceled => "Cancelamento homologado",
+        }
+        .to_string(),
+        reference: reference.map(str::to_string),
+        answered_at: Utc::now(),
+        authorized_xml: (result == IssueStatus::Authorized)
+            .then(|| "<nfeProc>autorizada</nfeProc>".to_string()),
+    }
+}
+
+pub fn authorized() -> SefazReply {
+    reply(IssueStatus::Authorized, "100", Some("141260000000001"))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Call {
+    Validate,
+    Sign { number: i64, recipient: String },
+    Transmit,
+    Query,
+    Cancel { reason: String },
+    Danfe,
+}
+
+#[derive(Default)]
+pub struct FakeNfeGateway {
+    calls: Mutex<Vec<Call>>,
+    documents: Mutex<Vec<NfeDocument>>,
+    signed: Mutex<Vec<NfeDocument>>,
+    invalid: Option<String>,
+    sign_fails: bool,
+    transmissions: Mutex<VecDeque<Result<SefazReply, String>>>,
+    queries: Mutex<VecDeque<QueryReply>>,
+    cancellation: Option<CancelReply>,
+    danfe_fails: bool,
+}
+
+impl FakeNfeGateway {
+    pub fn authorizing() -> Self {
+        Self::default().transmitting(authorized())
+    }
+
+    pub fn transmitting(self, reply: SefazReply) -> Self {
+        self.transmissions.lock().unwrap().push_back(Ok(reply));
+        self
+    }
+
+    pub fn failing_transmission(self) -> Self {
+        self.transmissions
+            .lock()
+            .unwrap()
+            .push_back(Err("SEFAZ fora do ar".to_string()));
+        self
+    }
+
+    pub fn answering_query(self, reply: QueryReply) -> Self {
+        self.queries.lock().unwrap().push_back(reply);
+        self
+    }
+
+    pub fn refusing(mut self, message: &str) -> Self {
+        self.invalid = Some(message.to_string());
+        self
+    }
+
+    pub fn failing_signature(mut self) -> Self {
+        self.sign_fails = true;
+        self
+    }
+
+    pub fn failing_danfe(mut self) -> Self {
+        self.danfe_fails = true;
+        self
+    }
+
+    pub fn canceling(mut self, reply: CancelReply) -> Self {
+        self.cancellation = Some(reply);
+        self
+    }
+
+    pub fn calls(&self) -> Vec<Call> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    pub fn documents(&self) -> Vec<NfeDocument> {
+        self.documents.lock().unwrap().clone()
+    }
+
+    pub fn signed_documents(&self) -> Vec<NfeDocument> {
+        self.signed.lock().unwrap().clone()
+    }
+
+    fn record(&self, call: Call) {
+        self.calls.lock().unwrap().push(call);
+    }
+}
+
+#[async_trait]
+impl NfeGateway for FakeNfeGateway {
+    async fn validate(&self, document: &NfeDocument) -> Result<(), UseCaseError> {
+        self.record(Call::Validate);
+        self.documents.lock().unwrap().push(document.clone());
+        match &self.invalid {
+            Some(message) => Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "nfe_data_pending",
+                message: message.clone(),
+            })),
+            None => Ok(()),
+        }
+    }
+
+    async fn sign(
+        &self,
+        _certificate: &CertificateSecret,
+        _environment: NfeEnvironment,
+        document: &NfeDocument,
+    ) -> Result<SignedNfe, UseCaseError> {
+        self.record(Call::Sign {
+            number: document.number,
+            recipient: document.recipient.party.name.clone(),
+        });
+        self.signed.lock().unwrap().push(document.clone());
+        if self.sign_fails {
+            return Err(gateway_error("não foi possível assinar"));
+        }
+        Ok(SignedNfe {
+            xml: format!("<NFe><nNF>{}</nNF><Signature/></NFe>", document.number),
+            access_key: access_key_for(document.number),
+        })
+    }
+
+    async fn transmit(
+        &self,
+        _certificate: &CertificateSecret,
+        _environment: NfeEnvironment,
+        _signed_xml: &str,
+    ) -> Result<SefazReply, UseCaseError> {
+        self.record(Call::Transmit);
+        match self.transmissions.lock().unwrap().pop_front() {
+            Some(Ok(reply)) => Ok(reply),
+            Some(Err(message)) => Err(gateway_error(message)),
+            None => Ok(authorized()),
+        }
+    }
+
+    async fn query(
+        &self,
+        _certificate: &CertificateSecret,
+        _environment: NfeEnvironment,
+        _access_key: &AccessKey,
+        _signed_xml: &str,
+    ) -> Result<QueryReply, UseCaseError> {
+        self.record(Call::Query);
+        Ok(self
+            .queries
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| QueryReply::Answered(authorized())))
+    }
+
+    async fn cancel(
+        &self,
+        _certificate: &CertificateSecret,
+        _environment: NfeEnvironment,
+        request: CancelRequest<'_>,
+    ) -> Result<CancelReply, UseCaseError> {
+        self.record(Call::Cancel {
+            reason: request.reason.to_string(),
+        });
+        Ok(self.cancellation.clone().unwrap_or_else(|| CancelReply {
+            accepted: true,
+            code: "135".to_string(),
+            message: "Evento registrado e vinculado a NF-e".to_string(),
+            protocol: Some("135260000000009".to_string()),
+            answered_at: Utc::now(),
+            event_xml: Some("<procEventoNFe/>".to_string()),
+        }))
+    }
+
+    async fn danfe(&self, _authorized_xml: &str) -> Result<Vec<u8>, UseCaseError> {
+        self.record(Call::Danfe);
+        if self.danfe_fails {
+            return Err(gateway_error("falha no DANFE"));
+        }
+        Ok(b"%PDF-danfe".to_vec())
+    }
+}

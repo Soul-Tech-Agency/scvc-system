@@ -1,0 +1,789 @@
+use axum::Json;
+use axum::body::HttpBody;
+use axum::extract::multipart::{Multipart, MultipartRejection};
+use axum::extract::{FromRequest, Request, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, DomainError, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::{FiscalState, bad_request, double_option};
+use crate::application::usecases::invoice::InvoiceLabels;
+use crate::application::usecases::invoice::attach::{AttachInvoiceRequest, TypedFields};
+use crate::application::usecases::invoice::cancel::CancelInvoiceRequest;
+use crate::application::usecases::invoice::download::{DownloadFormat, DownloadInvoiceRequest};
+use crate::application::usecases::invoice::get::GetInvoiceRequest;
+use crate::application::usecases::invoice::issue::IssueInvoiceRequest;
+use crate::application::usecases::invoice::list::ListInvoicesRequest;
+use crate::application::usecases::invoice::purge::PurgeInvoiceRequest;
+use crate::application::usecases::invoice::remove::RemoveInvoiceRequest;
+use crate::application::usecases::invoice::retry::RetryInvoiceRequest;
+use crate::application::usecases::invoice::update::UpdateInvoiceRequest;
+use crate::enterprise::entities::invoice::Invoice;
+
+#[derive(Debug, ToSchema)]
+#[allow(dead_code)]
+pub struct AttachInvoiceForm {
+    #[schema(value_type = Option<String>, format = Binary)]
+    xml: Option<Vec<u8>>,
+    #[schema(value_type = Option<String>, format = Binary)]
+    pdf: Option<Vec<u8>>,
+    #[schema(example = "nfe")]
+    kind: Option<String>,
+    access_key: Option<String>,
+    number: Option<String>,
+    series: Option<String>,
+    issuer_name: Option<String>,
+    issuer_document: Option<String>,
+    recipient_document: Option<String>,
+    issued_on: Option<NaiveDate>,
+    #[schema(example = 2_196_000)]
+    total: Option<i64>,
+    #[schema(example = "purchase")]
+    operation: Option<String>,
+    operation_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IssueInvoiceBody {
+    sale_id: Uuid,
+    #[schema(example = "Pedido 123")]
+    additional_info: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RetryInvoiceBody {
+    additional_info: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CancelInvoiceBody {
+    #[schema(example = "Venda desfeita a pedido do comprador")]
+    reason: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateInvoiceBody {
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(nullable = true, example = "purchase")]
+    operation: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(nullable = true)]
+    operation_id: Option<Option<Uuid>>,
+    kind: Option<String>,
+    access_key: Option<String>,
+    number: Option<String>,
+    series: Option<String>,
+    issuer_name: Option<String>,
+    issuer_document: Option<String>,
+    recipient_document: Option<String>,
+    issued_on: Option<NaiveDate>,
+    total: Option<i64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SefazAnswerData {
+    #[schema(example = "transmission")]
+    step: String,
+    #[schema(example = "authorized")]
+    result: String,
+    #[schema(example = "100")]
+    code: String,
+    #[schema(example = "Autorizado o uso da NF-e")]
+    message: String,
+    #[schema(required = true, example = "141260000000001")]
+    reference: Option<String>,
+    answered_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CancellationData {
+    reason: String,
+    protocol: String,
+    canceled_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct IssueData {
+    #[schema(example = "authorized")]
+    status: String,
+    #[schema(example = "homologation")]
+    environment: String,
+    tax_rule_id: Uuid,
+    #[schema(required = true, example = "Venda a produtor rural dentro do estado")]
+    tax_rule_name: Option<String>,
+    answers: Vec<SefazAnswerData>,
+    #[schema(required = true)]
+    cancellation: Option<CancellationData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoiceFileData {
+    #[schema(example = "authorized_xml")]
+    kind: String,
+    #[schema(example = "application/xml")]
+    content_type: String,
+    size: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoiceData {
+    id: Uuid,
+    #[schema(example = "issued")]
+    direction: String,
+    #[schema(example = "nfe")]
+    kind: String,
+    #[schema(required = true)]
+    access_key: Option<String>,
+    number: String,
+    #[schema(required = true)]
+    series: Option<String>,
+    issuer_document: String,
+    issuer_name: String,
+    #[schema(required = true)]
+    recipient_document: Option<String>,
+    #[schema(required = true, example = "João da Silva")]
+    recipient_name: Option<String>,
+    issued_on: NaiveDate,
+    #[schema(example = 6_500_000)]
+    total: i64,
+    #[schema(required = true, example = "sale")]
+    operation: Option<String>,
+    #[schema(required = true)]
+    operation_id: Option<Uuid>,
+    #[schema(required = true)]
+    issue: Option<IssueData>,
+    files: Vec<InvoiceFileData>,
+    created_at: DateTime<Utc>,
+    #[schema(required = true)]
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+impl InvoiceData {
+    fn new(invoice: &Invoice, labels: &InvoiceLabels) -> Self {
+        Self {
+            id: invoice.id(),
+            direction: invoice.direction().as_str().to_string(),
+            kind: invoice.kind().as_str().to_string(),
+            access_key: invoice.access_key().map(|key| key.as_str().to_string()),
+            number: invoice.number().to_string(),
+            series: invoice.series().map(str::to_string),
+            issuer_document: invoice.issuer_document().as_str().to_string(),
+            issuer_name: invoice.issuer_name().to_string(),
+            recipient_document: invoice
+                .recipient_document()
+                .map(|document| document.as_str().to_string()),
+            recipient_name: labels.recipient(invoice).map(str::to_string),
+            issued_on: invoice.issued_on(),
+            total: invoice.total(),
+            operation: invoice
+                .operation()
+                .map(|operation| operation.kind().as_str().to_string()),
+            operation_id: invoice.operation().map(|operation| operation.id()),
+            issue: invoice.issue().map(|issue| IssueData {
+                status: issue.status.as_str().to_string(),
+                environment: issue.environment.as_str().to_string(),
+                tax_rule_id: issue.tax_rule_id,
+                tax_rule_name: labels.tax_rule(invoice).map(str::to_string),
+                answers: issue
+                    .answers
+                    .iter()
+                    .map(|answer| SefazAnswerData {
+                        step: answer.step.as_str().to_string(),
+                        result: answer.result.as_str().to_string(),
+                        code: answer.code.clone(),
+                        message: answer.message.clone(),
+                        reference: answer.reference.clone(),
+                        answered_at: answer.answered_at,
+                    })
+                    .collect(),
+                cancellation: issue
+                    .cancellation
+                    .as_ref()
+                    .map(|cancellation| CancellationData {
+                        reason: cancellation.reason().to_string(),
+                        protocol: cancellation.protocol().to_string(),
+                        canceled_at: cancellation.canceled_at(),
+                    }),
+            }),
+            files: labels
+                .files(invoice)
+                .iter()
+                .map(|file| InvoiceFileData {
+                    kind: file.kind.as_str().to_string(),
+                    content_type: file.content_type.clone(),
+                    size: file.size,
+                })
+                .collect(),
+            created_at: invoice.created_at(),
+            deleted_at: invoice.deleted_at(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoiceBody {
+    data: InvoiceData,
+}
+
+impl InvoiceBody {
+    fn new(invoice: &Invoice) -> Self {
+        Self {
+            data: InvoiceData::new(invoice, &InvoiceLabels::default()),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoiceListBody {
+    data: Vec<InvoiceData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct InvoiceListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+    #[param(example = "issued")]
+    direction: Option<String>,
+    #[param(example = "nfe")]
+    kind: Option<String>,
+    #[param(example = "rejected")]
+    status: Option<String>,
+    #[param(example = "sale")]
+    operation: Option<String>,
+    operation_id: Option<Uuid>,
+    #[param(example = "52998224725")]
+    document: Option<String>,
+    from: Option<NaiveDate>,
+    to: Option<NaiveDate>,
+}
+
+fn invalid(field: &'static str, message: &str) -> Response {
+    UseCaseError::Domain(DomainError::Invalid {
+        field,
+        message: message.to_string(),
+    })
+    .into_response()
+}
+
+async fn attach_form(mut multipart: Multipart) -> Result<AttachInvoiceRequest, Response> {
+    let mut request = AttachInvoiceRequest::default();
+    let mut fields = TypedFields::default();
+    while let Some(field) = multipart.next_field().await.map_err(|_| bad_request())? {
+        let name = field.name().unwrap_or_default().to_string();
+        match name.as_str() {
+            "xml" => request.xml = Some(field.bytes().await.map_err(|_| bad_request())?.to_vec()),
+            "pdf" => request.pdf = Some(field.bytes().await.map_err(|_| bad_request())?.to_vec()),
+            _ => {
+                let text = field.text().await.map_err(|_| bad_request())?;
+                let value = Some(text.trim().to_string()).filter(|value| !value.is_empty());
+                match name.as_str() {
+                    "kind" => fields.kind = value,
+                    "access_key" => fields.access_key = value,
+                    "number" => fields.number = value,
+                    "series" => fields.series = value,
+                    "issuer_name" => fields.issuer_name = value,
+                    "issuer_document" => fields.issuer_document = value,
+                    "recipient_document" => fields.recipient_document = value,
+                    "issued_on" => {
+                        fields.issued_on = value
+                            .map(|value| value.parse::<NaiveDate>())
+                            .transpose()
+                            .map_err(|_| invalid("issued_on", "Data inválida. Use aaaa-mm-dd."))?;
+                    }
+                    "total" => {
+                        fields.total = value
+                            .map(|value| value.parse::<i64>())
+                            .transpose()
+                            .map_err(|_| invalid("total", "Informe o valor total em centavos."))?;
+                    }
+                    "operation" => request.operation = value,
+                    "operation_id" => {
+                        request.operation_id = value
+                            .map(|value| value.parse::<Uuid>())
+                            .transpose()
+                            .map_err(|_| bad_request())?;
+                    }
+                    _ => return Err(bad_request()),
+                }
+            }
+        }
+    }
+    request.fields = fields;
+    Ok(request)
+}
+
+#[utoipa::path(
+    post,
+    path = "/invoices",
+    operation_id = "fiscal_invoice_attach",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    request_body(
+        content = AttachInvoiceForm,
+        content_type = "multipart/form-data",
+        description = "A note issued elsewhere: `xml` (up to 1 MB), `pdf` (up to 5 MB), or both. With an XML (NF-e or CT-e) the fields are read from it and any field sent must match it; with only a PDF the fields are typed (`kind`, `number`, `issuer_name`, `issuer_document`, `issued_on`, and `total` in cents are required, and `access_key` for NF-e and CT-e). `operation` (`sale`, `purchase`, `freight`, or `input_purchase`) with `operation_id` links it"
+    ),
+    responses(
+        (status = 201, description = "The received note", body = InvoiceBody),
+        (status = 400, description = "Not a multipart form, an unknown part, a malformed `operation_id` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The linked operation does not exist in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "A note with this access key is already kept (`conflict`)", body = ErrorBody),
+        (status = 422, description = "No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 502, description = "finance could not be read (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn attach(
+    State(usecases): FiscalState,
+    actor: Actor,
+    multipart: Result<Multipart, MultipartRejection>,
+) -> Response {
+    let Ok(multipart) = multipart else {
+        return bad_request();
+    };
+    let request = match attach_form(multipart).await {
+        Ok(request) => request,
+        Err(response) => return response,
+    };
+    match usecases.attach_invoice.handle(&actor, request).await {
+        Ok(response) => {
+            (StatusCode::CREATED, Json(InvoiceBody::new(&response.data))).into_response()
+        }
+        Err(error) => error.into_response(),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/invoices/issue",
+    operation_id = "fiscal_invoice_issue",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    request_body(
+        content = IssueInvoiceBody,
+        description = "Issues the NF-e of a priced sale: the rule is chosen from the buyer and the sale, the next number is taken, and the note is signed and sent to SEFAZ in the same request (it can take several seconds)"
+    ),
+    responses(
+        (status = 201, description = "The issued note: `authorized` (with its XML and DANFE), `rejected` or `denied` (SEFAZ's answer in `issue.answers`), or `processing` when SEFAZ has not answered yet (the 5-minute check resolves it)", body = InvoiceBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such sale, product, or profile in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another note took the number at the same time, three times (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), or invalid data (`invalid`, with `field`); no number is taken", body = ErrorBody),
+        (status = 502, description = "finance, party, inventory, or weighing could not be read, or the note could not be signed (`gateway_error`); a note already numbered stays `processing` and is signed again by the 5-minute check", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn issue(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiJson(body): ApiJson<IssueInvoiceBody>,
+) -> Result<(StatusCode, Json<InvoiceBody>), UseCaseError> {
+    let response = usecases
+        .issue_invoice
+        .handle(
+            &actor,
+            IssueInvoiceRequest {
+                sale_id: body.sale_id,
+                additional_info: body.additional_info,
+            },
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(InvoiceBody::new(&response.data))))
+}
+
+#[utoipa::path(
+    get,
+    path = "/invoices",
+    operation_id = "fiscal_invoice_list",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(InvoiceListQuery),
+    responses(
+        (status = 200, description = "The company's notes not removed, newest first (`created_at`, then `id`), with SEFAZ's answers, the rule's name, the buyer's name of an issued note, and the files kept; filters: `direction`, `kind`, `status`, `operation` with `operation_id`, `document` (issuer or recipient), and `from`/`to` on `issued_on`, both included", body = InvoiceListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page or filter, `operation_id` without `operation`, or `to` before `from` (`invalid`, with `field`)", body = ErrorBody),
+        (status = 502, description = "finance or party could not be read (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<InvoiceListQuery>,
+) -> Result<Json<InvoiceListBody>, UseCaseError> {
+    let response = usecases
+        .list_invoices
+        .handle(
+            &actor,
+            ListInvoicesRequest {
+                page: query.page,
+                per_page: query.per_page,
+                direction: query.direction,
+                kind: query.kind,
+                status: query.status,
+                operation: query.operation,
+                operation_id: query.operation_id,
+                document: query.document,
+                from: query.from,
+                to: query.to,
+            },
+        )
+        .await?;
+    Ok(Json(InvoiceListBody {
+        data: response
+            .data
+            .iter()
+            .map(|invoice| InvoiceData::new(invoice, &response.labels))
+            .collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/invoices/{id}",
+    operation_id = "fiscal_invoice_get",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The note's id")),
+    responses(
+        (status = 200, description = "The note, an issued one with its answers and cancellation", body = InvoiceBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 502, description = "finance or party could not be read (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<InvoiceBody>, UseCaseError> {
+    let response = usecases
+        .get_invoice
+        .handle(&actor, GetInvoiceRequest { id })
+        .await?;
+    Ok(Json(InvoiceBody {
+        data: InvoiceData::new(&response.data, &response.labels),
+    }))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/invoices/{id}",
+    operation_id = "fiscal_invoice_update",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The note's id")),
+    request_body(
+        content = UpdateInvoiceBody,
+        description = "Only a received note: its link (`operation` and `operation_id`, `null` to unlink) and, when it has no XML, its typed fields. Any other field answers 400"
+    ),
+    responses(
+        (status = 200, description = "The note with the changes", body = InvoiceBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note in the company, or the linked operation does not exist (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another kept note has this access key, or it was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 502, description = "finance could not be read (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn update(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdateInvoiceBody>,
+) -> Result<Json<InvoiceBody>, UseCaseError> {
+    let response = usecases
+        .update_invoice
+        .handle(
+            &actor,
+            UpdateInvoiceRequest {
+                id,
+                operation: body.operation,
+                operation_id: body.operation_id,
+                fields: TypedFields {
+                    kind: body.kind,
+                    access_key: body.access_key,
+                    number: body.number,
+                    series: body.series,
+                    issuer_name: body.issuer_name,
+                    issuer_document: body.issuer_document,
+                    recipient_document: body.recipient_document,
+                    issued_on: body.issued_on,
+                    total: body.total,
+                },
+            },
+        )
+        .await?;
+    Ok(Json(InvoiceBody::new(&response.data)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/invoices/{id}",
+    operation_id = "fiscal_invoice_remove",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The note's id")),
+    responses(
+        (status = 200, description = "The received note, removed", body = InvoiceBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:delete` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "An issued note is never removed (`invoice_issued`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn remove(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<InvoiceBody>, UseCaseError> {
+    let response = usecases
+        .remove_invoice
+        .handle(&actor, RemoveInvoiceRequest { id })
+        .await?;
+    Ok(Json(InvoiceBody::new(&response.data)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/invoices/{id}/retry",
+    operation_id = "fiscal_invoice_retry",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The note's id")),
+    request_body(
+        content = Option<RetryInvoiceBody>,
+        description = "Optional (an empty body sends it with the text kept with the note): the user's `additional_info`, which replaces the kept one"
+    ),
+    responses(
+        (status = 200, description = "The rejected note sent again with the same number, its rule chosen again", body = InvoiceBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), or the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`)", body = ErrorBody),
+        (status = 502, description = "Another module could not be read, or the note could not be signed (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn retry(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    request: Request,
+) -> Result<Json<InvoiceBody>, Response> {
+    let body = if request.body().size_hint().exact() == Some(0) {
+        RetryInvoiceBody::default()
+    } else {
+        let ApiJson(body) = ApiJson::<RetryInvoiceBody>::from_request(request, &()).await?;
+        body
+    };
+    let response = usecases
+        .retry_invoice
+        .handle(
+            &actor,
+            RetryInvoiceRequest {
+                id,
+                additional_info: body.additional_info,
+            },
+        )
+        .await
+        .map_err(IntoResponse::into_response)?;
+    Ok(Json(InvoiceBody::new(&response.data)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/invoices/{id}/cancel",
+    operation_id = "fiscal_invoice_cancel",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The note's id")),
+    request_body = CancelInvoiceBody,
+    responses(
+        (status = 200, description = "The note canceled at SEFAZ, with the cancellation and its event XML kept", body = InvoiceBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A reason outside 15 to 255 characters (`invalid`), a note not authorized (`invoice_not_authorized`), no valid certificate (`fiscal_profile_incomplete`), or SEFAZ refused it (`cancel_rejected`, with SEFAZ's message; the note stays authorized with the refusal in its answers)", body = ErrorBody),
+        (status = 502, description = "SEFAZ could not be reached (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn cancel(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<CancelInvoiceBody>,
+) -> Result<Json<InvoiceBody>, UseCaseError> {
+    let response = usecases
+        .cancel_invoice
+        .handle(
+            &actor,
+            CancelInvoiceRequest {
+                id,
+                reason: body.reason,
+            },
+        )
+        .await?;
+    Ok(Json(InvoiceBody::new(&response.data)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/invoices/{id}/purge",
+    operation_id = "fiscal_invoice_purge",
+    tag = "fiscal",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The note's id")),
+    responses(
+        (status = 200, description = "The received note as it was before being deleted for good, removed or not, with its files", body = InvoiceBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only an owner purges (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "An issued note is never deleted (`invoice_issued`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn purge(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<InvoiceBody>, UseCaseError> {
+    let response = usecases
+        .purge_invoice
+        .handle(&actor, PurgeInvoiceRequest { id })
+        .await?;
+    Ok(Json(InvoiceBody::new(&response.data)))
+}
+
+async fn download(
+    usecases: FiscalState,
+    actor: Actor,
+    id: Uuid,
+    format: DownloadFormat,
+) -> Result<Response, UseCaseError> {
+    let State(usecases) = usecases;
+    let response = usecases
+        .download_invoice
+        .handle(&actor, DownloadInvoiceRequest { id, format })
+        .await?;
+    let disposition =
+        HeaderValue::from_str(&format!("attachment; filename=\"{}\"", response.file_name))
+            .unwrap_or_else(|_| HeaderValue::from_static("attachment"));
+    let content_type = HeaderValue::from_str(&response.data.info.content_type)
+        .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
+    Ok((
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CONTENT_DISPOSITION, disposition),
+        ],
+        response.data.bytes,
+    )
+        .into_response())
+}
+
+#[utoipa::path(
+    get,
+    path = "/invoices/{id}/xml",
+    operation_id = "fiscal_invoice_download",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The note's id")),
+    responses(
+        (status = 200, description = "The note's XML as a file named after its access key: the authorized one (`nfeProc`) of an issued note, or the one uploaded with a received note", content_type = "application/xml", body = String),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note in the company, or it has no such file yet (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn xml(
+    usecases: FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Response, UseCaseError> {
+    download(usecases, actor, id, DownloadFormat::Xml).await
+}
+
+#[utoipa::path(
+    get,
+    path = "/invoices/{id}/pdf",
+    operation_id = "fiscal_invoice_download_pdf",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The note's id")),
+    responses(
+        (status = 200, description = "The note's PDF as a file named after its access key: the DANFE of an authorized note, or the one uploaded with a received note", content_type = "application/pdf", body = Vec<u8>),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note in the company, or it has no such file yet (`not_found`)", body = ErrorBody),
+        (status = 502, description = "The DANFE could not be rendered (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn pdf(
+    usecases: FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Response, UseCaseError> {
+    download(usecases, actor, id, DownloadFormat::Pdf).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_update_body_refuses_the_issue_data_and_tells_an_unlink_from_no_change() {
+        assert!(
+            serde_json::from_value::<UpdateInvoiceBody>(
+                serde_json::json!({ "status": "canceled" })
+            )
+            .is_err()
+        );
+        let unlink: UpdateInvoiceBody =
+            serde_json::from_value(serde_json::json!({ "operation": null, "operation_id": null }))
+                .unwrap();
+        let untouched: UpdateInvoiceBody = serde_json::from_value(serde_json::json!({})).unwrap();
+
+        assert_eq!(unlink.operation, Some(None));
+        assert_eq!(untouched.operation, None);
+    }
+}

@@ -1,0 +1,140 @@
+use std::sync::Arc;
+
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{PERSONAL_FIELDS, invoice_json};
+use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
+use crate::enterprise::entities::invoice::Invoice;
+
+pub struct RemoveInvoiceRequest {
+    pub id: Uuid,
+}
+
+pub struct RemoveInvoiceResponse {
+    pub data: Invoice,
+}
+
+pub struct RemoveInvoiceUseCase {
+    invoice_repository: Arc<dyn InvoiceRepository>,
+}
+
+impl RemoveInvoiceUseCase {
+    pub fn new(invoice_repository: Arc<dyn InvoiceRepository>) -> Self {
+        Self { invoice_repository }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RemoveInvoiceRequest,
+    ) -> Result<RemoveInvoiceResponse, UseCaseError> {
+        actor.require("invoice:delete")?;
+
+        let mut invoice = self
+            .invoice_repository
+            .find_by_id(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("invoice"))?;
+        let before = invoice_json(&invoice);
+        invoice.remove()?;
+
+        let action = ActionPerformed::new(actor, "fiscal.invoice.remove", "invoice", invoice.id())
+            .before(before)
+            .after(invoice_json(&invoice))
+            .personal_fields(PERSONAL_FIELDS);
+        self.invoice_repository
+            .save(&invoice, None, &[], &action)
+            .await?;
+
+        Ok(RemoveInvoiceResponse { data: invoice })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
+    use crate::application::usecases::fixtures::{member, received};
+    use crate::application::usecases::invoice::issue::tests::{Options, ids, world};
+    use crate::application::usecases::invoice::issue::{IssueInvoiceRequest, IssueInvoiceUseCase};
+
+    #[tokio::test]
+    async fn removes_a_received_note() {
+        let company_id = Uuid::now_v7();
+        let invoice = received(company_id, None);
+        let invoices = Arc::new(FakeInvoiceRepository::with(vec![invoice.clone()]));
+
+        let removed = RemoveInvoiceUseCase::new(invoices.clone())
+            .handle(
+                &member(company_id, &["invoice:delete"]),
+                RemoveInvoiceRequest { id: invoice.id() },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(removed.is_removed());
+        assert!(invoices.stored(invoice.id()).unwrap().is_removed());
+        assert_eq!(invoices.actions()[0].action, "fiscal.invoice.remove");
+    }
+
+    #[tokio::test]
+    async fn an_issued_note_is_never_removed() {
+        let world = world(ids(), |_| Options::default());
+        let issued = IssueInvoiceUseCase::new(world.deps.clone())
+            .handle(
+                &member(world.company_id, &["invoice:create"]),
+                IssueInvoiceRequest {
+                    sale_id: world.sale_id,
+                    additional_info: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(matches!(
+            RemoveInvoiceUseCase::new(world.deps.invoices.clone())
+                .handle(
+                    &member(world.company_id, &["invoice:delete"]),
+                    RemoveInvoiceRequest { id: issued.id() }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "invoice_issued",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn requires_invoice_delete_and_the_same_company() {
+        let company_id = Uuid::now_v7();
+        let invoice = received(company_id, None);
+        let usecase =
+            RemoveInvoiceUseCase::new(Arc::new(FakeInvoiceRepository::with(vec![invoice.clone()])));
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &member(company_id, &["invoice:update"]),
+                    RemoveInvoiceRequest { id: invoice.id() }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("invoice:delete"))
+        ));
+        assert!(matches!(
+            usecase
+                .handle(
+                    &member(Uuid::now_v7(), &["invoice:delete"]),
+                    RemoveInvoiceRequest { id: invoice.id() }
+                )
+                .await,
+            Err(UseCaseError::NotFound("invoice"))
+        ));
+    }
+}

@@ -1,0 +1,424 @@
+use std::sync::Arc;
+
+use chrono::Utc;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::invoice_json;
+use super::issuing::{
+    IssuingDeps, PrepareInput, already_invoiced, changed_action, prepare, priced_sale,
+    ready_profile, sale_conflict, sign_and_send, today,
+};
+use crate::application::usecases::rule;
+use crate::enterprise::entities::invoice::Invoice;
+use crate::enterprise::value_objects::invoice::{InvoiceOperation, IssueStatus};
+use crate::enterprise::value_objects::text::ADDITIONAL_INFO;
+
+pub struct RetryInvoiceRequest {
+    pub id: Uuid,
+    pub additional_info: Option<String>,
+}
+
+pub struct RetryInvoiceResponse {
+    pub data: Invoice,
+}
+
+pub struct RetryInvoiceUseCase {
+    deps: Arc<IssuingDeps>,
+}
+
+fn not_rejected() -> UseCaseError {
+    rule(
+        "invoice_not_rejected",
+        "Só uma nota rejeitada pela SEFAZ pode ser enviada de novo. Uma nota denegada mantém o número e não é reenviada.",
+    )
+}
+
+impl RetryInvoiceUseCase {
+    pub fn new(deps: Arc<IssuingDeps>) -> Self {
+        Self { deps }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RetryInvoiceRequest,
+    ) -> Result<RetryInvoiceResponse, UseCaseError> {
+        actor.require("invoice:create")?;
+        let user_info = ADDITIONAL_INFO.optional(request.additional_info.as_deref())?;
+        let deps = self.deps.as_ref();
+        let company_id = actor.company_id();
+
+        let mut invoice = deps
+            .invoices
+            .find_by_id(company_id, request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("invoice"))?;
+        if invoice.status() != Some(IssueStatus::Rejected) {
+            return Err(not_rejected());
+        }
+        let Some(InvoiceOperation::Sale(sale_id)) = invoice.operation() else {
+            return Err(not_rejected());
+        };
+        let number: i64 = invoice.number().parse().map_err(|_| not_rejected())?;
+        let series: i32 = invoice
+            .series()
+            .and_then(|series| series.parse().ok())
+            .ok_or_else(not_rejected)?;
+        let (environment, stored_info) = invoice
+            .issue()
+            .map(|issue| (issue.environment, issue.additional_info.clone()))
+            .ok_or_else(not_rejected)?;
+        let additional_info = user_info.or(stored_info);
+
+        let now = Utc::now();
+        let profile = ready_profile(deps, company_id, now).await?;
+        let sale = priced_sale(deps, company_id, sale_id).await?;
+        already_invoiced(deps, company_id, sale_id, Some(invoice.id())).await?;
+        let mut prepared = prepare(
+            deps,
+            actor,
+            PrepareInput {
+                profile,
+                sale,
+                number,
+                environment,
+                additional_info: additional_info.clone(),
+                stored_rule: None,
+                now,
+            },
+        )
+        .await?;
+        prepared.document.series = series;
+        deps.gateway.validate(&prepared.document).await?;
+
+        let previous = invoice.status();
+        let before = invoice_json(&invoice);
+        invoice.retry(prepared.rule.id(), today(now), now, additional_info)?;
+        let action = changed_action(actor, "fiscal.invoice.retry", before, &invoice);
+        deps.invoices
+            .save(&invoice, previous, &[], &action)
+            .await
+            .map_err(sale_conflict)?;
+
+        let data = sign_and_send(
+            deps,
+            actor,
+            "fiscal.invoice.retry",
+            invoice,
+            &prepared.profile,
+            &prepared.document,
+        )
+        .await?;
+        Ok(RetryInvoiceResponse { data })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+    use shared_kernel::events::ActionPerformed;
+
+    use super::*;
+    use crate::application::gateways::fakes::nfe_gateway::{
+        Call, FakeNfeGateway, authorized, reply,
+    };
+    use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
+    use crate::application::usecases::fixtures::{certificate, member, owner, ready_profile};
+    use crate::application::usecases::invoice::issue::tests::{Options, World, ids, world};
+    use crate::application::usecases::invoice::issue::{IssueInvoiceRequest, IssueInvoiceUseCase};
+    use crate::enterprise::entities::fiscal_profile::FiscalProfile;
+    use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+
+    fn profile_in(company_id: Uuid, environment: NfeEnvironment) -> FiscalProfile {
+        let mut profile = ready_profile(company_id);
+        profile.set_environment(environment, Utc::now()).unwrap();
+        profile
+    }
+
+    async fn switch_to(world: &World, environment: NfeEnvironment) {
+        let mut profile = world.profiles.stored(world.company_id).unwrap();
+        profile.set_environment(environment, Utc::now()).unwrap();
+        FiscalProfileRepository::save(
+            world.profiles.as_ref(),
+            &profile,
+            &ActionPerformed::new(
+                &owner(world.company_id),
+                "fiscal.profile.set_environment",
+                "fiscal_profile",
+                world.company_id,
+            ),
+        )
+        .await
+        .unwrap();
+    }
+
+    fn signed_recipients(world: &World) -> Vec<String> {
+        world
+            .gateway
+            .calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::Sign { recipient, .. } => Some(recipient),
+                _ => None,
+            })
+            .collect()
+    }
+
+    async fn issue(world: &World) -> Invoice {
+        IssueInvoiceUseCase::new(world.deps.clone())
+            .handle(
+                &member(world.company_id, &["invoice:create"]),
+                IssueInvoiceRequest {
+                    sale_id: world.sale_id,
+                    additional_info: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data
+    }
+
+    async fn retry(world: &World, id: Uuid) -> Result<Invoice, UseCaseError> {
+        RetryInvoiceUseCase::new(world.deps.clone())
+            .handle(
+                &member(world.company_id, &["invoice:create"]),
+                RetryInvoiceRequest {
+                    id,
+                    additional_info: None,
+                },
+            )
+            .await
+            .map(|response| response.data)
+    }
+
+    #[tokio::test]
+    async fn a_rejected_note_is_sent_again_with_the_same_number() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default()
+                .transmitting(reply(IssueStatus::Rejected, "539", None))
+                .transmitting(authorized()),
+            ..Options::default()
+        });
+        let rejected = issue(&world).await;
+
+        let retried = retry(&world, rejected.id()).await.unwrap();
+
+        assert_eq!(retried.id(), rejected.id());
+        assert_eq!(retried.number(), rejected.number());
+        assert_eq!(retried.status(), Some(IssueStatus::Authorized));
+        assert_eq!(retried.issue().unwrap().answers.len(), 2);
+        let signed: Vec<i64> = world
+            .gateway
+            .calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::Sign { number, .. } => Some(number),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(signed, [1, 1]);
+        assert!(
+            world
+                .invoices
+                .actions()
+                .iter()
+                .any(|action| action.action == "fiscal.invoice.retry")
+        );
+    }
+
+    #[tokio::test]
+    async fn only_a_rejected_note_is_sent_again() {
+        let denied = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default().transmitting(reply(
+                IssueStatus::Denied,
+                "302",
+                None,
+            )),
+            ..Options::default()
+        });
+        let note = issue(&denied).await;
+        assert!(matches!(
+            retry(&denied, note.id()).await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "invoice_not_rejected",
+                ..
+            }))
+        ));
+
+        let authorized_world = world(ids(), |_| Options::default());
+        let note = issue(&authorized_world).await;
+        assert!(retry(&authorized_world, note.id()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_production_note_sent_again_keeps_the_buyers_name_even_if_the_profile_is_in_homologation_now()
+     {
+        let ids = ids();
+        let company_id = ids.0;
+        let world = world(ids, |_| Options {
+            profile: Some(profile_in(company_id, NfeEnvironment::Production)),
+            gateway: FakeNfeGateway::default()
+                .transmitting(reply(IssueStatus::Rejected, "539", None))
+                .transmitting(authorized()),
+            ..Options::default()
+        });
+        let rejected = issue(&world).await;
+        switch_to(&world, NfeEnvironment::Homologation).await;
+
+        retry(&world, rejected.id()).await.unwrap();
+
+        assert_eq!(
+            world.gateway.documents().last().unwrap().environment,
+            NfeEnvironment::Production
+        );
+        assert_eq!(
+            signed_recipients(&world),
+            ["João da Silva", "João da Silva"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_note_sent_again_keeps_the_users_text_unless_a_new_one_is_given() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default()
+                .transmitting(reply(IssueStatus::Rejected, "539", None))
+                .transmitting(reply(IssueStatus::Rejected, "539", None))
+                .transmitting(authorized()),
+            ..Options::default()
+        });
+        let actor = member(world.company_id, &["invoice:create"]);
+        let rejected = IssueInvoiceUseCase::new(world.deps.clone())
+            .handle(
+                &actor,
+                IssueInvoiceRequest {
+                    sale_id: world.sale_id,
+                    additional_info: Some("Pedido 123".to_string()),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        retry(&world, rejected.id()).await.unwrap();
+        let kept = world.gateway.signed_documents()[1].additional_info.clone();
+        let renewed = RetryInvoiceUseCase::new(world.deps.clone())
+            .handle(
+                &actor,
+                RetryInvoiceRequest {
+                    id: rejected.id(),
+                    additional_info: Some("Pedido 456".to_string()),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(kept.as_deref(), Some("Texto legal 5101 Pedido 123"));
+        assert_eq!(
+            world.gateway.signed_documents()[2]
+                .additional_info
+                .as_deref(),
+            Some("Texto legal 5101 Pedido 456")
+        );
+        assert_eq!(
+            renewed.issue().unwrap().additional_info.as_deref(),
+            Some("Pedido 456")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_rejected_note_is_not_sent_again_once_another_note_of_the_sale_is_authorized() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default()
+                .transmitting(reply(IssueStatus::Rejected, "539", None))
+                .transmitting(authorized()),
+            ..Options::default()
+        });
+        let rejected = issue(&world).await;
+        issue(&world).await;
+
+        match retry(&world, rejected.id()).await {
+            Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => {
+                assert_eq!(code, "sale_already_invoiced");
+            }
+            other => panic!("expected sale_already_invoiced, got {:?}", other.err()),
+        }
+        assert_eq!(
+            world.invoices.stored(rejected.id()).unwrap().status(),
+            Some(IssueStatus::Rejected)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_rejected_note_needs_a_valid_certificate_to_be_sent_again() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default().transmitting(reply(
+                IssueStatus::Rejected,
+                "539",
+                None,
+            )),
+            ..Options::default()
+        });
+        let rejected = issue(&world).await;
+        let mut expired = world.profiles.stored(world.company_id).unwrap();
+        expired.set_certificate(certificate(-1));
+        FiscalProfileRepository::save(
+            world.profiles.as_ref(),
+            &expired,
+            &ActionPerformed::new(
+                &owner(world.company_id),
+                "fiscal.profile.set_certificate",
+                "fiscal_profile",
+                world.company_id,
+            ),
+        )
+        .await
+        .unwrap();
+        let signs = signed_recipients(&world).len();
+
+        assert!(matches!(
+            retry(&world, rejected.id()).await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "fiscal_profile_incomplete",
+                ..
+            }))
+        ));
+        assert_eq!(signed_recipients(&world).len(), signs);
+        assert_eq!(
+            world.invoices.stored(rejected.id()).unwrap().status(),
+            Some(IssueStatus::Rejected)
+        );
+    }
+
+    #[tokio::test]
+    async fn requires_invoice_create_and_the_same_company() {
+        let world = world(ids(), |_| Options::default());
+        let note = issue(&world).await;
+
+        assert!(matches!(
+            RetryInvoiceUseCase::new(world.deps.clone())
+                .handle(
+                    &member(world.company_id, &["invoice:read"]),
+                    RetryInvoiceRequest {
+                        id: note.id(),
+                        additional_info: None
+                    }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("invoice:create"))
+        ));
+        assert!(matches!(
+            RetryInvoiceUseCase::new(world.deps.clone())
+                .handle(
+                    &member(Uuid::now_v7(), &["invoice:create"]),
+                    RetryInvoiceRequest {
+                        id: note.id(),
+                        additional_info: None
+                    }
+                )
+                .await,
+            Err(UseCaseError::NotFound("invoice"))
+        ));
+    }
+}

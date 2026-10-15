@@ -1,0 +1,303 @@
+use std::sync::Arc;
+
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::attach::{TypedFields, checked_operation, typed_data};
+use super::{PERSONAL_FIELDS, invoice_json};
+use crate::application::ports::finance_directory::FinanceDirectory;
+use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
+use crate::application::usecases::rule;
+use crate::enterprise::entities::invoice::Invoice;
+use crate::enterprise::value_objects::invoice::FileKind;
+
+#[derive(Default)]
+pub struct UpdateInvoiceRequest {
+    pub id: Uuid,
+    pub operation: Option<Option<String>>,
+    pub operation_id: Option<Option<Uuid>>,
+    pub fields: TypedFields,
+}
+
+pub struct UpdateInvoiceResponse {
+    pub data: Invoice,
+}
+
+pub struct UpdateInvoiceUseCase {
+    invoice_repository: Arc<dyn InvoiceRepository>,
+    finance: Arc<dyn FinanceDirectory>,
+}
+
+impl UpdateInvoiceUseCase {
+    pub fn new(
+        invoice_repository: Arc<dyn InvoiceRepository>,
+        finance: Arc<dyn FinanceDirectory>,
+    ) -> Self {
+        Self {
+            invoice_repository,
+            finance,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: UpdateInvoiceRequest,
+    ) -> Result<UpdateInvoiceResponse, UseCaseError> {
+        actor.require("invoice:update")?;
+
+        let mut invoice = self
+            .invoice_repository
+            .find_by_id(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("invoice"))?;
+        invoice.require_received()?;
+        let before = invoice_json(&invoice);
+
+        if request.operation.is_some() || request.operation_id.is_some() {
+            let current = invoice.operation();
+            let operation = request
+                .operation
+                .unwrap_or_else(|| current.map(|operation| operation.kind().as_str().to_string()));
+            let operation_id = request
+                .operation_id
+                .unwrap_or_else(|| current.map(|operation| operation.id()));
+            let linked = checked_operation(
+                self.finance.as_ref(),
+                actor.company_id(),
+                operation.as_deref(),
+                operation_id,
+            )
+            .await?;
+            invoice.link(linked)?;
+        }
+
+        if !request.fields.is_empty() {
+            if self
+                .invoice_repository
+                .file(actor.company_id(), invoice.id(), FileKind::ReceivedXml)
+                .await?
+                .is_some()
+            {
+                return Err(rule(
+                    "invoice_read_from_xml",
+                    "Os dados desta nota vieram do XML e não mudam. Para trocar, remova a nota e anexe de novo.",
+                ));
+            }
+            let current = invoice.received_data();
+            let fields = request.fields;
+            let merged = TypedFields {
+                kind: fields
+                    .kind
+                    .or_else(|| Some(current.kind.as_str().to_string())),
+                access_key: fields.access_key.or_else(|| {
+                    current
+                        .access_key
+                        .as_ref()
+                        .map(|key| key.as_str().to_string())
+                }),
+                number: fields.number.or(Some(current.number)),
+                series: fields.series.or(current.series),
+                issuer_name: fields.issuer_name.or(Some(current.issuer_name)),
+                issuer_document: fields
+                    .issuer_document
+                    .or_else(|| Some(current.issuer_document.as_str().to_string())),
+                recipient_document: fields.recipient_document.or_else(|| {
+                    current
+                        .recipient_document
+                        .as_ref()
+                        .map(|document| document.as_str().to_string())
+                }),
+                issued_on: fields.issued_on.or(Some(current.issued_on)),
+                total: fields.total.or(Some(current.total)),
+            };
+            invoice.retype(typed_data(merged)?)?;
+        }
+
+        let after = invoice_json(&invoice);
+        if before == after {
+            return Ok(UpdateInvoiceResponse { data: invoice });
+        }
+        let action = ActionPerformed::new(actor, "fiscal.invoice.update", "invoice", invoice.id())
+            .before(before)
+            .after(after)
+            .personal_fields(PERSONAL_FIELDS);
+        self.invoice_repository
+            .save(&invoice, None, &[], &action)
+            .await?;
+
+        Ok(UpdateInvoiceResponse { data: invoice })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+    use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
+    use crate::application::usecases::fixtures::{member, received};
+    use crate::application::usecases::invoice::issue::tests::{Options, ids, world};
+    use crate::enterprise::value_objects::invoice::{InvoiceOperation, OperationKind};
+
+    fn actor(company_id: Uuid) -> Actor {
+        member(company_id, &["invoice:update"])
+    }
+
+    #[tokio::test]
+    async fn relinks_a_received_note_to_an_operation_that_exists() {
+        let company_id = Uuid::now_v7();
+        let freight_id = Uuid::now_v7();
+        let invoice = received(company_id, None);
+        let invoices = Arc::new(FakeInvoiceRepository::with(vec![invoice.clone()]));
+        let usecase = UpdateInvoiceUseCase::new(
+            invoices.clone(),
+            Arc::new(FakeFinanceDirectory::default().with_operation(
+                company_id,
+                OperationKind::Freight,
+                freight_id,
+            )),
+        );
+
+        let linked = usecase
+            .handle(
+                &actor(company_id),
+                UpdateInvoiceRequest {
+                    id: invoice.id(),
+                    operation: Some(Some("freight".to_string())),
+                    operation_id: Some(Some(freight_id)),
+                    ..UpdateInvoiceRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let unlinked = usecase
+            .handle(
+                &actor(company_id),
+                UpdateInvoiceRequest {
+                    id: invoice.id(),
+                    operation: Some(None),
+                    operation_id: Some(None),
+                    ..UpdateInvoiceRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(
+            linked.operation(),
+            Some(InvoiceOperation::Freight(freight_id))
+        );
+        assert_eq!(unlinked.operation(), None);
+        assert_eq!(invoices.actions().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_typed_fields_change_only_without_an_xml() {
+        let company_id = Uuid::now_v7();
+        let typed = received(company_id, None);
+        let from_xml = crate::enterprise::entities::invoice::Invoice::received(
+            company_id,
+            crate::application::usecases::fixtures::received_data(2),
+            None,
+        )
+        .unwrap();
+        let invoices = Arc::new(
+            FakeInvoiceRepository::with(vec![typed.clone(), from_xml.clone()]).with_file(
+                from_xml.id(),
+                FileKind::ReceivedXml,
+                b"<nfeProc/>",
+            ),
+        );
+        let usecase =
+            UpdateInvoiceUseCase::new(invoices, Arc::new(FakeFinanceDirectory::default()));
+        let change = |id| UpdateInvoiceRequest {
+            id,
+            fields: TypedFields {
+                total: Some(99),
+                ..TypedFields::default()
+            },
+            ..UpdateInvoiceRequest::default()
+        };
+
+        let changed = usecase
+            .handle(&actor(company_id), change(typed.id()))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(changed.total(), 99);
+        assert_eq!(changed.number(), typed.number());
+        assert!(matches!(
+            usecase
+                .handle(&actor(company_id), change(from_xml.id()))
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "invoice_read_from_xml",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_issued_note_is_not_updated() {
+        let world = world(ids(), |_| Options::default());
+        let issued = crate::application::usecases::invoice::issue::IssueInvoiceUseCase::new(
+            world.deps.clone(),
+        )
+        .handle(
+            &member(world.company_id, &["invoice:create"]),
+            crate::application::usecases::invoice::issue::IssueInvoiceRequest {
+                sale_id: world.sale_id,
+                additional_info: None,
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+
+        assert!(matches!(
+            UpdateInvoiceUseCase::new(world.deps.invoices.clone(), world.deps.finance.clone())
+                .handle(
+                    &actor(world.company_id),
+                    UpdateInvoiceRequest {
+                        id: issued.id(),
+                        operation: Some(None),
+                        ..UpdateInvoiceRequest::default()
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "invoice_issued",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn requires_invoice_update() {
+        let company_id = Uuid::now_v7();
+        let invoice = received(company_id, None);
+        let usecase = UpdateInvoiceUseCase::new(
+            Arc::new(FakeInvoiceRepository::with(vec![invoice.clone()])),
+            Arc::new(FakeFinanceDirectory::default()),
+        );
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &member(company_id, &["invoice:read"]),
+                    UpdateInvoiceRequest {
+                        id: invoice.id(),
+                        ..UpdateInvoiceRequest::default()
+                    }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("invoice:update"))
+        ));
+    }
+}

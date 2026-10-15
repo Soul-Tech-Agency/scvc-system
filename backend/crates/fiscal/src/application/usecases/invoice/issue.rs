@@ -1,0 +1,933 @@
+use std::sync::Arc;
+
+use chrono::Utc;
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use uuid::Uuid;
+
+use super::issuing::{
+    IssuingDeps, PrepareInput, already_invoiced, prepare, priced_sale, ready_profile,
+    registered_action, sale_conflict, sign_and_send, today,
+};
+use crate::application::repositories::traits::invoice_repository::ACTIVE_SALE_CONFLICT;
+use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
+use crate::enterprise::value_objects::text::ADDITIONAL_INFO;
+
+const ATTEMPTS: usize = 3;
+
+pub struct IssueInvoiceRequest {
+    pub sale_id: Uuid,
+    pub additional_info: Option<String>,
+}
+
+pub struct IssueInvoiceResponse {
+    pub data: Invoice,
+}
+
+pub struct IssueInvoiceUseCase {
+    deps: Arc<IssuingDeps>,
+}
+
+impl IssueInvoiceUseCase {
+    pub fn new(deps: Arc<IssuingDeps>) -> Self {
+        Self { deps }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: IssueInvoiceRequest,
+    ) -> Result<IssueInvoiceResponse, UseCaseError> {
+        actor.require("invoice:create")?;
+        let user_info = ADDITIONAL_INFO.optional(request.additional_info.as_deref())?;
+        let deps = self.deps.as_ref();
+        let company_id = actor.company_id();
+        let now = Utc::now();
+
+        let profile = ready_profile(deps, company_id, now).await?;
+        let sale = priced_sale(deps, company_id, request.sale_id).await?;
+        already_invoiced(deps, company_id, sale.id, None).await?;
+        let total = sale.value;
+        let mut prepared = prepare(
+            deps,
+            actor,
+            PrepareInput {
+                number: profile.next_number(),
+                environment: profile.environment(),
+                profile,
+                sale,
+                additional_info: user_info.clone(),
+                stored_rule: None,
+                now,
+            },
+        )
+        .await?;
+        deps.gateway.validate(&prepared.document).await?;
+
+        let mut attempt = 1;
+        loop {
+            let number = prepared.profile.clone().issued_number()?;
+            prepared.document.number = number;
+            let invoice = Invoice::issued(IssuedDraft {
+                company_id,
+                number,
+                series: prepared.profile.series(),
+                issuer_document: prepared.issuer_document.clone(),
+                issuer_name: prepared.profile.legal_name().to_string(),
+                recipient_document: prepared.recipient_document.clone(),
+                issued_on: today(now),
+                total,
+                sale_id: request.sale_id,
+                environment: prepared.document.environment,
+                tax_rule_id: prepared.rule.id(),
+                additional_info: user_info.clone(),
+            })?;
+            let action = registered_action(actor, "fiscal.invoice.issue", &invoice);
+            match deps
+                .invoices
+                .register_issued(&invoice, number, &action)
+                .await
+            {
+                Ok(()) => {
+                    let data = sign_and_send(
+                        deps,
+                        actor,
+                        "fiscal.invoice.issue",
+                        invoice,
+                        &prepared.profile,
+                        &prepared.document,
+                    )
+                    .await?;
+                    return Ok(IssueInvoiceResponse { data });
+                }
+                Err(RepositoryError::Conflict(name))
+                    if name != ACTIVE_SALE_CONFLICT && attempt < ATTEMPTS =>
+                {
+                    attempt += 1;
+                    prepared.profile = ready_profile(deps, company_id, now).await?;
+                }
+                Err(error) => return Err(sale_conflict(error)),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use serde_json::json;
+    use shared_kernel::DomainError;
+    use shared_kernel::value_objects::Address;
+
+    use super::*;
+    use crate::application::gateways::fakes::certificate_cipher::FakeCertificateCipher;
+    use crate::application::gateways::fakes::nfe_gateway::{Call, FakeNfeGateway, reply};
+    use crate::application::gateways::nfe_gateway::FreightMode;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+    use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+    use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
+    use crate::application::ports::finance_directory::{FreightInfo, FreightTerms, SaleInfo};
+    use crate::application::ports::partner_directory::PartnerInfo;
+    use crate::application::repositories::fakes::customer_tax_profile_repository::FakeCustomerTaxProfileRepository;
+    use crate::application::repositories::fakes::fiscal_profile_repository::FakeFiscalProfileRepository;
+    use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
+    use crate::application::repositories::fakes::partner_tax_profile_repository::FakePartnerTaxProfileRepository;
+    use crate::application::repositories::fakes::product_tax_repository::FakeProductTaxRepository;
+    use crate::application::repositories::fakes::tax_rule_repository::FakeTaxRuleRepository;
+    use crate::application::usecases::fixtures::{
+        BUYER_CNPJ, COMPANY_CNPJ, FARMER_CPF, certificate, member, partner, product_tax, profile,
+        ready_profile, sale, tax_profile, tax_rule,
+    };
+    use crate::application::usecases::invoice::issuing::HOMOLOGATION_RECIPIENT;
+    use crate::enterprise::entities::customer_tax_profile::CustomerTaxProfile;
+    use crate::enterprise::entities::fiscal_profile::FiscalProfile;
+    use crate::enterprise::entities::partner_tax_profile::PartnerTaxProfile;
+    use crate::enterprise::entities::tax_rule::TaxRule;
+    use crate::enterprise::value_objects::destination::Destination;
+    use crate::enterprise::value_objects::invoice::{FileKind, IssueStatus};
+    use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+    use crate::enterprise::value_objects::system_tax_profile::SystemTaxProfile;
+
+    pub struct World {
+        pub company_id: Uuid,
+        pub sale_id: Uuid,
+        pub profiles: Arc<FakeFiscalProfileRepository>,
+        pub invoices: Arc<FakeInvoiceRepository>,
+        pub gateway: Arc<FakeNfeGateway>,
+        pub deps: Arc<IssuingDeps>,
+    }
+
+    pub struct Options {
+        pub profile: Option<FiscalProfile>,
+        pub sale: Option<SaleInfo>,
+        pub buyer: Option<PartnerInfo>,
+        pub rules: Vec<TaxRule>,
+        pub set: Vec<PartnerTaxProfile>,
+        pub extra_profiles: Vec<CustomerTaxProfile>,
+        pub with_product_tax: bool,
+        pub invoices: FakeInvoiceRepository,
+        pub gateway: FakeNfeGateway,
+        pub company_document: &'static str,
+    }
+
+    impl Default for Options {
+        fn default() -> Self {
+            Self {
+                profile: None,
+                sale: None,
+                buyer: None,
+                rules: Vec::new(),
+                set: Vec::new(),
+                extra_profiles: Vec::new(),
+                with_product_tax: true,
+                invoices: FakeInvoiceRepository::default(),
+                gateway: FakeNfeGateway::authorizing(),
+                company_document: COMPANY_CNPJ,
+            }
+        }
+    }
+
+    pub fn ids() -> (Uuid, Uuid, Uuid, Uuid) {
+        (
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+        )
+    }
+
+    pub fn world(
+        (company_id, sale_id, buyer_id, product_id): (Uuid, Uuid, Uuid, Uuid),
+        options: impl FnOnce(&CustomerTaxProfile) -> Options,
+    ) -> World {
+        let producer = CustomerTaxProfile::system(company_id, SystemTaxProfile::RuralProducer);
+        let options = options(&producer);
+        let mut tax_profiles = vec![
+            producer.clone(),
+            CustomerTaxProfile::system(company_id, SystemTaxProfile::Taxpayer),
+            CustomerTaxProfile::system(company_id, SystemTaxProfile::NonTaxpayer),
+        ];
+        tax_profiles.extend(options.extra_profiles);
+        let rules = if options.rules.is_empty() {
+            vec![tax_rule(
+                company_id,
+                producer.id(),
+                Destination::InState,
+                None,
+                "5101",
+            )]
+        } else {
+            options.rules
+        };
+        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![
+            options.profile.unwrap_or_else(|| ready_profile(company_id)),
+        ]));
+        let invoices = Arc::new(options.invoices);
+        invoices.numbering(profiles.clone());
+        let gateway = Arc::new(options.gateway);
+        let product_taxes = if options.with_product_tax {
+            vec![product_tax(company_id, product_id)]
+        } else {
+            vec![]
+        };
+        let deps = Arc::new(IssuingDeps {
+            profiles: profiles.clone(),
+            invoices: invoices.clone(),
+            product_taxes: Arc::new(FakeProductTaxRepository::with(product_taxes)),
+            tax_profiles: Arc::new(FakeCustomerTaxProfileRepository::with(tax_profiles)),
+            partner_tax_profiles: Arc::new(FakePartnerTaxProfileRepository::with(options.set)),
+            tax_rules: Arc::new(FakeTaxRuleRepository::with(rules)),
+            finance: Arc::new(
+                FakeFinanceDirectory::default().with_sale(
+                    company_id,
+                    options
+                        .sale
+                        .unwrap_or_else(|| sale(sale_id, buyer_id, product_id)),
+                ),
+            ),
+            partners: Arc::new(FakePartnerDirectory::default().with(
+                company_id,
+                options.buyer.unwrap_or_else(|| {
+                    partner(
+                        buyer_id,
+                        "João da Silva",
+                        FARMER_CPF,
+                        Some("9012345678"),
+                        "PR",
+                    )
+                }),
+            )),
+            catalog: Arc::new(FakeProductCatalog::default().with(
+                company_id,
+                product_id,
+                "Milho em grão",
+            )),
+            tickets: Arc::new(FakeTicketDirectory::default()),
+            companies: Arc::new(
+                FakeCompanyDirectory::default().with(company_id, options.company_document),
+            ),
+            gateway: gateway.clone(),
+            cipher: Arc::new(FakeCertificateCipher),
+        });
+        World {
+            company_id,
+            sale_id,
+            profiles,
+            invoices,
+            gateway,
+            deps,
+        }
+    }
+
+    fn actor(company_id: Uuid) -> Actor {
+        member(company_id, &["invoice:create"])
+    }
+
+    impl World {
+        async fn issue(&self) -> Result<Invoice, UseCaseError> {
+            IssueInvoiceUseCase::new(self.deps.clone())
+                .handle(
+                    &actor(self.company_id),
+                    IssueInvoiceRequest {
+                        sale_id: self.sale_id,
+                        additional_info: Some("Pedido 123".to_string()),
+                    },
+                )
+                .await
+                .map(|response| response.data)
+        }
+    }
+
+    fn rule_code(result: Result<Invoice, UseCaseError>) -> &'static str {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => code,
+            other => panic!(
+                "expected a rule, got {:?}",
+                other.map(|invoice| invoice.id())
+            ),
+        }
+    }
+
+    #[tokio::test]
+    async fn issues_the_note_of_a_sale_to_a_rural_producer_with_the_rule_of_its_scope() {
+        let world = world(ids(), |_| Options::default());
+
+        let invoice = world.issue().await.unwrap();
+
+        assert_eq!(invoice.status(), Some(IssueStatus::Authorized));
+        assert_eq!(invoice.number(), "1");
+        assert!(invoice.access_key().is_some());
+        assert_eq!(
+            world
+                .profiles
+                .stored(world.company_id)
+                .unwrap()
+                .next_number(),
+            2
+        );
+        let document = &world.gateway.documents()[0];
+        assert_eq!(document.items[0].cfop, "5101");
+        assert_eq!(document.items[0].taxes, json!({ "accountant": "5101" }));
+        assert_eq!(document.destination, Destination::InState);
+        assert_eq!(
+            world.invoices.file_kinds(invoice.id()),
+            [
+                FileKind::AuthorizedXml,
+                FileKind::Danfe,
+                FileKind::SignedXml
+            ]
+        );
+        let actions: Vec<String> = world
+            .invoices
+            .actions()
+            .iter()
+            .map(|action| action.action.clone())
+            .collect();
+        assert_eq!(actions, ["fiscal.invoice.issue"; 3]);
+    }
+
+    #[tokio::test]
+    async fn the_rule_with_the_products_ncm_wins() {
+        let (company_id, sale_id, buyer_id, product_id) = ids();
+        let world = world((company_id, sale_id, buyer_id, product_id), |producer| {
+            Options {
+                rules: vec![
+                    tax_rule(
+                        company_id,
+                        producer.id(),
+                        Destination::InState,
+                        None,
+                        "5101",
+                    ),
+                    tax_rule(
+                        company_id,
+                        producer.id(),
+                        Destination::InState,
+                        Some("10059010"),
+                        "5102",
+                    ),
+                ],
+                ..Options::default()
+            }
+        });
+
+        world.issue().await.unwrap();
+
+        assert_eq!(world.gateway.documents()[0].items[0].cfop, "5102");
+    }
+
+    #[tokio::test]
+    async fn without_a_rule_for_the_scope_no_number_is_taken() {
+        let (company_id, sale_id, buyer_id, product_id) = ids();
+        let world = world((company_id, sale_id, buyer_id, product_id), |producer| {
+            Options {
+                rules: vec![tax_rule(
+                    company_id,
+                    producer.id(),
+                    Destination::OutOfState,
+                    None,
+                    "6101",
+                )],
+                ..Options::default()
+            }
+        });
+
+        match world.issue().await {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                assert_eq!(code, "tax_rule_missing");
+                assert_eq!(
+                    message,
+                    "Não há regra fiscal para venda a Produtor rural dentro do estado. Cadastre-a com o seu contador."
+                );
+            }
+            other => panic!("expected tax_rule_missing, got {:?}", other.map(|i| i.id())),
+        }
+        assert!(world.invoices.all().is_empty());
+        assert!(world.gateway.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_cooperative_set_on_the_partner_uses_the_cooperatives_rules() {
+        let (company_id, sale_id, buyer_id, product_id) = ids();
+        let cooperative = tax_profile(company_id, "Cooperativa");
+        let world = world((company_id, sale_id, buyer_id, product_id), |producer| {
+            Options {
+                rules: vec![
+                    tax_rule(
+                        company_id,
+                        producer.id(),
+                        Destination::InState,
+                        None,
+                        "5101",
+                    ),
+                    tax_rule(
+                        company_id,
+                        cooperative.id(),
+                        Destination::InState,
+                        None,
+                        "5949",
+                    ),
+                ],
+                set: vec![PartnerTaxProfile::new(
+                    company_id,
+                    buyer_id,
+                    cooperative.id(),
+                )],
+                extra_profiles: vec![cooperative.clone()],
+                ..Options::default()
+            }
+        });
+
+        world.issue().await.unwrap();
+
+        assert_eq!(world.gateway.documents()[0].items[0].cfop, "5949");
+    }
+
+    #[tokio::test]
+    async fn a_buyer_in_another_state_takes_the_out_of_state_rule() {
+        let (company_id, sale_id, buyer_id, product_id) = ids();
+        let world = world((company_id, sale_id, buyer_id, product_id), |producer| {
+            Options {
+                rules: vec![
+                    tax_rule(
+                        company_id,
+                        producer.id(),
+                        Destination::InState,
+                        None,
+                        "5101",
+                    ),
+                    tax_rule(
+                        company_id,
+                        producer.id(),
+                        Destination::OutOfState,
+                        None,
+                        "6101",
+                    ),
+                ],
+                buyer: Some(partner(
+                    buyer_id,
+                    "João",
+                    FARMER_CPF,
+                    Some("9012345678"),
+                    "SC",
+                )),
+                ..Options::default()
+            }
+        });
+
+        world.issue().await.unwrap();
+
+        let document = &world.gateway.documents()[0];
+        assert_eq!(document.destination, Destination::OutOfState);
+        assert_eq!(document.items[0].cfop, "6101");
+    }
+
+    #[tokio::test]
+    async fn the_recipient_indicator_comes_from_the_registration_whatever_the_profile() {
+        for (ie, expected) in [(Some("9012345678"), 1), (Some("ISENTO"), 2), (None, 9)] {
+            let (company_id, sale_id, buyer_id, product_id) = ids();
+            let cooperative = tax_profile(company_id, "Cooperativa");
+            let world = world((company_id, sale_id, buyer_id, product_id), |_| Options {
+                rules: vec![tax_rule(
+                    company_id,
+                    cooperative.id(),
+                    Destination::InState,
+                    None,
+                    "5949",
+                )],
+                set: vec![PartnerTaxProfile::new(
+                    company_id,
+                    buyer_id,
+                    cooperative.id(),
+                )],
+                extra_profiles: vec![cooperative.clone()],
+                buyer: Some(partner(buyer_id, "Trading", BUYER_CNPJ, ie, "PR")),
+                ..Options::default()
+            });
+
+            world.issue().await.unwrap();
+
+            assert_eq!(
+                world.gateway.documents()[0]
+                    .recipient
+                    .registration_indicator,
+                expected
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn in_homologation_the_recipient_name_is_the_one_sefaz_requires() {
+        let world = world(ids(), |_| Options::default());
+
+        world.issue().await.unwrap();
+
+        let document = &world.gateway.documents()[0];
+        assert_eq!(document.environment, NfeEnvironment::Homologation);
+        assert_eq!(document.recipient.party.name, HOMOLOGATION_RECIPIENT);
+    }
+
+    #[tokio::test]
+    async fn a_farm_with_a_cpf_issues_with_the_cpf() {
+        let world = world(ids(), |_| Options {
+            company_document: FARMER_CPF,
+            ..Options::default()
+        });
+
+        let invoice = world.issue().await.unwrap();
+
+        assert_eq!(invoice.issuer_document().as_str(), FARMER_CPF);
+        assert_eq!(
+            world.gateway.documents()[0].emitter.document.as_str(),
+            FARMER_CPF
+        );
+    }
+
+    #[tokio::test]
+    async fn the_items_carry_kilograms_and_the_price_per_saca_divided_by_sixty() {
+        let world = world(ids(), |_| Options::default());
+
+        world.issue().await.unwrap();
+
+        let document = &world.gateway.documents()[0];
+        let item = &document.items[0];
+        assert_eq!(item.quantity_grams, 30_000_000);
+        assert_eq!(item.unit_price, 217);
+        assert_eq!(item.value, 6_500_000);
+        assert_eq!(item.unit, "KG");
+        assert_eq!(item.description, "Milho em grão");
+        assert_eq!(document.installments[0].number, "001");
+        assert_eq!(document.total, 6_500_000);
+        assert_eq!(
+            document.additional_info.as_deref(),
+            Some("Texto legal 5101 Pedido 123")
+        );
+        assert_eq!(document.transport.mode, FreightMode::NoFreight);
+    }
+
+    #[tokio::test]
+    async fn the_note_keeps_the_users_text_and_the_environment_it_was_built_for() {
+        let world = world(ids(), |_| Options::default());
+
+        let invoice = world.issue().await.unwrap();
+
+        let issue = invoice.issue().unwrap();
+        assert_eq!(issue.additional_info.as_deref(), Some("Pedido 123"));
+        assert_eq!(issue.environment, NfeEnvironment::Homologation);
+        assert_eq!(
+            world
+                .invoices
+                .stored(invoice.id())
+                .unwrap()
+                .issue()
+                .unwrap()
+                .additional_info,
+            Some("Pedido 123".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_sale_with_freight_carries_its_terms_carrier_and_plates() {
+        let (company_id, sale_id, buyer_id, product_id) = ids();
+        let ticket_id = Uuid::now_v7();
+        let mut with_freight = sale(sale_id, buyer_id, product_id);
+        with_freight.ticket_id = Some(ticket_id);
+        with_freight.freight = Some(FreightInfo {
+            terms: FreightTerms::Fob,
+            carrier_id: buyer_id,
+        });
+        let world = world((company_id, sale_id, buyer_id, product_id), |_| Options {
+            sale: Some(with_freight),
+            ..Options::default()
+        });
+        let deps = IssuingDeps {
+            tickets: Arc::new(FakeTicketDirectory::default().with(
+                company_id,
+                ticket_id,
+                &["ABC1D23", "XYZ9K87"],
+            )),
+            profiles: world.deps.profiles.clone(),
+            invoices: world.deps.invoices.clone(),
+            product_taxes: world.deps.product_taxes.clone(),
+            tax_profiles: world.deps.tax_profiles.clone(),
+            partner_tax_profiles: world.deps.partner_tax_profiles.clone(),
+            tax_rules: world.deps.tax_rules.clone(),
+            finance: world.deps.finance.clone(),
+            partners: world.deps.partners.clone(),
+            catalog: world.deps.catalog.clone(),
+            companies: world.deps.companies.clone(),
+            gateway: world.deps.gateway.clone(),
+            cipher: world.deps.cipher.clone(),
+        };
+
+        IssueInvoiceUseCase::new(Arc::new(deps))
+            .handle(
+                &actor(company_id),
+                IssueInvoiceRequest {
+                    sale_id,
+                    additional_info: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        let transport = &world.gateway.documents()[0].transport;
+        assert_eq!(transport.mode, FreightMode::ByRecipient);
+        assert_eq!(transport.carrier.as_ref().unwrap().name, "João da Silva");
+        assert_eq!(transport.plates, ["ABC1D23", "XYZ9K87"]);
+    }
+
+    #[tokio::test]
+    async fn refuses_without_a_complete_profile_or_a_valid_certificate() {
+        let (company_id, sale_id, buyer_id, product_id) = ids();
+        let mut expired = profile(company_id);
+        expired.set_certificate(certificate(-1));
+        for stored in [profile(company_id), expired] {
+            let world = world((company_id, sale_id, buyer_id, product_id), |_| Options {
+                profile: Some(stored),
+                ..Options::default()
+            });
+
+            assert_eq!(rule_code(world.issue().await), "fiscal_profile_incomplete");
+        }
+    }
+
+    #[tokio::test]
+    async fn refuses_a_sale_that_is_not_fully_priced() {
+        for (status, fully_priced, label) in [
+            ("pending", false, "sem preço"),
+            ("canceled", true, "cancelada"),
+            ("reverted", true, "estornada"),
+            ("priced", false, "com preço parcial"),
+        ] {
+            let (company_id, sale_id, buyer_id, product_id) = ids();
+            let mut not_priced = sale(sale_id, buyer_id, product_id);
+            not_priced.status = status.to_string();
+            not_priced.fully_priced = fully_priced;
+            let world = world((company_id, sale_id, buyer_id, product_id), |_| Options {
+                sale: Some(not_priced),
+                ..Options::default()
+            });
+
+            match world.issue().await {
+                Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                    assert_eq!(code, "sale_not_priced");
+                    assert!(message.ends_with(&format!("Esta venda está {label}.")));
+                }
+                other => panic!("expected sale_not_priced, got {:?}", other.map(|i| i.id())),
+            }
+            assert!(world.invoices.all().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn refuses_a_sale_already_invoiced() {
+        let world = world(ids(), |_| Options::default());
+        world.issue().await.unwrap();
+        assert_eq!(rule_code(world.issue().await), "sale_already_invoiced");
+    }
+
+    #[tokio::test]
+    async fn a_rejected_note_does_not_block_a_new_one_for_the_sale() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default().transmitting(reply(
+                IssueStatus::Rejected,
+                "539",
+                None,
+            )),
+            ..Options::default()
+        });
+
+        let rejected = world.issue().await.unwrap();
+
+        assert_eq!(rejected.status(), Some(IssueStatus::Rejected));
+        assert!(world.issue().await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn refuses_an_incomplete_recipient_and_a_product_without_ncm() {
+        let (company_id, sale_id, buyer_id, product_id) = ids();
+        let mut without_address = partner(buyer_id, "João", FARMER_CPF, None, "PR");
+        without_address.address = None::<Address>;
+        let world_buyer = world((company_id, sale_id, buyer_id, product_id), |_| Options {
+            buyer: Some(without_address),
+            ..Options::default()
+        });
+        assert_eq!(rule_code(world_buyer.issue().await), "recipient_incomplete");
+
+        let world_ncm = world(ids(), |_| Options {
+            with_product_tax: false,
+            ..Options::default()
+        });
+        assert_eq!(rule_code(world_ncm.issue().await), "product_without_ncm");
+    }
+
+    #[tokio::test]
+    async fn data_the_engine_cannot_build_yet_takes_no_number() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::authorizing()
+                .refusing("Os impostos da regra ainda não foram definidos."),
+            ..Options::default()
+        });
+
+        assert_eq!(rule_code(world.issue().await), "nfe_data_pending");
+        assert!(world.invoices.all().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_number_taken_at_the_same_time_is_taken_again() {
+        let world = world(ids(), |_| Options {
+            invoices: FakeInvoiceRepository::default().losing_the_number(2),
+            ..Options::default()
+        });
+
+        assert!(world.issue().await.is_ok());
+
+        let world = world_failing_three_times();
+        assert!(matches!(
+            world.issue().await,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ));
+    }
+
+    fn world_failing_three_times() -> World {
+        world(ids(), |_| Options {
+            invoices: FakeInvoiceRepository::default().losing_the_number(3),
+            ..Options::default()
+        })
+    }
+
+    #[tokio::test]
+    async fn a_request_that_loses_the_number_to_another_note_of_the_same_sale_issues_nothing() {
+        let (company_id, sale_id, buyer_id, product_id) = ids();
+        let rival = Invoice::issued(IssuedDraft {
+            company_id,
+            number: 1,
+            series: 1,
+            issuer_document: crate::application::usecases::fixtures::document(COMPANY_CNPJ),
+            issuer_name: "Cerealista Boa Safra Ltda".to_string(),
+            recipient_document: crate::application::usecases::fixtures::document(FARMER_CPF),
+            issued_on: crate::application::usecases::fixtures::date("2026-10-15"),
+            total: 6_500_000,
+            sale_id,
+            environment: NfeEnvironment::Homologation,
+            tax_rule_id: Uuid::now_v7(),
+            additional_info: None,
+        })
+        .unwrap();
+        let world = world((company_id, sale_id, buyer_id, product_id), |_| Options {
+            invoices: FakeInvoiceRepository::default().losing_the_number_to(rival),
+            ..Options::default()
+        });
+
+        assert_eq!(rule_code(world.issue().await), "sale_already_invoiced");
+
+        assert_eq!(world.invoices.all().len(), 1);
+        assert!(
+            world
+                .gateway
+                .calls()
+                .iter()
+                .all(|call| !matches!(call, Call::Sign { .. }))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_series_at_its_last_number_issues_nothing() {
+        let (company_id, sale_id, buyer_id, product_id) = ids();
+        let mut exhausted = FiscalProfile::new(
+            company_id,
+            crate::enterprise::entities::fiscal_profile::ProfileData {
+                next_number: crate::enterprise::entities::fiscal_profile::MAX_NUMBER,
+                ..crate::application::usecases::fixtures::profile_data()
+            },
+        )
+        .unwrap();
+        exhausted.set_certificate(certificate(200));
+        let world = world((company_id, sale_id, buyer_id, product_id), |_| Options {
+            profile: Some(exhausted),
+            ..Options::default()
+        });
+
+        match world.issue().await {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                assert_eq!(code, "series_exhausted");
+                assert_eq!(
+                    message,
+                    "A série chegou ao último número. Mude a série no perfil fiscal."
+                );
+            }
+            other => panic!("expected series_exhausted, got {:?}", other.map(|i| i.id())),
+        }
+        assert!(world.invoices.all().is_empty());
+        assert!(
+            world
+                .gateway
+                .calls()
+                .iter()
+                .all(|call| !matches!(call, Call::Sign { .. } | Call::Transmit))
+        );
+    }
+
+    #[tokio::test]
+    async fn the_audit_of_an_issue_names_the_buyers_document_as_personal_and_never_the_certificate()
+    {
+        let world = world(ids(), |_| Options::default());
+
+        world.issue().await.unwrap();
+
+        let actions = world.invoices.actions();
+        let issued = &actions[0];
+        assert_eq!(issued.action, "fiscal.invoice.issue");
+        assert!(issued.before.is_none());
+        assert!(
+            issued
+                .personal_fields
+                .contains(&"/recipient_document".to_string())
+        );
+        for action in &actions {
+            let audited = format!("{:?}{:?}", action.before, action.after);
+            assert!(!audited.contains("sealed"));
+            assert!(!audited.contains("pfx"));
+        }
+        let signed = &actions[1];
+        assert_eq!(signed.before.as_ref().unwrap()["access_key"], json!(null));
+        assert!(signed.after.as_ref().unwrap()["access_key"].is_string());
+    }
+
+    #[tokio::test]
+    async fn a_transmission_sefaz_does_not_answer_leaves_the_note_processing() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default().failing_transmission(),
+            ..Options::default()
+        });
+
+        let invoice = world.issue().await.unwrap();
+
+        assert_eq!(invoice.status(), Some(IssueStatus::Processing));
+        assert!(invoice.access_key().is_some());
+        assert_eq!(
+            world.invoices.file_kinds(invoice.id()),
+            [FileKind::SignedXml]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_authorization_is_kept_even_when_the_danfe_fails() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::authorizing().failing_danfe(),
+            ..Options::default()
+        });
+
+        let invoice = world.issue().await.unwrap();
+
+        assert_eq!(invoice.status(), Some(IssueStatus::Authorized));
+        assert_eq!(
+            world.invoices.file_kinds(invoice.id()),
+            [FileKind::AuthorizedXml, FileKind::SignedXml]
+        );
+    }
+
+    #[tokio::test]
+    async fn requires_invoice_create() {
+        let world = world(ids(), |_| Options::default());
+
+        assert!(matches!(
+            IssueInvoiceUseCase::new(world.deps.clone())
+                .handle(
+                    &member(world.company_id, &["invoice:read"]),
+                    IssueInvoiceRequest {
+                        sale_id: world.sale_id,
+                        additional_info: None
+                    }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("invoice:create"))
+        ));
+        assert!(
+            world
+                .gateway
+                .calls()
+                .iter()
+                .all(|call| !matches!(call, Call::Sign { .. }))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_sale_of_another_company_is_not_found() {
+        let world = world(ids(), |_| Options::default());
+
+        assert!(matches!(
+            IssueInvoiceUseCase::new(world.deps.clone())
+                .handle(
+                    &member(world.company_id, &["invoice:create"]),
+                    IssueInvoiceRequest {
+                        sale_id: Uuid::now_v7(),
+                        additional_info: None
+                    }
+                )
+                .await,
+            Err(UseCaseError::NotFound("sale"))
+        ));
+    }
+}

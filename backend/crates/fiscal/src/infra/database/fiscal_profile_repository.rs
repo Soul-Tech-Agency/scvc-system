@@ -1,0 +1,490 @@
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::value_objects::{Address, AddressFields};
+use shared_kernel::{RepositoryError, outbox};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::corrupt;
+use crate::application::repositories::traits::fiscal_profile_repository::{
+    CertificateExpiry, FiscalProfileRepository,
+};
+use crate::enterprise::entities::certificate::{Certificate, CertificateRecord};
+use crate::enterprise::entities::fiscal_profile::{
+    FiscalProfile, FiscalProfileRecord, ProfileData, company_name,
+};
+use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::sealed_secret::SealedSecret;
+use crate::enterprise::value_objects::tax_regime::TaxRegime;
+
+macro_rules! select_profiles {
+    ($join:literal) => {
+        concat!(
+            "SELECT p.company_id, p.legal_name, p.trade_name, p.state_registration, p.tax_regime,
+                    p.street, p.number, p.complement, p.district, p.city, p.city_code, p.state,
+                    p.zip, p.environment, p.series, p.next_number, p.updated_at,
+                    c.pfx, c.password, c.owner, c.expires_at, c.last_warned_days
+             FROM fiscal.profiles p ",
+            $join,
+            " fiscal.certificates c ON c.company_id = p.company_id"
+        )
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct ProfileRow {
+    company_id: Uuid,
+    legal_name: String,
+    trade_name: Option<String>,
+    state_registration: String,
+    tax_regime: String,
+    street: String,
+    number: String,
+    complement: Option<String>,
+    district: String,
+    city: String,
+    city_code: String,
+    state: String,
+    zip: String,
+    environment: String,
+    series: i32,
+    next_number: i64,
+    updated_at: DateTime<Utc>,
+    pfx: Option<Vec<u8>>,
+    password: Option<Vec<u8>>,
+    owner: Option<String>,
+    expires_at: Option<DateTime<Utc>>,
+    last_warned_days: Option<i16>,
+}
+
+#[derive(sqlx::FromRow)]
+struct ExpiryRow {
+    company_id: Uuid,
+    legal_name: String,
+    trade_name: Option<String>,
+    expires_at: DateTime<Utc>,
+    last_warned_days: Option<i16>,
+}
+
+impl ProfileRow {
+    fn into_profile(self) -> Result<FiscalProfile, RepositoryError> {
+        let certificate = match (self.pfx, self.password, self.owner, self.expires_at) {
+            (Some(pfx), Some(password), Some(owner), Some(expires_at)) => {
+                Some(Certificate::restore(CertificateRecord {
+                    pfx: SealedSecret::new(pfx),
+                    password: SealedSecret::new(password),
+                    owner,
+                    expires_at,
+                    last_warned_days: self.last_warned_days,
+                }))
+            }
+            _ => None,
+        };
+        FiscalProfile::restore(FiscalProfileRecord {
+            company_id: self.company_id,
+            data: ProfileData {
+                legal_name: self.legal_name,
+                trade_name: self.trade_name,
+                state_registration: self.state_registration,
+                tax_regime: self.tax_regime.parse::<TaxRegime>().map_err(corrupt)?,
+                address: Address::new(AddressFields {
+                    street: self.street,
+                    number: self.number,
+                    complement: self.complement,
+                    district: self.district,
+                    city: self.city,
+                    city_code: self.city_code,
+                    state: self.state,
+                    zip: self.zip,
+                })
+                .map_err(corrupt)?,
+                series: self.series,
+                next_number: self.next_number,
+            },
+            environment: self
+                .environment
+                .parse::<NfeEnvironment>()
+                .map_err(corrupt)?,
+            certificate,
+            updated_at: self.updated_at,
+        })
+        .map_err(corrupt)
+    }
+}
+
+pub struct PgFiscalProfileRepository {
+    pool: PgPool,
+}
+
+impl PgFiscalProfileRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl FiscalProfileRepository for PgFiscalProfileRepository {
+    async fn find(&self, company_id: Uuid) -> Result<Option<FiscalProfile>, RepositoryError> {
+        sqlx::query_as::<_, ProfileRow>(concat!(
+            select_profiles!("LEFT JOIN"),
+            " WHERE p.company_id = $1"
+        ))
+        .bind(company_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(ProfileRow::into_profile)
+        .transpose()
+    }
+
+    async fn certificate_expiries(&self) -> Result<Vec<CertificateExpiry>, RepositoryError> {
+        Ok(sqlx::query_as::<_, ExpiryRow>(
+            "SELECT c.company_id, p.legal_name, p.trade_name, c.expires_at, c.last_warned_days
+             FROM fiscal.certificates c
+             JOIN fiscal.profiles p ON p.company_id = c.company_id
+             ORDER BY c.company_id",
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|row| CertificateExpiry {
+            company_id: row.company_id,
+            company_name: company_name(&row.legal_name, row.trade_name.as_deref()).to_string(),
+            expires_at: row.expires_at,
+            last_warned_days: row.last_warned_days,
+        })
+        .collect())
+    }
+
+    async fn save(
+        &self,
+        profile: &FiscalProfile,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let address = profile.address();
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO fiscal.profiles
+               (company_id, legal_name, trade_name, state_registration, tax_regime, street, number,
+                complement, district, city, city_code, state, zip, environment, series, next_number,
+                updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+             ON CONFLICT (company_id) DO UPDATE SET
+               legal_name = EXCLUDED.legal_name,
+               trade_name = EXCLUDED.trade_name,
+               state_registration = EXCLUDED.state_registration,
+               tax_regime = EXCLUDED.tax_regime,
+               street = EXCLUDED.street,
+               number = EXCLUDED.number,
+               complement = EXCLUDED.complement,
+               district = EXCLUDED.district,
+               city = EXCLUDED.city,
+               city_code = EXCLUDED.city_code,
+               state = EXCLUDED.state,
+               zip = EXCLUDED.zip,
+               environment = EXCLUDED.environment,
+               series = EXCLUDED.series,
+               next_number = CASE
+                 WHEN EXISTS (
+                   SELECT 1 FROM fiscal.invoices
+                   WHERE company_id = EXCLUDED.company_id AND direction = 'issued')
+                 THEN fiscal.profiles.next_number
+                 ELSE EXCLUDED.next_number
+               END,
+               updated_at = EXCLUDED.updated_at",
+        )
+        .bind(profile.company_id())
+        .bind(profile.legal_name())
+        .bind(profile.trade_name())
+        .bind(profile.state_registration())
+        .bind(profile.tax_regime().as_str())
+        .bind(address.street())
+        .bind(address.number())
+        .bind(address.complement())
+        .bind(address.district())
+        .bind(address.city())
+        .bind(address.city_code())
+        .bind(address.state())
+        .bind(address.zip())
+        .bind(profile.environment().as_str())
+        .bind(profile.series())
+        .bind(profile.next_number())
+        .bind(profile.updated_at())
+        .execute(&mut *tx)
+        .await?;
+        if let Some(certificate) = profile.certificate() {
+            sqlx::query(
+                "INSERT INTO fiscal.certificates
+                   (company_id, pfx, password, owner, expires_at, last_warned_days)
+                 VALUES ($1, $2, $3, $4, $5, $6)
+                 ON CONFLICT (company_id) DO UPDATE SET
+                   pfx = EXCLUDED.pfx,
+                   password = EXCLUDED.password,
+                   owner = EXCLUDED.owner,
+                   expires_at = EXCLUDED.expires_at,
+                   last_warned_days = EXCLUDED.last_warned_days
+                 WHERE fiscal.certificates.pfx <> EXCLUDED.pfx
+                    OR fiscal.certificates.password <> EXCLUDED.password",
+            )
+            .bind(profile.company_id())
+            .bind(certificate.pfx().as_bytes())
+            .bind(certificate.password().as_bytes())
+            .bind(certificate.owner())
+            .bind(certificate.expires_at())
+            .bind(certificate.last_warned_days())
+            .execute(&mut *tx)
+            .await?;
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn warn(
+        &self,
+        warned: &CertificateExpiry,
+        previous: Option<i16>,
+        event: &EventEnvelope,
+        action: &ActionPerformed,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let updated = sqlx::query(
+            "UPDATE fiscal.certificates SET last_warned_days = $3
+             WHERE company_id = $1 AND expires_at = $2
+               AND last_warned_days IS NOT DISTINCT FROM $4",
+        )
+        .bind(warned.company_id)
+        .bind(warned.expires_at)
+        .bind(warned.last_warned_days)
+        .bind(previous)
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Ok(false);
+        }
+        outbox::enqueue(&mut tx, action, std::slice::from_ref(event)).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::Caller;
+    use shared_kernel::events::CertificateExpiryDetected;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{certificate, profile, profile_data, sealed};
+    use crate::infra::database::testing::{action, migrate, outbox_types};
+
+    fn expiry(profile: &FiscalProfile, last_warned_days: Option<i16>) -> CertificateExpiry {
+        CertificateExpiry {
+            company_id: profile.company_id(),
+            company_name: profile.company_name().to_string(),
+            expires_at: profile.certificate().unwrap().expires_at(),
+            last_warned_days,
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn saves_and_reads_back_a_profile_with_its_certificate(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        repository.save(&stored, &action(company_id)).await.unwrap();
+        assert_eq!(
+            repository
+                .find(company_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .certificate(),
+            None
+        );
+
+        stored.set_certificate(certificate(90));
+        repository.save(&stored, &action(company_id)).await.unwrap();
+
+        let found = repository.find(company_id).await.unwrap().unwrap();
+        assert_eq!(found.data(), profile_data());
+        assert_eq!(
+            found.certificate().unwrap().pfx(),
+            stored.certificate().unwrap().pfx()
+        );
+        assert_eq!(
+            repository.certificate_expiries().await.unwrap(),
+            [expiry(&stored, None)]
+        );
+        assert!(repository.find(Uuid::now_v7()).await.unwrap().is_none());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_next_number_stays_once_a_note_was_issued(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        repository.save(&stored, &action(company_id)).await.unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.invoices
+               (id, company_id, direction, kind, number, series, issuer_document, issuer_name,
+                issued_on, total, created_at)
+             VALUES ($1, $2, 'issued', 'nfe', '1', '1', '11222333000181', 'X', CURRENT_DATE, 0, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        stored
+            .change(ProfileData {
+                next_number: 900,
+                ..profile_data()
+            })
+            .unwrap();
+        repository.save(&stored, &action(company_id)).await.unwrap();
+
+        assert_eq!(
+            repository
+                .find(company_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .next_number(),
+            1
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_new_certificate_starts_its_warnings_over_and_the_old_expiry_is_never_warned_again(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        stored.set_certificate(certificate(20));
+        repository.save(&stored, &action(company_id)).await.unwrap();
+        let old_expiry = stored.certificate().unwrap().expires_at();
+        let warned = expiry(&stored, Some(30));
+        let event = EventEnvelope::new(
+            &Caller::system(None),
+            &CertificateExpiryDetected {
+                company_id,
+                company_name: "Boa Safra".to_string(),
+                expires_at: old_expiry,
+                days_left: 20,
+            },
+        );
+        assert!(
+            repository
+                .warn(&warned, None, &event, &action(company_id))
+                .await
+                .unwrap()
+        );
+
+        let mut renewed = repository.find(company_id).await.unwrap().unwrap();
+        renewed.set_certificate(Certificate::restore(CertificateRecord {
+            pfx: sealed(b"another-pfx"),
+            password: sealed(b"another-password"),
+            owner: "CEREALISTA BOA SAFRA LTDA".to_string(),
+            expires_at: Utc::now() + chrono::TimeDelta::days(365),
+            last_warned_days: None,
+        }));
+        repository
+            .save(&renewed, &action(company_id))
+            .await
+            .unwrap();
+
+        let found = repository.find(company_id).await.unwrap().unwrap();
+        assert_eq!(found.certificate().unwrap().last_warned_days(), None);
+        assert!(found.certificate().unwrap().expires_at() > old_expiry);
+        let late = expiry(&stored, Some(15));
+        assert!(
+            !repository
+                .warn(&late, Some(30), &event, &action(company_id))
+                .await
+                .unwrap()
+        );
+        assert!(
+            !repository
+                .warn(&warned, None, &event, &action(company_id))
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            outbox_types(&pool)
+                .await
+                .iter()
+                .filter(|kind| *kind == "CertificateExpiryDetected")
+                .count(),
+            1
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_database_refuses_a_warning_threshold_the_module_does_not_use(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let mut stored = profile(company_id);
+        stored.set_certificate(certificate(20));
+        repository.save(&stored, &action(company_id)).await.unwrap();
+
+        let refused = sqlx::query(
+            "UPDATE fiscal.certificates SET last_warned_days = 5 WHERE company_id = $1",
+        )
+        .bind(company_id)
+        .execute(&pool)
+        .await;
+
+        assert!(refused.is_err());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_profile_update_never_rewrites_the_warnings_of_the_same_certificate(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        stored.set_certificate(certificate(20));
+        repository.save(&stored, &action(company_id)).await.unwrap();
+        let warned = expiry(&stored, Some(30));
+        let event = EventEnvelope::new(
+            &Caller::system(None),
+            &CertificateExpiryDetected {
+                company_id,
+                company_name: "Boa Safra".to_string(),
+                expires_at: stored.certificate().unwrap().expires_at(),
+                days_left: 20,
+            },
+        );
+
+        assert!(
+            repository
+                .warn(&warned, None, &event, &action(company_id))
+                .await
+                .unwrap()
+        );
+        assert!(
+            !repository
+                .warn(&warned, None, &event, &action(company_id))
+                .await
+                .unwrap()
+        );
+        repository.save(&stored, &action(company_id)).await.unwrap();
+
+        let found = repository.find(company_id).await.unwrap().unwrap();
+        assert_eq!(found.certificate().unwrap().last_warned_days(), Some(30));
+        let types = outbox_types(&pool).await;
+        assert_eq!(
+            types
+                .iter()
+                .filter(|kind| *kind == "CertificateExpiryDetected")
+                .count(),
+            1
+        );
+    }
+}

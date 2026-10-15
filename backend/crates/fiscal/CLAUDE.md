@@ -34,14 +34,18 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 - The usecases build an `NfeDocument`, this module's own struct (emitter, recipient, items, taxes, transport, payment, and additional information), and hand it to the `NfeGateway` trait (see Gateways in `backend/CLAUDE.md`). No type of the `fiscal` crate appears outside `infra/gateways/`.
 - `NfeGateway`:
+  - `validate(document)`: whether the engine can build the note, checked before a number is taken (`nfe_data_pending` while the accountant's data is pending, `nfe_not_buildable` otherwise). It also refuses any text over its NF-e limit, never cutting legal data: the names and address fields of the emitter, the recipient, and the carrier (and the carrier's `xEnder`, street and number), and the natureza da operação, 60 characters; the product's name (`xProd`) 120; its unit 6; the additional information (`infCpl`, the rule's text plus the user's) 5,000. The message says which text and its limit (e.g., "O nome do cliente passa de 60 caracteres, o limite da NF-e. Corrija antes de emitir a nota."). Any other failure of the engine answers "Não foi possível montar a nota com estes dados.", and the engine's detail goes only to the log, without values (only the kind of error and, when there is one, the tag's name);
   - `sign(certificate, environment, document)`: the signed XML and its access key;
   - `transmit(certificate, environment, signed_xml)`: `Authorized` (protocol and the authorized XML, `nfeProc`), `Rejected` (code and message), `Denied` (code and message), or `Processing` (receipt);
-  - `query(certificate, environment, access_key, signed_xml)`: the same results, for a note left processing;
-  - `cancel(certificate, environment, access_key, protocol, reason)`: `Canceled` (protocol and the event's XML) or `Rejected`;
+  - `query(certificate, environment, access_key, signed_xml)`: the same results, for a note left processing, or "unknown" when SEFAZ doesn't have the note (cStat 217), which is then transmitted again;
+  - `cancel(certificate, environment, issuer_document, access_key, protocol, reason)`: `Canceled` (protocol and the event's XML) or `Rejected`;
   - `danfe(authorized_xml)`: the DANFE in PDF.
+- SEFAZ answers that mean the service is unavailable (cStat 108, 109, 656, 999) are gateway failures, never a rejection: the note stays `Processing`.
+- An authorization (cStat 100 or 150) without its protocol (`nProt`), or whose authorized XML (`nfeProc`) can't be assembled, is never taken as `Authorized`: it is treated as not answered yet, so the note stays `Processing` and the check queries it again.
 - The implementation, built by `app`, is `FiscalCrateGateway`, with the fiscal-rs crates, a Rust port of sped-nfe: `fiscal-core` builds the XML (with IBS and CBS), `fiscal-crypto` opens the A1 certificate and signs the XML, and `fiscal-sefaz` gives SEFAZ's URLs, request builders, and response parsers. The `fiscal` package that re-exports them can't be used: its name is this crate's, and depending on it makes `cargo ... -p fiscal` ambiguous.
-- The SEFAZ client is this gateway's own: `reqwest` (rustls with ring), with the company's A1 certificate as the client identity and SEFAZ's server verified against the ICP-Brasil root certificates, never accepting an invalid certificate. `fiscal-sefaz`'s own client (its `client` feature, turned off) accepts any server certificate, which would let a man in the middle read the notes and fake SEFAZ's answers. Its SOAP envelope builder is private, so this gateway builds the envelope itself.
-- It doesn't make the DANFE, so this gateway renders it with a PDF crate, following the official DANFE layout. There is no other engine.
+- The SEFAZ client is this gateway's own: `reqwest` (rustls with ring), with the company's A1 certificate as the client identity and SEFAZ's server verified against the ICP-Brasil root certificates, never accepting an invalid certificate. An answer over 10 MB, or not in UTF-8, is a gateway failure: it is read in chunks and dropped past the limit. `fiscal-sefaz`'s own client (its `client` feature, turned off) accepts any server certificate, which would let a man in the middle read the notes and fake SEFAZ's answers. Its SOAP envelope builder is private, so this gateway builds the envelope itself.
+- The ICP-Brasil certificates the client trusts are the PEM files in `certs/icp-brasil/`, embedded at build time; no system or webpki root is used, and the gateway refuses to start without them. How to add or update them is in that folder's `README.md`.
+- It doesn't make the DANFE, so this gateway renders it with `krilla`, following the official DANFE layout (portrait, with the barcode of the access key in Code 128-C), with a stroke font of its own (capitals, accents folded), so no font file is needed. There is no other engine.
 
 ## Homologation first
 
@@ -72,6 +76,8 @@ The company as the issuer of notes. One per company.
 
 - Uploaded as a `.pfx` file with its password (`multipart/form-data`, axum's `Multipart`). It must open with the password, belong to the root of the company's document (the kernel's `Document::root()`: the whole CPF, or the first 8 characters of the CNPJ), and not be expired (`DomainError::Invalid` otherwise).
 - The file and the password are stored encrypted with AES-256-GCM, with the key in `CERTIFICATE_KEY` (see `app/CLAUDE.md`): the only credential kept in the database. They are decrypted only to call the gateway, and never go to a response, a log, an audit record, an event, or the company's data export.
+- Each sealed value is a format version byte (2), a key id byte (1, the current `CERTIFICATE_KEY`; it lets a later key rotation tell the keys apart), the 12-byte nonce, and the ciphertext. Its associated data binds it to the company's id and to its field (`pfx` or `password`), so a value moved to another company or swapped with the other field doesn't open.
+- The upload's `file` part is read only up to 64 KB plus one byte, and the route takes a body of at most 128 KB, so a large upload is never buffered. Opening the `.pfx` runs off the runtime with a 10-second limit: fiscal-crypto doesn't expose the PKCS#12 iteration count before deriving the keys, so it can't be bounded beforehand; past the limit, the upload is refused (`invalid` on `file`, "O certificado demorou demais para abrir. Exporte o arquivo (.pfx) de novo e envie-o.") and the blocking thread finishes on its own.
 - The profile's `get` shows only the certificate's `owner` and `expires_at`.
 - The owners are warned before it expires (see Certificate expiry warning).
 
@@ -127,7 +133,7 @@ The taxes of one kind of operation, for one kind of customer, in or out of the s
 | nature | `String` | the natureza da operação |
 | cfop | `String` | 4 digits |
 | taxes | `serde_json::Value` (`JSONB`) | the CST or CSOSN and the rates of ICMS (including deferral), PIS, COFINS, IBS, and CBS, and the IBS/CBS classification; its exact shape is set with the accountant (see Pending) |
-| additional_info | `Option<String>` | the legal text the note must carry |
+| additional_info | `Option<String>` | the legal text the note must carry; up to 5,000 characters, the NF-e's limit for `infCpl` |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
@@ -159,6 +165,7 @@ Aggregate: the fields every note has, issued or received, plus the operation it 
 
 - An operation can have several invoices.
 - Its files are in `fiscal.invoice_files`: for `Issued`, the signed XML, then the authorized one, the DANFE, and, once canceled, the cancellation event's XML (`procEventoNFe`), which the law also requires keeping; for `Received`, the uploaded XML (up to 1 MB), PDF (up to 5 MB), or both.
+- Its audit records mark as personal fields the issuer's document and name, the recipient's document, and, as free text that can hold personal data, the user's `additional_info` (`/issue/additional_info`) and the cancellation reason (`/issue/cancellation/reason`).
 
 ### IssueData
 
@@ -167,10 +174,12 @@ What only an issued note has. Exists only inside an `Invoice`.
 | Field | Type | Rules |
 |---|---|---|
 | status | `IssueStatus` | the current status |
-| environment | `NfeEnvironment` | where it was sent |
+| environment | `NfeEnvironment` | where it was sent; a retry and the 5-minute check build the note again in this environment, with the recipient's name of this environment (see Homologation first), whatever the profile's environment is now |
 | tax_rule_id | `Uuid` | the rule used |
+| processing_since | `DateTime<Utc>` | when it last became `Processing` (issued or sent again), for the 5-minute check |
 | answers | `Vec<SefazAnswer>` | every answer SEFAZ gave, in order: the `step` (`Transmission`, `Query`, or `Cancellation`), the `result` (an `IssueStatus`), the `code` (cStat) and the `message` (xMotivo), the `reference` it gave, if any (the authorization or cancellation protocol, or the receipt of a note still processing), and `answered_at`. The latest one holds the current protocol, receipt, or rejection |
 | cancellation | `Option<Cancellation>` | once canceled: the `reason` (15 to 255 characters), the `protocol`, and `canceled_at` |
+| additional_info | `Option<String>` | the user's text (up to 5,000 characters), kept so a note signed again carries it: the check uses it, and a retry uses it unless the request brings a new text, which replaces it |
 
 ### Value objects
 
@@ -189,6 +198,7 @@ What only an issued note has. Exists only inside an `Invoice`.
 
 - The user uploads the XML, the PDF, or both, and may link it to a purchase, a sale, a freight, or an input purchase. The producer issues the note of what he sells, and not every purchase has one.
 - With an NF-e or CT-e XML, the fields are read from it (`roxmltree` or `quick-xml`) and must match what the user sent, if anything; with only a PDF, the user types them.
+- Before any parse, the XML's nesting is measured with a linear scan of its bytes: deeper than 64 levels (an NF-e or a CT-e is about 20 deep), a document type declaration, or markup left open is refused as `invalid` on `xml`, because a deep XML would overflow the parser's stack and abort the whole process. The DANFE checks the stored authorized XML the same way before reading it.
 
 ## Choosing a note's tax rule
 
@@ -210,10 +220,10 @@ The note's `indIEDest` comes from the recipient's state registration, not from t
    - emitter: the profile, with the company's document (CNPJ or CPF);
    - recipient: the buyer, with `indIEDest`;
    - one item per sale item: the product's name, NCM, and unit; the rule's CFOP; the quantity in kg; the unit price, the price per saca divided by 60; the item's value; the rule's taxes;
-   - transport: when the sale has a freight, `modFrete` by its terms (`Cif`: by the issuer, `Fob`: by the recipient), the carrier, and the ticket's plates (`TicketDirectory`); otherwise, no freight;
+   - transport: when the sale has a freight, `modFrete` by its terms (`Cif`: by the issuer, `Fob`: by the recipient) and the carrier; otherwise, no freight. The ticket's plates (`TicketDirectory`) are read but left out of the XML for now (see Pending);
    - payment: the installments of the sale's receivable;
-   - additional information: the rule's text plus the user's.
-3. In one transaction, takes the series' next number (`UPDATE ... SET next_number = next_number + 1 RETURNING`) and saves the invoice as `Processing`, with the rule used.
+   - additional information: the rule's text plus the user's (each up to 5,000 characters, and together within the NF-e's 5,000).
+3. In one transaction, takes the series' next number (`UPDATE ... SET next_number = next_number + 1 WHERE next_number = <the number read>`, tried again up to 3 times when another note took it) and saves the invoice as `Processing`, with the rule used, the environment the note was built for, and the user's text. Right after the numbering `UPDATE`, which serializes a company's notes, it checks again that the sale has no note `Processing` or `Authorized` (`sale_already_invoiced`, with the number given back); a partial unique index on the sale of the notes `Processing` or `Authorized` guards the same rule in the database, also for a retry.
 4. Signs it (`sign`) and saves the signed XML and the access key; then transmits it (`transmit`), saves SEFAZ's answer in its `answers`, and sets its status: `Authorized` (also saving the authorized XML and the DANFE from `danfe`), `Rejected`, `Denied`, or still `Processing` (the answer's reference is the receipt). The SEFAZ calls are never inside a database transaction.
 
 - A `Rejected` note can be sent again after the data is fixed, with the same number (`RetryInvoiceUseCase`), choosing its rule again. A `Denied` note keeps its number and can't be sent again.
@@ -222,7 +232,7 @@ The note's `indIEDest` comes from the recipient's state registration, not from t
 
 ## Certificate expiry warning
 
-- Every day, `app` runs `AlertExpiringCertificatesUseCase` (`System`). It reads the certificates of every company, the only read in this module not filtered by one company, and computes each one's `days_left`: the date of `expires_at` minus today, both in Brasília time.
+- Every day, `app` runs `AlertExpiringCertificatesUseCase` (`System`). It reads the certificates of every company, the only read in this module not filtered by one company, and computes each one's `days_left`: the date of `expires_at` minus today, both in Brasília time. It reads only what it needs (the company, its name, `expires_at`, and `last_warned_days`), never the sealed file or password.
 - The thresholds are 30, 15, 7, and 1 day before, and the day itself (0). A certificate whose `days_left` is at or below a threshold it wasn't warned about yet gets one warning, with its real `days_left`, and `last_warned_days` becomes the smallest threshold at or above `days_left`. So each run sends at most one warning per certificate, a day the job didn't run is made up on the next run, and a certificate uploaded with 10 days left is warned at once, then at 7, 1, and 0.
 - A warning publishes `CertificateExpiryDetected` (`company_id`, `company_name`: the profile's `trade_name`, or else its `legal_name`, `expires_at`, `days_left`) and sets `last_warned_days`, in one transaction per certificate, with one `ActionPerformed` (`fiscal.certificate.warn_expiry`, actor `System`, the company's `company_id`).
 - `notification` sends it to the company's owners, by e-mail and by WhatsApp.
@@ -271,13 +281,53 @@ The fiscal profile and the certificate are owner only.
 | check_processing | `System` only | `CheckProcessingInvoicesUseCase`, run every 5 minutes by `app` |
 | alert_expiring_certificates | `System` only | `AlertExpiringCertificatesUseCase`, run daily by `app`; see Certificate expiry warning |
 
+## Routes
+
+- Profile (owner only): `GET /fiscal-profile` (404 until the first save), `PATCH /fiscal-profile` (the first save creates it with every required field), `POST /fiscal-profile/certificate` (`multipart/form-data`: `file`, the `.pfx` up to 64 KB, and `password`), `POST /fiscal-profile/environment` `{ environment }`. The profile carries the company's `document` and `document_kind` (`cnpj` or `cpf`), and of the certificate only `owner` and `expires_at`.
+- `GET /product-taxes`, `GET /product-taxes/{product_id}`, and `PATCH /product-taxes/{product_id}` (creates or changes `ncm` and `unit`), each with `product_name`, `category`, and `subcategory` from `inventory`. The list has only the products with fiscal data, ordered by product id.
+- The standard routes for `/tax-profiles` and `/tax-rules`, without purge. A rule carries its `profile_name`.
+- `GET /partner-tax-profiles` (the partners with a profile set, ordered by partner id; filter `profile_id`), `GET /partner-tax-profiles/{partner_id}` (the set or the derived profile, with `source` `set` or `derived`), and `PATCH /partner-tax-profiles/{partner_id}` `{ profile_id }` (`null` goes back to the derived one). Each carries `partner_name`, `partner_document`, `state_registration`, `profile_name`, and the `derived_profile_id` and `derived_profile_name`.
+- Invoices: `POST /invoices` (attach, `multipart/form-data`: `xml`, `pdf`, and the typed fields `kind`, `access_key`, `number`, `series`, `issuer_name`, `issuer_document`, `recipient_document`, `issued_on`, `total`, `operation`, `operation_id`), `POST /invoices/issue` `{ sale_id, additional_info }` (201, synchronous: signed and sent in the request), `POST /invoices/{id}/retry` (optional `{ additional_info }`), `POST /invoices/{id}/cancel` `{ reason }`, `GET /invoices/{id}/xml` and `/pdf` (the file named after the access key; a DANFE missing is rendered from the authorized XML), and the standard get, list (newest first; `from` and `to` on `issued_on`), update, remove, and purge. A note carries the `recipient_name` (the buyer, for an issued note), `issue.tax_rule_name`, and its `files` (kind, content type, size).
+- `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. Names are trimmed and refused with a control character or past 200 characters; the names on the note (`legal_name`, `trade_name`, `nature`) have the NF-e's 60, and `additional_info` (the rule's and the user's) the NF-e's 5,000.
+- The retry's body is read with `ApiJson` like the other routes; an empty body is a retry without a new text.
+- An unknown multipart part, or a body that is not multipart, answers 400 `bad_request`.
+
+## Errors
+
+The codes this module answers besides the kernel's (see Errors in `backend/CLAUDE.md`):
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `fiscal_profile_incomplete` | 422 | Para emitir notas, complete o perfil fiscal e envie um certificado digital válido. | issue, retry, or cancel without a profile or a valid certificate; production without a valid certificate |
+| `next_number_locked` | 422 | O próximo número é controlado pelo sistema depois da primeira nota emitida. | profile `update` changing `next_number` after the first issued note |
+| `series_exhausted` | 422 | A série chegou ao último número. Mude a série no perfil fiscal. | issue when the series is at 999999999 |
+| `tax_profile_name_in_use` | 409 | Já existe um perfil fiscal com este nome nesta companhia. | tax profile `register` or `update` |
+| `system_tax_profile` | 422 | Este perfil é do sistema: pode ser renomeado, mas não removido. | tax profile `remove` of a system profile |
+| `tax_profile_in_use` | 422 | Este perfil é usado por uma regra fiscal ou por um parceiro e não pode ser removido. | tax profile `remove` |
+| `tax_rule_name_in_use` | 409 | Já existe uma regra fiscal com este nome nesta companhia. | tax rule `register` or `update` |
+| `tax_rule_scope_in_use` | 409 | Já existe uma regra fiscal para esta operação, perfil, destino e NCM. Altere a que existe. | tax rule `register` or `update` onto the scope of another rule |
+| `tax_rule_missing` | 422 | see Choosing a note's tax rule | issue or retry |
+| `sale_not_priced` | 422 | A nota só é emitida para uma venda com todo o preço definido. Esta venda está {sem preço / cancelada / estornada / com preço parcial}. | issue or retry of a sale not `priced` or not fully priced |
+| `sale_already_invoiced` | 422 | Esta venda já tem uma nota emitida em processamento ou autorizada. | issue, or retry while another note of the sale is processing or authorized |
+| `recipient_incomplete` | 422 | O cadastro do cliente está incompleto: {o que falta}. Complete-o antes de emitir a nota. | no buyer, no address, or a state registration neither numeric nor ISENTO |
+| `product_without_ncm` | 422 | O produto da venda não tem NCM. Informe os dados fiscais do produto. | issue or retry |
+| `nfe_data_pending` | 422 | Os impostos da regra fiscal (...) e o meio de pagamento das parcelas ainda não foram definidos com o contador. A nota não pode ser montada. | issue or retry while Pending 1 is open; no number is taken |
+| `nfe_not_buildable` | 422 | a text over its NF-e limit: which one and the limit (see Issuing engine); the MEI regime: O motor de NF-e ainda não emite pelo regime MEI (CRT 4).; anything else the engine can't build: Não foi possível montar a nota com estes dados. | issue or retry |
+| `invoice_not_rejected` | 422 | Só uma nota rejeitada pela SEFAZ pode ser enviada de novo. Uma nota denegada mantém o número e não é reenviada. | retry |
+| `invoice_not_authorized` | 422 | Só uma nota autorizada pela SEFAZ pode ser cancelada. | cancel |
+| `cancel_rejected` | 422 | SEFAZ's message | cancel refused by SEFAZ |
+| `invoice_issued` | 422 | Uma nota emitida não muda nem é removida. Para desfazê-la, cancele-a. | update, remove, or purge of an issued note |
+| `invoice_read_from_xml` | 422 | Os dados desta nota vieram do XML e não mudam. Para trocar, remova a nota e anexe de novo. | update of the typed fields of a note with an XML |
+
+A sale, product, partner, profile, rule, operation, or note that doesn't exist in the company answers 404 `not_found`. A repeated access key on attach answers the kernel's 409 `conflict`.
+
 ## Ports
 
 Reads this module needs from other modules (see Queries between modules in `backend/CLAUDE.md`).
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `FinanceDirectory` | `sales(company_id, ids)`: the sale's buyer, product, quantity, items, value, date, ticket, freight, and receivable installments; `operation_ids(company_id, kind, ids)`: which purchases, sales, input purchases, or freights exist | `finance::find_sales` and `finance::find_operation_ids` |
+| `FinanceDirectory` | `sales(company_id, ids)`: the sale's buyer, product, quantity, items, value, date, ticket, freight, receivable installments, `status` (as `finance` stores it: `pending`, `priced`, `canceled`, or `reverted`), and `fully_priced`; a note is issued only for a sale `priced` and fully priced (`sale_not_priced`); `operation_ids(company_id, kind, ids)`: which purchases, sales, input purchases, or freights exist | `finance::find_sales` and `finance::find_operation_ids` |
 | `PartnerDirectory` | `details(company_id, ids)`: name, document, state registration, and address | `party::find_partner_details` |
 | `CompanyDirectory` | `documents(ids)`: the companies' documents | `party::find_companies` |
 | `ProductCatalog` | `find(company_id, ids)`: name, unit, and category | `inventory::find_products` |
@@ -309,7 +359,7 @@ All tables live in the `fiscal` schema (see Migrations in `backend/CLAUDE.md`) a
 
 | Table | Description |
 |---|---|
-| `fiscal.profiles` | one row per company; `trade_name` is the only nullable column |
+| `fiscal.profiles` | one row per company, with the address in its columns; `trade_name` and the address's `complement` are its only nullable columns |
 | `fiscal.certificates` | the certificate of each profile that has one, 1:1 (primary key `company_id`): the encrypted file and password, the owner, the expiry, and `last_warned_days` (`SMALLINT`, its only nullable column) |
 | `fiscal.product_taxes` | primary key `(company_id, product_id)` |
 | `fiscal.customer_tax_profiles` | the companies' customer tax profiles; unique `(company_id, name)` among those not removed, and `(company_id, system_key)` where `system_key` is set |
@@ -317,7 +367,7 @@ All tables live in the `fiscal` schema (see Migrations in `backend/CLAUDE.md`) a
 | `fiscal.tax_rules` | unique `(company_id, name)` among those not removed; unique `(company_id, operation, profile_id, destination, ncm)` among those not removed, with `NULLS NOT DISTINCT` |
 | `fiscal.invoices` | the fields every note has; unique `(company_id, access_key)` among those not removed; unique `(company_id, series, number)` for `issued` |
 | `fiscal.invoice_operations` | the operation of each invoice linked to one, 1:1 (primary key `invoice_id`): `operation` and `operation_id`; index on `(operation, operation_id)` |
-| `fiscal.issued_invoices` | the issue data of each issued note, 1:1 (primary key `invoice_id`): `status`, `environment`, `tax_rule_id` |
+| `fiscal.issued_invoices` | the issue data of each issued note, 1:1 (primary key `invoice_id`): `sale_id` (the note's sale, also in `invoice_operations`, kept here for the index below), `status`, `environment`, `tax_rule_id`, `processing_since`, and `additional_info` (the user's text, its only nullable column); unique `sale_id` among the notes `processing` or `authorized` |
 | `fiscal.sefaz_answers` | every answer SEFAZ gave about an issued note, in order; primary key `(invoice_id, answered_at)`; `reference` is the only nullable column |
 | `fiscal.invoice_cancellations` | the cancellation of each canceled note, 1:1 (primary key `invoice_id`) |
 | `fiscal.invoice_files` | the files of each invoice (`BYTEA`), with content type, size, and SHA-256; primary key `(invoice_id, kind)`; `kind` is `signed_xml`, `authorized_xml`, `danfe`, `cancellation_xml`, `received_xml`, or `received_pdf` |
@@ -328,3 +378,4 @@ All tables live in the `fiscal` schema (see Migrations in `backend/CLAUDE.md`) a
 1. **Tax data:** the exact fields of `TaxRule.taxes` (including CST for the normal regime and CSOSN for Simples Nacional) and their values for each profile and operation (CFOP, ICMS on corn including deferral, PIS, COFINS, IBS, and CBS), defined with the accountant during the homologation tests. The rest of the tax rules is decided (see Choosing a note's tax rule).
 2. **More notes:** decided: in scope. The correction letter (CC-e), voiding unused numbers (inutilização), contingency, the return of stored grain on a withdrawal, and transfers between companies of different owners are features to specify, in `docs/product/backlog.md` (at the repository root); their CFOPs and taxes depend on the accountant.
 3. **Note of a sale a fixar:** the grain of a sale under a `ToBeFixed` sale contract leaves before its price is fixed, but a note is issued only for a `Priced` sale. How that note is issued (e.g., at an estimated price, then a complementary note once fixed) is defined with the accountant.
+4. **Plates on the note:** the ticket's plates go on the note's transport (`veicTransp`, with the vehicle's UF) only once the source of the vehicle's UF is defined with the user; until then they are left out of the XML.

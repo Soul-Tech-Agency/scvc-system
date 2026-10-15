@@ -1,0 +1,402 @@
+use std::sync::Arc;
+
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::{Address, AddressFields, Document};
+use shared_kernel::{Actor, UseCaseError};
+
+use super::{PERSONAL_FIELDS, company_document, profile_json};
+use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
+use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
+use crate::application::usecases::{invalid, rule};
+use crate::enterprise::entities::fiscal_profile::{FiscalProfile, ProfileData};
+use crate::enterprise::value_objects::tax_regime::TaxRegime;
+
+#[derive(Default)]
+pub struct UpdateProfileRequest {
+    pub legal_name: Option<String>,
+    pub trade_name: Option<Option<String>>,
+    pub state_registration: Option<String>,
+    pub tax_regime: Option<String>,
+    pub address: Option<AddressFields>,
+    pub series: Option<i32>,
+    pub next_number: Option<i64>,
+}
+
+pub struct UpdateProfileResponse {
+    pub data: FiscalProfile,
+    pub document: Document,
+}
+
+pub struct UpdateProfileUseCase {
+    profile_repository: Arc<dyn FiscalProfileRepository>,
+    invoice_repository: Arc<dyn InvoiceRepository>,
+    companies: Arc<dyn CompanyDirectory>,
+}
+
+fn required<T>(value: Option<T>, field: &'static str, message: &str) -> Result<T, UseCaseError> {
+    value.ok_or_else(|| invalid(field, message))
+}
+
+fn first_data(request: UpdateProfileRequest) -> Result<ProfileData, UseCaseError> {
+    Ok(ProfileData {
+        legal_name: required(
+            request.legal_name,
+            "legal_name",
+            "Informe a razão social ou o nome do produtor.",
+        )?,
+        trade_name: request.trade_name.flatten(),
+        state_registration: required(
+            request.state_registration,
+            "state_registration",
+            "Informe a inscrição estadual. Use só números.",
+        )?,
+        tax_regime: required(
+            request.tax_regime,
+            "tax_regime",
+            "Escolha o regime tributário.",
+        )?
+        .parse::<TaxRegime>()?,
+        address: Address::new(required(request.address, "address", "Informe o endereço.")?)?,
+        series: request.series.unwrap_or(1),
+        next_number: request.next_number.unwrap_or(1),
+    })
+}
+
+impl UpdateProfileUseCase {
+    pub fn new(
+        profile_repository: Arc<dyn FiscalProfileRepository>,
+        invoice_repository: Arc<dyn InvoiceRepository>,
+        companies: Arc<dyn CompanyDirectory>,
+    ) -> Self {
+        Self {
+            profile_repository,
+            invoice_repository,
+            companies,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: UpdateProfileRequest,
+    ) -> Result<UpdateProfileResponse, UseCaseError> {
+        actor.require_owner()?;
+        let document = company_document(self.companies.as_ref(), actor.company_id()).await?;
+
+        let Some(mut profile) = self.profile_repository.find(actor.company_id()).await? else {
+            let profile = FiscalProfile::new(actor.company_id(), first_data(request)?)?;
+            let action = ActionPerformed::new(
+                actor,
+                "fiscal.profile.update",
+                "fiscal_profile",
+                actor.company_id(),
+            )
+            .after(profile_json(&profile))
+            .personal_fields(PERSONAL_FIELDS);
+            self.profile_repository.save(&profile, &action).await?;
+            return Ok(UpdateProfileResponse {
+                data: profile,
+                document,
+            });
+        };
+
+        let before = profile_json(&profile);
+        let current = profile.data();
+        let data = ProfileData {
+            legal_name: request.legal_name.unwrap_or(current.legal_name),
+            trade_name: request.trade_name.unwrap_or(current.trade_name),
+            state_registration: request
+                .state_registration
+                .unwrap_or(current.state_registration),
+            tax_regime: request
+                .tax_regime
+                .map(|regime| regime.parse::<TaxRegime>())
+                .transpose()?
+                .unwrap_or(current.tax_regime),
+            address: request
+                .address
+                .map(Address::new)
+                .transpose()?
+                .unwrap_or(current.address),
+            series: request.series.unwrap_or(current.series),
+            next_number: request.next_number.unwrap_or(current.next_number),
+        };
+        if data.next_number != current.next_number
+            && self
+                .invoice_repository
+                .has_issued(actor.company_id())
+                .await?
+        {
+            return Err(rule(
+                "next_number_locked",
+                "O próximo número é controlado pelo sistema depois da primeira nota emitida.",
+            ));
+        }
+        profile.change(data)?;
+
+        let after = profile_json(&profile);
+        if before == after {
+            return Ok(UpdateProfileResponse {
+                data: profile,
+                document,
+            });
+        }
+        let action = ActionPerformed::new(
+            actor,
+            "fiscal.profile.update",
+            "fiscal_profile",
+            actor.company_id(),
+        )
+        .before(before)
+        .after(after)
+        .personal_fields(PERSONAL_FIELDS);
+        self.profile_repository.save(&profile, &action).await?;
+
+        Ok(UpdateProfileResponse {
+            data: profile,
+            document,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::repositories::fakes::fiscal_profile_repository::FakeFiscalProfileRepository;
+    use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
+    use crate::application::usecases::fixtures::{
+        COMPANY_CNPJ, document, member, owner, profile, ready_profile,
+    };
+    use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
+    use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+
+    struct Setup {
+        profiles: Arc<FakeFiscalProfileRepository>,
+        usecase: UpdateProfileUseCase,
+    }
+
+    fn setup(profiles: Vec<FiscalProfile>, invoices: Vec<Invoice>, company_id: Uuid) -> Setup {
+        let profiles = Arc::new(FakeFiscalProfileRepository::with(profiles));
+        Setup {
+            profiles: profiles.clone(),
+            usecase: UpdateProfileUseCase::new(
+                profiles,
+                Arc::new(FakeInvoiceRepository::with(invoices)),
+                Arc::new(FakeCompanyDirectory::default().with(company_id, COMPANY_CNPJ)),
+            ),
+        }
+    }
+
+    fn address_fields() -> AddressFields {
+        AddressFields {
+            street: "Rua das Flores".to_string(),
+            number: "10".to_string(),
+            complement: None,
+            district: "Centro".to_string(),
+            city: "Cascavel".to_string(),
+            city_code: "4104808".to_string(),
+            state: "PR".to_string(),
+            zip: "85801000".to_string(),
+        }
+    }
+
+    fn whole() -> UpdateProfileRequest {
+        UpdateProfileRequest {
+            legal_name: Some("Agro Boa Safra Ltda".to_string()),
+            trade_name: None,
+            state_registration: Some("9012345678".to_string()),
+            tax_regime: Some("simples".to_string()),
+            address: Some(address_fields()),
+            series: None,
+            next_number: Some(501),
+        }
+    }
+
+    fn issued(company_id: Uuid) -> Invoice {
+        Invoice::issued(IssuedDraft {
+            company_id,
+            number: 1,
+            series: 1,
+            issuer_document: document(COMPANY_CNPJ),
+            issuer_name: "Boa Safra".to_string(),
+            recipient_document: document("52998224725"),
+            issued_on: "2026-10-15".parse().unwrap(),
+            total: 1,
+            sale_id: Uuid::now_v7(),
+            environment: NfeEnvironment::Homologation,
+            tax_rule_id: Uuid::now_v7(),
+            additional_info: None,
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_first_save_creates_the_profile_in_homologation_from_the_whole_body() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(vec![], vec![], company_id);
+
+        let response = setup
+            .usecase
+            .handle(&owner(company_id), whole())
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.environment(), NfeEnvironment::Homologation);
+        assert_eq!(response.data.series(), 1);
+        assert_eq!(response.data.next_number(), 501);
+        assert_eq!(response.document.as_str(), COMPANY_CNPJ);
+        assert_eq!(setup.profiles.stored(company_id), Some(response.data));
+        let action = &setup.profiles.actions()[0];
+        assert_eq!(action.action, "fiscal.profile.update");
+        assert!(action.before.is_none());
+        assert!(action.personal_fields.contains(&"/legal_name".to_string()));
+    }
+
+    #[tokio::test]
+    async fn the_first_save_needs_every_required_field() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(vec![], vec![], company_id);
+
+        for (request, field) in [
+            (
+                UpdateProfileRequest {
+                    legal_name: None,
+                    ..whole()
+                },
+                "legal_name",
+            ),
+            (
+                UpdateProfileRequest {
+                    tax_regime: None,
+                    ..whole()
+                },
+                "tax_regime",
+            ),
+            (
+                UpdateProfileRequest {
+                    address: None,
+                    ..whole()
+                },
+                "address",
+            ),
+        ] {
+            match setup.usecase.handle(&owner(company_id), request).await {
+                Err(UseCaseError::Domain(DomainError::Invalid { field: got, .. })) => {
+                    assert_eq!(got, field)
+                }
+                other => panic!("expected invalid {field}, got {:?}", other.err()),
+            }
+        }
+        assert!(setup.profiles.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn changes_only_the_fields_sent_and_keeps_the_environment_and_certificate() {
+        let company_id = Uuid::now_v7();
+        let stored = ready_profile(company_id);
+        let setup = setup(vec![stored.clone()], vec![], company_id);
+
+        let updated = setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    trade_name: Some(None),
+                    series: Some(2),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(updated.trade_name(), None);
+        assert_eq!(updated.series(), 2);
+        assert_eq!(updated.legal_name(), stored.legal_name());
+        assert_eq!(updated.certificate(), stored.certificate());
+        let action = &setup.profiles.actions()[0];
+        assert_eq!(action.before.as_ref().unwrap()["series"], 1);
+        assert_eq!(action.after.as_ref().unwrap()["series"], 2);
+    }
+
+    #[tokio::test]
+    async fn the_next_number_is_locked_after_the_first_issued_note() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(
+            vec![profile(company_id)],
+            vec![issued(company_id)],
+            company_id,
+        );
+
+        assert!(matches!(
+            setup
+                .usecase
+                .handle(
+                    &owner(company_id),
+                    UpdateProfileRequest {
+                        next_number: Some(900),
+                        ..UpdateProfileRequest::default()
+                    },
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "next_number_locked",
+                ..
+            }))
+        ));
+        assert!(
+            setup
+                .usecase
+                .handle(
+                    &owner(company_id),
+                    UpdateProfileRequest {
+                        next_number: Some(1),
+                        legal_name: Some("Outro Nome".to_string()),
+                        ..UpdateProfileRequest::default()
+                    },
+                )
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn nothing_changed_writes_nothing() {
+        let company_id = Uuid::now_v7();
+        let stored = profile(company_id);
+        let setup = setup(vec![stored.clone()], vec![], company_id);
+
+        setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    legal_name: Some(stored.legal_name().to_string()),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(setup.profiles.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn only_an_owner_changes_it() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(vec![], vec![], company_id);
+
+        assert!(matches!(
+            setup
+                .usecase
+                .handle(&member(company_id, &["invoice:create"]), whole())
+                .await,
+            Err(UseCaseError::Forbidden("owner"))
+        ));
+    }
+}

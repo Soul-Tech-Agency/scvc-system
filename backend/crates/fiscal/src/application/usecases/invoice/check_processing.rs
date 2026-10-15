@@ -1,0 +1,454 @@
+use std::sync::Arc;
+
+use chrono::{DateTime, TimeDelta, Utc};
+use shared_kernel::{Actor, UseCaseError};
+
+use super::issuing::{
+    IssuingDeps, PrepareInput, certificate, prepare, priced_sale, record_reply, sign_and_send,
+    transmit,
+};
+use crate::application::gateways::nfe_gateway::QueryReply;
+use crate::application::usecases::require_system;
+use crate::enterprise::entities::fiscal_profile::incomplete;
+use crate::enterprise::entities::invoice::Invoice;
+use crate::enterprise::value_objects::invoice::{
+    FileKind, InvoiceOperation, IssueStatus, SefazStep,
+};
+
+const ACTION: &str = "fiscal.invoice.check_processing";
+const WAIT: TimeDelta = TimeDelta::minutes(2);
+
+pub struct CheckProcessingInvoicesRequest {
+    pub now: DateTime<Utc>,
+}
+
+pub struct CheckProcessingInvoicesResponse {
+    pub data: Vec<Invoice>,
+    pub failed: usize,
+}
+
+pub struct CheckProcessingInvoicesUseCase {
+    deps: Arc<IssuingDeps>,
+}
+
+fn unusable() -> UseCaseError {
+    UseCaseError::Gateway {
+        service: "sefaz",
+        source: "the processing note cannot be rebuilt".into(),
+    }
+}
+
+impl CheckProcessingInvoicesUseCase {
+    pub fn new(deps: Arc<IssuingDeps>) -> Self {
+        Self { deps }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: CheckProcessingInvoicesRequest,
+    ) -> Result<CheckProcessingInvoicesResponse, UseCaseError> {
+        require_system(actor)?;
+
+        let waiting = self
+            .deps
+            .invoices
+            .processing(actor.company_id(), request.now - WAIT)
+            .await?;
+        let mut data = Vec::new();
+        let mut failed = 0;
+        for invoice in waiting {
+            let id = invoice.id();
+            match self.resolve(actor, invoice, request.now).await {
+                Ok(invoice) => data.push(invoice),
+                Err(error) => {
+                    failed += 1;
+                    tracing::warn!(invoice_id = %id, error = %error, "a processing note was not resolved");
+                }
+            }
+        }
+        Ok(CheckProcessingInvoicesResponse { data, failed })
+    }
+
+    async fn resolve(
+        &self,
+        actor: &Actor,
+        invoice: Invoice,
+        now: DateTime<Utc>,
+    ) -> Result<Invoice, UseCaseError> {
+        let deps = self.deps.as_ref();
+        let issue = invoice.issue().cloned().ok_or_else(unusable)?;
+        let profile = deps
+            .profiles
+            .find(actor.company_id())
+            .await?
+            .ok_or_else(incomplete)?;
+        let signed = deps
+            .invoices
+            .file(actor.company_id(), invoice.id(), FileKind::SignedXml)
+            .await?;
+
+        match (invoice.access_key().cloned(), signed) {
+            (Some(access_key), Some(signed)) => {
+                let secret = certificate(deps, &profile).await?;
+                let xml = String::from_utf8(signed.bytes).map_err(|_| unusable())?;
+                match deps
+                    .gateway
+                    .query(&secret, issue.environment, &access_key, &xml)
+                    .await?
+                {
+                    QueryReply::Answered(reply) if reply.result == IssueStatus::Processing => {
+                        Ok(invoice)
+                    }
+                    QueryReply::Answered(reply) => {
+                        record_reply(deps, actor, ACTION, invoice, reply, SefazStep::Query).await
+                    }
+                    QueryReply::Unknown { .. } => {
+                        transmit(deps, actor, ACTION, invoice, &secret, &xml).await
+                    }
+                }
+            }
+            _ => {
+                let Some(InvoiceOperation::Sale(sale_id)) = invoice.operation() else {
+                    return Err(unusable());
+                };
+                let number: i64 = invoice.number().parse().map_err(|_| unusable())?;
+                let series: i32 = invoice
+                    .series()
+                    .and_then(|series| series.parse().ok())
+                    .ok_or_else(unusable)?;
+                let sale = priced_sale(deps, actor.company_id(), sale_id).await?;
+                let mut prepared = prepare(
+                    deps,
+                    actor,
+                    PrepareInput {
+                        profile,
+                        sale,
+                        number,
+                        environment: issue.environment,
+                        additional_info: issue.additional_info.clone(),
+                        stored_rule: Some(issue.tax_rule_id),
+                        now,
+                    },
+                )
+                .await?;
+                prepared.document.series = series;
+                sign_and_send(
+                    deps,
+                    actor,
+                    ACTION,
+                    invoice,
+                    &prepared.profile,
+                    &prepared.document,
+                )
+                .await
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::events::ActionPerformed;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::application::gateways::fakes::nfe_gateway::{
+        Call, FakeNfeGateway, authorized, reply,
+    };
+    use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
+    use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
+    use crate::application::usecases::fixtures::{
+        COMPANY_CNPJ, FARMER_CPF, date, document, member, owner, ready_profile, system,
+    };
+    use crate::application::usecases::invoice::issue::tests::{Options, World, ids, world};
+    use crate::application::usecases::invoice::issue::{IssueInvoiceRequest, IssueInvoiceUseCase};
+    use crate::enterprise::entities::invoice::IssuedDraft;
+    use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+
+    async fn issue(world: &World) -> Invoice {
+        IssueInvoiceUseCase::new(world.deps.clone())
+            .handle(
+                &member(world.company_id, &["invoice:create"]),
+                IssueInvoiceRequest {
+                    sale_id: world.sale_id,
+                    additional_info: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data
+    }
+
+    async fn check(world: &World, minutes: i64) -> CheckProcessingInvoicesResponse {
+        CheckProcessingInvoicesUseCase::new(world.deps.clone())
+            .handle(
+                &system(world.company_id),
+                CheckProcessingInvoicesRequest {
+                    now: Utc::now() + TimeDelta::minutes(minutes),
+                },
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_note_sefaz_did_not_answer_is_queried_after_two_minutes() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default()
+                .failing_transmission()
+                .answering_query(QueryReply::Answered(authorized())),
+            ..Options::default()
+        });
+        let note = issue(&world).await;
+
+        assert!(check(&world, 1).await.data.is_empty());
+        let resolved = check(&world, 3).await.data;
+
+        assert_eq!(resolved[0].id(), note.id());
+        assert_eq!(resolved[0].status(), Some(IssueStatus::Authorized));
+        assert_eq!(
+            resolved[0].issue().unwrap().answers[0].step,
+            SefazStep::Query
+        );
+        assert!(
+            world
+                .invoices
+                .file_kinds(note.id())
+                .contains(&FileKind::Danfe)
+        );
+        assert!(
+            world
+                .invoices
+                .actions()
+                .iter()
+                .any(|action| action.action == ACTION)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_note_sefaz_does_not_know_is_transmitted_again() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default()
+                .failing_transmission()
+                .answering_query(QueryReply::Unknown {
+                    code: "217".to_string(),
+                    message: "NF-e não consta na base de dados da SEFAZ".to_string(),
+                })
+                .transmitting(reply(IssueStatus::Rejected, "539", None)),
+            ..Options::default()
+        });
+        issue(&world).await;
+
+        let resolved = check(&world, 3).await.data;
+
+        assert_eq!(resolved[0].status(), Some(IssueStatus::Rejected));
+        let transmissions = world
+            .gateway
+            .calls()
+            .iter()
+            .filter(|call| **call == Call::Transmit)
+            .count();
+        assert_eq!(transmissions, 2);
+    }
+
+    #[tokio::test]
+    async fn a_note_left_without_its_signature_is_signed_and_sent_again() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::authorizing().failing_signature(),
+            ..Options::default()
+        });
+        assert!(
+            IssueInvoiceUseCase::new(world.deps.clone())
+                .handle(
+                    &member(world.company_id, &["invoice:create"]),
+                    IssueInvoiceRequest {
+                        sale_id: world.sale_id,
+                        additional_info: None,
+                    },
+                )
+                .await
+                .is_err()
+        );
+        let stored = world.invoices.all();
+        assert_eq!(stored[0].status(), Some(IssueStatus::Processing));
+        assert!(stored[0].access_key().is_none());
+
+        let response = check(&world, 3).await;
+
+        assert_eq!(response.failed, 1);
+        let signs = world
+            .gateway
+            .calls()
+            .iter()
+            .filter(|call| matches!(call, Call::Sign { .. }))
+            .count();
+        assert_eq!(signs, 2);
+    }
+
+    #[tokio::test]
+    async fn a_still_processing_answer_changes_nothing() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default()
+                .failing_transmission()
+                .answering_query(QueryReply::Answered(reply(
+                    IssueStatus::Processing,
+                    "105",
+                    None,
+                ))),
+            ..Options::default()
+        });
+        issue(&world).await;
+        let actions = world.invoices.actions().len();
+
+        let response = check(&world, 3).await;
+
+        assert_eq!(response.data[0].status(), Some(IssueStatus::Processing));
+        assert_eq!(world.invoices.actions().len(), actions);
+    }
+
+    #[tokio::test]
+    async fn the_notes_of_another_company_are_left_alone() {
+        let ids = ids();
+        let foreign = Invoice::issued(IssuedDraft {
+            company_id: Uuid::now_v7(),
+            number: 7,
+            series: 1,
+            issuer_document: document(COMPANY_CNPJ),
+            issuer_name: "Outra Cerealista".to_string(),
+            recipient_document: document(FARMER_CPF),
+            issued_on: date("2026-10-15"),
+            total: 100,
+            sale_id: Uuid::now_v7(),
+            environment: NfeEnvironment::Homologation,
+            tax_rule_id: Uuid::now_v7(),
+            additional_info: None,
+        })
+        .unwrap();
+        let world = world(ids, |_| Options {
+            invoices: FakeInvoiceRepository::with(vec![foreign.clone()]),
+            ..Options::default()
+        });
+
+        let response = check(&world, 10).await;
+
+        assert!(response.data.is_empty());
+        assert_eq!(response.failed, 0);
+        assert!(world.gateway.calls().is_empty());
+        assert_eq!(
+            world.invoices.stored(foreign.id()).unwrap().status(),
+            Some(IssueStatus::Processing)
+        );
+        assert!(world.invoices.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_note_signed_again_keeps_the_recipient_name_of_its_own_environment() {
+        let ids = ids();
+        let company_id = ids.0;
+        let mut production = ready_profile(company_id);
+        production
+            .set_environment(NfeEnvironment::Production, Utc::now())
+            .unwrap();
+        let world = world(ids, |_| Options {
+            profile: Some(production),
+            gateway: FakeNfeGateway::authorizing().failing_signature(),
+            ..Options::default()
+        });
+        assert!(
+            IssueInvoiceUseCase::new(world.deps.clone())
+                .handle(
+                    &member(world.company_id, &["invoice:create"]),
+                    IssueInvoiceRequest {
+                        sale_id: world.sale_id,
+                        additional_info: None,
+                    },
+                )
+                .await
+                .is_err()
+        );
+        let mut profile = world.profiles.stored(world.company_id).unwrap();
+        profile
+            .set_environment(NfeEnvironment::Homologation, Utc::now())
+            .unwrap();
+        FiscalProfileRepository::save(
+            world.profiles.as_ref(),
+            &profile,
+            &ActionPerformed::new(
+                &owner(world.company_id),
+                "fiscal.profile.set_environment",
+                "fiscal_profile",
+                world.company_id,
+            ),
+        )
+        .await
+        .unwrap();
+
+        check(&world, 3).await;
+
+        let recipients: Vec<String> = world
+            .gateway
+            .calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::Sign { recipient, .. } => Some(recipient),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(recipients, ["João da Silva", "João da Silva"]);
+    }
+
+    #[tokio::test]
+    async fn a_note_signed_again_keeps_the_users_text() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::authorizing().failing_signature(),
+            ..Options::default()
+        });
+        assert!(
+            IssueInvoiceUseCase::new(world.deps.clone())
+                .handle(
+                    &member(world.company_id, &["invoice:create"]),
+                    IssueInvoiceRequest {
+                        sale_id: world.sale_id,
+                        additional_info: Some("Pedido 123".to_string()),
+                    },
+                )
+                .await
+                .is_err()
+        );
+
+        check(&world, 3).await;
+
+        let texts: Vec<Option<String>> = world
+            .gateway
+            .signed_documents()
+            .into_iter()
+            .map(|document| document.additional_info)
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                Some("Texto legal 5101 Pedido 123".to_string()),
+                Some("Texto legal 5101 Pedido 123".to_string())
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn only_the_system_runs_it() {
+        let world = world(ids(), |_| Options {
+            invoices: FakeInvoiceRepository::default(),
+            ..Options::default()
+        });
+
+        assert!(matches!(
+            CheckProcessingInvoicesUseCase::new(world.deps.clone())
+                .handle(
+                    &owner(world.company_id),
+                    CheckProcessingInvoicesRequest { now: Utc::now() }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("system"))
+        ));
+    }
+}

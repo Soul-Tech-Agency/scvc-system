@@ -1,0 +1,196 @@
+use std::sync::Arc;
+
+use chrono::{TimeDelta, Utc};
+use shared_kernel::{Actor, Caller, UseCaseError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::usecases::certificate::alert_expiring::{
+    AlertExpiringCertificatesRequest, AlertExpiringCertificatesUseCase,
+};
+use crate::application::usecases::invoice::check_processing::{
+    CheckProcessingInvoicesRequest, CheckProcessingInvoicesUseCase,
+};
+use crate::infra::database::fiscal_profile_repository::PgFiscalProfileRepository;
+use crate::infra::http::{Engines, issuing_deps};
+use crate::infra::{FiscalGateways, FiscalPorts};
+
+const PROCESSING_WAIT: TimeDelta = TimeDelta::minutes(2);
+
+pub async fn companies_with_processing_notes(pool: &PgPool) -> Result<Vec<Uuid>, UseCaseError> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT i.company_id
+         FROM fiscal.invoices i
+         JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+         WHERE s.status = 'processing' AND s.processing_since < $1
+         ORDER BY i.company_id",
+    )
+    .bind(Utc::now() - PROCESSING_WAIT)
+    .fetch_all(pool)
+    .await
+    .map_err(shared_kernel::RepositoryError::from)?)
+}
+
+pub async fn check_processing_invoices(
+    pool: PgPool,
+    ports: FiscalPorts,
+    gateways: FiscalGateways,
+    request_id: Option<Uuid>,
+) -> Result<usize, UseCaseError> {
+    check_with(pool, ports, gateways.engines(), request_id).await
+}
+
+async fn check_with(
+    pool: PgPool,
+    ports: FiscalPorts,
+    engines: Engines,
+    request_id: Option<Uuid>,
+) -> Result<usize, UseCaseError> {
+    let usecase =
+        CheckProcessingInvoicesUseCase::new(Arc::new(issuing_deps(&pool, &ports, &engines)));
+    let mut resolved = 0;
+    for company_id in companies_with_processing_notes(&pool).await? {
+        match usecase
+            .handle(
+                &Actor::system(request_id, company_id),
+                CheckProcessingInvoicesRequest { now: Utc::now() },
+            )
+            .await
+        {
+            Ok(response) => {
+                resolved += response.data.len();
+                if response.failed > 0 {
+                    tracing::warn!(
+                        company_id = %company_id,
+                        failed = response.failed,
+                        "some processing notes were not resolved"
+                    );
+                }
+            }
+            Err(error) => {
+                tracing::error!(company_id = %company_id, error = %error, "processing notes were not checked")
+            }
+        }
+    }
+    Ok(resolved)
+}
+
+pub async fn alert_expiring_certificates(
+    pool: PgPool,
+    companies: Arc<dyn CompanyDirectory>,
+    request_id: Option<Uuid>,
+) -> Result<usize, UseCaseError> {
+    let usecase = AlertExpiringCertificatesUseCase::new(
+        Arc::new(PgFiscalProfileRepository::new(pool)),
+        companies,
+    );
+    let response = usecase
+        .handle(
+            &Caller::system(request_id),
+            AlertExpiringCertificatesRequest { now: Utc::now() },
+        )
+        .await?;
+    if response.failed > 0 {
+        tracing::warn!(
+            failed = response.failed,
+            "some certificate expiry warnings were not saved"
+        );
+    }
+    Ok(response.data.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeZone;
+    use chrono_tz::America::Sao_Paulo;
+
+    use super::*;
+    use crate::application::gateways::certificate_reader::CertificateFacts;
+    use crate::application::gateways::fakes::certificate_cipher::FakeCertificateCipher;
+    use crate::application::gateways::fakes::certificate_reader::FakeCertificateReader;
+    use crate::application::gateways::fakes::nfe_gateway::FakeNfeGateway;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+    use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+    use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
+    use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
+    use crate::application::usecases::fixtures::{COMPANY_CNPJ, profile, sealed};
+    use crate::enterprise::entities::certificate::{Certificate, CertificateRecord};
+    use crate::infra::database::testing::{action, migrate, outbox_types};
+
+    #[sqlx::test(migrations = false)]
+    async fn the_daily_job_warns_each_certificate_due_once(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        let today = Utc::now().with_timezone(&Sao_Paulo).date_naive();
+        let expires_on = today + TimeDelta::days(7);
+        stored.set_certificate(Certificate::restore(CertificateRecord {
+            pfx: sealed(b"pfx"),
+            password: sealed(b"senha"),
+            owner: "BOA SAFRA".to_string(),
+            expires_at: Sao_Paulo
+                .from_local_datetime(&expires_on.and_hms_opt(12, 0, 0).unwrap())
+                .unwrap()
+                .with_timezone(&Utc),
+            last_warned_days: None,
+        }));
+        PgFiscalProfileRepository::new(pool.clone())
+            .save(&stored, &action(company_id))
+            .await
+            .unwrap();
+        let companies = Arc::new(FakeCompanyDirectory::default().with(company_id, COMPANY_CNPJ));
+
+        let first = alert_expiring_certificates(pool.clone(), companies.clone(), None)
+            .await
+            .unwrap();
+        let again = alert_expiring_certificates(pool.clone(), companies, None)
+            .await
+            .unwrap();
+
+        assert_eq!((first, again), (1, 0));
+        let types = outbox_types(&pool).await;
+        assert_eq!(
+            types
+                .iter()
+                .filter(|kind| *kind == "CertificateExpiryDetected")
+                .count(),
+            1
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_processing_check_runs_only_for_companies_with_notes_waiting(pool: PgPool) {
+        migrate(&pool).await;
+        let ports = FiscalPorts {
+            finance: Arc::new(FakeFinanceDirectory::default()),
+            partners: Arc::new(FakePartnerDirectory::default()),
+            companies: Arc::new(FakeCompanyDirectory::default()),
+            products: Arc::new(FakeProductCatalog::default()),
+            tickets: Arc::new(FakeTicketDirectory::default()),
+        };
+        let engines = Engines {
+            nfe: Arc::new(FakeNfeGateway::default()),
+            cipher: Arc::new(FakeCertificateCipher),
+            reader: Arc::new(FakeCertificateReader::new(
+                CertificateFacts {
+                    owner: String::new(),
+                    expires_at: Utc::now(),
+                    cnpj: None,
+                    cpf: None,
+                },
+                "",
+            )),
+        };
+
+        assert!(
+            companies_with_processing_notes(&pool)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(check_with(pool, ports, engines, None).await.unwrap(), 0);
+    }
+}

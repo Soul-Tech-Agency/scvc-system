@@ -1,0 +1,641 @@
+use chrono::FixedOffset;
+use fiscal_core::FiscalError;
+use fiscal_core::newtypes::{Cents, IbgeCode};
+use fiscal_core::types::{
+    AdditionalInfo, BillingData, BillingInvoice, CarrierData, Installment, InvoiceItemData,
+    InvoiceModel, IssuerData, PaymentData, RecipientData, SefazEnvironment,
+    TaxRegime as CoreRegime, TransportData,
+};
+use fiscal_core::xml_builder::{Built, InvoiceBuilder};
+
+use shared_kernel::value_objects::Address;
+
+use crate::application::gateways::nfe_gateway::{FreightMode, NfeDocument, NfeItem};
+use crate::enterprise::value_objects::destination::Destination;
+use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::tax_regime::TaxRegime;
+
+pub const DATA_PENDING: &str = "Os impostos da regra fiscal (CST ou CSOSN, alíquotas de ICMS, PIS, COFINS, IBS e CBS) e o meio de pagamento das parcelas ainda não foram definidos com o contador. A nota não pode ser montada.";
+
+const BRASILIA_OFFSET_SECONDS: i32 = 3 * 3600;
+
+#[cfg_attr(not(test), expect(dead_code))]
+pub struct ItemBase<'a> {
+    pub number: u32,
+    pub item: &'a NfeItem,
+    pub quantity_kg: f64,
+}
+
+pub type TaxMapping = fn(&ItemBase<'_>) -> Result<InvoiceItemData, String>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BuildError {
+    Pending,
+    Refused(String),
+    Engine(String),
+}
+
+const NAME_LENGTH: usize = 60;
+const ADDRESS_LENGTH: usize = 60;
+const PRODUCT_LENGTH: usize = 120;
+const UNIT_LENGTH: usize = 6;
+const ADDITIONAL_INFO_LENGTH: usize = 5_000;
+
+fn thousands(value: usize) -> String {
+    let digits = value.to_string();
+    match digits.len() {
+        0..=3 => digits,
+        length => format!("{}.{}", &digits[..length - 3], &digits[length - 3..]),
+    }
+}
+
+fn within(label: &str, value: &str, max: usize) -> Result<(), BuildError> {
+    if value.chars().count() > max {
+        return Err(BuildError::Refused(format!(
+            "{label} passa de {} caracteres, o limite da NF-e. Corrija antes de emitir a nota.",
+            thousands(max)
+        )));
+    }
+    Ok(())
+}
+
+fn address_within(whose: &str, address: &Address) -> Result<(), BuildError> {
+    within(&format!("A rua {whose}"), address.street(), ADDRESS_LENGTH)?;
+    within(
+        &format!("O número do endereço {whose}"),
+        address.number(),
+        ADDRESS_LENGTH,
+    )?;
+    within(
+        &format!("O complemento do endereço {whose}"),
+        address.complement().unwrap_or_default(),
+        ADDRESS_LENGTH,
+    )?;
+    within(
+        &format!("O bairro {whose}"),
+        address.district(),
+        ADDRESS_LENGTH,
+    )?;
+    within(&format!("A cidade {whose}"), address.city(), ADDRESS_LENGTH)
+}
+
+pub fn check_limits(document: &NfeDocument) -> Result<(), BuildError> {
+    let emitter = &document.emitter;
+    within(
+        "A razão social do emitente",
+        &emitter.legal_name,
+        NAME_LENGTH,
+    )?;
+    within(
+        "O nome fantasia do emitente",
+        emitter.trade_name.as_deref().unwrap_or_default(),
+        NAME_LENGTH,
+    )?;
+    address_within("do emitente", &emitter.address)?;
+    within("A natureza da operação", &document.nature, NAME_LENGTH)?;
+    let party = &document.recipient.party;
+    within("O nome do cliente", &party.name, NAME_LENGTH)?;
+    address_within("do cliente", &party.address)?;
+    for item in &document.items {
+        within("O nome do produto", &item.description, PRODUCT_LENGTH)?;
+        within("A unidade do produto", &item.unit, UNIT_LENGTH)?;
+    }
+    if let Some(carrier) = &document.transport.carrier {
+        within("O nome da transportadora", &carrier.name, NAME_LENGTH)?;
+        if let Some(address) = &carrier.address {
+            within(
+                "O endereço da transportadora",
+                &format!("{}, {}", address.street(), address.number()),
+                ADDRESS_LENGTH,
+            )?;
+            within("A cidade da transportadora", address.city(), ADDRESS_LENGTH)?;
+        }
+    }
+    within(
+        "O texto das informações complementares (o da regra fiscal e o seu)",
+        document.additional_info.as_deref().unwrap_or_default(),
+        ADDITIONAL_INFO_LENGTH,
+    )
+}
+
+pub fn engine_detail(error: &FiscalError) -> String {
+    match error {
+        FiscalError::MissingRequiredField { field } => format!("missing required field {field}"),
+        FiscalError::InvalidStateCode(code) => format!("invalid state code {code}"),
+        FiscalError::UnsupportedIcmsCst(cst) => format!("unsupported ICMS CST {cst}"),
+        FiscalError::UnsupportedIcmsCsosn(csosn) => format!("unsupported ICMS CSOSN {csosn}"),
+        FiscalError::InvalidTaxData(_) => "invalid tax data".to_string(),
+        FiscalError::InvalidGtin(_) => "invalid GTIN".to_string(),
+        FiscalError::XmlGeneration(_) => "XML generation failed".to_string(),
+        _ => "the engine refused the note".to_string(),
+    }
+}
+
+fn engine(reason: &str) -> BuildError {
+    BuildError::Engine(reason.to_string())
+}
+
+#[derive(Clone, Copy)]
+pub struct PendingData {
+    pub taxes: TaxMapping,
+    pub payment_method: Option<&'static str>,
+}
+
+fn taxes_pending(_: &ItemBase<'_>) -> Result<InvoiceItemData, String> {
+    Err(DATA_PENDING.to_string())
+}
+
+impl PendingData {
+    pub fn undefined() -> Self {
+        Self {
+            taxes: taxes_pending,
+            payment_method: None,
+        }
+    }
+}
+
+pub fn environment(environment: NfeEnvironment) -> SefazEnvironment {
+    match environment {
+        NfeEnvironment::Homologation => SefazEnvironment::Homologation,
+        NfeEnvironment::Production => SefazEnvironment::Production,
+    }
+}
+
+fn regime(regime: TaxRegime) -> Result<CoreRegime, BuildError> {
+    match regime {
+        TaxRegime::Simples => Ok(CoreRegime::SimplesNacional),
+        TaxRegime::SimplesExcess => Ok(CoreRegime::SimplesExcess),
+        TaxRegime::Normal => Ok(CoreRegime::Normal),
+        TaxRegime::Mei => Err(BuildError::Refused(
+            "O motor de NF-e ainda não emite pelo regime MEI (CRT 4).".to_string(),
+        )),
+    }
+}
+
+pub fn quantity_kg(grams: i64) -> f64 {
+    grams as f64 / 1000.0
+}
+
+pub fn build(
+    document: &NfeDocument,
+    pending: PendingData,
+) -> Result<InvoiceBuilder<Built>, BuildError> {
+    check_limits(document)?;
+    let emitter = &document.emitter;
+    let address = &emitter.address;
+    let mut issuer = IssuerData::new(
+        emitter.document.as_str(),
+        emitter.state_registration.as_str(),
+        emitter.legal_name.as_str(),
+        regime(emitter.tax_regime)?,
+        address.state(),
+        IbgeCode(address.city_code().to_string()),
+        address.city(),
+        address.street(),
+        address.number(),
+        address.district(),
+        address.zip(),
+    );
+    if let Some(trade_name) = &emitter.trade_name {
+        issuer = issuer.trade_name(trade_name.as_str());
+    }
+    if let Some(complement) = address.complement() {
+        issuer = issuer.address_complement(complement);
+    }
+
+    let party = &document.recipient.party;
+    let mut recipient = RecipientData::new(party.document.as_str(), party.name.as_str())
+        .state_code(party.address.state())
+        .street(party.address.street())
+        .street_number(party.address.number())
+        .district(party.address.district())
+        .city_code(IbgeCode(party.address.city_code().to_string()))
+        .city_name(party.address.city())
+        .zip_code(party.address.zip())
+        .ind_ie_dest(document.recipient.registration_indicator.to_string());
+    if let Some(complement) = party.address.complement() {
+        recipient = recipient.complement(complement);
+    }
+    if let Some(crate::enterprise::value_objects::state_registration::StateRegistration::Numeric(
+        digits,
+    )) = &party.state_registration
+    {
+        recipient = recipient.state_tax_id(digits.as_str());
+    }
+
+    let mut items = Vec::with_capacity(document.items.len());
+    for (index, item) in document.items.iter().enumerate() {
+        let base = ItemBase {
+            number: u32::try_from(index + 1).map_err(|_| engine("too many items"))?,
+            item,
+            quantity_kg: quantity_kg(item.quantity_grams),
+        };
+        items.push((pending.taxes)(&base).map_err(|message| {
+            if message == DATA_PENDING {
+                BuildError::Pending
+            } else {
+                BuildError::Engine(message)
+            }
+        })?);
+    }
+    let payment_method = pending.payment_method.ok_or(BuildError::Pending)?;
+
+    let mut transport = TransportData::new(match document.transport.mode {
+        FreightMode::ByIssuer => "0",
+        FreightMode::ByRecipient => "1",
+        FreightMode::NoFreight => "9",
+    });
+    if let Some(carrier) = &document.transport.carrier {
+        let mut data = CarrierData::new()
+            .tax_id(carrier.document.as_str())
+            .name(carrier.name.as_str());
+        if let Some(
+            crate::enterprise::value_objects::state_registration::StateRegistration::Numeric(
+                digits,
+            ),
+        ) = &carrier.state_registration
+        {
+            data = data.state_tax_id(digits.as_str());
+        }
+        if let Some(address) = &carrier.address {
+            data = data
+                .address(format!("{}, {}", address.street(), address.number()))
+                .municipality(address.city())
+                .state_code(address.state());
+        }
+        transport = transport.carrier(data);
+    }
+
+    let mut builder =
+        InvoiceBuilder::new(issuer, environment(document.environment), InvoiceModel::Nfe)
+            .series(u32::try_from(document.series).map_err(|_| engine("the series does not fit"))?)
+            .invoice_number(
+                u32::try_from(document.number).map_err(|_| engine("the number does not fit"))?,
+            )
+            .issued_at(
+                document.issued_at.with_timezone(
+                    &FixedOffset::west_opt(BRASILIA_OFFSET_SECONDS)
+                        .ok_or_else(|| engine("the Brasília offset is invalid"))?,
+                ),
+            )
+            .operation_nature(document.nature.as_str())
+            .operation_type(1)
+            .destination_indicator(match document.destination {
+                Destination::InState => "1",
+                Destination::OutOfState => "2",
+            })
+            .consumer_type(if document.recipient.registration_indicator == 9 {
+                "1"
+            } else {
+                "0"
+            })
+            .recipient(recipient)
+            .items(items)
+            .transport(transport)
+            .payments(vec![PaymentData::new(
+                payment_method,
+                Cents(document.total),
+            )]);
+    if !document.installments.is_empty() {
+        builder = builder.billing(
+            BillingData::new()
+                .invoice(BillingInvoice::new(
+                    document.number.to_string(),
+                    Cents(document.total),
+                    Cents(document.total),
+                ))
+                .installments(
+                    document
+                        .installments
+                        .iter()
+                        .map(|installment| {
+                            Installment::new(
+                                installment.number.as_str(),
+                                installment.due_on.format("%Y-%m-%d").to_string(),
+                                Cents(installment.amount),
+                            )
+                        })
+                        .collect(),
+                ),
+        );
+    }
+    if let Some(info) = &document.additional_info {
+        builder = builder.additional_info(AdditionalInfo::new().taxpayer_note(info.as_str()));
+    }
+    builder
+        .build()
+        .map_err(|error| BuildError::Engine(engine_detail(&error)))
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use chrono::{TimeZone, Utc};
+    use fiscal_core::newtypes::Rate;
+    use serde_json::json;
+    use shared_kernel::value_objects::Document;
+
+    use super::*;
+    use crate::application::gateways::nfe_gateway::{
+        NfeCarrier, NfeEmitter, NfeInstallment, NfeParty, NfeRecipient, NfeTransport,
+    };
+    use crate::application::usecases::fixtures::{address, date};
+    use crate::enterprise::value_objects::state_registration::StateRegistration;
+
+    pub fn sample_taxes(base: &ItemBase<'_>) -> Result<InvoiceItemData, String> {
+        let item = base.item;
+        Ok(InvoiceItemData::new(
+            base.number,
+            item.product_code.as_str(),
+            item.description.as_str(),
+            item.ncm.as_str(),
+            item.cfop.as_str(),
+            item.unit.as_str(),
+            base.quantity_kg,
+            Cents(item.unit_price),
+            Cents(item.value),
+            "41",
+            Rate(0),
+            Cents(0),
+            "07",
+            "07",
+        ))
+    }
+
+    pub fn sample_data() -> PendingData {
+        PendingData {
+            taxes: sample_taxes,
+            payment_method: Some("99"),
+        }
+    }
+
+    pub fn document() -> NfeDocument {
+        NfeDocument {
+            environment: NfeEnvironment::Homologation,
+            series: 1,
+            number: 42,
+            issued_at: Utc.with_ymd_and_hms(2026, 10, 15, 13, 30, 0).unwrap(),
+            nature: "Venda de produção do estabelecimento".to_string(),
+            destination: Destination::InState,
+            emitter: NfeEmitter {
+                document: Document::new("11222333000181").unwrap(),
+                legal_name: "Cerealista Boa Safra Ltda".to_string(),
+                trade_name: Some("Boa Safra".to_string()),
+                state_registration: "9012345678".to_string(),
+                tax_regime: TaxRegime::Normal,
+                address: address("PR"),
+            },
+            recipient: NfeRecipient {
+                party: NfeParty {
+                    document: Document::new("52998224725").unwrap(),
+                    name: "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL".to_string(),
+                    state_registration: Some(StateRegistration::Numeric("9087654321".to_string())),
+                    address: address("PR"),
+                },
+                registration_indicator: 1,
+            },
+            items: vec![NfeItem {
+                product_code: "milho".to_string(),
+                description: "Milho em grão".to_string(),
+                ncm: "10059010".to_string(),
+                unit: "KG".to_string(),
+                cfop: "5101".to_string(),
+                quantity_grams: 30_000_000,
+                unit_price: 200,
+                value: 6_000_000,
+                taxes: json!({}),
+            }],
+            transport: NfeTransport {
+                mode: FreightMode::ByRecipient,
+                carrier: Some(NfeCarrier {
+                    document: Document::new("45723174000110").unwrap(),
+                    name: "Transportes Rápidos".to_string(),
+                    state_registration: None,
+                    address: Some(address("PR")),
+                }),
+                plates: vec!["ABC1D23".to_string()],
+            },
+            installments: vec![NfeInstallment {
+                number: "001".to_string(),
+                due_on: date("2026-11-15"),
+                amount: 6_000_000,
+            }],
+            total: 6_000_000,
+            additional_info: Some("Texto legal Pedido 123".to_string()),
+        }
+    }
+
+    #[test]
+    fn without_the_accountants_data_the_note_is_not_built() {
+        let error = build(&document(), PendingData::undefined()).err().unwrap();
+
+        assert_eq!(error, BuildError::Pending);
+    }
+
+    #[test]
+    fn builds_an_nfe_with_the_issuer_recipient_items_transport_and_installments() {
+        let built = build(&document(), sample_data()).unwrap();
+        let xml = built.xml();
+
+        assert_eq!(built.access_key().len(), 44);
+        assert!(built.access_key().starts_with("41"));
+        for expected in [
+            "<mod>55</mod>",
+            "<serie>1</serie>",
+            "<nNF>42</nNF>",
+            "<tpAmb>2</tpAmb>",
+            "<idDest>1</idDest>",
+            "<indFinal>0</indFinal>",
+            "<natOp>Venda de produção do estabelecimento</natOp>",
+            "<CNPJ>11222333000181</CNPJ>",
+            "<CPF>52998224725</CPF>",
+            "<indIEDest>1</indIEDest>",
+            "<NCM>10059010</NCM>",
+            "<CFOP>5101</CFOP>",
+            "<uCom>KG</uCom>",
+            "<qCom>30000.0000</qCom>",
+            "<vProd>60000.00</vProd>",
+            "<modFrete>1</modFrete>",
+            "<nDup>001</nDup>",
+            "<dVenc>2026-11-15</dVenc>",
+            "<infCpl>Texto legal Pedido 123</infCpl>",
+            "<CRT>3</CRT>",
+        ] {
+            assert!(xml.contains(expected), "{expected} in {xml}");
+        }
+    }
+
+    #[test]
+    fn a_non_taxpayer_recipient_is_a_final_consumer_and_out_of_state_is_marked() {
+        let mut document = document();
+        document.recipient.registration_indicator = 9;
+        document.recipient.party.state_registration = None;
+        document.destination = Destination::OutOfState;
+
+        let xml = build(&document, sample_data()).unwrap().xml().to_string();
+
+        assert!(xml.contains("<indFinal>1</indFinal>"));
+        assert!(xml.contains("<indIEDest>9</indIEDest>"));
+        assert!(xml.contains("<idDest>2</idDest>"));
+    }
+
+    #[test]
+    fn names_with_markup_characters_stay_text_and_the_note_stays_well_formed() {
+        let mut document = document();
+        document.environment = NfeEnvironment::Production;
+        document.recipient.party.name = "Silva & Filhos <Cereais> \"Boa\" 'Safra'".to_string();
+        document.emitter.legal_name = "Boa Safra & Cia".to_string();
+        document.items[0].description = "Milho <b>em</b> grão & soja".to_string();
+        document.additional_info =
+            Some("</infCpl><infAdFisco>injetado</infAdFisco><infCpl>".to_string());
+        document.transport.carrier.as_mut().unwrap().name = "Rápidos & </xNome>Cia".to_string();
+
+        let xml = build(&document, sample_data()).unwrap().xml().to_string();
+
+        let parsed = roxmltree::Document::parse(&xml).unwrap();
+        let text_of = |tag: &str| {
+            parsed
+                .descendants()
+                .find(|node| node.has_tag_name(tag))
+                .and_then(|node| node.text())
+                .map(str::to_string)
+        };
+        assert_eq!(
+            text_of("infCpl").as_deref(),
+            Some("</infCpl><infAdFisco>injetado</infAdFisco><infCpl>")
+        );
+        assert!(
+            !parsed
+                .descendants()
+                .any(|node| node.has_tag_name("infAdFisco"))
+        );
+        assert!(!parsed.descendants().any(|node| node.has_tag_name("b")));
+        let names: Vec<String> = parsed
+            .descendants()
+            .filter(|node| node.has_tag_name("xNome"))
+            .filter_map(|node| node.text().map(str::to_string))
+            .collect();
+        assert!(names.contains(&"Silva & Filhos <Cereais> \"Boa\" 'Safra'".to_string()));
+        assert!(names.contains(&"Rápidos & </xNome>Cia".to_string()));
+    }
+
+    #[test]
+    fn an_exempt_recipient_is_indicated_as_two_and_carries_no_registration() {
+        let mut document = document();
+        document.recipient.registration_indicator = 2;
+        document.recipient.party.state_registration =
+            Some(crate::enterprise::value_objects::state_registration::StateRegistration::Exempt);
+
+        let xml = build(&document, sample_data()).unwrap().xml().to_string();
+
+        assert!(xml.contains("<indIEDest>2</indIEDest>"));
+        let parsed = roxmltree::Document::parse(&xml).unwrap();
+        let recipient = parsed
+            .descendants()
+            .find(|node| node.has_tag_name("dest"))
+            .unwrap();
+        assert!(!recipient.children().any(|node| node.has_tag_name("IE")));
+    }
+
+    #[test]
+    fn the_production_environment_marks_tp_amb_one() {
+        let mut document = document();
+        document.environment = NfeEnvironment::Production;
+
+        let xml = build(&document, sample_data()).unwrap().xml().to_string();
+
+        assert!(xml.contains("<tpAmb>1</tpAmb>"));
+    }
+
+    #[test]
+    fn the_mei_regime_is_not_built_yet() {
+        let mut document = document();
+        document.emitter.tax_regime = TaxRegime::Mei;
+
+        assert!(build(&document, sample_data()).is_err());
+    }
+
+    fn refusal(document: &NfeDocument) -> String {
+        match build(document, sample_data()).err() {
+            Some(BuildError::Refused(message)) => message,
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn texts_at_the_nfe_limits_are_built() {
+        let mut document = document();
+        document.recipient.party.name = "N".repeat(60);
+        document.items[0].description = "Ç".repeat(120);
+        document.additional_info = Some("a".repeat(5_000));
+
+        assert!(build(&document, sample_data()).is_ok());
+    }
+
+    #[test]
+    fn texts_over_the_nfe_limits_are_refused_saying_what_to_fix() {
+        let mut long_name = document();
+        long_name.recipient.party.name = "N".repeat(61);
+        let mut long_product = document();
+        long_product.items[0].description = "Ç".repeat(121);
+        let mut long_info = document();
+        long_info.additional_info = Some("a".repeat(5_001));
+        let mut long_carrier = document();
+        long_carrier.transport.carrier.as_mut().unwrap().name = "T".repeat(61);
+
+        assert_eq!(
+            refusal(&long_name),
+            "O nome do cliente passa de 60 caracteres, o limite da NF-e. Corrija antes de emitir a nota."
+        );
+        assert!(refusal(&long_product).starts_with("O nome do produto passa de 120 caracteres"));
+        assert!(refusal(&long_info).contains("passa de 5.000 caracteres"));
+        assert!(refusal(&long_carrier).starts_with("O nome da transportadora"));
+    }
+
+    #[test]
+    fn an_address_over_the_nfe_limit_is_refused_and_never_cut() {
+        let mut document = document();
+        let long = shared_kernel::value_objects::AddressFields {
+            street: "R".repeat(61),
+            number: "1".to_string(),
+            complement: None,
+            district: "Centro".to_string(),
+            city: "Curitiba".to_string(),
+            city_code: "4106902".to_string(),
+            state: "PR".to_string(),
+            zip: "80010000".to_string(),
+        };
+        document.recipient.party.address = Address::new(long).unwrap();
+
+        assert!(refusal(&document).starts_with("A rua do cliente passa de 60 caracteres"));
+    }
+
+    #[test]
+    fn the_plates_stay_out_of_the_note_for_now() {
+        let xml = build(&document(), sample_data()).unwrap().xml().to_string();
+
+        assert!(!xml.contains("ABC1D23"));
+        assert!(!xml.contains("<placa>"));
+        assert!(!xml.contains("<veicTransp>"));
+    }
+
+    #[test]
+    fn the_engines_errors_are_described_without_their_values() {
+        let detail = engine_detail(&FiscalError::InvalidTaxData(
+            "CPF 52998224725 inválido".to_string(),
+        ));
+
+        assert_eq!(detail, "invalid tax data");
+        assert_eq!(
+            engine_detail(&FiscalError::MissingRequiredField {
+                field: "xNome".to_string()
+            }),
+            "missing required field xNome"
+        );
+    }
+
+    #[test]
+    fn a_quantity_in_grams_is_kilograms_on_the_note() {
+        assert_eq!(quantity_kg(30_000_000), 30_000.0);
+        assert_eq!(quantity_kg(1), 0.001);
+    }
+}

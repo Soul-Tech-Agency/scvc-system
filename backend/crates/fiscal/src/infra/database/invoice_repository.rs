@@ -1,0 +1,1642 @@
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
+use sha2::{Digest, Sha256};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::Document;
+use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use super::{conflict, corrupt};
+use crate::application::repositories::traits::invoice_repository::{
+    ACTIVE_SALE_CONFLICT, FileInfo, InvoiceFilter, InvoiceRepository, NewFile, StoredFile,
+};
+use crate::enterprise::entities::invoice::{
+    Cancellation, Invoice, InvoiceRecord, IssueData, SefazAnswer,
+};
+use crate::enterprise::value_objects::access_key::AccessKey;
+use crate::enterprise::value_objects::invoice::{
+    FileKind, InvoiceDirection, InvoiceKind, InvoiceOperation, IssueStatus, OperationKind,
+    SefazStep,
+};
+use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+
+const TABLE: &str = "fiscal.invoices";
+
+macro_rules! select_invoices {
+    () => {
+        "SELECT i.id, i.company_id, i.direction, i.kind, i.access_key, i.number, i.series,
+                i.issuer_document, i.issuer_name, i.recipient_document, i.issued_on, i.total,
+                i.created_at, i.deleted_at, o.operation, o.operation_id, s.status, s.environment,
+                s.tax_rule_id, s.processing_since, s.additional_info, c.reason, c.protocol,
+                c.canceled_at
+         FROM fiscal.invoices i
+         LEFT JOIN fiscal.invoice_operations o ON o.invoice_id = i.id
+         LEFT JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+         LEFT JOIN fiscal.invoice_cancellations c ON c.invoice_id = i.id"
+    };
+}
+
+macro_rules! filter_invoices {
+    () => {
+        " WHERE i.company_id = $1 AND i.deleted_at IS NULL
+            AND ($2::text IS NULL OR i.direction = $2)
+            AND ($3::text IS NULL OR i.kind = $3)
+            AND ($4::text IS NULL OR s.status = $4)
+            AND ($5::text IS NULL OR o.operation = $5)
+            AND ($6::uuid IS NULL OR o.operation_id = $6)
+            AND ($7::text IS NULL OR i.issuer_document = $7 OR i.recipient_document = $7)
+            AND ($8::date IS NULL OR i.issued_on >= $8)
+            AND ($9::date IS NULL OR i.issued_on <= $9)"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct InvoiceRow {
+    id: Uuid,
+    company_id: Uuid,
+    direction: String,
+    kind: String,
+    access_key: Option<String>,
+    number: String,
+    series: Option<String>,
+    issuer_document: String,
+    issuer_name: String,
+    recipient_document: Option<String>,
+    issued_on: NaiveDate,
+    total: i64,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+    operation: Option<String>,
+    operation_id: Option<Uuid>,
+    status: Option<String>,
+    environment: Option<String>,
+    tax_rule_id: Option<Uuid>,
+    processing_since: Option<DateTime<Utc>>,
+    additional_info: Option<String>,
+    reason: Option<String>,
+    protocol: Option<String>,
+    canceled_at: Option<DateTime<Utc>>,
+}
+
+#[derive(sqlx::FromRow)]
+struct AnswerRow {
+    invoice_id: Uuid,
+    answered_at: DateTime<Utc>,
+    step: String,
+    result: String,
+    code: String,
+    message: String,
+    reference: Option<String>,
+}
+
+impl AnswerRow {
+    fn into_answer(self) -> Result<SefazAnswer, RepositoryError> {
+        Ok(SefazAnswer {
+            step: self.step.parse::<SefazStep>().map_err(corrupt)?,
+            result: self.result.parse::<IssueStatus>().map_err(corrupt)?,
+            code: self.code,
+            message: self.message,
+            reference: self.reference,
+            answered_at: self.answered_at,
+        })
+    }
+}
+
+impl InvoiceRow {
+    fn into_invoice(self, answers: Vec<SefazAnswer>) -> Result<Invoice, RepositoryError> {
+        let operation = match (self.operation, self.operation_id) {
+            (Some(kind), Some(id)) => Some(InvoiceOperation::new(
+                kind.parse::<OperationKind>().map_err(corrupt)?,
+                id,
+            )),
+            _ => None,
+        };
+        let cancellation = match (self.reason, self.protocol, self.canceled_at) {
+            (Some(reason), Some(protocol), Some(canceled_at)) => {
+                Some(Cancellation::new(&reason, &protocol, canceled_at).map_err(corrupt)?)
+            }
+            _ => None,
+        };
+        let issue = match (
+            self.status,
+            self.environment,
+            self.tax_rule_id,
+            self.processing_since,
+        ) {
+            (Some(status), Some(environment), Some(tax_rule_id), Some(processing_since)) => {
+                Some(IssueData {
+                    status: status.parse::<IssueStatus>().map_err(corrupt)?,
+                    environment: environment.parse::<NfeEnvironment>().map_err(corrupt)?,
+                    tax_rule_id,
+                    processing_since,
+                    answers,
+                    cancellation,
+                    additional_info: self.additional_info,
+                })
+            }
+            _ => None,
+        };
+        Invoice::restore(InvoiceRecord {
+            id: self.id,
+            company_id: self.company_id,
+            direction: self
+                .direction
+                .parse::<InvoiceDirection>()
+                .map_err(corrupt)?,
+            kind: self.kind.parse::<InvoiceKind>().map_err(corrupt)?,
+            access_key: self
+                .access_key
+                .as_deref()
+                .map(AccessKey::new)
+                .transpose()
+                .map_err(corrupt)?,
+            number: self.number,
+            series: self.series,
+            issuer_document: Document::new(&self.issuer_document).map_err(corrupt)?,
+            issuer_name: self.issuer_name,
+            recipient_document: self
+                .recipient_document
+                .as_deref()
+                .map(Document::new)
+                .transpose()
+                .map_err(corrupt)?,
+            issued_on: self.issued_on,
+            total: self.total,
+            operation,
+            issue,
+            created_at: self.created_at,
+            deleted_at: self.deleted_at,
+        })
+        .map_err(corrupt)
+    }
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+pub struct PgInvoiceRepository {
+    pool: PgPool,
+}
+
+impl PgInvoiceRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    async fn assemble(&self, rows: Vec<InvoiceRow>) -> Result<Vec<Invoice>, RepositoryError> {
+        let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+        let mut answers: HashMap<Uuid, Vec<SefazAnswer>> = HashMap::new();
+        if !ids.is_empty() {
+            let rows = sqlx::query_as::<_, AnswerRow>(
+                "SELECT invoice_id, answered_at, step, result, code, message, reference
+                 FROM fiscal.sefaz_answers
+                 WHERE invoice_id = ANY($1)
+                 ORDER BY invoice_id, answered_at",
+            )
+            .bind(&ids)
+            .fetch_all(&self.pool)
+            .await?;
+            for row in rows {
+                let invoice_id = row.invoice_id;
+                answers
+                    .entry(invoice_id)
+                    .or_default()
+                    .push(row.into_answer()?);
+            }
+        }
+        rows.into_iter()
+            .map(|row| {
+                let mine = answers.remove(&row.id).unwrap_or_default();
+                row.into_invoice(mine)
+            })
+            .collect()
+    }
+
+    async fn one(
+        &self,
+        query: &'static str,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Invoice>, RepositoryError> {
+        let rows = sqlx::query_as::<_, InvoiceRow>(query)
+            .bind(company_id)
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(self.assemble(rows).await?.into_iter().next())
+    }
+}
+
+async fn insert_invoice(conn: &mut PgConnection, invoice: &Invoice) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO fiscal.invoices
+           (id, company_id, direction, kind, access_key, number, series, issuer_document,
+            issuer_name, recipient_document, issued_on, total, created_at, deleted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+    )
+    .bind(invoice.id())
+    .bind(invoice.company_id())
+    .bind(invoice.direction().as_str())
+    .bind(invoice.kind().as_str())
+    .bind(invoice.access_key().map(AccessKey::as_str))
+    .bind(invoice.number())
+    .bind(invoice.series())
+    .bind(invoice.issuer_document().as_str())
+    .bind(invoice.issuer_name())
+    .bind(invoice.recipient_document().map(Document::as_str))
+    .bind(invoice.issued_on())
+    .bind(invoice.total())
+    .bind(invoice.created_at())
+    .bind(invoice.deleted_at())
+    .execute(&mut *conn)
+    .await?;
+    write_operation(conn, invoice).await
+}
+
+async fn write_operation(
+    conn: &mut PgConnection,
+    invoice: &Invoice,
+) -> Result<(), RepositoryError> {
+    match invoice.operation() {
+        Some(operation) => {
+            sqlx::query(
+                "INSERT INTO fiscal.invoice_operations (invoice_id, operation, operation_id)
+                 VALUES ($1, $2, $3)
+                 ON CONFLICT (invoice_id) DO UPDATE SET
+                   operation = EXCLUDED.operation, operation_id = EXCLUDED.operation_id",
+            )
+            .bind(invoice.id())
+            .bind(operation.kind().as_str())
+            .bind(operation.id())
+            .execute(&mut *conn)
+            .await?;
+        }
+        None => {
+            sqlx::query("DELETE FROM fiscal.invoice_operations WHERE invoice_id = $1")
+                .bind(invoice.id())
+                .execute(&mut *conn)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+fn sale_of(invoice: &Invoice) -> Result<Uuid, RepositoryError> {
+    match invoice.operation() {
+        Some(InvoiceOperation::Sale(sale_id)) => Ok(sale_id),
+        _ => Err(RepositoryError::Unexpected(
+            "an issued note always belongs to a sale".into(),
+        )),
+    }
+}
+
+async fn write_issue(conn: &mut PgConnection, invoice: &Invoice) -> Result<(), RepositoryError> {
+    let Some(issue) = invoice.issue() else {
+        return Ok(());
+    };
+    sqlx::query(
+        "INSERT INTO fiscal.issued_invoices
+           (invoice_id, sale_id, status, environment, tax_rule_id, processing_since,
+            additional_info)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (invoice_id) DO UPDATE SET
+           status = EXCLUDED.status, environment = EXCLUDED.environment,
+           tax_rule_id = EXCLUDED.tax_rule_id, processing_since = EXCLUDED.processing_since,
+           additional_info = EXCLUDED.additional_info",
+    )
+    .bind(invoice.id())
+    .bind(sale_of(invoice)?)
+    .bind(issue.status.as_str())
+    .bind(issue.environment.as_str())
+    .bind(issue.tax_rule_id)
+    .bind(issue.processing_since)
+    .bind(issue.additional_info.as_deref())
+    .execute(&mut *conn)
+    .await?;
+    if !issue.answers.is_empty() {
+        let answered_at: Vec<DateTime<Utc>> = issue
+            .answers
+            .iter()
+            .map(|answer| answer.answered_at)
+            .collect();
+        let steps: Vec<&str> = issue
+            .answers
+            .iter()
+            .map(|answer| answer.step.as_str())
+            .collect();
+        let results: Vec<&str> = issue
+            .answers
+            .iter()
+            .map(|answer| answer.result.as_str())
+            .collect();
+        let codes: Vec<&str> = issue
+            .answers
+            .iter()
+            .map(|answer| answer.code.as_str())
+            .collect();
+        let messages: Vec<&str> = issue
+            .answers
+            .iter()
+            .map(|answer| answer.message.as_str())
+            .collect();
+        let references: Vec<Option<&str>> = issue
+            .answers
+            .iter()
+            .map(|answer| answer.reference.as_deref())
+            .collect();
+        sqlx::query(
+            "INSERT INTO fiscal.sefaz_answers
+               (invoice_id, answered_at, step, result, code, message, reference)
+             SELECT $1, * FROM UNNEST($2::timestamptz[], $3::text[], $4::text[], $5::text[],
+                                      $6::text[], $7::text[])
+             ON CONFLICT (invoice_id, answered_at) DO NOTHING",
+        )
+        .bind(invoice.id())
+        .bind(&answered_at)
+        .bind(&steps)
+        .bind(&results)
+        .bind(&codes)
+        .bind(&messages)
+        .bind(&references)
+        .execute(&mut *conn)
+        .await?;
+    }
+    if let Some(cancellation) = &issue.cancellation {
+        sqlx::query(
+            "INSERT INTO fiscal.invoice_cancellations (invoice_id, reason, protocol, canceled_at)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (invoice_id) DO NOTHING",
+        )
+        .bind(invoice.id())
+        .bind(cancellation.reason())
+        .bind(cancellation.protocol())
+        .bind(cancellation.canceled_at())
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn write_files(
+    conn: &mut PgConnection,
+    invoice_id: Uuid,
+    files: &[NewFile],
+) -> Result<(), RepositoryError> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let kinds: Vec<&str> = files.iter().map(|file| file.kind.as_str()).collect();
+    let content_types: Vec<&str> = files.iter().map(|file| file.kind.content_type()).collect();
+    let sizes: Vec<i64> = files.iter().map(|file| file.bytes.len() as i64).collect();
+    let digests: Vec<String> = files.iter().map(|file| sha256(&file.bytes)).collect();
+    let contents: Vec<&[u8]> = files.iter().map(|file| file.bytes.as_slice()).collect();
+    sqlx::query(
+        "INSERT INTO fiscal.invoice_files (invoice_id, kind, content_type, size, sha256, content)
+         SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::bigint[], $5::text[], $6::bytea[])
+         ON CONFLICT (invoice_id, kind) DO UPDATE SET
+           content_type = EXCLUDED.content_type, size = EXCLUDED.size,
+           sha256 = EXCLUDED.sha256, content = EXCLUDED.content",
+    )
+    .bind(invoice_id)
+    .bind(&kinds)
+    .bind(&content_types)
+    .bind(&sizes)
+    .bind(&digests)
+    .bind(&contents)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+#[async_trait]
+impl InvoiceRepository for PgInvoiceRepository {
+    async fn find_by_id(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Invoice>, RepositoryError> {
+        self.one(
+            concat!(
+                select_invoices!(),
+                " WHERE i.company_id = $1 AND i.id = $2 AND i.deleted_at IS NULL"
+            ),
+            company_id,
+            id,
+        )
+        .await
+    }
+
+    async fn find_any(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Invoice>, RepositoryError> {
+        self.one(
+            concat!(select_invoices!(), " WHERE i.company_id = $1 AND i.id = $2"),
+            company_id,
+            id,
+        )
+        .await
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &InvoiceFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Invoice>, RepositoryError> {
+        let direction = filter.direction.map(|value| value.as_str());
+        let kind = filter.kind.map(|value| value.as_str());
+        let status = filter.status.map(|value| value.as_str());
+        let operation = filter.operation.map(|value| value.as_str());
+        let rows = sqlx::query_as::<_, InvoiceRow>(concat!(
+            select_invoices!(),
+            filter_invoices!(),
+            " ORDER BY i.created_at DESC, i.id DESC LIMIT $10 OFFSET $11"
+        ))
+        .bind(company_id)
+        .bind(direction)
+        .bind(kind)
+        .bind(status)
+        .bind(operation)
+        .bind(filter.operation_id)
+        .bind(filter.document.as_deref())
+        .bind(filter.from)
+        .bind(filter.to)
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?;
+        let items = self.assemble(rows).await?;
+        let total: i64 = sqlx::query_scalar(concat!(
+            "SELECT count(*) FROM fiscal.invoices i
+             LEFT JOIN fiscal.invoice_operations o ON o.invoice_id = i.id
+             LEFT JOIN fiscal.issued_invoices s ON s.invoice_id = i.id",
+            filter_invoices!()
+        ))
+        .bind(company_id)
+        .bind(direction)
+        .bind(kind)
+        .bind(status)
+        .bind(operation)
+        .bind(filter.operation_id)
+        .bind(filter.document.as_deref())
+        .bind(filter.from)
+        .bind(filter.to)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Page { items, total })
+    }
+
+    async fn issued_for(
+        &self,
+        company_id: Uuid,
+        operation: InvoiceOperation,
+    ) -> Result<Vec<Invoice>, RepositoryError> {
+        let rows = sqlx::query_as::<_, InvoiceRow>(concat!(
+            select_invoices!(),
+            " WHERE i.company_id = $1 AND i.direction = 'issued'
+                AND o.operation = $2 AND o.operation_id = $3
+              ORDER BY i.created_at, i.id"
+        ))
+        .bind(company_id)
+        .bind(operation.kind().as_str())
+        .bind(operation.id())
+        .fetch_all(&self.pool)
+        .await?;
+        self.assemble(rows).await
+    }
+
+    async fn processing(
+        &self,
+        company_id: Uuid,
+        processing_before: DateTime<Utc>,
+    ) -> Result<Vec<Invoice>, RepositoryError> {
+        let rows = sqlx::query_as::<_, InvoiceRow>(concat!(
+            select_invoices!(),
+            " WHERE i.company_id = $1 AND s.status = 'processing' AND s.processing_since < $2
+              ORDER BY s.processing_since, i.id"
+        ))
+        .bind(company_id)
+        .bind(processing_before)
+        .fetch_all(&self.pool)
+        .await?;
+        self.assemble(rows).await
+    }
+
+    async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM fiscal.invoices WHERE company_id = $1 AND direction = 'issued')",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    async fn files(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Vec<FileInfo>>, RepositoryError> {
+        let rows: Vec<(Uuid, String, String, i64, String)> = sqlx::query_as(
+            "SELECT f.invoice_id, f.kind, f.content_type, f.size, f.sha256
+             FROM fiscal.invoice_files f
+             JOIN fiscal.invoices i ON i.id = f.invoice_id
+             WHERE i.company_id = $1 AND f.invoice_id = ANY($2)
+             ORDER BY f.invoice_id, f.kind",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut files: HashMap<Uuid, Vec<FileInfo>> = HashMap::new();
+        for (invoice_id, kind, content_type, size, sha256) in rows {
+            files.entry(invoice_id).or_default().push(FileInfo {
+                kind: kind.parse::<FileKind>().map_err(corrupt)?,
+                content_type,
+                size,
+                sha256,
+            });
+        }
+        Ok(files)
+    }
+
+    async fn file(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        kind: FileKind,
+    ) -> Result<Option<StoredFile>, RepositoryError> {
+        let row: Option<(String, i64, String, Vec<u8>)> = sqlx::query_as(
+            "SELECT f.content_type, f.size, f.sha256, f.content
+             FROM fiscal.invoice_files f
+             JOIN fiscal.invoices i ON i.id = f.invoice_id
+             WHERE i.company_id = $1 AND f.invoice_id = $2 AND f.kind = $3",
+        )
+        .bind(company_id)
+        .bind(id)
+        .bind(kind.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(content_type, size, sha256, bytes)| StoredFile {
+            info: FileInfo {
+                kind,
+                content_type,
+                size,
+                sha256,
+            },
+            bytes,
+        }))
+    }
+
+    async fn register_received(
+        &self,
+        invoice: &Invoice,
+        files: &[NewFile],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        insert_invoice(&mut tx, invoice).await?;
+        write_files(&mut tx, invoice.id(), files).await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn register_issued(
+        &self,
+        invoice: &Invoice,
+        number: i64,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let taken = sqlx::query(
+            "UPDATE fiscal.profiles SET next_number = next_number + 1
+             WHERE company_id = $1 AND next_number = $2",
+        )
+        .bind(invoice.company_id())
+        .bind(number)
+        .execute(&mut *tx)
+        .await?;
+        if taken.rows_affected() != 1 {
+            return Err(conflict("fiscal.profiles.next_number"));
+        }
+        let invoiced: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM fiscal.issued_invoices s
+               JOIN fiscal.invoices i ON i.id = s.invoice_id
+               WHERE i.company_id = $1 AND s.sale_id = $2
+                 AND s.status IN ('processing', 'authorized'))",
+        )
+        .bind(invoice.company_id())
+        .bind(sale_of(invoice)?)
+        .fetch_one(&mut *tx)
+        .await?;
+        if invoiced {
+            return Err(conflict(ACTIVE_SALE_CONFLICT));
+        }
+        insert_invoice(&mut tx, invoice).await?;
+        write_issue(&mut tx, invoice).await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn save(
+        &self,
+        invoice: &Invoice,
+        previous: Option<IssueStatus>,
+        files: &[NewFile],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let stored: Option<Option<String>> = sqlx::query_scalar(
+            "SELECT s.status FROM fiscal.invoices i
+             LEFT JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+             WHERE i.id = $1 AND i.company_id = $2
+             FOR UPDATE OF i",
+        )
+        .bind(invoice.id())
+        .bind(invoice.company_id())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(stored) = stored else {
+            return Err(conflict(TABLE));
+        };
+        if stored.as_deref() != previous.map(|status| status.as_str()) {
+            return Err(conflict(TABLE));
+        }
+        sqlx::query(
+            "UPDATE fiscal.invoices SET
+               kind = $3, access_key = $4, number = $5, series = $6, issuer_document = $7,
+               issuer_name = $8, recipient_document = $9, issued_on = $10, total = $11,
+               deleted_at = $12
+             WHERE id = $1 AND company_id = $2",
+        )
+        .bind(invoice.id())
+        .bind(invoice.company_id())
+        .bind(invoice.kind().as_str())
+        .bind(invoice.access_key().map(AccessKey::as_str))
+        .bind(invoice.number())
+        .bind(invoice.series())
+        .bind(invoice.issuer_document().as_str())
+        .bind(invoice.issuer_name())
+        .bind(invoice.recipient_document().map(Document::as_str))
+        .bind(invoice.issued_on())
+        .bind(invoice.total())
+        .bind(invoice.deleted_at())
+        .execute(&mut *tx)
+        .await?;
+        write_operation(&mut tx, invoice).await?;
+        write_issue(&mut tx, invoice).await?;
+        write_files(&mut tx, invoice.id(), files).await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn purge(
+        &self,
+        invoice: &Invoice,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let deleted = sqlx::query(
+            "DELETE FROM fiscal.invoices
+             WHERE id = $1 AND company_id = $2 AND direction = 'received'",
+        )
+        .bind(invoice.id())
+        .bind(invoice.company_id())
+        .execute(&mut *tx)
+        .await?;
+        if deleted.rows_affected() != 1 {
+            return Err(conflict(TABLE));
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeDelta;
+
+    use super::*;
+    use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
+    use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
+    use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
+    use crate::application::usecases::fixtures::{
+        COMPANY_CNPJ, FARMER_CPF, access_key, date, document, ready_profile, received,
+        received_data, tax_profile, tax_rule,
+    };
+    use crate::enterprise::entities::invoice::IssuedDraft;
+    use crate::enterprise::value_objects::destination::Destination;
+    use crate::infra::database::customer_tax_profile_repository::PgCustomerTaxProfileRepository;
+    use crate::infra::database::fiscal_profile_repository::PgFiscalProfileRepository;
+    use crate::infra::database::tax_rule_repository::PgTaxRuleRepository;
+    use crate::infra::database::testing::{action, migrate};
+
+    struct Setup {
+        company_id: Uuid,
+        rule_id: Uuid,
+        repository: PgInvoiceRepository,
+    }
+
+    async fn setup(pool: &PgPool) -> Setup {
+        migrate(pool).await;
+        let company_id = Uuid::now_v7();
+        PgFiscalProfileRepository::new(pool.clone())
+            .save(&ready_profile(company_id), &action(company_id))
+            .await
+            .unwrap();
+        let profile = tax_profile(company_id, "Produtor");
+        PgCustomerTaxProfileRepository::new(pool.clone())
+            .register(&profile, &action(profile.id()))
+            .await
+            .unwrap();
+        let rule = tax_rule(company_id, profile.id(), Destination::InState, None, "5101");
+        PgTaxRuleRepository::new(pool.clone())
+            .register(&rule, &action(rule.id()))
+            .await
+            .unwrap();
+        Setup {
+            company_id,
+            rule_id: rule.id(),
+            repository: PgInvoiceRepository::new(pool.clone()),
+        }
+    }
+
+    fn issued(setup: &Setup, number: i64, sale_id: Uuid) -> Invoice {
+        Invoice::issued(IssuedDraft {
+            company_id: setup.company_id,
+            number,
+            series: 1,
+            issuer_document: document(COMPANY_CNPJ),
+            issuer_name: "Cerealista Boa Safra Ltda".to_string(),
+            recipient_document: document(FARMER_CPF),
+            issued_on: date("2026-10-15"),
+            total: 6_500_000,
+            sale_id,
+            environment: NfeEnvironment::Homologation,
+            tax_rule_id: setup.rule_id,
+            additional_info: None,
+        })
+        .unwrap()
+    }
+
+    fn answer(step: SefazStep, result: IssueStatus, reference: &str) -> SefazAnswer {
+        SefazAnswer {
+            step,
+            result,
+            code: "100".to_string(),
+            message: "Autorizado o uso da NF-e".to_string(),
+            reference: Some(reference.to_string()),
+            answered_at: Utc::now(),
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_issued_note_takes_its_number_once_and_keeps_its_answers_and_files(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let sale_id = Uuid::now_v7();
+        let mut invoice = issued(&setup, 1, sale_id);
+        setup
+            .repository
+            .register_issued(&invoice, 1, &action(invoice.id()))
+            .await
+            .unwrap();
+        let rival = issued(&setup, 1, sale_id);
+        assert!(matches!(
+            setup
+                .repository
+                .register_issued(&rival, 1, &action(rival.id()))
+                .await,
+            Err(RepositoryError::Conflict(constraint)) if constraint == "fiscal.profiles.next_number"
+        ));
+
+        invoice.sign(access_key(11)).unwrap();
+        setup
+            .repository
+            .save(
+                &invoice,
+                Some(IssueStatus::Processing),
+                &[NewFile {
+                    kind: FileKind::SignedXml,
+                    bytes: b"<NFe/>".to_vec(),
+                }],
+                &action(invoice.id()),
+            )
+            .await
+            .unwrap();
+        invoice
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Authorized,
+                "1412600",
+            ))
+            .unwrap();
+        setup
+            .repository
+            .save(
+                &invoice,
+                Some(IssueStatus::Processing),
+                &[
+                    NewFile {
+                        kind: FileKind::AuthorizedXml,
+                        bytes: b"<nfeProc/>".to_vec(),
+                    },
+                    NewFile {
+                        kind: FileKind::Danfe,
+                        bytes: b"%PDF".to_vec(),
+                    },
+                ],
+                &action(invoice.id()),
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            setup
+                .repository
+                .save(
+                    &invoice,
+                    Some(IssueStatus::Processing),
+                    &[],
+                    &action(invoice.id())
+                )
+                .await,
+            Err(RepositoryError::Conflict(_))
+        ));
+
+        let found = setup
+            .repository
+            .find_by_id(setup.company_id, invoice.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.access_key(), invoice.access_key());
+        assert_eq!(found.status(), Some(IssueStatus::Authorized));
+        assert_eq!(
+            found.issue().unwrap().answers[0].reference.as_deref(),
+            Some("1412600")
+        );
+        assert_eq!(found.operation(), invoice.operation());
+        assert_eq!(
+            PgFiscalProfileRepository::new(pool.clone())
+                .find(setup.company_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .next_number(),
+            2
+        );
+        let files = setup
+            .repository
+            .files(setup.company_id, &[invoice.id()])
+            .await
+            .unwrap();
+        assert_eq!(files[&invoice.id()].len(), 3);
+        let danfe = setup
+            .repository
+            .file(setup.company_id, invoice.id(), FileKind::Danfe)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(danfe.bytes, b"%PDF");
+        assert_eq!(danfe.info.sha256, sha256(b"%PDF"));
+        assert!(
+            setup
+                .repository
+                .file(Uuid::now_v7(), invoice.id(), FileKind::Danfe)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            setup
+                .repository
+                .issued_for(setup.company_id, InvoiceOperation::Sale(sale_id))
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(setup.repository.has_issued(setup.company_id).await.unwrap());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_cancellation_is_kept_with_its_answer(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let mut invoice = issued(&setup, 1, Uuid::now_v7());
+        setup
+            .repository
+            .register_issued(&invoice, 1, &action(invoice.id()))
+            .await
+            .unwrap();
+        invoice
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Authorized,
+                "1",
+            ))
+            .unwrap();
+        setup
+            .repository
+            .save(
+                &invoice,
+                Some(IssueStatus::Processing),
+                &[],
+                &action(invoice.id()),
+            )
+            .await
+            .unwrap();
+        let mut cancel = answer(SefazStep::Cancellation, IssueStatus::Canceled, "135");
+        cancel.answered_at += TimeDelta::seconds(1);
+        invoice.record_answer(cancel).unwrap();
+        invoice
+            .cancel(Cancellation::new("Venda desfeita pelo comprador", "135", Utc::now()).unwrap())
+            .unwrap();
+        setup
+            .repository
+            .save(
+                &invoice,
+                Some(IssueStatus::Authorized),
+                &[],
+                &action(invoice.id()),
+            )
+            .await
+            .unwrap();
+
+        let found = setup
+            .repository
+            .find_by_id(setup.company_id, invoice.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.status(), Some(IssueStatus::Canceled));
+        assert_eq!(found.issue().unwrap().answers.len(), 2);
+        assert_eq!(
+            found
+                .issue()
+                .unwrap()
+                .cancellation
+                .as_ref()
+                .unwrap()
+                .protocol(),
+            "135"
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn received_notes_filter_conflict_on_their_key_and_are_purged(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let purchase = InvoiceOperation::Purchase(Uuid::now_v7());
+        let mut linked = received(setup.company_id, Some(purchase));
+        setup
+            .repository
+            .register_received(
+                &linked,
+                &[NewFile {
+                    kind: FileKind::ReceivedXml,
+                    bytes: b"<nfeProc/>".to_vec(),
+                }],
+                &action(linked.id()),
+            )
+            .await
+            .unwrap();
+        let twin = received(setup.company_id, None);
+        assert!(matches!(
+            setup
+                .repository
+                .register_received(&twin, &[], &action(twin.id()))
+                .await,
+            Err(RepositoryError::Conflict(constraint)) if constraint == "invoices_access_key_key"
+        ));
+        let other = Invoice::received(setup.company_id, received_data(2), None).unwrap();
+        setup
+            .repository
+            .register_received(&other, &[], &action(other.id()))
+            .await
+            .unwrap();
+        let page = PageRequest::new(None, None).unwrap();
+
+        let by_operation = setup
+            .repository
+            .list(
+                setup.company_id,
+                &InvoiceFilter {
+                    operation: Some(OperationKind::Purchase),
+                    operation_id: Some(purchase.id()),
+                    ..InvoiceFilter::default()
+                },
+                &page,
+            )
+            .await
+            .unwrap();
+        let by_document = setup
+            .repository
+            .list(
+                setup.company_id,
+                &InvoiceFilter {
+                    document: Some(FARMER_CPF.to_string()),
+                    direction: Some(InvoiceDirection::Received),
+                    from: Some(date("2026-10-01")),
+                    to: Some(date("2026-10-01")),
+                    ..InvoiceFilter::default()
+                },
+                &page,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            by_operation
+                .items
+                .iter()
+                .map(Invoice::id)
+                .collect::<Vec<_>>(),
+            [linked.id()]
+        );
+        assert_eq!(by_document.total, 2);
+        assert_eq!(by_document.items[0].id(), other.id());
+
+        linked.link(None).unwrap();
+        linked.remove().unwrap();
+        setup
+            .repository
+            .save(&linked, None, &[], &action(linked.id()))
+            .await
+            .unwrap();
+        assert!(
+            setup
+                .repository
+                .find_by_id(setup.company_id, linked.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        setup
+            .repository
+            .register_received(&twin, &[], &action(twin.id()))
+            .await
+            .unwrap();
+        setup
+            .repository
+            .purge(&linked, &action(linked.id()))
+            .await
+            .unwrap();
+        assert!(
+            setup
+                .repository
+                .find_any(setup.company_id, linked.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn issuers_at_the_same_time_get_each_number_once_with_none_skipped(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let (company_id, rule_id) = (setup.company_id, setup.rule_id);
+        let mut tasks = Vec::new();
+
+        for _ in 0..8 {
+            let pool = pool.clone();
+            tasks.push(tokio::spawn(async move {
+                let profiles = PgFiscalProfileRepository::new(pool.clone());
+                let invoices = PgInvoiceRepository::new(pool);
+                loop {
+                    let number = profiles
+                        .find(company_id)
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .next_number();
+                    let invoice = Invoice::issued(IssuedDraft {
+                        company_id,
+                        number,
+                        series: 1,
+                        issuer_document: document(COMPANY_CNPJ),
+                        issuer_name: "Cerealista Boa Safra Ltda".to_string(),
+                        recipient_document: document(FARMER_CPF),
+                        issued_on: date("2026-10-15"),
+                        total: 100,
+                        sale_id: Uuid::now_v7(),
+                        environment: NfeEnvironment::Homologation,
+                        tax_rule_id: rule_id,
+                        additional_info: None,
+                    })
+                    .unwrap();
+                    match invoices
+                        .register_issued(&invoice, number, &action(invoice.id()))
+                        .await
+                    {
+                        Ok(()) => return number,
+                        Err(RepositoryError::Conflict(_)) => continue,
+                        Err(other) => panic!("unexpected {other:?}"),
+                    }
+                }
+            }));
+        }
+        let mut numbers = Vec::new();
+        for task in tasks {
+            numbers.push(task.await.unwrap());
+        }
+
+        numbers.sort();
+        assert_eq!(numbers, (1..=8).collect::<Vec<i64>>());
+        let next = PgFiscalProfileRepository::new(pool.clone())
+            .find(company_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .next_number();
+        assert_eq!(next, 9);
+        let stored: i64 = sqlx::query_scalar(
+            "SELECT count(DISTINCT number) FROM fiscal.invoices WHERE company_id = $1",
+        )
+        .bind(company_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, 8);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_sale_with_a_note_processing_or_authorized_takes_no_second_note(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let sale_id = Uuid::now_v7();
+        let mut first = issued(&setup, 1, sale_id);
+        setup
+            .repository
+            .register_issued(&first, 1, &action(first.id()))
+            .await
+            .unwrap();
+
+        let second = issued(&setup, 2, sale_id);
+        let refused = setup
+            .repository
+            .register_issued(&second, 2, &action(second.id()))
+            .await;
+
+        assert!(
+            matches!(refused, Err(RepositoryError::Conflict(_))),
+            "{refused:?}"
+        );
+        first
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Rejected,
+                "539",
+            ))
+            .unwrap();
+        setup
+            .repository
+            .save(
+                &first,
+                Some(IssueStatus::Processing),
+                &[],
+                &action(first.id()),
+            )
+            .await
+            .unwrap();
+        setup
+            .repository
+            .register_issued(&second, 2, &action(second.id()))
+            .await
+            .unwrap();
+        let next = PgFiscalProfileRepository::new(pool.clone())
+            .find(setup.company_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .next_number();
+        assert_eq!(next, 3);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_rolled_back_registration_gives_its_number_back(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let first = issued(&setup, 1, Uuid::now_v7());
+        let twin_of_the_first = issued(&setup, 1, Uuid::now_v7());
+
+        setup
+            .repository
+            .register_issued(&first, 1, &action(first.id()))
+            .await
+            .unwrap();
+        let refused = setup
+            .repository
+            .register_issued(&twin_of_the_first, 2, &action(twin_of_the_first.id()))
+            .await;
+
+        assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
+        let next = PgFiscalProfileRepository::new(pool.clone())
+            .find(setup.company_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .next_number();
+        assert_eq!(next, 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_database_guards_the_shape_and_the_numbering_of_notes(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let insert = |direction: &'static str,
+                      kind: &'static str,
+                      access_key: Option<String>,
+                      series: Option<&'static str>,
+                      number: &'static str,
+                      company_id: Uuid,
+                      deleted: bool| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query(
+                    "INSERT INTO fiscal.invoices
+                       (id, company_id, direction, kind, access_key, number, series,
+                        issuer_document, issuer_name, issued_on, total, created_at, deleted_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, '11222333000181', 'X', CURRENT_DATE, 0,
+                             now(), CASE WHEN $8 THEN now() END)",
+                )
+                .bind(Uuid::now_v7())
+                .bind(company_id)
+                .bind(direction)
+                .bind(kind)
+                .bind(access_key)
+                .bind(number)
+                .bind(series)
+                .bind(deleted)
+                .execute(&pool)
+                .await
+            }
+        };
+        let company = setup.company_id;
+
+        assert!(
+            insert("issued", "nfe", None, Some("1"), "1", company, false)
+                .await
+                .is_ok()
+        );
+        assert!(
+            insert("issued", "nfe", None, Some("1"), "1", company, false)
+                .await
+                .is_err(),
+            "the same number twice in a series"
+        );
+        assert!(
+            insert("issued", "nfe", None, Some("2"), "1", company, false)
+                .await
+                .is_ok(),
+            "another series restarts the numbering"
+        );
+        assert!(
+            insert("issued", "nfe", None, Some("1"), "1", Uuid::now_v7(), false)
+                .await
+                .is_ok(),
+            "another company has its own numbering"
+        );
+        assert!(
+            insert("issued", "nfe", None, None, "2", company, false)
+                .await
+                .is_err(),
+            "an issued note has a series"
+        );
+        assert!(
+            insert("issued", "cte", None, Some("1"), "3", company, false)
+                .await
+                .is_err(),
+            "only an NF-e is issued"
+        );
+        assert!(
+            insert("issued", "nfe", None, Some("1"), "4", company, true)
+                .await
+                .is_err(),
+            "an issued note is never removed"
+        );
+        assert!(
+            insert("received", "nfe", None, None, "5", company, false)
+                .await
+                .is_err(),
+            "a received NF-e needs its access key"
+        );
+        assert!(
+            insert("received", "other", None, None, "6", company, false)
+                .await
+                .is_ok()
+        );
+        assert!(
+            insert(
+                "received",
+                "nfe",
+                Some("123".to_string()),
+                None,
+                "7",
+                company,
+                false
+            )
+            .await
+            .is_err(),
+            "an access key has forty-four digits"
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn lists_the_notes_processing_for_longer_than_asked(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let invoice = issued(&setup, 1, Uuid::now_v7());
+        setup
+            .repository
+            .register_issued(&invoice, 1, &action(invoice.id()))
+            .await
+            .unwrap();
+
+        assert!(
+            setup
+                .repository
+                .processing(setup.company_id, Utc::now() - TimeDelta::minutes(2))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            setup
+                .repository
+                .processing(setup.company_id, Utc::now() + TimeDelta::minutes(1))
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_database_keeps_one_note_processing_or_authorized_per_sale(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let first = issued(&setup, 1, Uuid::now_v7());
+        let second = issued(&setup, 2, Uuid::now_v7());
+        for invoice in [&first, &second] {
+            let number = invoice.number().parse().unwrap();
+            setup
+                .repository
+                .register_issued(invoice, number, &action(invoice.id()))
+                .await
+                .unwrap();
+        }
+
+        let refused = sqlx::query(
+            "UPDATE fiscal.issued_invoices
+             SET sale_id = (SELECT sale_id FROM fiscal.issued_invoices WHERE invoice_id = $1)
+             WHERE invoice_id = $2",
+        )
+        .bind(first.id())
+        .bind(second.id())
+        .execute(&pool)
+        .await;
+
+        match refused {
+            Err(sqlx::Error::Database(error)) => {
+                assert_eq!(error.constraint(), Some(ACTIVE_SALE_CONFLICT));
+            }
+            other => panic!("expected the unique index, got {other:?}"),
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn registrations_at_the_same_time_for_one_sale_let_exactly_one_through(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let (company_id, rule_id) = (setup.company_id, setup.rule_id);
+        let sale_id = Uuid::now_v7();
+        let mut tasks = Vec::new();
+
+        for _ in 0..8 {
+            let pool = pool.clone();
+            tasks.push(tokio::spawn(async move {
+                let profiles = PgFiscalProfileRepository::new(pool.clone());
+                let invoices = PgInvoiceRepository::new(pool);
+                loop {
+                    let number = profiles
+                        .find(company_id)
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .next_number();
+                    let invoice = Invoice::issued(IssuedDraft {
+                        company_id,
+                        number,
+                        series: 1,
+                        issuer_document: document(COMPANY_CNPJ),
+                        issuer_name: "Cerealista Boa Safra Ltda".to_string(),
+                        recipient_document: document(FARMER_CPF),
+                        issued_on: date("2026-10-15"),
+                        total: 100,
+                        sale_id,
+                        environment: NfeEnvironment::Homologation,
+                        tax_rule_id: rule_id,
+                        additional_info: None,
+                    })
+                    .unwrap();
+                    match invoices
+                        .register_issued(&invoice, number, &action(invoice.id()))
+                        .await
+                    {
+                        Ok(()) => return true,
+                        Err(RepositoryError::Conflict(name)) if name == ACTIVE_SALE_CONFLICT => {
+                            return false;
+                        }
+                        Err(RepositoryError::Conflict(_)) => continue,
+                        Err(other) => panic!("unexpected {other:?}"),
+                    }
+                }
+            }));
+        }
+        let mut winners = 0;
+        for task in tasks {
+            if task.await.unwrap() {
+                winners += 1;
+            }
+        }
+
+        assert_eq!(winners, 1);
+        let next = PgFiscalProfileRepository::new(pool.clone())
+            .find(company_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .next_number();
+        assert_eq!(next, 2);
+        let stored: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM fiscal.invoices WHERE company_id = $1 AND direction = 'issued'",
+        )
+        .bind(company_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_authorized_note_holds_its_sale_and_a_canceled_one_frees_it(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let sale_id = Uuid::now_v7();
+        let mut first = issued(&setup, 1, sale_id);
+        setup
+            .repository
+            .register_issued(&first, 1, &action(first.id()))
+            .await
+            .unwrap();
+        first
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Authorized,
+                "141260000000001",
+            ))
+            .unwrap();
+        setup
+            .repository
+            .save(
+                &first,
+                Some(IssueStatus::Processing),
+                &[],
+                &action(first.id()),
+            )
+            .await
+            .unwrap();
+        let second = issued(&setup, 2, sale_id);
+
+        let held = setup
+            .repository
+            .register_issued(&second, 2, &action(second.id()))
+            .await;
+
+        assert!(
+            matches!(&held, Err(RepositoryError::Conflict(name)) if name == ACTIVE_SALE_CONFLICT),
+            "{held:?}"
+        );
+        let mut canceled = answer(SefazStep::Cancellation, IssueStatus::Canceled, "135");
+        canceled.answered_at += TimeDelta::seconds(1);
+        first.record_answer(canceled).unwrap();
+        first
+            .cancel(Cancellation::new("Venda desfeita pelo comprador", "135", Utc::now()).unwrap())
+            .unwrap();
+        setup
+            .repository
+            .save(
+                &first,
+                Some(IssueStatus::Authorized),
+                &[],
+                &action(first.id()),
+            )
+            .await
+            .unwrap();
+        setup
+            .repository
+            .register_issued(&second, 2, &action(second.id()))
+            .await
+            .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_rejected_note_is_not_revived_while_another_note_of_its_sale_is_active(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let sale_id = Uuid::now_v7();
+        let mut rejected = issued(&setup, 1, sale_id);
+        setup
+            .repository
+            .register_issued(&rejected, 1, &action(rejected.id()))
+            .await
+            .unwrap();
+        rejected
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Rejected,
+                "539",
+            ))
+            .unwrap();
+        setup
+            .repository
+            .save(
+                &rejected,
+                Some(IssueStatus::Processing),
+                &[],
+                &action(rejected.id()),
+            )
+            .await
+            .unwrap();
+        let active = issued(&setup, 2, sale_id);
+        setup
+            .repository
+            .register_issued(&active, 2, &action(active.id()))
+            .await
+            .unwrap();
+        rejected
+            .retry(setup.rule_id, date("2026-10-16"), Utc::now(), None)
+            .unwrap();
+
+        let revived = setup
+            .repository
+            .save(
+                &rejected,
+                Some(IssueStatus::Rejected),
+                &[],
+                &action(rejected.id()),
+            )
+            .await;
+
+        assert!(
+            matches!(&revived, Err(RepositoryError::Conflict(name)) if name == ACTIVE_SALE_CONFLICT),
+            "{revived:?}"
+        );
+        let stored = setup
+            .repository
+            .find_by_id(setup.company_id, rejected.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.status(), Some(IssueStatus::Rejected));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_issued_note_keeps_the_users_additional_information(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let invoice = Invoice::issued(IssuedDraft {
+            company_id: setup.company_id,
+            number: 1,
+            series: 1,
+            issuer_document: document(COMPANY_CNPJ),
+            issuer_name: "Cerealista Boa Safra Ltda".to_string(),
+            recipient_document: document(FARMER_CPF),
+            issued_on: date("2026-10-15"),
+            total: 6_500_000,
+            sale_id: Uuid::now_v7(),
+            environment: NfeEnvironment::Production,
+            tax_rule_id: setup.rule_id,
+            additional_info: Some("Pedido 123".to_string()),
+        })
+        .unwrap();
+
+        setup
+            .repository
+            .register_issued(&invoice, 1, &action(invoice.id()))
+            .await
+            .unwrap();
+
+        let found = setup
+            .repository
+            .find_by_id(setup.company_id, invoice.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let issue = found.issue().unwrap();
+        assert_eq!(issue.additional_info.as_deref(), Some("Pedido 123"));
+        assert_eq!(issue.environment, NfeEnvironment::Production);
+    }
+}

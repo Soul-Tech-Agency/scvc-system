@@ -1,10 +1,1278 @@
+mod invoice;
+mod partner_tax_profile;
+mod product_tax;
+mod profile;
+mod tax_profile;
+mod tax_rule;
+
+use std::sync::Arc;
+
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
+use axum::http::StatusCode;
+use axum::response::Response;
+use axum::routing::{get, post};
+use shared_kernel::http::error_response;
 use sqlx::PgPool;
-use utoipa::OpenApi;
+use utoipa::openapi::{Ref, RefOr};
+use utoipa::{Modify, OpenApi};
+
+use crate::application::gateways::certificate_cipher::CertificateCipher;
+use crate::application::gateways::certificate_reader::CertificateReader;
+use crate::application::gateways::nfe_gateway::NfeGateway;
+use crate::application::usecases::invoice::attach::AttachInvoiceUseCase;
+use crate::application::usecases::invoice::cancel::CancelInvoiceUseCase;
+use crate::application::usecases::invoice::download::DownloadInvoiceUseCase;
+use crate::application::usecases::invoice::get::GetInvoiceUseCase;
+use crate::application::usecases::invoice::issue::IssueInvoiceUseCase;
+use crate::application::usecases::invoice::issuing::IssuingDeps;
+use crate::application::usecases::invoice::list::ListInvoicesUseCase;
+use crate::application::usecases::invoice::purge::PurgeInvoiceUseCase;
+use crate::application::usecases::invoice::remove::RemoveInvoiceUseCase;
+use crate::application::usecases::invoice::retry::RetryInvoiceUseCase;
+use crate::application::usecases::invoice::update::UpdateInvoiceUseCase;
+use crate::application::usecases::partner_tax_profile::get::GetPartnerTaxProfileUseCase;
+use crate::application::usecases::partner_tax_profile::list::ListPartnerTaxProfilesUseCase;
+use crate::application::usecases::partner_tax_profile::update::UpdatePartnerTaxProfileUseCase;
+use crate::application::usecases::product_tax::get::GetProductTaxUseCase;
+use crate::application::usecases::product_tax::list::ListProductTaxesUseCase;
+use crate::application::usecases::product_tax::update::UpdateProductTaxUseCase;
+use crate::application::usecases::profile::get::GetProfileUseCase;
+use crate::application::usecases::profile::set_certificate::SetCertificateUseCase;
+use crate::application::usecases::profile::set_environment::SetEnvironmentUseCase;
+use crate::application::usecases::profile::update::UpdateProfileUseCase;
+use crate::application::usecases::tax_profile::get::GetTaxProfileUseCase;
+use crate::application::usecases::tax_profile::list::ListTaxProfilesUseCase;
+use crate::application::usecases::tax_profile::register::RegisterTaxProfileUseCase;
+use crate::application::usecases::tax_profile::remove::RemoveTaxProfileUseCase;
+use crate::application::usecases::tax_profile::update::UpdateTaxProfileUseCase;
+use crate::application::usecases::tax_rule::get::GetTaxRuleUseCase;
+use crate::application::usecases::tax_rule::list::ListTaxRulesUseCase;
+use crate::application::usecases::tax_rule::register::RegisterTaxRuleUseCase;
+use crate::application::usecases::tax_rule::remove::RemoveTaxRuleUseCase;
+use crate::application::usecases::tax_rule::update::UpdateTaxRuleUseCase;
+use crate::infra::database::customer_tax_profile_repository::PgCustomerTaxProfileRepository;
+use crate::infra::database::fiscal_profile_repository::PgFiscalProfileRepository;
+use crate::infra::database::invoice_repository::PgInvoiceRepository;
+use crate::infra::database::partner_tax_profile_repository::PgPartnerTaxProfileRepository;
+use crate::infra::database::product_tax_repository::PgProductTaxRepository;
+use crate::infra::database::tax_rule_repository::PgTaxRuleRepository;
+use crate::infra::{FiscalGateways, FiscalPorts};
+
+const BAD_REQUEST: &str = "Requisição inválida.";
+const UPLOAD_LIMIT: usize = 7 * 1024 * 1024;
+const CERTIFICATE_BODY_LIMIT: usize = 128 * 1024;
+
+fn bad_request() -> Response {
+    error_response(StatusCode::BAD_REQUEST, "bad_request", BAD_REQUEST)
+}
+
+struct UseCases {
+    get_profile: GetProfileUseCase,
+    update_profile: UpdateProfileUseCase,
+    set_certificate: SetCertificateUseCase,
+    set_environment: SetEnvironmentUseCase,
+    get_product_tax: GetProductTaxUseCase,
+    list_product_taxes: ListProductTaxesUseCase,
+    update_product_tax: UpdateProductTaxUseCase,
+    register_tax_profile: RegisterTaxProfileUseCase,
+    get_tax_profile: GetTaxProfileUseCase,
+    list_tax_profiles: ListTaxProfilesUseCase,
+    update_tax_profile: UpdateTaxProfileUseCase,
+    remove_tax_profile: RemoveTaxProfileUseCase,
+    get_partner_tax_profile: GetPartnerTaxProfileUseCase,
+    list_partner_tax_profiles: ListPartnerTaxProfilesUseCase,
+    update_partner_tax_profile: UpdatePartnerTaxProfileUseCase,
+    register_tax_rule: RegisterTaxRuleUseCase,
+    get_tax_rule: GetTaxRuleUseCase,
+    list_tax_rules: ListTaxRulesUseCase,
+    update_tax_rule: UpdateTaxRuleUseCase,
+    remove_tax_rule: RemoveTaxRuleUseCase,
+    attach_invoice: AttachInvoiceUseCase,
+    issue_invoice: IssueInvoiceUseCase,
+    retry_invoice: RetryInvoiceUseCase,
+    cancel_invoice: CancelInvoiceUseCase,
+    get_invoice: GetInvoiceUseCase,
+    list_invoices: ListInvoicesUseCase,
+    download_invoice: DownloadInvoiceUseCase,
+    update_invoice: UpdateInvoiceUseCase,
+    remove_invoice: RemoveInvoiceUseCase,
+    purge_invoice: PurgeInvoiceUseCase,
+}
+
+type FiscalState = axum::extract::State<Arc<UseCases>>;
+
+pub struct Engines {
+    pub nfe: Arc<dyn NfeGateway>,
+    pub cipher: Arc<dyn CertificateCipher>,
+    pub reader: Arc<dyn CertificateReader>,
+}
+
+pub fn issuing_deps(pool: &PgPool, ports: &FiscalPorts, engines: &Engines) -> IssuingDeps {
+    IssuingDeps {
+        profiles: Arc::new(PgFiscalProfileRepository::new(pool.clone())),
+        invoices: Arc::new(PgInvoiceRepository::new(pool.clone())),
+        product_taxes: Arc::new(PgProductTaxRepository::new(pool.clone())),
+        tax_profiles: Arc::new(PgCustomerTaxProfileRepository::new(pool.clone())),
+        partner_tax_profiles: Arc::new(PgPartnerTaxProfileRepository::new(pool.clone())),
+        tax_rules: Arc::new(PgTaxRuleRepository::new(pool.clone())),
+        finance: ports.finance.clone(),
+        partners: ports.partners.clone(),
+        catalog: ports.products.clone(),
+        tickets: ports.tickets.clone(),
+        companies: ports.companies.clone(),
+        gateway: engines.nfe.clone(),
+        cipher: engines.cipher.clone(),
+    }
+}
+
+pub fn router(pool: PgPool, ports: FiscalPorts, gateways: FiscalGateways) -> Router {
+    router_with(pool, ports, gateways.engines())
+}
+
+fn router_with(pool: PgPool, ports: FiscalPorts, engines: Engines) -> Router {
+    let deps = Arc::new(issuing_deps(&pool, &ports, &engines));
+    let profiles = deps.profiles.clone();
+    let invoices = deps.invoices.clone();
+    let product_taxes = deps.product_taxes.clone();
+    let tax_profiles = deps.tax_profiles.clone();
+    let partner_tax_profiles = deps.partner_tax_profiles.clone();
+    let tax_rules = deps.tax_rules.clone();
+
+    let usecases = UseCases {
+        get_profile: GetProfileUseCase::new(profiles.clone(), ports.companies.clone()),
+        update_profile: UpdateProfileUseCase::new(
+            profiles.clone(),
+            invoices.clone(),
+            ports.companies.clone(),
+        ),
+        set_certificate: SetCertificateUseCase::new(
+            profiles.clone(),
+            ports.companies.clone(),
+            engines.reader.clone(),
+            engines.cipher.clone(),
+        ),
+        set_environment: SetEnvironmentUseCase::new(profiles, ports.companies.clone()),
+        get_product_tax: GetProductTaxUseCase::new(product_taxes.clone(), ports.products.clone()),
+        list_product_taxes: ListProductTaxesUseCase::new(
+            product_taxes.clone(),
+            ports.products.clone(),
+        ),
+        update_product_tax: UpdateProductTaxUseCase::new(product_taxes, ports.products.clone()),
+        register_tax_profile: RegisterTaxProfileUseCase::new(tax_profiles.clone()),
+        get_tax_profile: GetTaxProfileUseCase::new(tax_profiles.clone()),
+        list_tax_profiles: ListTaxProfilesUseCase::new(tax_profiles.clone()),
+        update_tax_profile: UpdateTaxProfileUseCase::new(tax_profiles.clone()),
+        remove_tax_profile: RemoveTaxProfileUseCase::new(tax_profiles.clone()),
+        get_partner_tax_profile: GetPartnerTaxProfileUseCase::new(
+            partner_tax_profiles.clone(),
+            tax_profiles.clone(),
+            ports.partners.clone(),
+        ),
+        list_partner_tax_profiles: ListPartnerTaxProfilesUseCase::new(
+            partner_tax_profiles.clone(),
+            tax_profiles.clone(),
+            ports.partners.clone(),
+        ),
+        update_partner_tax_profile: UpdatePartnerTaxProfileUseCase::new(
+            partner_tax_profiles,
+            tax_profiles.clone(),
+            ports.partners.clone(),
+        ),
+        register_tax_rule: RegisterTaxRuleUseCase::new(tax_rules.clone(), tax_profiles.clone()),
+        get_tax_rule: GetTaxRuleUseCase::new(tax_rules.clone(), tax_profiles.clone()),
+        list_tax_rules: ListTaxRulesUseCase::new(tax_rules.clone(), tax_profiles.clone()),
+        update_tax_rule: UpdateTaxRuleUseCase::new(tax_rules.clone(), tax_profiles),
+        remove_tax_rule: RemoveTaxRuleUseCase::new(tax_rules.clone()),
+        attach_invoice: AttachInvoiceUseCase::new(invoices.clone(), ports.finance.clone()),
+        issue_invoice: IssueInvoiceUseCase::new(deps.clone()),
+        retry_invoice: RetryInvoiceUseCase::new(deps.clone()),
+        cancel_invoice: CancelInvoiceUseCase::new(deps.clone()),
+        get_invoice: GetInvoiceUseCase::new(
+            invoices.clone(),
+            tax_rules.clone(),
+            ports.finance.clone(),
+            ports.partners.clone(),
+        ),
+        list_invoices: ListInvoicesUseCase::new(
+            invoices.clone(),
+            tax_rules,
+            ports.finance.clone(),
+            ports.partners.clone(),
+        ),
+        download_invoice: DownloadInvoiceUseCase::new(invoices.clone(), engines.nfe.clone()),
+        update_invoice: UpdateInvoiceUseCase::new(invoices.clone(), ports.finance.clone()),
+        remove_invoice: RemoveInvoiceUseCase::new(invoices.clone()),
+        purge_invoice: PurgeInvoiceUseCase::new(invoices),
+    };
+
+    Router::new()
+        .route("/fiscal-profile", get(profile::get).patch(profile::update))
+        .route(
+            "/fiscal-profile/certificate",
+            post(profile::set_certificate).layer(DefaultBodyLimit::max(CERTIFICATE_BODY_LIMIT)),
+        )
+        .route(
+            "/fiscal-profile/environment",
+            post(profile::set_environment),
+        )
+        .route("/product-taxes", get(product_tax::list))
+        .route(
+            "/product-taxes/{product_id}",
+            get(product_tax::get).patch(product_tax::update),
+        )
+        .route(
+            "/tax-profiles",
+            post(tax_profile::register).get(tax_profile::list),
+        )
+        .route(
+            "/tax-profiles/{id}",
+            get(tax_profile::get)
+                .patch(tax_profile::update)
+                .delete(tax_profile::remove),
+        )
+        .route("/partner-tax-profiles", get(partner_tax_profile::list))
+        .route(
+            "/partner-tax-profiles/{partner_id}",
+            get(partner_tax_profile::get).patch(partner_tax_profile::update),
+        )
+        .route("/tax-rules", post(tax_rule::register).get(tax_rule::list))
+        .route(
+            "/tax-rules/{id}",
+            get(tax_rule::get)
+                .patch(tax_rule::update)
+                .delete(tax_rule::remove),
+        )
+        .route(
+            "/invoices",
+            post(invoice::attach)
+                .layer(DefaultBodyLimit::max(UPLOAD_LIMIT))
+                .get(invoice::list),
+        )
+        .route("/invoices/issue", post(invoice::issue))
+        .route(
+            "/invoices/{id}",
+            get(invoice::get)
+                .patch(invoice::update)
+                .delete(invoice::remove),
+        )
+        .route("/invoices/{id}/retry", post(invoice::retry))
+        .route("/invoices/{id}/cancel", post(invoice::cancel))
+        .route("/invoices/{id}/purge", post(invoice::purge))
+        .route("/invoices/{id}/xml", get(invoice::xml))
+        .route("/invoices/{id}/pdf", get(invoice::pdf))
+        .with_state(Arc::new(usecases))
+}
 
 #[derive(OpenApi)]
+#[openapi(
+    paths(
+        profile::get,
+        profile::update,
+        profile::set_certificate,
+        profile::set_environment,
+        product_tax::list,
+        product_tax::get,
+        product_tax::update,
+        tax_profile::register,
+        tax_profile::list,
+        tax_profile::get,
+        tax_profile::update,
+        tax_profile::remove,
+        partner_tax_profile::list,
+        partner_tax_profile::get,
+        partner_tax_profile::update,
+        tax_rule::register,
+        tax_rule::list,
+        tax_rule::get,
+        tax_rule::update,
+        tax_rule::remove,
+        invoice::attach,
+        invoice::issue,
+        invoice::list,
+        invoice::get,
+        invoice::update,
+        invoice::remove,
+        invoice::retry,
+        invoice::cancel,
+        invoice::purge,
+        invoice::xml,
+        invoice::pdf,
+    ),
+    components(schemas(
+        profile::AddressBody,
+        profile::UpdateProfileBody,
+        profile::CertificateForm,
+        profile::SetEnvironmentBody,
+        profile::CertificateData,
+        profile::ProfileData,
+        profile::ProfileBody,
+        product_tax::UpdateProductTaxBody,
+        product_tax::ProductTaxData,
+        product_tax::ProductTaxBody,
+        product_tax::ProductTaxListBody,
+        tax_profile::TaxProfileNameBody,
+        tax_profile::UpdateTaxProfileBody,
+        tax_profile::TaxProfileData,
+        tax_profile::TaxProfileBody,
+        tax_profile::TaxProfileListBody,
+        partner_tax_profile::UpdatePartnerTaxProfileBody,
+        partner_tax_profile::PartnerTaxProfileData,
+        partner_tax_profile::PartnerTaxProfileBody,
+        partner_tax_profile::PartnerTaxProfileListBody,
+        tax_rule::RegisterTaxRuleBody,
+        tax_rule::UpdateTaxRuleBody,
+        tax_rule::TaxRuleData,
+        tax_rule::TaxRuleBody,
+        tax_rule::TaxRuleListBody,
+        invoice::AttachInvoiceForm,
+        invoice::IssueInvoiceBody,
+        invoice::RetryInvoiceBody,
+        invoice::CancelInvoiceBody,
+        invoice::UpdateInvoiceBody,
+        invoice::SefazAnswerData,
+        invoice::CancellationData,
+        invoice::IssueData,
+        invoice::InvoiceFileData,
+        invoice::InvoiceData,
+        invoice::InvoiceBody,
+        invoice::InvoiceListBody,
+    )),
+    modifiers(&ActiveCompanyHeader),
+    tags((name = "fiscal", description = "Fiscal profile, A1 certificate, tax rules, and invoices (NF-e issued and received)"))
+)]
 pub struct ApiDoc;
 
-pub fn router(_pool: PgPool) -> Router {
-    Router::new()
+const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
+
+struct ActiveCompanyHeader;
+
+impl Modify for ActiveCompanyHeader {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        for item in openapi.paths.paths.values_mut() {
+            let operations = [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.patch,
+                &mut item.delete,
+            ];
+            for operation in operations.into_iter().flatten() {
+                operation
+                    .parameters
+                    .get_or_insert_with(Vec::new)
+                    .insert(0, RefOr::Ref(Ref::new(COMPANY_HEADER)));
+            }
+        }
+    }
+}
+
+pub fn double_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    serde::Deserialize::deserialize(deserializer).map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Method, Request};
+    use chrono::{TimeDelta, Utc};
+    use serde_json::{Value, json};
+    use shared_kernel::{Actor, Caller, CallerKind};
+    use tower::ServiceExt;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::application::gateways::certificate_reader::CertificateFacts;
+    use crate::application::gateways::fakes::certificate_cipher::FakeCertificateCipher;
+    use crate::application::gateways::fakes::certificate_reader::FakeCertificateReader;
+    use crate::application::gateways::fakes::nfe_gateway::FakeNfeGateway;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+    use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+    use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
+    use crate::application::usecases::fixtures::{
+        COMPANY_CNPJ, FARMER_CPF, PFX_PASSWORD, access_key, partner, sale,
+    };
+    use crate::infra::database::testing::migrate;
+
+    const BOUNDARY: &str = "fiscal-boundary";
+
+    struct Api {
+        router: Router,
+        company_id: Uuid,
+        user_id: Uuid,
+        sale_id: Uuid,
+        buyer_id: Uuid,
+        product_id: Uuid,
+    }
+
+    async fn api(pool: &PgPool) -> Api {
+        migrate(pool).await;
+        let (company_id, sale_id, buyer_id, product_id) = (
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+        );
+        let ports = FiscalPorts {
+            finance: Arc::new(
+                FakeFinanceDirectory::default()
+                    .with_sale(company_id, sale(sale_id, buyer_id, product_id)),
+            ),
+            partners: Arc::new(FakePartnerDirectory::default().with(
+                company_id,
+                partner(
+                    buyer_id,
+                    "João da Silva",
+                    FARMER_CPF,
+                    Some("9087654321"),
+                    "PR",
+                ),
+            )),
+            companies: Arc::new(FakeCompanyDirectory::default().with(company_id, COMPANY_CNPJ)),
+            products: Arc::new(FakeProductCatalog::default().with(company_id, product_id, "Milho")),
+            tickets: Arc::new(FakeTicketDirectory::default()),
+        };
+        let engines = Engines {
+            nfe: Arc::new(FakeNfeGateway::authorizing()),
+            cipher: Arc::new(FakeCertificateCipher),
+            reader: Arc::new(FakeCertificateReader::new(
+                CertificateFacts {
+                    owner: "CEREALISTA BOA SAFRA LTDA".to_string(),
+                    expires_at: Utc::now() + TimeDelta::days(300),
+                    cnpj: Some(COMPANY_CNPJ.to_string()),
+                    cpf: None,
+                },
+                PFX_PASSWORD,
+            )),
+        };
+        Api {
+            router: router_with(pool.clone(), ports, engines),
+            company_id,
+            user_id: Uuid::now_v7(),
+            sale_id,
+            buyer_id,
+            product_id,
+        }
+    }
+
+    fn multipart(parts: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut body = Vec::new();
+        for (name, value) in parts {
+            body.extend_from_slice(
+                format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"")
+                    .as_bytes(),
+            );
+            if matches!(*name, "file" | "xml" | "pdf") {
+                body.extend_from_slice(
+                    format!("; filename=\"{name}.bin\"\r\nContent-Type: application/octet-stream")
+                        .as_bytes(),
+                );
+            }
+            body.extend_from_slice(b"\r\n\r\n");
+            body.extend_from_slice(value);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(format!("--{BOUNDARY}--\r\n").as_bytes());
+        body
+    }
+
+    impl Api {
+        fn company(&self, company_id: Uuid) -> Api {
+            Api {
+                router: self.router.clone(),
+                company_id,
+                user_id: self.user_id,
+                sale_id: self.sale_id,
+                buyer_id: self.buyer_id,
+                product_id: self.product_id,
+            }
+        }
+
+        async fn send(
+            &self,
+            granted: Option<&[&str]>,
+            method: Method,
+            uri: &str,
+            content_type: &str,
+            body: Body,
+        ) -> (StatusCode, Vec<u8>) {
+            let mut request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("content-type", content_type)
+                .body(body)
+                .unwrap();
+            let extensions = request.extensions_mut();
+            extensions.insert(Caller::new(None, CallerKind::User(self.user_id)));
+            extensions.insert(Actor::user(
+                None,
+                self.user_id,
+                self.company_id,
+                granted.is_none(),
+                granted
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|permission| permission.to_string())
+                    .collect::<BTreeSet<_>>(),
+            ));
+            let response = self.router.clone().oneshot(request).await.unwrap();
+            let status = response.status();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (status, bytes.to_vec())
+        }
+
+        async fn call(
+            &self,
+            granted: Option<&[&str]>,
+            method: Method,
+            uri: &str,
+            body: Option<Value>,
+        ) -> (StatusCode, Value) {
+            let (status, bytes) = self
+                .send(
+                    granted,
+                    method,
+                    uri,
+                    "application/json",
+                    body.map_or_else(Body::empty, |body| Body::from(body.to_string())),
+                )
+                .await;
+            (
+                status,
+                serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            )
+        }
+
+        async fn owner(
+            &self,
+            method: Method,
+            uri: &str,
+            body: Option<Value>,
+        ) -> (StatusCode, Value) {
+            self.call(None, method, uri, body).await
+        }
+
+        async fn form(&self, uri: &str, parts: &[(&str, &[u8])]) -> (StatusCode, Value) {
+            let (status, bytes) = self
+                .send(
+                    None,
+                    Method::POST,
+                    uri,
+                    &format!("multipart/form-data; boundary={BOUNDARY}"),
+                    Body::from(multipart(parts)),
+                )
+                .await;
+            (
+                status,
+                serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            )
+        }
+
+        async fn ready(&self) {
+            let (status, body) = self
+                .owner(
+                    Method::PATCH,
+                    "/fiscal-profile",
+                    Some(json!({
+                        "legal_name": "Cerealista Boa Safra Ltda",
+                        "state_registration": "9012345678",
+                        "tax_regime": "normal",
+                        "address": {
+                            "street": "Rodovia PR 317", "number": "km 12", "district": "Zona Rural",
+                            "city": "Toledo", "city_code": "4127700", "state": "PR", "zip": "85900000"
+                        }
+                    })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let (status, body) = self
+                .form(
+                    "/fiscal-profile/certificate",
+                    &[
+                        ("file", b"pfx-bytes"),
+                        ("password", PFX_PASSWORD.as_bytes()),
+                    ],
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+
+        async fn producer_rule(&self) -> Value {
+            let (_, profiles) = self.owner(Method::GET, "/tax-profiles", None).await;
+            let producer = profiles["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|profile| profile["system_key"] == "rural_producer")
+                .unwrap()["id"]
+                .clone();
+            let (status, rule) = self
+                .owner(
+                    Method::POST,
+                    "/tax-rules",
+                    Some(json!({
+                        "name": "Venda a produtor rural dentro do estado",
+                        "operation": "sale",
+                        "profile_id": producer,
+                        "destination": "in_state",
+                        "nature": "Venda de produção do estabelecimento",
+                        "cfop": "5101",
+                        "taxes": { "from": "accountant" }
+                    })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{rule}");
+            rule["data"].clone()
+        }
+    }
+
+    #[test]
+    fn every_operation_needs_the_active_company_and_has_a_fiscal_id() {
+        let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
+
+        for (path, methods) in spec["paths"].as_object().unwrap() {
+            for (method, operation) in methods.as_object().unwrap() {
+                assert_eq!(
+                    operation["parameters"][0]["$ref"], COMPANY_HEADER,
+                    "{method} {path}"
+                );
+                assert!(
+                    operation["operationId"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("fiscal_"),
+                    "{method} {path}"
+                );
+            }
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_sale_is_issued_downloaded_and_canceled_through_the_api(pool: PgPool) {
+        let api = api(&pool).await;
+        api.ready().await;
+        let rule = api.producer_rule().await;
+        let (status, _) = api
+            .owner(
+                Method::PATCH,
+                &format!("/product-taxes/{}", api.product_id),
+                Some(json!({ "ncm": "1005.90.10" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, issued) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({ "sale_id": api.sale_id, "additional_info": "Pedido 123" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{issued}");
+        assert_eq!(issued["data"]["issue"]["status"], "authorized");
+        assert_eq!(issued["data"]["issue"]["environment"], "homologation");
+        assert_eq!(issued["data"]["issue"]["tax_rule_id"], rule["id"]);
+        let id = issued["data"]["id"].as_str().unwrap().to_string();
+
+        let (status, found) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(found["data"]["recipient_name"], "João da Silva");
+        assert_eq!(found["data"]["issue"]["tax_rule_name"], rule["name"]);
+        assert_eq!(found["data"]["issue"]["answers"][0]["code"], "100");
+        let (status, pdf) = api
+            .send(
+                None,
+                Method::GET,
+                &format!("/invoices/{id}/pdf"),
+                "application/json",
+                Body::empty(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(pdf, b"%PDF-danfe");
+        let (status, xml) = api
+            .send(
+                None,
+                Method::GET,
+                &format!("/invoices/{id}/xml"),
+                "application/json",
+                Body::empty(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(xml, b"<nfeProc>autorizada</nfeProc>");
+
+        let (status, again) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({ "sale_id": api.sale_id })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(again["error"]["code"], "sale_already_invoiced");
+
+        let (status, canceled) = api
+            .owner(
+                Method::POST,
+                &format!("/invoices/{id}/cancel"),
+                Some(json!({ "reason": "Venda desfeita a pedido do comprador" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{canceled}");
+        assert_eq!(canceled["data"]["issue"]["status"], "canceled");
+
+        let (_, listed) = api
+            .owner(
+                Method::GET,
+                &format!(
+                    "/invoices?direction=issued&operation=sale&operation_id={}",
+                    api.sale_id
+                ),
+                None,
+            )
+            .await;
+        assert_eq!(listed["meta"]["total"], 1);
+        let (_, profile) = api.owner(Method::GET, "/fiscal-profile", None).await;
+        assert_eq!(profile["data"]["next_number"], 2);
+        assert_eq!(profile["data"]["document"], COMPANY_CNPJ);
+        assert!(profile["data"]["certificate"]["owner"].is_string());
+        assert!(!profile.to_string().contains(PFX_PASSWORD));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn without_a_rule_for_the_scope_the_note_is_refused_with_the_missing_rule(pool: PgPool) {
+        let api = api(&pool).await;
+        api.ready().await;
+        api.owner(
+            Method::PATCH,
+            &format!("/product-taxes/{}", api.product_id),
+            Some(json!({ "ncm": "10059010" })),
+        )
+        .await;
+
+        let (status, body) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({ "sale_id": api.sale_id })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "tax_rule_missing");
+        assert_eq!(
+            body["error"]["message"],
+            "Não há regra fiscal para venda a Produtor rural dentro do estado. Cadastre-a com o seu contador."
+        );
+        let (_, profile) = api.owner(Method::GET, "/fiscal-profile", None).await;
+        assert_eq!(profile["data"]["next_number"], 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_received_note_is_attached_once_per_access_key(pool: PgPool) {
+        let api = api(&pool).await;
+        let key = access_key(77);
+        let parts: [(&str, &[u8]); 8] = [
+            ("pdf", b"%PDF-1.4 nota"),
+            ("kind", b"nfe"),
+            ("access_key", key.as_str().as_bytes()),
+            ("number", b"123"),
+            ("issuer_name", b"Ana Souza"),
+            ("issuer_document", FARMER_CPF.as_bytes()),
+            ("issued_on", b"2026-10-01"),
+            ("total", b"2196000"),
+        ];
+
+        let (status, attached) = api.form("/invoices", &parts).await;
+        let (again, conflict) = api.form("/invoices", &parts).await;
+        let (unknown, _) = api.form("/invoices", &[("foo", b"bar")]).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{attached}");
+        assert_eq!(attached["data"]["direction"], "received");
+        assert_eq!(again, StatusCode::CONFLICT, "{conflict}");
+        assert_eq!(unknown, StatusCode::BAD_REQUEST);
+        let id = attached["data"]["id"].as_str().unwrap();
+        let (_, found) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert_eq!(found["data"]["files"][0]["kind"], "received_pdf");
+        let (status, _) = api
+            .owner(Method::DELETE, &format!("/invoices/{id}"), None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = api
+            .owner(Method::POST, &format!("/invoices/{id}/purge"), None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_patch_bodies_refuse_unknown_fields(pool: PgPool) {
+        let api = api(&pool).await;
+        let id = Uuid::now_v7();
+
+        for (uri, body) in [
+            (
+                "/fiscal-profile".to_string(),
+                json!({ "environment": "production" }),
+            ),
+            (
+                format!("/product-taxes/{id}"),
+                json!({ "product_name": "x" }),
+            ),
+            (
+                format!("/tax-profiles/{id}"),
+                json!({ "system_key": "taxpayer" }),
+            ),
+            (
+                format!("/partner-tax-profiles/{id}"),
+                json!({ "source": "set" }),
+            ),
+            (format!("/tax-rules/{id}"), json!({ "company_id": id })),
+            (format!("/invoices/{id}"), json!({ "status": "canceled" })),
+        ] {
+            let (status, answer) = api.owner(Method::PATCH, &uri, Some(body)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+            assert_eq!(answer["error"]["code"], "bad_request", "{uri}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_profile_and_certificate_are_owner_only_and_the_rest_asks_its_permission(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let everything: &[&str] = crate::PERMISSIONS;
+
+        for (method, uri, body) in [
+            (Method::GET, "/fiscal-profile", None),
+            (Method::PATCH, "/fiscal-profile", Some(json!({}))),
+            (
+                Method::POST,
+                "/fiscal-profile/environment",
+                Some(json!({ "environment": "production" })),
+            ),
+        ] {
+            let (status, _) = api.call(Some(everything), method.clone(), uri, body).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
+        }
+        for (method, uri, permission) in [
+            (Method::GET, "/tax-profiles", "tax_profile:read"),
+            (Method::GET, "/tax-rules", "tax_rule:read"),
+            (Method::GET, "/product-taxes", "product_tax:read"),
+            (
+                Method::GET,
+                "/partner-tax-profiles",
+                "partner_tax_profile:read",
+            ),
+            (Method::GET, "/invoices", "invoice:read"),
+        ] {
+            let (denied, _) = api.call(Some(&[]), method.clone(), uri, None).await;
+            let (allowed, _) = api
+                .call(Some(&[permission]), method.clone(), uri, None)
+                .await;
+            assert_eq!(denied, StatusCode::FORBIDDEN, "{uri}");
+            assert_eq!(allowed, StatusCode::OK, "{uri}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_certificate_upload_asks_for_a_form_with_known_parts_and_a_small_pfx(pool: PgPool) {
+        let api = api(&pool).await;
+        api.ready().await;
+        let uri = "/fiscal-profile/certificate";
+        let password = PFX_PASSWORD.as_bytes();
+
+        let (not_multipart, _) = api
+            .send(
+                None,
+                Method::POST,
+                uri,
+                "application/json",
+                Body::from("{}"),
+            )
+            .await;
+        let (unknown, _) = api
+            .form(
+                uri,
+                &[("file", b"pfx"), ("password", password), ("foo", b"x")],
+            )
+            .await;
+        let (no_file, no_file_body) = api.form(uri, &[("password", password)]).await;
+        let (no_password, no_password_body) = api.form(uri, &[("file", b"pfx")]).await;
+        let (wrong, wrong_body) = api
+            .form(uri, &[("file", b"pfx"), ("password", b"errada")])
+            .await;
+        let big = vec![7u8; 64 * 1024 + 1];
+        let (too_big, too_big_body) = api
+            .form(uri, &[("file", big.as_slice()), ("password", password)])
+            .await;
+        let limit = vec![7u8; 64 * 1024];
+        let (at_limit, _) = api
+            .form(uri, &[("file", limit.as_slice()), ("password", password)])
+            .await;
+        let huge = vec![7u8; 8 * 1024 * 1024];
+        let (over_body_limit, _) = api
+            .form(uri, &[("file", huge.as_slice()), ("password", password)])
+            .await;
+
+        assert_eq!(not_multipart, StatusCode::BAD_REQUEST);
+        assert_eq!(unknown, StatusCode::BAD_REQUEST);
+        assert_eq!(no_file, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(no_file_body["error"]["field"], "file");
+        assert_eq!(no_password, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(no_password_body["error"]["field"], "password");
+        assert_eq!(wrong, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(wrong_body["error"]["field"], "password");
+        assert_eq!(too_big, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(too_big_body["error"]["field"], "file");
+        assert_eq!(at_limit, StatusCode::OK);
+        assert_eq!(over_body_limit, StatusCode::BAD_REQUEST);
+        for body in [&no_file_body, &no_password_body, &wrong_body, &too_big_body] {
+            assert!(!body.to_string().contains(PFX_PASSWORD));
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_certificate_never_comes_back_in_any_answer_of_the_module(pool: PgPool) {
+        let api = api(&pool).await;
+        api.ready().await;
+        let rule = api.producer_rule().await;
+        api.owner(
+            Method::PATCH,
+            &format!("/product-taxes/{}", api.product_id),
+            Some(json!({ "ncm": "10059010" })),
+        )
+        .await;
+        let (_, issued) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({ "sale_id": api.sale_id })),
+            )
+            .await;
+
+        let mut seen = vec![rule.to_string(), issued.to_string()];
+        for uri in [
+            "/fiscal-profile",
+            "/invoices",
+            "/tax-rules",
+            "/tax-profiles",
+        ] {
+            let (status, body) = api.owner(Method::GET, uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{uri}");
+            seen.push(body.to_string());
+        }
+        let (_, body) = api
+            .owner(
+                Method::POST,
+                "/fiscal-profile/environment",
+                Some(json!({ "environment": "production" })),
+            )
+            .await;
+        seen.push(body.to_string());
+
+        for text in seen {
+            assert!(!text.contains(PFX_PASSWORD));
+            assert!(!text.contains("pfx"));
+            assert!(!text.contains("sealed"));
+            assert!(!text.contains("password"));
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_certificate_and_the_purge_stay_with_the_owner_whatever_the_permissions(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let everything: &[&str] = crate::PERMISSIONS;
+        let content_type = format!("multipart/form-data; boundary={BOUNDARY}");
+        let parts: [(&str, &[u8]); 2] = [("file", b"pfx"), ("password", PFX_PASSWORD.as_bytes())];
+
+        let (certificate, _) = api
+            .send(
+                Some(everything),
+                Method::POST,
+                "/fiscal-profile/certificate",
+                &content_type,
+                Body::from(multipart(&parts)),
+            )
+            .await;
+        let (purge, _) = api
+            .call(
+                Some(everything),
+                Method::POST,
+                &format!("/invoices/{}/purge", Uuid::now_v7()),
+                None,
+            )
+            .await;
+
+        assert_eq!(certificate, StatusCode::FORBIDDEN);
+        assert_eq!(purge, StatusCode::FORBIDDEN);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_invoice_route_needs_its_permission_before_anything_else(pool: PgPool) {
+        let api = api(&pool).await;
+        let id = Uuid::now_v7();
+        let routes = [
+            (
+                Method::POST,
+                "/invoices/issue".to_string(),
+                Some(json!({ "sale_id": api.sale_id })),
+                "invoice:create",
+            ),
+            (
+                Method::POST,
+                format!("/invoices/{id}/retry"),
+                None,
+                "invoice:create",
+            ),
+            (
+                Method::POST,
+                format!("/invoices/{id}/cancel"),
+                Some(json!({ "reason": "Venda desfeita a pedido do comprador" })),
+                "invoice:update",
+            ),
+            (
+                Method::PATCH,
+                format!("/invoices/{id}"),
+                Some(json!({})),
+                "invoice:update",
+            ),
+            (
+                Method::DELETE,
+                format!("/invoices/{id}"),
+                None,
+                "invoice:delete",
+            ),
+            (Method::GET, format!("/invoices/{id}"), None, "invoice:read"),
+            (
+                Method::GET,
+                format!("/invoices/{id}/xml"),
+                None,
+                "invoice:read",
+            ),
+            (
+                Method::GET,
+                format!("/invoices/{id}/pdf"),
+                None,
+                "invoice:read",
+            ),
+        ];
+
+        for (method, uri, body, permission) in routes {
+            let others: Vec<&str> = crate::PERMISSIONS
+                .iter()
+                .copied()
+                .filter(|granted| *granted != permission)
+                .collect();
+            let (denied, _) = api
+                .call(Some(&others), method.clone(), &uri, body.clone())
+                .await;
+            let (allowed, _) = api
+                .call(Some(&[permission]), method.clone(), &uri, body)
+                .await;
+
+            assert_eq!(denied, StatusCode::FORBIDDEN, "{method} {uri}");
+            assert_ne!(allowed, StatusCode::FORBIDDEN, "{method} {uri}");
+            assert_ne!(allowed, StatusCode::UNAUTHORIZED, "{method} {uri}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_requests_for_the_same_sale_at_once_issue_one_note(pool: PgPool) {
+        let api = api(&pool).await;
+        api.ready().await;
+        api.producer_rule().await;
+        api.owner(
+            Method::PATCH,
+            &format!("/product-taxes/{}", api.product_id),
+            Some(json!({ "ncm": "10059010" })),
+        )
+        .await;
+        let body = || Some(json!({ "sale_id": api.sale_id }));
+
+        let ((first, _), (second, second_body)) = tokio::join!(
+            api.owner(Method::POST, "/invoices/issue", body()),
+            api.owner(Method::POST, "/invoices/issue", body()),
+        );
+
+        let mut statuses = [first, second];
+        statuses.sort();
+        assert_eq!(
+            statuses,
+            [StatusCode::CREATED, StatusCode::UNPROCESSABLE_ENTITY],
+            "{second_body}"
+        );
+        let (_, listed) = api
+            .owner(
+                Method::GET,
+                &format!("/invoices?operation=sale&operation_id={}", api.sale_id),
+                None,
+            )
+            .await;
+        assert_eq!(listed["meta"]["total"], 1);
+        let (_, profile) = api.owner(Method::GET, "/fiscal-profile", None).await;
+        assert_eq!(profile["data"]["next_number"], 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_retry_takes_no_body_or_the_additional_info_and_nothing_else(pool: PgPool) {
+        let api = api(&pool).await;
+        let uri = format!("/invoices/{}/retry", Uuid::now_v7());
+
+        let (empty, _) = api.owner(Method::POST, &uri, None).await;
+        let (info, _) = api
+            .owner(
+                Method::POST,
+                &uri,
+                Some(json!({ "additional_info": "Pedido 9" })),
+            )
+            .await;
+        let (unknown, unknown_body) = api
+            .owner(Method::POST, &uri, Some(json!({ "status": "authorized" })))
+            .await;
+        let (garbage, _) = api
+            .send(
+                None,
+                Method::POST,
+                &uri,
+                "application/json",
+                Body::from("not json"),
+            )
+            .await;
+
+        assert_eq!(empty, StatusCode::NOT_FOUND);
+        assert_eq!(info, StatusCode::NOT_FOUND);
+        assert_eq!(unknown, StatusCode::BAD_REQUEST);
+        assert_eq!(unknown_body["error"]["code"], "bad_request");
+        assert_eq!(garbage, StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn every_operation_documents_its_security_and_the_errors_it_can_give() {
+        let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
+        let mut ids = BTreeSet::new();
+
+        for (path, methods) in spec["paths"].as_object().unwrap() {
+            for (method, operation) in methods.as_object().unwrap() {
+                let responses: BTreeSet<&str> = operation["responses"]
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .map(String::as_str)
+                    .collect();
+                let label = format!("{method} {path}");
+                assert!(
+                    ids.insert(operation["operationId"].as_str().unwrap().to_string()),
+                    "{label}"
+                );
+                assert!(
+                    operation["security"]
+                        .as_array()
+                        .is_some_and(|security| !security.is_empty()),
+                    "{label} has no security"
+                );
+                assert_eq!(operation["tags"][0], "fiscal", "{label}");
+                for status in ["400", "401", "403", "500"] {
+                    assert!(responses.contains(status), "{label} lacks {status}");
+                }
+                assert!(
+                    responses.contains("200") || responses.contains("201"),
+                    "{label} lacks its success"
+                );
+                if path.contains('{') && *method != "get" {
+                    assert!(
+                        responses.contains("404"),
+                        "{label} lacks 404 for a record that is not there"
+                    );
+                }
+                if matches!(method.as_str(), "post" | "patch") {
+                    assert!(
+                        operation["requestBody"].is_object()
+                            || path.ends_with("/purge")
+                            || path.ends_with("/retry"),
+                        "{label} has no request body"
+                    );
+                }
+            }
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_list_refuses_a_page_size_out_of_bounds(pool: PgPool) {
+        let api = api(&pool).await;
+
+        for path in [
+            "/tax-profiles",
+            "/tax-rules",
+            "/product-taxes",
+            "/partner-tax-profiles",
+            "/invoices",
+        ] {
+            let (status, body) = api
+                .owner(Method::GET, &format!("{path}?per_page=101"), None)
+                .await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{path}");
+            assert_eq!(body["error"]["code"], "invalid", "{path}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_record_of_another_company_is_not_found(pool: PgPool) {
+        let api = api(&pool).await;
+        let other = api.company(Uuid::now_v7());
+        let rule = api.producer_rule().await;
+        let (_, attached) = api
+            .form(
+                "/invoices",
+                &[
+                    ("pdf", b"%PDF-1.4"),
+                    ("kind", b"other"),
+                    ("number", b"9"),
+                    ("issuer_name", b"Ana"),
+                    ("issuer_document", FARMER_CPF.as_bytes()),
+                    ("issued_on", b"2026-10-01"),
+                    ("total", b"100"),
+                ],
+            )
+            .await;
+        let (rule_id, invoice_id) = (
+            rule["id"].as_str().unwrap().to_string(),
+            attached["data"]["id"].as_str().unwrap().to_string(),
+        );
+
+        for (method, uri) in [
+            (Method::GET, format!("/tax-rules/{rule_id}")),
+            (Method::DELETE, format!("/tax-rules/{rule_id}")),
+            (
+                Method::GET,
+                format!("/tax-profiles/{}", rule["profile_id"].as_str().unwrap()),
+            ),
+            (Method::GET, format!("/invoices/{invoice_id}")),
+            (Method::DELETE, format!("/invoices/{invoice_id}")),
+            (Method::GET, format!("/invoices/{invoice_id}/pdf")),
+            (
+                Method::GET,
+                format!("/partner-tax-profiles/{}", api.buyer_id),
+            ),
+            (Method::GET, "/fiscal-profile".to_string()),
+        ] {
+            let (status, answer) = other.owner(method.clone(), &uri, None).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
+            assert_eq!(answer["error"]["code"], "not_found", "{method} {uri}");
+        }
+    }
 }

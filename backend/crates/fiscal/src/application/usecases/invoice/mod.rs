@@ -1,0 +1,249 @@
+pub mod attach;
+pub mod cancel;
+pub mod check_processing;
+pub mod download;
+pub mod get;
+pub mod issue;
+pub mod issuing;
+pub mod list;
+pub mod purge;
+pub mod received_xml;
+pub mod remove;
+pub mod retry;
+pub mod update;
+pub mod xml_depth;
+
+use std::collections::HashMap;
+
+use serde_json::{Value, json};
+use shared_kernel::UseCaseError;
+use uuid::Uuid;
+
+use crate::application::ports::finance_directory::FinanceDirectory;
+use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::repositories::traits::invoice_repository::{FileInfo, InvoiceRepository};
+use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
+use crate::application::usecases::partner_tax_profile::partners;
+use crate::application::usecases::unique;
+use crate::enterprise::entities::invoice::Invoice;
+use crate::enterprise::value_objects::invoice::InvoiceOperation;
+
+pub const PERSONAL_FIELDS: [&str; 5] = [
+    "/issuer_document",
+    "/issuer_name",
+    "/recipient_document",
+    "/issue/additional_info",
+    "/issue/cancellation/reason",
+];
+
+pub fn invoice_json(invoice: &Invoice) -> Value {
+    json!({
+        "id": invoice.id(),
+        "company_id": invoice.company_id(),
+        "direction": invoice.direction().as_str(),
+        "kind": invoice.kind().as_str(),
+        "access_key": invoice.access_key().map(|key| key.as_str()),
+        "number": invoice.number(),
+        "series": invoice.series(),
+        "issuer_document": invoice.issuer_document().as_str(),
+        "issuer_name": invoice.issuer_name(),
+        "recipient_document": invoice.recipient_document().map(|document| document.as_str()),
+        "issued_on": invoice.issued_on(),
+        "total": invoice.total(),
+        "operation": invoice.operation().map(|operation| operation.kind().as_str()),
+        "operation_id": invoice.operation().map(|operation| operation.id()),
+        "issue": invoice.issue().map(|issue| json!({
+            "status": issue.status.as_str(),
+            "environment": issue.environment.as_str(),
+            "tax_rule_id": issue.tax_rule_id,
+            "additional_info": issue.additional_info,
+            "answers": issue.answers.iter().map(|answer| json!({
+                "step": answer.step.as_str(),
+                "result": answer.result.as_str(),
+                "code": answer.code,
+                "message": answer.message,
+                "reference": answer.reference,
+                "answered_at": answer.answered_at,
+            })).collect::<Vec<_>>(),
+            "cancellation": issue.cancellation.as_ref().map(|cancellation| json!({
+                "reason": cancellation.reason(),
+                "protocol": cancellation.protocol(),
+                "canceled_at": cancellation.canceled_at(),
+            })),
+        })),
+        "created_at": invoice.created_at(),
+        "deleted_at": invoice.deleted_at(),
+    })
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InvoiceLabels {
+    pub tax_rules: HashMap<Uuid, String>,
+    pub recipients: HashMap<Uuid, String>,
+    pub files: HashMap<Uuid, Vec<FileInfo>>,
+}
+
+impl InvoiceLabels {
+    pub fn tax_rule(&self, invoice: &Invoice) -> Option<&str> {
+        let id = invoice.issue()?.tax_rule_id;
+        self.tax_rules.get(&id).map(String::as_str)
+    }
+
+    pub fn recipient(&self, invoice: &Invoice) -> Option<&str> {
+        self.recipients.get(&invoice.id()).map(String::as_str)
+    }
+
+    pub fn files(&self, invoice: &Invoice) -> &[FileInfo] {
+        self.files
+            .get(&invoice.id())
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+}
+
+pub struct LabelSources<'a> {
+    pub invoices: &'a dyn InvoiceRepository,
+    pub tax_rules: &'a dyn TaxRuleRepository,
+    pub finance: &'a dyn FinanceDirectory,
+    pub partners: &'a dyn PartnerDirectory,
+}
+
+pub async fn load_labels(
+    sources: LabelSources<'_>,
+    company_id: Uuid,
+    invoices: &[Invoice],
+) -> Result<InvoiceLabels, UseCaseError> {
+    if invoices.is_empty() {
+        return Ok(InvoiceLabels::default());
+    }
+    let ids: Vec<Uuid> = invoices.iter().map(Invoice::id).collect();
+    let files = sources.invoices.files(company_id, &ids).await?;
+
+    let rule_ids = unique(
+        invoices
+            .iter()
+            .filter_map(|invoice| invoice.issue().map(|issue| issue.tax_rule_id))
+            .collect(),
+    );
+    let tax_rules = if rule_ids.is_empty() {
+        HashMap::new()
+    } else {
+        sources
+            .tax_rules
+            .find_many(company_id, &rule_ids)
+            .await?
+            .into_iter()
+            .map(|rule| (rule.id(), rule.name().to_string()))
+            .collect()
+    };
+
+    let sale_of: Vec<(Uuid, Uuid)> = invoices
+        .iter()
+        .filter(|invoice| invoice.issue().is_some())
+        .filter_map(|invoice| match invoice.operation() {
+            Some(InvoiceOperation::Sale(sale_id)) => Some((invoice.id(), sale_id)),
+            _ => None,
+        })
+        .collect();
+    let mut recipients = HashMap::new();
+    if !sale_of.is_empty() {
+        let sale_ids = unique(sale_of.iter().map(|(_, sale_id)| *sale_id).collect());
+        let buyers: HashMap<Uuid, Uuid> = sources
+            .finance
+            .sales(company_id, &sale_ids)
+            .await?
+            .into_iter()
+            .filter_map(|sale| sale.buyer_id.map(|buyer| (sale.id, buyer)))
+            .collect();
+        let names = partners(
+            sources.partners,
+            company_id,
+            buyers.values().copied().collect(),
+        )
+        .await?;
+        for (invoice_id, sale_id) in sale_of {
+            if let Some(partner) = buyers.get(&sale_id).and_then(|buyer| names.get(buyer)) {
+                recipients.insert(invoice_id, partner.name.clone());
+            }
+        }
+    }
+
+    Ok(InvoiceLabels {
+        tax_rules,
+        recipients,
+        files,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{
+        COMPANY_CNPJ, FARMER_CPF, access_key, date, document, received,
+    };
+    use crate::enterprise::entities::invoice::{Cancellation, IssuedDraft, SefazAnswer};
+    use crate::enterprise::value_objects::invoice::{IssueStatus, SefazStep};
+    use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+
+    #[test]
+    fn the_audited_invoice_names_its_personal_fields() {
+        let json = invoice_json(&received(Uuid::now_v7(), None));
+
+        for path in &PERSONAL_FIELDS[..3] {
+            assert!(json.pointer(path).is_some(), "{path}");
+        }
+        assert_eq!(json["direction"], "received");
+        assert_eq!(json["issue"], Value::Null);
+    }
+
+    #[test]
+    fn the_users_text_and_the_cancellation_reason_of_an_issued_note_are_personal() {
+        let mut invoice = Invoice::issued(IssuedDraft {
+            company_id: Uuid::now_v7(),
+            number: 1,
+            series: 1,
+            issuer_document: document(COMPANY_CNPJ),
+            issuer_name: "Cerealista Boa Safra Ltda".to_string(),
+            recipient_document: document(FARMER_CPF),
+            issued_on: date("2026-10-15"),
+            total: 6_500_000,
+            sale_id: Uuid::now_v7(),
+            environment: NfeEnvironment::Homologation,
+            tax_rule_id: Uuid::now_v7(),
+            additional_info: Some("Pedido do João".to_string()),
+        })
+        .unwrap();
+        invoice.sign(access_key(1)).unwrap();
+        invoice
+            .record_answer(SefazAnswer {
+                step: SefazStep::Transmission,
+                result: IssueStatus::Authorized,
+                code: "100".to_string(),
+                message: "Autorizado o uso da NF-e".to_string(),
+                reference: Some("141260000000001".to_string()),
+                answered_at: Utc::now(),
+            })
+            .unwrap();
+        invoice
+            .cancel(
+                Cancellation::new(
+                    "Venda desfeita a pedido do João",
+                    "141260000000002",
+                    Utc::now(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+
+        let json = invoice_json(&invoice);
+
+        for path in PERSONAL_FIELDS {
+            assert!(
+                json.pointer(path).is_some_and(|value| !value.is_null()),
+                "{path}"
+            );
+        }
+    }
+}
