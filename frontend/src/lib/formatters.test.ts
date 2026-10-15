@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   EMPTY_VALUE,
+  documentTypeLabel,
+  formatContact,
+  formatDocument,
+  formatPhone,
   formatCalendarDate,
   formatCount,
   formatDate,
@@ -173,5 +177,26 @@ describe("calendar dates given to the date-time formatters", () => {
     ["formatDateTimeText", formatDateTimeText],
   ])("%s refuses a date without a time instead of inventing one", (_name, format) => {
     expect(() => format("2026-10-14")).toThrow(RangeError);
+  });
+});
+
+describe("documents, phones, and contacts", () => {
+  it("names the document by its length", () => {
+    expect(documentTypeLabel("52998224725")).toBe("CPF");
+    expect(documentTypeLabel("11222333000181")).toBe("CNPJ");
+    expect(documentTypeLabel("12ABC34501DE35")).toBe("CNPJ");
+  });
+
+  it("masks documents and phones, with a dash when absent", () => {
+    expect(formatDocument("52998224725")).toBe("529.982.247-25");
+    expect(formatDocument("11222333000181")).toBe("11.222.333/0001-81");
+    expect(formatDocument(null)).toBe("—");
+    expect(formatPhone("+5514999991111")).toBe("(14) 99999-1111");
+    expect(formatPhone("")).toBe("—");
+  });
+
+  it("shows a contact as the person typed it", () => {
+    expect(formatContact("+5514999991111")).toBe("(14) 99999-1111");
+    expect(formatContact("ana@fazenda.com.br")).toBe("ana@fazenda.com.br");
   });
 });

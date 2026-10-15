@@ -8,6 +8,8 @@ import {
 } from "@/lib/session-gate";
 
 import {
+  ApiError,
+  INTERNAL_ERROR_MESSAGE,
   apiErrorFromResponse,
   networkError,
   sessionEndedError,
@@ -60,3 +62,10 @@ export function createApiClient(baseUrl: string) {
 }
 
 export const api = createApiClient(process.env.NEXT_PUBLIC_API_URL ?? "");
+
+export function dataOf<T>(result: { data?: T }): T {
+  if (result.data === undefined) {
+    throw new ApiError({ status: 500, code: "internal", message: INTERNAL_ERROR_MESSAGE });
+  }
+  return result.data;
+}

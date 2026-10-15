@@ -16,11 +16,16 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import {
+  errorMessage,
+  isApiError,
+  isHandledByTheShell,
+} from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 export const CANCEL_LABEL = "Cancelar";
+export const CLOSE_LABEL = "Fechar";
 
 export type ConfirmDialogProps = {
   open: boolean;
@@ -32,12 +37,12 @@ export type ConfirmDialogProps = {
   cancelLabel?: string;
   variant?: "destructive" | "default";
   confirmText?: string;
+  confirmTextLabel?: string;
   onConfirm: () => unknown;
   codes?: readonly string[];
+  blockingCodes?: Partial<Record<string, ReactNode>>;
   onCloseAutoFocus?: (event: Event) => void;
 };
-
-const UNAUTHENTICATED_STATUS = 401;
 
 function normalizeConfirmation(text: string): string {
   return text.trim().toLocaleLowerCase("pt-BR");
@@ -53,8 +58,10 @@ export function ConfirmDialog({
   cancelLabel = CANCEL_LABEL,
   variant = "destructive",
   confirmText,
+  confirmTextLabel,
   onConfirm,
   codes = [],
+  blockingCodes,
   onCloseAutoFocus,
 }: ConfirmDialogProps) {
   const confirmButton = useRef<HTMLButtonElement>(null);
@@ -62,6 +69,7 @@ export function ConfirmDialog({
   const inputId = useId();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState<{ hint: ReactNode } | null>(null);
   const [typed, setTyped] = useState("");
   const [wasOpen, setWasOpen] = useState(open);
   const returnFocus = useReturnFocus(onCloseAutoFocus);
@@ -70,15 +78,24 @@ export function ConfirmDialog({
     setWasOpen(open);
     if (open) {
       setError(null);
+      setBlocked(null);
       setTyped("");
       setPending(false);
     }
   }
 
+  const closeButton = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
     if (failures === 0) return;
-    const content = confirmButton.current?.closest("[role='alertdialog']");
-    if (!content?.contains(document.activeElement)) confirmButton.current?.focus();
+    const focusAfterError = () => {
+      const target = closeButton.current ?? confirmButton.current;
+      const content = target?.closest("[role='alertdialog']");
+      if (closeButton.current || !content?.contains(document.activeElement)) target?.focus();
+    };
+    focusAfterError();
+    const timer = window.setTimeout(focusAfterError, 0);
+    return () => window.clearTimeout(timer);
   }, [failures]);
 
   const matches =
@@ -101,9 +118,12 @@ export function ConfirmDialog({
     } catch (failure) {
       setPending(false);
       setFailures((count) => count + 1);
-      if (isApiError(failure) && codes.includes(failure.code)) {
+      if (isApiError(failure) && blockingCodes && failure.code in blockingCodes) {
         setError(failure.message);
-      } else if (!isApiError(failure) || failure.status !== UNAUTHENTICATED_STATUS) {
+        setBlocked({ hint: blockingCodes[failure.code] });
+      } else if (isApiError(failure) && codes.includes(failure.code)) {
+        setError(failure.message);
+      } else if (!isHandledByTheShell(failure)) {
         notify.error(errorMessage(failure));
       }
     }
@@ -124,9 +144,11 @@ export function ConfirmDialog({
             {description}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {confirmText !== undefined ? (
+        {confirmText !== undefined && !blocked ? (
           <Field>
-            <FieldLabel htmlFor={inputId}>Para confirmar, digite {confirmText}</FieldLabel>
+            <FieldLabel htmlFor={inputId}>
+              {confirmTextLabel ?? `Para confirmar, digite ${confirmText}`}
+            </FieldLabel>
             <Input
               id={inputId}
               value={typed}
@@ -146,22 +168,31 @@ export function ConfirmDialog({
         {error ? (
           <Alert variant="destructive" role="alert">
             <CircleAlert aria-hidden="true" />
-            <AlertDescription>{error}</AlertDescription>
+            <AlertDescription>
+              <p>{error}</p>
+              {blocked?.hint ? <p>{blocked.hint}</p> : null}
+            </AlertDescription>
           </Alert>
         ) : null}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>{cancelLabel}</AlertDialogCancel>
-          <PendingButton
-            ref={confirmButton}
-            type="button"
-            variant={variant}
-            pending={pending}
-            pendingLabel={pendingLabel ?? confirmLabel}
-            disabled={!matches}
-            onClick={() => void confirm()}
-          >
-            {confirmLabel}
-          </PendingButton>
+          {blocked ? (
+            <AlertDialogCancel ref={closeButton}>{CLOSE_LABEL}</AlertDialogCancel>
+          ) : (
+            <>
+              <AlertDialogCancel disabled={pending}>{cancelLabel}</AlertDialogCancel>
+              <PendingButton
+                ref={confirmButton}
+                type="button"
+                variant={variant}
+                pending={pending}
+                pendingLabel={pendingLabel ?? confirmLabel}
+                disabled={!matches}
+                onClick={() => void confirm()}
+              >
+                {confirmLabel}
+              </PendingButton>
+            </>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

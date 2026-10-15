@@ -1,0 +1,38 @@
+"use client";
+
+import { createContext, useContext, type ReactNode } from "react";
+
+import { hasPermission, type Membership } from "@/lib/permissions";
+
+import type { Company } from "./queries";
+
+export type ActiveCompany = {
+  company: Company;
+  membership: Membership & { member_id: string | null };
+};
+
+const ActiveCompanyContext = createContext<ActiveCompany | null>(null);
+
+export function ActiveCompanyProvider({
+  value,
+  children,
+}: {
+  value: ActiveCompany;
+  children: ReactNode;
+}) {
+  return (
+    <ActiveCompanyContext.Provider value={value}>{children}</ActiveCompanyContext.Provider>
+  );
+}
+
+export function useActiveCompany(): ActiveCompany | null {
+  return useContext(ActiveCompanyContext);
+}
+
+export function useCan(permission: string): boolean {
+  return hasPermission(useActiveCompany()?.membership, permission);
+}
+
+export function useIsOwner(): boolean {
+  return useActiveCompany()?.membership.role === "owner";
+}

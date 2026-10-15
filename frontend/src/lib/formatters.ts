@@ -1,11 +1,14 @@
 import { tz } from "@date-fns/tz";
 import { format, parseISO } from "date-fns";
 
+import { isPhoneContact, maskDocument, maskPhone, normalizeDocument } from "@/lib/masks";
+
 export const EMPTY_VALUE = "—";
 export const TIME_ZONE = "America/Sao_Paulo";
 export const MINUS_SIGN = "−";
 
 const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const CPF_LENGTH = 11;
 
 const currencyFormat = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -93,4 +96,22 @@ export function formatCalendarDate(value: string | null | undefined): string {
 
 export function toCalendarDate(instant: Date): string {
   return format(instant, "yyyy-MM-dd", { in: inSaoPaulo });
+}
+
+export function documentTypeLabel(value: string): "CPF" | "CNPJ" {
+  return normalizeDocument(value).length > CPF_LENGTH ? "CNPJ" : "CPF";
+}
+
+export function formatDocument(value: string | null | undefined): string {
+  if (!value) return EMPTY_VALUE;
+  return maskDocument(value);
+}
+
+export function formatPhone(value: string | null | undefined): string {
+  if (!value) return EMPTY_VALUE;
+  return maskPhone(value);
+}
+
+export function formatContact(contact: string): string {
+  return isPhoneContact(contact) ? maskPhone(contact) : contact;
 }

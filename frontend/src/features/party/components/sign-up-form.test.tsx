@@ -1,0 +1,224 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { PublicFlowProvider } from "@/lib/public-flow";
+import { aUser, errorBody } from "@/test/factories";
+import { FlowProbe, flowOf } from "@/test/flow-probe";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation, router } from "@/test/navigation";
+import { renderWithProviders } from "@/test/render";
+
+import { SignUpForm } from "./sign-up-form";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+function renderForm(returnPath: string | null = null) {
+  return renderWithProviders(
+    <PublicFlowProvider>
+      <SignUpForm returnPath={returnPath} />
+      <FlowProbe />
+    </PublicFlowProvider>,
+  );
+}
+
+const field = (name: string) => screen.getByRole("textbox", { name });
+
+async function fillValid() {
+  await userEvent.type(field("Nome completo"), "Ana Souza");
+  await userEvent.type(field("CPF ou CNPJ"), "529.982.247-25");
+  await userEvent.type(field("E-mail"), "Ana@Fazenda.com.br");
+  await userEvent.type(field("Celular"), "14999991111");
+}
+
+function registering() {
+  const sent: unknown[] = [];
+  server.use(
+    http.post("/users", async ({ request, response }) => {
+      sent.push(await request.json());
+      return response(201).json({ data: aUser({ confirmed_at: null }) });
+    }),
+  );
+  return sent;
+}
+
+describe("SignUpForm", () => {
+  beforeEach(() => resetNavigation());
+
+  it("shows the fields with their helpers and WhatsApp chosen", () => {
+    renderForm("/parceiros");
+
+    expect(screen.getByRole("heading", { level: 1, name: "Criar conta" })).toBeInTheDocument();
+    expect(field("Nome completo")).toHaveFocus();
+    expect(field("CPF ou CNPJ")).toHaveAccessibleDescription(
+      "Pessoa física usa CPF; pessoa jurídica usa CNPJ.",
+    );
+    expect(field("Celular")).toHaveAccessibleDescription(
+      "Também é onde o código chega, se você escolher WhatsApp.",
+    );
+    const group = screen.getByRole("group", { name: "Receber o código por" });
+    expect(within(group).getByRole("radio", { name: "WhatsApp" })).toBeChecked();
+    expect(within(group).getByRole("radio", { name: "E-mail" })).not.toBeChecked();
+    expect(screen.getByRole("link", { name: "Entrar" })).toHaveAttribute(
+      "href",
+      "/entrar?retorno=%2Fparceiros",
+    );
+  });
+
+  it("shows where the code goes once the contact is valid", async () => {
+    renderForm();
+
+    await userEvent.type(field("Celular"), "14999991111");
+    await userEvent.type(field("E-mail"), "ana@fazenda.com.br");
+
+    expect(screen.getByRole("radio", { name: "WhatsApp" })).toHaveAccessibleDescription(
+      "Enviar para (14) 99999-1111",
+    );
+    expect(screen.getByRole("radio", { name: "E-mail" })).toHaveAccessibleDescription(
+      "Enviar para ana@fazenda.com.br",
+    );
+  });
+
+  it("validates every field and focuses the first invalid", async () => {
+    renderForm();
+
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    expect(await screen.findByText("Informe seu nome.")).toBeInTheDocument();
+    expect(screen.getByText("Informe um CPF ou CNPJ.")).toBeInTheDocument();
+    expect(screen.getByText("Informe seu e-mail.")).toBeInTheDocument();
+    expect(screen.getByText("Informe o celular com DDD.")).toBeInTheDocument();
+    expect(field("Nome completo")).toHaveFocus();
+  });
+
+  it("says what is wrong with the document, e-mail, and phone", async () => {
+    renderForm();
+
+    await userEvent.type(field("CPF ou CNPJ"), "111.111.111-11");
+    await userEvent.type(field("E-mail"), "ana.fazenda");
+    await userEvent.type(field("Celular"), "0499999");
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    expect(await screen.findByText("CPF inválido. Confira os números.")).toBeInTheDocument();
+    expect(screen.getByText("Confira o e-mail. Exemplo: nome@empresa.com.br.")).toBeInTheDocument();
+    expect(screen.getByText("Informe o celular com DDD.")).toBeInTheDocument();
+  });
+
+  it("creates the account and goes to /confirmar with the chosen contact and the other one", async () => {
+    const sent = registering();
+    renderForm("/parceiros");
+
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/confirmar?retorno=%2Fparceiros"));
+    expect(sent).toEqual([
+      {
+        name: "Ana Souza",
+        document: "52998224725",
+        email: "ana@fazenda.com.br",
+        phone: "+5514999991111",
+        confirmation_channel: "whatsapp",
+      },
+    ]);
+    expect(flowOf(screen.getByTestId("flow"))).toEqual({
+      contact: "+5514999991111",
+      purpose: "sign_up",
+      alternate: "ana@fazenda.com.br",
+      codeRequestedAt: 0,
+    });
+  });
+
+  it("sends the code by e-mail when chosen", async () => {
+    const sent = registering();
+    renderForm();
+
+    await fillValid();
+    await userEvent.click(screen.getByRole("radio", { name: "E-mail" }));
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/confirmar"));
+    expect(sent[0]).toMatchObject({ confirmation_channel: "email" });
+    expect(flowOf(screen.getByTestId("flow"))).toMatchObject({
+      contact: "ana@fazenda.com.br",
+      alternate: "+5514999991111",
+    });
+  });
+
+  it.each([
+    ["email_in_use", "Este e-mail já está em uso por outra conta.", "E-mail"],
+    ["phone_in_use", "Este telefone já está em uso por outra conta.", "Celular"],
+    ["document_in_use", "Este CPF ou CNPJ já está em uso por outra conta.", "CPF ou CNPJ"],
+  ])("puts the 409 %s under its field with the way to sign in", async (code, message, label) => {
+    server.use(http.post("/users", ({ response }) => response(409).json(errorBody(code, message))));
+    renderForm();
+
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    await waitFor(() => expect(field(label)).toHaveFocus());
+    expect(field(label)).toHaveAttribute("aria-invalid", "true");
+    expect(field(label)).toHaveAccessibleDescription(
+      `${message} Se a conta é sua e ainda não foi confirmada, use Entrar para receber um novo código.`,
+    );
+  });
+
+  it("puts a 422 invalid under the field it names", async () => {
+    server.use(
+      http.post("/users", ({ response }) =>
+        response(422).json(errorBody("invalid", "O nome tem caracteres inválidos.", "name")),
+      ),
+    );
+    renderForm();
+
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    await waitFor(() =>
+      expect(field("Nome completo")).toHaveAccessibleDescription("O nome tem caracteres inválidos."),
+    );
+  });
+
+  it("shows a 429 and a network failure in an alert", async () => {
+    server.use(
+      http.post("/users", ({ response }) =>
+        response(429).json(errorBody("too_many_requests", "Muitas tentativas. Aguarde um minuto.")),
+      ),
+    );
+    renderForm();
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Muitas tentativas. Aguarde um minuto.");
+
+    server.use(http.post("/users", () => HttpResponse.error()));
+    await userEvent.type(field("Nome completo"), " ");
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Sem conexão com o servidor. Confira a internet e tente de novo.",
+      ),
+    );
+  });
+
+  it("shows the pending label while creating", async () => {
+    let release: () => void = () => undefined;
+    server.use(
+      http.post("/users", async ({ response }) => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return response(201).json({ data: aUser() });
+      }),
+    );
+    renderForm();
+
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    expect(await screen.findByRole("button", { name: "Criando conta…" })).toBeDisabled();
+    release();
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+  });
+});

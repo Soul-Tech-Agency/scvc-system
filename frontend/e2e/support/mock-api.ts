@@ -1,0 +1,113 @@
+import type { Page, Request } from "@playwright/test";
+
+import { aCompany, aSession, aUser, errorBody, pageOf } from "@/test/factories";
+
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+
+export type Reply = { status: number; body?: unknown };
+export type Handler = (request: Request, params: string[]) => Reply | Promise<Reply>;
+export type Handlers = Record<string, Handler>;
+
+function matches(pattern: string, path: string): string[] | null {
+  const expected = pattern.split("/");
+  const actual = path.split("/");
+  if (expected.length !== actual.length) return null;
+  const params: string[] = [];
+  for (let index = 0; index < expected.length; index += 1) {
+    if (expected[index] === "*") params.push(actual[index]);
+    else if (expected[index] !== actual[index]) return null;
+  }
+  return params;
+}
+
+export async function mockApi(page: Page, handlers: Handlers): Promise<string[]> {
+  const calls: string[] = [];
+  await page.route(`${API_URL}/**`, async (route) => {
+    const request = route.request();
+    const origin = request.headers().origin ?? "";
+    const cors = {
+      "access-control-allow-origin": origin,
+      "access-control-allow-credentials": "true",
+      "access-control-allow-headers": "content-type, x-company-id",
+      "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
+    };
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    const path = new URL(request.url()).pathname;
+    calls.push(`${request.method()} ${path}`);
+    let reply: Reply = { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
+    for (const [key, handler] of Object.entries(handlers)) {
+      const [method, pattern] = key.split(" ");
+      const params = method === request.method() ? matches(pattern, path) : null;
+      if (params) {
+        reply = await handler(request, params);
+        break;
+      }
+    }
+    await route.fulfill({
+      status: reply.status,
+      headers: { ...cors, "content-type": "application/json" },
+      body: reply.body === undefined ? "" : JSON.stringify(reply.body),
+    });
+  });
+  return calls;
+}
+
+export const owner = aCompany({ id: "c1" });
+export const farm = aCompany({
+  id: "c2",
+  name: "Fazenda Santa Luzia",
+  kind: "farm",
+  document: "52998224725",
+  membership: { member_id: "m2", role: "restricted", permissions: [] },
+});
+
+export function signedIn({
+  companies = [owner, farm],
+  user = aUser(),
+}: { companies?: ReturnType<typeof aCompany>[]; user?: ReturnType<typeof aUser> } = {}): Handlers {
+  let ended = false;
+  const end = () => {
+    ended = true;
+  };
+  return {
+    "GET /me": () =>
+      ended
+        ? { status: 401, body: errorBody("unauthenticated", "Sua sessão terminou. Entre de novo para continuar.") }
+        : { status: 200, body: { data: user } },
+    "GET /companies": () => ({ status: 200, body: pageOf(companies) }),
+    "GET /company": (request) => {
+      const company = companies.find((item) => item.id === request.headers()["x-company-id"]);
+      return company
+        ? { status: 200, body: { data: company } }
+        : { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
+    },
+    "DELETE /auth/sessions/current": () => {
+      end();
+      return { status: 200, body: { data: aSession() } };
+    },
+    "DELETE /auth/sessions": () => {
+      end();
+      return { status: 200, body: { data: [aSession()] } };
+    },
+  };
+}
+
+export const signedOut: Handlers = {
+  "GET /me": () => ({
+    status: 401,
+    body: errorBody("unauthenticated", "Sua sessão terminou. Entre de novo para continuar."),
+  }),
+};
+
+export async function storeActiveCompany(page: Page, companyId: string): Promise<void> {
+  await page.addInitScript((id) => window.localStorage.setItem("active_company_id", id), companyId);
+}
+
+export async function horizontalOverflow(page: Page): Promise<number> {
+  return page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+}

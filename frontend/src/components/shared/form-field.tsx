@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleAlert } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, type ReactNode } from "react";
 import {
   Controller,
   type Control,
@@ -17,6 +17,7 @@ import {
   FieldError,
   FieldLabel,
 } from "@/components/ui/field";
+import { afterPointerRelease, watchPointer } from "@/lib/after-pointer-release";
 import { cn } from "@/lib/utils";
 
 export const OPTIONAL_MARK = "(opcional)";
@@ -48,6 +49,8 @@ export type FormFieldProps<
   optional?: boolean;
   hideLabel?: boolean;
   description?: ReactNode;
+  errorHint?: (type: string) => ReactNode;
+  note?: ReactNode;
   className?: string;
   render: (props: FormFieldRenderProps<TFieldValues, TName>) => ReactNode;
 };
@@ -98,12 +101,18 @@ export function FormField<
   optional = false,
   hideLabel = false,
   description,
+  errorHint,
+  note,
   className,
   render,
 }: FormFieldProps<TFieldValues, TName, TTransformed>) {
   const id = useId();
   const descriptionId = `${id}-description`;
   const errorId = `${id}-error`;
+  const errorHintId = `${id}-error-hint`;
+  const noteId = `${id}-note`;
+
+  useEffect(watchPointer, []);
 
   return (
     <Controller
@@ -112,18 +121,22 @@ export function FormField<
       render={({ field, fieldState }) => {
         const message = fieldState.error?.message;
         const invalid = Boolean(message);
-        const describedBy = invalid
-          ? errorId
-          : description
-            ? descriptionId
-            : undefined;
+        const hint = invalid && errorHint ? errorHint(fieldState.error?.type ?? "") : null;
+        const describedBy =
+          [
+            invalid ? errorId : description ? descriptionId : null,
+            hint ? errorHintId : null,
+            note ? noteId : null,
+          ]
+            .filter(Boolean)
+            .join(" ") || undefined;
         return (
           <Field data-invalid={invalid || undefined} className={className}>
             <FieldLabel htmlFor={id} className={cn(hideLabel && "sr-only")}>
               <FieldLabelText label={label} optional={optional} />
             </FieldLabel>
             {render({
-              field,
+              field: { ...field, onBlur: () => afterPointerRelease(field.onBlur) },
               fieldState,
               controlProps: {
                 id,
@@ -137,6 +150,10 @@ export function FormField<
             ) : description ? (
               <FieldDescription id={descriptionId}>{description}</FieldDescription>
             ) : null}
+            {hint ? (
+              <FieldDescription id={errorHintId}>{hint}</FieldDescription>
+            ) : null}
+            {note ? <FieldDescription id={noteId}>{note}</FieldDescription> : null}
           </Field>
         );
       }}

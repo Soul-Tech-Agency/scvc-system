@@ -3,6 +3,7 @@ import type { components } from "./schema";
 type ErrorDetail = components["schemas"]["ErrorDetail"];
 
 export const NETWORK_ERROR_CODE = "network";
+export const COMPANY_REQUIRED_CODE = "company_required";
 export const NETWORK_ERROR_MESSAGE =
   "Sem conexão com o servidor. Confira a internet e tente de novo.";
 export const INTERNAL_ERROR_MESSAGE = "Erro interno. Tente novamente.";
@@ -94,6 +95,14 @@ export function networkError(): ApiError {
 
 export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
+}
+
+export function isCompanyRequired(error: unknown): boolean {
+  return isApiError(error) && error.status === 400 && error.code === COMPANY_REQUIRED_CODE;
+}
+
+export function isHandledByTheShell(error: unknown): boolean {
+  return isApiError(error) && (error.status === 401 || isCompanyRequired(error));
 }
 
 export function errorMessage(error: unknown): string {

@@ -37,3 +37,9 @@ export function sessionLostHref(location: {
   if (isPublicPath(location.pathname)) return null;
   return signInHref(`${location.pathname}${location.search}`, "sessao");
 }
+
+export function withReturnPath(path: string, returnPath: string | null | undefined): string {
+  const safePath = safeReturnPath(returnPath);
+  if (!safePath || safePath === "/") return path;
+  return `${path}?${new URLSearchParams({ retorno: safePath }).toString()}`;
+}

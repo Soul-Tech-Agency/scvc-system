@@ -3,7 +3,10 @@ import type { z } from "zod";
 
 import {
   cepSchema,
+  contactSchema,
   dateSchema,
+  emailSchema,
+  nameSchema,
   documentSchema,
   moneySchema,
   optionalCepSchema,
@@ -125,6 +128,81 @@ describe("dateSchema", () => {
   it("accepts a custom required message", () => {
     expect(messageOf(dateSchema({ requiredMessage: "Informe o vencimento." }), "")).toBe(
       "Informe o vencimento.",
+    );
+  });
+});
+
+describe("nameSchema", () => {
+  const schema = nameSchema({ requiredMessage: "Informe seu nome." });
+
+  it("trims the name", () => {
+    expect(schema.parse("  Ana Souza ")).toBe("Ana Souza");
+  });
+
+  it("mirrors the backend's rules for names", () => {
+    expect(messageOf(schema, "   ")).toBe("Informe seu nome.");
+    expect(messageOf(schema, "Ana\nSouza")).toBe("O nome tem caracteres inválidos.");
+    expect(messageOf(schema, "a".repeat(201))).toBe("O nome deve ter no máximo 200 caracteres.");
+    expect(schema.parse("ã".repeat(200))).toHaveLength(200);
+  });
+});
+
+describe("emailSchema", () => {
+  it("sends the e-mail trimmed and in lowercase", () => {
+    expect(emailSchema().parse("  Ana@Fazenda.com.BR ")).toBe("ana@fazenda.com.br");
+  });
+
+  it("says what is wrong", () => {
+    expect(messageOf(emailSchema(), "")).toBe("Informe seu e-mail.");
+    expect(messageOf(emailSchema(), "ana.fazenda.com")).toBe(
+      "Confira o e-mail. Exemplo: nome@empresa.com.br.",
+    );
+    expect(messageOf(emailSchema(), "ana @fazenda.com")).toBe(
+      "Confira o e-mail. Exemplo: nome@empresa.com.br.",
+    );
+  });
+});
+
+describe("contactSchema", () => {
+  it("sends an e-mail in lowercase and a phone with +55", () => {
+    expect(contactSchema().parse("Ana@Fazenda.com.br")).toBe("ana@fazenda.com.br");
+    expect(contactSchema().parse("(14) 99999-1111")).toBe("+5514999991111");
+    expect(contactSchema().parse("+55 14 99999-1111")).toBe("+5514999991111");
+  });
+
+  it("treats a value with @ as an e-mail, even when it starts with a digit or +", () => {
+    expect(contactSchema().parse("123joao@fazenda.com.br")).toBe("123joao@fazenda.com.br");
+    expect(contactSchema().parse("+ana@fazenda.com.br")).toBe("+ana@fazenda.com.br");
+  });
+
+  it("uses the sign-in messages, by the rule that a value without @ is a phone", () => {
+    expect(messageOf(contactSchema(), "  ")).toBe("Informe seu e-mail ou celular.");
+    expect(messageOf(contactSchema(), "ana@")).toBe(
+      "Confira o e-mail. Exemplo: nome@empresa.com.br.",
+    );
+    expect(messageOf(contactSchema(), "ana")).toBe("Confira o celular. Exemplo: (14) 99999-9999.");
+    expect(messageOf(contactSchema(), "(")).toBe(
+      "Informe o celular com DDD. Exemplo: (14) 99999-9999.",
+    );
+    expect(messageOf(contactSchema(), "(14) 9999")).toBe(
+      "Informe o celular com DDD. Exemplo: (14) 99999-9999.",
+    );
+    expect(messageOf(contactSchema(), "(04) 99999-1111")).toBe(
+      "Confira o celular. Exemplo: (14) 99999-9999.",
+    );
+    expect(messageOf(contactSchema(), "+44 20 7946 0958")).toBe(
+      "Confira o celular. Exemplo: (14) 99999-9999.",
+    );
+  });
+});
+
+describe("phoneSchema with a screen's own required message", () => {
+  it("uses it for an empty and for a short number", () => {
+    const schema = phoneSchema({ requiredMessage: "Informe o celular com DDD." });
+    expect(messageOf(schema, "")).toBe("Informe o celular com DDD.");
+    expect(messageOf(schema, "(14) 9999")).toBe("Informe o celular com DDD.");
+    expect(messageOf(schema, "(04) 99999-1111")).toBe(
+      "Confira o telefone. Exemplo: (14) 99999-9999.",
     );
   });
 });

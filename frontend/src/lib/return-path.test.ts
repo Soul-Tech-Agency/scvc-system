@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   isPublicPath,
+  withReturnPath,
   safeReturnPath,
   sessionLostHref,
   signInHref,
@@ -66,5 +67,19 @@ describe("sessionLostHref", () => {
   it("does nothing on the public pages", () => {
     expect(sessionLostHref({ pathname: "/entrar", search: "" })).toBeNull();
     expect(sessionLostHref({ pathname: "/confirmar", search: "" })).toBeNull();
+  });
+});
+
+describe("withReturnPath", () => {
+  it("keeps a relative return path in retorno", () => {
+    expect(withReturnPath("/cadastro", "/parceiros?busca=joao")).toBe(
+      "/cadastro?retorno=%2Fparceiros%3Fbusca%3Djoao",
+    );
+  });
+
+  it("drops an unsafe, empty, or home return path", () => {
+    expect(withReturnPath("/cadastro", "//evil.example")).toBe("/cadastro");
+    expect(withReturnPath("/cadastro", null)).toBe("/cadastro");
+    expect(withReturnPath("/cadastro", "/")).toBe("/cadastro");
   });
 });

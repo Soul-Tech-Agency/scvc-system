@@ -4,6 +4,7 @@ import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
+import { requestCompanyChoice } from "@/lib/company-required";
 import { createQueryClient } from "@/lib/query-client";
 import { sessionLostHref } from "@/lib/return-path";
 import { closeSessionGate, openSessionGate } from "@/lib/session-gate";
@@ -20,6 +21,7 @@ export function QueryProvider({ children }: { children: ReactNode }) {
         client.clear();
         router.replace(href);
       },
+      onCompanyRequired: requestCompanyChoice,
     });
     return client;
   });

@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
-    "api:types": "openapi-typescript ../backend/openapi.json -o src/lib/api/schema.ts"
+    "api:types": "node scripts/api-types.mjs"
   },
   "packageManager": "pnpm@10.26.1",
   "dependencies": {

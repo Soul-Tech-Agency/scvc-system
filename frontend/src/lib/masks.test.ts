@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   maskCep,
+  isPhoneContact,
+  isPhoneLike,
+  contactKind,
+  displayContact,
+  editContact,
+  toApiContact,
   maskCnpj,
   maskCpf,
   maskDate,
@@ -164,5 +170,60 @@ describe("maskDate", () => {
     expect(maskDate("141")).toBe("14/1");
     expect(maskDate("14102026")).toBe("14/10/2026");
     expect(maskDate("14/10/2026 10:00")).toBe("14/10/2026");
+  });
+});
+
+describe("contact", () => {
+  it("behaves as a phone while it starts with a digit, ( or + and has only phone characters", () => {
+    expect(isPhoneLike("1")).toBe(true);
+    expect(isPhoneLike("(")).toBe(true);
+    expect(isPhoneLike("+55")).toBe(true);
+    expect(isPhoneLike("(14) 99999-1111")).toBe(true);
+    expect(isPhoneLike("123joao")).toBe(false);
+    expect(isPhoneLike("ana")).toBe(false);
+    expect(isPhoneLike("")).toBe(false);
+  });
+
+  it("turns a masked phone back into what was typed when it becomes an e-mail", () => {
+    expect(editContact("123", "(12) 3j")).toBe("123j");
+  });
+
+  it("masks a phone and leaves an e-mail as typed", () => {
+    expect(displayContact("14999991111")).toBe("(14) 99999-1111");
+    expect(displayContact("+")).toBe("+");
+    expect(displayContact("9-")).toBe("(9");
+    expect(displayContact("Ana@Fazenda.com")).toBe("Ana@Fazenda.com");
+  });
+
+  it("keeps what was typed when a masked phone becomes an e-mail", () => {
+    expect(editContact("12", "(12.")).toBe("12.");
+    expect(editContact("9-", "(9l")).toBe("9-l");
+    expect(editContact("2022", "(20) 22.")).toBe("2022.");
+    expect(editContact("joao-silva@x.co", "joao-silva@x.com")).toBe("joao-silva@x.com");
+  });
+
+  it("edits a masked phone by its digits, at the end and in the middle", () => {
+    expect(editContact("149", "(14) ")).toBe("14");
+    expect(editContact("149", "(14 9")).toBe("149");
+    expect(editContact("14999991111", "(14) 9999-1111")).toBe("1499991111");
+    expect(editContact("+5514999991111", "(14) 99999-111")).toBe("+551499999111");
+  });
+
+  it("classifies a contact by its @, and a text with letters and no @ as neither yet", () => {
+    expect(contactKind("")).toBe("empty");
+    expect(contactKind("1ana@x.com")).toBe("email");
+    expect(contactKind("(14) 9999")).toBe("phone");
+    expect(contactKind("ana")).toBe("unknown");
+  });
+
+  it("turns the contact into the API's form", () => {
+    expect(toApiContact(" (14) 99999-1111 ")).toBe("+5514999991111");
+    expect(toApiContact(" Ana@Fazenda.com ")).toBe("ana@fazenda.com");
+    expect(toApiContact("  ")).toBe("");
+    expect(toApiContact("123Joao@Fazenda.com")).toBe("123joao@fazenda.com");
+    expect(toApiContact("+Ana@Fazenda.com")).toBe("+ana@fazenda.com");
+    expect(isPhoneContact("+5514999991111")).toBe(true);
+    expect(isPhoneContact("ana@fazenda.com")).toBe(false);
+    expect(isPhoneContact("+ana@fazenda.com")).toBe(false);
   });
 });

@@ -7,6 +7,7 @@ import {
   useState,
   type FormEvent,
   type FormHTMLAttributes,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import {
@@ -82,6 +83,25 @@ type AfterSubmit<TFieldValues extends FieldValues> =
   | { kind: "alert" }
   | { kind: "invalid" }
   | { kind: "restore"; element: HTMLElement | null };
+
+const blobIds = new WeakMap<Blob, number>();
+let lastBlobId = 0;
+
+function blobId(blob: Blob): number {
+  let id = blobIds.get(blob);
+  if (id === undefined) {
+    lastBlobId += 1;
+    id = lastBlobId;
+    blobIds.set(blob, id);
+  }
+  return id;
+}
+
+function snapshotOf(values: unknown): string {
+  return JSON.stringify(values, (_key, value: unknown) =>
+    value instanceof Blob ? { blob: blobId(value) } : value,
+  );
+}
 
 const FORM_CONTROL =
   'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), [role="checkbox"]:not([disabled]), [role="radio"]:not([disabled]), [role="combobox"]:not([disabled])';
@@ -160,7 +180,7 @@ export function Form<
   }, [shouldWarn]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    const current = JSON.stringify(form.getValues());
+    const current = snapshotOf(form.getValues());
     if (running.current || savedValues.current === current) {
       event.preventDefault();
       return;
@@ -190,7 +210,7 @@ export function Form<
       },
     );
     await submit(event).catch(() => undefined);
-    const afterSave = JSON.stringify(form.getValues());
+    const afterSave = snapshotOf(form.getValues());
     savedValues.current = saved && afterSave === current ? afterSave : null;
     if (saved) {
       form.reset(form.getValues(), {
@@ -204,9 +224,21 @@ export function Form<
     running.current = false;
   };
 
+  const keepFocusWhileSubmitting = (event: MouseEvent<HTMLFormElement>) => {
+    if (event.target instanceof Element && event.target.closest('button[type="submit"]')) {
+      event.preventDefault();
+    }
+  };
+
   return (
     <FormProvider {...form}>
-      <form ref={formElement} noValidate onSubmit={handleSubmit} {...props}>
+      <form
+        ref={formElement}
+        noValidate
+        onSubmit={handleSubmit}
+        onMouseDown={keepFocusWhileSubmitting}
+        {...props}
+      >
         <fieldset
           disabled={isSubmitting}
           className={cn(

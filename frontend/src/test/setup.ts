@@ -3,6 +3,8 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeEach } from "vitest";
 
+import { openSessionGate } from "@/lib/session-gate";
+
 import { installMatchMedia, setViewportWidth } from "./match-media";
 import { server } from "./msw/server";
 
@@ -32,6 +34,7 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   window.localStorage.clear();
+  openSessionGate();
   document.cookie = "sidebar_state=; max-age=0; path=/";
 });
 

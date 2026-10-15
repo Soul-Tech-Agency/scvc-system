@@ -1,12 +1,13 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 
-import { ApiError } from "@/lib/api/api-error";
+import { ApiError, isCompanyRequired } from "@/lib/api/api-error";
 
 export const DEFAULT_STALE_TIME = 30_000;
 const MAX_RETRIES = 2;
 
 type CreateQueryClientOptions = {
   onUnauthenticated: () => void;
+  onCompanyRequired?: () => void;
 };
 
 export function isUnauthenticated(error: unknown): boolean {
@@ -21,9 +22,11 @@ export function shouldRetry(failureCount: number, error: unknown): boolean {
 
 export function createQueryClient({
   onUnauthenticated,
+  onCompanyRequired,
 }: CreateQueryClientOptions): QueryClient {
   const handleError = (error: unknown) => {
     if (isUnauthenticated(error)) onUnauthenticated();
+    else if (isCompanyRequired(error)) onCompanyRequired?.();
   };
 
   return new QueryClient({

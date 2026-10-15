@@ -345,3 +345,78 @@ describe("ConfirmDialog opened from a row menu", () => {
     await waitFor(() => expect(screen.getByRole("table", { name: "Lista de parceiros" })).toHaveFocus());
   });
 });
+
+describe("ConfirmDialog, a rule that blocks the action", () => {
+  const lastOwner = new ApiError({
+    status: 422,
+    code: "last_owner",
+    message: "A companhia precisa ter pelo menos um dono.",
+  });
+
+  it("shows the API's message and the way out, leaving only Fechar", async () => {
+    render(
+      <Harness
+        onConfirm={() => Promise.reject(lastOwner)}
+        blockingCodes={{ last_owner: "Torne outra pessoa dona antes, ou apague a companhia." }}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("A companhia precisa ter pelo menos um dono.");
+    expect(alert).toHaveTextContent("Torne outra pessoa dona antes, ou apague a companhia.");
+    expect(screen.queryByRole("button", { name: "Remover" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancelar" })).not.toBeInTheDocument();
+    const close = screen.getByRole("button", { name: "Fechar" });
+    await waitFor(() => expect(close).toHaveFocus());
+
+    await userEvent.click(close);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("starts fresh when opened again", async () => {
+    render(<Harness onConfirm={() => Promise.reject(lastOwner)} blockingCodes={{ last_owner: null }} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Fechar" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+
+    expect(screen.getByRole("button", { name: "Remover" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("labels the strong field with the screen's own words", async () => {
+    render(
+      <Harness
+        onConfirm={vi.fn()}
+        confirmText="Cerealista Boa Safra"
+        confirmTextLabel="Para confirmar, digite o nome da companhia"
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+
+    const field = screen.getByRole("textbox", { name: "Para confirmar, digite o nome da companhia" });
+    expect(screen.getByRole("button", { name: "Remover" })).toBeDisabled();
+    await userEvent.type(field, "cerealista boa safra ");
+    expect(screen.getByRole("button", { name: "Remover" })).toBeEnabled();
+  });
+
+  it("leaves company_required to the company picker, without a toast", async () => {
+    const error = vi.spyOn(notify, "error");
+    render(
+      <Harness
+        onConfirm={() =>
+          Promise.reject(new ApiError({ status: 400, code: "company_required", message: "Escolha." }))
+        }
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remover" })).toBeEnabled());
+    expect(error).not.toHaveBeenCalled();
+  });
+});

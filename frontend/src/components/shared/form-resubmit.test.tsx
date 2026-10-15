@@ -146,7 +146,7 @@ describe("a form after a successful save, more cases", () => {
     }
   });
 
-  it.fails("DEFECT (latent): saves again when only a file value changes, because a File has no JSON form", async () => {
+  it("saves again when only a file value changes", async () => {
     const onSave = vi.fn();
     function WithFile() {
       const form = useForm<{ name: string; file: File | null }>({ defaultValues: { name: "Maria", file: null } });

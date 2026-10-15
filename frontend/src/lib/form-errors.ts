@@ -1,6 +1,10 @@
 import type { FieldValues, Path, UseFormReturn } from "react-hook-form";
 
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import {
+  errorMessage,
+  isApiError,
+  isHandledByTheShell,
+} from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
 export const FORM_ALERT_ERROR = "root.api";
@@ -14,6 +18,7 @@ export type ApiErrorTarget<TFieldValues extends FieldValues> =
 export type ApiErrorOptions<TFieldValues extends FieldValues> = {
   fields?: Partial<Record<string, Path<TFieldValues>>>;
   codes?: Partial<Record<string, ApiErrorTarget<TFieldValues>>>;
+  fallback?: ApiErrorTarget<TFieldValues>;
 };
 
 type FormErrorApi<TFieldValues extends FieldValues> = Pick<
@@ -23,7 +28,6 @@ type FormErrorApi<TFieldValues extends FieldValues> = Pick<
 
 const INVALID_STATUS = 422;
 const INVALID_CODE = "invalid";
-const UNAUTHENTICATED_STATUS = 401;
 
 function hasPath(values: unknown, path: string): boolean {
   let current: unknown = values;
@@ -52,14 +56,14 @@ export function apiErrorTarget<TFieldValues extends FieldValues>(
   error: unknown,
   options: ApiErrorOptions<TFieldValues> = {},
 ): ApiErrorTarget<TFieldValues> {
-  if (!isApiError(error)) return "toast";
-  if (error.status === UNAUTHENTICATED_STATUS) return "none";
+  if (!isApiError(error)) return options.fallback ?? "toast";
+  if (isHandledByTheShell(error)) return "none";
   const byCode = options.codes?.[error.code];
   if (byCode) return byCode;
   if (error.status === INVALID_STATUS && error.code === INVALID_CODE) {
     return fieldOf(form, error.field, options) ?? "alert";
   }
-  return "toast";
+  return options.fallback ?? "toast";
 }
 
 export function applyApiError<TFieldValues extends FieldValues>(

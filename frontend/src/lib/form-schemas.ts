@@ -1,6 +1,13 @@
 import { z } from "zod";
 
-import { normalizeCep, normalizeDocument, toApiPhone } from "@/lib/masks";
+import {
+  contactKind,
+  normalizeCep,
+  normalizeDocument,
+  onlyDigits,
+  toApiContact,
+  toApiPhone,
+} from "@/lib/masks";
 import {
   checkDocument,
   checkPhone,
@@ -49,6 +56,25 @@ export const DOCUMENT_MESSAGES = {
 export const PHONE_MESSAGES = {
   required: "Informe o telefone com DDD.",
   invalid: "Confira o telefone. Exemplo: (14) 99999-9999.",
+};
+
+export const NAME_MAX_LENGTH = 200;
+
+export const NAME_MESSAGES = {
+  invalid: "O nome tem caracteres inválidos.",
+  tooLong: "O nome deve ter no máximo 200 caracteres.",
+};
+
+export const EMAIL_MESSAGES = {
+  required: "Informe seu e-mail.",
+  invalid: "Confira o e-mail. Exemplo: nome@empresa.com.br.",
+};
+
+export const CONTACT_MESSAGES = {
+  required: "Informe seu e-mail ou celular.",
+  email: EMAIL_MESSAGES.invalid,
+  phone: "Informe o celular com DDD. Exemplo: (14) 99999-9999.",
+  phoneInvalid: "Confira o celular. Exemplo: (14) 99999-9999.",
 };
 
 export const CEP_MESSAGES = {
@@ -155,21 +181,82 @@ export function optionalDocumentSchema({ requiredMessage = DOCUMENT_MESSAGES.req
   );
 }
 
-function phoneProblem(value: string): string | null {
-  const check = checkPhone(value);
-  if (check === "short") return PHONE_MESSAGES.required;
-  if (check === "invalid") return PHONE_MESSAGES.invalid;
-  return null;
+function phoneProblem(shortMessage: string) {
+  return (value: string): string | null => {
+    const check = checkPhone(value);
+    if (check === "short") return shortMessage;
+    if (check === "invalid") return PHONE_MESSAGES.invalid;
+    return null;
+  };
 }
 
 export function phoneSchema({ requiredMessage = PHONE_MESSAGES.required }: TextOptions = {}) {
-  return textSchema(false, requiredMessage, toApiPhone, phoneProblem).pipe(z.string());
+  return textSchema(false, requiredMessage, toApiPhone, phoneProblem(requiredMessage)).pipe(
+    z.string(),
+  );
 }
 
 export function optionalPhoneSchema({ requiredMessage = PHONE_MESSAGES.required }: TextOptions = {}) {
-  return textSchema(true, requiredMessage, toApiPhone, phoneProblem).pipe(
+  return textSchema(true, requiredMessage, toApiPhone, phoneProblem(requiredMessage)).pipe(
     z.string().nullable(),
   );
+}
+
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+const EMAIL = /^[^\s@]+@[^\s@]+$/;
+
+function nameProblem(value: string): string | null {
+  if (CONTROL_CHARACTER.test(value)) return NAME_MESSAGES.invalid;
+  if ([...value].length > NAME_MAX_LENGTH) return NAME_MESSAGES.tooLong;
+  return null;
+}
+
+export function nameSchema({ requiredMessage }: { requiredMessage: string }) {
+  return textSchema(false, requiredMessage, (value) => value.trim(), nameProblem).pipe(
+    z.string(),
+  );
+}
+
+function emailProblem(value: string): string | null {
+  return EMAIL.test(value) ? null : EMAIL_MESSAGES.invalid;
+}
+
+export function emailSchema({ requiredMessage = EMAIL_MESSAGES.required }: TextOptions = {}) {
+  return textSchema(
+    false,
+    requiredMessage,
+    (value) => value.trim().toLowerCase(),
+    emailProblem,
+  ).pipe(z.string());
+}
+
+function contactProblem(text: string): string | null {
+  const kind = contactKind(text);
+  if (kind === "email") return EMAIL.test(text.trim().toLowerCase()) ? null : CONTACT_MESSAGES.email;
+  if (kind === "unknown") return CONTACT_MESSAGES.phoneInvalid;
+  if (onlyDigits(text) === "") return CONTACT_MESSAGES.phone;
+  const check = checkPhone(text);
+  if (check === "empty" || check === "short") return CONTACT_MESSAGES.phone;
+  if (check === "invalid") return CONTACT_MESSAGES.phoneInvalid;
+  return null;
+}
+
+export function contactSchema({ requiredMessage = CONTACT_MESSAGES.required }: TextOptions = {}) {
+  return z
+    .string({ error: requiredMessage })
+    .transform((raw, context) => {
+      if (raw.trim() === "") {
+        context.addIssue({ code: "custom", message: requiredMessage, input: raw });
+        return z.NEVER;
+      }
+      const message = contactProblem(raw);
+      if (message) {
+        context.addIssue({ code: "custom", message, input: raw });
+        return z.NEVER;
+      }
+      return toApiContact(raw);
+    })
+    .pipe(z.string());
 }
 
 function cepProblem(value: string): string | null {

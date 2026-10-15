@@ -137,3 +137,25 @@ describe("retry policy", () => {
     expect(mutationFn).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("createQueryClient and company_required", () => {
+  it("asks for a company when a query answers 400 company_required", async () => {
+    const onCompanyRequired = vi.fn();
+    const onUnauthenticated = vi.fn();
+    const client = createQueryClient({ onUnauthenticated, onCompanyRequired });
+
+    await client
+      .fetchQuery({
+        queryKey: ["partners"],
+        queryFn: () =>
+          Promise.reject(
+            new ApiError({ status: 400, code: "company_required", message: "Escolha a companhia." }),
+          ),
+        retry: false,
+      })
+      .catch(() => undefined);
+
+    expect(onCompanyRequired).toHaveBeenCalledTimes(1);
+    expect(onUnauthenticated).not.toHaveBeenCalled();
+  });
+});

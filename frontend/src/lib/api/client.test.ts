@@ -10,7 +10,7 @@ import {
   NETWORK_ERROR_MESSAGE,
   type ApiError,
 } from "./api-error";
-import { COMPANY_HEADER, api, createApiClient } from "./client";
+import { COMPANY_HEADER, api, createApiClient, dataOf } from "./client";
 
 const COMPANY_ID = "0f4b3c2a-9d8e-4f7a-b6c5-d4e3f2a1b0c9";
 
@@ -141,5 +141,15 @@ describe("api client", () => {
       code: "network",
       message: NETWORK_ERROR_MESSAGE,
     });
+  });
+});
+
+describe("dataOf", () => {
+  it("returns the data of a successful answer", () => {
+    expect(dataOf({ data: { ok: true } })).toEqual({ ok: true });
+  });
+
+  it("fails with an internal error when an answer has no body", () => {
+    expect(() => dataOf({})).toThrow("Erro interno. Tente novamente.");
   });
 });

@@ -102,3 +102,74 @@ const DATE_PATTERN = "##/##/####";
 export function maskDate(value: string): string {
   return applyPattern(onlyDigits(value).slice(0, DATE_LENGTH), DATE_PATTERN);
 }
+
+const PHONE_CHARACTERS = /^[\d()+\s-]*$/;
+
+export function isPhoneLike(text: string): boolean {
+  const trimmed = text.trim();
+  return /^[\d(+]/.test(trimmed) && PHONE_CHARACTERS.test(trimmed);
+}
+
+export type ContactKind = "empty" | "email" | "phone" | "unknown";
+
+export function contactKind(text: string): ContactKind {
+  const trimmed = text.trim();
+  if (trimmed === "") return "empty";
+  if (trimmed.includes("@")) return "email";
+  return PHONE_CHARACTERS.test(trimmed) ? "phone" : "unknown";
+}
+
+export function displayContact(raw: string): string {
+  return isPhoneLike(raw) ? maskPhone(raw) || raw.trim() : raw;
+}
+
+function digitCount(text: string): number {
+  return onlyDigits(text).length;
+}
+
+function rawPosition(raw: string, display: string, position: number): number {
+  if (position >= display.length) return raw.length;
+  const shownDigits = digitCount(display.slice(0, position));
+  if (shownDigits === 0) return 0;
+  const target = shownDigits + Math.max(0, digitCount(raw) - digitCount(display));
+  let seen = 0;
+  for (let index = 0; index < raw.length; index += 1) {
+    if (/\d/.test(raw[index])) {
+      seen += 1;
+      if (seen === target) return index + 1;
+    }
+  }
+  return raw.length;
+}
+
+export function editContact(raw: string, next: string): string {
+  const display = displayContact(raw);
+  if (display === raw) return next;
+  let start = 0;
+  while (start < display.length && start < next.length && display[start] === next[start]) {
+    start += 1;
+  }
+  let end = 0;
+  while (
+    end < display.length - start &&
+    end < next.length - start &&
+    display[display.length - 1 - end] === next[next.length - 1 - end]
+  ) {
+    end += 1;
+  }
+  const from = rawPosition(raw, display, start);
+  const to = Math.max(from, rawPosition(raw, display, display.length - end));
+  return `${raw.slice(0, from)}${next.slice(start, next.length - end)}${raw.slice(to)}`;
+}
+
+export function toApiContact(text: string): string {
+  const trimmed = text.trim();
+  const kind = contactKind(trimmed);
+  if (kind === "email") return trimmed.toLowerCase();
+  if (kind === "phone") return toApiPhone(trimmed) || trimmed;
+  return trimmed;
+}
+
+export function isPhoneContact(contact: string): boolean {
+  return !contact.includes("@");
+}

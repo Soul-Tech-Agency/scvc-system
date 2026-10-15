@@ -98,3 +98,35 @@ describe("applyApiError", () => {
     expect(form.setError).not.toHaveBeenCalled();
   });
 });
+
+describe("applyApiError, errors the shell handles and a fallback", () => {
+  it("leaves company_required to the company picker", () => {
+    const form = fakeForm();
+    const error = vi.spyOn(notify, "error");
+
+    const target = applyApiError<Values>(
+      form,
+      new ApiError({ status: 400, code: "company_required", message: "Escolha a companhia." }),
+    );
+
+    expect(target).toBe("none");
+    expect(error).not.toHaveBeenCalled();
+    expect(form.setError).not.toHaveBeenCalled();
+  });
+
+  it("sends errors the screen does not name to its fallback", () => {
+    const form = fakeForm();
+
+    const target = applyApiError<Values>(
+      form,
+      new ApiError({ status: 500, code: "internal", message: "Erro interno. Tente novamente." }),
+      { fallback: "alert" },
+    );
+
+    expect(target).toBe("alert");
+    expect(form.setError).toHaveBeenCalledWith(FORM_ALERT_ERROR, {
+      type: "internal",
+      message: "Erro interno. Tente novamente.",
+    });
+  });
+});

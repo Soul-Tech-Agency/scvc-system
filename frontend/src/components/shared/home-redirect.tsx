@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
+import { useActiveCompany } from "@/lib/account/active-company-context";
 import { homeHref, type CompanyKind } from "@/lib/navigation";
 import type { Membership } from "@/lib/permissions";
 
@@ -21,4 +22,10 @@ export function HomeRedirect({
   }, [href, router]);
 
   return null;
+}
+
+export function ActiveCompanyHome() {
+  const active = useActiveCompany();
+  if (!active) return null;
+  return <HomeRedirect kind={active.company.kind} membership={active.membership} />;
 }
