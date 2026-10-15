@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 auth.workspace = true
+notification.workspace = true
 party.workspace = true
 shared_kernel = { workspace = true, features = ["http", "postgres"] }
 

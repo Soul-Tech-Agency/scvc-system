@@ -65,6 +65,10 @@ mod tests {
                 code_secret: auth::CodeSecret::new(&[7; 32]).unwrap(),
                 log_codes: false,
             },
+            notification: notification::Settings {
+                app_name: "Safra".to_string(),
+            },
+            messaging: crate::config::Messaging::Log,
         }
     }
 

@@ -1,0 +1,598 @@
+mod certificate_expiry_detected;
+mod company_export_ready;
+mod company_purge_canceled;
+mod company_purge_scheduled;
+mod login_code_requested;
+mod member_added;
+mod tickets_awaiting_stock_detected;
+mod user_purged;
+
+use std::sync::Arc;
+
+use shared_kernel::events::{EventEnvelope, EventSubscriber};
+use sqlx::PgPool;
+
+use super::Settings;
+use crate::application::gateways::message_gateway::MessageGateway;
+use crate::application::ports::recipient_directory::RecipientDirectory;
+use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
+use crate::application::usecases::delivery::purge_user::PurgeUserDeliveriesUseCase;
+use crate::application::usecases::delivery::send_alert::SendAlertUseCase;
+use crate::application::usecases::delivery::send_certificate_alert::SendCertificateAlertUseCase;
+use crate::application::usecases::delivery::send_code::SendCodeUseCase;
+use crate::application::usecases::delivery::send_company_export_ready::SendCompanyExportReadyUseCase;
+use crate::application::usecases::delivery::send_company_purge_canceled::SendCompanyPurgeCanceledUseCase;
+use crate::application::usecases::delivery::send_company_purge_scheduled::SendCompanyPurgeScheduledUseCase;
+use crate::application::usecases::delivery::send_member_added::SendMemberAddedUseCase;
+use crate::infra::database::delivery_repository::PgDeliveryRepository;
+use certificate_expiry_detected::CertificateExpiryDetectedSubscriber;
+use company_export_ready::CompanyExportReadySubscriber;
+use company_purge_canceled::CompanyPurgeCanceledSubscriber;
+use company_purge_scheduled::CompanyPurgeScheduledSubscriber;
+use login_code_requested::LoginCodeRequestedSubscriber;
+use member_added::MemberAddedSubscriber;
+use tickets_awaiting_stock_detected::TicketsAwaitingStockDetectedSubscriber;
+use user_purged::UserPurgedSubscriber;
+
+pub fn subscribers(
+    pool: PgPool,
+    recipient_directory: Arc<dyn RecipientDirectory>,
+    message_gateway: Arc<dyn MessageGateway>,
+    settings: Settings,
+) -> Vec<Arc<dyn EventSubscriber>> {
+    let deliveries: Arc<dyn DeliveryRepository> = Arc::new(PgDeliveryRepository::new(pool));
+    let directory = recipient_directory;
+    let gateway = message_gateway;
+    let app_name = settings.app_name;
+
+    vec![
+        Arc::new(LoginCodeRequestedSubscriber::new(SendCodeUseCase::new(
+            deliveries.clone(),
+            gateway.clone(),
+            app_name.clone(),
+        ))),
+        Arc::new(TicketsAwaitingStockDetectedSubscriber::new(
+            SendAlertUseCase::new(
+                deliveries.clone(),
+                directory.clone(),
+                gateway.clone(),
+                app_name.clone(),
+            ),
+        )),
+        Arc::new(CertificateExpiryDetectedSubscriber::new(
+            SendCertificateAlertUseCase::new(
+                deliveries.clone(),
+                directory.clone(),
+                gateway.clone(),
+                app_name.clone(),
+            ),
+        )),
+        Arc::new(MemberAddedSubscriber::new(SendMemberAddedUseCase::new(
+            deliveries.clone(),
+            directory.clone(),
+            gateway.clone(),
+            app_name.clone(),
+        ))),
+        Arc::new(CompanyPurgeScheduledSubscriber::new(
+            SendCompanyPurgeScheduledUseCase::new(
+                deliveries.clone(),
+                directory.clone(),
+                gateway.clone(),
+                app_name.clone(),
+            ),
+        )),
+        Arc::new(CompanyPurgeCanceledSubscriber::new(
+            SendCompanyPurgeCanceledUseCase::new(
+                deliveries.clone(),
+                directory.clone(),
+                gateway.clone(),
+                app_name.clone(),
+            ),
+        )),
+        Arc::new(CompanyExportReadySubscriber::new(
+            SendCompanyExportReadyUseCase::new(deliveries.clone(), directory, gateway, app_name),
+        )),
+        Arc::new(UserPurgedSubscriber::new(PurgeUserDeliveriesUseCase::new(
+            deliveries,
+        ))),
+    ]
+}
+
+fn span(subscriber: &'static str, event: &EventEnvelope) -> tracing::Span {
+    tracing::info_span!(
+        "subscriber",
+        subscriber,
+        event_id = %event.id,
+        request_id = ?event.request_id
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::gateways::fakes::message_gateway::FakeMessageGateway;
+    use crate::application::ports::fakes::recipient_directory::FakeRecipientDirectory;
+
+    fn registered() -> Vec<Arc<dyn EventSubscriber>> {
+        let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
+        subscribers(
+            pool,
+            Arc::new(FakeRecipientDirectory::default()),
+            Arc::new(FakeMessageGateway::default()),
+            Settings {
+                app_name: "Safra".to_string(),
+            },
+        )
+    }
+
+    #[tokio::test]
+    async fn registers_one_subscriber_per_event_the_module_consumes() {
+        let registered: Vec<(&str, &str)> = registered()
+            .iter()
+            .map(|subscriber| (subscriber.name(), subscriber.event_type()))
+            .collect();
+
+        assert_eq!(
+            registered,
+            [
+                ("notification.LoginCodeRequested", "LoginCodeRequested"),
+                (
+                    "notification.TicketsAwaitingStockDetected",
+                    "TicketsAwaitingStockDetected"
+                ),
+                (
+                    "notification.CertificateExpiryDetected",
+                    "CertificateExpiryDetected"
+                ),
+                ("notification.MemberAdded", "MemberAdded"),
+                (
+                    "notification.CompanyPurgeScheduled",
+                    "CompanyPurgeScheduled"
+                ),
+                ("notification.CompanyPurgeCanceled", "CompanyPurgeCanceled"),
+                ("notification.CompanyExportReady", "CompanyExportReady"),
+                ("notification.UserPurged", "UserPurged"),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn every_subscriber_is_named_after_the_module_and_its_event() {
+        for subscriber in registered() {
+            assert_eq!(
+                subscriber.name(),
+                format!("notification.{}", subscriber.event_type())
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod persistence_tests {
+    use chrono::{TimeDelta, Utc};
+    use serde_json::{Value, json};
+    use shared_kernel::events::{
+        ActionPerformed, CompanyExportReady, CompanyPurgeScheduled, InboxEntry, LoginCodeRequested,
+        MemberAdded, UserPurged,
+    };
+    use shared_kernel::value_objects::{Channel, LoginCodePurpose};
+    use shared_kernel::{Caller, inbox};
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::application::gateways::fakes::message_gateway::FakeMessageGateway;
+    use crate::application::ports::fakes::recipient_directory::FakeRecipientDirectory;
+    use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
+    use crate::application::usecases::delivery::fixtures::{ana, bruno, owner};
+    use crate::enterprise::entities::delivery::Delivery;
+    use crate::enterprise::value_objects::delivery::destination::Destination;
+    use crate::enterprise::value_objects::delivery::template::Template;
+    use crate::infra::database::testing::migrate;
+
+    fn subscriber(
+        pool: &PgPool,
+        directory: FakeRecipientDirectory,
+        gateway: Arc<FakeMessageGateway>,
+        name: &str,
+    ) -> Arc<dyn EventSubscriber> {
+        subscribers(
+            pool.clone(),
+            Arc::new(directory),
+            gateway,
+            Settings {
+                app_name: "Safra".to_string(),
+            },
+        )
+        .into_iter()
+        .find(|subscriber| subscriber.name() == name)
+        .unwrap()
+    }
+
+    async fn count(pool: &PgPool, table: &str) -> i64 {
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    async fn audits(pool: &PgPool) -> Vec<Value> {
+        sqlx::query_scalar(
+            "SELECT payload->'payload' FROM outbox.events
+             WHERE event_type = 'ActionPerformed' ORDER BY id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    fn member_added(company_id: Uuid, user_id: Uuid) -> EventEnvelope {
+        EventEnvelope::new(
+            &Caller::system(Some(Uuid::now_v7())),
+            &MemberAdded {
+                company_id,
+                company_name: "Cerealista Boa Safra".to_string(),
+                user_id,
+            },
+        )
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_member_added_event_delivered_twice_sends_and_saves_once(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, ana) = (Uuid::now_v7(), ana());
+        let gateway = Arc::new(FakeMessageGateway::default());
+        let subscriber = subscriber(
+            &pool,
+            FakeRecipientDirectory::default().with_members(company_id, vec![owner(&ana)]),
+            gateway.clone(),
+            "notification.MemberAdded",
+        );
+        let event = member_added(company_id, ana.user_id);
+
+        subscriber.handle(&event).await.unwrap();
+        subscriber.handle(&event).await.unwrap();
+
+        assert_eq!(gateway.sent().len(), 2);
+        assert_eq!(count(&pool, "notification.deliveries").await, 2);
+        assert_eq!(count(&pool, "notification.inbox").await, 1);
+        let audits = audits(&pool).await;
+        assert_eq!(audits.len(), 2);
+        for audit in &audits {
+            assert_eq!(audit["action"], "notification.delivery.register");
+            assert_eq!(audit["company_id"], json!(company_id));
+            assert_eq!(audit["request_id"], json!(event.request_id));
+            assert_eq!(audit["actor"], json!({ "kind": "system" }));
+            assert_eq!(audit["subject_ids"], json!([ana.user_id]));
+            assert_eq!(audit["personal_fields"], json!(["/destination"]));
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_send_that_fails_midway_keeps_the_first_delivery_and_the_retry_sends_only_the_rest(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (company_id, ana) = (Uuid::now_v7(), ana());
+        let directory =
+            || FakeRecipientDirectory::default().with_members(company_id, vec![owner(&ana)]);
+        let event = member_added(company_id, ana.user_id);
+        let failing = subscriber(
+            &pool,
+            directory(),
+            Arc::new(FakeMessageGateway::failing_after(1)),
+            "notification.MemberAdded",
+        );
+
+        let error = failing.handle(&event).await.unwrap_err();
+
+        assert_eq!(error.to_string(), "fake failed");
+        assert_eq!(count(&pool, "notification.deliveries").await, 1);
+        assert_eq!(count(&pool, "notification.inbox").await, 0);
+
+        let healthy = Arc::new(FakeMessageGateway::default());
+        subscriber(
+            &pool,
+            directory(),
+            healthy.clone(),
+            "notification.MemberAdded",
+        )
+        .handle(&event)
+        .await
+        .unwrap();
+
+        let sent = healthy.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].channel, Channel::WhatsApp);
+        assert_eq!(count(&pool, "notification.deliveries").await, 2);
+        assert_eq!(count(&pool, "notification.inbox").await, 1);
+        assert_eq!(audits(&pool).await.len(), 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn nothing_is_recorded_when_the_first_send_fails(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, ana) = (Uuid::now_v7(), ana());
+        let failing = subscriber(
+            &pool,
+            FakeRecipientDirectory::default().with_members(company_id, vec![owner(&ana)]),
+            Arc::new(FakeMessageGateway::failing_after(0)),
+            "notification.MemberAdded",
+        );
+
+        failing
+            .handle(&member_added(company_id, ana.user_id))
+            .await
+            .unwrap_err();
+
+        assert_eq!(count(&pool, "notification.deliveries").await, 0);
+        assert_eq!(count(&pool, "notification.inbox").await, 0);
+        assert!(audits(&pool).await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_member_removed_before_the_message_goes_out_gets_nothing_but_the_event_is_done(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (company_id, ana, bruno) = (Uuid::now_v7(), ana(), bruno());
+        let gateway = Arc::new(FakeMessageGateway::default());
+        let subscriber = subscriber(
+            &pool,
+            FakeRecipientDirectory::default().with_members(company_id, vec![owner(&bruno)]),
+            gateway.clone(),
+            "notification.MemberAdded",
+        );
+
+        subscriber
+            .handle(&member_added(company_id, ana.user_id))
+            .await
+            .unwrap();
+
+        assert!(gateway.sent().is_empty());
+        assert_eq!(count(&pool, "notification.deliveries").await, 0);
+        assert_eq!(count(&pool, "notification.inbox").await, 1);
+        assert!(audits(&pool).await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_code_and_the_text_never_reach_the_database_or_the_audit_records(pool: PgPool) {
+        migrate(&pool).await;
+        let user_id = Uuid::now_v7();
+        let gateway = Arc::new(FakeMessageGateway::default());
+        let subscriber = subscriber(
+            &pool,
+            FakeRecipientDirectory::default(),
+            gateway.clone(),
+            "notification.LoginCodeRequested",
+        );
+        let event = EventEnvelope::new(
+            &Caller::system(Some(Uuid::now_v7())),
+            &LoginCodeRequested {
+                user_id,
+                purpose: LoginCodePurpose::Login,
+                channel: Channel::Email,
+                destination: "ana@example.com".to_string(),
+                code: "654321".to_string(),
+                expires_at: Utc::now() + TimeDelta::minutes(10),
+            },
+        );
+
+        subscriber.handle(&event).await.unwrap();
+        subscriber.handle(&event).await.unwrap();
+
+        assert_eq!(gateway.sent().len(), 1);
+        assert!(gateway.sent()[0].body.contains("654321"));
+        let stored: Vec<String> = sqlx::query_scalar(
+            "SELECT row_to_json(d)::text FROM notification.deliveries d
+             UNION ALL SELECT row_to_json(i)::text FROM notification.inbox i
+             UNION ALL SELECT payload::text FROM outbox.events",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert!(stored.len() >= 3);
+        for text in stored {
+            assert!(!text.contains("654321"), "{text}");
+            assert!(!text.contains("Use o código"), "{text}");
+        }
+        assert_eq!(count(&pool, "notification.deliveries").await, 1);
+        let audits = audits(&pool).await;
+        assert_eq!(audits.len(), 1);
+        assert_eq!(audits[0]["company_id"], Value::Null);
+        assert_eq!(audits[0]["subject_ids"], json!([user_id]));
+        assert_eq!(audits[0]["after"]["template"], "login_code");
+        assert_eq!(audits[0]["after"]["destination"], "ana@example.com");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_expired_code_writes_nothing_to_the_database(pool: PgPool) {
+        migrate(&pool).await;
+        let gateway = Arc::new(FakeMessageGateway::default());
+        let subscriber = subscriber(
+            &pool,
+            FakeRecipientDirectory::default(),
+            gateway.clone(),
+            "notification.LoginCodeRequested",
+        );
+        let event = EventEnvelope::new(
+            &Caller::system(None),
+            &LoginCodeRequested {
+                user_id: Uuid::now_v7(),
+                purpose: LoginCodePurpose::SignUp,
+                channel: Channel::WhatsApp,
+                destination: "+5514999999999".to_string(),
+                code: "654321".to_string(),
+                expires_at: Utc::now() - TimeDelta::seconds(1),
+            },
+        );
+
+        subscriber.handle(&event).await.unwrap();
+
+        assert!(gateway.sent().is_empty());
+        assert_eq!(count(&pool, "notification.deliveries").await, 0);
+        assert_eq!(count(&pool, "notification.inbox").await, 0);
+        assert!(audits(&pool).await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purge_notice_goes_to_the_owners_with_the_name_of_who_asked(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, ana, bruno) = (Uuid::now_v7(), ana(), bruno());
+        let gateway = Arc::new(FakeMessageGateway::default());
+        let subscriber = subscriber(
+            &pool,
+            FakeRecipientDirectory::default()
+                .with_members(company_id, vec![owner(&ana), owner(&bruno)]),
+            gateway.clone(),
+            "notification.CompanyPurgeScheduled",
+        );
+        let event = EventEnvelope::new(
+            &Caller::system(None),
+            &CompanyPurgeScheduled {
+                company_id,
+                company_name: "Fazenda Santa Rita".to_string(),
+                requested_by: ana.user_id,
+                purge_at: Utc::now() + TimeDelta::hours(24),
+            },
+        );
+
+        subscriber.handle(&event).await.unwrap();
+        subscriber.handle(&event).await.unwrap();
+
+        let sent = gateway.sent();
+        assert_eq!(sent.len(), 4);
+        assert!(sent.iter().all(|message| {
+            message.template == Template::CompanyPurgeScheduled
+                && message.body.starts_with("Ana pediu para apagar")
+        }));
+        assert_eq!(count(&pool, "notification.deliveries").await, 4);
+        assert_eq!(count(&pool, "notification.inbox").await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_export_ready_event_tells_the_requester_and_the_other_owners_once(pool: PgPool) {
+        migrate(&pool).await;
+        let (ana, bruno) = (ana(), bruno());
+        let gateway = Arc::new(FakeMessageGateway::default());
+        let subscriber = subscriber(
+            &pool,
+            FakeRecipientDirectory::default().with_users(vec![ana.clone(), bruno.clone()]),
+            gateway.clone(),
+            "notification.CompanyExportReady",
+        );
+        let event = EventEnvelope::new(
+            &Caller::system(None),
+            &CompanyExportReady {
+                export_id: Uuid::now_v7(),
+                company_id: Uuid::now_v7(),
+                company_name: "Fazenda Santa Rita".to_string(),
+                requested_by: ana.user_id,
+                owner_ids: vec![ana.user_id, bruno.user_id],
+                expires_at: Utc::now() + TimeDelta::days(30),
+            },
+        );
+
+        subscriber.handle(&event).await.unwrap();
+        subscriber.handle(&event).await.unwrap();
+
+        let templates: Vec<String> = sqlx::query_scalar(
+            "SELECT template FROM notification.deliveries ORDER BY user_id, channel",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(templates.len(), 4);
+        assert_eq!(
+            templates
+                .iter()
+                .filter(|template| *template == "company_export_ready")
+                .count(),
+            2
+        );
+        assert_eq!(
+            templates
+                .iter()
+                .filter(|template| *template == "company_purged_notice")
+                .count(),
+            2
+        );
+        assert_eq!(gateway.sent().len(), 4);
+        assert_eq!(count(&pool, "notification.inbox").await, 1);
+        let audits = audits(&pool).await;
+        assert_eq!(audits.len(), 4);
+        assert!(
+            audits
+                .iter()
+                .all(|audit| audit["company_id"] == Value::Null)
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purged_user_loses_the_deliveries_and_the_audit_keeps_only_the_count(pool: PgPool) {
+        migrate(&pool).await;
+        let (purged, stranger) = (Uuid::now_v7(), Uuid::now_v7());
+        let repository = PgDeliveryRepository::new(pool.clone());
+        let seed = |user_id: Uuid, channel: Channel, destination: &str| {
+            Delivery::new(
+                Uuid::now_v7(),
+                user_id,
+                Destination::new(channel, destination).unwrap(),
+                Template::MemberAdded,
+                None,
+            )
+            .unwrap()
+        };
+        for delivery in [
+            seed(purged, Channel::Email, "ana@example.com"),
+            seed(purged, Channel::WhatsApp, "+5514999999999"),
+            seed(stranger, Channel::Email, "bruno@example.com"),
+        ] {
+            let action = ActionPerformed::new(
+                &Caller::system(None),
+                "notification.delivery.register",
+                "delivery",
+                delivery.id(),
+            );
+            repository.register(&delivery, &action, None).await.unwrap();
+        }
+        let subscriber = subscriber(
+            &pool,
+            FakeRecipientDirectory::default(),
+            Arc::new(FakeMessageGateway::default()),
+            "notification.UserPurged",
+        );
+        let event = EventEnvelope::new(&Caller::system(None), &UserPurged { user_id: purged });
+        let before = audits(&pool).await.len();
+
+        subscriber.handle(&event).await.unwrap();
+        subscriber.handle(&event).await.unwrap();
+
+        let remaining: Vec<Uuid> =
+            sqlx::query_scalar("SELECT user_id FROM notification.deliveries")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(remaining, [stranger]);
+        let audits = audits(&pool).await;
+        assert_eq!(audits.len(), before + 1);
+        let purge = audits.last().unwrap();
+        assert_eq!(purge["action"], "notification.user_purged");
+        assert_eq!(purge["entity"], "user");
+        assert_eq!(purge["entity_id"], json!(purged));
+        assert_eq!(purge["before"], Value::Null);
+        assert_eq!(purge["after"], json!({ "deliveries": 2 }));
+        assert_eq!(purge["subject_ids"], json!([purged]));
+        assert!(!purge.to_string().contains("example.com"));
+        let entry = inbox::contains(
+            &mut pool.acquire().await.unwrap(),
+            "notification.inbox",
+            &InboxEntry {
+                event_id: event.id,
+                subscriber: "notification.UserPurged",
+            },
+        )
+        .await
+        .unwrap();
+        assert!(entry);
+    }
+}

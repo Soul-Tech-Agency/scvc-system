@@ -97,6 +97,7 @@ fn permission_catalog() -> Arc<[&'static str]> {
     party::PERMISSIONS
         .iter()
         .chain(auth::PERMISSIONS)
+        .chain(notification::PERMISSIONS)
         .copied()
         .collect()
 }
@@ -175,6 +176,10 @@ mod tests {
                 code_secret: auth::CodeSecret::new(&[7; 32]).unwrap(),
                 log_codes: false,
             },
+            notification: notification::Settings {
+                app_name: "Safra".to_string(),
+            },
+            messaging: crate::config::Messaging::Log,
         }
     }
 
@@ -499,7 +504,7 @@ mod tests {
 
         assert_eq!(
             catalog.len(),
-            party::PERMISSIONS.len() + auth::PERMISSIONS.len()
+            party::PERMISSIONS.len() + auth::PERMISSIONS.len() + notification::PERMISSIONS.len()
         );
         assert!(catalog.contains(&"member:create"));
         assert!(catalog.contains(&"integration_key:create"));
@@ -519,26 +524,70 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct SentMessages(std::sync::Mutex<Vec<notification::Message>>);
+
+    #[async_trait::async_trait]
+    impl notification::MessageGateway for SentMessages {
+        async fn send(
+            &self,
+            message: &notification::Message,
+        ) -> Result<Option<String>, UseCaseError> {
+            self.0.lock().unwrap().push(message.clone());
+            Ok(None)
+        }
+    }
+
     struct Running {
         router: Router,
         pool: PgPool,
         dispatcher: crate::dispatcher::Dispatcher,
+        messages: Arc<SentMessages>,
     }
 
     impl Running {
         async fn start(pool: PgPool) -> Self {
             party::migrate(&pool).await.unwrap();
             auth::migrate(&pool).await.unwrap();
+            notification::migrate(&pool).await.unwrap();
             let config = config(Environment::Production);
+            let messages = Arc::new(SentMessages::default());
             let dispatcher = crate::dispatcher::Dispatcher::new(
                 pool.clone(),
-                crate::subscribers(&pool, &config.auth),
+                crate::subscribers(&pool, &config, messages.clone()),
             );
             Self {
                 router: build(pool.clone(), &config, openapi::spec()),
                 pool,
                 dispatcher,
+                messages,
             }
+        }
+
+        async fn sent_code(&self) -> String {
+            self.dispatcher.deliver_pending().await;
+            self.messages
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .rev()
+                .flat_map(|message| message.body.split_whitespace())
+                .find(|word| word.len() == 6 && word.bytes().all(|byte| byte.is_ascii_digit()))
+                .unwrap()
+                .to_string()
+        }
+
+        async fn sent_with(&self, template: &str) -> Vec<notification::Message> {
+            self.dispatcher.deliver_pending().await;
+            self.messages
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|message| message.template.to_string() == template)
+                .cloned()
+                .collect()
         }
 
         async fn call(
@@ -606,12 +655,11 @@ mod tests {
                 )
                 .await;
             assert_eq!(status, StatusCode::CREATED);
-            let code: String = self
-                .after_delivery(
-                    "SELECT payload->'payload'->>'code' FROM outbox.events
-                     WHERE event_type = 'LoginCodeRequested'",
-                )
+            let code = self.sent_code().await;
+            let template: String = self
+                .after_delivery("SELECT template FROM notification.deliveries")
                 .await;
+            assert_eq!(template, "sign_up_code");
 
             let (status, headers, body) = self
                 .call(
@@ -733,6 +781,207 @@ mod tests {
         assert_eq!(records.len(), 2);
         assert_eq!(records[0]["company_id"], company.as_str());
         assert_eq!(records[1]["params"]["query"]["search"], "[anonymized]");
+    }
+
+    async fn confirmed_user_ana(api: &Running) -> Uuid {
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/users",
+                None,
+                None,
+                Some(json!({
+                    "name": "Ana",
+                    "email": "ana@example.com",
+                    "phone": "(14) 99999-9999",
+                    "document": "529.982.247-25",
+                    "confirmation_channel": "email"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        sqlx::query_scalar(
+            "UPDATE party.users SET confirmed_at = now() WHERE email = 'ana@example.com' RETURNING id",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap()
+    }
+
+    async fn add_ana(api: &Running, token: &str, company: &str) -> String {
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/members",
+                Some(token),
+                Some(company),
+                Some(json!({
+                    "contact": "ana@example.com",
+                    "role": "restricted",
+                    "permissions": ["partner:read"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    #[sqlx::test]
+    async fn ac7_and_ac9_an_added_member_is_told_by_email_and_whatsapp_and_each_message_is_a_delivery(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let ana = confirmed_user_ana(&api).await;
+
+        add_ana(&api, &token, &company).await;
+
+        let sent = api.sent_with("member_added").await;
+        assert_eq!(sent.len(), 2);
+        let body = "Você foi adicionado à companhia Cerealista Boa Safra no Safra. Para acessar, entre com o seu e-mail ou telefone.";
+        let email = &sent[0];
+        assert_eq!(email.channel.as_str(), "email");
+        assert_eq!(email.destination, "ana@example.com");
+        assert_eq!(
+            email.subject.as_deref(),
+            Some("Você foi adicionado à companhia Cerealista Boa Safra")
+        );
+        assert_eq!(email.body, body);
+        let whatsapp = &sent[1];
+        assert_eq!(whatsapp.channel.as_str(), "whatsapp");
+        assert_eq!(whatsapp.destination, "+5514999999999");
+        assert_eq!(whatsapp.subject, None);
+        assert_eq!(whatsapp.body, body);
+
+        let deliveries: Vec<(String, String, Uuid)> = sqlx::query_as(
+            "SELECT channel, destination, user_id FROM notification.deliveries
+             WHERE template = 'member_added' ORDER BY channel",
+        )
+        .fetch_all(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            deliveries,
+            [
+                ("email".to_string(), "ana@example.com".to_string(), ana),
+                ("whatsapp".to_string(), "+5514999999999".to_string(), ana),
+            ]
+        );
+        let audits: Vec<Value> = sqlx::query_scalar(
+            "SELECT payload->'payload' FROM outbox.events
+             WHERE event_type = 'ActionPerformed'
+               AND payload->'payload'->>'action' IN ('party.member.register', 'notification.delivery.register')
+               AND payload->'payload'->'after'->>'template' IS DISTINCT FROM 'sign_up_code'
+             ORDER BY id",
+        )
+        .fetch_all(&api.pool)
+        .await
+        .unwrap();
+        let registered: Vec<&Value> = audits
+            .iter()
+            .filter(|audit| audit["action"] == "party.member.register")
+            .collect();
+        assert_eq!(registered.len(), 1);
+        assert_eq!(registered[0]["subject_ids"], json!([ana]));
+        let delivered: Vec<&Value> = audits
+            .iter()
+            .filter(|audit| {
+                audit["action"] == "notification.delivery.register"
+                    && audit["after"]["template"] == "member_added"
+            })
+            .collect();
+        assert_eq!(delivered.len(), 2);
+        for audit in delivered {
+            assert_eq!(audit["entity"], "delivery");
+            assert_eq!(audit["subject_ids"], json!([ana]));
+            assert_eq!(audit["personal_fields"], json!(["/destination"]));
+            assert_eq!(audit["company_id"], company.as_str());
+            assert_eq!(audit["actor"], json!({ "kind": "system" }));
+            assert!(!audit.to_string().contains("Você foi adicionado"));
+        }
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'MemberAdded'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(pending, 0);
+    }
+
+    #[sqlx::test]
+    async fn ac8_a_member_removed_before_the_message_went_out_is_told_nothing(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        confirmed_user_ana(&api).await;
+        let member_id = add_ana(&api, &token, &company).await;
+        let (status, _, body) = api
+            .call(
+                "DELETE",
+                &format!("/members/{member_id}"),
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let sent = api.sent_with("member_added").await;
+
+        assert!(sent.is_empty());
+        let deliveries: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM notification.deliveries WHERE template = 'member_added'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(deliveries, 0);
+        let handled: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM notification.inbox WHERE subscriber = 'notification.MemberAdded'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(handled, 1);
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'MemberAdded'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(pending, 0);
+    }
+
+    #[sqlx::test]
+    async fn a_sign_up_code_is_a_delivery_that_never_stores_the_code(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        assert!(!token.is_empty());
+
+        let stored: Vec<String> = sqlx::query_scalar(
+            "SELECT row_to_json(d)::text FROM notification.deliveries d
+             UNION ALL SELECT payload::text FROM outbox.events
+             UNION ALL SELECT row_to_json(i)::text FROM notification.inbox i",
+        )
+        .fetch_all(&api.pool)
+        .await
+        .unwrap();
+
+        assert!(!stored.is_empty());
+        let code = api
+            .messages
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|message| message.body.split_whitespace())
+            .find(|word| word.len() == 6 && word.bytes().all(|byte| byte.is_ascii_digit()))
+            .unwrap()
+            .to_string();
+        for text in stored {
+            assert!(!text.contains(&code), "{text}");
+        }
     }
 
     #[sqlx::test]

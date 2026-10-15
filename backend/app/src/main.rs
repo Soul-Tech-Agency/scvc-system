@@ -21,7 +21,8 @@ use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
-use crate::config::Config;
+use crate::adapters::PartyRecipientDirectory;
+use crate::config::{Config, Messaging};
 use crate::dispatcher::Dispatcher;
 
 type BoxError = Box<dyn Error + Send + Sync>;
@@ -87,10 +88,11 @@ async fn serve() -> Result<(), BoxError> {
     let pool = connect(&config.database_url).await?;
     migrate(&pool).await?;
 
+    let messages = message_gateway(&config.messaging)?;
     let router = router::build(pool.clone(), &config, openapi::spec());
     let shutdown = CancellationToken::new();
     let dispatcher = tokio::spawn(
-        Dispatcher::new(pool.clone(), subscribers(&pool, &config.auth)).run(shutdown.clone()),
+        Dispatcher::new(pool.clone(), subscribers(&pool, &config, messages)).run(shutdown.clone()),
     );
     let jobs = jobs::start(pool.clone(), jobs::all(), shutdown.clone());
 
@@ -126,13 +128,56 @@ async fn migrate(pool: &PgPool) -> Result<(), BoxError> {
     sqlx::migrate!().run(pool).await?;
     party::migrate(pool).await?;
     auth::migrate(pool).await?;
+    notification::migrate(pool).await?;
     Ok(())
 }
 
-fn subscribers(pool: &PgPool, auth: &auth::Settings) -> Vec<Arc<dyn EventSubscriber>> {
+fn subscribers(
+    pool: &PgPool,
+    config: &Config,
+    messages: Arc<dyn notification::MessageGateway>,
+) -> Vec<Arc<dyn EventSubscriber>> {
     let mut subscribers = party::subscribers(pool.clone());
-    subscribers.extend(auth::subscribers(pool.clone(), auth.clone()));
+    subscribers.extend(auth::subscribers(pool.clone(), config.auth.clone()));
+    subscribers.extend(notification::subscribers(
+        pool.clone(),
+        Arc::new(PartyRecipientDirectory::new(pool.clone())),
+        messages,
+        config.notification.clone(),
+    ));
     subscribers
+}
+
+fn message_gateway(
+    messaging: &Messaging,
+) -> Result<Arc<dyn notification::MessageGateway>, BoxError> {
+    let (email, whatsapp): (
+        Arc<dyn notification::MessageGateway>,
+        Arc<dyn notification::MessageGateway>,
+    ) = match messaging {
+        Messaging::Log => (
+            Arc::new(notification::LogGateway),
+            Arc::new(notification::LogGateway),
+        ),
+        Messaging::Providers { smtp, evolution } => (
+            Arc::new(
+                notification::SmtpGateway::new(smtp.clone())
+                    .map_err(|error| gateway_setup("SMTP_*", &error))?,
+            ),
+            Arc::new(
+                notification::EvolutionGateway::new(evolution.clone())
+                    .map_err(|error| gateway_setup("EVOLUTION_*", &error))?,
+            ),
+        ),
+    };
+    Ok(Arc::new(notification::ChannelRouter::new(email, whatsapp)))
+}
+
+fn gateway_setup(variables: &str, error: &shared_kernel::UseCaseError) -> BoxError {
+    let cause = std::error::Error::source(error)
+        .map(|source| format!(" ({source})"))
+        .unwrap_or_default();
+    format!("invalid {variables} settings: {error}{cause}").into()
 }
 
 async fn shutdown_signal() {
@@ -268,6 +313,66 @@ mod tests {
     #[test]
     fn requeue_failed_rejects_an_id_that_is_not_a_uuid() {
         assert!(parse(&["requeue-failed", "--id", "42"]).is_err());
+    }
+
+    fn providers(from: &str, api_url: &str) -> Messaging {
+        Messaging::Providers {
+            smtp: notification::SmtpSettings {
+                host: "smtp.example.com".to_string(),
+                port: 587,
+                username: "sender".to_string(),
+                password: "smtp-password".to_string(),
+                from: from.to_string(),
+            },
+            evolution: notification::EvolutionSettings {
+                api_url: api_url.to_string(),
+                instance: "safra".to_string(),
+                instance_token: "instance-token".to_string(),
+            },
+        }
+    }
+
+    #[test]
+    fn development_messages_go_to_the_log() {
+        assert!(message_gateway(&Messaging::Log).is_ok());
+    }
+
+    #[test]
+    fn production_messages_go_through_the_providers() {
+        assert!(
+            message_gateway(&providers(
+                "Safra <nao-responda@example.com>",
+                "https://evolution.example.com"
+            ))
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn an_invalid_sender_stops_the_startup_without_showing_the_password() {
+        let error = message_gateway(&providers("nobody", "https://evolution.example.com"))
+            .err()
+            .unwrap()
+            .to_string();
+
+        assert!(error.contains("SMTP_*"));
+        assert!(error.contains("smtp_from"));
+        assert!(!error.contains("smtp-password"));
+    }
+
+    #[test]
+    fn an_invalid_evolution_url_stops_the_startup_without_showing_the_token() {
+        let error = message_gateway(&providers(
+            "Safra <nao-responda@example.com>",
+            "evolution.example.com",
+        ))
+        .err()
+        .unwrap()
+        .to_string();
+
+        assert!(error.contains("EVOLUTION_*"));
+        assert!(error.contains("evolution_api_url"));
+        assert!(!error.contains("instance-token"));
     }
 
     #[test]

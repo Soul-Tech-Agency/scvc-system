@@ -1,0 +1,506 @@
+pub mod purge_user;
+pub mod send_alert;
+pub mod send_certificate_alert;
+pub mod send_code;
+pub mod send_company_export_ready;
+pub mod send_company_purge_canceled;
+pub mod send_company_purge_scheduled;
+pub mod send_member_added;
+
+use std::collections::HashSet;
+
+use serde_json::json;
+use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::value_objects::Channel;
+use shared_kernel::{CallerKind, DomainError, Origin, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::gateways::message_gateway::{Message, MessageGateway};
+use crate::application::ports::recipient_directory::{MemberRecipient, Recipient};
+use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
+use crate::enterprise::entities::delivery::Delivery;
+use crate::enterprise::value_objects::delivery::content::Content;
+use crate::enterprise::value_objects::delivery::destination::Destination;
+
+pub struct Outgoing {
+    pub user_id: Uuid,
+    pub destination: Destination,
+    pub content: Content,
+}
+
+impl Outgoing {
+    fn by_email_and_whatsapp(recipient: &Recipient, content: Content) -> [Outgoing; 2] {
+        [
+            Outgoing {
+                user_id: recipient.user_id,
+                destination: Destination::Email(recipient.email.clone()),
+                content: content.clone(),
+            },
+            Outgoing {
+                user_id: recipient.user_id,
+                destination: Destination::WhatsApp(recipient.phone.clone()),
+                content,
+            },
+        ]
+    }
+
+    fn by_whatsapp(recipient: &Recipient, content: Content) -> Outgoing {
+        Outgoing {
+            user_id: recipient.user_id,
+            destination: Destination::WhatsApp(recipient.phone.clone()),
+            content,
+        }
+    }
+}
+
+fn require_system(origin: &impl Origin) -> Result<(), UseCaseError> {
+    match origin.caller().kind() {
+        CallerKind::System => Ok(()),
+        _ => Err(UseCaseError::Forbidden("system")),
+    }
+}
+
+fn owners(members: &[MemberRecipient]) -> impl Iterator<Item = &Recipient> {
+    members
+        .iter()
+        .filter(|member| member.owner)
+        .map(|member| &member.recipient)
+}
+
+fn name_in(members: &[MemberRecipient], user_id: Uuid) -> Result<String, UseCaseError> {
+    members
+        .iter()
+        .find(|member| member.recipient.user_id == user_id)
+        .map(|member| member.recipient.name.clone())
+        .ok_or(UseCaseError::NotFound("user"))
+}
+
+fn registered(origin: &impl Origin, delivery: &Delivery) -> ActionPerformed {
+    ActionPerformed::new(
+        origin,
+        "notification.delivery.register",
+        "delivery",
+        delivery.id(),
+    )
+    .after(json!({
+        "id": delivery.id(),
+        "event_id": delivery.event_id(),
+        "user_id": delivery.user_id(),
+        "channel": delivery.channel().as_str(),
+        "destination": delivery.destination().as_str(),
+        "template": delivery.template().as_str(),
+        "provider_message_id": delivery.provider_message_id(),
+        "sent_at": delivery.sent_at(),
+    }))
+    .personal_fields(["/destination"])
+    .subject_ids([delivery.user_id()])
+}
+
+async fn deliver(
+    origin: &impl Origin,
+    delivery_repository: &dyn DeliveryRepository,
+    message_gateway: &dyn MessageGateway,
+    app_name: &str,
+    inbox: &InboxEntry,
+    outgoing: Vec<Outgoing>,
+) -> Result<Vec<Delivery>, UseCaseError> {
+    let mut done: HashSet<(Uuid, Channel)> = delivery_repository
+        .list_of_event(inbox.event_id)
+        .await?
+        .iter()
+        .map(|delivery| (delivery.user_id(), delivery.channel()))
+        .collect();
+
+    let pending = outgoing
+        .into_iter()
+        .filter(|outgoing| done.insert((outgoing.user_id, outgoing.destination.channel())))
+        .map(|outgoing| {
+            let text = outgoing
+                .content
+                .render(outgoing.destination.channel(), app_name)?;
+            Ok((outgoing, text))
+        })
+        .collect::<Result<Vec<_>, DomainError>>()?;
+
+    let Some(last) = pending.len().checked_sub(1) else {
+        delivery_repository.record_inbox(inbox).await?;
+        return Ok(Vec::new());
+    };
+
+    let mut deliveries = Vec::with_capacity(pending.len());
+    for (index, (outgoing, text)) in pending.into_iter().enumerate() {
+        let template = outgoing.content.template();
+        let message = Message {
+            channel: outgoing.destination.channel(),
+            destination: outgoing.destination.as_str().to_string(),
+            template,
+            subject: text.subject,
+            body: text.body,
+        };
+        let provider_message_id = message_gateway.send(&message).await?;
+
+        let delivery = Delivery::new(
+            inbox.event_id,
+            outgoing.user_id,
+            outgoing.destination,
+            template,
+            provider_message_id.as_deref(),
+        )?;
+        delivery_repository
+            .register(
+                &delivery,
+                &registered(origin, &delivery),
+                (index == last).then_some(inbox),
+            )
+            .await?;
+        deliveries.push(delivery);
+    }
+
+    Ok(deliveries)
+}
+
+#[cfg(test)]
+pub(crate) mod fixtures {
+    use shared_kernel::Actor;
+    use shared_kernel::events::InboxEntry;
+    use uuid::Uuid;
+
+    use crate::application::ports::fakes::recipient_directory::recipient;
+    use crate::application::ports::recipient_directory::{MemberRecipient, Recipient};
+
+    pub const APP_NAME: &str = "Safra";
+
+    pub fn inbox(subscriber: &'static str) -> InboxEntry {
+        InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber,
+        }
+    }
+
+    pub fn ana() -> Recipient {
+        recipient("Ana", "ana@example.com", "+5514999999999")
+    }
+
+    pub fn bruno() -> Recipient {
+        recipient("Bruno", "bruno@example.com", "+5514988888888")
+    }
+
+    pub fn carla() -> Recipient {
+        recipient("Carla", "carla@example.com", "+5514977777777")
+    }
+
+    pub fn owner(recipient: &Recipient) -> MemberRecipient {
+        MemberRecipient {
+            recipient: recipient.clone(),
+            owner: true,
+        }
+    }
+
+    pub fn member(recipient: &Recipient) -> MemberRecipient {
+        MemberRecipient {
+            recipient: recipient.clone(),
+            owner: false,
+        }
+    }
+
+    pub fn user_actor(company_id: Uuid) -> Actor {
+        Actor::user(
+            None,
+            Uuid::now_v7(),
+            company_id,
+            true,
+            std::collections::BTreeSet::new(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::Caller;
+
+    use super::fixtures::{APP_NAME, ana, bruno, inbox};
+    use super::*;
+    use crate::application::gateways::fakes::message_gateway::FakeMessageGateway;
+    use crate::application::repositories::fakes::delivery_repository::FakeDeliveryRepository;
+    use crate::enterprise::value_objects::delivery::template::Template;
+
+    fn notice() -> Content {
+        Content::MemberAdded {
+            company_name: "Cerealista Boa Safra".to_string(),
+        }
+    }
+
+    fn outgoing(recipients: &[Recipient]) -> Vec<Outgoing> {
+        recipients
+            .iter()
+            .flat_map(|recipient| Outgoing::by_email_and_whatsapp(recipient, notice()))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn sends_each_message_and_saves_one_delivery_per_message() {
+        let repository = FakeDeliveryRepository::default();
+        let gateway = FakeMessageGateway::default();
+        let entry = inbox("notification.MemberAdded");
+        let ana = ana();
+
+        let deliveries = deliver(
+            &Caller::system(None),
+            &repository,
+            &gateway,
+            APP_NAME,
+            &entry,
+            outgoing(std::slice::from_ref(&ana)),
+        )
+        .await
+        .unwrap();
+
+        let sent = gateway.sent();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].channel, Channel::Email);
+        assert_eq!(sent[0].destination, "ana@example.com");
+        assert_eq!(sent[0].template, Template::MemberAdded);
+        assert!(sent[0].subject.is_some());
+        assert_eq!(sent[1].channel, Channel::WhatsApp);
+        assert_eq!(sent[1].destination, "+5514999999999");
+        assert_eq!(sent[1].subject, None);
+        assert_eq!(repository.all(), deliveries);
+        assert_eq!(deliveries[0].event_id(), entry.event_id);
+        assert_eq!(deliveries[0].user_id(), ana.user_id);
+        assert_eq!(deliveries[0].provider_message_id(), Some("provider-1"));
+        assert_eq!(deliveries[1].provider_message_id(), Some("provider-2"));
+        assert!(repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
+    async fn every_delivery_is_audited_with_the_destination_as_personal_data() {
+        let repository = FakeDeliveryRepository::default();
+        let ana = ana();
+
+        let deliveries = deliver(
+            &Caller::system(None),
+            &repository,
+            &FakeMessageGateway::default(),
+            APP_NAME,
+            &inbox("notification.MemberAdded"),
+            outgoing(std::slice::from_ref(&ana)),
+        )
+        .await
+        .unwrap();
+
+        let actions = repository.actions();
+        assert_eq!(actions.len(), 2);
+        let action = &actions[0];
+        assert_eq!(action.action, "notification.delivery.register");
+        assert_eq!(action.entity, "delivery");
+        assert_eq!(action.entity_id, deliveries[0].id());
+        assert_eq!(action.before, None);
+        assert_eq!(action.personal_fields, ["/destination"]);
+        assert_eq!(action.subject_ids, [ana.user_id]);
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["destination"], "ana@example.com");
+        assert_eq!(after["channel"], "email");
+        assert_eq!(after["template"], "member_added");
+    }
+
+    #[tokio::test]
+    async fn the_audit_record_never_holds_the_message_text() {
+        let repository = FakeDeliveryRepository::default();
+
+        deliver(
+            &Caller::system(None),
+            &repository,
+            &FakeMessageGateway::default(),
+            APP_NAME,
+            &inbox("notification.LoginCodeRequested"),
+            vec![Outgoing {
+                user_id: Uuid::now_v7(),
+                destination: Destination::new(Channel::Email, "ana@example.com").unwrap(),
+                content: Content::LoginCode(
+                    crate::enterprise::value_objects::delivery::code::Code::new("654321").unwrap(),
+                ),
+            }],
+        )
+        .await
+        .unwrap();
+
+        let action = serde_json::to_string(&repository.actions()[0]).unwrap();
+        assert!(!action.contains("654321"));
+    }
+
+    #[tokio::test]
+    async fn with_nobody_to_send_to_records_only_the_inbox_entry() {
+        let repository = FakeDeliveryRepository::default();
+        let gateway = FakeMessageGateway::default();
+        let entry = inbox("notification.MemberAdded");
+
+        let deliveries = deliver(
+            &Caller::system(None),
+            &repository,
+            &gateway,
+            APP_NAME,
+            &entry,
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+
+        assert!(deliveries.is_empty());
+        assert!(gateway.sent().is_empty());
+        assert!(repository.actions().is_empty());
+        assert!(repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
+    async fn a_failed_send_returns_the_error_without_recording_the_inbox_entry() {
+        let repository = FakeDeliveryRepository::default();
+        let entry = inbox("notification.MemberAdded");
+
+        let result = deliver(
+            &Caller::system(None),
+            &repository,
+            &FakeMessageGateway::failing_after(1),
+            APP_NAME,
+            &entry,
+            outgoing(&[ana()]),
+        )
+        .await;
+
+        assert!(matches!(result, Err(UseCaseError::Gateway { .. })));
+        assert_eq!(repository.all().len(), 1);
+        assert!(!repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
+    async fn the_retry_skips_the_recipients_that_already_have_a_delivery() {
+        let repository = FakeDeliveryRepository::default();
+        let entry = inbox("notification.MemberAdded");
+        let (ana, bruno) = (ana(), bruno());
+        let recipients = [ana.clone(), bruno.clone()];
+        deliver(
+            &Caller::system(None),
+            &repository,
+            &FakeMessageGateway::failing_after(3),
+            APP_NAME,
+            &entry,
+            outgoing(&recipients),
+        )
+        .await
+        .unwrap_err();
+        let retry = FakeMessageGateway::default();
+
+        let deliveries = deliver(
+            &Caller::system(None),
+            &repository,
+            &retry,
+            APP_NAME,
+            &entry,
+            outgoing(&recipients),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(retry.sent().len(), 1);
+        assert_eq!(retry.sent()[0].destination, "+5514988888888");
+        assert_eq!(deliveries.len(), 1);
+        assert_eq!(repository.all().len(), 4);
+        assert!(repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
+    async fn a_retry_with_every_delivery_saved_records_only_the_inbox_entry() {
+        let entry = inbox("notification.MemberAdded");
+        let ana = ana();
+        let saved = Delivery::new(
+            entry.event_id,
+            ana.user_id,
+            Destination::Email(ana.email.clone()),
+            Template::MemberAdded,
+            None,
+        )
+        .unwrap();
+        let repository = FakeDeliveryRepository::with(vec![saved]);
+        let gateway = FakeMessageGateway::default();
+
+        deliver(
+            &Caller::system(None),
+            &repository,
+            &gateway,
+            APP_NAME,
+            &entry,
+            vec![
+                Outgoing::by_email_and_whatsapp(&ana, notice())
+                    .into_iter()
+                    .next()
+                    .unwrap(),
+            ],
+        )
+        .await
+        .unwrap();
+
+        assert!(gateway.sent().is_empty());
+        assert!(repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
+    async fn the_same_recipient_and_channel_gets_one_message() {
+        let repository = FakeDeliveryRepository::default();
+        let gateway = FakeMessageGateway::default();
+        let ana = ana();
+
+        deliver(
+            &Caller::system(None),
+            &repository,
+            &gateway,
+            APP_NAME,
+            &inbox("notification.MemberAdded"),
+            outgoing(&[ana.clone(), ana]),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(gateway.sent().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_template_on_a_channel_it_does_not_use_fails_before_anything_is_sent() {
+        let repository = FakeDeliveryRepository::default();
+        let gateway = FakeMessageGateway::default();
+        let alert = Content::TicketsAwaitingStock {
+            scale_name: "Entrada".to_string(),
+            ticket_count: 2,
+        };
+
+        let result = deliver(
+            &Caller::system(None),
+            &repository,
+            &gateway,
+            APP_NAME,
+            &inbox("notification.TicketsAwaitingStockDetected"),
+            Outgoing::by_email_and_whatsapp(&ana(), alert).into(),
+        )
+        .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "channel",
+                ..
+            }))
+        ));
+        assert!(gateway.sent().is_empty());
+    }
+
+    #[test]
+    fn only_the_system_passes() {
+        assert!(require_system(&Caller::system(None)).is_ok());
+        assert!(matches!(
+            require_system(&Caller::new(None, CallerKind::User(Uuid::now_v7()))),
+            Err(UseCaseError::Forbidden("system"))
+        ));
+        assert!(matches!(
+            require_system(&Caller::new(None, CallerKind::Anonymous)),
+            Err(UseCaseError::Forbidden("system"))
+        ));
+    }
+}

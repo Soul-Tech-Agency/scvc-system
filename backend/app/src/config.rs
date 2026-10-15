@@ -22,6 +22,14 @@ pub enum ClientIpHeader {
     CfConnectingIp,
 }
 
+pub enum Messaging {
+    Log,
+    Providers {
+        smtp: notification::SmtpSettings,
+        evolution: notification::EvolutionSettings,
+    },
+}
+
 pub struct Config {
     pub database_url: String,
     pub bind_address: SocketAddr,
@@ -29,6 +37,8 @@ pub struct Config {
     pub allowed_origins: Vec<HeaderValue>,
     pub client_ip_header: ClientIpHeader,
     pub auth: auth::Settings,
+    pub notification: notification::Settings,
+    pub messaging: Messaging,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -59,6 +69,10 @@ impl Config {
                 code_secret: code_secret(&lookup)?,
                 log_codes: environment == Environment::Development,
             },
+            notification: notification::Settings {
+                app_name: required(&lookup, "APP_NAME")?,
+            },
+            messaging: messaging(&lookup, environment)?,
         })
     }
 }
@@ -112,6 +126,38 @@ fn code_secret(lookup: &impl Fn(&str) -> Option<String>) -> Result<auth::CodeSec
         .decode(required(lookup, "AUTH_CODE_SECRET")?)
         .map_err(|_| rejected())?;
     auth::CodeSecret::new(&bytes).map_err(|_| rejected())
+}
+
+fn messaging(
+    lookup: &impl Fn(&str) -> Option<String>,
+    environment: Environment,
+) -> Result<Messaging, ConfigError> {
+    if environment == Environment::Development {
+        return Ok(Messaging::Log);
+    }
+
+    Ok(Messaging::Providers {
+        smtp: notification::SmtpSettings {
+            host: required(lookup, "SMTP_HOST")?,
+            port: smtp_port(lookup)?,
+            username: required(lookup, "SMTP_USERNAME")?,
+            password: required(lookup, "SMTP_PASSWORD")?,
+            from: required(lookup, "SMTP_FROM")?,
+        },
+        evolution: notification::EvolutionSettings {
+            api_url: required(lookup, "EVOLUTION_API_URL")?,
+            instance: required(lookup, "EVOLUTION_INSTANCE")?,
+            instance_token: required(lookup, "EVOLUTION_INSTANCE_TOKEN")?,
+        },
+    })
+}
+
+fn smtp_port(lookup: &impl Fn(&str) -> Option<String>) -> Result<u16, ConfigError> {
+    required(lookup, "SMTP_PORT")?
+        .parse()
+        .ok()
+        .filter(|port| *port > 0)
+        .ok_or_else(|| invalid("SMTP_PORT", "expected a port such as 465 or 587"))
 }
 
 fn client_ip_header(
@@ -189,6 +235,15 @@ mod tests {
                 "AUTH_CODE_SECRET",
                 "YS1kZXZlbG9wbWVudC1zZWNyZXQtb2YtYXQtbGVhc3QtMzItYnl0ZXM=",
             ),
+            ("APP_NAME", "Safra"),
+            ("SMTP_HOST", "smtp.example.com"),
+            ("SMTP_PORT", "587"),
+            ("SMTP_USERNAME", "sender"),
+            ("SMTP_PASSWORD", "smtp-password"),
+            ("SMTP_FROM", "Safra <nao-responda@example.com>"),
+            ("EVOLUTION_API_URL", "https://evolution.example.com"),
+            ("EVOLUTION_INSTANCE", "safra"),
+            ("EVOLUTION_INSTANCE_TOKEN", "instance-token"),
         ]
         .into_iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
@@ -268,9 +323,86 @@ mod tests {
             "APP_ENV",
             "ALLOWED_ORIGINS",
             "AUTH_CODE_SECRET",
+            "APP_NAME",
+            "SMTP_HOST",
+            "SMTP_PORT",
+            "SMTP_USERNAME",
+            "SMTP_PASSWORD",
+            "SMTP_FROM",
+            "EVOLUTION_API_URL",
+            "EVOLUTION_INSTANCE",
+            "EVOLUTION_INSTANCE_TOKEN",
         ] {
             assert_eq!(load(without(name)).err(), Some(ConfigError::Missing(name)));
         }
+    }
+
+    #[test]
+    fn reads_the_app_name_and_the_providers_in_production() {
+        let config = load(variables(&[])).unwrap();
+
+        assert_eq!(config.notification.app_name, "Safra");
+        match config.messaging {
+            Messaging::Providers { smtp, evolution } => {
+                assert_eq!(smtp.host, "smtp.example.com");
+                assert_eq!(smtp.port, 587);
+                assert_eq!(smtp.username, "sender");
+                assert_eq!(smtp.password, "smtp-password");
+                assert_eq!(smtp.from, "Safra <nao-responda@example.com>");
+                assert_eq!(evolution.api_url, "https://evolution.example.com");
+                assert_eq!(evolution.instance, "safra");
+                assert_eq!(evolution.instance_token, "instance-token");
+            }
+            Messaging::Log => panic!("expected the providers in production"),
+        }
+    }
+
+    #[test]
+    fn messages_go_to_the_log_in_development_without_the_provider_variables() {
+        let mut variables = variables(&[("APP_ENV", "development")]);
+        for name in [
+            "SMTP_HOST",
+            "SMTP_PORT",
+            "SMTP_USERNAME",
+            "SMTP_PASSWORD",
+            "SMTP_FROM",
+            "EVOLUTION_API_URL",
+            "EVOLUTION_INSTANCE",
+            "EVOLUTION_INSTANCE_TOKEN",
+        ] {
+            variables.remove(name);
+        }
+
+        assert!(matches!(load(variables).unwrap().messaging, Messaging::Log));
+    }
+
+    #[test]
+    fn the_app_name_is_required_in_development_too() {
+        let mut variables = variables(&[("APP_ENV", "development")]);
+        variables.remove("APP_NAME");
+
+        assert_eq!(
+            load(variables).err(),
+            Some(ConfigError::Missing("APP_NAME"))
+        );
+    }
+
+    #[test]
+    fn rejects_an_smtp_port_that_is_not_a_port() {
+        for value in ["smtp", "0", "70000", "-1"] {
+            assert_eq!(
+                invalid_variable(&[("SMTP_PORT", value)]),
+                Some("SMTP_PORT"),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_error_of_an_invalid_smtp_port_does_not_show_the_password() {
+        let error = load(variables(&[("SMTP_PORT", "smtp")])).err().unwrap();
+
+        assert!(!error.to_string().contains("smtp-password"));
     }
 
     #[test]
