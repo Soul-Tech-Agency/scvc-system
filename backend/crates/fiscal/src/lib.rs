@@ -1,0 +1,99 @@
+mod application;
+mod enterprise;
+mod infra;
+
+use shared_kernel::value_objects::CompanyKind;
+use sqlx::{Acquire, Postgres};
+
+pub use infra::events::subscribers;
+pub use infra::http::{ApiDoc, router};
+
+pub const PERMISSIONS: &[&str] = &[
+    "invoice:create",
+    "invoice:read",
+    "invoice:update",
+    "invoice:delete",
+    "tax_rule:create",
+    "tax_rule:read",
+    "tax_rule:update",
+    "tax_rule:delete",
+    "tax_profile:create",
+    "tax_profile:read",
+    "tax_profile:update",
+    "tax_profile:delete",
+    "partner_tax_profile:read",
+    "partner_tax_profile:update",
+    "product_tax:read",
+    "product_tax:update",
+];
+
+pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+
+pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
+    sqlx::migrate!().run(db).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::value_objects::Permission;
+    use sqlx::PgPool;
+
+    use super::*;
+
+    #[test]
+    fn exports_exactly_the_permissions_the_module_doc_lists() {
+        assert_eq!(
+            PERMISSIONS,
+            [
+                "invoice:create",
+                "invoice:read",
+                "invoice:update",
+                "invoice:delete",
+                "tax_rule:create",
+                "tax_rule:read",
+                "tax_rule:update",
+                "tax_rule:delete",
+                "tax_profile:create",
+                "tax_profile:read",
+                "tax_profile:update",
+                "tax_profile:delete",
+                "partner_tax_profile:read",
+                "partner_tax_profile:update",
+                "product_tax:read",
+                "product_tax:update",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_exported_permission_is_valid_in_its_own_catalog() {
+        for permission in PERMISSIONS {
+            assert!(
+                Permission::new(permission, PERMISSIONS).is_ok(),
+                "{permission}"
+            );
+        }
+    }
+
+    #[test]
+    fn serves_both_company_kinds() {
+        assert_eq!(
+            COMPANY_KINDS,
+            [CompanyKind::Farm, CompanyKind::GrainMerchant]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn migrate_keeps_its_history_in_the_fiscal_schema(pool: PgPool) {
+        migrate(&pool).await.unwrap();
+
+        let table: Option<String> =
+            sqlx::query_scalar("SELECT to_regclass('fiscal._sqlx_migrations')::text")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        assert_eq!(table.as_deref(), Some("fiscal._sqlx_migrations"));
+    }
+}

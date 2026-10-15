@@ -1,0 +1,37 @@
+[package]
+name = "fiscal"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+shared_kernel = { workspace = true, features = ["http", "postgres"] }
+
+aes-gcm.workspace = true
+async-trait.workspace = true
+axum = { workspace = true, features = ["multipart"] }
+chrono.workspace = true
+chrono-tz.workspace = true
+fiscal-core.workspace = true
+fiscal-crypto.workspace = true
+fiscal-sefaz.workspace = true
+krilla.workspace = true
+reqwest.workspace = true
+roxmltree.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+skrifa.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+uuid.workspace = true
+x509-cert.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
+
+[lints]
+workspace = true

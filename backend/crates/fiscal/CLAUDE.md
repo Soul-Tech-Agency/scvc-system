@@ -39,7 +39,9 @@ Business terms (as users say them, in Portuguese) and their names in code.
   - `query(certificate, environment, access_key, signed_xml)`: the same results, for a note left processing;
   - `cancel(certificate, environment, access_key, protocol, reason)`: `Canceled` (protocol and the event's XML) or `Rejected`;
   - `danfe(authorized_xml)`: the DANFE in PDF.
-- The implementation, built by `app`, is `FiscalCrateGateway`, with the `fiscal` crate, a Rust port of sped-nfe that builds the XML (with IBS and CBS), signs it, and talks to SEFAZ. It doesn't make the DANFE, so this gateway renders it with a PDF crate, following the official DANFE layout. There is no other engine.
+- The implementation, built by `app`, is `FiscalCrateGateway`, with the fiscal-rs crates, a Rust port of sped-nfe: `fiscal-core` builds the XML (with IBS and CBS), `fiscal-crypto` opens the A1 certificate and signs the XML, and `fiscal-sefaz` gives SEFAZ's URLs, request builders, and response parsers. The `fiscal` package that re-exports them can't be used: its name is this crate's, and depending on it makes `cargo ... -p fiscal` ambiguous.
+- The SEFAZ client is this gateway's own: `reqwest` (rustls with ring), with the company's A1 certificate as the client identity and SEFAZ's server verified against the ICP-Brasil root certificates, never accepting an invalid certificate. `fiscal-sefaz`'s own client (its `client` feature, turned off) accepts any server certificate, which would let a man in the middle read the notes and fake SEFAZ's answers. Its SOAP envelope builder is private, so this gateway builds the envelope itself.
+- It doesn't make the DANFE, so this gateway renders it with a PDF crate, following the official DANFE layout. There is no other engine.
 
 ## Homologation first
 

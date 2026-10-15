@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["fiscal"]
+table-name = "fiscal._sqlx_migrations"
