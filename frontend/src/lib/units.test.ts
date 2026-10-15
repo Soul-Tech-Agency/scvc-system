@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { formatQuantity, gramsToSacaHundredths } from "./units";
+import {
+  formatQuantity,
+  gramsToSacaHundredths,
+  parseQuantity,
+  quantityDecimalsMessage,
+  quantityInputText,
+} from "./units";
 
 const NBSP = " ";
 
@@ -63,5 +69,165 @@ describe("formatQuantity, edge cases", () => {
   it("refuses an amount that is not whole grams", () => {
     expect(() => formatQuantity(1.5, "kg")).toThrow(TypeError);
     expect(() => formatQuantity(1.5, "sc")).toThrow(TypeError);
+  });
+});
+
+describe("units, un", () => {
+  it("shows units as a whole number", () => {
+    expect(formatQuantity(40, "un")).toBe(`40${NBSP}un`);
+    expect(formatQuantity(1_200, "un")).toBe(`1.200${NBSP}un`);
+    expect(formatQuantity(-3, "un")).toBe(`−3${NBSP}un`);
+  });
+});
+
+describe("formatQuantity with base kg", () => {
+  it("shows a ticket weight in whole kilograms", () => {
+    expect(formatQuantity(12_500, "kg", { base: "kg" })).toBe(`12.500${NBSP}kg`);
+  });
+
+  it("shows the sacas of a ticket weight with 2 decimals", () => {
+    expect(formatQuantity(12_500, "sc", { base: "kg" })).toBe(`208,33${NBSP}sc`);
+    expect(formatQuantity(60, "sc", { base: "kg" })).toBe(`1,00${NBSP}sc`);
+  });
+
+  it("refuses units other than kg and sc", () => {
+    expect(() => formatQuantity(1, "L", { base: "kg" })).toThrow(RangeError);
+  });
+});
+
+describe("parseQuantity", () => {
+  it.each([
+    ["12,5", "kg", 12_500],
+    ["12.500", "kg", 12_500_000],
+    ["12.500,25", "kg", 12_500_250],
+    ["0,001", "kg", 1],
+    ["1,25", "L", 1_250],
+    ["208,33", "sc", 12_499_800],
+    ["1", "sc", 60_000],
+    ["40", "un", 40],
+    ["1.5", "kg", 1_500],
+    [",5", "kg", 500],
+  ] as const)("reads %s %s", (text, unit, value) => {
+    expect(parseQuantity(text, unit)).toEqual({ status: "ok", value });
+  });
+
+  it("reads whole kilograms with base kg", () => {
+    expect(parseQuantity("12500", "kg", { base: "kg" })).toEqual({
+      status: "ok",
+      value: 12_500,
+    });
+    expect(parseQuantity("12,5", "kg", { base: "kg" })).toEqual({
+      status: "too-many-decimals",
+    });
+  });
+
+  it("refuses more decimals than the unit allows", () => {
+    expect(parseQuantity("1,2345", "kg")).toEqual({ status: "too-many-decimals" });
+    expect(parseQuantity("1,234", "sc")).toEqual({ status: "too-many-decimals" });
+    expect(parseQuantity("1,5", "un")).toEqual({ status: "too-many-decimals" });
+  });
+
+  it("tells empty and invalid text apart", () => {
+    expect(parseQuantity("  ", "kg")).toEqual({ status: "empty" });
+    expect(parseQuantity("1,2,3", "kg")).toEqual({ status: "invalid" });
+    expect(parseQuantity("abc", "kg")).toEqual({ status: "invalid" });
+  });
+});
+
+describe("quantityInputText", () => {
+  it("writes the value in the unit, with a decimal comma and no grouping", () => {
+    expect(quantityInputText(12_500_000, "kg")).toBe("12500");
+    expect(quantityInputText(12_500_500, "kg")).toBe("12500,5");
+    expect(quantityInputText(12_000_000, "sc")).toBe("200,00");
+    expect(quantityInputText(1_250, "L")).toBe("1,25");
+    expect(quantityInputText(40, "un")).toBe("40");
+    expect(quantityInputText(100, "un")).toBe("100");
+    expect(quantityInputText(12_500, "kg", { base: "kg" })).toBe("12500");
+    expect(quantityInputText(null, "kg")).toBe("");
+  });
+});
+
+describe("quantityDecimalsMessage", () => {
+  it("names the decimals of each unit", () => {
+    expect(quantityDecimalsMessage("kg")).toBe("Use até 3 casas decimais.");
+    expect(quantityDecimalsMessage("L")).toBe("Use até 3 casas decimais.");
+    expect(quantityDecimalsMessage("sc")).toBe("Use até 2 casas decimais.");
+    expect(quantityDecimalsMessage("un")).toBe("Use um número inteiro.");
+    expect(quantityDecimalsMessage("kg", { base: "kg" })).toBe(
+      "Use um número inteiro de quilos.",
+    );
+  });
+});
+
+describe("parseQuantity, what a person pastes", () => {
+  it("reads a pt-BR number with thousands and a decimal comma", () => {
+    expect(parseQuantity("12.500,5", "kg")).toEqual({ status: "ok", value: 12_500_500 });
+    expect(parseQuantity("1.234.567", "kg")).toEqual({ status: "ok", value: 1_234_567_000 });
+  });
+
+  it("reads a dot followed by one or two digits as a decimal", () => {
+    expect(parseQuantity("1.5", "kg")).toEqual({ status: "ok", value: 1_500 });
+    expect(parseQuantity("1.25", "sc")).toEqual({ status: "ok", value: 75_000 });
+  });
+
+  it("refuses what is not a number", () => {
+    for (const text of ["abc", "-5", "1e3", "1,2,3", "12 kg"]) {
+      expect(parseQuantity(text, "kg"), text).toEqual({ status: "invalid" });
+    }
+  });
+
+  it("counts the decimals of each unit", () => {
+    expect(parseQuantity("1,2345", "kg")).toEqual({ status: "too-many-decimals" });
+    expect(parseQuantity("1,234", "sc")).toEqual({ status: "too-many-decimals" });
+    expect(parseQuantity("1,5", "un")).toEqual({ status: "too-many-decimals" });
+  });
+
+  it("keeps the integer exact for every unit, and calls too large what would not stay exact", () => {
+    for (const unit of ["kg", "L", "un"] as const) {
+      const result = parseQuantity("999999999999", unit);
+      expect(result.status, unit).toBe("ok");
+      if (result.status === "ok") {
+        expect(Number.isSafeInteger(result.value), `${unit}: ${result.value}`).toBe(true);
+      }
+    }
+    expect(parseQuantity("99999999999", "sc")).toEqual({ status: "ok", value: 5_999_999_999_940_000 });
+    expect(parseQuantity("999999999999", "sc")).toEqual({ status: "too-large" });
+    expect(parseQuantity("99999999999999", "kg")).toEqual({ status: "too-large" });
+  });
+
+  it("reads 0.500 as half a kilo, not as 500 kilos", () => {
+    expect(parseQuantity("0.500", "kg")).toEqual({ status: "ok", value: 500 });
+  });
+
+  it("refuses a number with dots in the wrong places instead of guessing", () => {
+    expect(parseQuantity("12.5.5", "kg").status).not.toBe("ok");
+    expect(parseQuantity("1..2", "kg").status).not.toBe("ok");
+  });
+});
+
+describe("quantityInputText", () => {
+  it("writes the stored grams back in the unit the field shows", () => {
+    expect(quantityInputText(12_500_000, "kg")).toBe("12500");
+    expect(quantityInputText(12_500_500, "kg")).toBe("12500,5");
+    expect(quantityInputText(12_000_000, "sc")).toBe("200,00");
+    expect(quantityInputText(1_000_000, "sc")).toBe("16,67");
+    expect(quantityInputText(null, "kg")).toBe("");
+  });
+
+  it("round-trips what the field accepts for kg and un", () => {
+    for (const text of ["0,001", "1", "12,5", "999,999", "12500,25"]) {
+      const parsed = parseQuantity(text, "kg");
+      expect(parsed.status).toBe("ok");
+      if (parsed.status === "ok") expect(quantityInputText(parsed.value, "kg")).toBe(text);
+    }
+    expect(quantityInputText(40, "un")).toBe("40");
+  });
+
+  it("round-trips sacas with two decimals", () => {
+    for (const text of ["0,01", "1,00", "208,33", "500,00"]) {
+      const parsed = parseQuantity(text, "sc");
+      expect(parsed.status).toBe("ok");
+      if (parsed.status === "ok") expect(quantityInputText(parsed.value, "sc")).toBe(text);
+    }
   });
 });

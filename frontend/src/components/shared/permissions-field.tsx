@@ -1,0 +1,314 @@
+"use client";
+
+import { useId, useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
+
+import { FieldErrorMessage } from "@/components/shared/form-field";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  PERMISSION_ACTIONS,
+  RESOURCE_LABELS,
+  actionLabel,
+  parsePermission,
+  permissionCode,
+  resourceLabel,
+  type PermissionAction,
+} from "@/lib/permissions";
+import { useMediaQuery } from "@/lib/use-media-query";
+import { cn } from "@/lib/utils";
+
+export const PERMISSIONS_LEGEND = "Permissões";
+export const MARK_ALL_LABEL = "Marcar tudo";
+export const CLEAR_ALL_LABEL = "Limpar";
+export const MARK_ROW_LABEL = "Marcar linha";
+export const MARK_COLUMN_LABEL = "Marcar coluna";
+export const NOT_GRANTABLE_HELP = "Você só pode liberar permissões que você mesmo tem.";
+export const MISSING_CELL_TEXT = "não existe";
+
+const COLUMN_HEADERS: Record<PermissionAction, string> = {
+  read: "Ver",
+  create: "Criar",
+  update: "Editar",
+  delete: "Remover",
+};
+
+const KNOWN_ORDER = Object.keys(RESOURCE_LABELS);
+
+type ResourceRow = {
+  resource: string;
+  label: string;
+  actions: ReadonlySet<PermissionAction>;
+};
+
+export function permissionRows(
+  catalog: readonly string[],
+  excludeResources: readonly string[] = [],
+): ResourceRow[] {
+  const byResource = new Map<string, Set<PermissionAction>>();
+  for (const code of catalog) {
+    const parsed = parsePermission(code);
+    if (!parsed || excludeResources.includes(parsed.resource)) continue;
+    const actions = byResource.get(parsed.resource) ?? new Set<PermissionAction>();
+    actions.add(parsed.action);
+    byResource.set(parsed.resource, actions);
+  }
+  const resources = [...byResource.keys()];
+  const known = KNOWN_ORDER.filter((resource) => byResource.has(resource));
+  const unknown = resources.filter((resource) => !KNOWN_ORDER.includes(resource));
+  return [...known, ...unknown].map((resource) => ({
+    resource,
+    label: resourceLabel(resource),
+    actions: byResource.get(resource) ?? new Set(),
+  }));
+}
+
+export type PermissionsFieldProps = {
+  catalog: readonly string[];
+  value: readonly string[];
+  onChange: (value: string[]) => void;
+  grantable?: readonly string[] | "all";
+  excludeResources?: readonly string[];
+  disabled?: boolean;
+  error?: string;
+  legend?: string;
+  ref?: Ref<PermissionsFieldHandle>;
+};
+
+export type PermissionsFieldHandle = { focus: () => void };
+
+const FOCUSABLE_CHOICE = '[role="checkbox"]:not([disabled])';
+
+export function PermissionsField({
+  catalog,
+  value,
+  onChange,
+  grantable = "all",
+  excludeResources,
+  disabled = false,
+  error,
+  legend = PERMISSIONS_LEGEND,
+  ref,
+}: PermissionsFieldProps) {
+  const id = useId();
+  const container = useRef<HTMLFieldSetElement>(null);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => {
+        const target =
+          container.current?.querySelector<HTMLElement>(FOCUSABLE_CHOICE) ??
+          container.current?.querySelector<HTMLElement>("button:not([disabled])");
+        target?.focus();
+      },
+    }),
+    [],
+  );
+  const helpId = `${id}-help`;
+  const titleId = `${id}-title`;
+  const errorId = `${id}-error`;
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const rows = permissionRows(catalog, excludeResources);
+  const selected = new Set(value);
+
+  const canGrant = (code: string) =>
+    !disabled && (grantable === "all" || grantable.includes(code));
+  const limited =
+    grantable !== "all" &&
+    rows.some((row) =>
+      [...row.actions].some((action) => !grantable.includes(permissionCode(row.resource, action))),
+    );
+
+  const enabledCodes = (filter: (row: ResourceRow, action: PermissionAction) => boolean) =>
+    rows.flatMap((row) =>
+      PERMISSION_ACTIONS.filter((action) => row.actions.has(action) && filter(row, action))
+        .map((action) => permissionCode(row.resource, action))
+        .filter(canGrant),
+    );
+
+  const commit = (next: Set<string>) => {
+    const ordered = catalog.filter((code) => next.has(code));
+    const extra = value.filter((code) => !catalog.includes(code) && next.has(code));
+    onChange([...ordered, ...extra]);
+  };
+
+  const setCodes = (codes: readonly string[], checked: boolean) => {
+    const next = new Set(selected);
+    for (const code of codes) {
+      if (checked) next.add(code);
+      else next.delete(code);
+    }
+    commit(next);
+  };
+
+  const toggleGroup = (codes: readonly string[]) => {
+    const allChecked = codes.every((code) => selected.has(code));
+    setCodes(codes, !allChecked);
+  };
+
+  const groupState = (codes: readonly string[]): boolean | "indeterminate" => {
+    const checked = codes.filter((code) => selected.has(code)).length;
+    if (checked === 0) return false;
+    return checked === codes.length ? true : "indeterminate";
+  };
+
+  const cell = (row: ResourceRow, action: PermissionAction): ReactNode => {
+    const code = permissionCode(row.resource, action);
+    const name = `${actionLabel(row.resource, action)} ${row.label}`;
+    const enabled = canGrant(code);
+    const checkbox = (
+      <Checkbox
+        aria-label={name}
+        checked={selected.has(code)}
+        disabled={!enabled}
+        onCheckedChange={(checked) => setCodes([code], checked === true)}
+      />
+    );
+    if (enabled || disabled) return checkbox;
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex">{checkbox}</span>
+        </TooltipTrigger>
+        <TooltipContent>{NOT_GRANTABLE_HELP}</TooltipContent>
+      </Tooltip>
+    );
+  };
+
+  const describedBy = [error ? errorId : null, limited ? helpId : null]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <FieldSet
+      ref={container}
+      data-invalid={error ? true : undefined}
+      aria-labelledby={titleId}
+      aria-describedby={describedBy || undefined}
+      disabled={disabled}
+      className="gap-3"
+    >
+      <FieldLegend className="mb-0 w-full">
+        <span className="flex flex-wrap items-center justify-between gap-2">
+          <span id={titleId}>{legend}</span>
+          <span className="flex gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="max-md:h-11"
+              onClick={() => setCodes(enabledCodes(() => true), true)}
+            >
+              {MARK_ALL_LABEL}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="max-md:h-11"
+              onClick={() => setCodes(enabledCodes(() => true), false)}
+            >
+              {CLEAR_ALL_LABEL}
+            </Button>
+          </span>
+        </span>
+      </FieldLegend>
+      {isDesktop ? (
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b">
+              <td />
+              {PERMISSION_ACTIONS.map((action) => (
+                <th key={action} scope="col" className="px-2 py-1 text-center font-medium">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`${MARK_COLUMN_LABEL} ${COLUMN_HEADERS[action]}`}
+                    onClick={() => toggleGroup(enabledCodes((_, each) => each === action))}
+                  >
+                    {COLUMN_HEADERS[action]}
+                  </Button>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const rowCodes = enabledCodes((each) => each.resource === row.resource);
+              return (
+                <tr key={row.resource} className="border-b last:border-0">
+                  <th scope="row" className="py-2 pr-3 text-left font-normal">
+                    <span className="flex items-center gap-3">
+                      <Checkbox
+                        aria-label={`${MARK_ROW_LABEL} ${row.label}`}
+                        checked={groupState(rowCodes)}
+                        disabled={rowCodes.length === 0}
+                        onCheckedChange={() => toggleGroup(rowCodes)}
+                      />
+                      {row.label}
+                    </span>
+                  </th>
+                  {PERMISSION_ACTIONS.map((action) => (
+                    <td key={action} className="px-2 py-2 text-center">
+                      <span className="inline-flex justify-center">
+                        {row.actions.has(action) ? (
+                          cell(row, action)
+                        ) : (
+                          <>
+                            <span aria-hidden="true" className="text-muted-foreground">
+                              —
+                            </span>
+                            <span className="sr-only">{MISSING_CELL_TEXT}</span>
+                          </>
+                        )}
+                      </span>
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : (
+        <div className="flex flex-col">
+          {rows.map((row) => {
+            const labelId = `${id}-${row.resource}`;
+            return (
+              <div
+                key={row.resource}
+                role="group"
+                aria-labelledby={labelId}
+                className="flex flex-col gap-1 border-b py-3 last:border-0"
+              >
+                <span id={labelId} className="text-sm font-medium">
+                  {row.label}
+                </span>
+                <div className="flex flex-wrap gap-x-4">
+                  {PERMISSION_ACTIONS.filter((action) => row.actions.has(action)).map(
+                    (action) => (
+                      <label
+                        key={action}
+                        className={cn(
+                          "flex min-h-11 items-center gap-2 text-sm",
+                          !canGrant(permissionCode(row.resource, action)) && "opacity-50",
+                        )}
+                      >
+                        {cell(row, action)}
+                        {actionLabel(row.resource, action)}
+                      </label>
+                    ),
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {error ? <FieldErrorMessage id={errorId} message={error} /> : null}
+      {limited ? <FieldDescription id={helpId}>{NOT_GRANTABLE_HELP}</FieldDescription> : null}
+    </FieldSet>
+  );
+}

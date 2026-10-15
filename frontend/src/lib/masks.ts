@@ -95,3 +95,10 @@ export function normalizeCep(value: string): string {
 export function maskCep(value: string): string {
   return applyPattern(normalizeCep(value), CEP_PATTERN);
 }
+
+const DATE_LENGTH = 8;
+const DATE_PATTERN = "##/##/####";
+
+export function maskDate(value: string): string {
+  return applyPattern(onlyDigits(value).slice(0, DATE_LENGTH), DATE_PATTERN);
+}

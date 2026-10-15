@@ -4,6 +4,7 @@ import {
   maskCep,
   maskCnpj,
   maskCpf,
+  maskDate,
   maskDocument,
   maskPhone,
   normalizeCep,
@@ -154,5 +155,14 @@ describe("phone value", () => {
 
   it("keeps the area code 55 of a complete number", () => {
     expect(maskPhone("55999999999")).toBe("(55) 99999-9999");
+  });
+});
+
+describe("maskDate", () => {
+  it("masks progressively as dd/mm/aaaa", () => {
+    expect(maskDate("14")).toBe("14");
+    expect(maskDate("141")).toBe("14/1");
+    expect(maskDate("14102026")).toBe("14/10/2026");
+    expect(maskDate("14/10/2026 10:00")).toBe("14/10/2026");
   });
 });

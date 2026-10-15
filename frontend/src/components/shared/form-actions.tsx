@@ -1,0 +1,71 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { useFormState } from "react-hook-form";
+
+import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { SubmitButton } from "@/components/shared/submit-button";
+import { Button } from "@/components/ui/button";
+
+export const DISCARD_CHANGES = {
+  title: "Descartar as alterações?",
+  description: "O que você digitou será perdido.",
+  confirm: "Descartar",
+  cancel: "Continuar editando",
+};
+
+export type FormActionsProps = {
+  submitLabel: string;
+  pendingLabel: string;
+  onCancel: () => void;
+  cancelLabel?: string;
+  secondaryAction?: ReactNode;
+};
+
+export function FormActions({
+  submitLabel,
+  pendingLabel,
+  onCancel,
+  cancelLabel = CANCEL_LABEL,
+  secondaryAction,
+}: FormActionsProps) {
+  const { isDirty } = useFormState();
+  const [confirming, setConfirming] = useState(false);
+
+  const cancel = () => {
+    if (isDirty) {
+      setConfirming(true);
+      return;
+    }
+    onCancel();
+  };
+
+  return (
+    <div
+      data-slot="form-actions"
+      className="flex gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:justify-end"
+    >
+      <Button
+        type="button"
+        variant="outline"
+        className="max-md:h-11 max-md:flex-1"
+        onClick={cancel}
+      >
+        {cancelLabel}
+      </Button>
+      {secondaryAction ? <div className="max-md:hidden">{secondaryAction}</div> : null}
+      <SubmitButton pendingLabel={pendingLabel} className="max-md:h-11 max-md:flex-1">
+        {submitLabel}
+      </SubmitButton>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={DISCARD_CHANGES.title}
+        description={DISCARD_CHANGES.description}
+        confirmLabel={DISCARD_CHANGES.confirm}
+        cancelLabel={DISCARD_CHANGES.cancel}
+        onConfirm={onCancel}
+      />
+    </div>
+  );
+}

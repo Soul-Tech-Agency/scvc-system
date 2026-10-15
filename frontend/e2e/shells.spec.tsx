@@ -276,10 +276,15 @@ test.describe("app shell measures", () => {
 
     const current = page.getByRole("link", { name: "Parceiros" });
     await expect(current).toHaveAttribute("aria-current", "page");
-    await expect(current).toHaveCSS("font-weight", "500");
+    await expect(current).toHaveCSS("font-weight", "600");
+    await expect(page.getByRole("link", { name: "Membros" })).toHaveCSS("font-weight", "400");
     const bar = await current.evaluate((element) => {
       const style = getComputedStyle(element, "::before");
-      return { width: style.width, color: style.backgroundColor };
+      return {
+        width: style.width,
+        color: style.backgroundColor,
+        fullHeight: style.height === getComputedStyle(element).height,
+      };
     });
     const grain = await page.evaluate(() => {
       const probe = document.createElement("div");
@@ -289,7 +294,7 @@ test.describe("app shell measures", () => {
       probe.remove();
       return color;
     });
-    expect(bar).toEqual({ width: "3px", color: grain });
+    expect(bar).toEqual({ width: "4px", color: grain, fullHeight: true });
     await expect(page.getByRole("link", { name: "Membros" })).not.toHaveAttribute(
       "aria-current",
     );

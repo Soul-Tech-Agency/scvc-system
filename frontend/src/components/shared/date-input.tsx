@@ -1,0 +1,143 @@
+"use client";
+
+import { format } from "date-fns";
+import { CalendarDays } from "lucide-react";
+import { ptBR } from "react-day-picker/locale";
+import { useState, type ComponentProps } from "react";
+
+import { Calendar } from "@/components/ui/calendar";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { formatCalendarDate } from "@/lib/formatters";
+import { maskDate } from "@/lib/masks";
+import { todayInBrasilia } from "@/lib/period";
+import { useForwardedInput, useMaskCaret } from "@/lib/use-mask-caret";
+import { useMediaQuery } from "@/lib/use-media-query";
+import { isCalendarDate, parseBrazilianDate } from "@/lib/validators";
+
+export const OPEN_CALENDAR_LABEL = "Abrir calendário";
+export const DATE_PLACEHOLDER = "dd/mm/aaaa";
+
+export type DateInputProps = Omit<
+  ComponentProps<"input">,
+  "value" | "defaultValue" | "onChange" | "type"
+> & {
+  value: string;
+  onChange: (value: string) => void;
+};
+
+function toLocalDate(date: string): Date {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+export function dateInputText(value: string): string {
+  return isCalendarDate(value) ? formatCalendarDate(value) : value;
+}
+
+export function DateInput({
+  value,
+  onChange,
+  className,
+  disabled,
+  ref,
+  ...props
+}: DateInputProps) {
+  const input = useForwardedInput(ref);
+  const track = useMaskCaret(input);
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const [open, setOpen] = useState(false);
+  const [hint, setHint] = useState(false);
+  const [today, setToday] = useState<Date | null>(null);
+  const selected = isCalendarDate(value) ? toLocalDate(value) : undefined;
+
+  const changeText = (text: string) => {
+    const masked = maskDate(text);
+    onChange(parseBrazilianDate(masked) ?? masked);
+  };
+
+  const changeOpen = (next: boolean) => {
+    if (next) setToday(toLocalDate(todayInBrasilia()));
+    setHint(false);
+    setOpen(next);
+  };
+
+  const calendarButton = (
+    <InputGroupButton
+      size="icon-sm"
+      aria-label={OPEN_CALENDAR_LABEL}
+      disabled={disabled}
+      className="max-md:size-11"
+      onPointerEnter={() => setHint(true)}
+      onPointerLeave={() => setHint(false)}
+    >
+      <CalendarDays aria-hidden="true" />
+    </InputGroupButton>
+  );
+
+  return (
+    <InputGroup data-disabled={disabled || undefined} className={className}>
+      <InputGroupInput
+        placeholder={DATE_PLACEHOLDER}
+        {...props}
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        disabled={disabled}
+        value={dateInputText(value)}
+        ref={input}
+        onChange={(event) => {
+          track(event);
+          changeText(event.target.value);
+        }}
+        className="tabular-nums"
+      />
+      <InputGroupAddon align="inline-end">
+        <Popover open={open} onOpenChange={changeOpen}>
+          {isDesktop ? (
+            <TooltipProvider>
+              <Tooltip open={hint && !open} onOpenChange={(next) => !next && setHint(false)}>
+                <TooltipTrigger asChild>
+                  <PopoverTrigger asChild>{calendarButton}</PopoverTrigger>
+                </TooltipTrigger>
+                <TooltipContent>{OPEN_CALENDAR_LABEL}</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          ) : (
+            <PopoverTrigger asChild>{calendarButton}</PopoverTrigger>
+          )}
+          <PopoverContent
+            align="end"
+            className="w-auto p-0"
+            onOpenAutoFocus={(event) => event.preventDefault()}
+          >
+            <Calendar
+              mode="single"
+              locale={ptBR}
+              autoFocus
+              selected={selected}
+              defaultMonth={selected ?? today ?? undefined}
+              today={today ?? undefined}
+              onSelect={(date) => {
+                if (!date) return;
+                onChange(format(date, "yyyy-MM-dd"));
+                setOpen(false);
+              }}
+            />
+          </PopoverContent>
+        </Popover>
+      </InputGroupAddon>
+    </InputGroup>
+  );
+}

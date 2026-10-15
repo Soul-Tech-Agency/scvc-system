@@ -1,0 +1,347 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { DropdownMenu } from "radix-ui";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+import { ApiError } from "@/lib/api/api-error";
+import { notify } from "@/lib/notify";
+
+import { ConfirmDialog, type ConfirmDialogProps } from "./confirm-dialog";
+
+function Harness(props: Partial<ConfirmDialogProps> & Pick<ConfirmDialogProps, "onConfirm">) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Remover João
+      </button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Remover o parceiro João da Silva?"
+        description="Ele sai da lista de parceiros. Esta ação não pode ser desfeita."
+        confirmLabel="Remover"
+        pendingLabel="Removendo…"
+        {...props}
+      />
+    </>
+  );
+}
+
+describe("ConfirmDialog, simple", () => {
+  it("states the consequence, names the buttons by the action, and starts on Cancelar", async () => {
+    render(<Harness onConfirm={vi.fn()} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+
+    const dialog = screen.getByRole("alertdialog", { name: "Remover o parceiro João da Silva?" });
+    expect(dialog).toHaveAccessibleDescription(
+      "Ele sai da lista de parceiros. Esta ação não pode ser desfeita.",
+    );
+    expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Remover" })).toBeInTheDocument();
+  });
+
+  it("shows the pending label, disables both buttons, and closes on success", async () => {
+    let finish: () => void = () => undefined;
+    const onConfirm = vi.fn(
+      () => new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(<Harness onConfirm={onConfirm} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+
+    expect(screen.getByRole("button", { name: "Removendo…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    finish();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Remover João" })).toHaveFocus();
+  });
+
+  it("stays open with the API's message in an alert for a code the screen names", async () => {
+    const onConfirm = vi.fn().mockRejectedValue(
+      new ApiError({ status: 409, code: "partner_in_use", message: "O parceiro tem movimentos." }),
+    );
+    render(<Harness onConfirm={onConfirm} codes={["partner_in_use"]} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("O parceiro tem movimentos.");
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remover" })).toBeEnabled();
+  });
+
+  it("uses Voltar as the dismiss when the action is a Cancelar of the business", async () => {
+    render(
+      <Harness
+        onConfirm={vi.fn()}
+        title="Cancelar a venda?"
+        confirmLabel="Cancelar venda"
+        cancelLabel="Voltar"
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("ConfirmDialog, strong", () => {
+  it("keeps the confirm disabled until the text matches, ignoring case and spaces", async () => {
+    const onConfirm = vi.fn();
+    render(<Harness onConfirm={onConfirm} confirmText="Cerealista Boa Safra" />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+
+    const confirm = screen.getByRole("button", { name: "Remover" });
+    const field = screen.getByRole("textbox", {
+      name: "Para confirmar, digite Cerealista Boa Safra",
+    });
+    expect(confirm).toBeDisabled();
+
+    await userEvent.type(field, "cerealista boa");
+    expect(confirm).toBeDisabled();
+    await userEvent.type(field, " SAFRA ");
+    expect(confirm).toBeEnabled();
+
+    await userEvent.click(confirm);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts empty every time it opens", async () => {
+    render(<Harness onConfirm={vi.fn()} confirmText="APAGAR" />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+    await userEvent.type(screen.getByRole("textbox"), "APAGAR");
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+
+    expect(screen.getByRole("textbox")).toHaveValue("");
+  });
+});
+
+describe("ConfirmDialog, errors (docs/design-system.md 6.5 and 9)", () => {
+  async function confirmWith(error: unknown, codes?: readonly string[]) {
+    render(<Harness onConfirm={vi.fn().mockRejectedValue(error)} codes={codes} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remover" })).toBeEnabled());
+  }
+
+  it("stays open and enables both buttons again after any error", async () => {
+    vi.spyOn(notify, "error").mockImplementation(() => 1);
+    await confirmWith(new ApiError({ status: 500, code: "internal", message: "Erro interno. Tente novamente." }));
+
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeEnabled();
+  });
+
+  it("shows the network failure in a toast over the dialog", async () => {
+    const toast = vi.spyOn(notify, "error").mockImplementation(() => 1);
+
+    await confirmWith(
+      new ApiError({
+        status: 0,
+        code: "network",
+        message: "Sem conexão com o servidor. Confira a internet e tente de novo.",
+      }),
+    );
+
+    expect(toast).toHaveBeenCalledWith("Sem conexão com o servidor. Confira a internet e tente de novo.");
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("shows the internal error text for a failure that is not from the API", async () => {
+    const toast = vi.spyOn(notify, "error").mockImplementation(() => 1);
+
+    await confirmWith(new TypeError("boom"));
+
+    expect(toast).toHaveBeenCalledWith("Erro interno. Tente novamente.");
+  });
+
+  it("keeps a network failure's message on the dialog when the screen names the network code", async () => {
+    const toast = vi.spyOn(notify, "error").mockImplementation(() => 1);
+
+    await confirmWith(
+      new ApiError({
+        status: 0,
+        code: "network",
+        message: "Sem conexão com o servidor. Confira a internet e tente de novo.",
+      }),
+      ["network"],
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Sem conexão com o servidor. Confira a internet e tente de novo.",
+    );
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("keeps the keyboard on the confirm button after a failure", async () => {
+    vi.spyOn(notify, "error").mockImplementation(() => 1);
+
+    await confirmWith(new ApiError({ status: 500, code: "internal", message: "Erro interno. Tente novamente." }));
+
+    expect(screen.getByRole("button", { name: "Remover" })).toHaveFocus();
+  });
+
+  it("clears the message when the dialog is opened again", async () => {
+    await confirmWith(
+      new ApiError({ status: 409, code: "partner_in_use", message: "O parceiro tem movimentos." }),
+      ["partner_in_use"],
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows an error the screen's spec does not name as a toast and leaves no alert in the dialog", async () => {
+    const toast = vi.spyOn(notify, "error").mockImplementation(() => 1);
+
+    await confirmWith(new ApiError({ status: 500, code: "internal", message: "Erro interno. Tente novamente." }));
+
+    expect(toast).toHaveBeenCalledWith("Erro interno. Tente novamente.");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows a business-rule code as an alert only when the screen names it", async () => {
+    const toast = vi.spyOn(notify, "error").mockImplementation(() => 1);
+
+    await confirmWith(new ApiError({ status: 409, code: "category_in_use", message: "A categoria está em uso." }));
+
+    expect(toast).toHaveBeenCalledWith("A categoria está em uso.");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("ConfirmDialog, keyboard", () => {
+  it("confirms the strong variant with Enter in the field only when the text matches", async () => {
+    const onConfirm = vi.fn();
+    render(<Harness onConfirm={onConfirm} confirmText="APAGAR" />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+    const field = screen.getByRole("textbox");
+
+    await userEvent.type(field, "APAG{Enter}");
+    expect(onConfirm).not.toHaveBeenCalled();
+    await userEvent.type(field, "AR{Enter}");
+
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("never confirms twice when the button is pressed again while it works", async () => {
+    let finish: () => void = () => undefined;
+    const onConfirm = vi.fn(
+      () => new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(<Harness onConfirm={onConfirm} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+    await userEvent.click(screen.getByRole("button", { name: "Removendo…" }));
+    await userEvent.keyboard("{Enter}");
+
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    finish();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  });
+
+  it("does not close when the person clicks outside of it", async () => {
+    render(<Harness onConfirm={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+
+    const overlay = document.querySelector("[data-slot='alert-dialog-overlay']");
+    expect(overlay).not.toBeNull();
+    if (overlay) {
+      fireEvent.pointerDown(overlay);
+      fireEvent.mouseDown(overlay);
+      fireEvent.click(overlay);
+    }
+
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("closes with Esc when nothing is running and returns the focus to the opener", async () => {
+    render(<Harness onConfirm={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remover João" })).toHaveFocus();
+  });
+});
+
+function RowMenu({ removeRow }: { removeRow: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [removed, setRemoved] = useState(false);
+  return (
+    <>
+      <h1>Parceiros</h1>
+      <table aria-label="Lista de parceiros">
+        <tbody>
+          {removed ? null : (
+            <tr>
+              <td>João</td>
+              <td>
+                <DropdownMenu.Root>
+                  <DropdownMenu.Trigger aria-label="Ações de João">…</DropdownMenu.Trigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content>
+                      <DropdownMenu.Item onSelect={() => setOpen(true)}>Remover</DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Remover o parceiro João?"
+        description="Ele sai da lista de parceiros."
+        confirmLabel="Remover"
+        onConfirm={() => {
+          if (removeRow) setRemoved(true);
+        }}
+      />
+    </>
+  );
+}
+
+describe("ConfirmDialog opened from a row menu", () => {
+  it("returns the focus to the menu's button", async () => {
+    render(<RowMenu removeRow={false} />);
+    await userEvent.click(screen.getByRole("button", { name: "Ações de João" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Remover" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Ações de João" })).toHaveFocus());
+  });
+
+  it("puts the focus on the list when the row is gone", async () => {
+    render(<RowMenu removeRow />);
+    await userEvent.click(screen.getByRole("button", { name: "Ações de João" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Remover" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+
+    await waitFor(() => expect(screen.getByRole("table", { name: "Lista de parceiros" })).toHaveFocus());
+  });
+});

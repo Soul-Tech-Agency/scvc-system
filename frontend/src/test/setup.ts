@@ -19,6 +19,7 @@ Element.prototype.scrollIntoView = () => undefined;
 Element.prototype.hasPointerCapture = () => false;
 Element.prototype.setPointerCapture = () => undefined;
 Element.prototype.releasePointerCapture = () => undefined;
+document.elementFromPoint = () => null;
 
 installMatchMedia();
 server.listen({ onUnhandledFrame: "error" });
