@@ -83,8 +83,11 @@ impl From<&User> for UserBody {
     responses(
         (status = 201, description = "The user was registered, unconfirmed; the sign-up code goes to the confirmation channel", body = UserBody),
         (status = 400, description = "Malformed request (`bad_request`)", body = ErrorBody),
+        (status = 401, description = "A `session` cookie or a key that does not authenticate (`unauthenticated`); a stale cookie is also cleared", body = ErrorBody),
+        (status = 403, description = "Sent with the `session` cookie from an `Origin` that is not allowed (`forbidden`)", body = ErrorBody),
         (status = 409, description = "The e-mail (`email_in_use`), the phone (`phone_in_use`), or the document (`document_in_use`) belongs to another user", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

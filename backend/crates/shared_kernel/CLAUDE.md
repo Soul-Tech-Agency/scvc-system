@@ -188,6 +188,7 @@ With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (module
 
 - `ApiJson<T>`, `ApiQuery<T>`, and `ApiPath<T>` work like axum's `Json`, `Query`, and `Path`, but a rejection answers 400 `bad_request` with the error body.
 - `Caller` and `Actor` implement `FromRequestParts`, reading what `app`'s middleware puts in the request extensions. `Caller` is always there. `Actor` is there only when the request has an active company; without it, the extractor answers 401 `unauthenticated` for an anonymous caller and 400 `company_required` otherwise.
+- `http::CompanyRejection` (`MalformedHeader` or `NotAMember`) is what `app` puts in the extensions instead of an `Actor` when the `X-Company-Id` header can't give one. Only the `Actor` extractor answers it (400 `bad_request` or 403 `forbidden`), so a route that takes only the `Caller` ignores the header.
 
 ## Pagination
 

@@ -52,6 +52,11 @@ impl Dispatcher {
     }
 
     #[cfg(test)]
+    pub(crate) async fn deliver_pending(&self) {
+        while matches!(self.dispatch_batch().await, Ok(claimed) if claimed > 0) {}
+    }
+
+    #[cfg(test)]
     fn with_subscriber_timeout(self, subscriber_timeout: Duration) -> Self {
         Self {
             subscriber_timeout,

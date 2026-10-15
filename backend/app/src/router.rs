@@ -7,13 +7,15 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
 use shared_kernel::http::{ErrorBody, error_response};
-use shared_kernel::{RepositoryError, UseCaseError};
+use shared_kernel::{Caller, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
+use crate::adapters::PartyUserDirectory;
 use crate::config::{Config, Environment};
 use crate::middleware;
+use crate::middleware::company_kind;
 
 #[derive(Serialize, ToSchema)]
 pub struct HealthBody {
@@ -48,6 +50,37 @@ pub async fn health(State(pool): State<PgPool>) -> Result<Json<HealthBody>, UseC
     }))
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct PermissionsBody {
+    #[schema(example = json!(["partner:read", "integration_key:create"]))]
+    data: Vec<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/permissions",
+    tag = "app",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The permission catalog: every permission of every module, which members and integration keys can be given", body = PermissionsBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "The caller is not a user (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn permissions(
+    State(catalog): State<Arc<[&'static str]>>,
+    caller: Caller,
+) -> Result<Json<PermissionsBody>, UseCaseError> {
+    caller.require_user()?;
+    Ok(Json(PermissionsBody {
+        data: catalog
+            .iter()
+            .map(|permission| permission.to_string())
+            .collect(),
+    }))
+}
+
 async fn not_found() -> Response {
     UseCaseError::NotFound("route").into_response()
 }
@@ -61,24 +94,42 @@ async fn method_not_allowed() -> Response {
 }
 
 fn permission_catalog() -> Arc<[&'static str]> {
-    party::PERMISSIONS.iter().copied().collect()
+    party::PERMISSIONS
+        .iter()
+        .chain(auth::PERMISSIONS)
+        .copied()
+        .collect()
 }
 
-fn api_routes(pool: PgPool) -> Router {
-    Router::new().merge(party::router(pool, permission_catalog()))
+fn api_routes(pool: PgPool, config: &Config) -> Router {
+    let catalog = permission_catalog();
+    let users = Arc::new(PartyUserDirectory::new(pool.clone()));
+
+    Router::new()
+        .route("/permissions", get(permissions))
+        .with_state(catalog.clone())
+        .merge(company_kind::serving(
+            party::router(pool.clone(), catalog.clone()),
+            party::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            auth::router(pool, catalog, config.auth.clone(), users),
+            auth::COMPANY_KINDS,
+        ))
 }
 
-fn api(routes: Router, config: &Config) -> Router {
+fn api(routes: Router, config: &Config, pool: &PgPool) -> Router {
     middleware::apply(
         routes
             .fallback(not_found)
             .method_not_allowed_fallback(method_not_allowed),
         config,
+        pool,
     )
 }
 
 pub fn build(pool: PgPool, config: &Config, spec: utoipa::openapi::OpenApi) -> Router {
-    let api = api(api_routes(pool.clone()), config);
+    let api = api(api_routes(pool.clone(), config), config, &pool);
     let router = Router::new().route("/health", get(health)).with_state(pool);
 
     let router = match config.environment {
@@ -120,6 +171,10 @@ mod tests {
             environment,
             allowed_origins: vec![HeaderValue::from_static("https://app.example.com")],
             client_ip_header: ClientIpHeader::XForwardedFor,
+            auth: auth::Settings {
+                code_secret: auth::CodeSecret::new(&[7; 32]).unwrap(),
+                log_codes: false,
+            },
         }
     }
 
@@ -272,11 +327,12 @@ mod tests {
         json!({ "error": { "code": "method_not_allowed", "message": "Método não permitido." } })
     }
 
-    #[tokio::test]
-    async fn a_wrong_method_on_an_api_route_answers_405_with_the_error_body() {
+    #[sqlx::test]
+    async fn a_wrong_method_on_an_api_route_answers_405_with_the_error_body(pool: PgPool) {
         let router = api(
             Router::new().route("/things", get(|| async { "ok" })),
             &config(Environment::Production),
+            &pool,
         );
 
         let response = router
@@ -347,7 +403,10 @@ mod tests {
                 .fetch_all(&pool)
                 .await
                 .unwrap();
-        assert_eq!(events, ["ActionPerformed", "UserRegistered"]);
+        assert_eq!(
+            events,
+            ["ActionPerformed", "RequestHandled", "UserRegistered"]
+        );
     }
 
     #[sqlx::test]
@@ -435,10 +494,544 @@ mod tests {
     }
 
     #[test]
-    fn the_permission_catalog_is_the_one_party_exports() {
+    fn the_permission_catalog_holds_every_modules_permissions() {
         let catalog = permission_catalog();
 
-        assert_eq!(catalog.len(), party::PERMISSIONS.len());
+        assert_eq!(
+            catalog.len(),
+            party::PERMISSIONS.len() + auth::PERMISSIONS.len()
+        );
         assert!(catalog.contains(&"member:create"));
+        assert!(catalog.contains(&"integration_key:create"));
+    }
+
+    #[test]
+    fn the_permission_catalog_has_no_duplicates_and_only_valid_permissions() {
+        let catalog = permission_catalog();
+
+        let unique: std::collections::BTreeSet<&str> = catalog.iter().copied().collect();
+        assert_eq!(unique.len(), catalog.len());
+        for permission in catalog.iter() {
+            assert!(
+                shared_kernel::value_objects::Permission::new(permission, &catalog).is_ok(),
+                "{permission}"
+            );
+        }
+    }
+
+    struct Running {
+        router: Router,
+        pool: PgPool,
+        dispatcher: crate::dispatcher::Dispatcher,
+    }
+
+    impl Running {
+        async fn start(pool: PgPool) -> Self {
+            party::migrate(&pool).await.unwrap();
+            auth::migrate(&pool).await.unwrap();
+            let config = config(Environment::Production);
+            let dispatcher = crate::dispatcher::Dispatcher::new(
+                pool.clone(),
+                crate::subscribers(&pool, &config.auth),
+            );
+            Self {
+                router: build(pool.clone(), &config, openapi::spec()),
+                pool,
+                dispatcher,
+            }
+        }
+
+        async fn call(
+            &self,
+            method: &str,
+            path: &str,
+            credential: Option<&str>,
+            company: Option<&str>,
+            body: Option<Value>,
+        ) -> (StatusCode, axum::http::HeaderMap, Value) {
+            let mut builder = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("origin", "https://app.example.com")
+                .header("content-type", "application/json");
+            if let Some(credential) = credential {
+                builder = if credential.starts_with("Bearer ") {
+                    builder.header("authorization", credential)
+                } else {
+                    builder.header("cookie", format!("session={credential}"))
+                };
+            }
+            if let Some(company) = company {
+                builder = builder.header("x-company-id", company);
+            }
+            let request = builder
+                .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+                .unwrap();
+            let response = self.router.clone().oneshot(request).await.unwrap();
+            let status = response.status();
+            let headers = response.headers().clone();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (
+                status,
+                headers,
+                serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            )
+        }
+
+        async fn after_delivery<T>(&self, query: &str) -> T
+        where
+            T: for<'r> sqlx::Decode<'r, sqlx::Postgres> + sqlx::Type<sqlx::Postgres> + Send + Unpin,
+        {
+            self.dispatcher.deliver_pending().await;
+            sqlx::query_scalar(sqlx::AssertSqlSafe(query.to_string()))
+                .fetch_one(&self.pool)
+                .await
+                .unwrap()
+        }
+
+        async fn sign_up_and_log_in(&self) -> String {
+            let (status, _, _) = self
+                .call(
+                    "POST",
+                    "/users",
+                    None,
+                    None,
+                    Some(json!({
+                        "name": "Dora",
+                        "email": "dora@example.com",
+                        "phone": "(14) 95555-5555",
+                        "document": "390.533.447-05",
+                        "confirmation_channel": "email"
+                    })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED);
+            let code: String = self
+                .after_delivery(
+                    "SELECT payload->'payload'->>'code' FROM outbox.events
+                     WHERE event_type = 'LoginCodeRequested'",
+                )
+                .await;
+
+            let (status, headers, body) = self
+                .call(
+                    "POST",
+                    "/auth/sessions",
+                    None,
+                    None,
+                    Some(json!({ "contact": "dora@example.com", "code": code })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+            let _: Uuid = self
+                .after_delivery("SELECT id FROM party.users WHERE confirmed_at IS NOT NULL")
+                .await;
+            headers["set-cookie"]
+                .to_str()
+                .unwrap()
+                .trim_start_matches("session=")
+                .split(';')
+                .next()
+                .unwrap()
+                .to_string()
+        }
+
+        async fn company_of(&self, token: &str) -> String {
+            let (status, _, body) = self
+                .call(
+                    "POST",
+                    "/companies",
+                    Some(token),
+                    None,
+                    Some(json!({
+                        "name": "Cerealista Boa Safra",
+                        "document": "11.222.333/0001-81",
+                        "kind": "grain_merchant"
+                    })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+            body["data"]["id"].as_str().unwrap().to_string()
+        }
+    }
+
+    use uuid::Uuid;
+
+    #[sqlx::test]
+    async fn the_main_flow_works_end_to_end_with_a_real_session(pool: PgPool) {
+        let api = Running::start(pool).await;
+
+        let token = api.sign_up_and_log_in().await;
+
+        let (status, _, me) = api.call("GET", "/me", Some(&token), None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(me["data"]["email"], "dora@example.com");
+        assert!(me["data"]["confirmed_at"].is_string());
+
+        let company = api.company_of(&token).await;
+        let (status, _, companies) = api
+            .call("GET", "/companies", Some(&token), None, None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(companies["meta"]["total"], 1);
+        assert_eq!(companies["data"][0]["membership"]["role"], "owner");
+
+        let (status, _, partner) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&token),
+                Some(&company),
+                Some(json!({
+                    "name": "João da Silva",
+                    "phone": "(14) 98888-7777",
+                    "document": "529.982.247-25",
+                    "types": ["producer"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{partner}");
+        let (status, _, partners) = api
+            .call(
+                "GET",
+                "/partners?search=joao",
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(partners["meta"]["total"], 1);
+
+        let (status, _, sessions) = api
+            .call("GET", "/auth/sessions", Some(&token), None, None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(sessions["data"][0]["current"], true);
+
+        let (status, headers, _) = api
+            .call("DELETE", "/auth/sessions/current", Some(&token), None, None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers["set-cookie"]
+                .to_str()
+                .unwrap()
+                .contains("Max-Age=0")
+        );
+        let (status, _, _) = api.call("GET", "/me", Some(&token), None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        let records: Vec<Value> = sqlx::query_scalar(
+            "SELECT payload->'payload' FROM outbox.events
+             WHERE event_type = 'RequestHandled' AND payload->'payload'->>'route' = '/partners'
+             ORDER BY created_at, id",
+        )
+        .fetch_all(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0]["company_id"], company.as_str());
+        assert_eq!(records[1]["params"]["query"]["search"], "[anonymized]");
+    }
+
+    #[sqlx::test]
+    async fn the_route_template_and_its_parameters_are_recorded(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let missing = Uuid::now_v7();
+
+        let (status, _, _) = api
+            .call(
+                "GET",
+                &format!("/partners/{missing}"),
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let record: Value = api
+            .after_delivery(
+                "SELECT payload->'payload' FROM outbox.events
+                 WHERE event_type = 'RequestHandled'
+                   AND payload->'payload'->>'route' = '/partners/{id}'",
+            )
+            .await;
+        assert_eq!(record["params"]["path"]["id"], missing.to_string());
+        assert_eq!(record["status"], 404);
+    }
+
+    #[sqlx::test]
+    async fn a_request_the_middleware_rejects_is_recorded_with_its_route_template(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let id = Uuid::now_v7();
+
+        let (status, _, _) = api
+            .call(
+                "GET",
+                &format!("/partners/{id}"),
+                Some("unknown"),
+                None,
+                None,
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let record: Value = api
+            .after_delivery(
+                "SELECT payload->'payload' FROM outbox.events
+                 WHERE event_type = 'RequestHandled' AND (payload->'payload'->>'status')::int = 401",
+            )
+            .await;
+        assert_eq!(record["route"], "/partners/{id}");
+        assert_eq!(record["params"]["path"]["id"], id.to_string());
+        assert_eq!(record["actor"], json!({ "kind": "anonymous" }));
+    }
+
+    #[sqlx::test]
+    async fn a_user_who_is_not_a_member_of_the_header_company_gets_403(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+
+        let (status, _, body) = api
+            .call(
+                "GET",
+                "/partners",
+                Some(&token),
+                Some(&Uuid::now_v7().to_string()),
+                None,
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"]["code"], "forbidden");
+    }
+
+    #[sqlx::test]
+    async fn a_stale_company_header_never_locks_the_user_out_of_routes_without_a_company(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let stale = Uuid::now_v7().to_string();
+
+        for header in [stale.as_str(), "not-a-uuid"] {
+            for path in ["/me", "/companies", "/permissions", "/auth/sessions"] {
+                let (status, _, _) = api
+                    .call("GET", path, Some(&token), Some(header), None)
+                    .await;
+                assert_eq!(status, StatusCode::OK, "{path} {header}");
+            }
+        }
+        let (status, _, body) = api
+            .call("GET", "/partners", Some(&token), Some("not-a-uuid"), None)
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"]["code"], "bad_request");
+    }
+
+    #[sqlx::test]
+    async fn an_integration_key_works_with_its_permissions_until_its_company_is_removed(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let (status, _, created) = api
+            .call(
+                "POST",
+                "/integration-keys",
+                Some(&token),
+                Some(&company),
+                Some(json!({ "name": "Automação da balança", "permissions": ["partner:read"] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let key = format!("Bearer {}", created["key"].as_str().unwrap());
+
+        let (allowed, _, _) = api.call("GET", "/partners", Some(&key), None, None).await;
+        let (denied, _, _) = api.call("GET", "/members", Some(&key), None, None).await;
+        let (keys, _, _) = api
+            .call("GET", "/integration-keys", Some(&key), None, None)
+            .await;
+        assert_eq!(allowed, StatusCode::OK);
+        assert_eq!(denied, StatusCode::FORBIDDEN);
+        assert_eq!(keys, StatusCode::FORBIDDEN);
+
+        let (status, _, _) = api
+            .call("DELETE", "/company", Some(&token), Some(&company), None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let _: Uuid = api
+            .after_delivery("SELECT id FROM auth.integration_keys WHERE revoked_at IS NOT NULL")
+            .await;
+        let (status, _, _) = api.call("GET", "/partners", Some(&key), None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn the_permission_catalog_is_served_to_logged_in_users(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let (anonymous, _, _) = api.call("GET", "/permissions", None, None, None).await;
+        let token = api.sign_up_and_log_in().await;
+
+        let (status, _, body) = api
+            .call("GET", "/permissions", Some(&token), None, None)
+            .await;
+
+        assert_eq!(anonymous, StatusCode::UNAUTHORIZED);
+        assert_eq!(status, StatusCode::OK);
+        let catalog: Vec<String> = serde_json::from_value(body["data"].clone()).unwrap();
+        assert_eq!(
+            catalog,
+            permission_catalog()
+                .iter()
+                .map(|p| p.to_string())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[sqlx::test]
+    async fn an_integration_key_cannot_read_the_permission_catalog(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let (_, _, created) = api
+            .call(
+                "POST",
+                "/integration-keys",
+                Some(&token),
+                Some(&company),
+                Some(json!({ "name": "Automação da balança", "permissions": ["partner:read"] })),
+            )
+            .await;
+        let key = format!("Bearer {}", created["key"].as_str().unwrap());
+
+        let (status, _, body) = api
+            .call("GET", "/permissions", Some(&key), None, None)
+            .await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"]["code"], "forbidden");
+    }
+
+    #[sqlx::test]
+    async fn a_stale_cookie_stops_the_login_once_and_is_cleared_so_the_next_try_works(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let body = || Some(json!({ "contact": "ninguem@example.com" }));
+
+        let (stale, headers, error) = api
+            .call(
+                "POST",
+                "/auth/codes",
+                Some("expired-or-unknown"),
+                None,
+                body(),
+            )
+            .await;
+        let (retry, _, accepted) = api.call("POST", "/auth/codes", None, None, body()).await;
+
+        assert_eq!(stale, StatusCode::UNAUTHORIZED);
+        assert_eq!(error["error"]["code"], "unauthenticated");
+        let cleared = headers["set-cookie"].to_str().unwrap();
+        assert!(cleared.starts_with("session=;"));
+        assert!(cleared.contains("Max-Age=0"));
+        assert_eq!(retry, StatusCode::ACCEPTED);
+        assert_eq!(accepted, json!({ "data": { "status": "accepted" } }));
+    }
+
+    #[sqlx::test]
+    async fn both_ways_of_clearing_the_cookie_send_exactly_the_same_cookie(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+
+        let (status, by_logout, _) = api
+            .call("DELETE", "/auth/sessions/current", Some(&token), None, None)
+            .await;
+        let (stale, by_middleware, _) = api.call("GET", "/me", Some(&token), None, None).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(stale, StatusCode::UNAUTHORIZED);
+        assert_eq!(by_logout["set-cookie"], by_middleware["set-cookie"]);
+        assert_eq!(
+            by_logout["set-cookie"],
+            "session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"
+        );
+    }
+
+    #[sqlx::test]
+    async fn the_session_routes_that_change_data_need_an_allowed_origin_with_the_cookie(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let attempt = |method: &'static str, uri: &'static str, origin: Option<&'static str>| {
+            let mut builder = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("cookie", format!("session={token}"));
+            if let Some(origin) = origin {
+                builder = builder.header("origin", origin);
+            }
+            builder.body(Body::empty()).unwrap()
+        };
+
+        for (method, uri) in [
+            ("DELETE", "/auth/sessions"),
+            ("DELETE", "/auth/sessions/current"),
+        ] {
+            for origin in [None, Some("https://evil.example.com")] {
+                let response = api
+                    .router
+                    .clone()
+                    .oneshot(attempt(method, uri, origin))
+                    .await
+                    .unwrap();
+
+                assert_eq!(response.status(), StatusCode::FORBIDDEN, "{method} {uri}");
+            }
+            let (status, _, _) = api.call("GET", "/me", Some(&token), None, None).await;
+            assert_eq!(status, StatusCode::OK, "{method} {uri}");
+        }
+
+        let response = api
+            .router
+            .clone()
+            .oneshot(attempt(
+                "DELETE",
+                "/auth/sessions",
+                Some("https://app.example.com"),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(
+            response.headers()["set-cookie"]
+                .to_str()
+                .unwrap()
+                .contains("Max-Age=0")
+        );
+        let (status, _, _) = api.call("GET", "/me", Some(&token), None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn removing_a_user_ends_their_sessions(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+
+        let (status, _, _) = api.call("DELETE", "/me", Some(&token), None, None).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let _: Uuid = api
+            .after_delivery("SELECT id FROM auth.sessions WHERE ended_at IS NOT NULL")
+            .await;
+        let (status, _, _) = api.call("GET", "/me", Some(&token), None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 }

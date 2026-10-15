@@ -1,6 +1,14 @@
 use std::net::SocketAddr;
 
 use axum::http::HeaderValue;
+use base64::Engine;
+use base64::alphabet::STANDARD;
+use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
+
+const BASE64: GeneralPurpose = GeneralPurpose::new(
+    &STANDARD,
+    GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Environment {
@@ -20,6 +28,7 @@ pub struct Config {
     pub environment: Environment,
     pub allowed_origins: Vec<HeaderValue>,
     pub client_ip_header: ClientIpHeader,
+    pub auth: auth::Settings,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -39,12 +48,17 @@ impl Config {
     }
 
     fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let environment = environment(&lookup)?;
         Ok(Self {
             database_url: required(&lookup, "DATABASE_URL")?,
             bind_address: bind_address(&lookup)?,
-            environment: environment(&lookup)?,
+            environment,
             allowed_origins: allowed_origins(&lookup)?,
             client_ip_header: client_ip_header(&lookup)?,
+            auth: auth::Settings {
+                code_secret: code_secret(&lookup)?,
+                log_codes: environment == Environment::Development,
+            },
         })
     }
 }
@@ -85,6 +99,19 @@ fn environment(lookup: &impl Fn(&str) -> Option<String>) -> Result<Environment, 
         "production" => Ok(Environment::Production),
         _ => Err(invalid("APP_ENV", "expected development or production")),
     }
+}
+
+fn code_secret(lookup: &impl Fn(&str) -> Option<String>) -> Result<auth::CodeSecret, ConfigError> {
+    let rejected = || {
+        invalid(
+            "AUTH_CODE_SECRET",
+            "expected base64 of at least 32 random bytes, such as the output of `openssl rand -base64 48`",
+        )
+    };
+    let bytes = BASE64
+        .decode(required(lookup, "AUTH_CODE_SECRET")?)
+        .map_err(|_| rejected())?;
+    auth::CodeSecret::new(&bytes).map_err(|_| rejected())
 }
 
 fn client_ip_header(
@@ -158,6 +185,10 @@ mod tests {
             ("BIND_ADDRESS", "0.0.0.0:8080"),
             ("APP_ENV", "production"),
             ("ALLOWED_ORIGINS", "https://app.example.com"),
+            (
+                "AUTH_CODE_SECRET",
+                "YS1kZXZlbG9wbWVudC1zZWNyZXQtb2YtYXQtbGVhc3QtMzItYnl0ZXM=",
+            ),
         ]
         .into_iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
@@ -231,7 +262,13 @@ mod tests {
 
     #[test]
     fn stops_when_a_required_variable_is_missing() {
-        for name in ["DATABASE_URL", "BIND_ADDRESS", "APP_ENV", "ALLOWED_ORIGINS"] {
+        for name in [
+            "DATABASE_URL",
+            "BIND_ADDRESS",
+            "APP_ENV",
+            "ALLOWED_ORIGINS",
+            "AUTH_CODE_SECRET",
+        ] {
             assert_eq!(load(without(name)).err(), Some(ConfigError::Missing(name)));
         }
     }
@@ -408,6 +445,71 @@ mod tests {
 
         assert!(error.to_string().contains("ALLOWED_ORIGINS"));
         assert!(!error.to_string().contains("secret"));
+    }
+
+    #[test]
+    fn the_code_secret_is_base64_of_at_least_32_bytes() {
+        let thirty_one = "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eA==";
+        let thirty_two = "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=";
+
+        assert_eq!(
+            invalid_variable(&[("AUTH_CODE_SECRET", thirty_one)]),
+            Some("AUTH_CODE_SECRET")
+        );
+        assert!(load(variables(&[("AUTH_CODE_SECRET", thirty_two)])).is_ok());
+        assert!(
+            load(variables(&[(
+                "AUTH_CODE_SECRET",
+                thirty_two.trim_end_matches('=')
+            )]))
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_code_secret_that_is_not_base64_stops_the_startup() {
+        for value in [
+            "not base64!",
+            "a-development-secret-of-at-least-32-bytes",
+            "YWJj*ZGVm",
+        ] {
+            assert_eq!(
+                invalid_variable(&[("AUTH_CODE_SECRET", value)]),
+                Some("AUTH_CODE_SECRET"),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_code_secret_error_says_how_to_make_one() {
+        let error = load(variables(&[("AUTH_CODE_SECRET", "c2hvcnQ=")]))
+            .err()
+            .unwrap();
+
+        assert!(error.to_string().contains("base64"));
+        assert!(error.to_string().contains("32"));
+    }
+
+    #[test]
+    fn codes_go_to_the_log_only_in_development() {
+        assert!(
+            load(variables(&[("APP_ENV", "development")]))
+                .unwrap()
+                .auth
+                .log_codes
+        );
+        assert!(!load(variables(&[])).unwrap().auth.log_codes);
+    }
+
+    #[test]
+    fn the_error_of_a_short_code_secret_does_not_show_it() {
+        let error = load(variables(&[("AUTH_CODE_SECRET", "secret-value")]))
+            .err()
+            .unwrap();
+
+        assert!(error.to_string().contains("AUTH_CODE_SECRET"));
+        assert!(!error.to_string().contains("secret-value"));
     }
 
     #[test]

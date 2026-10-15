@@ -1,0 +1,1107 @@
+mod integration_key;
+mod login_code;
+mod session;
+
+use std::net::IpAddr;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::routing::{delete, get, post};
+use serde::Deserialize;
+use sqlx::PgPool;
+use utoipa::openapi::{Ref, RefOr};
+use utoipa::{IntoParams, Modify, OpenApi};
+use uuid::Uuid;
+
+use super::Settings;
+use crate::application::ports::user_directory::UserDirectory;
+use crate::application::repositories::traits::integration_key_repository::IntegrationKeyRepository;
+use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
+use crate::application::repositories::traits::session_repository::SessionRepository;
+use crate::application::usecases::integration_key::get::GetIntegrationKeyUseCase;
+use crate::application::usecases::integration_key::list::ListIntegrationKeysUseCase;
+use crate::application::usecases::integration_key::register::RegisterIntegrationKeyUseCase;
+use crate::application::usecases::integration_key::remove::RemoveIntegrationKeyUseCase;
+use crate::application::usecases::integration_key::update::UpdateIntegrationKeyUseCase;
+use crate::application::usecases::login_code::register::RegisterLoginCodeUseCase;
+use crate::application::usecases::session::list::ListSessionsUseCase;
+use crate::application::usecases::session::register::RegisterSessionUseCase;
+use crate::application::usecases::session::remove::RemoveSessionUseCase;
+use crate::application::usecases::session::remove_all::RemoveAllSessionsUseCase;
+use crate::infra::database::integration_key_repository::PgIntegrationKeyRepository;
+use crate::infra::database::login_code_repository::PgLoginCodeRepository;
+use crate::infra::database::session_repository::PgSessionRepository;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClientIp(pub IpAddr);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CurrentSession(pub Uuid);
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PageQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+}
+
+struct UseCases {
+    settings: Settings,
+    register_login_code: RegisterLoginCodeUseCase,
+    register_session: RegisterSessionUseCase,
+    list_sessions: ListSessionsUseCase,
+    remove_session: RemoveSessionUseCase,
+    remove_all_sessions: RemoveAllSessionsUseCase,
+    register_integration_key: RegisterIntegrationKeyUseCase,
+    list_integration_keys: ListIntegrationKeysUseCase,
+    get_integration_key: GetIntegrationKeyUseCase,
+    update_integration_key: UpdateIntegrationKeyUseCase,
+    remove_integration_key: RemoveIntegrationKeyUseCase,
+}
+
+type AuthState = axum::extract::State<Arc<UseCases>>;
+
+pub fn router(
+    pool: PgPool,
+    permission_catalog: Arc<[&'static str]>,
+    settings: Settings,
+    user_directory: Arc<dyn UserDirectory>,
+) -> Router {
+    let login_codes: Arc<dyn LoginCodeRepository> =
+        Arc::new(PgLoginCodeRepository::new(pool.clone()));
+    let sessions: Arc<dyn SessionRepository> = Arc::new(PgSessionRepository::new(pool.clone()));
+    let keys: Arc<dyn IntegrationKeyRepository> = Arc::new(PgIntegrationKeyRepository::new(pool));
+
+    let usecases = UseCases {
+        register_login_code: RegisterLoginCodeUseCase::new(
+            login_codes.clone(),
+            user_directory.clone(),
+            settings.code_secret.clone(),
+        ),
+        register_session: RegisterSessionUseCase::new(
+            login_codes,
+            sessions.clone(),
+            user_directory,
+            settings.code_secret.clone(),
+        ),
+        list_sessions: ListSessionsUseCase::new(sessions.clone()),
+        remove_session: RemoveSessionUseCase::new(sessions.clone()),
+        remove_all_sessions: RemoveAllSessionsUseCase::new(sessions),
+        register_integration_key: RegisterIntegrationKeyUseCase::new(
+            keys.clone(),
+            permission_catalog.clone(),
+        ),
+        list_integration_keys: ListIntegrationKeysUseCase::new(keys.clone()),
+        get_integration_key: GetIntegrationKeyUseCase::new(keys.clone()),
+        update_integration_key: UpdateIntegrationKeyUseCase::new(keys.clone(), permission_catalog),
+        remove_integration_key: RemoveIntegrationKeyUseCase::new(keys),
+        settings,
+    };
+
+    Router::new()
+        .route("/auth/codes", post(login_code::register))
+        .route(
+            "/auth/sessions",
+            post(session::register)
+                .get(session::list)
+                .delete(session::remove_all),
+        )
+        .route("/auth/sessions/current", delete(session::remove_current))
+        .route("/auth/sessions/{id}", delete(session::remove))
+        .route(
+            "/integration-keys",
+            post(integration_key::register).get(integration_key::list),
+        )
+        .route(
+            "/integration-keys/{id}",
+            get(integration_key::get)
+                .patch(integration_key::update)
+                .delete(integration_key::remove),
+        )
+        .with_state(Arc::new(usecases))
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(
+        login_code::register,
+        session::register,
+        session::list,
+        session::remove_current,
+        session::remove,
+        session::remove_all,
+        integration_key::register,
+        integration_key::list,
+        integration_key::get,
+        integration_key::update,
+        integration_key::remove,
+    ),
+    components(schemas(
+        login_code::RegisterLoginCodeBody,
+        login_code::CodeRequestedData,
+        login_code::CodeRequestedBody,
+        session::RegisterSessionBody,
+        session::SessionData,
+        session::SessionBody,
+        session::SessionListBody,
+        session::EndedSessionsBody,
+        integration_key::RegisterIntegrationKeyBody,
+        integration_key::UpdateIntegrationKeyBody,
+        integration_key::IntegrationKeyData,
+        integration_key::IntegrationKeyBody,
+        integration_key::NewIntegrationKeyBody,
+        integration_key::IntegrationKeyListBody,
+    )),
+    modifiers(&ActiveCompanyHeader),
+    tags((name = "auth", description = "Access codes, sessions, and integration keys"))
+)]
+pub struct ApiDoc;
+
+const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
+
+const COMPANY_PATHS: [&str; 2] = ["/integration-keys", "/integration-keys/{id}"];
+
+struct ActiveCompanyHeader;
+
+impl Modify for ActiveCompanyHeader {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        for (path, item) in openapi.paths.paths.iter_mut() {
+            if !COMPANY_PATHS.contains(&path.as_str()) {
+                continue;
+            }
+            let operations = [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.patch,
+                &mut item.delete,
+            ];
+            for operation in operations.into_iter().flatten() {
+                operation
+                    .parameters
+                    .get_or_insert_with(Vec::new)
+                    .insert(0, RefOr::Ref(Ref::new(COMPANY_HEADER)));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use axum::body::{Body, to_bytes};
+    use axum::http::header::{COOKIE, SET_COOKIE};
+    use axum::http::{Method, Request, StatusCode};
+    use serde_json::{Value, json};
+    use shared_kernel::{Actor, Caller, CallerKind};
+    use tower::ServiceExt;
+
+    use super::*;
+    use crate::application::ports::fakes::user_directory::FakeUserDirectory;
+    use crate::application::ports::user_directory::DirectoryUser;
+    use crate::application::usecases::fixtures::{CATALOG, directory_user};
+    use crate::enterprise::value_objects::contact::Contact;
+    use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
+    use crate::infra::database::queries::{authenticate_key, authenticate_session};
+    use crate::infra::database::testing::migrate;
+
+    enum As {
+        Anonymous,
+        User(Uuid, Option<Uuid>),
+        Owner(Uuid, Uuid),
+        Member(Uuid, Uuid, &'static [&'static str]),
+        Integration(Uuid, Uuid),
+    }
+
+    struct Reply {
+        status: StatusCode,
+        cookie: Option<String>,
+        body: Value,
+    }
+
+    fn app(pool: &PgPool, users: Vec<DirectoryUser>) -> Router {
+        router(
+            pool.clone(),
+            CATALOG.into(),
+            Settings {
+                code_secret: CodeSecret::new(&[7; 32]).unwrap(),
+                log_codes: false,
+            },
+            Arc::new(FakeUserDirectory::with(users)),
+        )
+    }
+
+    async fn send(app: &Router, who: As, method: Method, uri: &str, body: Option<Value>) -> Reply {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("user-agent", "Mozilla/5.0 (test)")
+            .header(COOKIE, "session=ignored-by-the-router")
+            .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+            .unwrap();
+        let extensions = request.extensions_mut();
+        extensions.insert(ClientIp("203.0.113.7".parse().unwrap()));
+        match who {
+            As::Anonymous => {
+                extensions.insert(Caller::new(None, CallerKind::Anonymous));
+            }
+            As::User(user_id, session_id) => {
+                extensions.insert(Caller::new(None, CallerKind::User(user_id)));
+                if let Some(session_id) = session_id {
+                    extensions.insert(CurrentSession(session_id));
+                }
+            }
+            As::Owner(user_id, company_id) => {
+                extensions.insert(Caller::new(None, CallerKind::User(user_id)));
+                extensions.insert(Actor::user(
+                    None,
+                    user_id,
+                    company_id,
+                    true,
+                    BTreeSet::new(),
+                ));
+            }
+            As::Member(user_id, company_id, granted) => {
+                extensions.insert(Caller::new(None, CallerKind::User(user_id)));
+                extensions.insert(Actor::user(
+                    None,
+                    user_id,
+                    company_id,
+                    false,
+                    granted.iter().map(|value| value.to_string()).collect(),
+                ));
+            }
+            As::Integration(key_id, company_id) => {
+                extensions.insert(Caller::new(None, CallerKind::Integration(key_id)));
+                extensions.insert(Actor::integration(
+                    None,
+                    key_id,
+                    company_id,
+                    BTreeSet::from([
+                        "integration_key:create".to_string(),
+                        "integration_key:read".to_string(),
+                        "integration_key:update".to_string(),
+                        "integration_key:delete".to_string(),
+                    ]),
+                ));
+            }
+        }
+
+        let response = app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let cookie = response
+            .headers()
+            .get(SET_COOKIE)
+            .map(|value| value.to_str().unwrap().to_string());
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        Reply {
+            status,
+            cookie,
+            body,
+        }
+    }
+
+    async fn last_code(pool: &PgPool, contact: &str) -> String {
+        let destination = Contact::parse(contact).unwrap();
+        let payload: Value = sqlx::query_scalar(
+            "SELECT payload FROM outbox.events
+             WHERE event_type = 'LoginCodeRequested'
+               AND payload->'payload'->>'destination' = $1
+             ORDER BY created_at DESC, id DESC LIMIT 1",
+        )
+        .bind(destination.as_str())
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        payload["payload"]["code"].as_str().unwrap().to_string()
+    }
+
+    fn token_of(cookie: &str) -> String {
+        cookie
+            .strip_prefix("session=")
+            .and_then(|rest| rest.split(';').next())
+            .unwrap()
+            .to_string()
+    }
+
+    async fn logged_in(pool: &PgPool, app: &Router, contact: &str) -> (String, Value) {
+        let asked = send(
+            app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/codes",
+            Some(json!({ "contact": contact })),
+        )
+        .await;
+        assert_eq!(asked.status, StatusCode::ACCEPTED);
+        let code = last_code(pool, contact).await;
+        let reply = send(
+            app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/sessions",
+            Some(json!({ "contact": contact, "code": code })),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+        (token_of(&reply.cookie.unwrap()), reply.body)
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn asking_for_a_code_answers_202_with_the_same_body_whether_the_contact_exists_or_not(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let app = app(
+            &pool,
+            vec![directory_user("ana@example.com", "+5514999999999", true)],
+        );
+
+        let known = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/codes",
+            Some(json!({ "contact": "ana@example.com" })),
+        )
+        .await;
+        let unknown = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/codes",
+            Some(json!({ "contact": "ninguem@example.com" })),
+        )
+        .await;
+        let limited = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/codes",
+            Some(json!({ "contact": "ana@example.com" })),
+        )
+        .await;
+
+        for reply in [&known, &unknown, &limited] {
+            assert_eq!(reply.status, StatusCode::ACCEPTED);
+            assert_eq!(reply.body, json!({ "data": { "status": "accepted" } }));
+        }
+        let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.login_codes")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(codes, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_invalid_contact_answers_422_on_the_contact_field(pool: PgPool) {
+        migrate(&pool).await;
+
+        let reply = send(
+            &app(&pool, vec![]),
+            As::Anonymous,
+            Method::POST,
+            "/auth/codes",
+            Some(json!({ "contact": "ana@" })),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.body["error"]["field"], "contact");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_right_code_opens_a_session_and_sets_the_cookie(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+
+        let (token, body) = logged_in(&pool, &app, "ana@example.com").await;
+
+        assert_eq!(body["data"]["current"], true);
+        assert_eq!(body["data"]["ip"], "203.0.113.7");
+        assert_eq!(body["data"]["user_agent"], "Mozilla/5.0 (test)");
+        assert!(body["data"]["ended_at"].is_null());
+        assert!(body["data"].get("token").is_none());
+        let identity = authenticate_session(&pool, &token).await.unwrap().unwrap();
+        assert_eq!(identity.user_id, user.id);
+        assert_eq!(identity.session_id.to_string(), body["data"]["id"]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_cookie_is_http_only_secure_lax_for_the_whole_site_and_lasts_30_days(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(
+            &pool,
+            vec![directory_user("ana@example.com", "+5514999999999", true)],
+        );
+        send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/codes",
+            Some(json!({ "contact": "ana@example.com" })),
+        )
+        .await;
+        let code = last_code(&pool, "ana@example.com").await;
+
+        let reply = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/sessions",
+            Some(json!({ "contact": "ana@example.com", "code": code })),
+        )
+        .await;
+
+        let cookie = reply.cookie.unwrap();
+        assert!(cookie.starts_with("session="));
+        for attribute in [
+            "HttpOnly",
+            "Secure",
+            "SameSite=Lax",
+            "Path=/",
+            "Max-Age=2592000",
+        ] {
+            assert!(cookie.contains(attribute), "{attribute}");
+        }
+        assert_eq!(token_of(&cookie).len(), 43);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_sign_up_code_confirms_the_account(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("bia@example.com", "+5514988888888", false);
+        let app = app(&pool, vec![user.clone()]);
+
+        logged_in(&pool, &app, "+55 14 98888-8888").await;
+
+        let confirmed: Value = sqlx::query_scalar(
+            "SELECT payload FROM outbox.events WHERE event_type = 'UserConfirmed'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(confirmed["payload"]["user_id"], json!(user.id));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_wrong_code_answers_422_invalid_code_without_a_cookie(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(
+            &pool,
+            vec![directory_user("ana@example.com", "+5514999999999", true)],
+        );
+        send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/codes",
+            Some(json!({ "contact": "ana@example.com" })),
+        )
+        .await;
+        let code = last_code(&pool, "ana@example.com").await;
+        let wrong = if code == "000000" { "111111" } else { "000000" };
+
+        let reply = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/sessions",
+            Some(json!({ "contact": "ana@example.com", "code": wrong })),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            reply.body,
+            json!({ "error": {
+                "code": "invalid_code",
+                "message": "Código incorreto ou vencido. Confira os números ou peça um novo código."
+            } })
+        );
+        assert!(reply.cookie.is_none());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn lists_the_sessions_marking_the_current_one(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (first, _) = logged_in(&pool, &app, "ana@example.com").await;
+        let (_, second) = logged_in(&pool, &app, "+5514999999999").await;
+        let current = authenticate_session(&pool, &first).await.unwrap().unwrap();
+
+        let reply = send(
+            &app,
+            As::User(user.id, Some(current.session_id)),
+            Method::GET,
+            "/auth/sessions",
+            None,
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.body["meta"]["total"], 2);
+        let data = reply.body["data"].as_array().unwrap();
+        assert_eq!(data[0]["id"], second["data"]["id"]);
+        assert_eq!(data[0]["current"], false);
+        assert_eq!(data[1]["id"], json!(current.session_id));
+        assert_eq!(data[1]["current"], true);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_session_routes_need_a_logged_in_user(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(&pool, vec![]);
+
+        for (method, uri) in [
+            (Method::GET, "/auth/sessions"),
+            (Method::DELETE, "/auth/sessions"),
+            (Method::DELETE, "/auth/sessions/current"),
+            (
+                Method::DELETE,
+                "/auth/sessions/0196f0a0-0000-7000-8000-000000000000",
+            ),
+        ] {
+            let reply = send(&app, As::Anonymous, method, uri, None).await;
+            assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{uri}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn logout_ends_the_current_session_and_clears_the_cookie(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (token, _) = logged_in(&pool, &app, "ana@example.com").await;
+        let current = authenticate_session(&pool, &token).await.unwrap().unwrap();
+
+        let reply = send(
+            &app,
+            As::User(user.id, Some(current.session_id)),
+            Method::DELETE,
+            "/auth/sessions/current",
+            None,
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::OK);
+        assert!(reply.body["data"]["ended_at"].is_string());
+        let cookie = reply.cookie.unwrap();
+        assert!(cookie.starts_with("session=;"));
+        assert!(cookie.contains("Max-Age=0"));
+        assert_eq!(authenticate_session(&pool, &token).await.unwrap(), None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ending_another_session_keeps_the_cookie_and_the_current_one(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (current_token, _) = logged_in(&pool, &app, "ana@example.com").await;
+        let (other_token, other) = logged_in(&pool, &app, "+5514999999999").await;
+        let current = authenticate_session(&pool, &current_token)
+            .await
+            .unwrap()
+            .unwrap();
+        let other_id = other["data"]["id"].as_str().unwrap();
+
+        let reply = send(
+            &app,
+            As::User(user.id, Some(current.session_id)),
+            Method::DELETE,
+            &format!("/auth/sessions/{other_id}"),
+            None,
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.body["data"]["current"], false);
+        assert!(reply.cookie.is_none());
+        assert_eq!(
+            authenticate_session(&pool, &other_token).await.unwrap(),
+            None
+        );
+        assert!(
+            authenticate_session(&pool, &current_token)
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ending_the_current_session_by_its_id_also_clears_the_cookie(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (token, opened) = logged_in(&pool, &app, "ana@example.com").await;
+        let current = authenticate_session(&pool, &token).await.unwrap().unwrap();
+        let id = opened["data"]["id"].as_str().unwrap();
+
+        let reply = send(
+            &app,
+            As::User(user.id, Some(current.session_id)),
+            Method::DELETE,
+            &format!("/auth/sessions/{id}"),
+            None,
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.body["data"]["current"], true);
+        assert!(reply.cookie.unwrap().contains("Max-Age=0"));
+        assert_eq!(authenticate_session(&pool, &token).await.unwrap(), None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_session_of_another_user_is_not_found(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(
+            &pool,
+            vec![directory_user("ana@example.com", "+5514999999999", true)],
+        );
+        let (_, session) = logged_in(&pool, &app, "ana@example.com").await;
+        let id = session["data"]["id"].as_str().unwrap();
+
+        let reply = send(
+            &app,
+            As::User(Uuid::now_v7(), None),
+            Method::DELETE,
+            &format!("/auth/sessions/{id}"),
+            None,
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ending_all_sessions_ends_the_current_one_too_and_clears_the_cookie(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (first, _) = logged_in(&pool, &app, "ana@example.com").await;
+        let (second, _) = logged_in(&pool, &app, "+5514999999999").await;
+        let current = authenticate_session(&pool, &first).await.unwrap().unwrap();
+
+        let reply = send(
+            &app,
+            As::User(user.id, Some(current.session_id)),
+            Method::DELETE,
+            "/auth/sessions",
+            None,
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.body["data"].as_array().unwrap().len(), 2);
+        assert!(reply.cookie.unwrap().contains("Max-Age=0"));
+        for token in [first, second] {
+            assert_eq!(authenticate_session(&pool, &token).await.unwrap(), None);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_integration_key_is_shown_once_works_and_stops_when_revoked(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(&pool, vec![]);
+        let (user_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+
+        let created = send(
+            &app,
+            As::Owner(user_id, company_id),
+            Method::POST,
+            "/integration-keys",
+            Some(json!({ "name": "Automação da balança", "permissions": ["ticket:create"] })),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+        let key = created.body["key"].as_str().unwrap().to_string();
+        let id = created.body["data"]["id"].as_str().unwrap().to_string();
+        assert!(key.starts_with(&format!("{id}.")));
+        assert!(key.ends_with(created.body["data"]["last_four"].as_str().unwrap()));
+        assert_eq!(created.body["data"]["created_by"], json!(user_id));
+        let identity = authenticate_key(&pool, &key).await.unwrap().unwrap();
+        assert_eq!(identity.company_id, company_id);
+
+        let fetched = send(
+            &app,
+            As::Owner(user_id, company_id),
+            Method::GET,
+            &format!("/integration-keys/{id}"),
+            None,
+        )
+        .await;
+        let listed = send(
+            &app,
+            As::Owner(user_id, company_id),
+            Method::GET,
+            "/integration-keys",
+            None,
+        )
+        .await;
+        for body in [&fetched.body, &listed.body] {
+            assert!(!body.to_string().contains(key.split('.').nth(1).unwrap()));
+        }
+        assert_eq!(listed.body["meta"]["total"], 1);
+
+        let revoked = send(
+            &app,
+            As::Owner(user_id, company_id),
+            Method::DELETE,
+            &format!("/integration-keys/{id}"),
+            None,
+        )
+        .await;
+        assert_eq!(revoked.status, StatusCode::OK);
+        assert!(revoked.body["data"]["revoked_at"].is_string());
+        assert_eq!(authenticate_key(&pool, &key).await.unwrap(), None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_patch_with_an_unknown_field_answers_400(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(&pool, vec![]);
+        let (user_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let created = send(
+            &app,
+            As::Owner(user_id, company_id),
+            Method::POST,
+            "/integration-keys",
+            Some(json!({ "name": "Balança", "permissions": ["ticket:create"] })),
+        )
+        .await;
+        let id = created.body["data"]["id"].as_str().unwrap();
+
+        let reply = send(
+            &app,
+            As::Owner(user_id, company_id),
+            Method::PATCH,
+            &format!("/integration-keys/{id}"),
+            Some(json!({ "name": "ERP", "company_id": Uuid::now_v7() })),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+        assert_eq!(reply.body["error"]["code"], "bad_request");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_duplicated_key_name_answers_409_with_its_code(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(&pool, vec![]);
+        let (user_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let body = json!({ "name": "Balança", "permissions": ["ticket:create"] });
+        send(
+            &app,
+            As::Owner(user_id, company_id),
+            Method::POST,
+            "/integration-keys",
+            Some(body.clone()),
+        )
+        .await;
+
+        let reply = send(
+            &app,
+            As::Owner(user_id, company_id),
+            Method::POST,
+            "/integration-keys",
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::CONFLICT);
+        assert_eq!(
+            reply.body,
+            json!({ "error": {
+                "code": "integration_key_name_in_use",
+                "message": "Já existe uma chave de integração com este nome nesta companhia."
+            } })
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_key_routes_check_the_permission_and_the_company(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(&pool, vec![]);
+        let (user_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+
+        let anonymous = send(&app, As::Anonymous, Method::GET, "/integration-keys", None).await;
+        let without_company = send(
+            &app,
+            As::User(user_id, None),
+            Method::GET,
+            "/integration-keys",
+            None,
+        )
+        .await;
+        let without_permission = send(
+            &app,
+            As::Member(user_id, company_id, &["partner:read"]),
+            Method::GET,
+            "/integration-keys",
+            None,
+        )
+        .await;
+        let created = send(
+            &app,
+            As::Owner(user_id, company_id),
+            Method::POST,
+            "/integration-keys",
+            Some(json!({ "name": "Balança", "permissions": ["ticket:create"] })),
+        )
+        .await;
+        let id = created.body["data"]["id"].as_str().unwrap();
+        let elsewhere = send(
+            &app,
+            As::Owner(user_id, Uuid::now_v7()),
+            Method::GET,
+            &format!("/integration-keys/{id}"),
+            None,
+        )
+        .await;
+
+        assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(without_company.status, StatusCode::BAD_REQUEST);
+        assert_eq!(without_company.body["error"]["code"], "company_required");
+        assert_eq!(without_permission.status, StatusCode::FORBIDDEN);
+        assert_eq!(elsewhere.status, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_integration_cannot_use_the_session_routes(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(&pool, vec![]);
+        let (key_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+
+        for (method, uri) in [
+            (Method::GET, "/auth/sessions"),
+            (Method::DELETE, "/auth/sessions"),
+            (Method::DELETE, "/auth/sessions/current"),
+            (
+                Method::DELETE,
+                "/auth/sessions/0196f0a0-0000-7000-8000-000000000000",
+            ),
+        ] {
+            let reply = send(&app, As::Integration(key_id, company_id), method, uri, None).await;
+            assert_eq!(reply.status, StatusCode::FORBIDDEN, "{uri}");
+            assert_eq!(reply.body["error"]["code"], "forbidden", "{uri}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_integration_never_manages_keys_even_holding_every_key_permission(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(&pool, vec![]);
+        let (key_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+
+        let created = send(
+            &app,
+            As::Integration(key_id, company_id),
+            Method::POST,
+            "/integration-keys",
+            Some(json!({ "name": "Outra", "permissions": ["ticket:create"] })),
+        )
+        .await;
+
+        assert_eq!(created.status, StatusCode::FORBIDDEN);
+        let keys: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.integration_keys")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(keys, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_lists_reject_pages_out_of_bounds_and_malformed_ones(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (company_id, owner) = (Uuid::now_v7(), user.id);
+
+        for (query, status, field) in [
+            (
+                "?per_page=101",
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("per_page"),
+            ),
+            (
+                "?per_page=0",
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("per_page"),
+            ),
+            ("?page=0", StatusCode::UNPROCESSABLE_ENTITY, Some("page")),
+            ("?page=abc", StatusCode::BAD_REQUEST, None),
+            ("?per_page=-1", StatusCode::BAD_REQUEST, None),
+            ("?page=2&per_page=100", StatusCode::OK, None),
+        ] {
+            let sessions = send(
+                &app,
+                As::User(owner, None),
+                Method::GET,
+                &format!("/auth/sessions{query}"),
+                None,
+            )
+            .await;
+            let keys = send(
+                &app,
+                As::Owner(owner, company_id),
+                Method::GET,
+                &format!("/integration-keys{query}"),
+                None,
+            )
+            .await;
+
+            for reply in [sessions, keys] {
+                assert_eq!(reply.status, status, "{query}");
+                if let Some(field) = field {
+                    assert_eq!(reply.body["error"]["code"], "invalid", "{query}");
+                    assert_eq!(reply.body["error"]["field"], field, "{query}");
+                }
+            }
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_malformed_id_in_the_path_answers_400(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(&pool, vec![]);
+        let (user_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+
+        let session = send(
+            &app,
+            As::User(user_id, None),
+            Method::DELETE,
+            "/auth/sessions/not-a-uuid",
+            None,
+        )
+        .await;
+        let key = send(
+            &app,
+            As::Owner(user_id, company_id),
+            Method::GET,
+            "/integration-keys/not-a-uuid",
+            None,
+        )
+        .await;
+
+        assert_eq!(session.status, StatusCode::BAD_REQUEST);
+        assert_eq!(key.status, StatusCode::BAD_REQUEST);
+        assert_eq!(key.body["error"]["code"], "bad_request");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn no_response_carries_a_token_a_secret_or_a_hash(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (token, opened) = logged_in(&pool, &app, "ana@example.com").await;
+        let session = authenticate_session(&pool, &token).await.unwrap().unwrap();
+        let (company_id, key_owner) = (Uuid::now_v7(), Uuid::now_v7());
+        let created = send(
+            &app,
+            As::Owner(key_owner, company_id),
+            Method::POST,
+            "/integration-keys",
+            Some(json!({ "name": "Balança", "permissions": ["ticket:create"] })),
+        )
+        .await;
+        let secret = created.body["key"]
+            .as_str()
+            .unwrap()
+            .split('.')
+            .nth(1)
+            .unwrap();
+        let key_id = created.body["data"]["id"].as_str().unwrap();
+        let hashes: Vec<String> = sqlx::query_scalar(
+            "SELECT token_hash FROM auth.sessions
+             UNION ALL SELECT secret_hash FROM auth.integration_keys",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+        let listed = send(
+            &app,
+            As::User(user.id, Some(session.session_id)),
+            Method::GET,
+            "/auth/sessions",
+            None,
+        )
+        .await;
+        let key_reads = [
+            send(
+                &app,
+                As::Owner(key_owner, company_id),
+                Method::GET,
+                "/integration-keys",
+                None,
+            )
+            .await,
+            send(
+                &app,
+                As::Owner(key_owner, company_id),
+                Method::GET,
+                &format!("/integration-keys/{key_id}"),
+                None,
+            )
+            .await,
+            send(
+                &app,
+                As::Owner(key_owner, company_id),
+                Method::PATCH,
+                &format!("/integration-keys/{key_id}"),
+                Some(json!({ "name": "ERP" })),
+            )
+            .await,
+            send(
+                &app,
+                As::Owner(key_owner, company_id),
+                Method::DELETE,
+                &format!("/integration-keys/{key_id}"),
+                None,
+            )
+            .await,
+        ];
+
+        let mut texts = vec![listed.body.to_string(), opened.to_string()];
+        texts.extend(key_reads.iter().map(|reply| reply.body.to_string()));
+        for text in texts {
+            assert!(!text.contains(&token));
+            assert!(!text.contains(secret));
+            for hash in &hashes {
+                assert!(!text.contains(hash.as_str()));
+            }
+            assert!(!text.contains("token"));
+            assert!(!text.contains("hash"));
+        }
+    }
+
+    #[test]
+    fn documents_the_active_company_header_only_on_the_key_routes() {
+        let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
+        let header = json!({ "$ref": "#/components/parameters/XCompanyId" });
+
+        for path in COMPANY_PATHS {
+            for operation in spec["paths"][path].as_object().unwrap().values() {
+                assert_eq!(operation["parameters"][0], header, "{path}");
+            }
+        }
+        for path in ["/auth/codes", "/auth/sessions", "/auth/sessions/current"] {
+            for operation in spec["paths"][path].as_object().unwrap().values() {
+                let parameters = operation["parameters"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                assert!(!parameters.contains(&header), "{path}");
+            }
+        }
+    }
+}

@@ -1,0 +1,491 @@
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::value_objects::Permission;
+use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, inbox, outbox};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::{INBOX, corrupt};
+use crate::application::repositories::traits::integration_key_repository::IntegrationKeyRepository;
+use crate::enterprise::entities::integration_key::{IntegrationKey, IntegrationKeyRecord};
+use crate::enterprise::value_objects::secret::SecretHash;
+
+macro_rules! select_keys {
+    () => {
+        "SELECT id, company_id, name, secret_hash, last_four, permissions, created_by,
+                created_at, revoked_at
+         FROM auth.integration_keys"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct IntegrationKeyRow {
+    id: Uuid,
+    company_id: Uuid,
+    name: String,
+    secret_hash: String,
+    last_four: String,
+    permissions: Vec<String>,
+    created_by: Uuid,
+    created_at: DateTime<Utc>,
+    revoked_at: Option<DateTime<Utc>>,
+}
+
+fn stored_permission(value: &str) -> Result<Permission, DomainError> {
+    Permission::new(value, &[value])
+}
+
+impl IntegrationKeyRow {
+    fn into_key(self) -> Result<IntegrationKey, RepositoryError> {
+        IntegrationKey::restore(IntegrationKeyRecord {
+            id: self.id,
+            company_id: self.company_id,
+            name: self.name,
+            secret_hash: SecretHash::restore(&self.secret_hash).map_err(corrupt)?,
+            last_four: self.last_four,
+            permissions: self
+                .permissions
+                .iter()
+                .map(|value| stored_permission(value))
+                .collect::<Result<_, _>>()
+                .map_err(corrupt)?,
+            created_by: self.created_by,
+            created_at: self.created_at,
+            revoked_at: self.revoked_at,
+        })
+        .map_err(corrupt)
+    }
+}
+
+fn permissions_of(key: &IntegrationKey) -> Vec<&str> {
+    key.permissions().iter().map(Permission::as_str).collect()
+}
+
+pub struct PgIntegrationKeyRepository {
+    pool: PgPool,
+}
+
+impl PgIntegrationKeyRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl IntegrationKeyRepository for PgIntegrationKeyRepository {
+    async fn find_by_id(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<IntegrationKey>, RepositoryError> {
+        sqlx::query_as::<_, IntegrationKeyRow>(concat!(
+            select_keys!(),
+            " WHERE company_id = $1 AND id = $2 AND revoked_at IS NULL"
+        ))
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(IntegrationKeyRow::into_key)
+        .transpose()
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<IntegrationKey>, RepositoryError> {
+        let items = sqlx::query_as::<_, IntegrationKeyRow>(concat!(
+            select_keys!(),
+            " WHERE company_id = $1 AND revoked_at IS NULL
+              ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3"
+        ))
+        .bind(company_id)
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(IntegrationKeyRow::into_key)
+        .collect::<Result<_, _>>()?;
+
+        let total: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth.integration_keys
+             WHERE company_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(Page { items, total })
+    }
+
+    async fn active_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT id FROM auth.integration_keys
+             WHERE company_id = $1 AND revoked_at IS NULL ORDER BY id",
+        )
+        .bind(company_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    async fn name_taken(
+        &self,
+        company_id: Uuid,
+        name: &str,
+        except: Option<Uuid>,
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM auth.integration_keys
+               WHERE company_id = $1 AND name = $2 AND revoked_at IS NULL
+                 AND ($3::uuid IS NULL OR id <> $3))",
+        )
+        .bind(company_id)
+        .bind(name)
+        .bind(except)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    async fn register(
+        &self,
+        key: &IntegrationKey,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO auth.integration_keys
+               (id, company_id, name, secret_hash, last_four, permissions, created_by,
+                created_at, revoked_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(key.id())
+        .bind(key.company_id())
+        .bind(key.name())
+        .bind(key.secret_hash().as_str())
+        .bind(key.last_four())
+        .bind(permissions_of(key))
+        .bind(key.created_by())
+        .bind(key.created_at())
+        .bind(key.revoked_at())
+        .execute(&mut *tx)
+        .await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn save(
+        &self,
+        key: &IntegrationKey,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let updated = sqlx::query(
+            "UPDATE auth.integration_keys SET name = $3, permissions = $4, revoked_at = $5
+             WHERE id = $1 AND company_id = $2 AND revoked_at IS NULL",
+        )
+        .bind(key.id())
+        .bind(key.company_id())
+        .bind(key.name())
+        .bind(permissions_of(key))
+        .bind(key.revoked_at())
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(RepositoryError::Conflict(
+                "auth.integration_keys".to_string(),
+            ));
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn revoke(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+        revoked_at: DateTime<Utc>,
+        action: &ActionPerformed,
+        entry: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !inbox::record(&mut tx, INBOX, entry).await? {
+            return Ok(false);
+        }
+
+        let revoked = sqlx::query(
+            "UPDATE auth.integration_keys SET revoked_at = $3
+             WHERE company_id = $1 AND id = ANY($2) AND revoked_at IS NULL",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .bind(revoked_at)
+        .execute(&mut *tx)
+        .await?;
+        if revoked.rows_affected() > 0 {
+            outbox::enqueue(&mut tx, action, &[]).await?;
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn record_inbox(&self, entry: &InboxEntry) -> Result<(), RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        inbox::record(&mut conn, INBOX, entry).await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::convert::Infallible;
+
+    use shared_kernel::Caller;
+
+    use super::*;
+    use crate::enterprise::value_objects::secret::Secret;
+    use crate::infra::database::testing::{migrate, outbox_types};
+
+    const CATALOG: &[&str] = &["ticket:create", "ticket:read", "partner:read"];
+
+    fn key(company_id: Uuid, name: &str, granted: &[&str]) -> IntegrationKey {
+        let permissions: BTreeSet<Permission> = granted
+            .iter()
+            .map(|value| Permission::new(value, CATALOG).unwrap())
+            .collect();
+        let secret = Secret::generate(|bytes| {
+            bytes.fill(3);
+            Ok::<_, Infallible>(())
+        })
+        .unwrap();
+        IntegrationKey::new(company_id, name, permissions, Uuid::now_v7(), &secret).unwrap()
+    }
+
+    fn action(key: &IntegrationKey) -> ActionPerformed {
+        ActionPerformed::new(
+            &Caller::system(None),
+            "auth.integration_key.test",
+            "integration_key",
+            key.id(),
+        )
+    }
+
+    async fn registered(repository: &PgIntegrationKeyRepository, key: &IntegrationKey) {
+        repository.register(key, &action(key)).await.unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn registers_and_reads_a_key_with_its_action(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgIntegrationKeyRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "Balança", &["ticket:create", "ticket:read"]);
+
+        registered(&repository, &stored).await;
+
+        assert_eq!(
+            repository
+                .find_by_id(company_id, stored.id())
+                .await
+                .unwrap(),
+            Some(stored.clone())
+        );
+        assert_eq!(
+            repository
+                .find_by_id(Uuid::now_v7(), stored.id())
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(outbox_types(&pool).await, ["ActionPerformed"]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_name_is_unique_in_the_company_among_keys_not_revoked(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgIntegrationKeyRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let mut first = key(company_id, "Balança", &["ticket:create"]);
+        registered(&repository, &first).await;
+
+        assert!(
+            repository
+                .name_taken(company_id, "Balança", None)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !repository
+                .name_taken(company_id, "Balança", Some(first.id()))
+                .await
+                .unwrap()
+        );
+        assert!(matches!(
+            repository
+                .register(
+                    &key(company_id, "Balança", &["ticket:read"]),
+                    &action(&first)
+                )
+                .await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        registered(
+            &repository,
+            &key(Uuid::now_v7(), "Balança", &["ticket:read"]),
+        )
+        .await;
+
+        first.revoke(Utc::now());
+        repository.save(&first, &action(&first)).await.unwrap();
+        assert!(
+            !repository
+                .name_taken(company_id, "Balança", None)
+                .await
+                .unwrap()
+        );
+        registered(&repository, &key(company_id, "Balança", &["ticket:read"])).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn lists_the_keys_not_revoked_newest_first(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgIntegrationKeyRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let older = key(company_id, "A", &["ticket:create"]);
+        let newer = key(company_id, "B", &["ticket:create"]);
+        let mut revoked = key(company_id, "C", &["ticket:create"]);
+        for stored in [&older, &newer, &revoked] {
+            registered(&repository, stored).await;
+        }
+        revoked.revoke(Utc::now());
+        repository.save(&revoked, &action(&revoked)).await.unwrap();
+
+        let page = repository
+            .list(company_id, &PageRequest::new(None, None).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(page.total, 2);
+        assert_eq!(page.items, vec![newer, older]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn save_changes_the_name_and_the_permissions_inside_the_company(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgIntegrationKeyRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let mut stored = key(company_id, "Balança", &["ticket:create"]);
+        registered(&repository, &stored).await;
+        stored.rename("ERP").unwrap();
+        stored
+            .change_permissions(
+                ["partner:read"]
+                    .iter()
+                    .map(|value| Permission::new(value, CATALOG).unwrap())
+                    .collect(),
+            )
+            .unwrap();
+
+        repository.save(&stored, &action(&stored)).await.unwrap();
+
+        assert_eq!(
+            repository
+                .find_by_id(company_id, stored.id())
+                .await
+                .unwrap(),
+            Some(stored.clone())
+        );
+        let foreign = IntegrationKey::restore(IntegrationKeyRecord {
+            id: stored.id(),
+            company_id: Uuid::now_v7(),
+            name: "Fora".to_string(),
+            secret_hash: stored.secret_hash().clone(),
+            last_four: stored.last_four().to_string(),
+            permissions: stored.permissions().clone(),
+            created_by: stored.created_by(),
+            created_at: stored.created_at(),
+            revoked_at: None,
+        })
+        .unwrap();
+        assert!(matches!(
+            repository.save(&foreign, &action(&foreign)).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_update_read_before_a_revocation_cannot_bring_the_key_back(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgIntegrationKeyRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let original = key(company_id, "Balança", &["ticket:create"]);
+        registered(&repository, &original).await;
+        let mut stale = repository
+            .find_by_id(company_id, original.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut revoked = stale.clone();
+        revoked.revoke(Utc::now());
+        repository.save(&revoked, &action(&revoked)).await.unwrap();
+        stale.rename("ERP").unwrap();
+
+        let result = repository.save(&stale, &action(&stale)).await;
+
+        assert!(result.is_err());
+        assert_eq!(
+            repository
+                .find_by_id(company_id, original.id())
+                .await
+                .unwrap(),
+            None
+        );
+        let revoked_at: Option<DateTime<Utc>> =
+            sqlx::query_scalar("SELECT revoked_at FROM auth.integration_keys WHERE id = $1")
+                .bind(original.id())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(revoked_at.is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn revoke_records_the_inbox_entry_once(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgIntegrationKeyRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "Balança", &["ticket:create"]);
+        let foreign = key(Uuid::now_v7(), "Balança", &["ticket:create"]);
+        registered(&repository, &stored).await;
+        registered(&repository, &foreign).await;
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "auth.CompanyRemoved",
+        };
+        let ids = repository.active_ids(company_id).await.unwrap();
+
+        let first = repository
+            .revoke(company_id, &ids, Utc::now(), &action(&stored), &entry)
+            .await
+            .unwrap();
+        let second = repository
+            .revoke(company_id, &ids, Utc::now(), &action(&stored), &entry)
+            .await
+            .unwrap();
+
+        assert_eq!(ids, vec![stored.id()]);
+        assert!(first);
+        assert!(!second);
+        assert!(repository.active_ids(company_id).await.unwrap().is_empty());
+        assert_eq!(
+            repository.active_ids(foreign.company_id()).await.unwrap(),
+            vec![foreign.id()]
+        );
+    }
+}

@@ -15,7 +15,7 @@ pub const COMPANY_HEADER_PARAMETER: &str = "XCompanyId";
         title = "Management API",
         description = "API for managing grain storage and trading."
     ),
-    paths(crate::router::health),
+    paths(crate::router::health, crate::router::permissions),
     components(schemas(ErrorBody, ErrorDetail, PageMeta)),
     modifiers(&Conventions),
     tags((name = "app", description = "The binary's own routes"))
@@ -61,6 +61,7 @@ impl Modify for Conventions {
 pub fn spec() -> utoipa::openapi::OpenApi {
     let mut spec = ApiDoc::openapi();
     spec.merge(party::ApiDoc::openapi());
+    spec.merge(auth::ApiDoc::openapi());
     spec
 }
 
@@ -243,6 +244,29 @@ mod tests {
     }
 
     #[test]
+    fn the_rate_limited_routes_document_429_and_the_open_writes_document_401_and_403() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let has = |path: &str, method: &str, status: &str| {
+            spec["paths"][path][method]["responses"]
+                .as_object()
+                .is_some_and(|responses| responses.contains_key(status))
+        };
+
+        for (path, methods) in spec["paths"].as_object().unwrap() {
+            if path == "/auth" || path.starts_with("/auth/") {
+                for method in methods.as_object().unwrap().keys() {
+                    assert!(has(path, method, "429"), "{method} {path} has no 429");
+                }
+            }
+        }
+        assert!(has("/users", "post", "429"));
+        for path in ["/users", "/auth/codes", "/auth/sessions"] {
+            assert!(has(path, "post", "401"), "POST {path} has no 401");
+            assert!(has(path, "post", "403"), "POST {path} has no 403");
+        }
+    }
+
+    #[test]
     fn every_route_of_a_module_sits_under_its_tag() {
         let spec = serde_json::to_value(spec()).unwrap();
         let party_paths = [
@@ -286,7 +310,8 @@ mod tests {
             assert!(schemas.contains_key(name), "{name}");
         }
         assert!(spec["paths"]["/health"]["get"].is_object());
-        assert_eq!(spec["tags"].as_array().unwrap().len(), 2);
+        assert!(spec["paths"]["/permissions"]["get"].is_object());
+        assert_eq!(spec["tags"].as_array().unwrap().len(), 3);
     }
 
     #[test]

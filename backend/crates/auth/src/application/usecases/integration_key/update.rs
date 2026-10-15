@@ -1,0 +1,354 @@
+use std::sync::Arc;
+
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{key_json, name_in_use, permissions_from, require_held};
+use crate::application::repositories::traits::integration_key_repository::IntegrationKeyRepository;
+use crate::enterprise::entities::integration_key::IntegrationKey;
+
+pub struct UpdateIntegrationKeyRequest {
+    pub id: Uuid,
+    pub name: Option<String>,
+    pub permissions: Option<Vec<String>>,
+}
+
+pub struct UpdateIntegrationKeyResponse {
+    pub data: IntegrationKey,
+}
+
+pub struct UpdateIntegrationKeyUseCase {
+    integration_key_repository: Arc<dyn IntegrationKeyRepository>,
+    permission_catalog: Arc<[&'static str]>,
+}
+
+impl UpdateIntegrationKeyUseCase {
+    pub fn new(
+        integration_key_repository: Arc<dyn IntegrationKeyRepository>,
+        permission_catalog: Arc<[&'static str]>,
+    ) -> Self {
+        Self {
+            integration_key_repository,
+            permission_catalog,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: UpdateIntegrationKeyRequest,
+    ) -> Result<UpdateIntegrationKeyResponse, UseCaseError> {
+        actor.require("integration_key:update")?;
+
+        let mut key = self
+            .integration_key_repository
+            .find_by_id(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("integration_key"))?;
+        let before = key_json(&key);
+        let previous_name = key.name().to_string();
+
+        if let Some(name) = &request.name {
+            key.rename(name)?;
+        }
+        if let Some(permissions) = &request.permissions {
+            key.change_permissions(permissions_from(permissions, &self.permission_catalog)?)?;
+        }
+
+        let after = key_json(&key);
+        if before == after {
+            return Ok(UpdateIntegrationKeyResponse { data: key });
+        }
+        require_held(actor, &key)?;
+
+        if key.name() != previous_name
+            && self
+                .integration_key_repository
+                .name_taken(actor.company_id(), key.name(), Some(key.id()))
+                .await?
+        {
+            return Err(name_in_use());
+        }
+
+        let action = ActionPerformed::new(
+            actor,
+            "auth.integration_key.update",
+            "integration_key",
+            key.id(),
+        )
+        .before(before)
+        .after(after);
+        self.integration_key_repository.save(&key, &action).await?;
+
+        Ok(UpdateIntegrationKeyResponse { data: key })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::{DomainError, RepositoryError};
+
+    use super::*;
+    use crate::application::repositories::fakes::integration_key_repository::{
+        FakeIntegrationKeyRepository, FakeKeyReadBeforeItsRevocation,
+    };
+    use crate::application::usecases::fixtures::{catalog, key, owner, permissions, restricted};
+
+    fn usecase(repository: &Arc<FakeIntegrationKeyRepository>) -> UpdateIntegrationKeyUseCase {
+        UpdateIntegrationKeyUseCase::new(repository.clone(), catalog())
+    }
+
+    fn strings(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[tokio::test]
+    async fn changes_the_name_and_the_permissions() {
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "Balança", &["ticket:create"]);
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
+
+        let updated = usecase(&repository)
+            .handle(
+                &owner(company_id),
+                UpdateIntegrationKeyRequest {
+                    id: stored.id(),
+                    name: Some("Balança nova".to_string()),
+                    permissions: Some(strings(&["ticket:create", "ticket:read"])),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(updated.name(), "Balança nova");
+        assert_eq!(
+            updated.permissions(),
+            &permissions(&["ticket:create", "ticket:read"])
+        );
+        assert_eq!(updated.secret_hash(), stored.secret_hash());
+        assert_eq!(repository.stored(stored.id()), Some(updated));
+        let action = &repository.actions()[0];
+        assert_eq!(action.action, "auth.integration_key.update");
+        assert_eq!(action.before.as_ref().unwrap()["name"], "Balança");
+        assert_eq!(action.after.as_ref().unwrap()["name"], "Balança nova");
+    }
+
+    #[tokio::test]
+    async fn an_update_that_changes_nothing_writes_nothing() {
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "Balança", &["ticket:create"]);
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
+
+        let unchanged = usecase(&repository)
+            .handle(
+                &owner(company_id),
+                UpdateIntegrationKeyRequest {
+                    id: stored.id(),
+                    name: Some(" Balança ".to_string()),
+                    permissions: Some(strings(&["ticket:create"])),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(unchanged, stored);
+        assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_restricted_member_cannot_give_a_permission_they_do_not_hold() {
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "Balança", &["ticket:create"]);
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
+        let actor = restricted(company_id, &["integration_key:update", "ticket:create"]);
+
+        assert!(matches!(
+            usecase(&repository)
+                .handle(
+                    &actor,
+                    UpdateIntegrationKeyRequest {
+                        id: stored.id(),
+                        name: None,
+                        permissions: Some(strings(&["ticket:create", "ticket:read"])),
+                    },
+                )
+                .await,
+            Err(UseCaseError::Forbidden(_))
+        ));
+        assert_eq!(repository.stored(stored.id()), Some(stored));
+    }
+
+    #[tokio::test]
+    async fn a_restricted_member_cannot_update_a_key_with_permissions_they_do_not_hold() {
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "Balança", &["ticket:create", "ticket:read"]);
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
+        let actor = restricted(company_id, &["integration_key:update", "ticket:create"]);
+
+        assert!(matches!(
+            usecase(&repository)
+                .handle(
+                    &actor,
+                    UpdateIntegrationKeyRequest {
+                        id: stored.id(),
+                        name: Some("Outro nome".to_string()),
+                        permissions: None,
+                    },
+                )
+                .await,
+            Err(UseCaseError::Forbidden(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_restricted_member_updates_a_key_whose_permissions_they_hold() {
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "Balança", &["ticket:create", "ticket:read"]);
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
+        let actor = restricted(company_id, &["integration_key:update", "ticket:create"]);
+
+        let updated = usecase(&repository)
+            .handle(
+                &actor,
+                UpdateIntegrationKeyRequest {
+                    id: stored.id(),
+                    name: None,
+                    permissions: Some(strings(&["ticket:create"])),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(updated.permissions(), &permissions(&["ticket:create"]));
+    }
+
+    #[tokio::test]
+    async fn rejects_the_name_of_another_key_of_the_company() {
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "Balança", &["ticket:create"]);
+        let other = key(company_id, "ERP", &["ticket:create"]);
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![
+            stored.clone(),
+            other,
+        ]));
+
+        assert!(matches!(
+            usecase(&repository)
+                .handle(
+                    &owner(company_id),
+                    UpdateIntegrationKeyRequest {
+                        id: stored.id(),
+                        name: Some("ERP".to_string()),
+                        permissions: None,
+                    },
+                )
+                .await,
+            Err(UseCaseError::Conflict {
+                code: "integration_key_name_in_use",
+                ..
+            })
+        ));
+    }
+
+    #[tokio::test]
+    async fn rejects_integration_key_permissions_and_an_empty_list() {
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "Balança", &["ticket:create"]);
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
+
+        for granted in [&["integration_key:delete"][..], &[][..]] {
+            assert!(matches!(
+                usecase(&repository)
+                    .handle(
+                        &owner(company_id),
+                        UpdateIntegrationKeyRequest {
+                            id: stored.id(),
+                            name: None,
+                            permissions: Some(strings(granted)),
+                        },
+                    )
+                    .await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "permissions",
+                    ..
+                }))
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_key_of_another_company_is_not_found() {
+        let stored = key(Uuid::now_v7(), "Balança", &["ticket:create"]);
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
+
+        assert!(matches!(
+            usecase(&repository)
+                .handle(
+                    &owner(Uuid::now_v7()),
+                    UpdateIntegrationKeyRequest {
+                        id: stored.id(),
+                        name: Some("Outro".to_string()),
+                        permissions: None,
+                    },
+                )
+                .await,
+            Err(UseCaseError::NotFound("integration_key"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_update_read_before_the_revocation_conflicts_and_writes_nothing() {
+        let company_id = Uuid::now_v7();
+        let stale = key(company_id, "Balança", &["ticket:create"]);
+        let mut revoked = stale.clone();
+        revoked.revoke(chrono::Utc::now());
+        let inner = Arc::new(FakeIntegrationKeyRepository::with(vec![revoked.clone()]));
+        let repository = Arc::new(FakeKeyReadBeforeItsRevocation::new(
+            stale.clone(),
+            inner.clone(),
+        ));
+
+        let result = UpdateIntegrationKeyUseCase::new(repository, catalog())
+            .handle(
+                &owner(company_id),
+                UpdateIntegrationKeyRequest {
+                    id: stale.id(),
+                    name: Some("ERP".to_string()),
+                    permissions: None,
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ));
+        assert_eq!(inner.stored(stale.id()), Some(revoked));
+        assert!(inner.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn needs_integration_key_update() {
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "Balança", &["ticket:create"]);
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
+
+        assert!(matches!(
+            usecase(&repository)
+                .handle(
+                    &restricted(company_id, &["integration_key:read"]),
+                    UpdateIntegrationKeyRequest {
+                        id: stored.id(),
+                        name: Some("Outro".to_string()),
+                        permissions: None,
+                    },
+                )
+                .await,
+            Err(UseCaseError::Forbidden("integration_key:update"))
+        ));
+    }
+}

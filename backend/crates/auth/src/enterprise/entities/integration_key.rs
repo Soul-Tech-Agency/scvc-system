@@ -1,0 +1,383 @@
+use std::collections::BTreeSet;
+
+use chrono::{DateTime, Utc};
+use shared_kernel::DomainError;
+use shared_kernel::value_objects::Permission;
+use uuid::Uuid;
+
+use crate::enterprise::value_objects::secret::{Secret, SecretHash};
+
+const MAX_NAME_LENGTH: usize = 200;
+const KEY_PERMISSION_PREFIX: &str = "integration_key:";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IntegrationKey {
+    id: Uuid,
+    company_id: Uuid,
+    name: String,
+    secret_hash: SecretHash,
+    last_four: String,
+    permissions: BTreeSet<Permission>,
+    created_by: Uuid,
+    created_at: DateTime<Utc>,
+    revoked_at: Option<DateTime<Utc>>,
+}
+
+pub struct IntegrationKeyRecord {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub name: String,
+    pub secret_hash: SecretHash,
+    pub last_four: String,
+    pub permissions: BTreeSet<Permission>,
+    pub created_by: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub revoked_at: Option<DateTime<Utc>>,
+}
+
+impl IntegrationKey {
+    pub fn new(
+        company_id: Uuid,
+        name: &str,
+        permissions: BTreeSet<Permission>,
+        created_by: Uuid,
+        secret: &Secret,
+    ) -> Result<Self, DomainError> {
+        let name = required_name(name)?;
+        check_permissions(&permissions)?;
+
+        Ok(Self {
+            id: Uuid::now_v7(),
+            company_id,
+            name,
+            secret_hash: secret.hash(),
+            last_four: secret.last_four().to_string(),
+            permissions,
+            created_by,
+            created_at: Utc::now(),
+            revoked_at: None,
+        })
+    }
+
+    pub fn restore(record: IntegrationKeyRecord) -> Result<Self, DomainError> {
+        let name = required_name(&record.name)?;
+        check_permissions(&record.permissions)?;
+
+        Ok(Self {
+            id: record.id,
+            company_id: record.company_id,
+            name,
+            secret_hash: record.secret_hash,
+            last_four: record.last_four,
+            permissions: record.permissions,
+            created_by: record.created_by,
+            created_at: record.created_at,
+            revoked_at: record.revoked_at,
+        })
+    }
+
+    pub fn parse(key: &str) -> Option<(Uuid, &str)> {
+        let (id, secret) = key.trim().split_once('.')?;
+        let id = Uuid::try_parse(id).ok()?;
+        (!secret.is_empty()).then_some((id, secret))
+    }
+
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub fn company_id(&self) -> Uuid {
+        self.company_id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn secret_hash(&self) -> &SecretHash {
+        &self.secret_hash
+    }
+
+    pub fn last_four(&self) -> &str {
+        &self.last_four
+    }
+
+    pub fn permissions(&self) -> &BTreeSet<Permission> {
+        &self.permissions
+    }
+
+    pub fn created_by(&self) -> Uuid {
+        self.created_by
+    }
+
+    pub fn created_at(&self) -> DateTime<Utc> {
+        self.created_at
+    }
+
+    pub fn revoked_at(&self) -> Option<DateTime<Utc>> {
+        self.revoked_at
+    }
+
+    pub fn key(&self, secret: &Secret) -> String {
+        format!("{}.{}", self.id, secret.as_str())
+    }
+
+    pub fn rename(&mut self, name: &str) -> Result<(), DomainError> {
+        self.name = required_name(name)?;
+        Ok(())
+    }
+
+    pub fn change_permissions(
+        &mut self,
+        permissions: BTreeSet<Permission>,
+    ) -> Result<(), DomainError> {
+        check_permissions(&permissions)?;
+        self.permissions = permissions;
+        Ok(())
+    }
+
+    pub fn revoke(&mut self, now: DateTime<Utc>) {
+        if self.revoked_at.is_none() {
+            self.revoked_at = Some(now);
+        }
+    }
+}
+
+fn required_name(input: &str) -> Result<String, DomainError> {
+    let name = input.trim();
+    let invalid = |message: &str| DomainError::Invalid {
+        field: "name",
+        message: message.to_string(),
+    };
+
+    if name.is_empty() {
+        return Err(invalid("Informe o nome."));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(invalid("O nome tem caracteres inválidos."));
+    }
+    if name.chars().count() > MAX_NAME_LENGTH {
+        return Err(invalid("O nome deve ter no máximo 200 caracteres."));
+    }
+    Ok(name.to_string())
+}
+
+fn check_permissions(permissions: &BTreeSet<Permission>) -> Result<(), DomainError> {
+    let invalid = |message: &str| DomainError::Invalid {
+        field: "permissions",
+        message: message.to_string(),
+    };
+
+    if permissions.is_empty() {
+        return Err(invalid("Informe pelo menos uma permissão."));
+    }
+    if permissions
+        .iter()
+        .any(|permission| permission.as_str().starts_with(KEY_PERMISSION_PREFIX))
+    {
+        return Err(invalid(
+            "Uma chave de integração não pode ter permissões de chaves de integração.",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::convert::Infallible;
+
+    use super::*;
+
+    const CATALOG: &[&str] = &[
+        "partner:read",
+        "ticket:create",
+        "integration_key:create",
+        "integration_key:read",
+    ];
+
+    fn permissions(values: &[&str]) -> BTreeSet<Permission> {
+        values
+            .iter()
+            .map(|value| Permission::new(value, CATALOG).unwrap())
+            .collect()
+    }
+
+    fn secret() -> Secret {
+        Secret::generate(|bytes| {
+            bytes.fill(9);
+            Ok::<_, Infallible>(())
+        })
+        .unwrap()
+    }
+
+    fn new_key(name: &str, granted: &[&str]) -> Result<IntegrationKey, DomainError> {
+        IntegrationKey::new(
+            Uuid::now_v7(),
+            name,
+            permissions(granted),
+            Uuid::now_v7(),
+            &secret(),
+        )
+    }
+
+    fn invalid_field(result: Result<IntegrationKey, DomainError>) -> (&'static str, String) {
+        match result {
+            Err(DomainError::Invalid { field, message }) => (field, message),
+            other => panic!("expected invalid, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn keeps_the_hash_and_the_last_four_characters_of_the_secret() {
+        let secret = secret();
+        let key = IntegrationKey::new(
+            Uuid::now_v7(),
+            " Automação da balança ",
+            permissions(&["ticket:create"]),
+            Uuid::now_v7(),
+            &secret,
+        )
+        .unwrap();
+
+        assert_eq!(key.name(), "Automação da balança");
+        assert!(key.secret_hash().matches(secret.as_str()));
+        assert_eq!(key.last_four(), secret.last_four());
+        assert_eq!(key.revoked_at(), None);
+    }
+
+    #[test]
+    fn the_full_key_is_the_id_a_dot_and_the_secret() {
+        let secret = secret();
+        let key = IntegrationKey::new(
+            Uuid::now_v7(),
+            "Balança",
+            permissions(&["ticket:create"]),
+            Uuid::now_v7(),
+            &secret,
+        )
+        .unwrap();
+
+        let full = key.key(&secret);
+
+        assert_eq!(full, format!("{}.{}", key.id(), secret.as_str()));
+        assert_eq!(
+            IntegrationKey::parse(&full),
+            Some((key.id(), secret.as_str()))
+        );
+    }
+
+    #[test]
+    fn parse_rejects_anything_but_an_id_a_dot_and_a_secret() {
+        for key in [
+            "",
+            "abc",
+            "not-a-uuid.secret",
+            &format!("{}.", Uuid::now_v7()),
+            &Uuid::now_v7().to_string(),
+        ] {
+            assert_eq!(IntegrationKey::parse(key), None, "{key}");
+        }
+    }
+
+    #[test]
+    fn needs_at_least_one_permission() {
+        assert_eq!(
+            invalid_field(new_key("Balança", &[])),
+            (
+                "permissions",
+                "Informe pelo menos uma permissão.".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn can_never_carry_integration_key_permissions() {
+        for permission in ["integration_key:create", "integration_key:read"] {
+            assert_eq!(
+                invalid_field(new_key("Balança", &["ticket:create", permission])).0,
+                "permissions"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_an_empty_name_a_control_character_and_more_than_200_characters() {
+        assert_eq!(
+            invalid_field(new_key("  ", &["ticket:create"])),
+            ("name", "Informe o nome.".to_string())
+        );
+        assert_eq!(
+            invalid_field(new_key("Bal\nança", &["ticket:create"])),
+            ("name", "O nome tem caracteres inválidos.".to_string())
+        );
+        assert_eq!(
+            invalid_field(new_key(&"a".repeat(201), &["ticket:create"])),
+            (
+                "name",
+                "O nome deve ter no máximo 200 caracteres.".to_string()
+            )
+        );
+        assert!(new_key(&"ã".repeat(200), &["ticket:create"]).is_ok());
+    }
+
+    #[test]
+    fn change_permissions_keeps_the_old_ones_when_invalid() {
+        let mut key = new_key("Balança", &["ticket:create"]).unwrap();
+
+        assert!(key.change_permissions(BTreeSet::new()).is_err());
+        assert!(
+            key.change_permissions(permissions(&["integration_key:read"]))
+                .is_err()
+        );
+        assert_eq!(key.permissions(), &permissions(&["ticket:create"]));
+
+        key.change_permissions(permissions(&["partner:read"]))
+            .unwrap();
+        assert_eq!(key.permissions(), &permissions(&["partner:read"]));
+    }
+
+    #[test]
+    fn rename_keeps_the_old_name_when_invalid_and_trims_a_valid_one() {
+        let mut key = new_key("Balança", &["ticket:create"]).unwrap();
+
+        assert!(key.rename("  ").is_err());
+        assert!(key.rename("Bal\tança").is_err());
+        assert!(key.rename(&"a".repeat(201)).is_err());
+        assert_eq!(key.name(), "Balança");
+
+        key.rename("  ERP ").unwrap();
+        assert_eq!(key.name(), "ERP");
+    }
+
+    #[test]
+    fn revoking_keeps_the_first_time() {
+        let mut key = new_key("Balança", &["ticket:create"]).unwrap();
+        let first = Utc::now();
+        key.revoke(first);
+
+        key.revoke(first + chrono::TimeDelta::minutes(1));
+
+        assert_eq!(key.revoked_at(), Some(first));
+    }
+
+    #[test]
+    fn restore_keeps_every_field() {
+        let mut key = new_key("Balança", &["ticket:create", "partner:read"]).unwrap();
+        key.revoke(Utc::now());
+
+        let restored = IntegrationKey::restore(IntegrationKeyRecord {
+            id: key.id(),
+            company_id: key.company_id(),
+            name: key.name().to_string(),
+            secret_hash: key.secret_hash().clone(),
+            last_four: key.last_four().to_string(),
+            permissions: key.permissions().clone(),
+            created_by: key.created_by(),
+            created_at: key.created_at(),
+            revoked_at: key.revoked_at(),
+        })
+        .unwrap();
+
+        assert_eq!(restored, key);
+    }
+}

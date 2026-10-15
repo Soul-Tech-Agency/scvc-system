@@ -1,0 +1,127 @@
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use shared_kernel::RepositoryError;
+use shared_kernel::events::{ActionPerformed, InboxEntry};
+use uuid::Uuid;
+
+use super::Inbox;
+use super::login_code_repository::FakeLoginCodeRepository;
+use super::session_repository::FakeSessionRepository;
+use crate::application::repositories::traits::credential_repository::{
+    CredentialCount, CredentialRepository, StaleBefore,
+};
+use crate::enterprise::entities::login_code::LoginCode;
+use crate::enterprise::entities::session::Session;
+
+#[derive(Default)]
+pub struct FakeCredentialRepository {
+    sessions: Arc<FakeSessionRepository>,
+    login_codes: Arc<FakeLoginCodeRepository>,
+    actions: Mutex<Vec<ActionPerformed>>,
+    inbox: Inbox,
+}
+
+fn stale_code(code: &LoginCode, before: &StaleBefore) -> bool {
+    code.created_at() < before.login_codes
+}
+
+fn stale_session(session: &Session, before: &StaleBefore) -> bool {
+    session
+        .ended_at()
+        .is_some_and(|ended_at| ended_at < before.sessions)
+        || session.expires_at() < before.sessions
+}
+
+impl FakeCredentialRepository {
+    pub fn new(
+        sessions: Arc<FakeSessionRepository>,
+        login_codes: Arc<FakeLoginCodeRepository>,
+    ) -> Self {
+        Self {
+            sessions,
+            login_codes,
+            ..Self::default()
+        }
+    }
+
+    pub fn actions(&self) -> Vec<ActionPerformed> {
+        self.actions.lock().unwrap().clone()
+    }
+
+    pub fn inbox_contains(&self, entry: &InboxEntry) -> bool {
+        self.inbox.contains(entry)
+    }
+}
+
+#[async_trait]
+impl CredentialRepository for FakeCredentialRepository {
+    async fn count_of_user(&self, user_id: Uuid) -> Result<CredentialCount, RepositoryError> {
+        Ok(CredentialCount {
+            sessions: self
+                .sessions
+                .all()
+                .iter()
+                .filter(|session| session.user_id() == user_id)
+                .count() as i64,
+            login_codes: self
+                .login_codes
+                .all()
+                .iter()
+                .filter(|code| code.user_id() == user_id)
+                .count() as i64,
+        })
+    }
+
+    async fn purge_user(
+        &self,
+        user_id: Uuid,
+        action: &ActionPerformed,
+        inbox: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        if !self.inbox.record(inbox) {
+            return Ok(false);
+        }
+        self.sessions
+            .remove_where(|session| session.user_id() == user_id);
+        self.login_codes
+            .remove_where(|code| code.user_id() == user_id);
+        self.actions.lock().unwrap().push(action.clone());
+        Ok(true)
+    }
+
+    async fn count_stale(&self, before: &StaleBefore) -> Result<CredentialCount, RepositoryError> {
+        Ok(CredentialCount {
+            sessions: self
+                .sessions
+                .all()
+                .iter()
+                .filter(|session| stale_session(session, before))
+                .count() as i64,
+            login_codes: self
+                .login_codes
+                .all()
+                .iter()
+                .filter(|code| stale_code(code, before))
+                .count() as i64,
+        })
+    }
+
+    async fn clean_up(
+        &self,
+        before: &StaleBefore,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.sessions
+            .remove_where(|session| stale_session(session, before));
+        self.login_codes
+            .remove_where(|code| stale_code(code, before));
+        self.actions.lock().unwrap().push(action.clone());
+        Ok(())
+    }
+
+    async fn record_inbox(&self, entry: &InboxEntry) -> Result<(), RepositoryError> {
+        self.inbox.record(entry);
+        Ok(())
+    }
+}

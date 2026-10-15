@@ -1,0 +1,69 @@
+mod application;
+mod enterprise;
+mod infra;
+
+use shared_kernel::value_objects::CompanyKind;
+use sqlx::{Acquire, Postgres};
+
+pub use application::ports::user_directory::{DirectoryUser, UserDirectory};
+pub use application::queries::integration_key::KeyIdentity;
+pub use application::queries::session::SessionIdentity;
+pub use enterprise::value_objects::contact::Contact;
+pub use enterprise::value_objects::login_code::code_secret::CodeSecret;
+pub use infra::Settings;
+pub use infra::database::queries::{authenticate_key, authenticate_session};
+pub use infra::events::subscribers;
+pub use infra::http::{ApiDoc, ClientIp, CurrentSession, router};
+pub use infra::jobs::clean_up;
+
+pub const PERMISSIONS: &[&str] = &[
+    "integration_key:create",
+    "integration_key:read",
+    "integration_key:update",
+    "integration_key:delete",
+];
+
+pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+
+pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
+    sqlx::migrate!().run(db).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::value_objects::Permission;
+
+    use super::*;
+
+    #[test]
+    fn exports_exactly_the_permissions_the_module_doc_lists() {
+        assert_eq!(
+            PERMISSIONS,
+            [
+                "integration_key:create",
+                "integration_key:read",
+                "integration_key:update",
+                "integration_key:delete",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_exported_permission_is_valid_in_its_own_catalog() {
+        for permission in PERMISSIONS {
+            assert!(
+                Permission::new(permission, PERMISSIONS).is_ok(),
+                "{permission}"
+            );
+        }
+    }
+
+    #[test]
+    fn serves_both_company_kinds() {
+        assert_eq!(
+            COMPANY_KINDS,
+            [CompanyKind::Farm, CompanyKind::GrainMerchant]
+        );
+    }
+}

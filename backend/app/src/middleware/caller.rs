@@ -1,16 +1,237 @@
-use axum::extract::Request;
+use axum::extract::{Request, State};
+use axum::http::HeaderMap;
 use axum::middleware::Next;
-use axum::response::Response;
-use shared_kernel::{Caller, CallerKind};
+use axum::response::{IntoResponse, Response};
+use shared_kernel::http::CompanyRejection;
+use shared_kernel::value_objects::CompanyKind;
+use shared_kernel::{Actor, Caller, CallerKind, RepositoryError, UseCaseError};
+use sqlx::PgPool;
+use uuid::Uuid;
 
+use crate::config::ClientIpHeader;
+use crate::middleware::authentication::Identity;
+use crate::middleware::client_ip::client_ip;
+use crate::middleware::company_kind::ActiveCompanyKind;
 use crate::middleware::request_id::RequestId;
 
-pub async fn identify(mut request: Request, next: Next) -> Response {
+const COMPANY_HEADER: &str = "x-company-id";
+
+#[derive(Clone)]
+pub struct Identify {
+    pool: PgPool,
+    client_ip_header: ClientIpHeader,
+}
+
+impl Identify {
+    pub fn new(pool: PgPool, client_ip_header: ClientIpHeader) -> Self {
+        Self {
+            pool,
+            client_ip_header,
+        }
+    }
+}
+
+enum ActiveCompany {
+    None,
+    Resolved(Actor, CompanyKind),
+    Rejected(CompanyRejection),
+}
+
+enum Rejection {
+    KeyWithoutCompany,
+    Repository(RepositoryError),
+}
+
+impl From<RepositoryError> for Rejection {
+    fn from(error: RepositoryError) -> Self {
+        Rejection::Repository(error)
+    }
+}
+
+impl IntoResponse for Rejection {
+    fn into_response(self) -> Response {
+        match self {
+            Rejection::KeyWithoutCompany => UseCaseError::Unauthenticated.into_response(),
+            Rejection::Repository(error) => UseCaseError::Repository(error).into_response(),
+        }
+    }
+}
+
+pub async fn identify(State(state): State<Identify>, mut request: Request, next: Next) -> Response {
     let request_id = request.extensions().get::<RequestId>().map(|id| id.0);
-    let caller = Caller::new(request_id, CallerKind::Anonymous);
+    let identity = request
+        .extensions()
+        .get::<Identity>()
+        .cloned()
+        .unwrap_or(Identity::Anonymous);
+    let caller = Caller::new(request_id, caller_kind(&identity));
+
+    if let Some(ip) = client_ip(&request, state.client_ip_header) {
+        request.extensions_mut().insert(auth::ClientIp(ip));
+    }
+    if let Identity::User { session_id, .. } = identity {
+        request
+            .extensions_mut()
+            .insert(auth::CurrentSession(session_id));
+    }
+
+    let actor = match active_company(&state.pool, request_id, &identity, request.headers()).await {
+        Ok(actor) => actor,
+        Err(rejection) => {
+            let mut response = rejection.into_response();
+            response.extensions_mut().insert(caller);
+            return response;
+        }
+    };
+
     request.extensions_mut().insert(caller.clone());
+    let actor = match actor {
+        ActiveCompany::None => None,
+        ActiveCompany::Rejected(rejection) => {
+            request.extensions_mut().insert(rejection);
+            None
+        }
+        ActiveCompany::Resolved(actor, kind) => {
+            request.extensions_mut().insert(actor.clone());
+            request.extensions_mut().insert(ActiveCompanyKind(kind));
+            Some(actor)
+        }
+    };
 
     let mut response = next.run(request).await;
     response.extensions_mut().insert(caller);
+    if let Some(actor) = actor {
+        response.extensions_mut().insert(actor);
+    }
     response
+}
+
+fn caller_kind(identity: &Identity) -> CallerKind {
+    match identity {
+        Identity::Anonymous => CallerKind::Anonymous,
+        Identity::User { user_id, .. } => CallerKind::User(*user_id),
+        Identity::Integration { key_id, .. } => CallerKind::Integration(*key_id),
+    }
+}
+
+async fn active_company(
+    pool: &PgPool,
+    request_id: Option<Uuid>,
+    identity: &Identity,
+    headers: &HeaderMap,
+) -> Result<ActiveCompany, Rejection> {
+    match identity {
+        Identity::Anonymous => Ok(ActiveCompany::None),
+        Identity::User { user_id, .. } => {
+            let company_id = match company_header(headers) {
+                Ok(Some(company_id)) => company_id,
+                Ok(None) => return Ok(ActiveCompany::None),
+                Err(rejection) => return Ok(ActiveCompany::Rejected(rejection)),
+            };
+            Ok(
+                match party::find_membership(pool, company_id, *user_id).await? {
+                    Some(membership) => ActiveCompany::Resolved(
+                        Actor::user(
+                            request_id,
+                            *user_id,
+                            company_id,
+                            membership.owner,
+                            membership.permissions,
+                        ),
+                        membership.company_kind,
+                    ),
+                    None => ActiveCompany::Rejected(CompanyRejection::NotAMember),
+                },
+            )
+        }
+        Identity::Integration {
+            key_id,
+            company_id,
+            permissions,
+        } => {
+            let company = party::find_companies(pool, &[*company_id])
+                .await?
+                .into_iter()
+                .next()
+                .ok_or(Rejection::KeyWithoutCompany)?;
+            Ok(ActiveCompany::Resolved(
+                Actor::integration(request_id, *key_id, *company_id, permissions.clone()),
+                company.kind,
+            ))
+        }
+    }
+}
+
+fn company_header(headers: &HeaderMap) -> Result<Option<Uuid>, CompanyRejection> {
+    headers
+        .get(COMPANY_HEADER)
+        .map(|value| {
+            value
+                .to_str()
+                .ok()
+                .and_then(|value| Uuid::try_parse(value.trim()).ok())
+                .ok_or(CompanyRejection::MalformedHeader)
+        })
+        .transpose()
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::HeaderValue;
+
+    use super::*;
+
+    fn headers(value: Option<&str>) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        if let Some(value) = value {
+            headers.insert(COMPANY_HEADER, HeaderValue::from_str(value).unwrap());
+        }
+        headers
+    }
+
+    #[test]
+    fn reads_the_company_header_as_a_uuid() {
+        let id = Uuid::now_v7();
+
+        assert!(matches!(
+            company_header(&headers(Some(&id.to_string()))),
+            Ok(Some(found)) if found == id
+        ));
+        assert!(matches!(company_header(&headers(None)), Ok(None)));
+    }
+
+    #[test]
+    fn a_company_header_that_is_not_a_uuid_is_rejected() {
+        for value in ["", "42", "not-a-uuid"] {
+            assert!(
+                matches!(
+                    company_header(&headers(Some(value))),
+                    Err(CompanyRejection::MalformedHeader)
+                ),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_caller_kind_follows_the_identity() {
+        let (user_id, key_id) = (Uuid::now_v7(), Uuid::now_v7());
+
+        assert_eq!(caller_kind(&Identity::Anonymous), CallerKind::Anonymous);
+        assert_eq!(
+            caller_kind(&Identity::User {
+                user_id,
+                session_id: Uuid::now_v7()
+            }),
+            CallerKind::User(user_id)
+        );
+        assert_eq!(
+            caller_kind(&Identity::Integration {
+                key_id,
+                company_id: Uuid::now_v7(),
+                permissions: Default::default(),
+            }),
+            CallerKind::Integration(key_id)
+        );
+    }
 }

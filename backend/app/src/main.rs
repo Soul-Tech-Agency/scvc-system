@@ -1,5 +1,7 @@
+mod adapters;
 mod config;
 mod dispatcher;
+mod jobs;
 mod middleware;
 mod openapi;
 mod router;
@@ -87,8 +89,10 @@ async fn serve() -> Result<(), BoxError> {
 
     let router = router::build(pool.clone(), &config, openapi::spec());
     let shutdown = CancellationToken::new();
-    let dispatcher =
-        tokio::spawn(Dispatcher::new(pool.clone(), subscribers(&pool)).run(shutdown.clone()));
+    let dispatcher = tokio::spawn(
+        Dispatcher::new(pool.clone(), subscribers(&pool, &config.auth)).run(shutdown.clone()),
+    );
+    let jobs = jobs::start(pool.clone(), jobs::all(), shutdown.clone());
 
     let listener = TcpListener::bind(config.bind_address).await?;
     tracing::info!(address = %config.bind_address, "listening");
@@ -99,9 +103,12 @@ async fn serve() -> Result<(), BoxError> {
     .with_graceful_shutdown(shutdown_signal())
     .await?;
 
-    tracing::info!("requests finished: stopping the dispatcher");
+    tracing::info!("requests finished: stopping the dispatcher and the jobs");
     shutdown.cancel();
     dispatcher.await?;
+    for job in jobs {
+        job.await?;
+    }
     pool.close().await;
     tracing::info!("stopped gracefully");
     Ok(())
@@ -118,11 +125,14 @@ async fn connect(database_url: &str) -> Result<PgPool, sqlx::Error> {
 async fn migrate(pool: &PgPool) -> Result<(), BoxError> {
     sqlx::migrate!().run(pool).await?;
     party::migrate(pool).await?;
+    auth::migrate(pool).await?;
     Ok(())
 }
 
-fn subscribers(pool: &PgPool) -> Vec<Arc<dyn EventSubscriber>> {
-    party::subscribers(pool.clone())
+fn subscribers(pool: &PgPool, auth: &auth::Settings) -> Vec<Arc<dyn EventSubscriber>> {
+    let mut subscribers = party::subscribers(pool.clone());
+    subscribers.extend(auth::subscribers(pool.clone(), auth.clone()));
+    subscribers
 }
 
 async fn shutdown_signal() {

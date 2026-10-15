@@ -30,6 +30,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 2. If the user exists, `auth` creates a 6-digit code and publishes `LoginCodeRequested`, and `notification` sends it: by e-mail when the user typed an e-mail, by WhatsApp when they typed a phone. For a user who isn't confirmed yet, it is a `SignUp` code; otherwise, a `Login` code.
 3. The response is always `202` with the same body, whether the contact exists or not, so nobody can find out who is registered.
 4. The user sends the contact and the code (`POST /auth/sessions`). If they match, `auth` marks the code as used, creates a session, and sets the session cookie. A `SignUp` code also publishes `UserConfirmed`, and `party` confirms the account.
+   - The contact may be either one of the user's (the e-mail or the phone), whichever the code went to; only the user's newest usable `SignUp` or `Login` code is checked.
+   - Every try is counted on that code before it is compared, atomically, so parallel guesses can never get more than 5 tries, and is audited as `auth.login_code.attempt` (the code never goes there).
 5. On every request, `app` authenticates through `auth`'s public queries (see Public queries).
 
 ## Sign-up
@@ -75,7 +77,7 @@ An owner's request to purge a company takes effect only after the owner confirms
 | channel | `Channel` (shared_kernel) | `Email` or `WhatsApp` |
 | destination | `String` | the e-mail or phone it was sent to (for `ContactChange`, the new one); personal data |
 | code_hash | `String` | HMAC-SHA256 of the code with the secret `AUTH_CODE_SECRET`; the code itself is never stored |
-| attempts | `i16` | wrong attempts; at 5 the code stops working |
+| attempts | `i16` | tries, each counted before the code is compared; at 5 the code stops working, so five wrong tries invalidate it (a right try uses the code) |
 | expires_at | `DateTime<Utc>` | 10 minutes after creation |
 | used_at | `Option<DateTime<Utc>>` | set when the code is confirmed; a code works only once |
 | created_at | `DateTime<Utc>` | set in `new` |
@@ -87,8 +89,8 @@ An owner's request to purge a company takes effect only after the owner confirms
 | id | `Uuid` | generated in `new` |
 | user_id | `Uuid` | |
 | token_hash | `String` | SHA-256 of the token; the token itself is never stored |
-| ip | `Option<String>` | personal data |
-| user_agent | `Option<String>` | personal data |
+| ip | `Option<String>` | personal data; trimmed, with control characters stripped |
+| user_agent | `Option<String>` | personal data; trimmed, with control characters stripped, and cut at 500 characters (a technical guard) |
 | created_at | `DateTime<Utc>` | set in `new` |
 | expires_at | `DateTime<Utc>` | 30 days after creation; never extended |
 | ended_at | `Option<DateTime<Utc>>` | set by logout, by "end all sessions", when the user is removed, or when the user confirms a new contact (every session but the current one) |
@@ -101,13 +103,13 @@ The credential of a program that calls the API with no person behind it, such as
 |---|---|---|
 | id | `Uuid` | generated in `new`; also the public part of the key |
 | company_id | `Uuid` | |
-| name | `String` | required; unique within the company among keys not revoked (e.g., "Automação da balança") |
+| name | `String` | required; at most 200 characters, without control characters, with party's messages for names (a technical guard); unique within the company among keys not revoked (e.g., "Automação da balança") |
 | secret_hash | `String` | SHA-256 of the secret; the secret itself is never stored |
 | last_four | `String` | the last 4 characters of the secret, to tell keys apart on screen |
 | permissions | `Vec<Permission>` (shared_kernel) | at least one; each must exist in the catalog; see the rules below |
 | created_by | `Uuid` | the user who created it |
 | created_at | `DateTime<Utc>` | set in `new` |
-| revoked_at | `Option<DateTime<Utc>>` | set by `remove`; a revoked key stops working at once |
+| revoked_at | `Option<DateTime<Utc>>` | set by `remove`; a revoked key stops working at once, and is never changed again (an update read before the revocation is refused) |
 
 - The full key is `<id>.<secret>`, where the secret is 32 random bytes in base64url. It is returned only once, in the `register` response, and can't be recovered: a lost key is revoked and replaced.
 - When a key was last used is in the `audit` request records (actor `Integration`), so `auth` doesn't track it.
@@ -124,7 +126,7 @@ Rules for a key's permissions:
 ## Security rules
 
 - Codes have 6 digits, drawn uniformly from the operating system's random generator (`OsRng`), keeping leading zeros.
-- A code is valid for 10 minutes and works once. Five wrong attempts invalidate it. Asking for a new code invalidates the user's previous unused codes of the same purpose.
+- A code is valid for 10 minutes and works once. Five wrong attempts invalidate it. Asking for a new code invalidates the user's previous unused codes of the same purpose: only the newest code of a user and purpose can be confirmed.
 - At most 1 code per minute and 5 per hour for the same destination. Above that, `POST /auth/codes` still answers `202` but sends nothing.
 - A wrong code, an expired code, and a contact that doesn't exist all get the same answer: `DomainError::Rule` with code `invalid_code`.
 - Session tokens are 32 random bytes from `OsRng`. Codes, tokens, and key secrets are compared in constant time.
@@ -147,6 +149,7 @@ integration_key:create  integration_key:read  integration_key:update  integratio
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | anyone | `POST /auth/codes`; see How login works and Security rules; always answers `202` |
+| send_sign_up_code | `System` only | `SendSignUpCodeUseCase`, called by the `UserRegistered` subscriber: a `SignUp` code through the channel the user chose; the Security rules apply (above the limits it sends nothing and records only the inbox entry) |
 | send_contact_change_code | `System` only | `SendContactChangeCodeUseCase`, called by the `ContactChangeRequested` subscriber; see Contact change |
 | confirm_contact_change | the user themselves | `ConfirmContactChangeUseCase`, `POST /auth/contact-changes` with the new contact and the code; see Contact change |
 | send_company_purge_code | `System` only | `SendCompanyPurgeCodeUseCase`, called by the `CompanyPurgeRequested` subscriber; see Company purge confirmation |
@@ -158,9 +161,11 @@ integration_key:create  integration_key:read  integration_key:update  integratio
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | anyone with a valid code | `POST /auth/sessions`; confirms the code (`SignUp` or `Login` only), creates the session, and sets the cookie; a `SignUp` code also publishes `UserConfirmed` |
-| list | the user themselves | their active sessions (not ended, not expired), never the token |
+| list | the user themselves | their active sessions (not ended, not expired), never the token; paginated (`page`, `per_page`), newest first |
 | remove | the user themselves | ends one of their sessions; `DELETE /auth/sessions/current` ends the current one (logout) |
 | remove_all | the user themselves | ends all of their sessions ("sair de todos os dispositivos"); a usecase of its own, `RemoveAllSessionsUseCase` |
+| end_of_user | `System` only | `EndUserSessionsUseCase`, called by the `UserRemoved` subscriber: ends all of the user's active sessions; one `ActionPerformed` (`auth.user_removed`) with the count |
+| purge_user_credentials | `System` only | `PurgeUserCredentialsUseCase`, called by the `UserPurged` subscriber: deletes the user's sessions and codes; one `ActionPerformed` (`auth.user_purged`) with the counts |
 | get / update / purge | — | not exposed |
 
 ### IntegrationKey
@@ -171,7 +176,34 @@ integration_key:create  integration_key:read  integration_key:update  integratio
 | get / list | owner or `integration_key:read` | never returns the secret |
 | update | owner or `integration_key:update` | only the name and the permissions can change; see the rules for a key's permissions |
 | remove | owner or `integration_key:delete` | revokes the key |
+| revoke_of_company | `System` only | `RevokeCompanyKeysUseCase`, called by the `CompanyRemoved` subscriber: revokes every key of the company; one `ActionPerformed` (`auth.company_removed`) with the count |
 | purge | — | not exposed; keys are purged together with the company |
+
+## Routes
+
+| Usecases | Routes |
+|---|---|
+| login code register | `POST /auth/codes` (202, always the same body) |
+| session register (log in) | `POST /auth/sessions` (201, sets the `session` cookie) |
+| session list | `GET /auth/sessions`; each item has `current: true` when it is the session of the request |
+| session remove | `DELETE /auth/sessions/{id}`; `DELETE /auth/sessions/current` ends the session of the request (logout); both clear the cookie when they end the session of the request |
+| session remove_all | `DELETE /auth/sessions`: ends every session of the user, the one of the request included, and clears the cookie |
+| integration key register, list, get, update, remove | `POST /integration-keys` (201, `data` and `key`), `GET /integration-keys`, `GET /integration-keys/{id}`, `PATCH /integration-keys/{id}`, `DELETE /integration-keys/{id}`; they act on the active company |
+
+- `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. An update that changes nothing writes nothing and records no `ActionPerformed`.
+- The `/auth/*` routes take only the `Caller`, so they ignore `X-Company-Id`.
+
+## Errors
+
+The codes this module answers besides the kernel's (see Errors in `backend/CLAUDE.md`):
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `invalid_code` | 422 | Código incorreto ou vencido. Confira os números ou peça um novo código. | `POST /auth/sessions` with a wrong, expired, used, or replaced code, a code of another purpose, or a contact without an account (see Security rules) |
+| `integration_key_name_in_use` | 409 | Já existe uma chave de integração com este nome nesta companhia. | integration key `register` or `update` with the name of another key of the company, not revoked |
+
+- The 409 answers carry no `field`. Two requests at the same time can still get the kernel's generic 409 `conflict` from the database's unique index.
+- A `Restricted` member breaking the rules for a key's permissions gets 403 `forbidden`.
 
 ## Ports
 

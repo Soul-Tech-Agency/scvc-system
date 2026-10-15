@@ -111,6 +111,12 @@ fn missing_caller() -> Response {
     internal_error_response()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompanyRejection {
+    MalformedHeader,
+    NotAMember,
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ApiJson<T>(pub T);
 
@@ -189,6 +195,13 @@ where
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
         if let Some(actor) = parts.extensions.get::<Actor>() {
             return Ok(actor.clone());
+        }
+        match parts.extensions.get::<CompanyRejection>() {
+            Some(CompanyRejection::MalformedHeader) => return Err(bad_request()),
+            Some(CompanyRejection::NotAMember) => {
+                return Err(UseCaseError::Forbidden("member").into_response());
+            }
+            None => {}
         }
 
         match parts.extensions.get::<Caller>().map(Caller::kind) {
@@ -678,5 +691,40 @@ mod tests {
             body_of(response).await,
             json!({ "error": { "code": "company_required", "message": "Selecione uma companhia." } })
         );
+    }
+
+    fn user_request_with(rejection: CompanyRejection) -> HttpRequest<Body> {
+        let mut request = HttpRequest::get("/actor").body(Body::empty()).unwrap();
+        request
+            .extensions_mut()
+            .insert(Caller::new(None, CallerKind::User(Uuid::now_v7())));
+        request.extensions_mut().insert(rejection);
+        request
+    }
+
+    #[tokio::test]
+    async fn actor_extractor_answers_403_to_a_user_who_is_not_a_member_of_the_header_company() {
+        let response = send(user_request_with(CompanyRejection::NotAMember)).await;
+
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(body_of(response).await["error"]["code"], "forbidden");
+    }
+
+    #[tokio::test]
+    async fn actor_extractor_answers_400_to_a_company_header_that_is_not_a_uuid() {
+        let response = send(user_request_with(CompanyRejection::MalformedHeader)).await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await, bad_request_body());
+    }
+
+    #[tokio::test]
+    async fn a_company_rejection_does_not_stop_a_route_that_takes_only_the_caller() {
+        let mut request = user_request_with(CompanyRejection::NotAMember);
+        *request.uri_mut() = "/caller".parse().unwrap();
+
+        let response = send(request).await;
+
+        assert_eq!(response.status(), StatusCode::OK);
     }
 }

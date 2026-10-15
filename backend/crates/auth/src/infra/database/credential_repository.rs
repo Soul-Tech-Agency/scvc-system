@@ -1,0 +1,239 @@
+use async_trait::async_trait;
+use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::{RepositoryError, inbox, outbox};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::INBOX;
+use crate::application::repositories::traits::credential_repository::{
+    CredentialCount, CredentialRepository, StaleBefore,
+};
+
+pub struct PgCredentialRepository {
+    pool: PgPool,
+}
+
+impl PgCredentialRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl CredentialRepository for PgCredentialRepository {
+    async fn count_of_user(&self, user_id: Uuid) -> Result<CredentialCount, RepositoryError> {
+        let (sessions, login_codes): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM auth.sessions WHERE user_id = $1),
+                    (SELECT count(*) FROM auth.login_codes WHERE user_id = $1)",
+        )
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(CredentialCount {
+            sessions,
+            login_codes,
+        })
+    }
+
+    async fn purge_user(
+        &self,
+        user_id: Uuid,
+        action: &ActionPerformed,
+        entry: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !inbox::record(&mut tx, INBOX, entry).await? {
+            return Ok(false);
+        }
+
+        sqlx::query("DELETE FROM auth.sessions WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM auth.login_codes WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn count_stale(&self, before: &StaleBefore) -> Result<CredentialCount, RepositoryError> {
+        let (sessions, login_codes): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM auth.sessions
+                     WHERE ended_at < $2 OR expires_at < $2),
+                    (SELECT count(*) FROM auth.login_codes WHERE created_at < $1)",
+        )
+        .bind(before.login_codes)
+        .bind(before.sessions)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(CredentialCount {
+            sessions,
+            login_codes,
+        })
+    }
+
+    async fn clean_up(
+        &self,
+        before: &StaleBefore,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM auth.sessions WHERE ended_at < $1 OR expires_at < $1")
+            .bind(before.sessions)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM auth.login_codes WHERE created_at < $1")
+            .bind(before.login_codes)
+            .execute(&mut *tx)
+            .await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn record_inbox(&self, entry: &InboxEntry) -> Result<(), RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        inbox::record(&mut conn, INBOX, entry).await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{TimeDelta, Utc};
+    use shared_kernel::Caller;
+
+    use super::*;
+    use crate::infra::database::testing::{migrate, outbox_types};
+
+    fn action() -> ActionPerformed {
+        ActionPerformed::new(
+            &Caller::system(None),
+            "auth.credential.test",
+            "user",
+            Uuid::now_v7(),
+        )
+    }
+
+    async fn insert_session(
+        pool: &PgPool,
+        user_id: Uuid,
+        expires_in_days: i64,
+        ended_days_ago: Option<i64>,
+    ) {
+        let now = Utc::now();
+        sqlx::query(
+            "INSERT INTO auth.sessions (id, user_id, token_hash, created_at, expires_at, ended_at)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(user_id)
+        .bind(Uuid::now_v7().to_string())
+        .bind(now - TimeDelta::days(90))
+        .bind(now + TimeDelta::days(expires_in_days))
+        .bind(ended_days_ago.map(|days| now - TimeDelta::days(days)))
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn insert_code(pool: &PgPool, user_id: Uuid, created_hours_ago: i64) {
+        let created_at = Utc::now() - TimeDelta::hours(created_hours_ago);
+        sqlx::query(
+            "INSERT INTO auth.login_codes
+               (id, user_id, purpose, channel, destination, code_hash, expires_at, created_at)
+             VALUES ($1, $2, 'login', 'email', 'ana@example.com', 'h', $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(user_id)
+        .bind(created_at + TimeDelta::minutes(10))
+        .bind(created_at)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn counts(pool: &PgPool) -> (i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM auth.sessions), (SELECT count(*) FROM auth.login_codes)",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purges_the_sessions_and_codes_of_one_user_once(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgCredentialRepository::new(pool.clone());
+        let (user_id, stranger) = (Uuid::now_v7(), Uuid::now_v7());
+        insert_session(&pool, user_id, 10, None).await;
+        insert_session(&pool, stranger, 10, None).await;
+        insert_code(&pool, user_id, 1).await;
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "auth.UserPurged",
+        };
+
+        assert_eq!(
+            repository.count_of_user(user_id).await.unwrap(),
+            CredentialCount {
+                sessions: 1,
+                login_codes: 1
+            }
+        );
+        assert!(
+            repository
+                .purge_user(user_id, &action(), &entry)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !repository
+                .purge_user(user_id, &action(), &entry)
+                .await
+                .unwrap()
+        );
+
+        assert!(repository.count_of_user(user_id).await.unwrap().is_zero());
+        assert_eq!(counts(&pool).await, (1, 0));
+        assert_eq!(outbox_types(&pool).await, ["ActionPerformed"]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn cleans_up_old_codes_and_sessions_ended_or_expired_long_ago(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgCredentialRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        insert_code(&pool, user_id, 25).await;
+        insert_code(&pool, user_id, 23).await;
+        insert_session(&pool, user_id, -31, None).await;
+        insert_session(&pool, user_id, -29, None).await;
+        insert_session(&pool, user_id, 10, Some(31)).await;
+        insert_session(&pool, user_id, 10, Some(29)).await;
+        insert_session(&pool, user_id, 10, None).await;
+        let now = Utc::now();
+        let before = StaleBefore {
+            login_codes: now - TimeDelta::hours(24),
+            sessions: now - TimeDelta::days(30),
+        };
+
+        let stale = repository.count_stale(&before).await.unwrap();
+        repository.clean_up(&before, &action()).await.unwrap();
+
+        assert_eq!(
+            stale,
+            CredentialCount {
+                sessions: 2,
+                login_codes: 1
+            }
+        );
+        assert_eq!(counts(&pool).await, (3, 1));
+        assert!(repository.count_stale(&before).await.unwrap().is_zero());
+    }
+}

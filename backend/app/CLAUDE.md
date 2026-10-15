@@ -13,7 +13,7 @@ app/
 └── src/
     ├── main.rs        # startup
     ├── config.rs      # environment variables
-    ├── router.rs      # GET /health, the docs routes, the 404 and 405 fallbacks, and the middleware around the module routers
+    ├── router.rs      # GET /health, GET /permissions, the docs routes, the 404 and 405 fallbacks, and the middleware around the module routers
     ├── middleware/    # one file per layer
     ├── dispatcher.rs  # outbox dispatcher
     ├── openapi.rs     # merges the modules' OpenAPI docs
@@ -25,7 +25,7 @@ app/
 
 1. Read the configuration from the environment; a missing or invalid required variable stops the startup with a clear message.
 2. Create the `PgPool`, run `app`'s migrations, then each module's `migrate`.
-3. Build the permission catalog: every module's `PERMISSIONS`, concatenated.
+3. Build the permission catalog: every module's `PERMISSIONS`, concatenated. `GET /permissions` serves it to logged-in users, as codes only (`{ "data": ["company:update", ...] }`); the pt-BR labels live in the frontend.
 4. Build the adapters and gateways, each module's router and subscribers, and the merged OpenAPI spec.
 5. Start the dispatcher and the jobs, then serve. On `SIGTERM`, stop accepting requests, finish the ones in progress, and stop the dispatcher and the jobs.
 
@@ -44,7 +44,7 @@ Logs use `tracing`. `GET /health` answers 200 when `SELECT 1` works; it sits out
 | `ALLOWED_ORIGINS` | comma-separated origins of the frontend, for CORS and the CSRF check |
 | `CLIENT_IP_HEADER` | where the client's IP comes from: `x-forwarded-for` (the default, for EasyPanel's proxy) or `cf-connecting-ip` (behind Cloudflare) |
 | `RUST_LOG` | optional `tracing` filter (e.g., `info`, `app=debug`); `info` when unset. The `.env` is loaded before logging starts, so its value applies |
-| `AUTH_CODE_SECRET` | the HMAC secret of access codes; at least 32 random bytes |
+| `AUTH_CODE_SECRET` | the HMAC secret of access codes: base64 of at least 32 random bytes (e.g., `openssl rand -base64 48`); anything else stops the startup |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | sending e-mail (`notification`) |
 | `EVOLUTION_API_URL`, `EVOLUTION_INSTANCE`, `EVOLUTION_INSTANCE_TOKEN` | sending WhatsApp through the Evolution API (`notification`); the token is the instance's own, never the global key |
 | `CERTIFICATE_KEY` | the AES-256 key (32 random bytes, base64) that encrypts the companies' A1 certificates in `fiscal`; losing it means uploading every certificate again |
@@ -60,11 +60,11 @@ From the outermost layer in:
 2. **Audit:** produces `RequestHandled` (see below).
 3. **CORS:** only `ALLOWED_ORIGINS`, with credentials; methods `GET`, `POST`, `PATCH`, and `DELETE`; request headers `Content-Type`, `Authorization`, and `X-Company-Id`; exposes `X-Request-Id`. The frontend and the API must be on the same site (e.g., `app.example.com` and `api.example.com`), or the browser won't send the `SameSite=Lax` cookie.
 4. **Rate limit:** at most 20 requests per minute per IP on `/auth`, `/auth/*`, and the sign-up (`POST /users`, which sends a code), all sharing one budget per IP; above that, 429 `too_many_requests` ("Muitas tentativas. Aguarde um minuto.").
-5. **Authentication:** the `session` cookie is checked with `auth::authenticate_session`, and `Authorization: Bearer <key>` with `auth::authenticate_key`. A cookie or key that doesn't authenticate gets 401 `unauthenticated`. A request with neither is anonymous.
+5. **Authentication:** the `session` cookie is checked with `auth::authenticate_session`, and `Authorization: Bearer <key>` with `auth::authenticate_key`. A cookie or key that doesn't authenticate gets 401 `unauthenticated`; for a cookie, the 401 also clears it (`Set-Cookie` with `Max-Age=0`), so a browser holding an ended session can log in again. A request with both uses the key. An `Authorization` header of another scheme (e.g., `Basic` from a proxy) is ignored, as if absent, so the cookie still counts. A request with neither is anonymous.
 6. **CSRF:** a request that changes data (any method but `GET`, `HEAD`, and `OPTIONS`) and carries the cookie must have an `Origin` in `ALLOWED_ORIGINS`, or it gets 403 `forbidden`.
 7. **Caller and Actor:** puts a `Caller` in the request extensions, with the request id and who is calling, and an `Actor` when there is an active company:
-   - an integration: the key's company and permissions, and the company's kind from `party::find_companies`; the `X-Company-Id` header is ignored;
-   - a user with `X-Company-Id`: `party::find_membership` gives the role, the permissions, and the company's kind; a user who isn't a member gets 403 `forbidden`, and a header that isn't a UUID gets 400 `bad_request`.
+   - an integration: the key's company and permissions, and the company's kind from `party::find_companies`; the `X-Company-Id` header is ignored; a key whose company is removed gets 401 `unauthenticated`;
+   - a user with `X-Company-Id`: `party::find_membership` gives the role, the permissions, and the company's kind. When the header can't give an `Actor` (the user isn't a member, or it isn't a UUID), the layer puts the kernel's `CompanyRejection` in the extensions instead, and only the routes that take an `Actor` (company-scoped) answer it: 403 `forbidden` or 400 `bad_request`. Routes that take only the `Caller` (`/me`, `/companies`, `/permissions`, `/auth/*`) ignore the header, so a stale id never locks the user out.
 
 Each module's router is mounted behind a check that answers 404 `not_found` when the request has an active company whose kind isn't in the module's `COMPANY_KINDS` (see Company kinds in `backend/CLAUDE.md`).
 
@@ -81,6 +81,7 @@ The IP of a request comes from the header named in `CLIENT_IP_HEADER`, or from t
 - For `GET`, the event is written before the response goes out, and if the write fails, the request fails with 500. For the other methods, it is written after the response is built, and a failure is only logged, because the change is already recorded by its `ActionPerformed`.
 - The actor and company come from the response extensions, where the Caller and Actor layer copies them; a request rejected before that layer is recorded as anonymous.
 - Request bodies, cookies, codes, tokens, and keys are never recorded.
+- `params` is `{ "path": { ... }, "query": { ... } }`, with the values as text (a repeated query parameter becomes a list). Axum runs the router's layers after routing, so the audit layer reads the route template and its parameters itself, also for requests the middleware rejects.
 - In `params`, the values of `search` and `document` are recorded as `"[anonymized]"`, keeping the keys. A free-text search or a document can hold personal data of someone the record can never be linked to, so it couldn't be anonymized later. Ids, pagination, and the other filters stay as they came.
 - It is written with the kernel's `outbox::enqueue_events`, on its own connection.
 
@@ -155,7 +156,7 @@ impl weighing::PartnerDirectory for PartyPartnerDirectory {
 
 ## Jobs
 
-Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory_lock` with the job's own key on a dedicated connection and skips the run if another instance holds it, so only one instance runs each job at a time.
+Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory_lock` with the job's own key on a dedicated connection and skips the run if another instance holds it, so only one instance runs each job at a time. A daily job first runs one minute after startup, then every 24 hours. Each run executes in its own task: a panic is caught and logged at `error` level like a failure, the lock is released, and the next run stays scheduled.
 
 | Job | Runs | Calls |
 |---|---|---|

@@ -1,0 +1,421 @@
+use std::sync::Arc;
+
+use shared_kernel::value_objects::LoginCodePurpose;
+use shared_kernel::{Caller, UseCaseError};
+
+use super::{CodeOrder, IssuedCode, issue};
+use crate::application::ports::user_directory::UserDirectory;
+use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
+use crate::enterprise::value_objects::contact::Contact;
+use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
+
+pub struct RegisterLoginCodeRequest {
+    pub contact: String,
+}
+
+pub struct RegisterLoginCodeResponse {
+    pub data: Option<IssuedCode>,
+}
+
+pub struct RegisterLoginCodeUseCase {
+    login_code_repository: Arc<dyn LoginCodeRepository>,
+    user_directory: Arc<dyn UserDirectory>,
+    code_secret: CodeSecret,
+}
+
+impl RegisterLoginCodeUseCase {
+    pub fn new(
+        login_code_repository: Arc<dyn LoginCodeRepository>,
+        user_directory: Arc<dyn UserDirectory>,
+        code_secret: CodeSecret,
+    ) -> Self {
+        Self {
+            login_code_repository,
+            user_directory,
+            code_secret,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        caller: &Caller,
+        request: RegisterLoginCodeRequest,
+    ) -> Result<RegisterLoginCodeResponse, UseCaseError> {
+        let contact = Contact::parse(&request.contact)?;
+        let Some(user) = self.user_directory.find_by_contact(&contact).await? else {
+            return Ok(RegisterLoginCodeResponse { data: None });
+        };
+        let purpose = if user.confirmed {
+            LoginCodePurpose::Login
+        } else {
+            LoginCodePurpose::SignUp
+        };
+
+        let data = issue(
+            self.login_code_repository.as_ref(),
+            &self.code_secret,
+            caller,
+            CodeOrder {
+                action: "auth.login_code.register",
+                user_id: user.id,
+                purpose,
+                channel: contact.channel(),
+                destination: contact.as_str(),
+                inbox: None,
+            },
+        )
+        .await?;
+
+        Ok(RegisterLoginCodeResponse { data })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeDelta;
+    use shared_kernel::DomainError;
+    use shared_kernel::events::LoginCodeRequested;
+    use shared_kernel::value_objects::Channel;
+
+    use super::*;
+    use crate::application::ports::fakes::user_directory::FakeUserDirectory;
+    use crate::application::ports::user_directory::DirectoryUser;
+    use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
+    use crate::application::usecases::fixtures::{ana, anonymous, code_secret, directory_user};
+    use crate::enterprise::entities::login_code::LoginCode;
+
+    fn usecase(
+        repository: &Arc<FakeLoginCodeRepository>,
+        users: Vec<DirectoryUser>,
+    ) -> RegisterLoginCodeUseCase {
+        RegisterLoginCodeUseCase::new(
+            repository.clone(),
+            Arc::new(FakeUserDirectory::with(users)),
+            code_secret(),
+        )
+    }
+
+    fn request(contact: &str) -> RegisterLoginCodeRequest {
+        RegisterLoginCodeRequest {
+            contact: contact.to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn sends_a_login_code_by_email_to_a_confirmed_user_who_typed_the_email() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let user = ana();
+
+        let issued = usecase(&repository, vec![user.clone()])
+            .handle(&anonymous(), request(" ANA@example.com "))
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        let code = &issued.login_code;
+        assert_eq!(code.user_id(), user.id);
+        assert_eq!(code.purpose(), LoginCodePurpose::Login);
+        assert_eq!(code.channel(), Channel::Email);
+        assert_eq!(code.destination(), "ana@example.com");
+        assert_eq!(
+            code.expires_at() - code.created_at(),
+            TimeDelta::minutes(10)
+        );
+        assert!(code_secret().matches(issued.code.as_str(), code.code_hash()));
+        assert_eq!(repository.stored(code.id()).as_ref(), Some(code));
+    }
+
+    #[tokio::test]
+    async fn sends_by_whatsapp_when_the_user_typed_the_phone() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+
+        let issued = usecase(&repository, vec![ana()])
+            .handle(&anonymous(), request("(14) 99999-9999"))
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert_eq!(issued.login_code.channel(), Channel::WhatsApp);
+        assert_eq!(issued.login_code.destination(), "+5514999999999");
+    }
+
+    #[tokio::test]
+    async fn sends_a_sign_up_code_to_a_user_not_confirmed_yet() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let user = directory_user("bia@example.com", "+5514988888888", false);
+
+        let issued = usecase(&repository, vec![user])
+            .handle(&anonymous(), request("bia@example.com"))
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert_eq!(issued.login_code.purpose(), LoginCodePurpose::SignUp);
+    }
+
+    #[tokio::test]
+    async fn publishes_login_code_requested_with_the_code() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+
+        let issued = usecase(&repository, vec![ana()])
+            .handle(&anonymous(), request("ana@example.com"))
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        let events = repository.events();
+        assert_eq!(events.len(), 1);
+        assert!(events[0].sensitive);
+        let event: LoginCodeRequested = events[0].decode().unwrap();
+        assert_eq!(event.code, issued.code.as_str());
+        assert_eq!(event.user_id, issued.login_code.user_id());
+        assert_eq!(event.purpose, LoginCodePurpose::Login);
+        assert_eq!(event.channel, Channel::Email);
+        assert_eq!(event.destination, "ana@example.com");
+        assert_eq!(event.expires_at, issued.login_code.expires_at());
+    }
+
+    #[tokio::test]
+    async fn audits_without_the_code_and_with_the_destination_as_personal_data() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let user = ana();
+
+        let issued = usecase(&repository, vec![user.clone()])
+            .handle(&anonymous(), request("ana@example.com"))
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        let action = &repository.actions()[0];
+        assert_eq!(action.action, "auth.login_code.register");
+        assert_eq!(action.entity, "login_code");
+        assert_eq!(action.entity_id, issued.login_code.id());
+        assert_eq!(action.personal_fields, ["/destination"]);
+        assert_eq!(action.subject_ids, [user.id]);
+        let after = action.after.as_ref().unwrap().to_string();
+        assert!(!after.contains(issued.code.as_str()));
+        assert!(!after.contains(issued.login_code.code_hash()));
+    }
+
+    #[tokio::test]
+    async fn an_unknown_contact_gets_the_same_answer_and_nothing_is_written() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+
+        let response = usecase(&repository, vec![ana()])
+            .handle(&anonymous(), request("ninguem@example.com"))
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert!(repository.all().is_empty());
+        assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn rejects_an_invalid_contact() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+
+        assert!(matches!(
+            usecase(&repository, vec![ana()])
+                .handle(&anonymous(), request("ana@"))
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "contact",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn sends_nothing_a_second_time_within_a_minute_to_the_same_destination() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let usecase = usecase(&repository, vec![ana()]);
+        usecase
+            .handle(&anonymous(), request("ana@example.com"))
+            .await
+            .unwrap();
+
+        let second = usecase
+            .handle(&anonymous(), request("ana@example.com"))
+            .await
+            .unwrap();
+
+        assert!(second.data.is_none());
+        assert_eq!(repository.all().len(), 1);
+        assert_eq!(repository.events().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_other_contact_of_the_same_user_has_its_own_limit() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let usecase = usecase(&repository, vec![ana()]);
+        usecase
+            .handle(&anonymous(), request("ana@example.com"))
+            .await
+            .unwrap();
+
+        let by_phone = usecase
+            .handle(&anonymous(), request("+5514999999999"))
+            .await
+            .unwrap();
+
+        assert!(by_phone.data.is_some());
+    }
+
+    fn sent_minutes_ago(user_id: uuid::Uuid, minutes: i64) -> LoginCode {
+        let code = LoginCode::new(
+            user_id,
+            LoginCodePurpose::Login,
+            None,
+            Channel::Email,
+            "ana@example.com",
+            "hash".to_string(),
+        )
+        .unwrap();
+        let created_at = code.created_at() - TimeDelta::minutes(minutes);
+        LoginCode::restore(crate::enterprise::entities::login_code::LoginCodeRecord {
+            id: code.id(),
+            user_id,
+            purpose: code.purpose(),
+            purge_request_id: None,
+            channel: code.channel(),
+            destination: code.destination().to_string(),
+            code_hash: code.code_hash().to_string(),
+            attempts: 0,
+            expires_at: created_at + TimeDelta::minutes(10),
+            used_at: None,
+            created_at,
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn sends_nothing_above_five_codes_in_an_hour_to_the_same_destination() {
+        let user = ana();
+        let repository = Arc::new(FakeLoginCodeRepository::with(
+            [5, 15, 25, 35, 45]
+                .into_iter()
+                .map(|minutes| sent_minutes_ago(user.id, minutes))
+                .collect(),
+        ));
+
+        let response = usecase(&repository, vec![user])
+            .handle(&anonymous(), request("ana@example.com"))
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert_eq!(repository.all().len(), 5);
+    }
+
+    fn sent_seconds_ago(user_id: uuid::Uuid, destination: &str, seconds: i64) -> LoginCode {
+        let code = LoginCode::new(
+            user_id,
+            LoginCodePurpose::Login,
+            None,
+            Channel::Email,
+            destination,
+            "hash".to_string(),
+        )
+        .unwrap();
+        let created_at = code.created_at() - TimeDelta::seconds(seconds);
+        LoginCode::restore(crate::enterprise::entities::login_code::LoginCodeRecord {
+            id: code.id(),
+            user_id,
+            purpose: code.purpose(),
+            purge_request_id: None,
+            channel: code.channel(),
+            destination: code.destination().to_string(),
+            code_hash: code.code_hash().to_string(),
+            attempts: 0,
+            expires_at: created_at + TimeDelta::minutes(10),
+            used_at: None,
+            created_at,
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_minute_limit_holds_for_59_seconds_and_is_over_after_61() {
+        let user = ana();
+
+        for (seconds, sent) in [(59, false), (61, true)] {
+            let repository = Arc::new(FakeLoginCodeRepository::with(vec![sent_seconds_ago(
+                user.id,
+                "ana@example.com",
+                seconds,
+            )]));
+
+            let response = usecase(&repository, vec![user.clone()])
+                .handle(&anonymous(), request("ana@example.com"))
+                .await
+                .unwrap();
+
+            assert_eq!(response.data.is_some(), sent, "{seconds}s");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_limit_is_per_destination_whoever_and_whatever_the_earlier_codes_were_for() {
+        let user = ana();
+        let repository = Arc::new(FakeLoginCodeRepository::with(vec![sent_seconds_ago(
+            uuid::Uuid::now_v7(),
+            "ana@example.com",
+            10,
+        )]));
+
+        let same_destination = usecase(&repository, vec![user.clone()])
+            .handle(&anonymous(), request("ana@example.com"))
+            .await
+            .unwrap();
+        let other_destination = usecase(&repository, vec![user])
+            .handle(&anonymous(), request("(14) 99999-9999"))
+            .await
+            .unwrap();
+
+        assert!(same_destination.data.is_none());
+        assert!(other_destination.data.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_limited_request_writes_no_action_and_no_event() {
+        let user = ana();
+        let repository = Arc::new(FakeLoginCodeRepository::with(vec![sent_seconds_ago(
+            user.id,
+            "ana@example.com",
+            10,
+        )]));
+
+        usecase(&repository, vec![user])
+            .handle(&anonymous(), request("ana@example.com"))
+            .await
+            .unwrap();
+
+        assert!(repository.actions().is_empty());
+        assert!(repository.events().is_empty());
+        assert_eq!(repository.all().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn sends_again_once_the_hour_has_room() {
+        let user = ana();
+        let repository = Arc::new(FakeLoginCodeRepository::with(
+            [5, 15, 25, 35, 65]
+                .into_iter()
+                .map(|minutes| sent_minutes_ago(user.id, minutes))
+                .collect(),
+        ));
+
+        let response = usecase(&repository, vec![user])
+            .handle(&anonymous(), request("ana@example.com"))
+            .await
+            .unwrap();
+
+        assert!(response.data.is_some());
+    }
+}

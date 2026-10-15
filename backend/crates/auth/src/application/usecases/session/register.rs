@@ -1,0 +1,736 @@
+use std::sync::Arc;
+
+use chrono::Utc;
+use shared_kernel::events::{ActionPerformed, EventEnvelope, UserConfirmed};
+use shared_kernel::value_objects::LoginCodePurpose;
+use shared_kernel::{Caller, UseCaseError};
+
+use super::{PERSONAL_FIELDS, session_json};
+use crate::application::ports::user_directory::UserDirectory;
+use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
+use crate::application::repositories::traits::session_repository::SessionRepository;
+use crate::application::usecases::login_code;
+use crate::application::usecases::random_secret;
+use crate::enterprise::entities::login_code::invalid_code;
+use crate::enterprise::entities::session::Session;
+use crate::enterprise::value_objects::contact::Contact;
+use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
+use crate::enterprise::value_objects::secret::Secret;
+
+const SESSION_PURPOSES: [LoginCodePurpose; 2] = [LoginCodePurpose::SignUp, LoginCodePurpose::Login];
+
+pub struct RegisterSessionRequest {
+    pub contact: String,
+    pub code: String,
+    pub ip: Option<String>,
+    pub user_agent: Option<String>,
+}
+
+pub struct RegisterSessionResponse {
+    pub data: Session,
+    pub token: Secret,
+}
+
+pub struct RegisterSessionUseCase {
+    login_code_repository: Arc<dyn LoginCodeRepository>,
+    session_repository: Arc<dyn SessionRepository>,
+    user_directory: Arc<dyn UserDirectory>,
+    code_secret: CodeSecret,
+}
+
+impl RegisterSessionUseCase {
+    pub fn new(
+        login_code_repository: Arc<dyn LoginCodeRepository>,
+        session_repository: Arc<dyn SessionRepository>,
+        user_directory: Arc<dyn UserDirectory>,
+        code_secret: CodeSecret,
+    ) -> Self {
+        Self {
+            login_code_repository,
+            session_repository,
+            user_directory,
+            code_secret,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        caller: &Caller,
+        request: RegisterSessionRequest,
+    ) -> Result<RegisterSessionResponse, UseCaseError> {
+        let contact = Contact::parse(&request.contact)?;
+        let user = self
+            .user_directory
+            .find_by_contact(&contact)
+            .await?
+            .ok_or_else(invalid_code)?;
+        let now = Utc::now();
+
+        let mut code = self
+            .login_code_repository
+            .latest(user.id, &SESSION_PURPOSES)
+            .await?
+            .into_iter()
+            .filter(|code| code.is_usable(now))
+            .max_by_key(|code| (code.created_at(), code.id()))
+            .ok_or_else(invalid_code)?;
+
+        if !code.take_try(now) {
+            return Err(invalid_code().into());
+        }
+        let action =
+            ActionPerformed::new(caller, "auth.login_code.attempt", "login_code", code.id())
+                .after(login_code::login_code_json(&code))
+                .personal_fields(login_code::PERSONAL_FIELDS)
+                .subject_ids([user.id]);
+        if !self
+            .login_code_repository
+            .record_attempt(&code, &action)
+            .await?
+            || !code.confirm(&self.code_secret, &request.code, now)
+        {
+            return Err(invalid_code().into());
+        }
+
+        let token = random_secret()?;
+        let session = Session::new(
+            user.id,
+            token.hash(),
+            request.ip.as_deref(),
+            request.user_agent.as_deref(),
+        )?;
+        let events = match code.purpose() {
+            LoginCodePurpose::SignUp => vec![EventEnvelope::new(
+                caller,
+                &UserConfirmed { user_id: user.id },
+            )],
+            _ => Vec::new(),
+        };
+        let action = ActionPerformed::new(caller, "auth.session.register", "session", session.id())
+            .after(session_json(&session))
+            .personal_fields(PERSONAL_FIELDS)
+            .subject_ids([user.id]);
+
+        if !self
+            .session_repository
+            .open(&session, &code, &action, &events)
+            .await?
+        {
+            return Err(invalid_code().into());
+        }
+
+        Ok(RegisterSessionResponse {
+            data: session,
+            token,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeDelta;
+    use shared_kernel::DomainError;
+    use shared_kernel::value_objects::Channel;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::application::ports::fakes::user_directory::FakeUserDirectory;
+    use crate::application::ports::user_directory::DirectoryUser;
+    use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
+    use crate::application::repositories::fakes::session_repository::FakeSessionRepository;
+    use crate::application::usecases::fixtures::{ana, anonymous, code_secret, directory_user};
+    use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
+    use crate::enterprise::value_objects::login_code::code::Code;
+
+    struct Setup {
+        codes: Arc<FakeLoginCodeRepository>,
+        sessions: Arc<FakeSessionRepository>,
+        usecase: RegisterSessionUseCase,
+    }
+
+    fn setup(users: Vec<DirectoryUser>, codes: Vec<LoginCode>) -> Setup {
+        let codes = Arc::new(FakeLoginCodeRepository::with(codes));
+        let sessions = Arc::new(FakeSessionRepository::new(codes.clone()));
+        let usecase = RegisterSessionUseCase::new(
+            codes.clone(),
+            sessions.clone(),
+            Arc::new(FakeUserDirectory::with(users)),
+            code_secret(),
+        );
+        Setup {
+            codes,
+            sessions,
+            usecase,
+        }
+    }
+
+    fn code_for(user: &DirectoryUser, purpose: LoginCodePurpose, code: &str) -> LoginCode {
+        LoginCode::new(
+            user.id,
+            purpose,
+            None,
+            Channel::Email,
+            user.email.as_str(),
+            code_secret().hash(&Code::parse(code).unwrap()),
+        )
+        .unwrap()
+    }
+
+    fn created_minutes_ago(code: &LoginCode, minutes: i64) -> LoginCode {
+        let created_at = code.created_at() - TimeDelta::minutes(minutes);
+        LoginCode::restore(LoginCodeRecord {
+            id: code.id(),
+            user_id: code.user_id(),
+            purpose: code.purpose(),
+            purge_request_id: code.purge_request_id(),
+            channel: code.channel(),
+            destination: code.destination().to_string(),
+            code_hash: code.code_hash().to_string(),
+            attempts: code.attempts(),
+            expires_at: created_at + TimeDelta::minutes(10),
+            used_at: code.used_at(),
+            created_at,
+        })
+        .unwrap()
+    }
+
+    fn request(contact: &str, code: &str) -> RegisterSessionRequest {
+        RegisterSessionRequest {
+            contact: contact.to_string(),
+            code: code.to_string(),
+            ip: Some("203.0.113.7".to_string()),
+            user_agent: Some("Mozilla/5.0".to_string()),
+        }
+    }
+
+    fn assert_invalid_code(result: Result<RegisterSessionResponse, UseCaseError>) {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => {
+                assert_eq!(code, "invalid_code")
+            }
+            Err(other) => panic!("expected invalid_code, got {other:?}"),
+            Ok(_) => panic!("expected invalid_code, got a session"),
+        }
+    }
+
+    #[tokio::test]
+    async fn opens_a_session_with_the_right_login_code() {
+        let user = ana();
+        let code = code_for(&user, LoginCodePurpose::Login, "123456");
+        let setup = setup(vec![user.clone()], vec![code.clone()]);
+
+        let response = setup
+            .usecase
+            .handle(&anonymous(), request("ana@example.com", "123456"))
+            .await
+            .unwrap();
+
+        let session = &response.data;
+        assert_eq!(session.user_id(), user.id);
+        assert_eq!(session.ip(), Some("203.0.113.7"));
+        assert_eq!(session.user_agent(), Some("Mozilla/5.0"));
+        assert!(session.token_hash().matches(response.token.as_str()));
+        assert_eq!(setup.sessions.stored(session.id()).as_ref(), Some(session));
+        assert!(setup.codes.stored(code.id()).unwrap().used_at().is_some());
+        assert!(setup.sessions.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_contact_may_be_the_phone_of_the_user() {
+        let user = ana();
+        let setup = setup(
+            vec![user.clone()],
+            vec![code_for(&user, LoginCodePurpose::Login, "123456")],
+        );
+
+        assert!(
+            setup
+                .usecase
+                .handle(&anonymous(), request("(14) 99999-9999", "123456"))
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_sign_up_code_also_publishes_user_confirmed() {
+        let user = directory_user("bia@example.com", "+5514988888888", false);
+        let setup = setup(
+            vec![user.clone()],
+            vec![code_for(&user, LoginCodePurpose::SignUp, "654321")],
+        );
+
+        setup
+            .usecase
+            .handle(&anonymous(), request("bia@example.com", "654321"))
+            .await
+            .unwrap();
+
+        let events = setup.sessions.events();
+        assert_eq!(events.len(), 1);
+        let event: UserConfirmed = events[0].decode().unwrap();
+        assert_eq!(event.user_id, user.id);
+    }
+
+    #[tokio::test]
+    async fn audits_the_session_with_its_personal_fields_and_never_the_token() {
+        let user = ana();
+        let setup = setup(
+            vec![user.clone()],
+            vec![code_for(&user, LoginCodePurpose::Login, "123456")],
+        );
+
+        let response = setup
+            .usecase
+            .handle(&anonymous(), request("ana@example.com", "123456"))
+            .await
+            .unwrap();
+
+        let action = &setup.sessions.actions()[0];
+        assert_eq!(action.action, "auth.session.register");
+        assert_eq!(action.entity_id, response.data.id());
+        assert_eq!(action.personal_fields, ["/ip", "/user_agent"]);
+        assert_eq!(action.subject_ids, [user.id]);
+        let after = action.after.as_ref().unwrap().to_string();
+        assert!(!after.contains(response.token.as_str()));
+        assert!(!after.contains("123456"));
+    }
+
+    #[tokio::test]
+    async fn a_wrong_code_gets_invalid_code_and_counts_an_attempt() {
+        let user = ana();
+        let code = code_for(&user, LoginCodePurpose::Login, "123456");
+        let setup = setup(vec![user.clone()], vec![code.clone()]);
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@example.com", "000000"))
+                .await,
+        );
+
+        assert_eq!(setup.codes.stored(code.id()).unwrap().attempts(), 1);
+        assert_eq!(setup.codes.actions()[0].action, "auth.login_code.attempt");
+        assert!(setup.sessions.all().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_right_code_also_counts_as_a_try_before_it_is_compared() {
+        let user = ana();
+        let code = code_for(&user, LoginCodePurpose::Login, "123456");
+        let setup = setup(vec![user.clone()], vec![code.clone()]);
+
+        setup
+            .usecase
+            .handle(&anonymous(), request("ana@example.com", "123456"))
+            .await
+            .unwrap();
+
+        let stored = setup.codes.stored(code.id()).unwrap();
+        assert_eq!(stored.attempts(), 1);
+        assert!(stored.used_at().is_some());
+        let actions = setup.codes.actions();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].action, "auth.login_code.attempt");
+        assert_eq!(actions[0].subject_ids, [user.id]);
+    }
+
+    struct ReadEarly {
+        code: LoginCode,
+        counted: Arc<FakeLoginCodeRepository>,
+    }
+
+    #[async_trait::async_trait]
+    impl LoginCodeRepository for ReadEarly {
+        async fn latest(
+            &self,
+            _user_id: Uuid,
+            _purposes: &[LoginCodePurpose],
+        ) -> Result<Vec<LoginCode>, shared_kernel::RepositoryError> {
+            Ok(vec![self.code.clone()])
+        }
+
+        async fn issue(
+            &self,
+            code: &LoginCode,
+            limits: &[crate::enterprise::entities::login_code::SendLimit],
+            action: &ActionPerformed,
+            events: &[EventEnvelope],
+            inbox: Option<&shared_kernel::events::InboxEntry>,
+        ) -> Result<
+            crate::application::repositories::traits::login_code_repository::Issue,
+            shared_kernel::RepositoryError,
+        > {
+            self.counted
+                .issue(code, limits, action, events, inbox)
+                .await
+        }
+
+        async fn record_attempt(
+            &self,
+            code: &LoginCode,
+            action: &ActionPerformed,
+        ) -> Result<bool, shared_kernel::RepositoryError> {
+            self.counted.record_attempt(code, action).await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_try_refused_because_others_used_up_the_attempts_is_never_compared() {
+        let user = ana();
+        let read_early = code_for(&user, LoginCodePurpose::Login, "123456");
+        let counted = Arc::new(FakeLoginCodeRepository::with(vec![read_early.clone()]));
+        for _ in 0..5 {
+            counted
+                .record_attempt(
+                    &read_early,
+                    &ActionPerformed::new(&anonymous(), "test", "login_code", read_early.id()),
+                )
+                .await
+                .unwrap();
+        }
+        let sessions = Arc::new(FakeSessionRepository::new(counted.clone()));
+        let usecase = RegisterSessionUseCase::new(
+            Arc::new(ReadEarly {
+                code: read_early,
+                counted,
+            }),
+            sessions.clone(),
+            Arc::new(FakeUserDirectory::with(vec![user])),
+            code_secret(),
+        );
+
+        assert_invalid_code(
+            usecase
+                .handle(&anonymous(), request("ana@example.com", "123456"))
+                .await,
+        );
+        assert!(sessions.all().is_empty());
+    }
+
+    #[tokio::test]
+    async fn five_wrong_attempts_invalidate_the_code() {
+        let user = ana();
+        let setup = setup(
+            vec![user.clone()],
+            vec![code_for(&user, LoginCodePurpose::Login, "123456")],
+        );
+        for _ in 0..5 {
+            assert_invalid_code(
+                setup
+                    .usecase
+                    .handle(&anonymous(), request("ana@example.com", "000000"))
+                    .await,
+            );
+        }
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@example.com", "123456"))
+                .await,
+        );
+        assert!(setup.sessions.all().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_unknown_contact_gets_invalid_code() {
+        let user = ana();
+        let setup = setup(
+            vec![user.clone()],
+            vec![code_for(&user, LoginCodePurpose::Login, "123456")],
+        );
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ninguem@example.com", "123456"))
+                .await,
+        );
+    }
+
+    #[tokio::test]
+    async fn an_expired_code_gets_invalid_code() {
+        let user = ana();
+        let code = created_minutes_ago(&code_for(&user, LoginCodePurpose::Login, "123456"), 11);
+        let setup = setup(vec![user], vec![code]);
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@example.com", "123456"))
+                .await,
+        );
+    }
+
+    #[tokio::test]
+    async fn a_code_works_only_once() {
+        let user = ana();
+        let setup = setup(
+            vec![user.clone()],
+            vec![code_for(&user, LoginCodePurpose::Login, "123456")],
+        );
+        setup
+            .usecase
+            .handle(&anonymous(), request("ana@example.com", "123456"))
+            .await
+            .unwrap();
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@example.com", "123456"))
+                .await,
+        );
+        assert_eq!(setup.sessions.all().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_newer_code_invalidates_the_previous_one_of_the_same_purpose() {
+        let user = ana();
+        let old = created_minutes_ago(&code_for(&user, LoginCodePurpose::Login, "111111"), 2);
+        let new = code_for(&user, LoginCodePurpose::Login, "222222");
+        let setup = setup(vec![user], vec![old, new]);
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@example.com", "111111"))
+                .await,
+        );
+        assert!(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@example.com", "222222"))
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_contact_change_or_company_purge_code_never_opens_a_session() {
+        let user = ana();
+        let contact_change = LoginCode::new(
+            user.id,
+            LoginCodePurpose::ContactChange,
+            None,
+            Channel::Email,
+            "ana@example.com",
+            code_secret().hash(&Code::parse("123456").unwrap()),
+        )
+        .unwrap();
+        let company_purge = LoginCode::new(
+            user.id,
+            LoginCodePurpose::CompanyPurge,
+            Some(Uuid::now_v7()),
+            Channel::Email,
+            "ana@example.com",
+            code_secret().hash(&Code::parse("654321").unwrap()),
+        )
+        .unwrap();
+        let setup = setup(vec![user], vec![contact_change, company_purge]);
+
+        for code in ["123456", "654321"] {
+            assert_invalid_code(
+                setup
+                    .usecase
+                    .handle(&anonymous(), request("ana@example.com", code))
+                    .await,
+            );
+        }
+        assert!(setup.sessions.all().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_code_of_another_user_gets_invalid_code() {
+        let user = ana();
+        let other = directory_user("bia@example.com", "+5514988888888", true);
+        let setup = setup(
+            vec![user, other.clone()],
+            vec![code_for(&other, LoginCodePurpose::Login, "123456")],
+        );
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@example.com", "123456"))
+                .await,
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_an_invalid_contact() {
+        let setup = setup(vec![ana()], vec![]);
+
+        assert!(matches!(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@", "123456"))
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "contact",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn audits_a_wrong_attempt_without_the_code_and_with_the_destination_as_personal_data() {
+        let user = ana();
+        let code = code_for(&user, LoginCodePurpose::Login, "123456");
+        let setup = setup(vec![user.clone()], vec![code.clone()]);
+
+        let result = setup
+            .usecase
+            .handle(&anonymous(), request("ana@example.com", "654321"))
+            .await;
+
+        assert_invalid_code(result);
+        let actions = setup.codes.actions();
+        assert_eq!(actions.len(), 1);
+        let action = &actions[0];
+        assert_eq!(action.action, "auth.login_code.attempt");
+        assert_eq!(action.entity, "login_code");
+        assert_eq!(action.entity_id, code.id());
+        assert_eq!(action.personal_fields, ["/destination"]);
+        assert_eq!(action.subject_ids, [user.id]);
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["attempts"], 1);
+        let text = after.to_string();
+        for secret in ["123456", "654321", code.code_hash()] {
+            assert!(!text.contains(secret), "{secret}");
+        }
+        assert!(setup.codes.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_expired_or_exhausted_code_counts_no_attempt_and_audits_nothing() {
+        let user = ana();
+        let expired = created_minutes_ago(&code_for(&user, LoginCodePurpose::Login, "123456"), 11);
+        let fresh = code_for(&user, LoginCodePurpose::SignUp, "654321");
+        let exhausted = LoginCode::restore(LoginCodeRecord {
+            id: fresh.id(),
+            user_id: fresh.user_id(),
+            purpose: fresh.purpose(),
+            purge_request_id: None,
+            channel: fresh.channel(),
+            destination: fresh.destination().to_string(),
+            code_hash: fresh.code_hash().to_string(),
+            attempts: 5,
+            expires_at: fresh.expires_at(),
+            used_at: None,
+            created_at: fresh.created_at(),
+        })
+        .unwrap();
+
+        for (code, attempts) in [(expired, 0), (exhausted, 5)] {
+            let id = code.id();
+            let setup = setup(vec![user.clone()], vec![code]);
+
+            assert_invalid_code(
+                setup
+                    .usecase
+                    .handle(&anonymous(), request("ana@example.com", "000000"))
+                    .await,
+            );
+
+            assert!(setup.codes.actions().is_empty());
+            assert_eq!(setup.codes.stored(id).unwrap().attempts(), attempts);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_wrong_attempt_never_counts_on_a_contact_change_or_company_purge_code() {
+        let user = ana();
+        let contact_change = LoginCode::new(
+            user.id,
+            LoginCodePurpose::ContactChange,
+            None,
+            Channel::Email,
+            "novo@example.com",
+            code_secret().hash(&Code::parse("123456").unwrap()),
+        )
+        .unwrap();
+        let company_purge = LoginCode::new(
+            user.id,
+            LoginCodePurpose::CompanyPurge,
+            Some(Uuid::now_v7()),
+            Channel::Email,
+            "ana@example.com",
+            code_secret().hash(&Code::parse("654321").unwrap()),
+        )
+        .unwrap();
+        let setup = setup(
+            vec![user],
+            vec![contact_change.clone(), company_purge.clone()],
+        );
+
+        for _ in 0..6 {
+            assert_invalid_code(
+                setup
+                    .usecase
+                    .handle(&anonymous(), request("ana@example.com", "000000"))
+                    .await,
+            );
+        }
+
+        assert_eq!(
+            setup.codes.stored(contact_change.id()).unwrap().attempts(),
+            0
+        );
+        assert_eq!(
+            setup.codes.stored(company_purge.id()).unwrap().attempts(),
+            0
+        );
+        assert!(setup.codes.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_session_keeps_no_ip_or_user_agent_when_the_request_has_none() {
+        let user = ana();
+        let setup = setup(
+            vec![user.clone()],
+            vec![code_for(&user, LoginCodePurpose::Login, "123456")],
+        );
+
+        let response = setup
+            .usecase
+            .handle(
+                &anonymous(),
+                RegisterSessionRequest {
+                    contact: "ana@example.com".to_string(),
+                    code: "123456".to_string(),
+                    ip: None,
+                    user_agent: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.ip(), None);
+        assert_eq!(response.data.user_agent(), None);
+    }
+
+    #[tokio::test]
+    async fn a_code_with_surrounding_spaces_is_accepted_and_one_of_other_digits_is_not() {
+        let user = ana();
+        let setup = setup(
+            vec![user.clone()],
+            vec![code_for(&user, LoginCodePurpose::Login, "012345")],
+        );
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@example.com", "١٢٣٤٥٦"))
+                .await,
+        );
+        assert!(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@example.com", " 012345 "))
+                .await
+                .is_ok()
+        );
+    }
+}

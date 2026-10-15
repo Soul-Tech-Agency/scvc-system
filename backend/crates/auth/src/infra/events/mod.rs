@@ -1,0 +1,91 @@
+mod company_removed;
+mod user_purged;
+mod user_registered;
+mod user_removed;
+
+use std::sync::Arc;
+
+use shared_kernel::events::EventSubscriber;
+use sqlx::PgPool;
+
+use super::Settings;
+use crate::application::usecases::integration_key::revoke_of_company::RevokeCompanyKeysUseCase;
+use crate::application::usecases::login_code::send_sign_up_code::SendSignUpCodeUseCase;
+use crate::application::usecases::purge_user_credentials::PurgeUserCredentialsUseCase;
+use crate::application::usecases::session::end_of_user::EndUserSessionsUseCase;
+use crate::infra::database::credential_repository::PgCredentialRepository;
+use crate::infra::database::integration_key_repository::PgIntegrationKeyRepository;
+use crate::infra::database::login_code_repository::PgLoginCodeRepository;
+use crate::infra::database::session_repository::PgSessionRepository;
+use company_removed::CompanyRemovedSubscriber;
+use user_purged::UserPurgedSubscriber;
+use user_registered::UserRegisteredSubscriber;
+use user_removed::UserRemovedSubscriber;
+
+pub fn subscribers(pool: PgPool, settings: Settings) -> Vec<Arc<dyn EventSubscriber>> {
+    let login_codes = Arc::new(PgLoginCodeRepository::new(pool.clone()));
+    let sessions = Arc::new(PgSessionRepository::new(pool.clone()));
+    let credentials = Arc::new(PgCredentialRepository::new(pool.clone()));
+    let keys = Arc::new(PgIntegrationKeyRepository::new(pool));
+
+    vec![
+        Arc::new(UserRegisteredSubscriber::new(
+            SendSignUpCodeUseCase::new(login_codes, settings.code_secret.clone()),
+            settings,
+        )),
+        Arc::new(UserRemovedSubscriber::new(EndUserSessionsUseCase::new(
+            sessions,
+        ))),
+        Arc::new(UserPurgedSubscriber::new(PurgeUserCredentialsUseCase::new(
+            credentials,
+        ))),
+        Arc::new(CompanyRemovedSubscriber::new(
+            RevokeCompanyKeysUseCase::new(keys),
+        )),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
+
+    fn settings() -> Settings {
+        Settings {
+            code_secret: CodeSecret::new(&[7; 32]).unwrap(),
+            log_codes: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn registers_one_subscriber_per_event_auth_consumes_in_this_release() {
+        let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
+
+        let registered: Vec<(&str, &str)> = subscribers(pool, settings())
+            .iter()
+            .map(|subscriber| (subscriber.name(), subscriber.event_type()))
+            .collect();
+
+        assert_eq!(
+            registered,
+            [
+                ("auth.UserRegistered", "UserRegistered"),
+                ("auth.UserRemoved", "UserRemoved"),
+                ("auth.UserPurged", "UserPurged"),
+                ("auth.CompanyRemoved", "CompanyRemoved"),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn every_subscriber_is_named_after_the_module_and_its_event() {
+        let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
+
+        for subscriber in subscribers(pool, settings()) {
+            assert_eq!(
+                subscriber.name(),
+                format!("auth.{}", subscriber.event_type())
+            );
+        }
+    }
+}
