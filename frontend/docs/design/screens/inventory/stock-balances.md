@@ -47,8 +47,8 @@ Phone (360 px): the filters in a "Filtros" sheet (six of them, the switch includ
 | Dono | "Dono: Todos" | `PartnerCombobox` with the first options "Todos os donos" and "Estoque da companhia" | `dono` (a partner's id, or `companhia`) | `owner_id`, or `company_stock=true` for "Estoque da companhia" (never both: the API answers 422 `invalid`; Q17) |
 | Safra | "Safra: Todas" | `HarvestSelect` with the first option "Todas as safras" and the last "Sem safra" (all harvests, of any crop) | `safra` (a harvest's id, or `sem-safra`) | `harvest_id`, or `without_harvest=true` for "Sem safra" (never both; Q17) |
 | Mostrar saldos zerados | a `Switch` with the label "Mostrar saldos zerados", off | on shows the balances that reached zero; off hides them. It applies at once, as a filter does (5.1) | `zerados` (`true`) | `include_zero=true` (Q19) |
-| Categoria | "Categoria: Todas" | the 14 categories (`product-form.md`) | `categoria` | `category` |
-| Tipo | "Tipo: Todos" | the sub-items of the chosen category; disabled until a category is chosen | `tipo` | `subcategory` |
+| Categoria | "Categoria: Todas" | the 14 categories (`product-form.md`), with the first option "Todas as categorias"; searchable ("Buscar categoria", texts in 6.12) | `categoria` | `category` |
+| Tipo | "Tipo: Todos" | the sub-items of the chosen category, with the first option "Todos os tipos"; searchable ("Buscar tipo"); disabled until a category is chosen, with the line "Escolha uma categoria." beside it | `tipo` | `subcategory` |
 
 No default filter. Choosing a product clears nothing else. Changing the category clears "Tipo". Every change goes back to page 1. "Dono" and "Safra" each send one parameter or the other, never both (Q17): "Estoque da companhia" sends `company_stock=true` and no `owner_id`; "Sem safra" sends `without_harvest=true` and no `harvest_id`.
 
@@ -98,11 +98,12 @@ The page has no primary button: registering a movement is in the Movimentos area
 
 ## Responsive
 
-360 px as above. From 768 px the table shows all columns; between 768 and 1023 px "Valor" and "Custo médio" share one cell (value on top, average cost under it).
+360 px as above. From 768 px the table shows all columns; between 768 and 1023 px "Valor" and "Custo médio" are replaced by one column, "Valor e custo médio", right-aligned, with the value on top and the average cost under it (each keeps its "—" and its hidden text for grain). The merged header is plain text, without the tooltip of "Custo médio": the line under the table says the same, and it is always shown. From 1024 px the two columns are separate again.
 
 ## Accessibility
 
 - Table `caption` "Saldos de estoque"; the numeric columns are right-aligned `td`s with the unit in the same text; "—" has the hidden text "não informado" or "não se aplica a grãos".
+- The row menu button is named "Ações de {produto}, {dono}, {safra}": the three parts of the row, separated by commas ("Ações de Soja, João da Silva, Soja 2025/26"; "Ações de Soja, Estoque da companhia, Sem safra"). A product that is not grain has no harvest, so the name has two parts ("Ações de Diesel S10, Estoque da companhia"). Two rows of the same product are therefore never given the same name.
 - The sacas line is part of the same cell, read after the kilos ("12.500 quilos, 208,33 sacas"); `sc` has an `abbr`/`title` "saca de 60 kg" the first time it appears.
 - A zero balance is also written ("0 kg"), so gray is never the only signal.
 - The result count is announced politely after a filter changes.

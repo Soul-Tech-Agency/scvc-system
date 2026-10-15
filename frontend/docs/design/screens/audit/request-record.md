@@ -14,14 +14,15 @@ Show one request completely: what was asked, by whom, with which parameters, wha
 +------------------------------------------------------------------------------+
 | Registro de requisições / Consulta                                           |
 |                                                                              |
-| Consulta de /partners                              [Concluída 200]           |
+| Consulta de /partners                                                        |
+| [Concluída 200]                                                              |
 |                                                                              |
 | O pedido                                                                     |
 |   Quando        14/10/2026 14:31:02                                          |
 |   Quem fez      Ana Souza                                                    |
 |   Tipo          Consulta (GET)                                               |
 |   Rota          /partners                                                    |
-|   Parâmetros    Página: 2 · Linhas por página: 20 · Busca: não guardada      |
+|   Parâmetros    Página: 2 · Linhas por página: 20 · Busca: não guardado      |
 |                                                                              |
 | O resultado                                                                  |
 |   Resultado     Concluída (200)                                              |
@@ -51,7 +52,7 @@ Show one request completely: what was asked, by whom, with which parameters, wha
 | Tipo | the type in words and the verb in parentheses ("Consulta (GET)", "Envio (POST)", "Alteração (PATCH)", "Remoção (DELETE)") | `method` |
 | Rota | the route as stored (the template, or the raw path when no route matched, then with the note "Nenhuma rota do sistema corresponde a este caminho.") | `route` |
 | Parâmetros | one "{nome}: {valor}" pair per key of `params`, joined by " · ", in words when the key is known: `page` "Página", `per_page` "Linhas por página", `search` "Busca", `document` "Documento", `type` "Tipo", `id` "Registro"; another key as it came. A value that is `[anonymized]` reads "não guardado" (the system does not keep what was searched or the document typed). No parameters: "—" | `params` |
-| Resultado | the same badge as the list, plus the text "{palavra} ({código})" | `status` |
+| Resultado | the text "{palavra} ({código})" only ("Concluída (200)", "Recusada (403)", "Dados recusados (422)"; the words of the "Resultado" filter in `request-records.md`, and for a code without its own word "Concluída", "Recusada", or "Com erro" by class, else "Código {código}"). The badge is not repeated in the row: it sits right under the `h1`, in the line the lists use for the count, with the list's look ("Concluída 200", "Recusada 403", "Com erro 500", "Código 302") | `status` |
 | Duração | "42 ms" | `duration_ms` |
 | Endereço de IP | the IP, or "—"; "Anonimizado" with `EyeOff` when `anonymized_at` is set | `ip` |
 | Dispositivo | a friendly name from the user agent (the helper of `sessions.md`: "Chrome em Windows"), the raw text in `title`; "Dispositivo desconhecido" when it can not be read; "Anonimizado" when `anonymized_at` is set | `user_agent` |

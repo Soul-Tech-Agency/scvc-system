@@ -84,7 +84,7 @@ If the person is the only owner of any company, the API refuses with 422 `last_o
 | Contact change in progress | the dialog (`contact-change.md`); the profile behind it does not change |
 | Contact change being applied | `Alert` info with `Spinner` under the row: "Código confirmado. Estamos atualizando seu e-mail." (or "…seu celular."); the old value stays on the row; the "Alterar" button of that row is disabled meanwhile |
 | Contact changed | the row shows the new value, the alert goes away, toast "E-mail alterado." or "Celular alterado." |
-| Contact not changed after about 15 seconds | `Alert` warning with the title "Seu e-mail ainda não mudou" (or "Seu celular ainda não mudou"), the text and the buttons "Atualizar" and "Alterar e-mail" of `contact-change.md` |
+| Contact not changed after about 15 seconds | `Alert` warning with the title "Seu e-mail ainda não mudou" (or "Seu celular ainda não mudou"), the text and the buttons "Atualizar" and "Alterar e-mail" (or "Alterar celular") of `contact-change.md` |
 | Removing | "Removendo…" on the dialog button |
 | Removal refused: 422 `last_owner` | `Alert` destructive inside the dialog with the API's message; any other refusal is a toast (section 9) |
 | Success | toast "Alterações salvas." (name) or the redirect with the notice on `/entrar` (removal) |
@@ -98,7 +98,7 @@ If the person is the only owner of any company, the API refuses with 422 `last_o
 
 - `h1` "Meu perfil" (the `<title>` is "Meu perfil · {APP_NAME}"); `SectionNav` is a `nav` with `aria-label` "Minha conta" and the current link has `aria-current="page"`; the sections are `h2` ("Seus dados", "Remover minha conta").
 - The read-only rows are `dl` pairs, so a screen reader reads "E-mail, luan@fazenda.com.br". The "Alterar" buttons show the word "Alterar" and carry `aria-label` "Alterar e-mail" and "Alterar celular" (the visible text is part of the name).
-- The progress and warning alerts are polite statuses placed right after the row they concern, so they are read in context; when the new value arrives a hidden status says "E-mail atualizado para {novo e-mail}".
+- The progress and warning alerts are polite statuses placed right after the row they concern, so they are read in context; when the new value arrives a hidden status says "E-mail atualizado para {novo e-mail}" or "Celular atualizado para {novo celular}" (the celular as the row shows it, "(14) 97777-6666").
 - The strong dialog's disabled button has its reason in the text above the field.
 
 ## Acceptance criteria covered

@@ -63,7 +63,10 @@ Phone (360 px): the `LabeledValue` pairs stack (label above value); the diff tab
 The saved state is a JSON object. The screen lays it out as a table of fields.
 
 - **Fields:** nested objects are flattened ("Endereço · Rua"); a list of plain values is one cell separated by commas ("Produtor, Cliente"); a list of objects becomes one row per item and field ("Linhas · 1 · Quantidade"). A field label comes from a registry in `features/audit/lib/audit-fields.ts` (`name` → "Nome", `phone` → "Telefone", `email` → "E-mail", `document` → "Documento", `types` → "Tipos", `state_registration` → "Inscrição estadual", `address` → "Endereço", `role` → "Perfil", `permissions` → "Permissões", `kind` → "Tipo"); a key not in the registry is shown as it came, in `text-muted-foreground`. Each module's spec may add its fields; the ticket's are in the table "Field names in words" of `screens/weighing/ticket.md` (`scale_code` → "Código do ticket", `gross_weight_kg` → "Peso bruto", `third_party` → "Pesagem avulsa", and so on), and the same words serve the keys of a `weighing.ticket.update` record.
-- **Values:** shown by the field's kind when the registry knows it (`phone` through `Phone`, `document` through `Document`, a date or time through `DateTime`, a value in cents named `cost`, `value`, or `price` through `Money`); `true` and `false` as "Sim" and "Não"; `null` and an empty list as "—" with the hidden text "não informado"; everything else as the API sent it. A quantity is not converted (the record does not say its unit), so it is shown as the plain number.
+- **Sub-fields of the address** have their own labels, the same words as the partner form, shown after the parent ("Endereço · Rua"): `street` "Rua", `number` "Número", `complement` "Complemento", `district` "Bairro", `city` "Município", `city_code` "Código IBGE do município", `state` "UF", `zip` "CEP". Whoever changed the "Município" in the form finds "Município" in the history, not another word for the same thing. A sub-field the table does not know is shown as it came, muted, like any other key.
+- **Values:** shown by the field's kind when the registry knows it (`phone` through `Phone`, `document` through `Document`, a `zip` of 8 digits through the CEP mask "17500-000", a date or time through `DateTime`, a value in cents named `cost`, `value`, or `price` through `Money`); `true` and `false` as "Sim" and "Não"; `null` and an empty list as "—" with the hidden text "não informado"; everything else as the API sent it. A quantity is not converted (the record does not say its unit), so it is shown as the plain number.
+- **Codes in words.** A value the registry knows as a code is shown in the business's word, in a single value and in a list alike (a list is joined by commas): the partner's `types` ("customer, producer" reads "Cliente, Produtor"), `role` ("owner" reads "Dono", "restricted" reads "Restringido"), and the company's `kind` ("farm" reads "Fazenda", "grain_merchant" reads "Cerealista"). They are the words of the badges in the lists. A code the table does not know is shown as it came.
+- **What counts as a date.** A text is shown as a date or time only when it is a real one: `2026-10-14T14:30:07-03:00` is a time (with seconds, in Brasília time), `2026-10-14` a date ("14/10/2026"). A text that only looks like one, such as `2026-02-30`, `2026-13-01T10:00:00Z`, or `2026-10-14T25:00:00Z`, is shown as the text that came, so the screen never invents a date for a wrong value.
 - **Anonymized value** (the text `[anonymized]`): "Dado anonimizado" in italics with `EyeOff`, and `title` "Dado pessoal anonimizado porque a pessoa foi apagada do sistema."
 - **Which rows:** only the fields whose values differ between `before` and `after`. The checkbox "Mostrar o que não mudou" (off by default) shows all of them, the unchanged ones in `text-muted-foreground`.
 - **A register** (no `before`): one column "Valor" with the saved state; the section is titled "Dados cadastrados". **A purge** (no `after`): one column "Valor" with the last state; the section is titled "Dados apagados". **Both empty** (for example after the company's data was cleared): the text "Os dados desta alteração não são mais guardados." Records of an anonymization keep only counts in `after`; they show as ordinary fields.
@@ -78,7 +81,17 @@ The saved state is a JSON object. The screen lays it out as a table of fields.
 
 ### Dados completos (para o suporte)
 
-A `Collapsible`, closed. Inside: the identifiers (the record's number, the request's, the actor's, the record's own id, with a "Copiar" button each) and the saved `before` and `after` as formatted JSON in `font-mono`, `text-sm`, in a scrollable block. The only place the screen shows ids and raw JSON; it is there so support can find the record in the database.
+A `Collapsible`, closed; its trigger is the `h2` "Dados completos (para o suporte)". Inside: the four identifiers, each a `LabeledValue` with the value in `font-mono` and a "Copiar" button at the end, and the saved `before` and `after` as formatted JSON in `font-mono`, `text-sm`, in a scrollable block. The only place the screen shows ids and raw JSON; it is there so support can find the record in the database.
+
+| Label | Value | API field |
+|---|---|---|
+| Alteração | the id of this record | `id` |
+| Requisição | the id of the request that made it; "—" for a job, which has none | `request_id` |
+| Quem fez | the actor's id; "—" for the system | `actor_id` |
+| Registro | the id of the record that changed | `entity_id` |
+
+- **The button.** Its visible text is "Copiar", and its accessible name adds what it copies: "Copiar Alteração", "Copiar Requisição", "Copiar Quem fez", "Copiar Registro". After a successful copy the button says "Copiado" and is named "Copiado Requisição" (and so on) for 3 seconds, then goes back. A label with no value ("—") has no button.
+- **Antes and Depois** are `h3`s over the JSON; each block is a focusable region (it scrolls) named by its heading, and reads "—" when that side is empty (`null`).
 
 ## Actions
 
@@ -87,7 +100,7 @@ A `Collapsible`, closed. Inside: the identifiers (the record's number, the reque
 | Open the page | loads the record | `GET /change-records/{id}` (`audit_change_record_get`) → `{ data }` with the same fields as the list item; 404 `not_found` when the record is not the company's |
 | Mostrar o que não mudou | local toggle | none |
 | The two links | navigate | none |
-| Copiar (in the complete data) | copies the value; the button says "Copiado" for 3 seconds | none |
+| Copiar (in the complete data) | copies the value of its row to the clipboard; the button says "Copiado" for 3 seconds. If the browser refuses the copy, nothing changes on screen (see Q75 in `design-system.md`, 14.2) | none |
 
 ## States and texts
 
@@ -117,4 +130,5 @@ None (no feature spec). Derived: a record holds `before` and `after` (absent for
 ## Open points
 
 - `GET /change-records/{id}` is confirmed in `openapi.json`. `before` and `after` are typed as `object | null`, with no further shape.
+- "Codes in words" covers only the partner's `types`, `role`, and the company's `kind`. Other codes in a saved state (the `kind` and `direction` of a movement, the status of a record) still show as they came, in English, until the module's spec adds its table; the key `kind` is already named "Tipo", so a movement's "entry" would read "Tipo: entry" today.
 - The generic layout is a stopgap for the missing shape of `before` and `after`. If the modules agree on a stable shape (flat, snake_case fields with the same names as the API), this page gains a precise label for every field with no change of structure.

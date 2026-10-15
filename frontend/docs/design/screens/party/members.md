@@ -75,7 +75,7 @@ A restricted member never sees "Editar" or "Remover" on an owner's row (the rule
 | Loading | 5 skeleton rows (table) or list items (phone) |
 | Loaded | the rows; the footer shows the pager only past 20 rows; otherwise only the count under the title |
 | Only the viewer is a member | the list plus an `Alert` info under the title: "Você é o único membro. Adicione quem trabalha com você." with the button "Adicionar membro" if allowed |
-| Empty | cannot happen for a viewer who is a member; if the API returns none, the standard `Empty` "Nenhum membro" |
+| Empty | cannot happen for a viewer who is a member; if the API returns none, `Empty` with the icon `Users` and the title "Nenhum membro" only: no sentence and no button, because there is no first step to offer (an empty list would mean the viewer is not a member) |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` (no `member:read`) |
 | Removing | the dialog's confirm button "Removendo…" |

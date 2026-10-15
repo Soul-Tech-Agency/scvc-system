@@ -51,13 +51,18 @@ The default view is the last 7 days, newest first (the API's order is `occurred_
 | Período | "Período: Últimos 7 dias" | the presets of 6.2; default Últimos 7 dias | `periodo`, `de`, `ate` | `from`, `to` (ISO 8601 with offset, both optional, both included; 6.2) |
 | Quem fez | "Quem fez: Todos" | Todos; Você; the company's members by name; the integration keys by name. Searchable; each option has a hint ("Pessoa" or "Chave de integração") | `quem` (the id) | `actor_id`: for a person it is the **user's** id (`user_id` of the member, not the member's `id`), for a key the key's id |
 | Registro | "Registro: Todos" | Todos; the kinds of record, in the business's words (table below). Searchable | `entidade` (the API's value, `partner`) | `entity` |
-| Ação | "Ação: Todas" | Todas; the actions, grouped by kind of record. With a kind chosen, only its actions | `acao` (the API's value, `party.partner.update`) | `action` |
+| Ação | "Ação: Todas" | Todas; the actions, grouped by kind of record. With a kind chosen, only its actions. Choosing another kind clears the action when it does not belong to the new kind. The one action that belongs to several kinds is `audit.records.anonymize` ("Anonimização de dados pessoais"): the record's kind is that of what was erased, so it is offered under Conta de acesso, Parceiro, and Companhia | `acao` (the API's value, `party.partner.update`) | `action` |
 | (chip) Um registro | "Só este registro" with an `X` | none; it appears only when the page is opened from a record ("Ver histórico") | `registro` | `entity_id` |
 | (chip) Uma requisição | "Só esta requisição" with an `X` | none; it appears only when the page is opened from a record's detail | `requisicao` | `request_id` |
 
 When `registro` or `requisicao` is in the URL and `periodo` is not, no period is sent, so the whole history of that record shows (the period is optional in the API; Q22 in `design-system.md`, 14.1). Choosing a period afterwards applies it.
 
 "Quem fez" gets its options from the members list (`GET /members`, `member:read`; the option's value is the member's `user_id`) and the keys list (`GET /integration-keys`, `integration_key:read`); a viewer without one of those permissions simply sees fewer options. The API has no list of actors, and the names in the rows come from the records themselves (below), so these two lists only feed the filter. The system (jobs and the handlers of events) has no id, so it can not be filtered; it still appears in the rows. The text filters `entidade` and `acao` are exact matches (the API compares the whole value), so they are comboboxes over the registry and never free text.
+
+**What the closed control and the open list say.**
+
+- **An actor the screen does not know.** When `quem` in the URL is not "Você", is not in the members and keys the viewer can read, and is not in the rows on the screen, the closed control reads "Quem fez: Pessoa não encontrada" (the list still filters by it, and "Todos" clears it). While the two lists are loading the control shows a loading state, never this text. It happens with a link kept from before, or when the viewer lacks `member:read` and `integration_key:read` and the actor is not in the page.
+- **The comboboxes of the audit lists** ("Quem fez", "Registro", "Ação" here, and "Resultado" in `request-records.md`) share their small texts: the search field is labelled "Buscar {filtro em minúsculas}" ("Buscar quem fez", "Buscar registro", "Buscar ação", "Buscar resultado"); a search with no match says "Nada encontrado."; the count a screen reader hears, announced politely when the list changes, is "1 opção" or "12 opções". The first option is "Todos" ("Todas" for "Ação"), and it is not listed while the person types a search. On phones the list opens as a bottom sheet titled with the filter's name (6.12). The words are generic on purpose: "Quem fez" and "Ação" are not nouns that could take "Nenhum … encontrado.", so this is the one place where the audit does not use the "Nenhum {nome} encontrado." of the pickers.
 
 ### Names in the registry
 
@@ -93,7 +98,7 @@ The kinds of record and the actions are shown in words. A registry in `features/
 | `board_price` | Lousa |
 | `category` | Categoria |
 | `settings` | Configurações do financeiro |
-| `user` | Conta de acesso (the entity of an anonymization of a person; `audit.records.anonymize`) |
+| `user` | Conta de acesso (the entity of an anonymization of a person; `audit.records.anonymize`, which is also recorded with `partner` and `company` as the entity when a partner or a company is erased) |
 
 An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} de {entity in lowercase}":
 

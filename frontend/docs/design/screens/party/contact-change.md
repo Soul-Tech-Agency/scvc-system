@@ -77,11 +77,20 @@ Step 2, after the code was asked:
 +--------------------------------------------------+
 ```
 
-Step 2 reached by "Já tenho um código" has the same layout with one more field above the code, "Novo e-mail" (or "Novo celular"), and no "Corrigir o e-mail" link.
+Step 2 reached by "Já tenho um código" has the same layout with one more field above the code, "Novo e-mail" (or "Novo celular"), and no "Corrigir o e-mail" link. It has the same title as the other path, but its description cannot name the contact, because the person has not typed it yet (the texts are in the table below). Focus goes to that field, not to the first slot of the code: the contact comes first, and the person goes on to the code with Tab or a tap.
 
 The celular version of step 1 has the title "Alterar celular", the description "Enviaremos um código de 6 dígitos por WhatsApp para o novo celular. O celular só muda depois que você digitar o código.", the current value "Celular atual (14) 99999-1111", the field "Novo celular", and the helper "O código será enviado por WhatsApp."
 
-In step 2 of the celular, the description is "Enviamos um código de 6 dígitos por WhatsApp para (14) 99999-1111. O código vale por 10 minutos.", the title "Confirme o novo celular", the link "Corrigir o celular", and the button "Confirmar celular".
+In step 2 of the celular, the description is "Enviamos um código de 6 dígitos por WhatsApp para (14) 97777-6666. O código vale por 10 minutos.", the title "Confirme o novo celular", the link "Corrigir o celular", and the button "Confirmar celular".
+
+**The description of step 2, by path** (the verbs are the same as in 6.11: it says what the request did, never that the code arrived):
+
+| Path | E-mail | Celular |
+|---|---|---|
+| Code asked in this dialog (the contact is known, shown in its masked form for the celular) | "Enviamos um código de 6 dígitos para novo@fazenda.com.br. O código vale por 10 minutos." | "Enviamos um código de 6 dígitos por WhatsApp para (14) 97777-6666. O código vale por 10 minutos." |
+| "Já tenho um código" (the contact is typed in the step) | "Enviamos um código de 6 dígitos para o novo e-mail. O código vale por 10 minutos." | "Enviamos um código de 6 dígitos por WhatsApp para o novo celular. O código vale por 10 minutos." |
+
+In the second path the field keeps the helper "Digite o mesmo e-mail para o qual pedimos o código." (celular: "Digite o mesmo celular para o qual pedimos o código."), as in "Fields".
 
 `sm:max-w-lg` (a dialog with a form, 2.3). The result of success is not a step of the dialog: it closes and the profile shows it.
 
@@ -97,7 +106,7 @@ The dialog takes one prop, the channel (`email` or `phone`), and the person's cu
 |---|---|---|---|---|---|---|
 | Novo e-mail | `type="email"`, `inputMode="email"`, `autocomplete="off"` (the browser would offer the current one), trimmed | none | yes | empty; autofocus | "Informe o novo e-mail." · "Confira o e-mail. Exemplo: nome@empresa.com.br." · same as the current: "Este já é o seu contato atual." | `email` of `POST /me/contact-changes` (lowercase) |
 | Novo celular | `PhoneInput` (7.7), `autocomplete="off"` | `(00) 00000-0000` or `(00) 0000-0000` | yes | empty; autofocus | "Informe o celular com DDD." · "Confira o telefone. Exemplo: (14) 99999-9999." · same as the current: "Este já é o seu contato atual." | `phone` of `POST /me/contact-changes` (`+55…`) |
-| Código de 6 dígitos | `CodeInput` (joined slots, 7.9) inside `CodeConfirmation` | 6 digits | yes | empty; focus when the step opens | as in 6.11 | `code` of `POST /auth/contact-changes` |
+| Código de 6 dígitos | `CodeInput` (joined slots, 7.9) inside `CodeConfirmation` | 6 digits | yes | empty; focus when the step opens, except after "Já tenho um código", where the contact field above it is the first control and takes the focus | as in 6.11 | `code` of `POST /auth/contact-changes` |
 
 A request carries exactly one of `email` or `phone`, the one of the dialog's channel (neither, both, or any other field is a 400 `bad_request`). The confirmation carries the same one, `email` or `phone`, with the new contact, plus `code` (`ConfirmEmailBody`, `ConfirmPhoneBody`; also exactly one of the two). The API accepts the phone masked or as `+55…`. In the "Já tenho um código" variant the contact must be the one the newest code went to: a different one gets `invalid_code` without counting an attempt, so that field has the helper "Digite o mesmo {e-mail / celular} para o qual pedimos o código."
 
@@ -120,8 +129,16 @@ The API answers 200 as soon as the code matches; the contact itself changes a mo
 
 1. The dialog closes. In the profile, the contact's row shows an `Alert` (`info`, `role="status"`, with `Spinner`): "Código confirmado. Estamos atualizando seu e-mail." The old value stays on the row.
 2. The profile asks `GET /me` again every 1.5 seconds, up to 10 times (about 15 seconds).
-3. When `GET /me` returns the new contact: the alert goes away, the row shows the new contact, the user menu updates, and a toast says "E-mail alterado." (or "Celular alterado."). The toast fires when the profile really shows the new value, never before.
-4. If it does not change after the 10 tries, the alert becomes `warning`: title "Seu e-mail ainda não mudou", text "Confirmamos o código, mas o e-mail continua {e-mail atual}. Pode ser só uma demora. Se não mudar, outra conta pode ter ficado com o novo e-mail no meio do caminho, ou você pediu outra troca depois desta: peça a troca de novo.", buttons "Atualizar" (asks `GET /me` once more) and "Alterar e-mail" (reopens step 1). The two causes are the ones `openapi.json` gives for a 200 that changes nothing: the contact was taken by another account meanwhile (AC-9), or a newer request replaced this one. In both the API drops the change and the person keeps the old contact.
+3. When `GET /me` returns the new contact: the alert goes away, the row shows the new contact, the user menu updates, and a toast says "E-mail alterado." (or "Celular alterado."). The toast fires when the profile really shows the new value, never before. A visually hidden polite status says it too, with the new value as the profile shows it: "E-mail atualizado para nova@fazenda.com.br" or "Celular atualizado para (14) 97777-6666".
+4. If it does not change after the 10 tries, the alert becomes `warning`, with the same two buttons and the same causes for both contacts; only the nouns change:
+
+| | E-mail | Celular |
+|---|---|---|
+| Title | "Seu e-mail ainda não mudou" | "Seu celular ainda não mudou" |
+| Text | "Confirmamos o código, mas o e-mail continua {e-mail atual}. Pode ser só uma demora. Se não mudar, outra conta pode ter ficado com o novo e-mail no meio do caminho, ou você pediu outra troca depois desta: peça a troca de novo." | "Confirmamos o código, mas o celular continua {celular atual}. Pode ser só uma demora. Se não mudar, outra conta pode ter ficado com o novo celular no meio do caminho, ou você pediu outra troca depois desta: peça a troca de novo." |
+| Buttons | "Atualizar" (asks `GET /me` once more) and "Alterar e-mail" (reopens step 1) | "Atualizar" and "Alterar celular" (reopens step 1) |
+
+{celular atual} is written as the profile shows it, "(14) 99999-1111". The two causes are the ones `openapi.json` gives for a 200 that changes nothing: the contact was taken by another account meanwhile (AC-9), or a newer request replaced this one. In both the API drops the change and the person keeps the old contact.
 
 The other devices find out on their next request (a 401, which sends them to `/entrar?motivo=sessao`). `sessions.md` needs no change: the list will simply show one session.
 
@@ -159,7 +176,7 @@ The screen never says the code was "enviado" as a fact. A code can be missing wi
 ## Accessibility
 
 - `role="dialog"` with the step's title as its name and the description as its description; the title changes with the step, and a visually hidden polite status announces "Passo 2 de 2" and, for a first request, "Código pedido para {novo contato}".
-- Focus: the first field when the dialog opens; the code's first slot when step 2 opens; back to the field on "Corrigir"; to the "Alterar e-mail" button of the profile when the dialog closes.
+- Focus: the first field when the dialog opens; when step 2 opens, the first control of the step, which is the code's first slot after a request made here and the contact field ("Novo e-mail" or "Novo celular") after "Já tenho um código"; back to the field on "Corrigir"; to the "Alterar e-mail" button of the profile when the dialog closes.
 - The code field is labelled "Código de 6 dígitos", `autocomplete="one-time-code"`, paste and the phone's suggestion work. The automatic submit is announced by its helper before it happens.
 - The error is tied to the field with `aria-describedby`, shown with an icon and text. The countdown is `aria-hidden` and re-announced every 10 seconds (6.11).
 - The progress alert in the profile is a polite status; the warning is `role="status"` too (it is not an error of an action just taken) and carries a title and two real buttons.

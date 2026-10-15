@@ -49,6 +49,7 @@ Two harvests of the same crop can not overlap in time; harvests of different cro
 | Fim | `DateInput` | `dd/mm/aaaa` | yes | empty | "Informe a data final." · "Data inválida. Use dd/mm/aaaa." · "A data final não pode ser antes da inicial." | `ends_on` (`yyyy-MM-dd`) |
 | Nome | text | none | yes | the suggestion "{cultura} {ano}/{ano seguinte}" ("Soja 2025/26") when the start and end years differ, "{cultura} {ano}" ("Milho 2025") when they are the same, put in while the clerk has not typed in the field; the crop's word is cut at the first " (" | "Informe o nome." | `name` |
 
+- The crop combobox has the texts of the local pickers in `design-system.md` 6.12: placeholder "Escolha a cultura", search label "Buscar cultura", empty text "Nenhuma cultura encontrada.", count "1 cultura" / "42 culturas".
 - The name must be unique in the company among the harvests not removed.
 - A period that crosses another harvest of the same crop is refused by the API (`harvest_overlap`); its message goes under the dates, and both date fields are marked invalid (see the states).
 
@@ -73,7 +74,7 @@ Two harvests of the same crop can not overlap in time; harvests of different cro
 | 409 `harvest_name_in_use` (register and update; the 409 has no `field`) | under "Nome", with the focus on it: the API's message, "Já existe uma safra com este nome nesta companhia." |
 | 409 `conflict` (two requests at the same time, or the harvest was changed at the same time) | `Alert` destructive at the top with the API's message and the button "Atualizar", which reads the harvest again |
 | Not found (edit) | the not-found state (6.7), "Voltar para safras" |
-| Read-only (edit without `harvest:update`) | `LabeledValue`s, no buttons except "Voltar", and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
+| Read-only (edit without `harvest:update`) | `LabeledValue`s, `Alert` info "Você pode ver estes dados, mas não pode alterá-los.", and no buttons except "Voltar" and, for a member with `harvest:delete`, "Remover safra" in the header (removing is a separate permission, so a member who may remove but not edit still sees the button and the same confirmation) |
 | Removal refused (`harvest_has_stock`) | inside the confirmation, as in `harvests.md` |
 | No permission | `ForbiddenState` |
 | Error loading | `Alert` destructive with "Tentar de novo" |

@@ -57,7 +57,7 @@ Register a partner with what is needed to do business and, optionally, what is n
 | CPF ou CNPJ | `DocumentInput` | CPF `000.000.000-00` or CNPJ `AA.AAA.AAA/AAAA-00` | yes | empty | "Informe um CPF ou CNPJ." · "CPF inválido. Confira os números." · "CNPJ inválido. Confira os caracteres." · "Documento incompleto. Um CPF tem 11 caracteres e um CNPJ tem 14." | `document` (no punctuation, uppercase) |
 | Telefone | `PhoneInput` | `(00) 0000-0000` or `(00) 00000-0000` | yes | empty | "Informe o telefone com DDD." · "Confira o telefone. Exemplo: (14) 99999-9999." | `phone` (`+55…`) |
 | Tipo de parceiro | group of `Checkbox`: Cliente (`customer`), Produtor (`producer`), Transportadora (`carrier`), Cerealista (`grain_merchant`), Motorista (`driver`) | none | at least one | none checked | "Escolha pelo menos um tipo." | `types` (no duplicates) |
-| Inscrição estadual (opcional) | text; typing keeps only digits, or the word ISENTO in uppercase | digits only | no | empty | "Use só números ou escreva ISENTO." | `state_registration` (`null` in the `PATCH` clears it) |
+| Inscrição estadual (opcional) | text; typing keeps only digits, at most 14 (the backend's limit: 1 to 14 digits), or the letters of the word ISENTO in uppercase | digits only | no | empty | "Use só números ou escreva ISENTO." (for example when only "ISE" was typed) | `state_registration` (`null` in the `PATCH` clears it) |
 | Isento | `Checkbox` beside the field; checked sets the value to `ISENTO` and disables the text field; unchecked clears it | — | no | unchecked | — | `state_registration` (`ISENTO`) |
 | CEP | `CepInput` | `00000-000` | when the address has any field | empty | "Informe o CEP." · "CEP inválido. Use 8 números." | `address.zip` (8 digits) |
 | Rua | text, `autocomplete="address-line1"` | none | when the address has any field | empty | "Informe a rua." | `address.street` |
@@ -75,7 +75,32 @@ Register a partner with what is needed to do business and, optionally, what is n
 
 - The document must be unique within the company (the API refuses a duplicate).
 - The partner has at least one type and no duplicates (the checkboxes make duplicates impossible).
-- The state registration is digits only, or `ISENTO`.
+- The state registration is 1 to 14 digits, or `ISENTO`. The field stops at 14 digits, so a longer number pasted is cut at the fourteenth; dots, dashes, slashes, and spaces typed or pasted are dropped (the API drops them too). Letters are accepted only as the start of the word ISENTO ("I", "IS", "ISE"...), in uppercase, and only while there are no digits.
+
+## Read-only view
+
+Who has `partner:read` but not `partner:update` sees the same page without a form: `Alert` info "Você pode ver estes dados, mas não pode alterá-los.", a `dl` of `LabeledValue`s, and the button "Voltar" (an `outline` link to `/parceiros`). The address is not folded into one line: each of its fields is its own labeled row, with the same labels as the form.
+
+```
+|   Nome                  João da Silva                            |
+|   CPF ou CNPJ           123.456.789-09                           |
+|   Telefone              (14) 99999-1111                          |
+|   Tipo de parceiro      [Produtor] [Cliente]                     |
+|   Inscrição estadual    Isento                                   |
+|   CEP                   17500-000                                |
+|   Rua                   Rua das Flores                           |
+|   Número                120                                      |
+|   Complemento           —                                        |
+|   Bairro                Centro                                   |
+|   UF                    SP · São Paulo                           |
+|   Município             Marília                                  |
+|   Código IBGE do município  3529005                              |
+```
+
+- **Inscrição estadual:** the digits as saved; "Isento" for `ISENTO`; "Sem inscrição" when the partner has none.
+- **Address, when there is one:** eight rows in this order: "CEP" (masked), "Rua", "Número", "Complemento" (a "—" with the hidden text "não informado" when empty), "Bairro", "UF" ("SP · São Paulo"), "Município", "Código IBGE do município".
+- **No address:** a single row, "Endereço", with the value "—" (hidden text "não informado"), so the screen says there is none instead of leaving a gap.
+- The types are outline `Badge`s, as in the list. A member with `partner:delete` and without `partner:update` still gets "Remover parceiro" in the header of this view, as in the read-only views of products and harvests (`inventory/product-form.md`).
 
 ## Actions
 
@@ -84,7 +109,7 @@ Register a partner with what is needed to do business and, optionally, what is n
 | Open the page (edit) | loads the partner | `GET /partners/{id}` (`party_partner_get`) → the same item as the list, `address` being `null` when there is none |
 | Cadastrar parceiro (submit; Enter) | on 201: toast "Parceiro cadastrado.", back to `/parceiros` | `POST /partners` `{ name, phone, document, types, state_registration?, address? }` (`party_partner_register`; `RegisterPartnerBody`) → 201 with the partner. `address` is `{ street, number, complement?, district, city, city_code, state, zip }` |
 | Salvar e cadastrar outro (new only) | saves, toast "Parceiro cadastrado.", empties the form, focus on "Nome" | `POST /partners` |
-| Salvar (edit) | sends only the changed fields. The address goes as a whole object when any of its fields changed, and as `address: null` when "Limpar endereço" emptied it; an inscrição estadual that was emptied goes as `state_registration: null`; a field that did not change is not sent. Toast "Alterações salvas."; back to `/parceiros` | `PATCH /partners/{id}` (`party_partner_update`; `UpdatePartnerBody` in `openapi.json`) → 200 with the partner. The document may be changed (same uniqueness rule); an unknown field is a 400 `bad_request` |
+| Salvar (edit) | sends only the changed fields. The address goes as a whole object when any of its fields changed, and as `address: null` when "Limpar endereço" emptied it; an inscrição estadual that was emptied goes as `state_registration: null`; a field that did not change is not sent. When nothing changed, no request is made at all, and the screen still shows the toast and goes back, as if it had saved. Toast "Alterações salvas."; back to `/parceiros` | `PATCH /partners/{id}` (`party_partner_update`; `UpdatePartnerBody` in `openapi.json`) → 200 with the partner. The document may be changed (same uniqueness rule); an unknown field is a 400 `bad_request` |
 | Remover parceiro (edit) | `simple` `ConfirmDialog` as in `partners.md`; success toast "Parceiro removido." and back to the list | `DELETE /partners/{id}` (`party_partner_remove`) |
 | Cancelar | back to `/parceiros`; with unsaved changes, asks "Descartar as alterações?" | none |
 
@@ -98,7 +123,7 @@ Register a partner with what is needed to do business and, optionally, what is n
 | 409 `partner_document_in_use` (on register and on update; the 409 has no `field`) | under "CPF ou CNPJ", with the focus on it: the API's message, "Já existe um parceiro com este CPF ou CNPJ nesta companhia." |
 | 409 `conflict` (on update: the partner was changed at the same time) | `Alert` destructive at the top: the API's message with the button "Atualizar", which loads the partner again |
 | Not found (edit) | the not-found state (6.7), "Voltar para parceiros" |
-| Read-only (edit without `partner:update`) | the fields as `LabeledValue`s, no buttons except "Voltar", and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
+| Read-only (edit without `partner:update`) | the read-only view above: the fields as `LabeledValue`s, the address with one row per field, no buttons except "Voltar" (and "Remover parceiro" with `partner:delete`), and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
 | No permission | `ForbiddenState` |
 | Error loading | `Alert` destructive with "Tentar de novo" |
 | Success | the toasts above |

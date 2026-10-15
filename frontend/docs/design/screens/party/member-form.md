@@ -42,6 +42,30 @@ Edit mode: instead of the contact field, a block with the person's name, e-mail,
 
 When "Dono" is selected, the matrix is replaced by an `Alert` info: "Donos têm todas as permissões." The values chosen before in the matrix are kept in the form state in case the person goes back to "Restringido".
 
+### Read-only view
+
+Who may open `/membros/{id}` but not change it (only `member:read`, or a restricted member looking at an owner) sees the same page without a form: the `Alert` info "Você pode ver estes dados, mas não pode alterá-los." and a `dl` of `LabeledValue`s. There are no buttons; the breadcrumb leads back to the list.
+
+```
++------------------------------------------------------------------+
+| Membros / Ana Souza                                              |
+|                                                                  |
+| Ana Souza                                                        |
+|                                                                  |
+| (i) Você pode ver estes dados, mas não pode alterá-los.          |
+|                                                                  |
+|   Nome          Ana Souza                                        |
+|   E-mail        ana@fazenda.com.br                               |
+|   Celular       (14) 99999-2222                                  |
+|   Perfil        [Restringido]                                    |
+|   Permissões    Parceiros: Ver, Criar                            |
+|                 Produtos: Ver                                    |
++------------------------------------------------------------------+
+```
+
+- **Perfil** is the role badge of the list ("Dono" or "Restringido").
+- **Permissões** by role: an owner reads "Todas"; a restricted member with none reads "Nenhuma"; otherwise one line per resource, "{Recurso}: {Ação}, {Ação}", with the resource name and the action words of the matrix (6.10: "Parceiros: Ver, Criar"; "Chaves de integração: Ver, Revogar"). A resource that is not in the table of 6.10 shows its code, as in the matrix. The lines follow the order of the permissions the API sent, and a permission code the screen cannot read is left out.
+
 ## Components
 
 `PageHeader` with `Breadcrumb`, `FieldGroup`, `Field`, `ContactInput` (without the code helper), `LabeledValue`, `FieldSet` with `RadioGroup` (cards, as in `company-create.md`), `PermissionsField`, `Alert`, `FormActions`, `Spinner`.
@@ -66,8 +90,8 @@ When "Dono" is selected, the matrix is replaced by an `Alert` info: "Donos têm 
 | Action | What it does | Call |
 |---|---|---|
 | Open the page (edit) | loads the member | `GET /members/{id}` (`party_member_get`) → `{ data: { id, user_id, name, email, phone, role, permissions, created_at } }` |
-| Adicionar membro (submit; add) | on 201: toast "Membro adicionado.", back to `/membros` | `POST /members` `{ contact, role, permissions }` (`party_member_register`) → 201 with the member (`MemberData`, without name, e-mail, or phone). Finds the person by e-mail or phone; the account must be confirmed |
-| Salvar (submit; edit) | sends only what changed; toast "Alterações salvas."; back to `/membros` | `PATCH /members/{id}` `{ role?, permissions? }` (`party_member_update`) → 200 with the member (`MemberData`: the page keeps the name, e-mail, and celular it already has from `GET /members/{id}`). Any other field is a 400 `bad_request` |
+| Adicionar membro (submit; add) | on 201: toast "Membro adicionado.", back to `/membros` | `POST /members` `{ contact, role, permissions }` (`party_member_register`) → 201 with the member (`MemberData`, without name, e-mail, or phone). Finds the person by e-mail or phone; the account must be confirmed. For "Dono" the body has no `permissions` (an owner has them all and the API stores none); whatever was ticked in the matrix before is not sent |
+| Salvar (submit; edit) | sends only what changed; toast "Alterações salvas."; back to `/membros`. A save with nothing changed sends nothing and still shows the toast and goes back | `PATCH /members/{id}` `{ role?, permissions? }` (`party_member_update`) → 200 with the member (`MemberData`: the page keeps the name, e-mail, and celular it already has from `GET /members/{id}`). Any other field is a 400 `bad_request`. `role` is sent only when it differs from the current one; `permissions` only for a restricted member and only when the set differs (the order does not matter). Making someone "Dono" therefore sends `{ role: "owner" }` alone |
 | Cancelar | back to `/membros`; with unsaved changes, asks "Descartar as alterações?" | none |
 
 The success toast does not promise a message to the person: the notification that the person was added is sent by the system (feature #1), not by this screen.
@@ -85,7 +109,7 @@ The success toast does not promise a message to the person: the notification tha
 | 403 `forbidden` (privilege escalation, making an owner) | `Alert` destructive with the API's message "Você não tem permissão para esta ação." The matrix and the role are refreshed from the server |
 | Error loading (edit) | `Alert` destructive with "Tentar de novo" |
 | Not found (edit) | the not-found state (6.7), "Voltar para membros" |
-| No permission | `ForbiddenState`; with only `member:read` in edit mode, the read-only variant with `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
+| No permission | `ForbiddenState`; with only `member:read` in edit mode, the read-only view (above) with `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
 | 422 `last_owner` (edit: the last owner would be demoted) | `Alert` destructive at the top with the API's message, "A companhia precisa ter pelo menos um dono."; the role card goes back to "Dono" |
 
 ## Responsive

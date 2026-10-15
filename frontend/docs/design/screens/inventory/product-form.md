@@ -72,6 +72,7 @@ The 14 categories, as the API stores them, their words, and the units each allow
 | Unidade | by what the category and the type allow: one allowed, a fixed line of text, selected ("Quilograma (kg). Grãos são sempre em quilos." · "Litro (L). O combustível define a unidade."); several allowed, a `RadioGroup` with "Quilograma (kg)", "Litro (L)", and "Unidade (un)" (only the allowed ones) | none | yes | the only allowed unit; no default when there are several (the choice can not be changed later) | "Escolha a unidade." | `unit` (`kilogram`, `liter`, `unit`) |
 | Nome | text | none | yes | the suggestion: the type's word up to the first " (" ("Soja", "Diesel S10", "UAN"), put in while the clerk has not typed in the field; none for Outros | "Informe o nome." | `name` |
 
+- The placeholders, search labels, empty texts, and counts of the category and type comboboxes are in the table of local pickers in `design-system.md` 6.12 (for example "Escolha a categoria", "Buscar categoria", "Nenhuma categoria encontrada."). The type field takes the word of its label: "Tipo", "Cultura", or "Combustível".
 - Changing the category or the type after the unit was chosen clears the unit if the new combination does not allow it, and puts a suggested name only if the clerk did not type one.
 - For Grãos, a line under the unit says "O estoque de grãos também aparece em sacas (sc) de 60 kg." so the clerk knows the saca view exists.
 - The name must be unique in the company (the API refuses a duplicate).
@@ -97,7 +98,7 @@ The 14 categories, as the API stores them, their words, and the units each allow
 | 409 `product_name_in_use` (register and update; the 409 has no `field`) | under "Nome", with the focus on it: the API's message, "Já existe um produto com este nome nesta companhia." |
 | 409 `conflict` (two requests at the same time, or the product was changed at the same time) | `Alert` destructive at the top with the API's message and the button "Atualizar", which reads the product again |
 | Not found (edit) | the not-found state (6.7), "Voltar para produtos" |
-| Read-only (edit without `product:update`) | all fields as `LabeledValue`s, no buttons except "Voltar", and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
+| Read-only (edit without `product:update`) | all fields as `LabeledValue`s, `Alert` info "Você pode ver estes dados, mas não pode alterá-los.", and no buttons except "Voltar" and, for a member with `product:delete`, "Remover produto" in the header: removing is a separate permission, so a member who may remove but not rename still sees the button (and the same confirmation) |
 | Removal refused (a balance is not zero) | inside the confirmation, as in `products.md` |
 | No permission | `ForbiddenState` |
 | Error loading | `Alert` destructive with "Tentar de novo" |
