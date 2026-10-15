@@ -1,0 +1,1763 @@
+use std::collections::HashSet;
+
+use chrono::{DateTime, Duration, Utc};
+use rust_decimal::Decimal;
+use shared_kernel::DomainError;
+use shared_kernel::value_objects::{PartnerType, TicketStockKind};
+use uuid::Uuid;
+
+use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::discount_values::{DiscountPercentage, MeasuredValue};
+use crate::enterprise::value_objects::participant_link::ParticipantLink;
+use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::reason::Reason;
+use crate::enterprise::value_objects::stock_status::StockStatus;
+use crate::enterprise::value_objects::text::{
+    DISCOUNT_NAME, EXTERNAL_ID, PARTICIPANT_NAME, PRODUCT_NAME, SCALE_CODE,
+};
+use crate::enterprise::value_objects::weights::{
+    check_discount_total, check_discount_weight, check_weighings, check_weights, moment,
+    repeated_discount, repeated_participant,
+};
+
+pub const PARTNER_TYPES: [PartnerType; 5] = [
+    PartnerType::Producer,
+    PartnerType::Customer,
+    PartnerType::Carrier,
+    PartnerType::Driver,
+    PartnerType::GrainMerchant,
+];
+
+const IN_STOCK_CORRECTION: &str =
+    "Desfaça o lançamento do ticket no estoque antes de corrigir este campo.";
+const IN_STOCK_REMOVAL: &str = "Desfaça o lançamento do ticket no estoque antes de removê-lo.";
+
+fn rule(code: &'static str, message: &str) -> DomainError {
+    DomainError::Rule {
+        code,
+        message: message.to_string(),
+    }
+}
+
+fn rank(partner_type: PartnerType) -> usize {
+    PARTNER_TYPES
+        .iter()
+        .position(|candidate| *candidate == partner_type)
+        .unwrap_or(PARTNER_TYPES.len())
+}
+
+pub fn moves_stock(partner_type: PartnerType) -> bool {
+    matches!(partner_type, PartnerType::Producer | PartnerType::Customer)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TicketProduct {
+    name: Option<String>,
+    alias_id: Uuid,
+}
+
+impl TicketProduct {
+    pub fn new(name: Option<&str>, alias_id: Uuid) -> Result<Self, DomainError> {
+        Ok(Self {
+            name: PRODUCT_NAME.optional(name)?,
+            alias_id,
+        })
+    }
+
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    pub fn alias_id(&self) -> Uuid {
+        self.alias_id
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Participant {
+    partner_type: PartnerType,
+    name: Option<String>,
+    alias_id: Uuid,
+}
+
+impl Participant {
+    pub fn new(
+        partner_type: PartnerType,
+        name: Option<&str>,
+        alias_id: Uuid,
+    ) -> Result<Self, DomainError> {
+        Ok(Self {
+            partner_type,
+            name: PARTICIPANT_NAME.optional(name)?,
+            alias_id,
+        })
+    }
+
+    pub fn partner_type(&self) -> PartnerType {
+        self.partner_type
+    }
+
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    pub fn alias_id(&self) -> Uuid {
+        self.alias_id
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Discount {
+    name: Option<String>,
+    alias_id: Uuid,
+    measured_value: Option<MeasuredValue>,
+    discount_percentage: Option<DiscountPercentage>,
+    weight_kg: i32,
+}
+
+impl Discount {
+    pub fn new(
+        name: Option<&str>,
+        alias_id: Uuid,
+        measured_value: Option<Decimal>,
+        discount_percentage: Option<Decimal>,
+        weight_kg: i32,
+    ) -> Result<Self, DomainError> {
+        check_discount_weight(weight_kg)?;
+        Ok(Self {
+            name: DISCOUNT_NAME.optional(name)?,
+            alias_id,
+            measured_value: measured_value.map(MeasuredValue::new).transpose()?,
+            discount_percentage: discount_percentage
+                .map(DiscountPercentage::new)
+                .transpose()?,
+            weight_kg,
+        })
+    }
+
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    pub fn alias_id(&self) -> Uuid {
+        self.alias_id
+    }
+
+    pub fn measured_value(&self) -> Option<Decimal> {
+        self.measured_value.map(|value| value.value())
+    }
+
+    pub fn discount_percentage(&self) -> Option<Decimal> {
+        self.discount_percentage.map(|value| value.value())
+    }
+
+    pub fn weight_kg(&self) -> i32 {
+        self.weight_kg
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TicketCorrection {
+    corrected_at: DateTime<Utc>,
+    user_id: Uuid,
+    reason: String,
+    fields: Vec<String>,
+}
+
+impl TicketCorrection {
+    pub fn restore(
+        corrected_at: DateTime<Utc>,
+        user_id: Uuid,
+        reason: &str,
+        fields: Vec<String>,
+    ) -> Result<Self, DomainError> {
+        if fields.is_empty() {
+            return Err(DomainError::Invalid {
+                field: "fields",
+                message: "Uma correção altera ao menos um campo.".to_string(),
+            });
+        }
+        Ok(Self {
+            corrected_at,
+            user_id,
+            reason: Reason::new(reason)?.as_str().to_string(),
+            fields,
+        })
+    }
+
+    pub fn corrected_at(&self) -> DateTime<Utc> {
+        self.corrected_at
+    }
+
+    pub fn user_id(&self) -> Uuid {
+        self.user_id
+    }
+
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
+
+    pub fn fields(&self) -> &[String] {
+        &self.fields
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TicketStock {
+    status: StockStatus,
+    movement_id: Option<Uuid>,
+    rejection: Option<String>,
+    harvest_id: Option<Uuid>,
+    alerted_at: Option<DateTime<Utc>>,
+}
+
+impl TicketStock {
+    fn skipped() -> Self {
+        Self {
+            status: StockStatus::Skipped,
+            movement_id: None,
+            rejection: None,
+            harvest_id: None,
+            alerted_at: None,
+        }
+    }
+
+    pub fn restore(
+        status: StockStatus,
+        movement_id: Option<Uuid>,
+        rejection: Option<String>,
+        harvest_id: Option<Uuid>,
+        alerted_at: Option<DateTime<Utc>>,
+    ) -> Result<Self, DomainError> {
+        let corrupt = |message: &str| DomainError::Invalid {
+            field: "stock_status",
+            message: message.to_string(),
+        };
+        if movement_id.is_some() != status.holds_movement() {
+            return Err(corrupt("O movimento do ticket não combina com a situação."));
+        }
+        if rejection.is_some() && !status.may_keep_rejection()
+            || rejection.is_none() && status == StockStatus::Rejected
+        {
+            return Err(corrupt("A recusa do ticket não combina com a situação."));
+        }
+        Ok(Self {
+            status,
+            movement_id,
+            rejection,
+            harvest_id,
+            alerted_at,
+        })
+    }
+
+    pub fn status(&self) -> StockStatus {
+        self.status
+    }
+
+    pub fn movement_id(&self) -> Option<Uuid> {
+        self.movement_id
+    }
+
+    pub fn rejection(&self) -> Option<&str> {
+        self.rejection.as_deref()
+    }
+
+    pub fn harvest_id(&self) -> Option<Uuid> {
+        self.harvest_id
+    }
+
+    pub fn alerted_at(&self) -> Option<DateTime<Utc>> {
+        self.alerted_at
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TicketLinks {
+    pub product_id: Option<Uuid>,
+    pub producer: ParticipantLink,
+    pub customer_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StockRequest {
+    pub kind: TicketStockKind,
+    pub product_id: Uuid,
+    pub owner_id: Option<Uuid>,
+    pub counterparty_id: Option<Uuid>,
+    pub harvest_id: Option<Uuid>,
+    pub quantity_grams: i64,
+    pub occurred_at: DateTime<Utc>,
+}
+
+pub struct TicketDraft {
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub external_id: String,
+    pub scale_code: String,
+    pub direction: Direction,
+    pub tare_weight_kg: i32,
+    pub gross_weight_kg: i32,
+    pub first_weighing_at: DateTime<Utc>,
+    pub second_weighing_at: DateTime<Utc>,
+    pub tractor_plate: Option<Plate>,
+    pub trailer_plates: Vec<Plate>,
+    pub product: Option<TicketProduct>,
+    pub participants: Vec<Participant>,
+    pub discounts: Vec<Discount>,
+    pub third_party: bool,
+    pub sent_fingerprint: String,
+}
+
+pub struct TicketRecord {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub external_id: String,
+    pub scale_code: String,
+    pub direction: Direction,
+    pub tare_weight_kg: i32,
+    pub gross_weight_kg: i32,
+    pub first_weighing_at: DateTime<Utc>,
+    pub second_weighing_at: DateTime<Utc>,
+    pub tractor_plate: Option<Plate>,
+    pub trailer_plates: Vec<Plate>,
+    pub product: Option<TicketProduct>,
+    pub participants: Vec<Participant>,
+    pub discounts: Vec<Discount>,
+    pub third_party: bool,
+    pub sent_fingerprint: String,
+    pub corrections: Vec<TicketCorrection>,
+    pub stock: TicketStock,
+    pub created_at: DateTime<Utc>,
+    pub deleted_at: Option<DateTime<Utc>>,
+    pub version: i32,
+}
+
+pub struct ParticipantChange {
+    pub partner_type: PartnerType,
+    pub participant: Option<Participant>,
+}
+
+#[derive(Default)]
+pub struct TicketChanges {
+    pub scale_code: Option<String>,
+    pub direction: Option<Direction>,
+    pub tare_weight_kg: Option<i32>,
+    pub gross_weight_kg: Option<i32>,
+    pub first_weighing_at: Option<DateTime<Utc>>,
+    pub second_weighing_at: Option<DateTime<Utc>>,
+    pub tractor_plate: Option<Option<Plate>>,
+    pub trailer_plates: Option<Vec<Plate>>,
+    pub product: Option<Option<TicketProduct>>,
+    pub participants: Vec<ParticipantChange>,
+    pub discounts: Option<Vec<Discount>>,
+    pub third_party: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ticket {
+    id: Uuid,
+    company_id: Uuid,
+    scale_id: Uuid,
+    external_id: String,
+    scale_code: String,
+    direction: Direction,
+    tare_weight_kg: i32,
+    gross_weight_kg: i32,
+    first_weighing_at: DateTime<Utc>,
+    second_weighing_at: DateTime<Utc>,
+    tractor_plate: Option<Plate>,
+    trailer_plates: Vec<Plate>,
+    product: Option<TicketProduct>,
+    participants: Vec<Participant>,
+    discounts: Vec<Discount>,
+    third_party: bool,
+    sent_fingerprint: String,
+    corrections: Vec<TicketCorrection>,
+    stock: TicketStock,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+    version: i32,
+}
+
+fn check_body(
+    tare_weight_kg: i32,
+    gross_weight_kg: i32,
+    first_weighing_at: DateTime<Utc>,
+    second_weighing_at: DateTime<Utc>,
+    participants: &[Participant],
+    discounts: &[Discount],
+) -> Result<(), DomainError> {
+    check_weights(tare_weight_kg, gross_weight_kg)?;
+    check_weighings(first_weighing_at, second_weighing_at)?;
+    let mut types = HashSet::new();
+    if !participants
+        .iter()
+        .all(|participant| types.insert(participant.partner_type))
+    {
+        return Err(repeated_participant());
+    }
+    let mut aliases = HashSet::new();
+    if !discounts
+        .iter()
+        .all(|discount| aliases.insert(discount.alias_id))
+    {
+        return Err(repeated_discount());
+    }
+    check_discount_total(
+        gross_weight_kg - tare_weight_kg,
+        discounts
+            .iter()
+            .map(|discount| i64::from(discount.weight_kg))
+            .sum(),
+    )
+}
+
+fn sorted(mut participants: Vec<Participant>) -> Vec<Participant> {
+    participants.sort_by_key(|participant| rank(participant.partner_type));
+    participants
+}
+
+impl Ticket {
+    pub fn new(draft: TicketDraft) -> Result<Self, DomainError> {
+        let first_weighing_at = moment(draft.first_weighing_at);
+        let second_weighing_at = moment(draft.second_weighing_at);
+        check_body(
+            draft.tare_weight_kg,
+            draft.gross_weight_kg,
+            first_weighing_at,
+            second_weighing_at,
+            &draft.participants,
+            &draft.discounts,
+        )?;
+        Ok(Self {
+            id: Uuid::now_v7(),
+            company_id: draft.company_id,
+            scale_id: draft.scale_id,
+            external_id: EXTERNAL_ID.required(&draft.external_id)?,
+            scale_code: SCALE_CODE.required(&draft.scale_code)?,
+            direction: draft.direction,
+            tare_weight_kg: draft.tare_weight_kg,
+            gross_weight_kg: draft.gross_weight_kg,
+            first_weighing_at,
+            second_weighing_at,
+            tractor_plate: draft.tractor_plate,
+            trailer_plates: draft.trailer_plates,
+            product: draft.product,
+            participants: sorted(draft.participants),
+            discounts: draft.discounts,
+            third_party: draft.third_party,
+            sent_fingerprint: draft.sent_fingerprint,
+            corrections: Vec::new(),
+            stock: TicketStock::skipped(),
+            created_at: moment(Utc::now()),
+            deleted_at: None,
+            version: 0,
+        })
+    }
+
+    pub fn restore(record: TicketRecord) -> Result<Self, DomainError> {
+        check_body(
+            record.tare_weight_kg,
+            record.gross_weight_kg,
+            record.first_weighing_at,
+            record.second_weighing_at,
+            &record.participants,
+            &record.discounts,
+        )?;
+        Ok(Self {
+            id: record.id,
+            company_id: record.company_id,
+            scale_id: record.scale_id,
+            external_id: EXTERNAL_ID.required(&record.external_id)?,
+            scale_code: SCALE_CODE.required(&record.scale_code)?,
+            direction: record.direction,
+            tare_weight_kg: record.tare_weight_kg,
+            gross_weight_kg: record.gross_weight_kg,
+            first_weighing_at: record.first_weighing_at,
+            second_weighing_at: record.second_weighing_at,
+            tractor_plate: record.tractor_plate,
+            trailer_plates: record.trailer_plates,
+            product: record.product,
+            participants: sorted(record.participants),
+            discounts: record.discounts,
+            third_party: record.third_party,
+            sent_fingerprint: record.sent_fingerprint,
+            corrections: record.corrections,
+            stock: record.stock,
+            created_at: record.created_at,
+            deleted_at: record.deleted_at,
+            version: record.version,
+        })
+    }
+
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub fn company_id(&self) -> Uuid {
+        self.company_id
+    }
+
+    pub fn scale_id(&self) -> Uuid {
+        self.scale_id
+    }
+
+    pub fn external_id(&self) -> &str {
+        &self.external_id
+    }
+
+    pub fn scale_code(&self) -> &str {
+        &self.scale_code
+    }
+
+    pub fn direction(&self) -> Direction {
+        self.direction
+    }
+
+    pub fn tare_weight_kg(&self) -> i32 {
+        self.tare_weight_kg
+    }
+
+    pub fn gross_weight_kg(&self) -> i32 {
+        self.gross_weight_kg
+    }
+
+    pub fn net_weight_kg(&self) -> i32 {
+        self.gross_weight_kg - self.tare_weight_kg
+    }
+
+    pub fn discount_weight_kg(&self) -> i32 {
+        self.discounts
+            .iter()
+            .map(|discount| discount.weight_kg)
+            .sum()
+    }
+
+    pub fn final_weight_kg(&self) -> i32 {
+        self.net_weight_kg() - self.discount_weight_kg()
+    }
+
+    pub fn first_weighing_at(&self) -> DateTime<Utc> {
+        self.first_weighing_at
+    }
+
+    pub fn second_weighing_at(&self) -> DateTime<Utc> {
+        self.second_weighing_at
+    }
+
+    pub fn tractor_plate(&self) -> Option<&Plate> {
+        self.tractor_plate.as_ref()
+    }
+
+    pub fn trailer_plates(&self) -> &[Plate] {
+        &self.trailer_plates
+    }
+
+    pub fn product(&self) -> Option<&TicketProduct> {
+        self.product.as_ref()
+    }
+
+    pub fn participants(&self) -> &[Participant] {
+        &self.participants
+    }
+
+    pub fn participant(&self, partner_type: PartnerType) -> Option<&Participant> {
+        self.participants
+            .iter()
+            .find(|participant| participant.partner_type == partner_type)
+    }
+
+    pub fn discounts(&self) -> &[Discount] {
+        &self.discounts
+    }
+
+    pub fn third_party(&self) -> bool {
+        self.third_party
+    }
+
+    pub fn sent_fingerprint(&self) -> &str {
+        &self.sent_fingerprint
+    }
+
+    pub fn corrections(&self) -> &[TicketCorrection] {
+        &self.corrections
+    }
+
+    pub fn is_corrected(&self) -> bool {
+        !self.corrections.is_empty()
+    }
+
+    pub fn stock(&self) -> &TicketStock {
+        &self.stock
+    }
+
+    pub fn created_at(&self) -> DateTime<Utc> {
+        self.created_at
+    }
+
+    pub fn deleted_at(&self) -> Option<DateTime<Utc>> {
+        self.deleted_at
+    }
+
+    pub fn is_removed(&self) -> bool {
+        self.deleted_at.is_some()
+    }
+
+    pub fn version(&self) -> i32 {
+        self.version
+    }
+
+    fn send_to_stock(&mut self, links: &TicketLinks) -> Option<StockRequest> {
+        self.stock.rejection = None;
+        if self.third_party || self.product.is_none() || self.net_weight_kg() == 0 {
+            self.stock.status = StockStatus::Skipped;
+            return None;
+        }
+        let producer = self.participant(PartnerType::Producer).is_some();
+        let (Some(product_id), true) = (links.product_id, producer && links.producer.is_linked())
+        else {
+            self.stock.status = StockStatus::AwaitingLinks;
+            return None;
+        };
+        self.stock.status = StockStatus::Requested;
+        Some(StockRequest {
+            kind: self.direction.stock_kind(),
+            product_id,
+            owner_id: links.producer.partner_id(),
+            counterparty_id: match self.direction {
+                Direction::Outbound => links.customer_id,
+                Direction::Inbound => None,
+            },
+            harvest_id: self.stock.harvest_id,
+            quantity_grams: i64::from(self.net_weight_kg()) * 1000,
+            occurred_at: self.second_weighing_at,
+        })
+    }
+
+    pub fn admit(&mut self, links: &TicketLinks) -> Option<StockRequest> {
+        self.send_to_stock(links)
+    }
+
+    pub fn request_stock(&mut self, links: &TicketLinks) -> Option<StockRequest> {
+        if self.stock.status != StockStatus::AwaitingLinks || self.is_removed() {
+            return None;
+        }
+        self.send_to_stock(links)
+    }
+
+    pub fn ensure_repostable(&self) -> Result<(), DomainError> {
+        match self.stock.status {
+            StockStatus::Rejected | StockStatus::Reverted => Ok(()),
+            _ => Err(rule(
+                "ticket_not_repostable",
+                "Só um ticket recusado pelo estoque ou com o lançamento desfeito pode ser relançado.",
+            )),
+        }
+    }
+
+    pub fn repost(
+        &mut self,
+        harvest_id: Option<Uuid>,
+        links: &TicketLinks,
+    ) -> Result<Option<StockRequest>, DomainError> {
+        self.ensure_repostable()?;
+        self.stock.harvest_id = harvest_id;
+        Ok(self.send_to_stock(links))
+    }
+
+    pub fn revert(&mut self) -> Result<Uuid, DomainError> {
+        let not_posted = || {
+            rule(
+                "ticket_not_posted",
+                "Só um ticket lançado no estoque pode ter o lançamento desfeito.",
+            )
+        };
+        if self.stock.status != StockStatus::Posted {
+            return Err(not_posted());
+        }
+        let movement_id = self.stock.movement_id.ok_or_else(not_posted)?;
+        self.stock.status = StockStatus::ReversalRequested;
+        Ok(movement_id)
+    }
+
+    pub fn record_posted(&mut self, movement_id: Uuid) -> bool {
+        if self.stock.status != StockStatus::Requested {
+            return false;
+        }
+        self.stock.status = StockStatus::Posted;
+        self.stock.movement_id = Some(movement_id);
+        true
+    }
+
+    pub fn record_rejected(&mut self, code: &str) -> bool {
+        if self.stock.status != StockStatus::Requested {
+            return false;
+        }
+        self.stock.status = StockStatus::Rejected;
+        self.stock.rejection = Some(code.to_string());
+        true
+    }
+
+    pub fn record_reversed(&mut self) -> bool {
+        if self.stock.status != StockStatus::ReversalRequested {
+            return false;
+        }
+        self.stock.status = StockStatus::Reverted;
+        self.stock.movement_id = None;
+        true
+    }
+
+    pub fn record_reversal_rejected(&mut self, code: &str) -> bool {
+        if self.stock.status != StockStatus::ReversalRequested {
+            return false;
+        }
+        self.stock.status = StockStatus::Posted;
+        self.stock.rejection = Some(code.to_string());
+        true
+    }
+
+    pub fn ensure_removable(&self) -> Result<(), DomainError> {
+        if self.stock.status.in_stock() {
+            return Err(rule("ticket_in_stock", IN_STOCK_REMOVAL));
+        }
+        Ok(())
+    }
+
+    pub fn remove(&mut self) -> Result<(), DomainError> {
+        self.ensure_removable()?;
+        if self.deleted_at.is_none() {
+            self.deleted_at = Some(moment(Utc::now()));
+        }
+        Ok(())
+    }
+
+    pub fn correct(
+        &mut self,
+        user_id: Uuid,
+        reason: Reason,
+        changes: TicketChanges,
+    ) -> Result<bool, DomainError> {
+        let mut next = self.clone();
+        let mut fields: Vec<String> = Vec::new();
+        let mut moves = false;
+        let mut changed = |field: &str, stock: bool| {
+            fields.push(field.to_string());
+            moves |= stock;
+        };
+
+        if let Some(scale_code) = changes.scale_code {
+            let scale_code = SCALE_CODE.required(&scale_code)?;
+            if scale_code != next.scale_code {
+                next.scale_code = scale_code;
+                changed("scale_code", false);
+            }
+        }
+        if let Some(direction) = changes.direction
+            && direction != next.direction
+        {
+            next.direction = direction;
+            changed("direction", true);
+        }
+        if let Some(tare_weight_kg) = changes.tare_weight_kg
+            && tare_weight_kg != next.tare_weight_kg
+        {
+            next.tare_weight_kg = tare_weight_kg;
+            changed("tare_weight_kg", true);
+        }
+        if let Some(gross_weight_kg) = changes.gross_weight_kg
+            && gross_weight_kg != next.gross_weight_kg
+        {
+            next.gross_weight_kg = gross_weight_kg;
+            changed("gross_weight_kg", true);
+        }
+        if let Some(first_weighing_at) = changes.first_weighing_at.map(moment)
+            && first_weighing_at != next.first_weighing_at
+        {
+            next.first_weighing_at = first_weighing_at;
+            changed("first_weighing_at", false);
+        }
+        if let Some(second_weighing_at) = changes.second_weighing_at.map(moment)
+            && second_weighing_at != next.second_weighing_at
+        {
+            next.second_weighing_at = second_weighing_at;
+            changed("second_weighing_at", true);
+        }
+        if let Some(tractor_plate) = changes.tractor_plate
+            && tractor_plate != next.tractor_plate
+        {
+            next.tractor_plate = tractor_plate;
+            changed("tractor_plate", false);
+        }
+        if let Some(trailer_plates) = changes.trailer_plates
+            && trailer_plates != next.trailer_plates
+        {
+            next.trailer_plates = trailer_plates;
+            changed("trailer_plates", false);
+        }
+        if let Some(product) = changes.product
+            && product != next.product
+        {
+            next.product = product;
+            changed("product", true);
+        }
+        let mut participant_changes = changes.participants;
+        participant_changes.sort_by_key(|change| rank(change.partner_type));
+        for change in participant_changes {
+            if next.participant(change.partner_type) == change.participant.as_ref() {
+                continue;
+            }
+            next.participants
+                .retain(|participant| participant.partner_type != change.partner_type);
+            next.participants.extend(change.participant);
+            changed(
+                &format!("participants.{}", change.partner_type.as_str()),
+                moves_stock(change.partner_type),
+            );
+        }
+        if let Some(discounts) = changes.discounts
+            && discounts != next.discounts
+        {
+            next.discounts = discounts;
+            changed("discounts", false);
+        }
+        if let Some(third_party) = changes.third_party
+            && third_party != next.third_party
+        {
+            next.third_party = third_party;
+            changed("third_party", true);
+        }
+
+        if fields.is_empty() {
+            return Err(rule(
+                "ticket_unchanged",
+                "A correção não altera nenhum campo do ticket.",
+            ));
+        }
+        if moves && self.stock.status.in_stock() {
+            return Err(rule("ticket_in_stock", IN_STOCK_CORRECTION));
+        }
+        check_body(
+            next.tare_weight_kg,
+            next.gross_weight_kg,
+            next.first_weighing_at,
+            next.second_weighing_at,
+            &next.participants,
+            &next.discounts,
+        )?;
+        next.participants = sorted(next.participants);
+        let now = moment(Utc::now());
+        let corrected_at = match self.corrections.last() {
+            Some(last) if last.corrected_at >= now => last.corrected_at + Duration::microseconds(1),
+            _ => now,
+        };
+        next.corrections.push(TicketCorrection {
+            corrected_at,
+            user_id,
+            reason: reason.as_str().to_string(),
+            fields,
+        });
+        *self = next;
+        Ok(moves)
+    }
+
+    pub fn restock(&mut self, links: &TicketLinks) -> Option<StockRequest> {
+        if self.third_party {
+            self.stock.status = StockStatus::Skipped;
+            self.stock.rejection = None;
+            return None;
+        }
+        match self.stock.status {
+            StockStatus::Skipped | StockStatus::AwaitingLinks => self.send_to_stock(links),
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn mark_alerted(&mut self, at: DateTime<Utc>) {
+        self.stock.alerted_at = Some(at);
+    }
+
+    #[cfg(test)]
+    pub fn with_next_version(&self) -> Self {
+        Self {
+            version: self.version + 1,
+            ..self.clone()
+        }
+    }
+
+    #[cfg(test)]
+    pub fn arrived_at(self, created_at: DateTime<Utc>) -> Self {
+        Self { created_at, ..self }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr;
+
+    use super::*;
+
+    fn product() -> TicketProduct {
+        TicketProduct::new(Some("SOJA"), Uuid::now_v7()).unwrap()
+    }
+
+    fn producer() -> Participant {
+        Participant::new(PartnerType::Producer, Some("Marco"), Uuid::now_v7()).unwrap()
+    }
+
+    fn draft() -> TicketDraft {
+        TicketDraft {
+            company_id: Uuid::now_v7(),
+            scale_id: Uuid::now_v7(),
+            external_id: "9001".to_string(),
+            scale_code: "48213".to_string(),
+            direction: Direction::Inbound,
+            tare_weight_kg: 15_000,
+            gross_weight_kg: 33_000,
+            first_weighing_at: "2026-10-13T14:20:00-03:00".parse().unwrap(),
+            second_weighing_at: "2026-10-13T14:55:00-03:00".parse().unwrap(),
+            tractor_plate: Some(Plate::parse("tractor_plate", "ABC1D23").unwrap().unwrap()),
+            trailer_plates: Vec::new(),
+            product: Some(product()),
+            participants: vec![
+                Participant::new(PartnerType::Driver, Some("José"), Uuid::now_v7()).unwrap(),
+                producer(),
+            ],
+            discounts: vec![
+                Discount::new(
+                    Some("Umidade"),
+                    Uuid::now_v7(),
+                    Some(Decimal::from_str("18").unwrap()),
+                    Some(Decimal::from_str("3").unwrap()),
+                    540,
+                )
+                .unwrap(),
+            ],
+            third_party: false,
+            sent_fingerprint: "f".repeat(64),
+        }
+    }
+
+    fn linked() -> TicketLinks {
+        TicketLinks {
+            product_id: Some(Uuid::now_v7()),
+            producer: ParticipantLink::Partner(Uuid::now_v7()),
+            customer_id: Some(Uuid::now_v7()),
+        }
+    }
+
+    fn reason() -> Reason {
+        Reason::new("Placa digitada errada").unwrap()
+    }
+
+    fn ticket_in(status: StockStatus) -> Ticket {
+        let mut ticket = Ticket::new(draft()).unwrap();
+        ticket.stock = TicketStock::restore(
+            status,
+            status.holds_movement().then(Uuid::now_v7),
+            (status == StockStatus::Rejected).then(|| "insufficient_stock".to_string()),
+            None,
+            None,
+        )
+        .unwrap();
+        ticket
+    }
+
+    #[test]
+    fn computes_the_net_and_final_weights_and_orders_participants_by_role() {
+        let ticket = Ticket::new(draft()).unwrap();
+
+        assert_eq!(ticket.net_weight_kg(), 18_000);
+        assert_eq!(ticket.discount_weight_kg(), 540);
+        assert_eq!(ticket.final_weight_kg(), 17_460);
+        assert_eq!(
+            ticket.participants()[0].partner_type(),
+            PartnerType::Producer
+        );
+    }
+
+    #[test]
+    fn a_ticket_with_the_links_goes_to_the_stock_with_its_net_weight_in_grams() {
+        let mut ticket = Ticket::new(draft()).unwrap();
+        let links = linked();
+
+        let request = ticket.admit(&links).unwrap();
+
+        assert_eq!(ticket.stock().status(), StockStatus::Requested);
+        assert_eq!(request.kind, TicketStockKind::Entry);
+        assert_eq!(request.quantity_grams, 18_000_000);
+        assert_eq!(request.owner_id, links.producer.partner_id());
+        assert_eq!(request.counterparty_id, None);
+        assert_eq!(request.occurred_at, ticket.second_weighing_at());
+    }
+
+    #[test]
+    fn an_outbound_ticket_names_its_customer_as_counterparty_and_the_own_stock_has_no_owner() {
+        let mut ticket = Ticket::new(TicketDraft {
+            direction: Direction::Outbound,
+            ..draft()
+        })
+        .unwrap();
+        let links = TicketLinks {
+            producer: ParticipantLink::OwnStock,
+            ..linked()
+        };
+
+        let request = ticket.admit(&links).unwrap();
+
+        assert_eq!(request.kind, TicketStockKind::Exit);
+        assert_eq!(request.owner_id, None);
+        assert_eq!(request.counterparty_id, links.customer_id);
+    }
+
+    #[test]
+    fn a_third_party_ticket_without_product_or_net_weight_is_skipped() {
+        let drafts = [
+            TicketDraft {
+                third_party: true,
+                ..draft()
+            },
+            TicketDraft {
+                product: None,
+                ..draft()
+            },
+            TicketDraft {
+                gross_weight_kg: 15_000,
+                discounts: Vec::new(),
+                ..draft()
+            },
+        ];
+
+        for draft in drafts {
+            let mut ticket = Ticket::new(draft).unwrap();
+            assert!(ticket.admit(&linked()).is_none());
+            assert_eq!(ticket.stock().status(), StockStatus::Skipped);
+        }
+    }
+
+    #[test]
+    fn missing_links_or_a_missing_producer_wait_for_links() {
+        let mut unlinked = Ticket::new(draft()).unwrap();
+        let mut without_producer = Ticket::new(TicketDraft {
+            participants: Vec::new(),
+            ..draft()
+        })
+        .unwrap();
+
+        assert!(
+            unlinked
+                .admit(&TicketLinks {
+                    product_id: None,
+                    ..linked()
+                })
+                .is_none()
+        );
+        assert!(without_producer.admit(&linked()).is_none());
+        assert_eq!(unlinked.stock().status(), StockStatus::AwaitingLinks);
+        assert_eq!(
+            without_producer.stock().status(),
+            StockStatus::AwaitingLinks
+        );
+    }
+
+    #[test]
+    fn the_job_only_requests_tickets_awaiting_links() {
+        let mut awaiting = ticket_in(StockStatus::AwaitingLinks);
+        let mut rejected = ticket_in(StockStatus::Rejected);
+
+        assert!(awaiting.request_stock(&linked()).is_some());
+        assert!(rejected.request_stock(&linked()).is_none());
+        assert_eq!(rejected.stock().status(), StockStatus::Rejected);
+    }
+
+    #[test]
+    fn answers_change_the_ticket_only_in_the_status_that_waits_for_them() {
+        let movement_id = Uuid::now_v7();
+        let mut requested = ticket_in(StockStatus::Requested);
+
+        assert!(!requested.record_reversed());
+        assert!(requested.record_posted(movement_id));
+        assert_eq!(requested.stock().movement_id(), Some(movement_id));
+        assert!(!requested.record_rejected("insufficient_stock"));
+        assert_eq!(requested.stock().status(), StockStatus::Posted);
+
+        let mut refused = ticket_in(StockStatus::Requested);
+        assert!(refused.record_rejected("invalid"));
+        assert_eq!(refused.stock().rejection(), Some("invalid"));
+    }
+
+    #[test]
+    fn a_reversal_ends_reverted_without_movement_or_back_in_the_stock_with_the_code() {
+        let mut reverted = ticket_in(StockStatus::Posted);
+        let movement_id = reverted.stock().movement_id().unwrap();
+        assert_eq!(reverted.revert().unwrap(), movement_id);
+        assert!(reverted.record_reversed());
+        assert_eq!(reverted.stock().status(), StockStatus::Reverted);
+        assert_eq!(reverted.stock().movement_id(), None);
+
+        let mut refused = ticket_in(StockStatus::Posted);
+        refused.revert().unwrap();
+        assert!(refused.record_reversal_rejected("movement_not_found"));
+        assert_eq!(refused.stock().status(), StockStatus::Posted);
+        assert!(refused.stock().movement_id().is_some());
+        assert_eq!(refused.stock().rejection(), Some("movement_not_found"));
+    }
+
+    #[test]
+    fn only_a_posted_ticket_is_reverted() {
+        assert!(matches!(
+            ticket_in(StockStatus::Reverted).revert(),
+            Err(DomainError::Rule {
+                code: "ticket_not_posted",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_repost_clears_the_rejection_and_takes_the_harvest() {
+        let mut ticket = ticket_in(StockStatus::Rejected);
+        let harvest_id = Uuid::now_v7();
+
+        let request = ticket.repost(Some(harvest_id), &linked()).unwrap().unwrap();
+
+        assert_eq!(request.harvest_id, Some(harvest_id));
+        assert_eq!(ticket.stock().rejection(), None);
+        assert_eq!(ticket.stock().harvest_id(), Some(harvest_id));
+        assert!(matches!(
+            ticket_in(StockStatus::Posted).repost(None, &linked()),
+            Err(DomainError::Rule {
+                code: "ticket_not_repostable",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_ticket_in_the_stock_is_not_removed() {
+        for status in [
+            StockStatus::Requested,
+            StockStatus::Posted,
+            StockStatus::ReversalRequested,
+        ] {
+            assert!(matches!(
+                ticket_in(status).remove(),
+                Err(DomainError::Rule {
+                    code: "ticket_in_stock",
+                    ..
+                })
+            ));
+        }
+        let mut reverted = ticket_in(StockStatus::Reverted);
+        reverted.remove().unwrap();
+        assert!(reverted.is_removed());
+    }
+
+    #[test]
+    fn a_correction_records_who_why_and_the_fields_it_changed() {
+        let mut ticket = ticket_in(StockStatus::Posted);
+        let user_id = Uuid::now_v7();
+
+        let moves = ticket
+            .correct(
+                user_id,
+                reason(),
+                TicketChanges {
+                    tractor_plate: Some(Some(
+                        Plate::parse("tractor_plate", "XYZ9A87").unwrap().unwrap(),
+                    )),
+                    scale_code: Some("48213".to_string()),
+                    ..TicketChanges::default()
+                },
+            )
+            .unwrap();
+
+        assert!(!moves);
+        assert_eq!(ticket.stock().status(), StockStatus::Posted);
+        let correction = &ticket.corrections()[0];
+        assert_eq!(correction.user_id(), user_id);
+        assert_eq!(correction.reason(), "Placa digitada errada");
+        assert_eq!(correction.fields(), ["tractor_plate"]);
+        assert!(ticket.is_corrected());
+    }
+
+    #[test]
+    fn a_field_that_moves_the_stock_is_refused_while_the_ticket_is_in_the_stock() {
+        let mut ticket = ticket_in(StockStatus::Posted);
+
+        match ticket.correct(
+            Uuid::now_v7(),
+            reason(),
+            TicketChanges {
+                gross_weight_kg: Some(34_000),
+                ..TicketChanges::default()
+            },
+        ) {
+            Err(DomainError::Rule { code, message }) => {
+                assert_eq!(code, "ticket_in_stock");
+                assert_eq!(
+                    message,
+                    "Desfaça o lançamento do ticket no estoque antes de corrigir este campo."
+                );
+            }
+            other => panic!("expected ticket_in_stock, got {other:?}"),
+        }
+        assert!(!ticket.is_corrected());
+        assert_eq!(ticket.gross_weight_kg(), 33_000);
+    }
+
+    #[test]
+    fn a_request_that_changes_nothing_is_refused() {
+        let mut ticket = Ticket::new(draft()).unwrap();
+        let same_producer = ticket.participant(PartnerType::Producer).cloned();
+
+        assert!(matches!(
+            ticket.correct(
+                Uuid::now_v7(),
+                reason(),
+                TicketChanges {
+                    gross_weight_kg: Some(33_000),
+                    participants: vec![ParticipantChange {
+                        partner_type: PartnerType::Producer,
+                        participant: same_producer,
+                    }],
+                    ..TicketChanges::default()
+                },
+            ),
+            Err(DomainError::Rule {
+                code: "ticket_unchanged",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_correction_keeps_every_invariant_of_the_register() {
+        let cases = [
+            (
+                TicketChanges {
+                    gross_weight_kg: Some(14_000),
+                    ..TicketChanges::default()
+                },
+                "gross_weight_kg",
+            ),
+            (
+                TicketChanges {
+                    second_weighing_at: Some("2026-10-13T14:00:00-03:00".parse().unwrap()),
+                    ..TicketChanges::default()
+                },
+                "second_weighing_at",
+            ),
+            (
+                TicketChanges {
+                    gross_weight_kg: Some(15_100),
+                    ..TicketChanges::default()
+                },
+                "discounts",
+            ),
+        ];
+
+        for (changes, field) in cases {
+            let mut ticket = ticket_in(StockStatus::Reverted);
+            match ticket.correct(Uuid::now_v7(), reason(), changes) {
+                Err(DomainError::Invalid { field: actual, .. }) => assert_eq!(actual, field),
+                other => panic!("expected invalid {field}, got {other:?}"),
+            }
+            assert!(!ticket.is_corrected());
+        }
+    }
+
+    #[test]
+    fn a_reverted_ticket_keeps_its_status_after_a_weight_correction() {
+        let mut ticket = ticket_in(StockStatus::Reverted);
+
+        let moves = ticket
+            .correct(
+                Uuid::now_v7(),
+                reason(),
+                TicketChanges {
+                    gross_weight_kg: Some(34_000),
+                    ..TicketChanges::default()
+                },
+            )
+            .unwrap();
+
+        assert!(moves);
+        assert!(ticket.restock(&linked()).is_none());
+        assert_eq!(ticket.stock().status(), StockStatus::Reverted);
+        assert_eq!(
+            ticket
+                .repost(None, &linked())
+                .unwrap()
+                .unwrap()
+                .quantity_grams,
+            19_000_000
+        );
+    }
+
+    #[test]
+    fn marking_third_party_skips_the_ticket_and_clears_the_rejection() {
+        let mut ticket = ticket_in(StockStatus::Rejected);
+
+        ticket
+            .correct(
+                Uuid::now_v7(),
+                reason(),
+                TicketChanges {
+                    third_party: Some(true),
+                    ..TicketChanges::default()
+                },
+            )
+            .unwrap();
+
+        assert!(ticket.restock(&linked()).is_none());
+        assert_eq!(ticket.stock().status(), StockStatus::Skipped);
+        assert_eq!(ticket.stock().rejection(), None);
+        assert_eq!(ticket.corrections()[0].fields(), ["third_party"]);
+    }
+
+    #[test]
+    fn unmarking_third_party_sends_the_ticket_through_the_check_of_a_new_one() {
+        let mut ticket = Ticket::new(TicketDraft {
+            third_party: true,
+            ..draft()
+        })
+        .unwrap();
+        ticket.admit(&linked());
+
+        ticket
+            .correct(
+                Uuid::now_v7(),
+                reason(),
+                TicketChanges {
+                    third_party: Some(false),
+                    ..TicketChanges::default()
+                },
+            )
+            .unwrap();
+
+        assert!(ticket.restock(&linked()).is_some());
+        assert_eq!(ticket.stock().status(), StockStatus::Requested);
+    }
+
+    #[test]
+    fn changing_a_participant_names_its_role_and_only_producer_and_customer_move_the_stock() {
+        let mut ticket = ticket_in(StockStatus::Posted);
+        let carrier = Participant::new(
+            PartnerType::Carrier,
+            Some("Transportes Alfa"),
+            Uuid::now_v7(),
+        )
+        .unwrap();
+
+        let moves = ticket
+            .correct(
+                Uuid::now_v7(),
+                reason(),
+                TicketChanges {
+                    participants: vec![ParticipantChange {
+                        partner_type: PartnerType::Carrier,
+                        participant: Some(carrier),
+                    }],
+                    ..TicketChanges::default()
+                },
+            )
+            .unwrap();
+
+        assert!(!moves);
+        assert_eq!(ticket.corrections()[0].fields(), ["participants.carrier"]);
+        assert!(
+            ticket
+                .clone()
+                .correct(
+                    Uuid::now_v7(),
+                    reason(),
+                    TicketChanges {
+                        participants: vec![ParticipantChange {
+                            partner_type: PartnerType::Producer,
+                            participant: None,
+                        }],
+                        ..TicketChanges::default()
+                    },
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn corrections_stay_in_order_even_when_made_in_the_same_microsecond() {
+        let mut ticket = Ticket::new(draft()).unwrap();
+        for code in ["1", "2", "3"] {
+            ticket
+                .correct(
+                    Uuid::now_v7(),
+                    reason(),
+                    TicketChanges {
+                        scale_code: Some(code.to_string()),
+                        ..TicketChanges::default()
+                    },
+                )
+                .unwrap();
+        }
+
+        let times: Vec<_> = ticket
+            .corrections()
+            .iter()
+            .map(TicketCorrection::corrected_at)
+            .collect();
+        assert!(times.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn the_stock_state_ties_the_movement_and_the_rejection_to_the_status() {
+        assert!(TicketStock::restore(StockStatus::Posted, None, None, None, None).is_err());
+        assert!(
+            TicketStock::restore(
+                StockStatus::Requested,
+                Some(Uuid::now_v7()),
+                None,
+                None,
+                None
+            )
+            .is_err()
+        );
+        assert!(TicketStock::restore(StockStatus::Rejected, None, None, None, None).is_err());
+        assert!(
+            TicketStock::restore(
+                StockStatus::AwaitingLinks,
+                None,
+                Some("insufficient_stock".to_string()),
+                None,
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            TicketStock::restore(
+                StockStatus::Posted,
+                Some(Uuid::now_v7()),
+                Some("insufficient_stock".to_string()),
+                None,
+                None
+            )
+            .is_ok()
+        );
+    }
+
+    type Change = fn() -> TicketChanges;
+
+    const EVERY_STATUS: [StockStatus; 7] = [
+        StockStatus::Skipped,
+        StockStatus::AwaitingLinks,
+        StockStatus::Requested,
+        StockStatus::Posted,
+        StockStatus::Rejected,
+        StockStatus::ReversalRequested,
+        StockStatus::Reverted,
+    ];
+
+    fn in_the_stock(status: StockStatus) -> bool {
+        matches!(
+            status,
+            StockStatus::Requested | StockStatus::Posted | StockStatus::ReversalRequested
+        )
+    }
+
+    fn carrier() -> Participant {
+        Participant::new(
+            PartnerType::Carrier,
+            Some("Transportes Alfa"),
+            Uuid::now_v7(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_correction_of_a_field_that_moves_the_stock_waits_for_a_ticket_out_of_the_stock() {
+        let moving: Vec<(&str, Change)> = vec![
+            ("direction", || TicketChanges {
+                direction: Some(Direction::Outbound),
+                ..TicketChanges::default()
+            }),
+            ("tare_weight_kg", || TicketChanges {
+                tare_weight_kg: Some(15_100),
+                ..TicketChanges::default()
+            }),
+            ("gross_weight_kg", || TicketChanges {
+                gross_weight_kg: Some(34_000),
+                ..TicketChanges::default()
+            }),
+            ("second_weighing_at", || TicketChanges {
+                second_weighing_at: Some("2026-10-13T14:56:00-03:00".parse().unwrap()),
+                ..TicketChanges::default()
+            }),
+            ("product", || TicketChanges {
+                product: Some(None),
+                ..TicketChanges::default()
+            }),
+            ("producer", || TicketChanges {
+                participants: vec![ParticipantChange {
+                    partner_type: PartnerType::Producer,
+                    participant: Some(
+                        Participant::new(PartnerType::Producer, Some("Outro"), Uuid::now_v7())
+                            .unwrap(),
+                    ),
+                }],
+                ..TicketChanges::default()
+            }),
+            ("customer", || TicketChanges {
+                participants: vec![ParticipantChange {
+                    partner_type: PartnerType::Customer,
+                    participant: Some(
+                        Participant::new(PartnerType::Customer, Some("Beta"), Uuid::now_v7())
+                            .unwrap(),
+                    ),
+                }],
+                ..TicketChanges::default()
+            }),
+            ("third_party", || TicketChanges {
+                third_party: Some(true),
+                ..TicketChanges::default()
+            }),
+        ];
+        let staying: Vec<(&str, Change)> = vec![
+            ("scale_code", || TicketChanges {
+                scale_code: Some("48299".to_string()),
+                ..TicketChanges::default()
+            }),
+            ("first_weighing_at", || TicketChanges {
+                first_weighing_at: Some("2026-10-13T14:10:00-03:00".parse().unwrap()),
+                ..TicketChanges::default()
+            }),
+            ("tractor_plate", || TicketChanges {
+                tractor_plate: Some(None),
+                ..TicketChanges::default()
+            }),
+            ("trailer_plates", || TicketChanges {
+                trailer_plates: Some(vec![
+                    Plate::parse("trailer_plates", "DEF4G56").unwrap().unwrap(),
+                ]),
+                ..TicketChanges::default()
+            }),
+            ("discounts", || TicketChanges {
+                discounts: Some(Vec::new()),
+                ..TicketChanges::default()
+            }),
+            ("carrier", || TicketChanges {
+                participants: vec![ParticipantChange {
+                    partner_type: PartnerType::Carrier,
+                    participant: Some(carrier()),
+                }],
+                ..TicketChanges::default()
+            }),
+            ("driver", || TicketChanges {
+                participants: vec![ParticipantChange {
+                    partner_type: PartnerType::Driver,
+                    participant: None,
+                }],
+                ..TicketChanges::default()
+            }),
+            ("grain merchant", || TicketChanges {
+                participants: vec![ParticipantChange {
+                    partner_type: PartnerType::GrainMerchant,
+                    participant: Some(
+                        Participant::new(PartnerType::GrainMerchant, Some("Gama"), Uuid::now_v7())
+                            .unwrap(),
+                    ),
+                }],
+                ..TicketChanges::default()
+            }),
+        ];
+
+        for status in EVERY_STATUS {
+            for (field, changes) in &moving {
+                let mut ticket = ticket_in(status);
+                let result = ticket.correct(Uuid::now_v7(), reason(), changes());
+                if in_the_stock(status) {
+                    assert!(
+                        matches!(
+                            result,
+                            Err(DomainError::Rule {
+                                code: "ticket_in_stock",
+                                ..
+                            })
+                        ),
+                        "{field} on {status:?}"
+                    );
+                    assert!(!ticket.is_corrected(), "{field} on {status:?}");
+                } else {
+                    assert!(result.unwrap(), "{field} on {status:?}");
+                    assert_eq!(ticket.stock().status(), status, "{field} on {status:?}");
+                    assert!(ticket.is_corrected(), "{field} on {status:?}");
+                }
+            }
+            for (field, changes) in &staying {
+                let mut ticket = ticket_in(status);
+                let stock = ticket.stock().clone();
+                let moves = ticket
+                    .correct(Uuid::now_v7(), reason(), changes())
+                    .unwrap_or_else(|error| panic!("{field} on {status:?}: {error:?}"));
+                assert!(!moves, "{field} on {status:?}");
+                assert_eq!(ticket.stock(), &stock, "{field} on {status:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_correction_changes_nothing_in_the_ticket() {
+        for status in [
+            StockStatus::Requested,
+            StockStatus::Posted,
+            StockStatus::ReversalRequested,
+        ] {
+            let mut ticket = ticket_in(status);
+            let before = ticket.clone();
+
+            let result = ticket.correct(
+                Uuid::now_v7(),
+                reason(),
+                TicketChanges {
+                    scale_code: Some("48299".to_string()),
+                    gross_weight_kg: Some(34_000),
+                    ..TicketChanges::default()
+                },
+            );
+
+            assert!(result.is_err(), "{status:?}");
+            assert_eq!(ticket, before, "{status:?}");
+        }
+    }
+
+    #[test]
+    fn each_operation_is_allowed_only_in_the_statuses_that_make_sense() {
+        for status in EVERY_STATUS {
+            assert_eq!(
+                ticket_in(status).revert().is_ok(),
+                status == StockStatus::Posted,
+                "revert on {status:?}"
+            );
+            assert_eq!(
+                ticket_in(status).repost(None, &linked()).is_ok(),
+                matches!(status, StockStatus::Rejected | StockStatus::Reverted),
+                "repost on {status:?}"
+            );
+            assert_eq!(
+                ticket_in(status).remove().is_ok(),
+                !in_the_stock(status),
+                "remove on {status:?}"
+            );
+            assert_eq!(
+                ticket_in(status).request_stock(&linked()).is_some(),
+                status == StockStatus::AwaitingLinks,
+                "the job on {status:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_answer_a_status_waits_for_changes_the_ticket() {
+        for status in EVERY_STATUS {
+            for answer in 0..4 {
+                let mut ticket = ticket_in(status);
+                let before = ticket.clone();
+
+                let applied = match answer {
+                    0 => ticket.record_posted(Uuid::now_v7()),
+                    1 => ticket.record_rejected("insufficient_stock"),
+                    2 => ticket.record_reversed(),
+                    _ => ticket.record_reversal_rejected("insufficient_stock"),
+                };
+
+                let waited_for = matches!(
+                    (status, answer),
+                    (StockStatus::Requested, 0 | 1) | (StockStatus::ReversalRequested, 2 | 3)
+                );
+                assert_eq!(applied, waited_for, "{status:?} answer {answer}");
+                if !waited_for {
+                    assert_eq!(ticket, before, "{status:?} answer {answer}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_ticket_never_waits_for_links_with_no_product_no_net_weight_or_as_third_party() {
+        let drafts = [
+            TicketDraft {
+                third_party: true,
+                ..draft()
+            },
+            TicketDraft {
+                product: None,
+                ..draft()
+            },
+            TicketDraft {
+                gross_weight_kg: 15_000,
+                discounts: Vec::new(),
+                ..draft()
+            },
+        ];
+        for draft in drafts {
+            let mut unlinked = Ticket::new(draft).unwrap();
+
+            assert!(unlinked.admit(&TicketLinks::default()).is_none());
+
+            assert_eq!(unlinked.stock().status(), StockStatus::Skipped);
+        }
+    }
+
+    #[test]
+    fn a_repost_goes_wherever_the_ticket_stands_now() {
+        let cases: [(TicketLinks, StockStatus); 2] = [
+            (TicketLinks::default(), StockStatus::AwaitingLinks),
+            (linked(), StockStatus::Requested),
+        ];
+        for status in [StockStatus::Rejected, StockStatus::Reverted] {
+            for (links, expected) in &cases {
+                let mut ticket = ticket_in(status);
+
+                ticket.repost(None, links).unwrap();
+
+                assert_eq!(ticket.stock().status(), *expected, "{status:?}");
+                assert_eq!(ticket.stock().rejection(), None, "{status:?}");
+            }
+            let mut without_product = Ticket::new(TicketDraft {
+                product: None,
+                ..draft()
+            })
+            .unwrap();
+            without_product.stock = ticket_in(status).stock;
+            without_product.repost(None, &linked()).unwrap();
+            assert_eq!(without_product.stock().status(), StockStatus::Skipped);
+        }
+    }
+
+    #[test]
+    fn marking_third_party_skips_every_status_out_of_the_stock_and_clears_the_refusal() {
+        for status in [
+            StockStatus::Skipped,
+            StockStatus::AwaitingLinks,
+            StockStatus::Rejected,
+            StockStatus::Reverted,
+        ] {
+            let mut ticket = ticket_in(status);
+            ticket
+                .correct(
+                    Uuid::now_v7(),
+                    reason(),
+                    TicketChanges {
+                        third_party: Some(true),
+                        ..TicketChanges::default()
+                    },
+                )
+                .unwrap();
+
+            assert!(ticket.restock(&linked()).is_none(), "{status:?}");
+
+            assert_eq!(ticket.stock().status(), StockStatus::Skipped, "{status:?}");
+            assert_eq!(ticket.stock().rejection(), None, "{status:?}");
+            assert!(ticket.third_party(), "{status:?}");
+        }
+    }
+}

@@ -1,0 +1,312 @@
+use std::sync::Arc;
+
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, DomainError, UseCaseError};
+use uuid::Uuid;
+
+use super::{alias_json, labels};
+use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::repositories::traits::participant_alias_repository::ParticipantAliasRepository;
+use crate::application::repositories::traits::scale_repository::ScaleRepository;
+use crate::application::usecases::{AliasLabels, unique};
+use crate::enterprise::entities::participant_alias::ParticipantAlias;
+use crate::enterprise::value_objects::participant_link::ParticipantLink;
+
+pub struct UpdateParticipantAliasRequest {
+    pub id: Uuid,
+    pub partner_id: Option<Option<Uuid>>,
+    pub own_stock: Option<bool>,
+}
+
+pub struct UpdateParticipantAliasResponse {
+    pub data: ParticipantAlias,
+    pub labels: AliasLabels,
+}
+
+pub struct UpdateParticipantAliasUseCase {
+    participant_alias_repository: Arc<dyn ParticipantAliasRepository>,
+    scale_repository: Arc<dyn ScaleRepository>,
+    partner_directory: Arc<dyn PartnerDirectory>,
+}
+
+fn next_link(
+    current: ParticipantLink,
+    partner_id: Option<Option<Uuid>>,
+    own_stock: Option<bool>,
+) -> Result<ParticipantLink, DomainError> {
+    match (partner_id, own_stock) {
+        (Some(Some(_)), Some(true)) => Err(DomainError::Invalid {
+            field: "own_stock",
+            message: "Escolha um parceiro ou o estoque da companhia, não os dois.".to_string(),
+        }),
+        (Some(Some(partner_id)), _) => Ok(ParticipantLink::Partner(partner_id)),
+        (_, Some(true)) => Ok(ParticipantLink::OwnStock),
+        (Some(None), _) | (_, Some(false)) => {
+            let keeps = match current {
+                ParticipantLink::Partner(_) => partner_id.is_none(),
+                ParticipantLink::OwnStock => own_stock.is_none(),
+                ParticipantLink::Unlinked => false,
+            };
+            Ok(if keeps {
+                current
+            } else {
+                ParticipantLink::Unlinked
+            })
+        }
+        (None, None) => Ok(current),
+    }
+}
+
+impl UpdateParticipantAliasUseCase {
+    pub fn new(
+        participant_alias_repository: Arc<dyn ParticipantAliasRepository>,
+        scale_repository: Arc<dyn ScaleRepository>,
+        partner_directory: Arc<dyn PartnerDirectory>,
+    ) -> Self {
+        Self {
+            participant_alias_repository,
+            scale_repository,
+            partner_directory,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: UpdateParticipantAliasRequest,
+    ) -> Result<UpdateParticipantAliasResponse, UseCaseError> {
+        actor.require("participant_alias:update")?;
+
+        let mut alias = self
+            .participant_alias_repository
+            .find_by_id(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("participant_alias"))?;
+        let previous = alias.clone();
+        let link = next_link(alias.link(), request.partner_id, request.own_stock)?;
+
+        if link != previous.link() {
+            if let ParticipantLink::Partner(partner_id) = link
+                && !self
+                    .partner_directory
+                    .exists(actor.company_id(), partner_id)
+                    .await?
+            {
+                return Err(UseCaseError::NotFound("partner"));
+            }
+            alias.relink(link)?;
+            let action = ActionPerformed::new(
+                actor,
+                "weighing.participant_alias.update",
+                "participant_alias",
+                alias.id(),
+            )
+            .before(alias_json(&previous))
+            .after(alias_json(&alias))
+            .personal_fields(["/name"])
+            .subject_ids(unique(
+                previous.partner_id().into_iter().chain(alias.partner_id()),
+            ));
+            self.participant_alias_repository
+                .save(&alias, &action)
+                .await?;
+        }
+
+        let labels = labels(
+            self.scale_repository.as_ref(),
+            self.partner_directory.as_ref(),
+            actor.company_id(),
+            &[&alias],
+        )
+        .await?;
+        Ok(UpdateParticipantAliasResponse {
+            data: alias,
+            labels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::value_objects::PartnerType;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{World, member, owner};
+
+    fn usecase(world: &World) -> UpdateParticipantAliasUseCase {
+        UpdateParticipantAliasUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(world.partners()),
+        )
+    }
+
+    async fn relink(
+        world: &World,
+        alias: &ParticipantAlias,
+        partner_id: Option<Option<Uuid>>,
+        own_stock: Option<bool>,
+    ) -> Result<ParticipantAlias, UseCaseError> {
+        usecase(world)
+            .handle(
+                &member(world.company_id, &["participant_alias:update"]),
+                UpdateParticipantAliasRequest {
+                    id: alias.id(),
+                    partner_id,
+                    own_stock,
+                },
+            )
+            .await
+            .map(|response| response.data)
+    }
+
+    #[tokio::test]
+    async fn links_a_producer_to_a_partner_and_then_to_the_company_own_stock_and_unlinks_it() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let alias = world.alias_of(PartnerType::Producer, "15");
+
+        let linked = relink(&world, &alias, Some(Some(world.marco)), None)
+            .await
+            .unwrap();
+        let own = relink(&world, &alias, None, Some(true)).await.unwrap();
+        let unlinked = relink(&world, &alias, Some(None), Some(false))
+            .await
+            .unwrap();
+
+        assert_eq!(linked.link(), ParticipantLink::Partner(world.marco));
+        assert_eq!(own.link(), ParticipantLink::OwnStock);
+        assert_eq!(unlinked.link(), ParticipantLink::Unlinked);
+        assert_eq!(unlinked.name(), alias.name());
+        let actions = world.store.actions();
+        let first = actions
+            .iter()
+            .find(|action| action.action == "weighing.participant_alias.update")
+            .unwrap();
+        assert_eq!(first.subject_ids, [world.marco]);
+        assert_eq!(first.personal_fields, ["/name"]);
+        assert_eq!(
+            first.after.as_ref().unwrap()["partner_id"],
+            world.marco.to_string()
+        );
+    }
+
+    #[tokio::test]
+    async fn linking_never_changes_a_ticket() {
+        let world = World::new();
+        let ticket = world.import(&owner(world.company_id)).await;
+        let alias = world.alias_of(PartnerType::Producer, "15");
+
+        relink(&world, &alias, Some(Some(world.marco)), None)
+            .await
+            .unwrap();
+
+        assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
+    }
+
+    #[tokio::test]
+    async fn a_partner_of_another_company_is_not_found() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let alias = world.alias_of(PartnerType::Producer, "15");
+
+        assert!(matches!(
+            relink(&world, &alias, Some(Some(Uuid::now_v7())), None).await,
+            Err(UseCaseError::NotFound("partner"))
+        ));
+        assert_eq!(
+            world.alias_of(PartnerType::Producer, "15").link(),
+            ParticipantLink::Unlinked
+        );
+    }
+
+    #[tokio::test]
+    async fn only_a_producer_goes_to_the_own_stock_and_never_with_a_partner() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let driver = world.alias_of(PartnerType::Driver, "7");
+        let producer = world.alias_of(PartnerType::Producer, "15");
+
+        assert!(matches!(
+            relink(&world, &driver, None, Some(true)).await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "own_stock_not_producer",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            relink(&world, &producer, Some(Some(world.marco)), Some(true)).await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "own_stock",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_same_link_writes_nothing() {
+        let world = World::new().linked();
+        let alias = world.alias_of(PartnerType::Producer, "15");
+
+        relink(&world, &alias, Some(Some(world.marco)), Some(false))
+            .await
+            .unwrap();
+
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn requires_participant_alias_update_in_the_active_company() {
+        let world = World::new().linked();
+        let alias = world.alias_of(PartnerType::Producer, "15");
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &member(world.company_id, &["participant_alias:read"]),
+                    UpdateParticipantAliasRequest {
+                        id: alias.id(),
+                        partner_id: Some(None),
+                        own_stock: None,
+                    }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("participant_alias:update"))
+        ));
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &owner(Uuid::now_v7()),
+                    UpdateParticipantAliasRequest {
+                        id: alias.id(),
+                        partner_id: Some(None),
+                        own_stock: None,
+                    }
+                )
+                .await,
+            Err(UseCaseError::NotFound("participant_alias"))
+        ));
+    }
+
+    #[test]
+    fn a_partial_body_keeps_what_it_does_not_mention() {
+        let partner = Uuid::now_v7();
+
+        assert_eq!(
+            next_link(ParticipantLink::OwnStock, Some(None), None).unwrap(),
+            ParticipantLink::OwnStock
+        );
+        assert_eq!(
+            next_link(ParticipantLink::Partner(partner), None, Some(false)).unwrap(),
+            ParticipantLink::Partner(partner)
+        );
+        assert_eq!(
+            next_link(ParticipantLink::Partner(partner), Some(None), None).unwrap(),
+            ParticipantLink::Unlinked
+        );
+        assert_eq!(
+            next_link(ParticipantLink::OwnStock, None, Some(false)).unwrap(),
+            ParticipantLink::Unlinked
+        );
+    }
+}

@@ -1,0 +1,324 @@
+pub mod company_data_repository;
+pub mod discount_alias_repository;
+pub mod participant_alias_repository;
+pub mod product_alias_repository;
+pub mod queries;
+pub mod scale_repository;
+pub mod ticket_repository;
+
+use shared_kernel::{DomainError, RepositoryError};
+
+const INBOX: &str = "weighing.inbox";
+const FOREIGN_KEY_VIOLATION: &str = "23503";
+
+fn corrupt(error: DomainError) -> RepositoryError {
+    RepositoryError::Unexpected(Box::new(error))
+}
+
+fn foreign_key_conflict(error: RepositoryError) -> RepositoryError {
+    let constraint = match &error {
+        RepositoryError::Unexpected(source) => source
+            .downcast_ref::<sqlx::Error>()
+            .and_then(sqlx::Error::as_database_error)
+            .filter(|database| database.code().as_deref() == Some(FOREIGN_KEY_VIOLATION))
+            .map(|database| database.constraint().unwrap_or("foreign_key").to_string()),
+        RepositoryError::Conflict(_) => None,
+    };
+    constraint.map_or(error, RepositoryError::Conflict)
+}
+
+fn like_pattern(text: &str) -> String {
+    let escaped = text
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{escaped}%")
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::sync::{Arc, Mutex};
+
+    use async_trait::async_trait;
+    use chrono::{DateTime, Utc};
+    use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
+    use shared_kernel::{Caller, Page, PageRequest, RepositoryError};
+    use sqlx::PgPool;
+    use uuid::Uuid;
+
+    use crate::application::repositories::traits::scale_repository::ScaleRepository;
+    use crate::application::repositories::traits::ticket_repository::{
+        Admit, AwaitingScale, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
+    };
+    use crate::application::usecases::fixtures::{World, integration};
+    use crate::application::usecases::ticket::TicketSources;
+    use crate::application::usecases::ticket::register::{
+        RegisterTicketRequest, RegisterTicketUseCase,
+    };
+    use crate::enterprise::entities::ticket::Ticket;
+    use crate::infra::database::scale_repository::PgScaleRepository;
+    use crate::infra::database::ticket_repository::PgTicketRepository;
+
+    pub async fn migrate(pool: &PgPool) {
+        let mut outbox = sqlx::migrate!("../../app/migrations");
+        outbox.dangerous_set_table_name("outbox._sqlx_migrations");
+        outbox.create_schema("outbox");
+        outbox.run(pool).await.unwrap();
+        crate::migrate(pool).await.unwrap();
+    }
+
+    pub async fn outbox_types(pool: &PgPool) -> Vec<String> {
+        sqlx::query_scalar("SELECT event_type FROM outbox.events ORDER BY created_at, id")
+            .fetch_all(pool)
+            .await
+            .unwrap()
+    }
+
+    pub fn action(entity_id: Uuid) -> ActionPerformed {
+        ActionPerformed::new(&Caller::system(None), "weighing.test", "test", entity_id)
+    }
+
+    pub async fn published<E: Event>(pool: &PgPool) -> Vec<E> {
+        let rows: Vec<serde_json::Value> = sqlx::query_scalar(
+            "SELECT payload FROM outbox.events WHERE event_type = $1 ORDER BY created_at, id",
+        )
+        .bind(E::TYPE)
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        rows.into_iter()
+            .map(|row| {
+                serde_json::from_value::<EventEnvelope>(row)
+                    .unwrap()
+                    .decode()
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    pub async fn actions(pool: &PgPool, action: &str) -> Vec<serde_json::Value> {
+        sqlx::query_scalar(
+            "SELECT payload->'payload' FROM outbox.events
+             WHERE event_type = 'ActionPerformed' AND payload->'payload'->>'action' = $1
+             ORDER BY created_at, id",
+        )
+        .bind(action)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    pub struct PgWorld {
+        pub pool: PgPool,
+        pub world: World,
+    }
+
+    impl PgWorld {
+        pub async fn new(pool: PgPool) -> Self {
+            migrate(&pool).await;
+            let world = World::new();
+            PgScaleRepository::new(pool.clone())
+                .register(&world.scale, &action(world.scale.id()))
+                .await
+                .unwrap();
+            Self { pool, world }
+        }
+
+        pub fn sources(&self) -> TicketSources {
+            crate::infra::ticket_sources(
+                &self.pool,
+                Arc::new(self.world.partners()),
+                Arc::new(self.world.products()),
+                Arc::new(self.world.harvests()),
+                Arc::new(self.world.memberships()),
+            )
+        }
+
+        pub fn tickets(&self) -> Arc<PgTicketRepository> {
+            Arc::new(PgTicketRepository::new(self.pool.clone()))
+        }
+
+        pub fn company_id(&self) -> Uuid {
+            self.world.company_id
+        }
+
+        pub fn request(&self) -> RegisterTicketRequest {
+            self.world.request()
+        }
+
+        pub async fn import(&self, request: RegisterTicketRequest) -> Ticket {
+            RegisterTicketUseCase::new(self.tickets(), self.sources())
+                .handle(&integration(self.company_id(), &["ticket:create"]), request)
+                .await
+                .unwrap()
+                .data
+        }
+
+        pub async fn link(&self) {
+            sqlx::query(
+                "UPDATE weighing.product_aliases SET product_id = $2
+                 WHERE scale_id = $1 AND external_id = '3'",
+            )
+            .bind(self.world.scale.id())
+            .bind(self.world.soybean)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "UPDATE weighing.participant_aliases SET partner_id = $2
+                 WHERE scale_id = $1 AND partner_type = 'producer' AND external_id = '15'",
+            )
+            .bind(self.world.scale.id())
+            .bind(self.world.marco)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        }
+
+        pub async fn stored(&self, id: Uuid) -> Ticket {
+            self.tickets()
+                .find_any(self.company_id(), id)
+                .await
+                .unwrap()
+                .unwrap()
+        }
+    }
+
+    pub struct RacingTickets {
+        inner: Arc<PgTicketRepository>,
+        hook: Mutex<Option<Pin<Box<dyn Future<Output = ()> + Send>>>>,
+    }
+
+    impl RacingTickets {
+        pub fn new(
+            inner: Arc<PgTicketRepository>,
+            rival: impl Future<Output = ()> + Send + 'static,
+        ) -> Arc<Self> {
+            Arc::new(Self {
+                inner,
+                hook: Mutex::new(Some(Box::pin(rival))),
+            })
+        }
+
+        async fn rival_writes_first(&self) {
+            let rival = self.hook.lock().unwrap().take();
+            if let Some(rival) = rival {
+                rival.await;
+            }
+        }
+    }
+
+    #[async_trait]
+    impl TicketRepository for RacingTickets {
+        async fn find_by_id(
+            &self,
+            company_id: Uuid,
+            id: Uuid,
+        ) -> Result<Option<Ticket>, RepositoryError> {
+            self.inner.find_by_id(company_id, id).await
+        }
+
+        async fn find_any(
+            &self,
+            company_id: Uuid,
+            id: Uuid,
+        ) -> Result<Option<Ticket>, RepositoryError> {
+            self.inner.find_any(company_id, id).await
+        }
+
+        async fn find_by_external_id(
+            &self,
+            company_id: Uuid,
+            scale_id: Uuid,
+            external_id: &str,
+        ) -> Result<Option<Ticket>, RepositoryError> {
+            self.inner
+                .find_by_external_id(company_id, scale_id, external_id)
+                .await
+        }
+
+        async fn list(
+            &self,
+            company_id: Uuid,
+            filter: &TicketFilter,
+            page: &PageRequest,
+        ) -> Result<Page<Ticket>, RepositoryError> {
+            self.inner.list(company_id, filter, page).await
+        }
+
+        async fn register(
+            &self,
+            candidates: &TicketAliases,
+            admit: &Admit<'_>,
+        ) -> Result<Ticket, RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner.register(candidates, admit).await
+        }
+
+        async fn save(
+            &self,
+            ticket: &Ticket,
+            action: &ActionPerformed,
+            events: &[EventEnvelope],
+        ) -> Result<(), RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner.save(ticket, action, events).await
+        }
+
+        async fn answer(
+            &self,
+            entry: &InboxEntry,
+            change: Option<StockAnswer<'_>>,
+        ) -> Result<bool, RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner.answer(entry, change).await
+        }
+
+        async fn purge(
+            &self,
+            ticket: &Ticket,
+            action: &ActionPerformed,
+        ) -> Result<(), RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner.purge(ticket, action).await
+        }
+
+        async fn awaiting_complete(
+            &self,
+            after: Option<TicketKey>,
+            limit: i64,
+        ) -> Result<Vec<TicketKey>, RepositoryError> {
+            self.inner.awaiting_complete(after, limit).await
+        }
+
+        async fn awaiting_alerts(
+            &self,
+            arrived_before: DateTime<Utc>,
+        ) -> Result<Vec<AwaitingScale>, RepositoryError> {
+            self.inner.awaiting_alerts(arrived_before).await
+        }
+
+        async fn mark_alerted(
+            &self,
+            ticket_ids: &[Uuid],
+            at: DateTime<Utc>,
+            action: &ActionPerformed,
+            event: &EventEnvelope,
+        ) -> Result<(), RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner.mark_alerted(ticket_ids, at, action, event).await
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_like_pattern_escapes_its_wildcards() {
+        assert_eq!(like_pattern("48%_1\\"), "%48\\%\\_1\\\\%");
+    }
+}

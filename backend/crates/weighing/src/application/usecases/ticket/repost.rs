@@ -1,0 +1,306 @@
+use std::sync::Arc;
+
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{TicketAliasMap, TicketLabels, TicketSources, stock_json, stock_requested};
+use crate::application::repositories::traits::ticket_repository::TicketRepository;
+use crate::enterprise::entities::ticket::Ticket;
+
+pub struct RepostTicketRequest {
+    pub id: Uuid,
+    pub harvest_id: Option<Option<Uuid>>,
+}
+
+pub struct RepostTicketResponse {
+    pub data: Ticket,
+    pub labels: TicketLabels,
+}
+
+pub struct RepostTicketUseCase {
+    ticket_repository: Arc<dyn TicketRepository>,
+    sources: TicketSources,
+}
+
+impl RepostTicketUseCase {
+    pub fn new(ticket_repository: Arc<dyn TicketRepository>, sources: TicketSources) -> Self {
+        Self {
+            ticket_repository,
+            sources,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RepostTicketRequest,
+    ) -> Result<RepostTicketResponse, UseCaseError> {
+        actor.require("ticket:update")?;
+
+        let mut ticket = self
+            .ticket_repository
+            .find_by_id(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("ticket"))?;
+        ticket.ensure_repostable()?;
+        let harvest_id = match request.harvest_id {
+            None => ticket.stock().harvest_id(),
+            Some(None) => None,
+            Some(Some(harvest_id)) => {
+                if !self
+                    .sources
+                    .harvests
+                    .exists(actor.company_id(), harvest_id)
+                    .await?
+                {
+                    return Err(UseCaseError::NotFound("harvest"));
+                }
+                Some(harvest_id)
+            }
+        };
+
+        let before = stock_json(&ticket);
+        let aliases =
+            TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
+        let events: Vec<_> = ticket
+            .repost(harvest_id, &aliases.links(&ticket))?
+            .map(|request| stock_requested(actor, &ticket, request))
+            .into_iter()
+            .collect();
+        let action = ActionPerformed::new(actor, "weighing.ticket.repost", "ticket", ticket.id())
+            .before(before)
+            .after(stock_json(&ticket));
+        self.ticket_repository
+            .save(&ticket, &action, &events)
+            .await?;
+
+        let labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
+        Ok(RepostTicketResponse {
+            data: ticket,
+            labels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+    use shared_kernel::events::TicketStockRequested;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{World, member, owner};
+    use crate::application::usecases::ticket::update::{UpdateTicketRequest, UpdateTicketUseCase};
+    use crate::enterprise::value_objects::stock_status::StockStatus;
+
+    fn usecase(world: &World) -> RepostTicketUseCase {
+        RepostTicketUseCase::new(world.store.clone(), world.sources())
+    }
+
+    fn clerk(world: &World) -> Actor {
+        member(world.company_id, &["ticket:update"])
+    }
+
+    #[tokio::test]
+    async fn a_rejected_ticket_goes_back_to_the_stock_with_the_chosen_harvest() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+
+        let reposted = usecase(&world)
+            .handle(
+                &clerk(&world),
+                RepostTicketRequest {
+                    id: ticket.id(),
+                    harvest_id: Some(Some(world.harvest)),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(reposted.data.stock().status(), StockStatus::Requested);
+        assert_eq!(reposted.data.stock().rejection(), None);
+        assert_eq!(
+            reposted.labels.harvest_name(world.harvest),
+            Some("Soja 2025/26")
+        );
+        let requested = world.store.published::<TicketStockRequested>();
+        assert_eq!(requested.len(), 1);
+        assert_eq!(requested[0].harvest_id, Some(world.harvest));
+        let action = &world.store.actions()[0];
+        assert_eq!(action.action, "weighing.ticket.repost");
+        assert_eq!(action.before.as_ref().unwrap()["stock_status"], "rejected");
+        assert_eq!(action.after.as_ref().unwrap()["stock_status"], "requested");
+    }
+
+    #[tokio::test]
+    async fn a_reverted_and_corrected_ticket_is_reposted_with_the_new_net_weight() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Reverted).await;
+        UpdateTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &clerk(&world),
+                UpdateTicketRequest {
+                    gross_weight_kg: Some(34_000),
+                    ..UpdateTicketRequest::new(ticket.id(), "Peso digitado errado")
+                },
+            )
+            .await
+            .unwrap();
+
+        usecase(&world)
+            .handle(
+                &clerk(&world),
+                RepostTicketRequest {
+                    id: ticket.id(),
+                    harvest_id: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        let requested = world.store.published::<TicketStockRequested>();
+        assert_eq!(requested.len(), 1);
+        assert_eq!(requested[0].quantity_grams, 19_000_000);
+    }
+
+    #[tokio::test]
+    async fn an_absent_harvest_keeps_the_ticket_choice_and_null_clears_it() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+        usecase(&world)
+            .handle(
+                &clerk(&world),
+                RepostTicketRequest {
+                    id: ticket.id(),
+                    harvest_id: Some(Some(world.harvest)),
+                },
+            )
+            .await
+            .unwrap();
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.record_rejected("insufficient_stock");
+        });
+
+        let kept = usecase(&world)
+            .handle(
+                &clerk(&world),
+                RepostTicketRequest {
+                    id: ticket.id(),
+                    harvest_id: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.record_rejected("harvest_not_found");
+        });
+        let cleared = usecase(&world)
+            .handle(
+                &clerk(&world),
+                RepostTicketRequest {
+                    id: ticket.id(),
+                    harvest_id: Some(None),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(kept.stock().harvest_id(), Some(world.harvest));
+        assert_eq!(cleared.stock().harvest_id(), None);
+    }
+
+    #[tokio::test]
+    async fn without_links_a_reposted_ticket_waits_for_them() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Reverted).await;
+        world
+            .store
+            .update_product_alias(world.product_alias_of("3").id(), |alias| alias.relink(None));
+
+        let reposted = usecase(&world)
+            .handle(
+                &clerk(&world),
+                RepostTicketRequest {
+                    id: ticket.id(),
+                    harvest_id: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(reposted.stock().status(), StockStatus::AwaitingLinks);
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
+    }
+
+    #[tokio::test]
+    async fn only_a_rejected_or_reverted_ticket_is_reposted() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &clerk(&world),
+                    RepostTicketRequest {
+                        id: ticket.id(),
+                        harvest_id: None
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "ticket_not_repostable",
+                ..
+            }))
+        ));
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_harvest_of_another_company_is_not_found() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &clerk(&world),
+                    RepostTicketRequest {
+                        id: ticket.id(),
+                        harvest_id: Some(Some(Uuid::now_v7())),
+                    },
+                )
+                .await,
+            Err(UseCaseError::NotFound("harvest"))
+        ));
+        assert_eq!(
+            world.store.ticket(ticket.id()).unwrap().stock().status(),
+            StockStatus::Rejected
+        );
+    }
+
+    #[tokio::test]
+    async fn requires_ticket_update_in_the_active_company() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+        let request = || RepostTicketRequest {
+            id: ticket.id(),
+            harvest_id: None,
+        };
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(&member(world.company_id, &["ticket:read"]), request())
+                .await,
+            Err(UseCaseError::Forbidden("ticket:update"))
+        ));
+        assert!(matches!(
+            usecase(&world)
+                .handle(&owner(Uuid::now_v7()), request())
+                .await,
+            Err(UseCaseError::NotFound("ticket"))
+        ));
+    }
+}

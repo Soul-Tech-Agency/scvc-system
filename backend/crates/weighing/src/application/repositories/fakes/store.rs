@@ -1,0 +1,172 @@
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
+use uuid::Uuid;
+
+use crate::enterprise::entities::discount_alias::DiscountAlias;
+use crate::enterprise::entities::participant_alias::ParticipantAlias;
+use crate::enterprise::entities::product_alias::ProductAlias;
+use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::entities::ticket::Ticket;
+
+#[derive(Default)]
+pub struct FakeStore {
+    pub(super) scales: Mutex<Vec<Scale>>,
+    pub(super) tickets: Mutex<Vec<Ticket>>,
+    pub(super) participant_aliases: Mutex<Vec<ParticipantAlias>>,
+    pub(super) product_aliases: Mutex<Vec<ProductAlias>>,
+    pub(super) discount_aliases: Mutex<Vec<DiscountAlias>>,
+    actions: Mutex<Vec<ActionPerformed>>,
+    events: Mutex<Vec<EventEnvelope>>,
+    inbox: Mutex<HashSet<(Uuid, &'static str)>>,
+}
+
+impl FakeStore {
+    pub fn with_scale(self, scale: Scale) -> Self {
+        self.scales.lock().unwrap().push(scale);
+        self
+    }
+
+    pub fn with_participant_alias(self, alias: ParticipantAlias) -> Self {
+        self.participant_aliases.lock().unwrap().push(alias);
+        self
+    }
+
+    pub fn with_product_alias(self, alias: ProductAlias) -> Self {
+        self.product_aliases.lock().unwrap().push(alias);
+        self
+    }
+
+    pub fn scale(&self, id: Uuid) -> Option<Scale> {
+        self.scales
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|scale| scale.id() == id)
+            .cloned()
+    }
+
+    pub fn ticket(&self, id: Uuid) -> Option<Ticket> {
+        self.tickets
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|ticket| ticket.id() == id)
+            .cloned()
+    }
+
+    pub fn tickets(&self) -> Vec<Ticket> {
+        self.tickets.lock().unwrap().clone()
+    }
+
+    pub fn participant_alias(&self, id: Uuid) -> Option<ParticipantAlias> {
+        self.participant_aliases
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|alias| alias.id() == id)
+            .cloned()
+    }
+
+    pub fn participant_aliases(&self) -> Vec<ParticipantAlias> {
+        self.participant_aliases.lock().unwrap().clone()
+    }
+
+    pub fn product_alias(&self, id: Uuid) -> Option<ProductAlias> {
+        self.product_aliases
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|alias| alias.id() == id)
+            .cloned()
+    }
+
+    pub fn product_aliases(&self) -> Vec<ProductAlias> {
+        self.product_aliases.lock().unwrap().clone()
+    }
+
+    pub fn discount_aliases(&self) -> Vec<DiscountAlias> {
+        self.discount_aliases.lock().unwrap().clone()
+    }
+
+    pub fn actions(&self) -> Vec<ActionPerformed> {
+        self.actions.lock().unwrap().clone()
+    }
+
+    pub fn events(&self) -> Vec<EventEnvelope> {
+        self.events.lock().unwrap().clone()
+    }
+
+    pub fn published<E: Event>(&self) -> Vec<E> {
+        self.events()
+            .iter()
+            .filter(|event| event.event_type == E::TYPE)
+            .map(|event| event.decode().unwrap())
+            .collect()
+    }
+
+    pub fn add_scale(&self, scale: Scale) {
+        self.scales.lock().unwrap().push(scale);
+    }
+
+    pub fn add_participant_alias(&self, alias: ParticipantAlias) {
+        self.participant_aliases.lock().unwrap().push(alias);
+    }
+
+    pub fn add_product_alias(&self, alias: ProductAlias) {
+        self.product_aliases.lock().unwrap().push(alias);
+    }
+
+    pub fn add_discount_alias(&self, alias: DiscountAlias) {
+        self.discount_aliases.lock().unwrap().push(alias);
+    }
+
+    pub fn update_scale(&self, id: Uuid, change: impl FnOnce(&mut Scale)) {
+        let mut scales = self.scales.lock().unwrap();
+        let scale = scales.iter_mut().find(|scale| scale.id() == id).unwrap();
+        change(scale);
+    }
+
+    pub fn update_ticket(&self, id: Uuid, change: impl FnOnce(&mut Ticket)) {
+        let mut tickets = self.tickets.lock().unwrap();
+        let ticket = tickets.iter_mut().find(|ticket| ticket.id() == id).unwrap();
+        change(ticket);
+    }
+
+    pub fn update_participant_alias(&self, id: Uuid, change: impl FnOnce(&mut ParticipantAlias)) {
+        let mut aliases = self.participant_aliases.lock().unwrap();
+        let alias = aliases.iter_mut().find(|alias| alias.id() == id).unwrap();
+        change(alias);
+    }
+
+    pub fn update_product_alias(&self, id: Uuid, change: impl FnOnce(&mut ProductAlias)) {
+        let mut aliases = self.product_aliases.lock().unwrap();
+        let alias = aliases.iter_mut().find(|alias| alias.id() == id).unwrap();
+        change(alias);
+    }
+
+    pub fn forget_writes(&self) {
+        self.actions.lock().unwrap().clear();
+        self.events.lock().unwrap().clear();
+    }
+
+    pub(super) fn record(&self, action: &ActionPerformed, events: &[EventEnvelope]) {
+        self.actions.lock().unwrap().push(action.clone());
+        self.events.lock().unwrap().extend(events.iter().cloned());
+    }
+
+    pub(super) fn first_entry(&self, entry: &InboxEntry) -> bool {
+        self.inbox
+            .lock()
+            .unwrap()
+            .insert((entry.event_id, entry.subscriber))
+    }
+
+    pub(super) fn forget_entry(&self, entry: &InboxEntry) {
+        self.inbox
+            .lock()
+            .unwrap()
+            .remove(&(entry.event_id, entry.subscriber));
+    }
+}

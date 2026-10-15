@@ -1,0 +1,136 @@
+use axum::Json;
+use axum::extract::State;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::WeighingState;
+use crate::application::usecases::AliasLabels;
+use crate::application::usecases::discount_alias::get::GetDiscountAliasRequest;
+use crate::application::usecases::discount_alias::list::ListDiscountAliasesRequest;
+use crate::enterprise::entities::discount_alias::DiscountAlias;
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DiscountAliasData {
+    id: Uuid,
+    scale_id: Uuid,
+    #[schema(required = true, example = "Balança da matriz")]
+    scale_name: Option<String>,
+    #[schema(example = "1")]
+    external_id: String,
+    #[schema(required = true, example = "Umidade")]
+    name: Option<String>,
+    created_at: DateTime<Utc>,
+}
+
+impl DiscountAliasData {
+    fn new(alias: &DiscountAlias, labels: &AliasLabels) -> Self {
+        Self {
+            id: alias.id(),
+            scale_id: alias.scale_id(),
+            scale_name: labels.scale_name(alias.scale_id()).map(str::to_string),
+            external_id: alias.external_id().to_string(),
+            name: alias.name().map(str::to_string),
+            created_at: alias.created_at(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DiscountAliasBody {
+    data: DiscountAliasData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DiscountAliasListBody {
+    data: Vec<DiscountAliasData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct DiscountAliasListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+    scale_id: Option<Uuid>,
+    #[param(example = "umidade")]
+    search: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/discount-aliases",
+    operation_id = "weighing_discount_alias_list",
+    tag = "weighing",
+    security(("session" = []), ("integration_key" = [])),
+    params(DiscountAliasListQuery),
+    responses(
+        (status = 200, description = "The discount kinds the company's scales sent, newest first (`created_at`, then `id`); `search` matches the name without accents or capitals", body = DiscountAliasListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `discount_alias:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page or search (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<DiscountAliasListQuery>,
+) -> Result<Json<DiscountAliasListBody>, UseCaseError> {
+    let response = usecases
+        .list_discount_aliases
+        .handle(
+            &actor,
+            ListDiscountAliasesRequest {
+                page: query.page,
+                per_page: query.per_page,
+                scale_id: query.scale_id,
+                search: query.search,
+            },
+        )
+        .await?;
+    Ok(Json(DiscountAliasListBody {
+        data: response
+            .data
+            .iter()
+            .map(|alias| DiscountAliasData::new(alias, &response.labels))
+            .collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/discount-aliases/{id}",
+    operation_id = "weighing_discount_alias_get",
+    tag = "weighing",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The discount alias's id")),
+    responses(
+        (status = 200, description = "The discount kind", body = DiscountAliasBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `discount_alias:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such discount kind in the company (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<DiscountAliasBody>, UseCaseError> {
+    let response = usecases
+        .get_discount_alias
+        .handle(&actor, GetDiscountAliasRequest { id })
+        .await?;
+    Ok(Json(DiscountAliasBody {
+        data: DiscountAliasData::new(&response.data, &response.labels),
+    }))
+}

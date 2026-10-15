@@ -1,0 +1,279 @@
+use std::sync::Arc;
+
+use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::stock_json;
+use crate::application::repositories::traits::ticket_repository::{StockAnswer, TicketRepository};
+use crate::application::usecases::require_system;
+use crate::enterprise::entities::ticket::Ticket;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StockResult {
+    Posted { movement_id: Uuid },
+    Rejected { code: String },
+    Reversed,
+    ReversalRejected { code: String },
+}
+
+pub struct ApplyStockResultRequest {
+    pub ticket_id: Uuid,
+    pub result: StockResult,
+    pub inbox: InboxEntry,
+}
+
+pub struct ApplyStockResultResponse {
+    pub data: Option<Ticket>,
+}
+
+pub struct ApplyStockResultUseCase {
+    ticket_repository: Arc<dyn TicketRepository>,
+}
+
+impl ApplyStockResultUseCase {
+    pub fn new(ticket_repository: Arc<dyn TicketRepository>) -> Self {
+        Self { ticket_repository }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: ApplyStockResultRequest,
+    ) -> Result<ApplyStockResultResponse, UseCaseError> {
+        require_system(actor)?;
+
+        let Some(mut ticket) = self
+            .ticket_repository
+            .find_any(actor.company_id(), request.ticket_id)
+            .await?
+        else {
+            self.ticket_repository.answer(&request.inbox, None).await?;
+            return Ok(ApplyStockResultResponse { data: None });
+        };
+        let before = stock_json(&ticket);
+        let changed = match &request.result {
+            StockResult::Posted { movement_id } => ticket.record_posted(*movement_id),
+            StockResult::Rejected { code } => ticket.record_rejected(code),
+            StockResult::Reversed => ticket.record_reversed(),
+            StockResult::ReversalRejected { code } => ticket.record_reversal_rejected(code),
+        };
+        if !changed {
+            self.ticket_repository.answer(&request.inbox, None).await?;
+            return Ok(ApplyStockResultResponse { data: None });
+        }
+
+        let action = ActionPerformed::new(
+            actor,
+            "weighing.ticket.apply_stock_result",
+            "ticket",
+            ticket.id(),
+        )
+        .before(before)
+        .after(stock_json(&ticket));
+        let applied = self
+            .ticket_repository
+            .answer(
+                &request.inbox,
+                Some(StockAnswer {
+                    ticket: &ticket,
+                    action: &action,
+                }),
+            )
+            .await?;
+
+        Ok(ApplyStockResultResponse {
+            data: applied.then_some(ticket),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::{World, inbox, owner, system};
+    use crate::enterprise::value_objects::stock_status::StockStatus;
+
+    fn usecase(world: &World) -> ApplyStockResultUseCase {
+        ApplyStockResultUseCase::new(world.store.clone())
+    }
+
+    async fn apply(world: &World, ticket: &Ticket, result: StockResult) -> Option<Ticket> {
+        usecase(world)
+            .handle(
+                &system(world.company_id),
+                ApplyStockResultRequest {
+                    ticket_id: ticket.id(),
+                    result,
+                    inbox: inbox("weighing.TicketStockPosted"),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+    }
+
+    #[tokio::test]
+    async fn a_posted_answer_keeps_the_movement_of_a_requested_ticket() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Requested).await;
+        let movement_id = Uuid::now_v7();
+
+        let posted = apply(&world, &ticket, StockResult::Posted { movement_id })
+            .await
+            .unwrap();
+
+        assert_eq!(posted.stock().status(), StockStatus::Posted);
+        assert_eq!(
+            world
+                .store
+                .ticket(ticket.id())
+                .unwrap()
+                .stock()
+                .movement_id(),
+            Some(movement_id)
+        );
+        let action = &world.store.actions()[0];
+        assert_eq!(action.action, "weighing.ticket.apply_stock_result");
+        assert_eq!(action.after.as_ref().unwrap()["stock_status"], "posted");
+    }
+
+    #[tokio::test]
+    async fn a_rejection_keeps_any_code_inventory_sends() {
+        for code in ["insufficient_stock", "invalid"] {
+            let world = World::new().linked();
+            let ticket = world.ticket_in(StockStatus::Requested).await;
+
+            apply(
+                &world,
+                &ticket,
+                StockResult::Rejected {
+                    code: code.to_string(),
+                },
+            )
+            .await
+            .unwrap();
+
+            let stored = world.store.ticket(ticket.id()).unwrap();
+            assert_eq!(stored.stock().status(), StockStatus::Rejected);
+            assert_eq!(stored.stock().rejection(), Some(code));
+        }
+    }
+
+    #[tokio::test]
+    async fn reversal_answers_end_reverted_or_back_in_the_stock() {
+        let world = World::new().linked();
+        let reversed = world.ticket_in(StockStatus::ReversalRequested).await;
+        apply(&world, &reversed, StockResult::Reversed)
+            .await
+            .unwrap();
+        let stored = world.store.ticket(reversed.id()).unwrap();
+        assert_eq!(stored.stock().status(), StockStatus::Reverted);
+        assert_eq!(stored.stock().movement_id(), None);
+
+        let world = World::new().linked();
+        let refused = world.ticket_in(StockStatus::ReversalRequested).await;
+        apply(
+            &world,
+            &refused,
+            StockResult::ReversalRejected {
+                code: "invalid".to_string(),
+            },
+        )
+        .await
+        .unwrap();
+        let stored = world.store.ticket(refused.id()).unwrap();
+        assert_eq!(stored.stock().status(), StockStatus::Posted);
+        assert_eq!(stored.stock().rejection(), Some("invalid"));
+    }
+
+    #[tokio::test]
+    async fn an_answer_out_of_its_waiting_status_is_ignored() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+
+        let ignored = apply(
+            &world,
+            &ticket,
+            StockResult::Rejected {
+                code: "insufficient_stock".to_string(),
+            },
+        )
+        .await;
+
+        assert!(ignored.is_none());
+        assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_same_answer_delivered_twice_applies_once() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Requested).await;
+        let request = || ApplyStockResultRequest {
+            ticket_id: ticket.id(),
+            result: StockResult::Posted {
+                movement_id: Uuid::nil(),
+            },
+            inbox: InboxEntry {
+                event_id: Uuid::nil(),
+                subscriber: "weighing.TicketStockPosted",
+            },
+        };
+
+        usecase(&world)
+            .handle(&system(world.company_id), request())
+            .await
+            .unwrap();
+        let again = usecase(&world)
+            .handle(&system(world.company_id), request())
+            .await
+            .unwrap();
+
+        assert!(again.data.is_none());
+        assert_eq!(world.store.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_answer_about_a_ticket_of_another_company_changes_nothing() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Requested).await;
+
+        let applied = usecase(&world)
+            .handle(
+                &system(Uuid::now_v7()),
+                ApplyStockResultRequest {
+                    ticket_id: ticket.id(),
+                    result: StockResult::Posted {
+                        movement_id: Uuid::now_v7(),
+                    },
+                    inbox: inbox("weighing.TicketStockPosted"),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(applied.data.is_none());
+        assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
+    }
+
+    #[tokio::test]
+    async fn only_the_system_applies_answers() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Requested).await;
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &owner(world.company_id),
+                    ApplyStockResultRequest {
+                        ticket_id: ticket.id(),
+                        result: StockResult::Reversed,
+                        inbox: inbox("weighing.TicketStockReversed"),
+                    },
+                )
+                .await,
+            Err(UseCaseError::Forbidden("system"))
+        ));
+    }
+}

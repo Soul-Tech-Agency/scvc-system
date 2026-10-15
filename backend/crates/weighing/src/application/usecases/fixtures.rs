@@ -1,0 +1,287 @@
+use std::collections::BTreeSet;
+use std::str::FromStr;
+use std::sync::Arc;
+
+use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
+use shared_kernel::events::InboxEntry;
+use shared_kernel::value_objects::PartnerType;
+use shared_kernel::{Actor, Caller};
+use uuid::Uuid;
+
+use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
+use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
+use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+use crate::application::repositories::fakes::store::FakeStore;
+use crate::application::usecases::ticket::register::{
+    ImportedCodeRequest, ImportedDiscountRequest, ImportedParticipantRequest,
+    RegisterTicketRequest, RegisterTicketUseCase,
+};
+use crate::application::usecases::ticket::{AliasReaders, TicketSources};
+use crate::enterprise::entities::participant_alias::ParticipantAlias;
+use crate::enterprise::entities::product_alias::ProductAlias;
+use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::participant_link::ParticipantLink;
+use crate::enterprise::value_objects::stock_status::StockStatus;
+
+pub fn owner(company_id: Uuid) -> Actor {
+    Actor::user(
+        Some(Uuid::now_v7()),
+        Uuid::now_v7(),
+        company_id,
+        true,
+        BTreeSet::new(),
+    )
+}
+
+pub fn member(company_id: Uuid, granted: &[&str]) -> Actor {
+    Actor::user(
+        Some(Uuid::now_v7()),
+        Uuid::now_v7(),
+        company_id,
+        false,
+        granted.iter().map(|value| value.to_string()).collect(),
+    )
+}
+
+pub fn integration(company_id: Uuid, granted: &[&str]) -> Actor {
+    Actor::integration(
+        Some(Uuid::now_v7()),
+        Uuid::now_v7(),
+        company_id,
+        granted.iter().map(|value| value.to_string()).collect(),
+    )
+}
+
+pub fn system(company_id: Uuid) -> Actor {
+    Actor::system(Some(Uuid::now_v7()), company_id)
+}
+
+pub fn system_caller() -> Caller {
+    Caller::system(Some(Uuid::now_v7()))
+}
+
+pub fn inbox(subscriber: &'static str) -> InboxEntry {
+    InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber,
+    }
+}
+
+pub fn moment(text: &str) -> DateTime<Utc> {
+    text.parse().unwrap()
+}
+
+pub fn decimal(text: &str) -> Decimal {
+    Decimal::from_str(text).unwrap()
+}
+
+pub fn scale(company_id: Uuid, name: &str) -> Scale {
+    Scale::new(company_id, name, Uuid::now_v7()).unwrap()
+}
+
+pub fn request(scale_id: Uuid) -> RegisterTicketRequest {
+    RegisterTicketRequest {
+        scale_id,
+        external_id: "9001".to_string(),
+        scale_code: "48213".to_string(),
+        direction: "inbound".to_string(),
+        tare_weight_kg: 15_000,
+        gross_weight_kg: 33_000,
+        first_weighing_at: moment("2026-10-13T14:20:00-03:00"),
+        second_weighing_at: moment("2026-10-13T14:55:00-03:00"),
+        tractor_plate: Some("abc-1d23".to_string()),
+        trailer_plates: vec!["DEF4G56".to_string()],
+        product: Some(ImportedCodeRequest {
+            external_id: "3".to_string(),
+            name: "SOJA".to_string(),
+        }),
+        participants: vec![
+            ImportedParticipantRequest {
+                partner_type: "producer".to_string(),
+                external_id: "15".to_string(),
+                name: "Marco".to_string(),
+            },
+            ImportedParticipantRequest {
+                partner_type: "driver".to_string(),
+                external_id: "7".to_string(),
+                name: "José".to_string(),
+            },
+        ],
+        discounts: vec![ImportedDiscountRequest {
+            external_id: "1".to_string(),
+            name: "Umidade".to_string(),
+            measured_value: Some(decimal("18.000")),
+            discount_percentage: Some(decimal("3")),
+            weight_kg: 540,
+        }],
+        third_party: false,
+    }
+}
+
+pub struct World {
+    pub company_id: Uuid,
+    pub scale: Scale,
+    pub store: Arc<FakeStore>,
+    pub marco: Uuid,
+    pub joao: Uuid,
+    pub soybean: Uuid,
+    pub diesel: Uuid,
+    pub harvest: Uuid,
+}
+
+impl World {
+    pub fn new() -> Self {
+        let company_id = Uuid::now_v7();
+        let scale = scale(company_id, "Balança da matriz");
+        Self {
+            company_id,
+            store: Arc::new(FakeStore::default().with_scale(scale.clone())),
+            scale,
+            marco: Uuid::now_v7(),
+            joao: Uuid::now_v7(),
+            soybean: Uuid::now_v7(),
+            diesel: Uuid::now_v7(),
+            harvest: Uuid::now_v7(),
+        }
+    }
+
+    pub fn linked(self) -> Self {
+        let mut product =
+            ProductAlias::new(self.company_id, self.scale.id(), "3", Some("SOJA")).unwrap();
+        product.relink(Some(self.soybean));
+        let mut producer = ParticipantAlias::new(
+            self.company_id,
+            self.scale.id(),
+            PartnerType::Producer,
+            "15",
+            Some("Marco"),
+        )
+        .unwrap();
+        producer
+            .relink(ParticipantLink::Partner(self.marco))
+            .unwrap();
+        let store = FakeStore::default()
+            .with_scale(self.scale.clone())
+            .with_product_alias(product)
+            .with_participant_alias(producer);
+        Self {
+            store: Arc::new(store),
+            ..self
+        }
+    }
+
+    pub fn partners(&self) -> FakePartnerDirectory {
+        FakePartnerDirectory::default()
+            .with(self.company_id, self.marco, "Marco Antonio da Silva")
+            .with(self.company_id, self.joao, "João da Silva")
+    }
+
+    pub fn products(&self) -> FakeProductCatalog {
+        FakeProductCatalog::default()
+            .with(self.company_id, self.soybean, "Soja", true)
+            .with(self.company_id, self.diesel, "Diesel S10", false)
+    }
+
+    pub fn harvests(&self) -> FakeHarvestCatalog {
+        FakeHarvestCatalog::default().with(self.company_id, self.harvest, "Soja 2025/26")
+    }
+
+    pub fn memberships(&self) -> FakeMembershipDirectory {
+        FakeMembershipDirectory::default()
+            .named(
+                self.company_id,
+                self.scale.responsible_user_id(),
+                "Ana Souza",
+            )
+            .allowing(
+                self.company_id,
+                self.scale.responsible_user_id(),
+                "ticket:read",
+            )
+    }
+
+    pub fn aliases(&self) -> AliasReaders {
+        AliasReaders {
+            products: self.store.clone(),
+            participants: self.store.clone(),
+            discounts: self.store.clone(),
+        }
+    }
+
+    pub fn sources(&self) -> TicketSources {
+        TicketSources {
+            scales: self.store.clone(),
+            aliases: self.aliases(),
+            partners: Arc::new(self.partners()),
+            products: Arc::new(self.products()),
+            harvests: Arc::new(self.harvests()),
+            memberships: Arc::new(self.memberships()),
+        }
+    }
+
+    pub fn request(&self) -> RegisterTicketRequest {
+        request(self.scale.id())
+    }
+
+    pub async fn import_request(&self, request: RegisterTicketRequest) -> Ticket {
+        RegisterTicketUseCase::new(self.store.clone(), self.sources())
+            .handle(&integration(self.company_id, &["ticket:create"]), request)
+            .await
+            .unwrap()
+            .data
+    }
+
+    pub async fn import(&self, actor: &Actor) -> Ticket {
+        RegisterTicketUseCase::new(self.store.clone(), self.sources())
+            .handle(actor, self.request())
+            .await
+            .unwrap()
+            .data
+    }
+
+    pub async fn ticket_in(&self, status: StockStatus) -> Ticket {
+        let ticket = self.import(&owner(self.company_id)).await;
+        assert_eq!(ticket.stock().status(), StockStatus::Requested);
+        self.store
+            .update_ticket(ticket.id(), |ticket| match status {
+                StockStatus::Requested => {}
+                StockStatus::Posted => {
+                    ticket.record_posted(Uuid::now_v7());
+                }
+                StockStatus::Rejected => {
+                    ticket.record_rejected("insufficient_stock");
+                }
+                StockStatus::ReversalRequested => {
+                    ticket.record_posted(Uuid::now_v7());
+                    ticket.revert().unwrap();
+                }
+                StockStatus::Reverted => {
+                    ticket.record_posted(Uuid::now_v7());
+                    ticket.revert().unwrap();
+                    ticket.record_reversed();
+                }
+                other => panic!("cannot drive a requested ticket to {other:?}"),
+            });
+        self.store.forget_writes();
+        self.store.ticket(ticket.id()).unwrap()
+    }
+
+    pub fn alias_of(&self, partner_type: PartnerType, code: &str) -> ParticipantAlias {
+        self.store
+            .participant_aliases()
+            .into_iter()
+            .find(|alias| alias.partner_type() == partner_type && alias.external_id() == code)
+            .unwrap()
+    }
+
+    pub fn product_alias_of(&self, code: &str) -> ProductAlias {
+        self.store
+            .product_aliases()
+            .into_iter()
+            .find(|alias| alias.external_id() == code)
+            .unwrap()
+    }
+}

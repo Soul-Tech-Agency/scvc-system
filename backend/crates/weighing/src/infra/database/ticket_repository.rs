@@ -1,0 +1,2245 @@
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
+use serde_json::Value;
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::value_objects::PartnerType;
+use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, inbox, outbox};
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use super::discount_alias_repository::DiscountAliasRow;
+use super::participant_alias_repository::ParticipantAliasRow;
+use super::product_alias_repository::ProductAliasRow;
+use super::{INBOX, corrupt, foreign_key_conflict, like_pattern};
+use crate::application::repositories::traits::ticket_repository::{
+    Admit, AwaitingScale, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
+};
+use crate::enterprise::entities::ticket::{
+    Discount, Participant, Ticket, TicketCorrection, TicketProduct, TicketRecord, TicketStock,
+};
+use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::stock_status::StockStatus;
+
+macro_rules! select_tickets {
+    () => {
+        "SELECT t.id, t.company_id, t.scale_id, t.external_id, t.scale_code, t.direction,
+                t.tare_weight_kg, t.gross_weight_kg, t.first_weighing_at, t.second_weighing_at,
+                t.tractor_plate, t.trailer_plates, t.third_party, t.sent_fingerprint, t.version,
+                t.created_at, t.deleted_at, k.stock_status, k.stock_movement_id, k.stock_rejection,
+                k.harvest_id, k.alerted_at
+         FROM weighing.tickets t
+         JOIN weighing.ticket_stock k ON k.ticket_id = t.id"
+    };
+}
+
+macro_rules! filter_tickets {
+    () => {
+        " WHERE t.company_id = $1 AND t.deleted_at IS NULL
+            AND ($2::uuid IS NULL OR t.scale_id = $2)
+            AND ($3::timestamptz IS NULL OR t.second_weighing_at >= $3)
+            AND ($4::timestamptz IS NULL OR t.second_weighing_at <= $4)
+            AND ($5::text IS NULL OR t.scale_code = $5)
+            AND ($6::text IS NULL OR t.direction = $6)
+            AND ($7::boolean IS NULL OR t.third_party = $7)
+            AND ($8::boolean IS NULL OR EXISTS (
+                  SELECT 1 FROM weighing.ticket_corrections c WHERE c.ticket_id = t.id) = $8)
+            AND ($9::text IS NULL OR k.stock_status = $9)
+            AND ($10::uuid IS NULL OR EXISTS (
+                  SELECT 1 FROM weighing.ticket_products p
+                  WHERE p.ticket_id = t.id AND p.alias_id = $10))
+            AND ($11::uuid IS NULL OR EXISTS (
+                  SELECT 1 FROM weighing.ticket_participants tp
+                  WHERE tp.ticket_id = t.id AND tp.alias_id = $11))
+            AND ($12::uuid IS NULL OR EXISTS (
+                  SELECT 1 FROM weighing.ticket_products p
+                  JOIN weighing.product_aliases pa ON pa.id = p.alias_id
+                  WHERE p.ticket_id = t.id AND pa.product_id = $12))
+            AND ($13::uuid IS NULL OR EXISTS (
+                  SELECT 1 FROM weighing.ticket_participants tp
+                  JOIN weighing.participant_aliases a ON a.id = tp.alias_id
+                  WHERE tp.ticket_id = t.id AND a.partner_id = $13
+                    AND ($14::text IS NULL OR tp.partner_type = $14)))
+            AND ($15::text IS NULL
+                 OR t.scale_code ILIKE $15 ESCAPE '\\'
+                 OR t.external_id ILIKE $15 ESCAPE '\\'
+                 OR ($16::text IS NOT NULL AND (
+                       t.tractor_plate LIKE $16
+                       OR EXISTS (SELECT 1 FROM unnest(t.trailer_plates) AS plate
+                                  WHERE plate LIKE $16)))
+                 OR EXISTS (
+                       SELECT 1 FROM weighing.ticket_participants tp
+                       JOIN weighing.participant_aliases a ON a.id = tp.alias_id
+                       WHERE tp.ticket_id = t.id
+                         AND (tp.name ILIKE $15 ESCAPE '\\'
+                              OR ($17::text IS NOT NULL AND a.normalized_name LIKE $17)))
+                 OR EXISTS (
+                       SELECT 1 FROM weighing.ticket_products p
+                       JOIN weighing.product_aliases pa ON pa.id = p.alias_id
+                       WHERE p.ticket_id = t.id
+                         AND (p.name ILIKE $15 ESCAPE '\\'
+                              OR ($17::text IS NOT NULL AND pa.normalized_name LIKE $17))))"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct TicketRow {
+    id: Uuid,
+    company_id: Uuid,
+    scale_id: Uuid,
+    external_id: String,
+    scale_code: String,
+    direction: String,
+    tare_weight_kg: i32,
+    gross_weight_kg: i32,
+    first_weighing_at: DateTime<Utc>,
+    second_weighing_at: DateTime<Utc>,
+    tractor_plate: Option<String>,
+    trailer_plates: Vec<String>,
+    third_party: bool,
+    sent_fingerprint: String,
+    version: i32,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+    stock_status: String,
+    stock_movement_id: Option<Uuid>,
+    stock_rejection: Option<String>,
+    harvest_id: Option<Uuid>,
+    alerted_at: Option<DateTime<Utc>>,
+}
+
+#[derive(sqlx::FromRow)]
+struct DiscountRow {
+    ticket_id: Uuid,
+    name: Option<String>,
+    alias_id: Uuid,
+    measured_value: Option<Decimal>,
+    discount_percentage: Option<Decimal>,
+    weight_kg: i32,
+}
+
+#[derive(sqlx::FromRow)]
+struct CorrectionRow {
+    ticket_id: Uuid,
+    corrected_at: DateTime<Utc>,
+    user_id: Uuid,
+    reason: String,
+    fields: Vec<String>,
+}
+
+#[derive(Default)]
+struct Children {
+    products: HashMap<Uuid, TicketProduct>,
+    participants: HashMap<Uuid, Vec<Participant>>,
+    discounts: HashMap<Uuid, Vec<Discount>>,
+    corrections: HashMap<Uuid, Vec<TicketCorrection>>,
+}
+
+impl TicketRow {
+    fn into_ticket(self, children: &mut Children) -> Result<Ticket, RepositoryError> {
+        let plate = |field: &'static str, text: &str| -> Result<Plate, RepositoryError> {
+            Plate::parse(field, text).map_err(corrupt)?.ok_or_else(|| {
+                corrupt(DomainError::Invalid {
+                    field,
+                    message: "Placa vazia.".to_string(),
+                })
+            })
+        };
+        Ticket::restore(TicketRecord {
+            id: self.id,
+            company_id: self.company_id,
+            scale_id: self.scale_id,
+            external_id: self.external_id,
+            scale_code: self.scale_code,
+            direction: self.direction.parse::<Direction>().map_err(corrupt)?,
+            tare_weight_kg: self.tare_weight_kg,
+            gross_weight_kg: self.gross_weight_kg,
+            first_weighing_at: self.first_weighing_at,
+            second_weighing_at: self.second_weighing_at,
+            tractor_plate: self
+                .tractor_plate
+                .as_deref()
+                .map(|text| plate("tractor_plate", text))
+                .transpose()?,
+            trailer_plates: self
+                .trailer_plates
+                .iter()
+                .map(|text| plate("trailer_plates", text))
+                .collect::<Result<_, _>>()?,
+            product: children.products.remove(&self.id),
+            participants: children.participants.remove(&self.id).unwrap_or_default(),
+            discounts: children.discounts.remove(&self.id).unwrap_or_default(),
+            third_party: self.third_party,
+            sent_fingerprint: self.sent_fingerprint,
+            corrections: children.corrections.remove(&self.id).unwrap_or_default(),
+            stock: TicketStock::restore(
+                self.stock_status.parse::<StockStatus>().map_err(corrupt)?,
+                self.stock_movement_id,
+                self.stock_rejection,
+                self.harvest_id,
+                self.alerted_at,
+            )
+            .map_err(corrupt)?,
+            created_at: self.created_at,
+            deleted_at: self.deleted_at,
+            version: self.version,
+        })
+        .map_err(corrupt)
+    }
+}
+
+async fn hydrate(
+    conn: &mut PgConnection,
+    rows: Vec<TicketRow>,
+) -> Result<Vec<Ticket>, RepositoryError> {
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let mut children = Children::default();
+
+    let products: Vec<(Uuid, Option<String>, Uuid)> = sqlx::query_as(
+        "SELECT ticket_id, name, alias_id FROM weighing.ticket_products WHERE ticket_id = ANY($1)",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (ticket_id, name, alias_id) in products {
+        children.products.insert(
+            ticket_id,
+            TicketProduct::new(name.as_deref(), alias_id).map_err(corrupt)?,
+        );
+    }
+
+    let participants: Vec<(Uuid, String, Option<String>, Uuid)> = sqlx::query_as(
+        "SELECT ticket_id, partner_type, name, alias_id FROM weighing.ticket_participants
+         WHERE ticket_id = ANY($1)",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (ticket_id, partner_type, name, alias_id) in participants {
+        let partner_type = partner_type.parse::<PartnerType>().map_err(corrupt)?;
+        children
+            .participants
+            .entry(ticket_id)
+            .or_default()
+            .push(Participant::new(partner_type, name.as_deref(), alias_id).map_err(corrupt)?);
+    }
+
+    let discounts: Vec<DiscountRow> = sqlx::query_as(
+        "SELECT ticket_id, name, alias_id, measured_value, discount_percentage, weight_kg
+         FROM weighing.ticket_discounts WHERE ticket_id = ANY($1)
+         ORDER BY ticket_id, position",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    for row in discounts {
+        children.discounts.entry(row.ticket_id).or_default().push(
+            Discount::new(
+                row.name.as_deref(),
+                row.alias_id,
+                row.measured_value,
+                row.discount_percentage,
+                row.weight_kg,
+            )
+            .map_err(corrupt)?,
+        );
+    }
+
+    let corrections: Vec<CorrectionRow> = sqlx::query_as(
+        "SELECT ticket_id, corrected_at, user_id, reason, fields
+         FROM weighing.ticket_corrections WHERE ticket_id = ANY($1)
+         ORDER BY ticket_id, corrected_at",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    for row in corrections {
+        children.corrections.entry(row.ticket_id).or_default().push(
+            TicketCorrection::restore(row.corrected_at, row.user_id, &row.reason, row.fields)
+                .map_err(corrupt)?,
+        );
+    }
+
+    rows.into_iter()
+        .map(|row| row.into_ticket(&mut children))
+        .collect()
+}
+
+async fn write_children(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "WITH products AS (DELETE FROM weighing.ticket_products WHERE ticket_id = $1),
+              participants AS (DELETE FROM weighing.ticket_participants WHERE ticket_id = $1)
+         DELETE FROM weighing.ticket_discounts WHERE ticket_id = $1",
+    )
+    .bind(ticket.id())
+    .execute(&mut *conn)
+    .await?;
+
+    if let Some(product) = ticket.product() {
+        sqlx::query(
+            "INSERT INTO weighing.ticket_products (ticket_id, name, alias_id) VALUES ($1, $2, $3)",
+        )
+        .bind(ticket.id())
+        .bind(product.name())
+        .bind(product.alias_id())
+        .execute(&mut *conn)
+        .await?;
+    }
+
+    let participants = ticket.participants();
+    if !participants.is_empty() {
+        sqlx::query(
+            "INSERT INTO weighing.ticket_participants (ticket_id, partner_type, name, alias_id)
+             SELECT $1, p.partner_type, p.name, p.alias_id
+             FROM UNNEST($2::text[], $3::text[], $4::uuid[]) AS p (partner_type, name, alias_id)",
+        )
+        .bind(ticket.id())
+        .bind(
+            participants
+                .iter()
+                .map(|participant| participant.partner_type().as_str())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            participants
+                .iter()
+                .map(Participant::name)
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            participants
+                .iter()
+                .map(Participant::alias_id)
+                .collect::<Vec<_>>(),
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+
+    let discounts = ticket.discounts();
+    if !discounts.is_empty() {
+        let positions: Vec<i16> = (0..discounts.len())
+            .map(|position| i16::try_from(position).unwrap_or(i16::MAX))
+            .collect();
+        sqlx::query(
+            "INSERT INTO weighing.ticket_discounts
+               (ticket_id, alias_id, position, name, measured_value, discount_percentage, weight_kg)
+             SELECT $1, d.alias_id, d.position, d.name, d.measured_value, d.discount_percentage,
+                    d.weight_kg
+             FROM UNNEST($2::uuid[], $3::int2[], $4::text[], $5::numeric[], $6::numeric[],
+                         $7::int4[])
+               AS d (alias_id, position, name, measured_value, discount_percentage, weight_kg)",
+        )
+        .bind(ticket.id())
+        .bind(discounts.iter().map(Discount::alias_id).collect::<Vec<_>>())
+        .bind(positions)
+        .bind(discounts.iter().map(Discount::name).collect::<Vec<_>>())
+        .bind(
+            discounts
+                .iter()
+                .map(Discount::measured_value)
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            discounts
+                .iter()
+                .map(Discount::discount_percentage)
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            discounts
+                .iter()
+                .map(Discount::weight_kg)
+                .collect::<Vec<_>>(),
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+
+    let corrections = ticket.corrections();
+    if !corrections.is_empty() {
+        sqlx::query(
+            "INSERT INTO weighing.ticket_corrections (ticket_id, corrected_at, user_id, reason, fields)
+             SELECT $1, c.corrected_at, c.user_id, c.reason,
+                    ARRAY(SELECT jsonb_array_elements_text(c.fields))
+             FROM UNNEST($2::timestamptz[], $3::uuid[], $4::text[], $5::jsonb[])
+               AS c (corrected_at, user_id, reason, fields)
+             ON CONFLICT (ticket_id, corrected_at) DO NOTHING",
+        )
+        .bind(ticket.id())
+        .bind(
+            corrections
+                .iter()
+                .map(TicketCorrection::corrected_at)
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            corrections
+                .iter()
+                .map(TicketCorrection::user_id)
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            corrections
+                .iter()
+                .map(TicketCorrection::reason)
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            corrections
+                .iter()
+                .map(|correction| Value::from(correction.fields().to_vec()))
+                .collect::<Vec<_>>(),
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn insert_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO weighing.tickets
+           (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
+            gross_weight_kg, discount_weight_kg, first_weighing_at, second_weighing_at,
+            tractor_plate, trailer_plates, third_party, sent_fingerprint, version, created_at,
+            deleted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
+    )
+    .bind(ticket.id())
+    .bind(ticket.company_id())
+    .bind(ticket.scale_id())
+    .bind(ticket.external_id())
+    .bind(ticket.scale_code())
+    .bind(ticket.direction().as_str())
+    .bind(ticket.tare_weight_kg())
+    .bind(ticket.gross_weight_kg())
+    .bind(ticket.discount_weight_kg())
+    .bind(ticket.first_weighing_at())
+    .bind(ticket.second_weighing_at())
+    .bind(ticket.tractor_plate().map(Plate::as_str))
+    .bind(plates(ticket))
+    .bind(ticket.third_party())
+    .bind(ticket.sent_fingerprint())
+    .bind(ticket.version())
+    .bind(ticket.created_at())
+    .bind(ticket.deleted_at())
+    .execute(&mut *conn)
+    .await?;
+    let stock = ticket.stock();
+    sqlx::query(
+        "INSERT INTO weighing.ticket_stock
+           (ticket_id, stock_status, stock_movement_id, stock_rejection, harvest_id, alerted_at)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(ticket.id())
+    .bind(stock.status().as_str())
+    .bind(stock.movement_id())
+    .bind(stock.rejection())
+    .bind(stock.harvest_id())
+    .bind(stock.alerted_at())
+    .execute(&mut *conn)
+    .await?;
+    write_children(conn, ticket).await
+}
+
+async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), RepositoryError> {
+    let updated = sqlx::query(
+        "UPDATE weighing.tickets
+         SET scale_code = $3, direction = $4, tare_weight_kg = $5, gross_weight_kg = $6,
+             discount_weight_kg = $7, first_weighing_at = $8, second_weighing_at = $9,
+             tractor_plate = $10, trailer_plates = $11, third_party = $12, deleted_at = $13,
+             version = version + 1
+         WHERE id = $1 AND company_id = $2 AND version = $14",
+    )
+    .bind(ticket.id())
+    .bind(ticket.company_id())
+    .bind(ticket.scale_code())
+    .bind(ticket.direction().as_str())
+    .bind(ticket.tare_weight_kg())
+    .bind(ticket.gross_weight_kg())
+    .bind(ticket.discount_weight_kg())
+    .bind(ticket.first_weighing_at())
+    .bind(ticket.second_weighing_at())
+    .bind(ticket.tractor_plate().map(Plate::as_str))
+    .bind(plates(ticket))
+    .bind(ticket.third_party())
+    .bind(ticket.deleted_at())
+    .bind(ticket.version())
+    .execute(&mut *conn)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err(RepositoryError::Conflict("weighing.tickets".to_string()));
+    }
+    let stock = ticket.stock();
+    sqlx::query(
+        "UPDATE weighing.ticket_stock
+         SET stock_status = $2, stock_movement_id = $3, stock_rejection = $4, harvest_id = $5,
+             alerted_at = $6
+         WHERE ticket_id = $1",
+    )
+    .bind(ticket.id())
+    .bind(stock.status().as_str())
+    .bind(stock.movement_id())
+    .bind(stock.rejection())
+    .bind(stock.harvest_id())
+    .bind(stock.alerted_at())
+    .execute(&mut *conn)
+    .await?;
+    write_children(conn, ticket).await
+}
+
+fn plates(ticket: &Ticket) -> Vec<&str> {
+    ticket.trailer_plates().iter().map(Plate::as_str).collect()
+}
+
+async fn resolve(
+    conn: &mut PgConnection,
+    candidates: &TicketAliases,
+) -> Result<TicketAliases, RepositoryError> {
+    let mut resolved = TicketAliases::default();
+    if let Some(candidate) = &candidates.product {
+        sqlx::query(
+            "INSERT INTO weighing.product_aliases AS a
+               (id, company_id, scale_id, external_id, name, normalized_name, product_id, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, NULL, $7)
+             ON CONFLICT (scale_id, external_id) DO UPDATE
+             SET name = EXCLUDED.name, normalized_name = EXCLUDED.normalized_name
+             WHERE EXCLUDED.name IS NOT NULL AND a.name IS DISTINCT FROM EXCLUDED.name",
+        )
+        .bind(candidate.id())
+        .bind(candidate.company_id())
+        .bind(candidate.scale_id())
+        .bind(candidate.external_id())
+        .bind(candidate.name())
+        .bind(candidate.normalized_name().as_str())
+        .bind(candidate.created_at())
+        .execute(&mut *conn)
+        .await?;
+        resolved.product = sqlx::query_as::<_, ProductAliasRow>(
+            "SELECT id, company_id, scale_id, external_id, name, product_id, created_at
+             FROM weighing.product_aliases WHERE scale_id = $1 AND external_id = $2",
+        )
+        .bind(candidate.scale_id())
+        .bind(candidate.external_id())
+        .fetch_optional(&mut *conn)
+        .await?
+        .map(ProductAliasRow::into_alias)
+        .transpose()?;
+    }
+
+    if let Some(first) = candidates.participants.first() {
+        let mut participants: Vec<_> = candidates.participants.iter().collect();
+        participants.sort_by(|left, right| {
+            (left.partner_type().as_str(), left.external_id())
+                .cmp(&(right.partner_type().as_str(), right.external_id()))
+        });
+        let types: Vec<&str> = participants
+            .iter()
+            .map(|alias| alias.partner_type().as_str())
+            .collect();
+        let codes: Vec<&str> = participants
+            .iter()
+            .map(|alias| alias.external_id())
+            .collect();
+        sqlx::query(
+            "INSERT INTO weighing.participant_aliases AS a
+               (id, company_id, scale_id, partner_type, external_id, name, normalized_name,
+                created_at)
+             SELECT c.id, $1, $2, c.partner_type, c.external_id, c.name, c.normalized_name,
+                    c.created_at
+             FROM UNNEST($3::uuid[], $4::text[], $5::text[], $6::text[], $7::text[],
+                         $8::timestamptz[])
+               WITH ORDINALITY AS c (id, partner_type, external_id, name, normalized_name,
+                                     created_at, position)
+             ORDER BY c.position
+             ON CONFLICT (scale_id, partner_type, external_id) DO UPDATE
+             SET name = EXCLUDED.name, normalized_name = EXCLUDED.normalized_name
+             WHERE EXCLUDED.name IS NOT NULL AND a.name IS DISTINCT FROM EXCLUDED.name",
+        )
+        .bind(first.company_id())
+        .bind(first.scale_id())
+        .bind(
+            participants
+                .iter()
+                .map(|alias| alias.id())
+                .collect::<Vec<_>>(),
+        )
+        .bind(&types)
+        .bind(&codes)
+        .bind(
+            participants
+                .iter()
+                .map(|alias| alias.name())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            participants
+                .iter()
+                .map(|alias| alias.normalized_name().as_str())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            participants
+                .iter()
+                .map(|alias| alias.created_at())
+                .collect::<Vec<_>>(),
+        )
+        .execute(&mut *conn)
+        .await?;
+        resolved.participants = sqlx::query_as::<_, ParticipantAliasRow>(
+            "SELECT id, company_id, scale_id, partner_type, external_id, name, partner_id,
+                    own_stock, created_at
+             FROM weighing.participant_aliases
+             WHERE scale_id = $1
+               AND (partner_type, external_id) IN (SELECT * FROM UNNEST($2::text[], $3::text[]))",
+        )
+        .bind(first.scale_id())
+        .bind(&types)
+        .bind(&codes)
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(ParticipantAliasRow::into_alias)
+        .collect::<Result<_, _>>()?;
+    }
+
+    if let Some(first) = candidates.discounts.first() {
+        let mut discounts: Vec<_> = candidates.discounts.iter().collect();
+        discounts.sort_by(|left, right| left.external_id().cmp(right.external_id()));
+        let codes: Vec<&str> = discounts.iter().map(|alias| alias.external_id()).collect();
+        sqlx::query(
+            "INSERT INTO weighing.discount_aliases AS a
+               (id, company_id, scale_id, external_id, name, normalized_name, created_at)
+             SELECT c.id, $1, $2, c.external_id, c.name, c.normalized_name, c.created_at
+             FROM UNNEST($3::uuid[], $4::text[], $5::text[], $6::text[], $7::timestamptz[])
+               WITH ORDINALITY AS c (id, external_id, name, normalized_name, created_at, position)
+             ORDER BY c.position
+             ON CONFLICT (scale_id, external_id) DO UPDATE
+             SET name = EXCLUDED.name, normalized_name = EXCLUDED.normalized_name
+             WHERE EXCLUDED.name IS NOT NULL AND a.name IS DISTINCT FROM EXCLUDED.name",
+        )
+        .bind(first.company_id())
+        .bind(first.scale_id())
+        .bind(discounts.iter().map(|alias| alias.id()).collect::<Vec<_>>())
+        .bind(&codes)
+        .bind(
+            discounts
+                .iter()
+                .map(|alias| alias.name())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            discounts
+                .iter()
+                .map(|alias| alias.normalized_name().as_str())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            discounts
+                .iter()
+                .map(|alias| alias.created_at())
+                .collect::<Vec<_>>(),
+        )
+        .execute(&mut *conn)
+        .await?;
+        resolved.discounts = sqlx::query_as::<_, DiscountAliasRow>(
+            "SELECT id, company_id, scale_id, external_id, name, created_at
+             FROM weighing.discount_aliases
+             WHERE scale_id = $1 AND external_id = ANY($2)",
+        )
+        .bind(first.scale_id())
+        .bind(&codes)
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(DiscountAliasRow::into_alias)
+        .collect::<Result<_, _>>()?;
+    }
+    Ok(resolved)
+}
+
+pub struct PgTicketRepository {
+    pool: PgPool,
+}
+
+impl PgTicketRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    async fn admit(
+        &self,
+        candidates: &TicketAliases,
+        admit: &Admit<'_>,
+    ) -> Result<Ticket, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let resolved = resolve(&mut tx, candidates).await?;
+        let admission = admit(&resolved).map_err(corrupt)?;
+        insert_ticket(&mut tx, &admission.ticket).await?;
+        outbox::enqueue(&mut tx, &admission.action, &admission.events).await?;
+        tx.commit().await?;
+        Ok(admission.ticket)
+    }
+
+    async fn fetch_one(
+        &self,
+        query: &'static str,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Ticket>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        let rows = sqlx::query_as::<_, TicketRow>(query)
+            .bind(company_id)
+            .bind(id)
+            .fetch_all(&mut *conn)
+            .await?;
+        Ok(hydrate(&mut conn, rows).await?.pop())
+    }
+}
+
+#[async_trait]
+impl TicketRepository for PgTicketRepository {
+    async fn find_by_id(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Ticket>, RepositoryError> {
+        self.fetch_one(
+            concat!(
+                select_tickets!(),
+                " WHERE t.company_id = $1 AND t.id = $2 AND t.deleted_at IS NULL"
+            ),
+            company_id,
+            id,
+        )
+        .await
+    }
+
+    async fn find_any(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Ticket>, RepositoryError> {
+        self.fetch_one(
+            concat!(select_tickets!(), " WHERE t.company_id = $1 AND t.id = $2"),
+            company_id,
+            id,
+        )
+        .await
+    }
+
+    async fn find_by_external_id(
+        &self,
+        company_id: Uuid,
+        scale_id: Uuid,
+        external_id: &str,
+    ) -> Result<Option<Ticket>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        let rows = sqlx::query_as::<_, TicketRow>(concat!(
+            select_tickets!(),
+            " WHERE t.company_id = $1 AND t.scale_id = $2 AND t.external_id = $3"
+        ))
+        .bind(company_id)
+        .bind(scale_id)
+        .bind(external_id)
+        .fetch_all(&mut *conn)
+        .await?;
+        Ok(hydrate(&mut conn, rows).await?.pop())
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &TicketFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Ticket>, RepositoryError> {
+        let direction = filter.direction.map(|direction| direction.as_str());
+        let stock_status = filter.stock_status.map(|status| status.as_str());
+        let partner_id = filter.partner.map(|partner| partner.partner_id);
+        let partner_type = filter
+            .partner
+            .and_then(|partner| partner.partner_type)
+            .map(|partner_type| partner_type.as_str());
+        let text = filter
+            .search
+            .as_ref()
+            .map(|search| like_pattern(&search.text));
+        let plate = filter
+            .search
+            .as_ref()
+            .and_then(|search| search.plate.as_deref())
+            .map(|plate| format!("%{plate}%"));
+        let name = filter
+            .search
+            .as_ref()
+            .and_then(|search| search.name.as_ref())
+            .map(|name| format!("%{}%", name.as_str()));
+
+        let mut conn = self.pool.acquire().await?;
+        let rows = sqlx::query_as::<_, TicketRow>(concat!(
+            select_tickets!(),
+            filter_tickets!(),
+            " ORDER BY t.second_weighing_at DESC, t.id DESC LIMIT $18 OFFSET $19"
+        ))
+        .bind(company_id)
+        .bind(filter.scale_id)
+        .bind(filter.period.from())
+        .bind(filter.period.to())
+        .bind(filter.scale_code.as_deref())
+        .bind(direction)
+        .bind(filter.third_party)
+        .bind(filter.corrected)
+        .bind(stock_status)
+        .bind(filter.product_alias_id)
+        .bind(filter.participant_alias_id)
+        .bind(filter.product_id)
+        .bind(partner_id)
+        .bind(partner_type)
+        .bind(text.as_deref())
+        .bind(plate.as_deref())
+        .bind(name.as_deref())
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&mut *conn)
+        .await?;
+        let total: i64 = sqlx::query_scalar(concat!(
+            "SELECT count(*) FROM weighing.tickets t
+             JOIN weighing.ticket_stock k ON k.ticket_id = t.id",
+            filter_tickets!()
+        ))
+        .bind(company_id)
+        .bind(filter.scale_id)
+        .bind(filter.period.from())
+        .bind(filter.period.to())
+        .bind(filter.scale_code.as_deref())
+        .bind(direction)
+        .bind(filter.third_party)
+        .bind(filter.corrected)
+        .bind(stock_status)
+        .bind(filter.product_alias_id)
+        .bind(filter.participant_alias_id)
+        .bind(filter.product_id)
+        .bind(partner_id)
+        .bind(partner_type)
+        .bind(text.as_deref())
+        .bind(plate.as_deref())
+        .bind(name.as_deref())
+        .fetch_one(&mut *conn)
+        .await?;
+        let items = hydrate(&mut conn, rows).await?;
+        Ok(Page { items, total })
+    }
+
+    async fn register(
+        &self,
+        candidates: &TicketAliases,
+        admit: &Admit<'_>,
+    ) -> Result<Ticket, RepositoryError> {
+        self.admit(candidates, admit)
+            .await
+            .map_err(foreign_key_conflict)
+    }
+
+    async fn save(
+        &self,
+        ticket: &Ticket,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        update_ticket(&mut tx, ticket).await?;
+        outbox::enqueue(&mut tx, action, events).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn answer(
+        &self,
+        entry: &InboxEntry,
+        change: Option<StockAnswer<'_>>,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !inbox::record(&mut tx, INBOX, entry).await? {
+            return Ok(false);
+        }
+        if let Some(change) = change {
+            update_ticket(&mut tx, change.ticket).await?;
+            outbox::enqueue(&mut tx, change.action, &[]).await?;
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn purge(
+        &self,
+        ticket: &Ticket,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let deleted = sqlx::query(
+            "DELETE FROM weighing.tickets t
+             WHERE t.id = $1 AND t.company_id = $2
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_stock k
+                 WHERE k.ticket_id = t.id
+                   AND k.stock_status IN ('requested', 'posted', 'reversal_requested'))",
+        )
+        .bind(ticket.id())
+        .bind(ticket.company_id())
+        .execute(&mut *tx)
+        .await?;
+        if deleted.rows_affected() != 1 {
+            return Err(RepositoryError::Conflict("weighing.tickets".to_string()));
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn awaiting_complete(
+        &self,
+        after: Option<TicketKey>,
+        limit: i64,
+    ) -> Result<Vec<TicketKey>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT t.company_id, t.id, t.second_weighing_at
+             FROM weighing.ticket_stock k
+             JOIN weighing.tickets t ON t.id = k.ticket_id
+             JOIN weighing.ticket_products p ON p.ticket_id = t.id
+             JOIN weighing.product_aliases pa ON pa.id = p.alias_id
+             JOIN weighing.ticket_participants tp
+               ON tp.ticket_id = t.id AND tp.partner_type = 'producer'
+             JOIN weighing.participant_aliases a ON a.id = tp.alias_id
+             WHERE k.stock_status = 'awaiting_links' AND t.deleted_at IS NULL
+               AND pa.product_id IS NOT NULL
+               AND (a.partner_id IS NOT NULL OR a.own_stock)
+               AND ($1::timestamptz IS NULL
+                    OR (t.second_weighing_at, t.id) > ($1::timestamptz, $2::uuid))
+             ORDER BY t.second_weighing_at, t.id
+             LIMIT $3",
+        )
+        .bind(after.map(|key| key.second_weighing_at))
+        .bind(after.map(|key| key.id))
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(company_id, id, second_weighing_at)| TicketKey {
+                company_id,
+                id,
+                second_weighing_at,
+            })
+            .collect())
+    }
+
+    async fn awaiting_alerts(
+        &self,
+        arrived_before: DateTime<Utc>,
+    ) -> Result<Vec<AwaitingScale>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid, String, Uuid, Vec<Uuid>)> = sqlx::query_as(
+            "SELECT t.company_id, t.scale_id, s.name, s.responsible_user_id,
+                    array_agg(t.id ORDER BY t.id)
+             FROM weighing.ticket_stock k
+             JOIN weighing.tickets t ON t.id = k.ticket_id
+             JOIN weighing.scales s ON s.id = t.scale_id
+             WHERE k.stock_status = 'awaiting_links' AND t.deleted_at IS NULL
+               AND t.created_at <= $1
+               AND (k.alerted_at IS NULL OR k.alerted_at <= $1)
+             GROUP BY t.company_id, t.scale_id, s.name, s.responsible_user_id
+             ORDER BY t.company_id, t.scale_id",
+        )
+        .bind(arrived_before)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(company_id, scale_id, scale_name, responsible_user_id, ticket_ids)| {
+                    AwaitingScale {
+                        company_id,
+                        scale_id,
+                        scale_name,
+                        responsible_user_id,
+                        ticket_ids,
+                    }
+                },
+            )
+            .collect())
+    }
+
+    async fn mark_alerted(
+        &self,
+        ticket_ids: &[Uuid],
+        at: DateTime<Utc>,
+        action: &ActionPerformed,
+        event: &EventEnvelope,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "WITH marked AS (
+               UPDATE weighing.ticket_stock SET alerted_at = $2
+               WHERE ticket_id = ANY($1) AND stock_status = 'awaiting_links'
+               RETURNING ticket_id)
+             UPDATE weighing.tickets t SET version = t.version + 1
+             FROM marked WHERE t.id = marked.ticket_id",
+        )
+        .bind(ticket_ids)
+        .bind(at)
+        .execute(&mut *tx)
+        .await?;
+        outbox::enqueue(&mut tx, action, std::slice::from_ref(event)).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use shared_kernel::value_objects::PartnerType;
+
+    use super::*;
+    use crate::application::repositories::traits::ticket_repository::{
+        PartnerFilter, TicketSearch,
+    };
+    use crate::application::usecases::fixtures::{integration, member, moment, owner};
+    use crate::application::usecases::ticket::register::{
+        ImportedParticipantRequest, RegisterTicketUseCase,
+    };
+    use crate::application::usecases::ticket::update::{UpdateTicketRequest, UpdateTicketUseCase};
+    use crate::enterprise::value_objects::period::Period;
+    use crate::infra::database::queries::find_tickets;
+    use crate::infra::database::testing::{PgWorld, action};
+
+    async fn correct(pg: &PgWorld, request: UpdateTicketRequest) -> Ticket {
+        UpdateTicketUseCase::new(pg.tickets(), pg.sources())
+            .handle(&member(pg.company_id(), &["ticket:update"]), request)
+            .await
+            .unwrap()
+            .data
+    }
+
+    async fn ids(pg: &PgWorld, filter: TicketFilter) -> Vec<Uuid> {
+        pg.tickets()
+            .list(
+                pg.company_id(),
+                &filter,
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap()
+            .items
+            .iter()
+            .map(Ticket::id)
+            .collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_corrected_ticket_comes_back_exactly_as_saved(pool: PgPool) {
+        let pg = PgWorld::new(pool).await;
+        let ticket = pg.import(pg.request()).await;
+
+        let corrected = correct(
+            &pg,
+            UpdateTicketRequest {
+                trailer_plates: Some(vec!["DEF4G56".to_string(), "GHI7J89".to_string()]),
+                third_party: Some(true),
+                ..UpdateTicketRequest::new(ticket.id(), "Faltou a segunda carreta.\nConferido.")
+            },
+        )
+        .await;
+        let again = correct(
+            &pg,
+            UpdateTicketRequest {
+                scale_code: Some("48299".to_string()),
+                ..UpdateTicketRequest::new(ticket.id(), "Código errado")
+            },
+        )
+        .await;
+
+        assert_eq!(pg.stored(ticket.id()).await, again.with_next_version());
+        assert_eq!(
+            corrected.corrections()[0].fields(),
+            ["trailer_plates", "third_party"]
+        );
+        let stored = pg.stored(ticket.id()).await;
+        assert_eq!(stored.corrections().len(), 2);
+        assert_eq!(
+            stored.discounts()[0].measured_value().unwrap().to_string(),
+            "18"
+        );
+        assert_eq!(stored.stock().status(), StockStatus::Skipped);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn codes_without_names_are_kept_and_named_later_but_never_unnamed(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let mut nameless = pg.request();
+        nameless.product = Some(
+            crate::application::usecases::ticket::register::ImportedCodeRequest {
+                external_id: "3".to_string(),
+                name: String::new(),
+            },
+        );
+        nameless.participants[0].name = " ".to_string();
+        nameless.discounts[0].name = String::new();
+        let first = pg.import(nameless).await;
+        let mut named = pg.request();
+        named.external_id = "9002".to_string();
+        pg.import(named).await;
+        let mut blank_again = pg.request();
+        blank_again.external_id = "9003".to_string();
+        blank_again.participants[0].name = String::new();
+        pg.import(blank_again).await;
+
+        let stored = pg.stored(first.id()).await;
+        assert_eq!(stored, first);
+        assert_eq!(stored.product().unwrap().name(), None);
+        assert_eq!(
+            stored.participant(PartnerType::Producer).unwrap().name(),
+            None
+        );
+        assert_eq!(stored.discounts()[0].name(), None);
+        let names: Vec<(String, Option<String>, String)> = sqlx::query_as(
+            "SELECT 'product', name, normalized_name FROM weighing.product_aliases
+             UNION ALL SELECT partner_type, name, normalized_name FROM weighing.participant_aliases
+             UNION ALL SELECT 'discount', name, normalized_name FROM weighing.discount_aliases
+             ORDER BY 1",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            names,
+            [
+                (
+                    "discount".to_string(),
+                    Some("Umidade".to_string()),
+                    "umidade".to_string()
+                ),
+                (
+                    "driver".to_string(),
+                    Some("José".to_string()),
+                    "jose".to_string()
+                ),
+                (
+                    "producer".to_string(),
+                    Some("Marco".to_string()),
+                    "marco".to_string()
+                ),
+                (
+                    "product".to_string(),
+                    Some("SOJA".to_string()),
+                    "soja".to_string()
+                ),
+            ]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_same_ticket_sent_at_once_is_created_once_and_answered_to_every_send(pool: PgPool) {
+        let pg = Arc::new(PgWorld::new(pool.clone()).await);
+
+        let tasks: Vec<_> = (0..6)
+            .map(|_| {
+                let pg = pg.clone();
+                tokio::spawn(async move {
+                    RegisterTicketUseCase::new(pg.tickets(), pg.sources())
+                        .handle(
+                            &integration(pg.company_id(), &["ticket:create"]),
+                            pg.request(),
+                        )
+                        .await
+                })
+            })
+            .collect();
+        let mut created = 0;
+        let mut ids = Vec::new();
+        for task in tasks {
+            let response = task.await.unwrap().unwrap();
+            created += usize::from(response.created);
+            ids.push(response.data.id());
+        }
+
+        assert_eq!(created, 1);
+        assert!(ids.windows(2).all(|pair| pair[0] == pair[1]));
+        let counts: (i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM weighing.tickets),
+                    (SELECT count(*) FROM weighing.product_aliases),
+                    (SELECT count(*) FROM weighing.participant_aliases),
+                    (SELECT count(*) FROM weighing.discount_aliases)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(counts, (1, 1, 2, 1));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_new_name_renames_the_alias_but_a_conflicting_resend_renames_nothing(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        pg.import(pg.request()).await;
+        let mut renamed = pg.request();
+        renamed.external_id = "9002".to_string();
+        renamed.participants[0].name = "Marco Antônio".to_string();
+        let mut conflicting = pg.request();
+        conflicting.participants[0].name = "Outro Nome".to_string();
+
+        pg.import(renamed).await;
+        let refused = RegisterTicketUseCase::new(pg.tickets(), pg.sources())
+            .handle(&owner(pg.company_id()), conflicting)
+            .await;
+
+        assert!(refused.is_err());
+        let names: Vec<(String, String)> = sqlx::query_as(
+            "SELECT name, normalized_name FROM weighing.participant_aliases
+             WHERE partner_type = 'producer'",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            names,
+            [("Marco Antônio".to_string(), "marco antonio".to_string())]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_list_filters_and_searches_in_the_database(pool: PgPool) {
+        let pg = PgWorld::new(pool).await;
+        let first = pg.import(pg.request()).await;
+        let mut request = pg.request();
+        request.external_id = "9002".to_string();
+        request.scale_code = "48214".to_string();
+        request.second_weighing_at = moment("2026-10-14T09:12:00-03:00");
+        request.tractor_plate = Some("QWE4R56".to_string());
+        request.participants = vec![ImportedParticipantRequest {
+            partner_type: "producer".to_string(),
+            external_id: "87".to_string(),
+            name: "João Antônio".to_string(),
+        }];
+        let second = pg.import(request).await;
+        let mut request = pg.request();
+        request.external_id = "9003".to_string();
+        request.first_weighing_at = moment("2026-10-12T07:00:00-03:00");
+        request.second_weighing_at = moment("2026-10-12T08:00:00-03:00");
+        request.third_party = true;
+        let avulsa = pg.import(request).await;
+        pg.link().await;
+        correct(
+            &pg,
+            UpdateTicketRequest {
+                tractor_plate: Some(None),
+                ..UpdateTicketRequest::new(avulsa.id(), "Placa errada")
+            },
+        )
+        .await;
+        let producer_87 = second
+            .participant(PartnerType::Producer)
+            .unwrap()
+            .alias_id();
+
+        assert_eq!(
+            ids(&pg, TicketFilter::default()).await,
+            [second.id(), first.id(), avulsa.id()]
+        );
+        for (filter, expected) in [
+            (
+                TicketFilter {
+                    partner: Some(PartnerFilter {
+                        partner_id: pg.world.marco,
+                        partner_type: Some(PartnerType::Producer),
+                    }),
+                    ..TicketFilter::default()
+                },
+                vec![first.id(), avulsa.id()],
+            ),
+            (
+                TicketFilter {
+                    partner: Some(PartnerFilter {
+                        partner_id: pg.world.marco,
+                        partner_type: Some(PartnerType::Driver),
+                    }),
+                    ..TicketFilter::default()
+                },
+                vec![],
+            ),
+            (
+                TicketFilter {
+                    product_id: Some(pg.world.soybean),
+                    third_party: Some(false),
+                    ..TicketFilter::default()
+                },
+                vec![second.id(), first.id()],
+            ),
+            (
+                TicketFilter {
+                    corrected: Some(true),
+                    ..TicketFilter::default()
+                },
+                vec![avulsa.id()],
+            ),
+            (
+                TicketFilter {
+                    stock_status: Some(StockStatus::AwaitingLinks),
+                    ..TicketFilter::default()
+                },
+                vec![second.id(), first.id()],
+            ),
+            (
+                TicketFilter {
+                    participant_alias_id: Some(producer_87),
+                    ..TicketFilter::default()
+                },
+                vec![second.id()],
+            ),
+            (
+                TicketFilter {
+                    period: Period::new(
+                        Some(moment("2026-10-12T08:00:00-03:00")),
+                        Some(moment("2026-10-13T14:55:00-03:00")),
+                    )
+                    .unwrap(),
+                    ..TicketFilter::default()
+                },
+                vec![first.id(), avulsa.id()],
+            ),
+            (
+                TicketFilter {
+                    scale_code: Some("48214".to_string()),
+                    direction: Some(Direction::Inbound),
+                    scale_id: Some(pg.world.scale.id()),
+                    ..TicketFilter::default()
+                },
+                vec![second.id()],
+            ),
+            (
+                TicketFilter {
+                    search: Some(TicketSearch::new("qwe-4r5")),
+                    ..TicketFilter::default()
+                },
+                vec![second.id()],
+            ),
+            (
+                TicketFilter {
+                    search: Some(TicketSearch::new("joao antonio")),
+                    ..TicketFilter::default()
+                },
+                vec![second.id()],
+            ),
+            (
+                TicketFilter {
+                    search: Some(TicketSearch::new("9003")),
+                    ..TicketFilter::default()
+                },
+                vec![avulsa.id()],
+            ),
+            (
+                TicketFilter {
+                    search: Some(TicketSearch::new("%")),
+                    ..TicketFilter::default()
+                },
+                vec![],
+            ),
+        ] {
+            assert_eq!(ids(&pg, filter.clone()).await, expected, "{filter:?}");
+        }
+        let elsewhere = pg
+            .tickets()
+            .list(
+                Uuid::now_v7(),
+                &TicketFilter::default(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(elsewhere.total, 0);
+        let page = pg
+            .tickets()
+            .list(
+                pg.company_id(),
+                &TicketFilter::default(),
+                &PageRequest::new(Some(2), Some(2)).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(page.total, 3);
+        assert_eq!(page.items.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_ticket_changed_since_it_was_read_is_not_saved(pool: PgPool) {
+        let pg = PgWorld::new(pool).await;
+        let ticket = pg.import(pg.request()).await;
+        let stale = pg.stored(ticket.id()).await;
+        correct(
+            &pg,
+            UpdateTicketRequest {
+                tractor_plate: Some(None),
+                ..UpdateTicketRequest::new(ticket.id(), "Placa errada")
+            },
+        )
+        .await;
+        let mut removed = stale.clone();
+        removed.remove().unwrap();
+
+        assert!(matches!(
+            pg.tickets().save(&removed, &action(ticket.id()), &[]).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(!pg.stored(ticket.id()).await.is_removed());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purge_deletes_the_ticket_and_frees_its_id_but_never_one_in_the_stock(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = pg.import(pg.request()).await;
+        let mut request = pg.request();
+        request.external_id = "9002".to_string();
+        pg.link().await;
+        let in_stock = pg.import(request).await;
+        assert_eq!(in_stock.stock().status(), StockStatus::Requested);
+
+        pg.tickets()
+            .purge(&ticket, &action(ticket.id()))
+            .await
+            .unwrap();
+
+        assert!(
+            pg.tickets()
+                .find_any(pg.company_id(), ticket.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(matches!(
+            pg.tickets().purge(&in_stock, &action(in_stock.id())).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        let again = pg.import(pg.request()).await;
+        assert_ne!(again.id(), ticket.id());
+        let children: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM weighing.ticket_participants WHERE ticket_id = $1",
+        )
+        .bind(ticket.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(children, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_tickets_gives_other_modules_the_weights_plates_and_carrier(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let mut request = pg.request();
+        request.participants.push(ImportedParticipantRequest {
+            partner_type: "carrier".to_string(),
+            external_id: "30".to_string(),
+            name: "Transportes Alfa".to_string(),
+        });
+        let ticket = pg.import(request).await;
+        let carrier = pg.world.joao;
+        sqlx::query(
+            "UPDATE weighing.participant_aliases SET partner_id = $1 WHERE partner_type = 'carrier'",
+        )
+        .bind(carrier)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let removed = {
+            let mut request = pg.request();
+            request.external_id = "9002".to_string();
+            pg.import(request).await
+        };
+        let mut gone = removed.clone();
+        gone.remove().unwrap();
+        pg.tickets()
+            .save(&gone, &action(gone.id()), &[])
+            .await
+            .unwrap();
+
+        let found = find_tickets(&pool, pg.company_id(), &[ticket.id(), removed.id()])
+            .await
+            .unwrap();
+        let elsewhere = find_tickets(&pool, Uuid::now_v7(), &[ticket.id()])
+            .await
+            .unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].scale_code, "48213");
+        assert_eq!(found[0].direction, "inbound");
+        assert_eq!(found[0].net_weight_kg, 18_000);
+        assert_eq!(found[0].carrier_id, Some(carrier));
+        assert_eq!(found[0].tractor_plate.as_deref(), Some("ABC1D23"));
+        assert_eq!(found[0].trailer_plates, ["DEF4G56"]);
+        assert_eq!(found[0].second_weighing_at, ticket.second_weighing_at());
+        assert!(elsewhere.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod race_tests {
+    use std::sync::Arc;
+
+    use shared_kernel::events::{InboxEntry, TicketStockRequested};
+    use shared_kernel::{Actor, RepositoryError, UseCaseError};
+    use sqlx::PgPool;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::application::repositories::traits::scale_repository::ScaleRepository;
+    use crate::application::usecases::fixtures::{integration, member, system, system_caller};
+    use crate::application::usecases::ticket::apply_stock_result::{
+        ApplyStockResultRequest, ApplyStockResultUseCase, StockResult,
+    };
+    use crate::application::usecases::ticket::register::RegisterTicketUseCase;
+    use crate::application::usecases::ticket::remove::{RemoveTicketRequest, RemoveTicketUseCase};
+    use crate::application::usecases::ticket::request_stock::{
+        RequestTicketStockRequest, RequestTicketStockUseCase,
+    };
+    use crate::application::usecases::ticket::update::{UpdateTicketRequest, UpdateTicketUseCase};
+    use crate::infra::alias_readers;
+    use crate::infra::database::scale_repository::PgScaleRepository;
+    use crate::infra::database::testing::{PgWorld, RacingTickets, action, actions, published};
+    use crate::infra::jobs::request_ticket_stock;
+
+    const POSTED: &str = "weighing.TicketStockPosted";
+
+    fn clerk(pg: &PgWorld) -> Actor {
+        member(pg.company_id(), &["ticket:update", "ticket:delete"])
+    }
+
+    fn plate_correction(id: Uuid, plate: &str) -> UpdateTicketRequest {
+        UpdateTicketRequest {
+            tractor_plate: Some(Some(plate.to_string())),
+            ..UpdateTicketRequest::new(id, "Placa digitada errada")
+        }
+    }
+
+    async fn requested(pg: &PgWorld) -> Ticket {
+        let ticket = pg.import(pg.request()).await;
+        pg.link().await;
+        request_ticket_stock(pg.pool.clone(), None).await.unwrap();
+        let ticket = pg.stored(ticket.id()).await;
+        assert_eq!(ticket.stock().status(), StockStatus::Requested);
+        ticket
+    }
+
+    async fn correct_plate(pg: &PgWorld, id: Uuid, plate: &str) -> Result<Ticket, UseCaseError> {
+        UpdateTicketUseCase::new(pg.tickets(), pg.sources())
+            .handle(&clerk(pg), plate_correction(id, plate))
+            .await
+            .map(|response| response.data)
+    }
+
+    async fn answer_posted(
+        tickets: Arc<dyn TicketRepository>,
+        company_id: Uuid,
+        ticket_id: Uuid,
+        movement_id: Uuid,
+        entry: InboxEntry,
+    ) -> Result<Option<Ticket>, UseCaseError> {
+        ApplyStockResultUseCase::new(tickets)
+            .handle(
+                &system(company_id),
+                ApplyStockResultRequest {
+                    ticket_id,
+                    result: StockResult::Posted { movement_id },
+                    inbox: entry,
+                },
+            )
+            .await
+            .map(|response| response.data)
+    }
+
+    fn is_conflict<T>(result: &Result<T, UseCaseError>) -> bool {
+        matches!(
+            result,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        )
+    }
+
+    async fn inbox_rows(pool: &PgPool) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM weighing.inbox")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_correction_racing_a_stock_answer_is_refused_and_the_answer_stays(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = requested(&pg).await;
+        let movement_id = Uuid::now_v7();
+        let rival = {
+            let (tickets, company_id, id) = (pg.tickets(), pg.company_id(), ticket.id());
+            let entry = InboxEntry {
+                event_id: Uuid::now_v7(),
+                subscriber: POSTED,
+            };
+            async move {
+                answer_posted(tickets, company_id, id, movement_id, entry)
+                    .await
+                    .unwrap();
+            }
+        };
+
+        let refused =
+            UpdateTicketUseCase::new(RacingTickets::new(pg.tickets(), rival), pg.sources())
+                .handle(&clerk(&pg), plate_correction(ticket.id(), "XYZ9A87"))
+                .await;
+
+        assert!(is_conflict(&refused));
+        let stored = pg.stored(ticket.id()).await;
+        assert_eq!(stored.stock().status(), StockStatus::Posted);
+        assert_eq!(stored.stock().movement_id(), Some(movement_id));
+        assert!(!stored.is_corrected());
+        assert_eq!(stored.tractor_plate().unwrap().as_str(), "ABC1D23");
+        assert!(actions(&pool, "weighing.ticket.update").await.is_empty());
+
+        let retried = correct_plate(&pg, ticket.id(), "XYZ9A87").await.unwrap();
+        assert_eq!(retried.stock().status(), StockStatus::Posted);
+        assert_eq!(retried.stock().movement_id(), Some(movement_id));
+        assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_stock_answer_racing_a_correction_is_retried_and_keeps_the_correction(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = requested(&pg).await;
+        let movement_id = Uuid::now_v7();
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: POSTED,
+        };
+        let rival = {
+            let (tickets, sources, actor, id) =
+                (pg.tickets(), pg.sources(), clerk(&pg), ticket.id());
+            async move {
+                UpdateTicketUseCase::new(tickets, sources)
+                    .handle(&actor, plate_correction(id, "XYZ9A87"))
+                    .await
+                    .unwrap();
+            }
+        };
+
+        let first = answer_posted(
+            RacingTickets::new(pg.tickets(), rival),
+            pg.company_id(),
+            ticket.id(),
+            movement_id,
+            entry,
+        )
+        .await;
+
+        assert!(is_conflict(&first));
+        assert_eq!(inbox_rows(&pool).await, 0);
+        let waiting = pg.stored(ticket.id()).await;
+        assert_eq!(waiting.stock().status(), StockStatus::Requested);
+        assert!(waiting.is_corrected());
+
+        let retried = answer_posted(
+            pg.tickets(),
+            pg.company_id(),
+            ticket.id(),
+            movement_id,
+            entry,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let again = answer_posted(
+            pg.tickets(),
+            pg.company_id(),
+            ticket.id(),
+            movement_id,
+            entry,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(retried.stock().status(), StockStatus::Posted);
+        assert!(again.is_none());
+        let stored = pg.stored(ticket.id()).await;
+        assert_eq!(stored.stock().movement_id(), Some(movement_id));
+        assert_eq!(stored.tractor_plate().unwrap().as_str(), "XYZ9A87");
+        assert_eq!(stored.corrections().len(), 1);
+        assert_eq!(inbox_rows(&pool).await, 1);
+        assert_eq!(
+            actions(&pool, "weighing.ticket.apply_stock_result")
+                .await
+                .len(),
+            1
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_corrections_at_once_record_one_and_refuse_the_other(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = pg.import(pg.request()).await;
+        let rival = {
+            let (tickets, sources, actor, id) =
+                (pg.tickets(), pg.sources(), clerk(&pg), ticket.id());
+            async move {
+                UpdateTicketUseCase::new(tickets, sources)
+                    .handle(
+                        &actor,
+                        UpdateTicketRequest {
+                            scale_code: Some("48299".to_string()),
+                            ..UpdateTicketRequest::new(id, "Código errado")
+                        },
+                    )
+                    .await
+                    .unwrap();
+            }
+        };
+
+        let refused =
+            UpdateTicketUseCase::new(RacingTickets::new(pg.tickets(), rival), pg.sources())
+                .handle(&clerk(&pg), plate_correction(ticket.id(), "XYZ9A87"))
+                .await;
+
+        assert!(is_conflict(&refused));
+        let stored = pg.stored(ticket.id()).await;
+        assert_eq!(stored.corrections().len(), 1);
+        assert_eq!(stored.corrections()[0].fields(), ["scale_code"]);
+        assert_eq!(stored.tractor_plate().unwrap().as_str(), "ABC1D23");
+        assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removal_racing_the_stock_job_never_removes_a_ticket_in_the_stock(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = pg.import(pg.request()).await;
+        pg.link().await;
+        assert_eq!(ticket.stock().status(), StockStatus::AwaitingLinks);
+        let rival = {
+            let pool = pg.pool.clone();
+            async move {
+                request_ticket_stock(pool, None).await.unwrap();
+            }
+        };
+
+        let refused =
+            RemoveTicketUseCase::new(RacingTickets::new(pg.tickets(), rival), pg.sources())
+                .handle(&clerk(&pg), RemoveTicketRequest { id: ticket.id() })
+                .await;
+
+        assert!(is_conflict(&refused));
+        let stored = pg.stored(ticket.id()).await;
+        assert!(!stored.is_removed());
+        assert_eq!(stored.stock().status(), StockStatus::Requested);
+        assert_eq!(published::<TicketStockRequested>(&pool).await.len(), 1);
+        assert!(actions(&pool, "weighing.ticket.remove").await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_stock_job_leaves_a_ticket_a_user_changed_meanwhile_for_the_next_minute(
+        pool: PgPool,
+    ) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = pg.import(pg.request()).await;
+        pg.link().await;
+        let rival = {
+            let (tickets, sources, actor, id) =
+                (pg.tickets(), pg.sources(), clerk(&pg), ticket.id());
+            async move {
+                UpdateTicketUseCase::new(tickets, sources)
+                    .handle(&actor, plate_correction(id, "XYZ9A87"))
+                    .await
+                    .unwrap();
+            }
+        };
+
+        let first = RequestTicketStockUseCase::new(
+            RacingTickets::new(pg.tickets(), rival),
+            alias_readers(&pool),
+        )
+        .handle(&system_caller(), RequestTicketStockRequest)
+        .await
+        .unwrap();
+
+        assert!(first.data.is_empty());
+        let waiting = pg.stored(ticket.id()).await;
+        assert_eq!(waiting.stock().status(), StockStatus::AwaitingLinks);
+        assert!(waiting.is_corrected());
+        assert!(published::<TicketStockRequested>(&pool).await.is_empty());
+        assert_eq!(request_ticket_stock(pool.clone(), None).await.unwrap(), 1);
+        let stored = pg.stored(ticket.id()).await;
+        assert_eq!(stored.stock().status(), StockStatus::Requested);
+        assert_eq!(stored.tractor_plate().unwrap().as_str(), "XYZ9A87");
+        assert_eq!(published::<TicketStockRequested>(&pool).await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_ticket_arriving_for_a_scale_purged_meanwhile_is_a_conflict(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let rival = {
+            let (scale, pool) = (pg.world.scale.clone(), pg.pool.clone());
+            async move {
+                PgScaleRepository::new(pool)
+                    .purge(&scale, &action(scale.id()))
+                    .await
+                    .unwrap();
+            }
+        };
+
+        let refused =
+            RegisterTicketUseCase::new(RacingTickets::new(pg.tickets(), rival), pg.sources())
+                .handle(
+                    &integration(pg.company_id(), &["ticket:create"]),
+                    pg.request(),
+                )
+                .await;
+
+        assert!(is_conflict(&refused), "{:?}", refused.err());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_same_ticket_id_sent_with_different_data_at_once_is_created_once(pool: PgPool) {
+        let pg = Arc::new(PgWorld::new(pool.clone()).await);
+
+        let tasks: Vec<_> = (0..6)
+            .map(|index| {
+                let pg = pg.clone();
+                tokio::spawn(async move {
+                    let mut request = pg.request();
+                    request.gross_weight_kg += index;
+                    RegisterTicketUseCase::new(pg.tickets(), pg.sources())
+                        .handle(&integration(pg.company_id(), &["ticket:create"]), request)
+                        .await
+                })
+            })
+            .collect();
+        let mut created = 0;
+        let mut conflicts = 0;
+        for task in tasks {
+            match task.await.unwrap() {
+                Ok(response) => created += usize::from(response.created),
+                Err(UseCaseError::Conflict {
+                    code: "ticket_conflict",
+                    ..
+                }) => conflicts += 1,
+                Err(other) => panic!("expected ticket_conflict, got {other:?}"),
+            }
+        }
+
+        assert_eq!((created, conflicts), (1, 5));
+        let counts: (i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM weighing.tickets),
+                    (SELECT count(*) FROM weighing.product_aliases),
+                    (SELECT count(*) FROM weighing.participant_aliases),
+                    (SELECT count(*) FROM weighing.discount_aliases)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(counts, (1, 1, 2, 1));
+        assert_eq!(actions(&pool, "weighing.ticket.register").await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn different_tickets_sharing_new_codes_at_once_create_each_code_once(pool: PgPool) {
+        let pg = Arc::new(PgWorld::new(pool.clone()).await);
+
+        let tasks: Vec<_> = (0..8)
+            .map(|index| {
+                let pg = pg.clone();
+                tokio::spawn(async move {
+                    let mut request = pg.request();
+                    request.external_id = format!("{}", 9100 + index);
+                    request.product.as_mut().unwrap().name = format!("SOJA {index}");
+                    request.participants[0].name = format!("Marco {index}");
+                    request.discounts[0].name = format!("Umidade {index}");
+                    RegisterTicketUseCase::new(pg.tickets(), pg.sources())
+                        .handle(&integration(pg.company_id(), &["ticket:create"]), request)
+                        .await
+                })
+            })
+            .collect();
+        for task in tasks {
+            assert!(task.await.unwrap().unwrap().created);
+        }
+
+        let counts: (i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM weighing.tickets),
+                    (SELECT count(*) FROM weighing.product_aliases),
+                    (SELECT count(*) FROM weighing.participant_aliases),
+                    (SELECT count(*) FROM weighing.discount_aliases)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(counts, (8, 1, 2, 1));
+        let ticket_aliases: i64 = sqlx::query_scalar(
+            "SELECT count(DISTINCT alias_id) FROM weighing.ticket_participants
+             WHERE partner_type = 'producer'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(ticket_aliases, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_burst_of_imports_corrections_answers_and_jobs_ends_consistent(pool: PgPool) {
+        let pg = Arc::new(PgWorld::new(pool.clone()).await);
+        let mut tickets = Vec::new();
+        for index in 0..10 {
+            let mut request = pg.request();
+            request.external_id = format!("{}", 3000 + index);
+            tickets.push(pg.import(request).await.id());
+        }
+        pg.link().await;
+        request_ticket_stock(pool.clone(), None).await.unwrap();
+        let movements: Vec<Uuid> = tickets.iter().map(|_| Uuid::now_v7()).collect();
+
+        let mut tasks = Vec::new();
+        for (index, id) in tickets.iter().copied().enumerate() {
+            let (answering, correcting) = (pg.clone(), pg.clone());
+            let movement_id = movements[index];
+            tasks.push(tokio::spawn(async move {
+                let entry = InboxEntry {
+                    event_id: Uuid::now_v7(),
+                    subscriber: POSTED,
+                };
+                for _ in 0..50 {
+                    match answer_posted(
+                        answering.tickets(),
+                        answering.company_id(),
+                        id,
+                        movement_id,
+                        entry,
+                    )
+                    .await
+                    {
+                        Ok(_) => return Ok(()),
+                        Err(UseCaseError::Repository(RepositoryError::Conflict(_))) => continue,
+                        Err(error) => return Err(format!("answer: {error:?}")),
+                    }
+                }
+                Err("the answer never got through".to_string())
+            }));
+            tasks.push(tokio::spawn(async move {
+                for _ in 0..50 {
+                    match correct_plate(&correcting, id, "XYZ9A87").await {
+                        Ok(_) => return Ok(()),
+                        Err(UseCaseError::Repository(RepositoryError::Conflict(_))) => continue,
+                        Err(error) => return Err(format!("correction: {error:?}")),
+                    }
+                }
+                Err("the correction never got through".to_string())
+            }));
+        }
+        for index in 0..10 {
+            let importing = pg.clone();
+            tasks.push(tokio::spawn(async move {
+                let mut request = importing.request();
+                request.external_id = format!("{}", 4000 + index);
+                request.participants[0].name = format!("Marco {index}");
+                RegisterTicketUseCase::new(importing.tickets(), importing.sources())
+                    .handle(
+                        &integration(importing.company_id(), &["ticket:create"]),
+                        request,
+                    )
+                    .await
+                    .map(|_| ())
+                    .map_err(|error| format!("import: {error:?}"))
+            }));
+            let job = pool.clone();
+            tasks.push(tokio::spawn(async move {
+                request_ticket_stock(job, None)
+                    .await
+                    .map(|_| ())
+                    .map_err(|error| format!("job: {error:?}"))
+            }));
+        }
+        for task in tasks {
+            task.await.unwrap().unwrap();
+        }
+
+        for (index, id) in tickets.iter().enumerate() {
+            let stored = pg.stored(*id).await;
+            assert_eq!(stored.stock().status(), StockStatus::Posted, "{index}");
+            assert_eq!(
+                stored.stock().movement_id(),
+                Some(movements[index]),
+                "{index}"
+            );
+            assert_eq!(stored.corrections().len(), 1, "{index}");
+            assert_eq!(
+                stored.tractor_plate().unwrap().as_str(),
+                "XYZ9A87",
+                "{index}"
+            );
+        }
+        assert_eq!(inbox_rows(&pool).await, 10);
+        let counts: (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM weighing.tickets),
+                    (SELECT count(*) FROM weighing.participant_aliases),
+                    (SELECT count(*) FROM weighing.ticket_stock WHERE stock_status = 'requested')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(counts.0, 20);
+        assert_eq!(counts.1, 2);
+        assert_eq!(counts.2, 10);
+        assert_eq!(published::<TicketStockRequested>(&pool).await.len(), 20);
+    }
+}
+
+#[cfg(test)]
+mod resend_tests {
+    use shared_kernel::UseCaseError;
+    use shared_kernel::events::TicketStockRequested;
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{decimal, integration, member};
+    use crate::application::usecases::ticket::register::{
+        ImportedDiscountRequest, RegisterTicketRequest, RegisterTicketUseCase,
+    };
+    use crate::application::usecases::ticket::update::UpdateTicketUseCase;
+    use crate::application::usecases::ticket::update::{DiscountChoice, UpdateTicketRequest};
+    use crate::infra::database::testing::{PgWorld, action, actions, published};
+
+    async fn send(
+        pg: &PgWorld,
+        request: RegisterTicketRequest,
+    ) -> Result<(Ticket, bool), UseCaseError> {
+        RegisterTicketUseCase::new(pg.tickets(), pg.sources())
+            .handle(&integration(pg.company_id(), &["ticket:create"]), request)
+            .await
+            .map(|response| (response.data, response.created))
+    }
+
+    async fn tables(pool: &PgPool) -> (i64, i64, i64, i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM weighing.tickets),
+                    (SELECT count(*) FROM weighing.product_aliases),
+                    (SELECT count(*) FROM weighing.participant_aliases),
+                    (SELECT count(*) FROM weighing.discount_aliases),
+                    (SELECT count(*) FROM weighing.ticket_corrections)",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_resend_after_corrections_matches_the_first_send_or_the_current_data_only(
+        pool: PgPool,
+    ) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let first = pg.import(pg.request()).await;
+        pg.link().await;
+        let corrector = member(pg.company_id(), &["ticket:update"]);
+        UpdateTicketUseCase::new(pg.tickets(), pg.sources())
+            .handle(
+                &corrector,
+                UpdateTicketRequest {
+                    scale_code: Some("48299".to_string()),
+                    tractor_plate: Some(None),
+                    trailer_plates: Some(vec!["QWE4R56".to_string()]),
+                    discounts: Some(vec![DiscountChoice {
+                        alias_id: first.discounts()[0].alias_id(),
+                        measured_value: Some(decimal("17.5")),
+                        discount_percentage: Some(decimal("2.5")),
+                        weight_kg: 450,
+                    }]),
+                    ..UpdateTicketRequest::new(first.id(), "Dados conferidos na balança")
+                },
+            )
+            .await
+            .unwrap();
+        let corrected = pg.stored(first.id()).await;
+        let current = || {
+            let mut request = pg.request();
+            request.scale_code = "48299".to_string();
+            request.tractor_plate = None;
+            request.trailer_plates = vec!["qwe-4r56".to_string()];
+            request.discounts = vec![ImportedDiscountRequest {
+                external_id: "1".to_string(),
+                name: "Umidade".to_string(),
+                measured_value: Some(decimal("17.500")),
+                discount_percentage: Some(decimal("2.5")),
+                weight_kg: 450,
+            }];
+            request
+        };
+        let mut neither = current();
+        neither.discounts[0].weight_kg = 451;
+        let mut half = pg.request();
+        half.scale_code = "48299".to_string();
+        let before = tables(&pool).await;
+
+        let as_first_sent = send(&pg, pg.request()).await.unwrap();
+        let as_it_is_now = send(&pg, current()).await.unwrap();
+        let in_between = send(&pg, half).await;
+        let matching_neither = send(&pg, neither).await;
+
+        assert_eq!(as_first_sent, (corrected.clone(), false));
+        assert_eq!(as_it_is_now, (corrected.clone(), false));
+        for refused in [in_between, matching_neither] {
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::Conflict {
+                    code: "ticket_conflict",
+                    ..
+                })
+            ));
+        }
+        assert_eq!(tables(&pool).await, before);
+        assert_eq!(pg.stored(first.id()).await, corrected);
+        assert_eq!(actions(&pool, "weighing.ticket.register").await.len(), 1);
+        assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_resend_never_asks_the_stock_again_whatever_the_status(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let first = pg.import(pg.request()).await;
+        pg.link().await;
+        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
+            .await
+            .unwrap();
+
+        let again = send(&pg, pg.request()).await.unwrap();
+        let requested = published::<TicketStockRequested>(&pool).await;
+
+        assert!(!again.1);
+        assert_eq!(again.0.id(), first.id());
+        assert_eq!(requested.len(), 1);
+        assert_eq!(
+            pg.stored(first.id()).await.stock().status(),
+            StockStatus::Requested
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_resend_of_a_removed_ticket_conflicts_until_the_ticket_is_purged(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let first = pg.import(pg.request()).await;
+        let mut removed = first.clone();
+        removed.remove().unwrap();
+        pg.tickets()
+            .save(&removed, &action(first.id()), &[])
+            .await
+            .unwrap();
+
+        let refused = send(&pg, pg.request()).await;
+        pg.tickets()
+            .purge(&pg.stored(first.id()).await, &action(first.id()))
+            .await
+            .unwrap();
+        let fresh = send(&pg, pg.request()).await.unwrap();
+
+        match refused {
+            Err(UseCaseError::Conflict { code, message }) => {
+                assert_eq!(code, "ticket_conflict");
+                assert_eq!(
+                    message,
+                    "Este ticket foi removido do sistema e não pode ser recebido de novo."
+                );
+            }
+            other => panic!("expected ticket_conflict, got {:?}", other.err()),
+        }
+        assert!(fresh.1);
+        assert_ne!(fresh.0.id(), first.id());
+    }
+}
+
+#[cfg(test)]
+mod listing_tests {
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::infra::database::testing::PgWorld;
+
+    #[sqlx::test(migrations = false)]
+    async fn tickets_weighed_at_the_same_moment_page_without_repeating_or_vanishing(pool: PgPool) {
+        let pg = PgWorld::new(pool).await;
+        let mut expected = Vec::new();
+        for index in 0..5 {
+            let mut request = pg.request();
+            request.external_id = format!("{}", 6000 + index);
+            expected.push(pg.import(request).await.id());
+        }
+        expected.sort();
+        expected.reverse();
+
+        let mut listed = Vec::new();
+        for page in 1..=3 {
+            let found = pg
+                .tickets()
+                .list(
+                    pg.company_id(),
+                    &TicketFilter::default(),
+                    &PageRequest::new(Some(page), Some(2)).unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(found.total, 5);
+            listed.extend(found.items.iter().map(Ticket::id));
+        }
+
+        assert_eq!(listed, expected);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_list_filters_by_the_product_code_a_ticket_was_weighed_with(pool: PgPool) {
+        let pg = PgWorld::new(pool).await;
+        let soy = pg.import(pg.request()).await;
+        let mut request = pg.request();
+        request.external_id = "9002".to_string();
+        request.product = Some(
+            crate::application::usecases::ticket::register::ImportedCodeRequest {
+                external_id: "4".to_string(),
+                name: "MILHO".to_string(),
+            },
+        );
+        let corn = pg.import(request).await;
+        let mut without = pg.request();
+        without.external_id = "9003".to_string();
+        without.product = None;
+        pg.import(without).await;
+        let soy_alias = soy.product().unwrap().alias_id();
+        let corn_alias = corn.product().unwrap().alias_id();
+
+        let ids = |alias: Uuid| {
+            let tickets = pg.tickets();
+            let company_id = pg.company_id();
+            async move {
+                tickets
+                    .list(
+                        company_id,
+                        &TicketFilter {
+                            product_alias_id: Some(alias),
+                            ..TicketFilter::default()
+                        },
+                        &PageRequest::new(None, None).unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .items
+                    .iter()
+                    .map(Ticket::id)
+                    .collect::<Vec<_>>()
+            }
+        };
+
+        assert_eq!(ids(soy_alias).await, [soy.id()]);
+        assert_eq!(ids(corn_alias).await, [corn.id()]);
+        assert!(ids(Uuid::now_v7()).await.is_empty());
+    }
+}

@@ -1,10 +1,1576 @@
+mod discount_alias;
+mod participant_alias;
+mod product_alias;
+mod scale;
+mod ticket;
+
+use std::sync::Arc;
+
 use axum::Router;
+use axum::routing::{get, post};
+use serde::{Deserialize, Deserializer};
 use sqlx::PgPool;
-use utoipa::OpenApi;
+use utoipa::openapi::{Ref, RefOr};
+use utoipa::{Modify, OpenApi};
+
+use crate::application::ports::harvest_catalog::HarvestCatalog;
+use crate::application::ports::membership_directory::MembershipDirectory;
+use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::product_catalog::ProductCatalog;
+use crate::application::repositories::traits::discount_alias_repository::DiscountAliasRepository;
+use crate::application::repositories::traits::participant_alias_repository::ParticipantAliasRepository;
+use crate::application::repositories::traits::product_alias_repository::ProductAliasRepository;
+use crate::application::repositories::traits::scale_repository::ScaleRepository;
+use crate::application::repositories::traits::ticket_repository::TicketRepository;
+use crate::application::usecases::discount_alias::get::GetDiscountAliasUseCase;
+use crate::application::usecases::discount_alias::list::ListDiscountAliasesUseCase;
+use crate::application::usecases::participant_alias::get::GetParticipantAliasUseCase;
+use crate::application::usecases::participant_alias::list::ListParticipantAliasesUseCase;
+use crate::application::usecases::participant_alias::update::UpdateParticipantAliasUseCase;
+use crate::application::usecases::product_alias::get::GetProductAliasUseCase;
+use crate::application::usecases::product_alias::list::ListProductAliasesUseCase;
+use crate::application::usecases::product_alias::update::UpdateProductAliasUseCase;
+use crate::application::usecases::scale::get::GetScaleUseCase;
+use crate::application::usecases::scale::list::ListScalesUseCase;
+use crate::application::usecases::scale::purge::PurgeScaleUseCase;
+use crate::application::usecases::scale::register::RegisterScaleUseCase;
+use crate::application::usecases::scale::remove::RemoveScaleUseCase;
+use crate::application::usecases::scale::update::UpdateScaleUseCase;
+use crate::application::usecases::ticket::get::GetTicketUseCase;
+use crate::application::usecases::ticket::list::ListTicketsUseCase;
+use crate::application::usecases::ticket::purge::PurgeTicketUseCase;
+use crate::application::usecases::ticket::register::RegisterTicketUseCase;
+use crate::application::usecases::ticket::remove::RemoveTicketUseCase;
+use crate::application::usecases::ticket::repost::RepostTicketUseCase;
+use crate::application::usecases::ticket::revert::RevertTicketUseCase;
+use crate::application::usecases::ticket::update::UpdateTicketUseCase;
+use crate::infra::database::discount_alias_repository::PgDiscountAliasRepository;
+use crate::infra::database::participant_alias_repository::PgParticipantAliasRepository;
+use crate::infra::database::product_alias_repository::PgProductAliasRepository;
+use crate::infra::database::scale_repository::PgScaleRepository;
+use crate::infra::database::ticket_repository::PgTicketRepository;
+use crate::infra::ticket_sources;
+
+struct UseCases {
+    register_scale: RegisterScaleUseCase,
+    list_scales: ListScalesUseCase,
+    get_scale: GetScaleUseCase,
+    update_scale: UpdateScaleUseCase,
+    remove_scale: RemoveScaleUseCase,
+    purge_scale: PurgeScaleUseCase,
+    register_ticket: RegisterTicketUseCase,
+    list_tickets: ListTicketsUseCase,
+    get_ticket: GetTicketUseCase,
+    update_ticket: UpdateTicketUseCase,
+    remove_ticket: RemoveTicketUseCase,
+    purge_ticket: PurgeTicketUseCase,
+    repost_ticket: RepostTicketUseCase,
+    revert_ticket: RevertTicketUseCase,
+    list_participant_aliases: ListParticipantAliasesUseCase,
+    get_participant_alias: GetParticipantAliasUseCase,
+    update_participant_alias: UpdateParticipantAliasUseCase,
+    list_product_aliases: ListProductAliasesUseCase,
+    get_product_alias: GetProductAliasUseCase,
+    update_product_alias: UpdateProductAliasUseCase,
+    list_discount_aliases: ListDiscountAliasesUseCase,
+    get_discount_alias: GetDiscountAliasUseCase,
+}
+
+type WeighingState = axum::extract::State<Arc<UseCases>>;
+
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+pub fn router(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    products: Arc<dyn ProductCatalog>,
+    harvests: Arc<dyn HarvestCatalog>,
+    memberships: Arc<dyn MembershipDirectory>,
+) -> Router {
+    let sources = ticket_sources(
+        &pool,
+        partners.clone(),
+        products.clone(),
+        harvests,
+        memberships.clone(),
+    );
+    let scales: Arc<dyn ScaleRepository> = Arc::new(PgScaleRepository::new(pool.clone()));
+    let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool.clone()));
+    let participant_aliases: Arc<dyn ParticipantAliasRepository> =
+        Arc::new(PgParticipantAliasRepository::new(pool.clone()));
+    let product_aliases: Arc<dyn ProductAliasRepository> =
+        Arc::new(PgProductAliasRepository::new(pool.clone()));
+    let discount_aliases: Arc<dyn DiscountAliasRepository> =
+        Arc::new(PgDiscountAliasRepository::new(pool));
+
+    let usecases = UseCases {
+        register_scale: RegisterScaleUseCase::new(scales.clone(), memberships.clone()),
+        list_scales: ListScalesUseCase::new(scales.clone(), memberships.clone()),
+        get_scale: GetScaleUseCase::new(scales.clone(), memberships.clone()),
+        update_scale: UpdateScaleUseCase::new(scales.clone(), memberships.clone()),
+        remove_scale: RemoveScaleUseCase::new(scales.clone(), memberships.clone()),
+        purge_scale: PurgeScaleUseCase::new(scales.clone(), memberships),
+        register_ticket: RegisterTicketUseCase::new(tickets.clone(), sources.clone()),
+        list_tickets: ListTicketsUseCase::new(tickets.clone(), sources.clone()),
+        get_ticket: GetTicketUseCase::new(tickets.clone(), sources.clone()),
+        update_ticket: UpdateTicketUseCase::new(tickets.clone(), sources.clone()),
+        remove_ticket: RemoveTicketUseCase::new(tickets.clone(), sources.clone()),
+        purge_ticket: PurgeTicketUseCase::new(tickets.clone(), sources.clone()),
+        repost_ticket: RepostTicketUseCase::new(tickets.clone(), sources.clone()),
+        revert_ticket: RevertTicketUseCase::new(tickets, sources),
+        list_participant_aliases: ListParticipantAliasesUseCase::new(
+            participant_aliases.clone(),
+            scales.clone(),
+            partners.clone(),
+        ),
+        get_participant_alias: GetParticipantAliasUseCase::new(
+            participant_aliases.clone(),
+            scales.clone(),
+            partners.clone(),
+        ),
+        update_participant_alias: UpdateParticipantAliasUseCase::new(
+            participant_aliases,
+            scales.clone(),
+            partners,
+        ),
+        list_product_aliases: ListProductAliasesUseCase::new(
+            product_aliases.clone(),
+            scales.clone(),
+            products.clone(),
+        ),
+        get_product_alias: GetProductAliasUseCase::new(
+            product_aliases.clone(),
+            scales.clone(),
+            products.clone(),
+        ),
+        update_product_alias: UpdateProductAliasUseCase::new(
+            product_aliases,
+            scales.clone(),
+            products,
+        ),
+        list_discount_aliases: ListDiscountAliasesUseCase::new(
+            discount_aliases.clone(),
+            scales.clone(),
+        ),
+        get_discount_alias: GetDiscountAliasUseCase::new(discount_aliases, scales),
+    };
+
+    Router::new()
+        .route("/scales", post(scale::register).get(scale::list))
+        .route(
+            "/scales/{id}",
+            get(scale::get).patch(scale::update).delete(scale::remove),
+        )
+        .route("/scales/{id}/purge", post(scale::purge))
+        .route("/tickets", post(ticket::register).get(ticket::list))
+        .route(
+            "/tickets/{id}",
+            get(ticket::get)
+                .patch(ticket::update)
+                .delete(ticket::remove),
+        )
+        .route("/tickets/{id}/purge", post(ticket::purge))
+        .route("/tickets/{id}/repost", post(ticket::repost))
+        .route("/tickets/{id}/revert", post(ticket::revert))
+        .route("/participant-aliases", get(participant_alias::list))
+        .route(
+            "/participant-aliases/{id}",
+            get(participant_alias::get).patch(participant_alias::update),
+        )
+        .route("/product-aliases", get(product_alias::list))
+        .route(
+            "/product-aliases/{id}",
+            get(product_alias::get).patch(product_alias::update),
+        )
+        .route("/discount-aliases", get(discount_alias::list))
+        .route("/discount-aliases/{id}", get(discount_alias::get))
+        .with_state(Arc::new(usecases))
+}
 
 #[derive(OpenApi)]
+#[openapi(
+    paths(
+        scale::register,
+        scale::list,
+        scale::get,
+        scale::update,
+        scale::remove,
+        scale::purge,
+        ticket::register,
+        ticket::list,
+        ticket::get,
+        ticket::update,
+        ticket::remove,
+        ticket::purge,
+        ticket::repost,
+        ticket::revert,
+        participant_alias::list,
+        participant_alias::get,
+        participant_alias::update,
+        product_alias::list,
+        product_alias::get,
+        product_alias::update,
+        discount_alias::list,
+        discount_alias::get,
+    ),
+    components(schemas(
+        shared_kernel::value_objects::PartnerType,
+        scale::RegisterScaleBody,
+        scale::UpdateScaleBody,
+        scale::ScaleData,
+        scale::ScaleBody,
+        scale::ScaleListBody,
+        ticket::DirectionData,
+        ticket::StockStatusData,
+        ticket::ImportedCodeBody,
+        ticket::ImportedParticipantBody,
+        ticket::ImportedDiscountBody,
+        ticket::RegisterTicketBody,
+        ticket::ParticipantChoicesBody,
+        ticket::DiscountChoiceBody,
+        ticket::UpdateTicketBody,
+        ticket::RepostTicketBody,
+        ticket::TicketProductData,
+        ticket::TicketParticipantData,
+        ticket::TicketDiscountData,
+        ticket::TicketCorrectionData,
+        ticket::TicketData,
+        ticket::TicketBody,
+        ticket::TicketListBody,
+        participant_alias::UpdateParticipantAliasBody,
+        participant_alias::ParticipantAliasData,
+        participant_alias::ParticipantAliasBody,
+        participant_alias::ParticipantAliasListBody,
+        product_alias::UpdateProductAliasBody,
+        product_alias::ProductAliasData,
+        product_alias::ProductAliasBody,
+        product_alias::ProductAliasListBody,
+        discount_alias::DiscountAliasData,
+        discount_alias::DiscountAliasBody,
+        discount_alias::DiscountAliasListBody,
+    )),
+    modifiers(&ActiveCompanyHeader),
+    tags((name = "weighing", description = "Scales, scale tickets, their codes, and their stock"))
+)]
 pub struct ApiDoc;
 
-pub fn router(_pool: PgPool) -> Router {
-    Router::new()
+const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
+
+struct ActiveCompanyHeader;
+
+impl Modify for ActiveCompanyHeader {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        for item in openapi.paths.paths.values_mut() {
+            let operations = [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.patch,
+                &mut item.delete,
+            ];
+            for operation in operations.into_iter().flatten() {
+                operation
+                    .parameters
+                    .get_or_insert_with(Vec::new)
+                    .insert(0, RefOr::Ref(Ref::new(COMPANY_HEADER)));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeSet, HashSet};
+
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Method, Request, StatusCode};
+    use serde_json::{Value, json};
+    use shared_kernel::events::{EventEnvelope, TicketStockPosted, TicketStockRequested};
+    use shared_kernel::{Actor, Caller, CallerKind};
+    use tower::ServiceExt;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::application::usecases::fixtures::World;
+    use crate::infra::database::testing::{migrate, published};
+
+    enum As {
+        Owner,
+        Member(&'static [&'static str]),
+        Key(&'static [&'static str]),
+        Stranger,
+    }
+
+    struct Api {
+        router: Router,
+        world: World,
+        user_id: Uuid,
+    }
+
+    async fn api(pool: &PgPool) -> Api {
+        migrate(pool).await;
+        let world = World::new();
+        Api {
+            router: router(
+                pool.clone(),
+                Arc::new(world.partners()),
+                Arc::new(world.products()),
+                Arc::new(world.harvests()),
+                Arc::new(world.memberships()),
+            ),
+            user_id: Uuid::now_v7(),
+            world,
+        }
+    }
+
+    impl Api {
+        async fn call(
+            &self,
+            who: As,
+            method: Method,
+            uri: &str,
+            body: Option<Value>,
+        ) -> (StatusCode, Value) {
+            let mut request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("content-type", "application/json")
+                .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+                .unwrap();
+            let granted = |values: &[&str]| -> BTreeSet<String> {
+                values.iter().map(|value| value.to_string()).collect()
+            };
+            let (caller, actor) = match who {
+                As::Owner => (
+                    Caller::new(None, CallerKind::User(self.user_id)),
+                    Actor::user(
+                        None,
+                        self.user_id,
+                        self.world.company_id,
+                        true,
+                        BTreeSet::new(),
+                    ),
+                ),
+                As::Member(permissions) => (
+                    Caller::new(None, CallerKind::User(self.user_id)),
+                    Actor::user(
+                        None,
+                        self.user_id,
+                        self.world.company_id,
+                        false,
+                        granted(permissions),
+                    ),
+                ),
+                As::Key(permissions) => {
+                    let key_id = Uuid::now_v7();
+                    (
+                        Caller::new(None, CallerKind::Integration(key_id)),
+                        Actor::integration(
+                            None,
+                            key_id,
+                            self.world.company_id,
+                            granted(permissions),
+                        ),
+                    )
+                }
+                As::Stranger => (
+                    Caller::new(None, CallerKind::User(self.user_id)),
+                    Actor::user(None, self.user_id, Uuid::now_v7(), true, BTreeSet::new()),
+                ),
+            };
+            request.extensions_mut().insert(caller);
+            request.extensions_mut().insert(actor);
+            let response = self.router.clone().oneshot(request).await.unwrap();
+            let status = response.status();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (
+                status,
+                serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            )
+        }
+
+        async fn owner(
+            &self,
+            method: Method,
+            uri: &str,
+            body: Option<Value>,
+        ) -> (StatusCode, Value) {
+            self.call(As::Owner, method, uri, body).await
+        }
+
+        fn ticket(&self) -> Value {
+            json!({
+                "scale_id": self.world.scale.id(),
+                "external_id": "9001",
+                "scale_code": "48213",
+                "direction": "inbound",
+                "tare_weight_kg": 15000,
+                "gross_weight_kg": 33000,
+                "first_weighing_at": "2026-10-13T14:20:00-03:00",
+                "second_weighing_at": "2026-10-13T14:55:00-03:00",
+                "tractor_plate": "ABC-1D23",
+                "trailer_plates": ["DEF4G56"],
+                "product": { "external_id": "3", "name": "SOJA" },
+                "participants": [
+                    { "partner_type": "producer", "external_id": "15", "name": "Marco" },
+                    { "partner_type": "driver", "external_id": "7", "name": "José" }
+                ],
+                "discounts": [
+                    { "external_id": "1", "name": "Umidade", "measured_value": 18.0, "discount_percentage": "3", "weight_kg": 540 }
+                ]
+            })
+        }
+
+        async fn scale(&self) -> Value {
+            let (status, body) = self
+                .owner(
+                    Method::POST,
+                    "/scales",
+                    Some(json!({
+                        "name": "Balança da matriz",
+                        "responsible_user_id": self.world.scale.responsible_user_id()
+                    })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+            body["data"].clone()
+        }
+
+        async fn send(&self, scale_id: &Value, ticket: Value) -> (StatusCode, Value) {
+            let mut ticket = ticket;
+            ticket["scale_id"] = scale_id.clone();
+            self.call(
+                As::Key(&["ticket:create"]),
+                Method::POST,
+                "/tickets",
+                Some(ticket),
+            )
+            .await
+        }
+
+        async fn link(&self, ticket: &Value) {
+            let product = ticket["data"]["product"]["alias_id"].as_str().unwrap();
+            let producer = ticket["data"]["participants"][0]["alias_id"]
+                .as_str()
+                .unwrap();
+            let (status, body) = self
+                .owner(
+                    Method::PATCH,
+                    &format!("/product-aliases/{product}"),
+                    Some(json!({ "product_id": self.world.soybean })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["data"]["product_name"], "Soja");
+            let (status, body) = self
+                .owner(
+                    Method::PATCH,
+                    &format!("/participant-aliases/{producer}"),
+                    Some(json!({ "partner_id": self.world.marco })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["data"]["partner_name"], "Marco Antonio da Silva");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_scale_sends_a_ticket_that_reaches_the_stock_once_its_codes_are_linked(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+
+        let (status, created) = api.send(&scale["id"], api.ticket()).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert_eq!(created["data"]["stock_status"], "awaiting_links");
+        assert_eq!(created["data"]["tractor_plate"], "ABC1D23");
+        assert_eq!(created["data"]["net_weight_kg"], 18000);
+        assert_eq!(created["data"]["final_weight_kg"], 17460);
+        assert_eq!(created["data"]["discounts"][0]["measured_value"], "18");
+        assert_eq!(created["data"]["scale_name"], "Balança da matriz");
+        assert_eq!(created["data"]["scale_responsible_name"], "Ana Souza");
+        api.link(&created).await;
+        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
+            .await
+            .unwrap();
+        let id = created["data"]["id"].as_str().unwrap();
+
+        let (status, ticket) = api
+            .owner(Method::GET, &format!("/tickets/{id}"), None)
+            .await;
+        let (again, resent) = api.send(&scale["id"], api.ticket()).await;
+        let mut other = api.ticket();
+        other["gross_weight_kg"] = json!(33100);
+        let (conflict, error) = api.send(&scale["id"], other).await;
+        let (_, scales) = api.owner(Method::GET, "/scales", None).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(ticket["data"]["stock_status"], "requested");
+        assert_eq!(ticket["data"]["product"]["product_name"], "Soja");
+        assert_eq!(ticket["data"]["product"]["external_id"], "3");
+        assert_eq!(
+            ticket["data"]["participants"][0]["partner_name"],
+            "Marco Antonio da Silva"
+        );
+        assert_eq!(again, StatusCode::OK);
+        assert_eq!(resent["data"]["id"], ticket["data"]["id"]);
+        assert_eq!(conflict, StatusCode::CONFLICT);
+        assert_eq!(error["error"]["code"], "ticket_conflict");
+        assert!(scales["data"][0]["last_ticket_at"].is_string());
+        assert_eq!(published::<TicketStockRequested>(&pool).await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_ticket_with_blank_names_codes_and_odd_plates_is_never_refused(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut ticket = api.ticket();
+        ticket["tractor_plate"] = json!("abc.1234");
+        ticket["trailer_plates"] = json!([" - ", "def/4g56"]);
+        ticket["product"] = json!({ "external_id": "3" });
+        ticket["participants"] = json!([
+            { "partner_type": "producer", "external_id": "15", "name": null },
+            { "partner_type": "driver", "name": "José" }
+        ]);
+        ticket["discounts"] = json!([
+            { "external_id": "1", "weight_kg": 540 },
+            { "name": "Impureza", "weight_kg": 100 }
+        ]);
+
+        let (status, created) = api.send(&scale["id"], ticket).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let data = &created["data"];
+        assert_eq!(data["tractor_plate"], "ABC1234");
+        assert_eq!(data["trailer_plates"], json!(["DEF4G56"]));
+        assert!(data["product"]["name"].is_null());
+        assert_eq!(data["product"]["external_id"], "3");
+        assert_eq!(data["participants"].as_array().unwrap().len(), 1);
+        assert!(data["participants"][0]["name"].is_null());
+        assert_eq!(data["participants"][0]["external_id"], "15");
+        assert_eq!(data["discounts"].as_array().unwrap().len(), 1);
+        assert!(data["discounts"][0]["name"].is_null());
+        assert_eq!(data["final_weight_kg"], 17460);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_user_corrects_a_ticket_with_a_reason_and_the_list_marks_it(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, created) = api.send(&scale["id"], api.ticket()).await;
+        let id = created["data"]["id"].as_str().unwrap();
+        let uri = format!("/tickets/{id}");
+
+        let (corrected, body) = api
+            .call(
+                As::Member(&["ticket:update"]),
+                Method::PATCH,
+                &uri,
+                Some(json!({ "reason": "Placa digitada errada", "tractor_plate": "XYZ9A87" })),
+            )
+            .await;
+        let (missing, no_reason) = api
+            .owner(Method::PATCH, &uri, Some(json!({ "tractor_plate": null })))
+            .await;
+        let (unchanged, same) = api
+            .owner(
+                Method::PATCH,
+                &uri,
+                Some(json!({ "reason": "Nada", "tractor_plate": "XYZ9A87" })),
+            )
+            .await;
+        let (unknown, _) = api
+            .owner(
+                Method::PATCH,
+                &uri,
+                Some(json!({ "reason": "Trocar", "external_id": "1" })),
+            )
+            .await;
+        let (key, _) = api
+            .call(
+                As::Key(&["ticket:update"]),
+                Method::PATCH,
+                &uri,
+                Some(json!({ "reason": "Pela chave", "tractor_plate": null })),
+            )
+            .await;
+        let (_, marked) = api
+            .owner(Method::GET, "/tickets?corrected=true", None)
+            .await;
+        let (_, unmarked) = api
+            .owner(Method::GET, "/tickets?corrected=false", None)
+            .await;
+
+        assert_eq!(corrected, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["corrected"], true);
+        assert_eq!(
+            body["data"]["corrections"][0]["fields"],
+            json!(["tractor_plate"])
+        );
+        assert_eq!(
+            body["data"]["corrections"][0]["reason"],
+            "Placa digitada errada"
+        );
+        assert_eq!(missing, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(no_reason["error"]["field"], "reason");
+        assert_eq!(unchanged, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(same["error"]["code"], "ticket_unchanged");
+        assert_eq!(unknown, StatusCode::BAD_REQUEST);
+        assert_eq!(key, StatusCode::FORBIDDEN);
+        assert_eq!(marked["meta"]["total"], 1);
+        assert_eq!(unmarked["meta"]["total"], 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_third_party_weighing_stays_out_of_the_stock_until_a_user_unmarks_it(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, first) = api.send(&scale["id"], api.ticket()).await;
+        api.link(&first).await;
+        let mut avulsa = api.ticket();
+        avulsa["external_id"] = json!("9002");
+        avulsa["third_party"] = json!(true);
+
+        let (status, created) = api.send(&scale["id"], avulsa).await;
+        let id = created["data"]["id"].as_str().unwrap();
+        let (_, listed) = api
+            .owner(Method::GET, "/tickets?third_party=true", None)
+            .await;
+        let (_, unmarked) = api
+            .owner(
+                Method::PATCH,
+                &format!("/tickets/{id}"),
+                Some(json!({ "reason": "Não era avulsa", "third_party": false })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(created["data"]["third_party"], true);
+        assert_eq!(created["data"]["stock_status"], "skipped");
+        assert_eq!(listed["meta"]["total"], 1);
+        assert_eq!(listed["data"][0]["id"], created["data"]["id"]);
+        assert_eq!(unmarked["data"]["stock_status"], "requested");
+        let requested = published::<TicketStockRequested>(&pool).await;
+        assert_eq!(requested.len(), 1);
+        assert_eq!(requested[0].ticket_id.to_string(), id);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_posted_ticket_is_reverted_and_only_then_corrected_and_reposted(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, first) = api.send(&scale["id"], api.ticket()).await;
+        api.link(&first).await;
+        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
+            .await
+            .unwrap();
+        let id: Uuid = first["data"]["id"].as_str().unwrap().parse().unwrap();
+        let subscribers = crate::infra::events::subscribers(pool.clone());
+        let deliver = |event: EventEnvelope| {
+            let subscriber = subscribers
+                .iter()
+                .find(|subscriber| subscriber.event_type() == event.event_type)
+                .unwrap()
+                .clone();
+            async move { subscriber.handle(&event).await.unwrap() }
+        };
+        deliver(EventEnvelope::new(
+            &Caller::system(None),
+            &TicketStockPosted {
+                ticket_id: id,
+                company_id: api.world.company_id,
+                movement_id: Uuid::now_v7(),
+            },
+        ))
+        .await;
+        let uri = format!("/tickets/{id}");
+
+        let (in_stock, refused) = api
+            .owner(
+                Method::PATCH,
+                &uri,
+                Some(json!({ "reason": "Peso errado", "gross_weight_kg": 34000 })),
+            )
+            .await;
+        let (not_repostable, _) = api
+            .owner(Method::POST, &format!("{uri}/repost"), Some(json!({})))
+            .await;
+        let (reverted, reverting) = api
+            .owner(Method::POST, &format!("{uri}/revert"), None)
+            .await;
+
+        assert_eq!(in_stock, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused["error"]["code"], "ticket_in_stock");
+        assert_eq!(
+            refused["error"]["message"],
+            "Desfaça o lançamento do ticket no estoque antes de corrigir este campo."
+        );
+        assert_eq!(not_repostable, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reverted, StatusCode::OK);
+        assert_eq!(reverting["data"]["stock_status"], "reversal_requested");
+        assert_eq!(
+            published::<shared_kernel::events::TicketStockReversalRequested>(&pool)
+                .await
+                .len(),
+            1
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn another_company_never_reaches_the_scale_its_tickets_or_codes(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, ticket) = api.send(&scale["id"], api.ticket()).await;
+        let scale_id = scale["id"].as_str().unwrap();
+        let ticket_id = ticket["data"]["id"].as_str().unwrap();
+        let alias_id = ticket["data"]["product"]["alias_id"].as_str().unwrap();
+
+        for uri in [
+            format!("/scales/{scale_id}"),
+            format!("/tickets/{ticket_id}"),
+            format!("/product-aliases/{alias_id}"),
+        ] {
+            let (status, _) = api.call(As::Stranger, Method::GET, &uri, None).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        }
+        let (_, listed) = api.call(As::Stranger, Method::GET, "/tickets", None).await;
+        assert_eq!(listed["meta"]["total"], 0);
+        let mut elsewhere = api.ticket();
+        elsewhere["external_id"] = json!("777");
+        let (status, _) = api
+            .call(
+                As::Stranger,
+                Method::POST,
+                "/tickets",
+                Some({
+                    elsewhere["scale_id"] = scale["id"].clone();
+                    elsewhere
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn codes_are_listed_searched_and_linked_through_the_api(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        api.send(&scale["id"], api.ticket()).await;
+
+        let (_, unlinked) = api
+            .owner(
+                Method::GET,
+                "/participant-aliases?linked=false&partner_type=producer",
+                None,
+            )
+            .await;
+        let (_, products) = api
+            .owner(Method::GET, "/product-aliases?search=soja", None)
+            .await;
+        let (_, discounts) = api.owner(Method::GET, "/discount-aliases", None).await;
+        let producer = unlinked["data"][0]["id"].as_str().unwrap();
+        let (own, owned) = api
+            .owner(
+                Method::PATCH,
+                &format!("/participant-aliases/{producer}"),
+                Some(json!({ "own_stock": true })),
+            )
+            .await;
+        let product = products["data"][0]["id"].as_str().unwrap();
+        let (liters, not_kg) = api
+            .owner(
+                Method::PATCH,
+                &format!("/product-aliases/{product}"),
+                Some(json!({ "product_id": api.world.diesel })),
+            )
+            .await;
+        let (forbidden, _) = api
+            .call(
+                As::Member(&["product_alias:read"]),
+                Method::PATCH,
+                &format!("/product-aliases/{product}"),
+                Some(json!({ "product_id": null })),
+            )
+            .await;
+
+        assert_eq!(unlinked["meta"]["total"], 1);
+        assert_eq!(unlinked["data"][0]["scale_name"], "Balança da matriz");
+        assert_eq!(products["meta"]["total"], 1);
+        assert_eq!(discounts["data"][0]["name"], "Umidade");
+        assert_eq!(own, StatusCode::OK);
+        assert_eq!(owned["data"]["own_stock"], true);
+        assert_eq!(liters, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(not_kg["error"]["code"], "product_not_in_kilograms");
+        assert_eq!(forbidden, StatusCode::FORBIDDEN);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_scale_is_renamed_removed_and_purged_only_without_tickets(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let id = scale["id"].as_str().unwrap();
+        let uri = format!("/scales/{id}");
+
+        let (renamed, body) = api
+            .owner(Method::PATCH, &uri, Some(json!({ "name": "Balança nova" })))
+            .await;
+        let (unknown, _) = api
+            .owner(
+                Method::PATCH,
+                &uri,
+                Some(json!({ "company_id": Uuid::now_v7() })),
+            )
+            .await;
+        let (responsible, invalid) = api
+            .owner(
+                Method::PATCH,
+                &uri,
+                Some(json!({ "responsible_user_id": Uuid::now_v7() })),
+            )
+            .await;
+        api.send(&scale["id"], api.ticket()).await;
+        let (has_tickets, refused) = api.owner(Method::POST, &format!("{uri}/purge"), None).await;
+        let (removed, gone) = api.owner(Method::DELETE, &uri, None).await;
+        let (closed, _) = api
+            .send(&scale["id"], {
+                let mut ticket = api.ticket();
+                ticket["external_id"] = json!("9002");
+                ticket
+            })
+            .await;
+
+        assert_eq!(renamed, StatusCode::OK);
+        assert_eq!(body["data"]["name"], "Balança nova");
+        assert_eq!(unknown, StatusCode::BAD_REQUEST);
+        assert_eq!(responsible, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(invalid["error"]["code"], "invalid_responsible");
+        assert_eq!(has_tickets, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused["error"]["code"], "scale_has_tickets");
+        assert_eq!(removed, StatusCode::OK);
+        assert!(gone["data"]["deleted_at"].is_string());
+        assert_eq!(closed, StatusCode::NOT_FOUND);
+    }
+
+    fn spec() -> Value {
+        serde_json::to_value(ApiDoc::openapi()).unwrap()
+    }
+
+    #[test]
+    fn every_operation_has_a_unique_weighing_id_and_the_company_header() {
+        let spec = spec();
+        let mut ids = HashSet::new();
+        for (path, methods) in spec["paths"].as_object().unwrap() {
+            for (method, operation) in methods.as_object().unwrap() {
+                let id = operation["operationId"].as_str().unwrap();
+                assert!(id.starts_with("weighing_"), "{method} {path}: {id}");
+                assert!(ids.insert(id.to_string()), "{id} repeats");
+                assert_eq!(
+                    operation["parameters"][0]["$ref"], COMPANY_HEADER,
+                    "{method} {path}"
+                );
+                assert!(operation["responses"]["500"].is_object(), "{method} {path}");
+            }
+        }
+        assert_eq!(ids.len(), 22);
+    }
+
+    #[test]
+    fn always_present_nullable_fields_are_required_and_nullable() {
+        let spec = spec();
+        let expected: [(&str, &[&str]); 4] = [
+            (
+                "ScaleData",
+                &["responsible_name", "last_ticket_at", "deleted_at"],
+            ),
+            (
+                "TicketData",
+                &[
+                    "scale_name",
+                    "tractor_plate",
+                    "product",
+                    "stock_movement_id",
+                    "stock_rejection",
+                    "harvest_id",
+                    "harvest_name",
+                    "alerted_at",
+                    "deleted_at",
+                ],
+            ),
+            (
+                "TicketParticipantData",
+                &["name", "external_id", "partner_id", "partner_name"],
+            ),
+            ("ProductAliasData", &["name", "product_id", "product_name"]),
+        ];
+
+        for (name, fields) in expected {
+            let schema = &spec["components"]["schemas"][name];
+            let required = schema["required"].as_array().unwrap();
+            for field in fields {
+                assert!(
+                    required.contains(&json!(field)),
+                    "{name}.{field} is not required"
+                );
+                assert!(
+                    schema["properties"][field].to_string().contains("null"),
+                    "{name}.{field} is not nullable"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn only_users_correct_a_ticket_and_only_owners_purge() {
+        let spec = spec();
+        for (path, method) in [
+            ("/tickets/{id}", "patch"),
+            ("/tickets/{id}/purge", "post"),
+            ("/scales/{id}/purge", "post"),
+        ] {
+            assert_eq!(
+                spec["paths"][path][method]["security"],
+                json!([{ "session": [] }]),
+                "{method} {path}"
+            );
+        }
+    }
+
+    type Case = (
+        &'static str,
+        Box<dyn Fn(&mut Value)>,
+        StatusCode,
+        &'static str,
+    );
+
+    struct Seeded {
+        scale: String,
+        ticket: String,
+        product_alias: String,
+        producer_alias: String,
+        discount_alias: String,
+    }
+
+    async fn seeded(api: &Api) -> Seeded {
+        let scale = api.scale().await;
+        let (status, created) = api.send(&scale["id"], api.ticket()).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let data = &created["data"];
+        Seeded {
+            scale: scale["id"].as_str().unwrap().to_string(),
+            ticket: data["id"].as_str().unwrap().to_string(),
+            product_alias: data["product"]["alias_id"].as_str().unwrap().to_string(),
+            producer_alias: data["participants"][0]["alias_id"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+            discount_alias: data["discounts"][0]["alias_id"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_route_asks_for_its_own_permission(pool: PgPool) {
+        let api = api(&pool).await;
+        let seed = seeded(&api).await;
+        let Seeded {
+            scale,
+            ticket,
+            product_alias,
+            producer_alias,
+            discount_alias,
+        } = &seed;
+        let responsible = api.world.scale.responsible_user_id();
+        let routes: Vec<(&str, Method, String, Option<Value>)> = vec![
+            (
+                "scale:create",
+                Method::POST,
+                "/scales".to_string(),
+                Some(json!({ "name": "Outra", "responsible_user_id": responsible })),
+            ),
+            ("scale:read", Method::GET, "/scales".to_string(), None),
+            ("scale:read", Method::GET, format!("/scales/{scale}"), None),
+            (
+                "scale:update",
+                Method::PATCH,
+                format!("/scales/{scale}"),
+                Some(json!({ "name": "Renomeada" })),
+            ),
+            (
+                "ticket:create",
+                Method::POST,
+                "/tickets".to_string(),
+                Some({
+                    let mut body = api.ticket();
+                    body["scale_id"] = json!(scale);
+                    body["external_id"] = json!("7777");
+                    body
+                }),
+            ),
+            ("ticket:read", Method::GET, "/tickets".to_string(), None),
+            (
+                "ticket:read",
+                Method::GET,
+                format!("/tickets/{ticket}"),
+                None,
+            ),
+            (
+                "ticket:update",
+                Method::PATCH,
+                format!("/tickets/{ticket}"),
+                Some(json!({ "reason": "Placa errada", "tractor_plate": "XYZ9A87" })),
+            ),
+            (
+                "ticket:update",
+                Method::POST,
+                format!("/tickets/{ticket}/repost"),
+                Some(json!({})),
+            ),
+            (
+                "ticket:update",
+                Method::POST,
+                format!("/tickets/{ticket}/revert"),
+                None,
+            ),
+            (
+                "participant_alias:read",
+                Method::GET,
+                "/participant-aliases".to_string(),
+                None,
+            ),
+            (
+                "participant_alias:read",
+                Method::GET,
+                format!("/participant-aliases/{producer_alias}"),
+                None,
+            ),
+            (
+                "participant_alias:update",
+                Method::PATCH,
+                format!("/participant-aliases/{producer_alias}"),
+                Some(json!({ "own_stock": true })),
+            ),
+            (
+                "product_alias:read",
+                Method::GET,
+                "/product-aliases".to_string(),
+                None,
+            ),
+            (
+                "product_alias:read",
+                Method::GET,
+                format!("/product-aliases/{product_alias}"),
+                None,
+            ),
+            (
+                "product_alias:update",
+                Method::PATCH,
+                format!("/product-aliases/{product_alias}"),
+                Some(json!({ "product_id": null })),
+            ),
+            (
+                "discount_alias:read",
+                Method::GET,
+                "/discount-aliases".to_string(),
+                None,
+            ),
+            (
+                "discount_alias:read",
+                Method::GET,
+                format!("/discount-aliases/{discount_alias}"),
+                None,
+            ),
+            (
+                "ticket:delete",
+                Method::DELETE,
+                format!("/tickets/{ticket}"),
+                None,
+            ),
+            (
+                "scale:delete",
+                Method::DELETE,
+                format!("/scales/{scale}"),
+                None,
+            ),
+        ];
+
+        for (permission, method, uri, body) in routes {
+            let unrelated: &'static [&'static str] = if permission.starts_with("discount_alias") {
+                &["scale:read"]
+            } else {
+                &["discount_alias:read"]
+            };
+            let granted: &'static [&'static str] = crate::PERMISSIONS
+                .iter()
+                .find(|candidate| **candidate == permission)
+                .map(std::slice::from_ref)
+                .unwrap();
+            let (nobody, _) = api
+                .call(As::Member(&[]), method.clone(), &uri, body.clone())
+                .await;
+            let (unrelated, _) = api
+                .call(As::Member(unrelated), method.clone(), &uri, body.clone())
+                .await;
+            let (allowed, answer) = api
+                .call(As::Member(granted), method.clone(), &uri, body.clone())
+                .await;
+
+            assert_eq!(nobody, StatusCode::FORBIDDEN, "{method} {uri}");
+            assert_eq!(unrelated, StatusCode::FORBIDDEN, "{method} {uri}");
+            assert_ne!(allowed, StatusCode::FORBIDDEN, "{method} {uri}: {answer}");
+            assert_ne!(allowed, StatusCode::UNAUTHORIZED, "{method} {uri}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn only_owners_purge_whatever_permissions_a_user_or_a_key_holds(pool: PgPool) {
+        let api = api(&pool).await;
+        let seed = seeded(&api).await;
+        let everything: &'static [&'static str] = crate::PERMISSIONS;
+        let ticket_purge = format!("/tickets/{}/purge", seed.ticket);
+        let scale_purge = format!("/scales/{}/purge", seed.scale);
+
+        for uri in [&ticket_purge, &scale_purge] {
+            let (member, _) = api
+                .call(As::Member(everything), Method::POST, uri, None)
+                .await;
+            let (key, _) = api.call(As::Key(everything), Method::POST, uri, None).await;
+            assert_eq!(member, StatusCode::FORBIDDEN, "{uri}");
+            assert_eq!(key, StatusCode::FORBIDDEN, "{uri}");
+        }
+        let (stranger, _) = api
+            .call(As::Stranger, Method::POST, &ticket_purge, None)
+            .await;
+        let (owner, refused) = api.owner(Method::POST, &scale_purge, None).await;
+        let (_, still) = api
+            .owner(Method::GET, &format!("/tickets/{}", seed.ticket), None)
+            .await;
+
+        assert_eq!(stranger, StatusCode::NOT_FOUND);
+        assert_eq!(owner, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused["error"]["code"], "scale_has_tickets");
+        assert_eq!(still["data"]["id"], json!(seed.ticket));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_integration_key_sends_tickets_and_only_does_what_its_permissions_allow(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let seed = seeded(&api).await;
+        let uri = format!("/tickets/{}", seed.ticket);
+        let mut next = api.ticket();
+        next["scale_id"] = json!(seed.scale);
+        next["external_id"] = json!("7777");
+
+        let (sent, _) = api
+            .call(
+                As::Key(&["ticket:create"]),
+                Method::POST,
+                "/tickets",
+                Some(next.clone()),
+            )
+            .await;
+        let (resent, _) = api
+            .call(
+                As::Key(&["ticket:create"]),
+                Method::POST,
+                "/tickets",
+                Some(next),
+            )
+            .await;
+        let (no_create, _) = api
+            .call(
+                As::Key(&["ticket:read"]),
+                Method::POST,
+                "/tickets",
+                Some(api.ticket()),
+            )
+            .await;
+        let mut denied = Vec::new();
+        for (method, route, body) in [
+            (Method::GET, "/tickets".to_string(), None),
+            (Method::GET, uri.clone(), None),
+            (Method::DELETE, uri.clone(), None),
+            (Method::POST, format!("{uri}/revert"), None),
+            (Method::POST, format!("{uri}/repost"), Some(json!({}))),
+            (Method::GET, "/scales".to_string(), None),
+            (
+                Method::PATCH,
+                uri.clone(),
+                Some(json!({ "reason": "Pela chave", "tractor_plate": null })),
+            ),
+        ] {
+            let (status, _) = api
+                .call(As::Key(&["ticket:create"]), method.clone(), &route, body)
+                .await;
+            denied.push((method, route, status));
+        }
+        let (key_reverts, _) = api
+            .call(
+                As::Key(&["ticket:update"]),
+                Method::POST,
+                &format!("{uri}/revert"),
+                None,
+            )
+            .await;
+        let (key_corrects, _) = api
+            .call(
+                As::Key(crate::PERMISSIONS),
+                Method::PATCH,
+                &uri,
+                Some(json!({ "reason": "Pela chave", "tractor_plate": null })),
+            )
+            .await;
+
+        assert_eq!(sent, StatusCode::CREATED);
+        assert_eq!(resent, StatusCode::OK);
+        assert_eq!(no_create, StatusCode::FORBIDDEN);
+        for (method, route, status) in denied {
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {route}");
+        }
+        assert_eq!(key_reverts, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(key_corrects, StatusCode::FORBIDDEN);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn another_company_changes_nothing_through_any_route(pool: PgPool) {
+        let api = api(&pool).await;
+        let seed = seeded(&api).await;
+        let ticket = format!("/tickets/{}", seed.ticket);
+        let scale = format!("/scales/{}", seed.scale);
+        let attempts: Vec<(Method, String, Option<Value>)> = vec![
+            (
+                Method::PATCH,
+                ticket.clone(),
+                Some(json!({ "reason": "Invasão", "tractor_plate": "ZZZ9Z99" })),
+            ),
+            (Method::DELETE, ticket.clone(), None),
+            (Method::POST, format!("{ticket}/purge"), None),
+            (Method::POST, format!("{ticket}/repost"), Some(json!({}))),
+            (Method::POST, format!("{ticket}/revert"), None),
+            (
+                Method::PATCH,
+                scale.clone(),
+                Some(json!({ "name": "Invasora" })),
+            ),
+            (Method::DELETE, scale.clone(), None),
+            (Method::POST, format!("{scale}/purge"), None),
+            (
+                Method::PATCH,
+                format!("/participant-aliases/{}", seed.producer_alias),
+                Some(json!({ "own_stock": true })),
+            ),
+            (
+                Method::PATCH,
+                format!("/product-aliases/{}", seed.product_alias),
+                Some(json!({ "product_id": api.world.soybean })),
+            ),
+            (
+                Method::GET,
+                format!("/discount-aliases/{}", seed.discount_alias),
+                None,
+            ),
+            (
+                Method::GET,
+                format!("/participant-aliases/{}", seed.producer_alias),
+                None,
+            ),
+        ];
+
+        for (method, uri, body) in attempts {
+            let (status, answer) = api.call(As::Stranger, method.clone(), &uri, body).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}: {answer}");
+        }
+        for uri in [
+            "/tickets",
+            "/scales",
+            "/participant-aliases",
+            "/product-aliases",
+            "/discount-aliases",
+        ] {
+            let (_, listed) = api.call(As::Stranger, Method::GET, uri, None).await;
+            assert_eq!(listed["meta"]["total"], 0, "{uri}");
+        }
+
+        let (_, kept) = api.owner(Method::GET, &ticket, None).await;
+        let (_, scale_kept) = api.owner(Method::GET, &scale, None).await;
+        let (_, alias_kept) = api
+            .owner(
+                Method::GET,
+                &format!("/participant-aliases/{}", seed.producer_alias),
+                None,
+            )
+            .await;
+        assert_eq!(kept["data"]["tractor_plate"], "ABC1D23");
+        assert_eq!(kept["data"]["corrected"], false);
+        assert!(kept["data"]["deleted_at"].is_null());
+        assert_eq!(kept["data"]["stock_status"], "awaiting_links");
+        assert_eq!(scale_kept["data"]["name"], "Balança da matriz");
+        assert_eq!(alias_kept["data"]["own_stock"], false);
+        assert!(alias_kept["data"]["partner_id"].is_null());
+        let actions: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events
+             WHERE event_type = 'ActionPerformed'
+               AND payload->'payload'->>'action' <> ALL($1)",
+        )
+        .bind(vec!["weighing.scale.register", "weighing.ticket.register"])
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(actions, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_correction_never_reaches_a_code_of_another_company_or_scale(pool: PgPool) {
+        let api = api(&pool).await;
+        let seed = seeded(&api).await;
+        let ticket_uri = format!("/tickets/{}", seed.ticket);
+        let (_, other_scale) = api
+            .owner(
+                Method::POST,
+                "/scales",
+                Some(json!({
+                    "name": "Balança da filial",
+                    "responsible_user_id": api.world.scale.responsible_user_id()
+                })),
+            )
+            .await;
+        let (_, elsewhere) = api
+            .send(&other_scale["data"]["id"], {
+                let mut ticket = api.ticket();
+                ticket["external_id"] = json!("5001");
+                ticket
+            })
+            .await;
+        let foreign_product = elsewhere["data"]["product"]["alias_id"].clone();
+        let foreign_producer = elsewhere["data"]["participants"][0]["alias_id"].clone();
+        let foreign_discount = elsewhere["data"]["discounts"][0]["alias_id"].clone();
+
+        for body in [
+            json!({ "reason": "Outra balança", "product": foreign_product }),
+            json!({ "reason": "Outra balança", "participants": { "producer": foreign_producer } }),
+            json!({
+                "reason": "Outra balança",
+                "discounts": [{ "alias_id": foreign_discount, "weight_kg": 100 }]
+            }),
+            json!({ "reason": "Não existe", "product": Uuid::now_v7() }),
+        ] {
+            let (status, answer) = api.owner(Method::PATCH, &ticket_uri, Some(body)).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+            assert_eq!(answer["error"]["code"], "not_found");
+        }
+        let (_, kept) = api.owner(Method::GET, &ticket_uri, None).await;
+        assert_eq!(kept["data"]["corrected"], false);
+        assert_eq!(
+            kept["data"]["product"]["alias_id"],
+            json!(seed.product_alias)
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_import_refuses_what_the_contract_does_not_allow_and_stores_nothing(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let cases: Vec<Case> = vec![
+            (
+                "a time without an offset",
+                Box::new(|ticket| ticket["first_weighing_at"] = json!("2026-10-13T14:20:00")),
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+            ),
+            (
+                "a fractional weight",
+                Box::new(|ticket| ticket["gross_weight_kg"] = json!(33000.5)),
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+            ),
+            (
+                "a weight as text",
+                Box::new(|ticket| ticket["gross_weight_kg"] = json!("33000")),
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+            ),
+            (
+                "a missing required field",
+                Box::new(|ticket| {
+                    ticket.as_object_mut().unwrap().remove("scale_code");
+                }),
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+            ),
+            (
+                "an unknown direction",
+                Box::new(|ticket| ticket["direction"] = json!("entrada")),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid",
+            ),
+            (
+                "a gross weight below the tare",
+                Box::new(|ticket| ticket["gross_weight_kg"] = json!(14000)),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid",
+            ),
+            (
+                "a second weighing before the first",
+                Box::new(|ticket| {
+                    ticket["second_weighing_at"] = json!("2026-10-13T14:19:00-03:00")
+                }),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid",
+            ),
+            (
+                "discounts above the net weight",
+                Box::new(|ticket| ticket["discounts"][0]["weight_kg"] = json!(18001)),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid",
+            ),
+            (
+                "two producers",
+                Box::new(|ticket| {
+                    ticket["participants"].as_array_mut().unwrap().push(
+                        json!({ "partner_type": "producer", "external_id": "87", "name": "Outro" }),
+                    )
+                }),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid",
+            ),
+            (
+                "an unknown role",
+                Box::new(|ticket| ticket["participants"][0]["partner_type"] = json!("vizinho")),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid",
+            ),
+            (
+                "a percentage above one hundred",
+                Box::new(|ticket| ticket["discounts"][0]["discount_percentage"] = json!("100.5")),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid",
+            ),
+            (
+                "a name with a control character",
+                Box::new(|ticket| ticket["participants"][0]["name"] = json!("Marco\u{0}")),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid",
+            ),
+        ];
+
+        for (label, mutate, status, code) in cases {
+            let mut ticket = api.ticket();
+            mutate(&mut ticket);
+            let (actual, body) = api.send(&scale["id"], ticket).await;
+            assert_eq!(actual, status, "{label}: {body}");
+            assert_eq!(body["error"]["code"], code, "{label}: {body}");
+        }
+
+        let mut not_an_id = api.ticket();
+        not_an_id["scale_id"] = json!("balança");
+        let (status, body) = api
+            .call(
+                As::Key(&["ticket:create"]),
+                Method::POST,
+                "/tickets",
+                Some(not_an_id),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["error"]["code"], "bad_request");
+
+        let stored: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM weighing.tickets),
+                    (SELECT count(*) FROM weighing.product_aliases)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, (0, 0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn decimals_come_back_as_strings_without_trailing_zeros(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut ticket = api.ticket();
+        ticket["discounts"] = json!([
+            { "external_id": "1", "name": "Umidade", "measured_value": "18.500", "discount_percentage": 3.125, "weight_kg": 100 },
+            { "external_id": "2", "name": "Impureza", "measured_value": 0, "discount_percentage": "0.50", "weight_kg": 50 },
+            { "external_id": "3", "name": "Quebra", "weight_kg": 0 }
+        ]);
+
+        let (status, created) = api.send(&scale["id"], ticket).await;
+        let id = created["data"]["id"].as_str().unwrap();
+        let (_, fetched) = api
+            .owner(Method::GET, &format!("/tickets/{id}"), None)
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        for body in [&created, &fetched] {
+            let discounts = &body["data"]["discounts"];
+            let by_code = |code: &str| {
+                discounts
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|discount| discount["external_id"] == code)
+                    .unwrap()
+            };
+            assert_eq!(by_code("1")["measured_value"], "18.5");
+            assert_eq!(by_code("1")["discount_percentage"], "3.125");
+            assert_eq!(by_code("2")["measured_value"], "0");
+            assert_eq!(by_code("2")["discount_percentage"], "0.5");
+            assert!(by_code("3")["measured_value"].is_null());
+            assert!(by_code("3")["discount_percentage"].is_null());
+            assert_eq!(body["data"]["discount_weight_kg"], 150);
+            assert_eq!(body["data"]["final_weight_kg"], 17850);
+        }
+    }
+
+    #[test]
+    fn every_operation_documents_the_answers_its_usecase_can_give() {
+        let spec = spec();
+        for (path, methods) in spec["paths"].as_object().unwrap() {
+            for (method, operation) in methods.as_object().unwrap() {
+                let responses = operation["responses"].as_object().unwrap();
+                let documented = |status: &str| responses.contains_key(status);
+                for status in ["400", "401", "403", "500"] {
+                    assert!(documented(status), "{method} {path} lacks {status}");
+                }
+                if path.contains("{id}") {
+                    assert!(documented("404"), "{method} {path} lacks 404");
+                }
+                let refusing = matches!(method.as_str(), "post" | "patch")
+                    || (method == "delete" && path.starts_with("/tickets"));
+                let lists = method == "get" && !path.contains("{id}");
+                if refusing || lists {
+                    assert!(documented("422"), "{method} {path} lacks 422");
+                }
+                let changes_a_record = method != "get"
+                    && !(method == "post" && (path == "/tickets" || path == "/scales"));
+                if changes_a_record {
+                    assert!(documented("409"), "{method} {path} lacks 409");
+                }
+                let success = responses
+                    .keys()
+                    .filter(|status| status.starts_with('2'))
+                    .count();
+                assert!(success >= 1, "{method} {path} has no success");
+                for (status, response) in responses {
+                    assert!(
+                        response["content"]["application/json"]["schema"]["$ref"].is_string(),
+                        "{method} {path} {status} has no body schema"
+                    );
+                }
+                let security = operation["security"].as_array().unwrap();
+                assert!(!security.is_empty(), "{method} {path} has no security");
+            }
+        }
+    }
 }

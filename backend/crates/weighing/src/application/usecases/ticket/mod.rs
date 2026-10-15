@@ -1,0 +1,603 @@
+pub mod alert_awaiting;
+pub mod apply_stock_result;
+pub mod get;
+pub mod list;
+pub mod purge;
+pub mod register;
+pub mod remove;
+pub mod repost;
+pub mod request_stock;
+pub mod revert;
+pub mod update;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use shared_kernel::events::{EventEnvelope, TicketStockRequested};
+use shared_kernel::value_objects::PartnerType;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::unique;
+use crate::application::ports::harvest_catalog::HarvestCatalog;
+use crate::application::ports::membership_directory::MembershipDirectory;
+use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::product_catalog::ProductCatalog;
+use crate::application::repositories::traits::discount_alias_repository::DiscountAliasRepository;
+use crate::application::repositories::traits::participant_alias_repository::ParticipantAliasRepository;
+use crate::application::repositories::traits::product_alias_repository::ProductAliasRepository;
+use crate::application::repositories::traits::scale_repository::ScaleRepository;
+use crate::application::repositories::traits::ticket_repository::TicketAliases;
+use crate::enterprise::entities::discount_alias::DiscountAlias;
+use crate::enterprise::entities::participant_alias::ParticipantAlias;
+use crate::enterprise::entities::product_alias::ProductAlias;
+use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::entities::ticket::{StockRequest, Ticket, TicketLinks};
+use crate::enterprise::value_objects::participant_link::ParticipantLink;
+use crate::enterprise::value_objects::plate::Plate;
+
+#[derive(Clone)]
+pub struct AliasReaders {
+    pub products: Arc<dyn ProductAliasRepository>,
+    pub participants: Arc<dyn ParticipantAliasRepository>,
+    pub discounts: Arc<dyn DiscountAliasRepository>,
+}
+
+#[derive(Clone)]
+pub struct TicketSources {
+    pub scales: Arc<dyn ScaleRepository>,
+    pub aliases: AliasReaders,
+    pub partners: Arc<dyn PartnerDirectory>,
+    pub products: Arc<dyn ProductCatalog>,
+    pub harvests: Arc<dyn HarvestCatalog>,
+    pub memberships: Arc<dyn MembershipDirectory>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TicketAliasMap {
+    products: HashMap<Uuid, ProductAlias>,
+    participants: HashMap<Uuid, ParticipantAlias>,
+    discounts: HashMap<Uuid, DiscountAlias>,
+}
+
+impl TicketAliasMap {
+    pub fn from_aliases(aliases: &TicketAliases) -> Self {
+        Self {
+            products: aliases
+                .product
+                .iter()
+                .map(|alias| (alias.id(), alias.clone()))
+                .collect(),
+            participants: aliases
+                .participants
+                .iter()
+                .map(|alias| (alias.id(), alias.clone()))
+                .collect(),
+            discounts: aliases
+                .discounts
+                .iter()
+                .map(|alias| (alias.id(), alias.clone()))
+                .collect(),
+        }
+    }
+
+    pub async fn load(
+        readers: &AliasReaders,
+        company_id: Uuid,
+        tickets: &[&Ticket],
+    ) -> Result<Self, UseCaseError> {
+        let products = unique(
+            tickets
+                .iter()
+                .filter_map(|ticket| ticket.product().map(|product| product.alias_id())),
+        );
+        let participants = unique(tickets.iter().flat_map(|ticket| {
+            ticket
+                .participants()
+                .iter()
+                .map(|participant| participant.alias_id())
+        }));
+        let discounts = unique(tickets.iter().flat_map(|ticket| {
+            ticket
+                .discounts()
+                .iter()
+                .map(|discount| discount.alias_id())
+        }));
+        let mut map = Self::default();
+        if !products.is_empty() {
+            map.products = readers
+                .products
+                .find_many(company_id, &products)
+                .await?
+                .into_iter()
+                .map(|alias| (alias.id(), alias))
+                .collect();
+        }
+        if !participants.is_empty() {
+            map.participants = readers
+                .participants
+                .find_many(company_id, &participants)
+                .await?
+                .into_iter()
+                .map(|alias| (alias.id(), alias))
+                .collect();
+        }
+        if !discounts.is_empty() {
+            map.discounts = readers
+                .discounts
+                .find_many(company_id, &discounts)
+                .await?
+                .into_iter()
+                .map(|alias| (alias.id(), alias))
+                .collect();
+        }
+        Ok(map)
+    }
+
+    pub fn product(&self, id: Uuid) -> Option<&ProductAlias> {
+        self.products.get(&id)
+    }
+
+    pub fn participant(&self, id: Uuid) -> Option<&ParticipantAlias> {
+        self.participants.get(&id)
+    }
+
+    pub fn discount(&self, id: Uuid) -> Option<&DiscountAlias> {
+        self.discounts.get(&id)
+    }
+
+    fn participant_of(
+        &self,
+        ticket: &Ticket,
+        partner_type: PartnerType,
+    ) -> Option<&ParticipantAlias> {
+        ticket
+            .participant(partner_type)
+            .and_then(|participant| self.participant(participant.alias_id()))
+    }
+
+    pub fn links(&self, ticket: &Ticket) -> TicketLinks {
+        TicketLinks {
+            product_id: ticket
+                .product()
+                .and_then(|product| self.product(product.alias_id()))
+                .and_then(ProductAlias::product_id),
+            producer: self
+                .participant_of(ticket, PartnerType::Producer)
+                .map_or(ParticipantLink::Unlinked, ParticipantAlias::link),
+            customer_id: self
+                .participant_of(ticket, PartnerType::Customer)
+                .and_then(ParticipantAlias::partner_id),
+        }
+    }
+
+    pub fn partner_ids(&self, ticket: &Ticket) -> Vec<Uuid> {
+        unique(
+            ticket
+                .participants()
+                .iter()
+                .filter_map(|participant| self.participant(participant.alias_id()))
+                .filter_map(ParticipantAlias::partner_id),
+        )
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TicketLabels {
+    aliases: TicketAliasMap,
+    scales: HashMap<Uuid, Scale>,
+    products: HashMap<Uuid, String>,
+    partners: HashMap<Uuid, String>,
+    harvests: HashMap<Uuid, String>,
+    users: HashMap<Uuid, String>,
+}
+
+impl TicketLabels {
+    pub async fn load(
+        sources: &TicketSources,
+        company_id: Uuid,
+        tickets: &[&Ticket],
+    ) -> Result<Self, UseCaseError> {
+        if tickets.is_empty() {
+            return Ok(Self::default());
+        }
+        let aliases = TicketAliasMap::load(&sources.aliases, company_id, tickets).await?;
+        let scale_ids = unique(tickets.iter().map(|ticket| ticket.scale_id()));
+        let scales: HashMap<Uuid, Scale> = sources
+            .scales
+            .find_many(company_id, &scale_ids)
+            .await?
+            .into_iter()
+            .map(|scale| (scale.id(), scale))
+            .collect();
+        let product_ids = unique(
+            aliases
+                .products
+                .values()
+                .filter_map(ProductAlias::product_id),
+        );
+        let partner_ids = unique(
+            aliases
+                .participants
+                .values()
+                .filter_map(ParticipantAlias::partner_id),
+        );
+        let harvest_ids = unique(
+            tickets
+                .iter()
+                .filter_map(|ticket| ticket.stock().harvest_id()),
+        );
+        let user_ids = unique(
+            tickets
+                .iter()
+                .flat_map(|ticket| {
+                    ticket
+                        .corrections()
+                        .iter()
+                        .map(|correction| correction.user_id())
+                })
+                .chain(scales.values().map(Scale::responsible_user_id)),
+        );
+
+        let mut labels = Self {
+            aliases,
+            scales,
+            ..Self::default()
+        };
+        if !product_ids.is_empty() {
+            labels.products = sources
+                .products
+                .find(company_id, &product_ids)
+                .await?
+                .into_iter()
+                .map(|product| (product.id, product.name))
+                .collect();
+        }
+        if !partner_ids.is_empty() {
+            labels.partners = sources.partners.names(company_id, &partner_ids).await?;
+        }
+        if !harvest_ids.is_empty() {
+            labels.harvests = sources.harvests.names(company_id, &harvest_ids).await?;
+        }
+        if !user_ids.is_empty() {
+            labels.users = sources.memberships.names(company_id, &user_ids).await?;
+        }
+        Ok(labels)
+    }
+
+    pub fn aliases(&self) -> &TicketAliasMap {
+        &self.aliases
+    }
+
+    pub fn scale(&self, id: Uuid) -> Option<&Scale> {
+        self.scales.get(&id)
+    }
+
+    pub fn product_name(&self, id: Uuid) -> Option<&str> {
+        self.products.get(&id).map(String::as_str)
+    }
+
+    pub fn partner_name(&self, id: Uuid) -> Option<&str> {
+        self.partners.get(&id).map(String::as_str)
+    }
+
+    pub fn harvest_name(&self, id: Uuid) -> Option<&str> {
+        self.harvests.get(&id).map(String::as_str)
+    }
+
+    pub fn user_name(&self, id: Uuid) -> Option<&str> {
+        self.users.get(&id).map(String::as_str)
+    }
+}
+
+pub fn ticket_json(ticket: &Ticket) -> Value {
+    let stock = ticket.stock();
+    json!({
+        "id": ticket.id(),
+        "company_id": ticket.company_id(),
+        "scale_id": ticket.scale_id(),
+        "external_id": ticket.external_id(),
+        "scale_code": ticket.scale_code(),
+        "direction": ticket.direction().as_str(),
+        "tare_weight_kg": ticket.tare_weight_kg(),
+        "gross_weight_kg": ticket.gross_weight_kg(),
+        "net_weight_kg": ticket.net_weight_kg(),
+        "final_weight_kg": ticket.final_weight_kg(),
+        "first_weighing_at": ticket.first_weighing_at(),
+        "second_weighing_at": ticket.second_weighing_at(),
+        "tractor_plate": ticket.tractor_plate().map(Plate::as_str),
+        "trailer_plates": ticket.trailer_plates().iter().map(Plate::as_str).collect::<Vec<_>>(),
+        "product": ticket.product().map(|product| json!({
+            "name": product.name(),
+            "alias_id": product.alias_id(),
+        })),
+        "participants": ticket.participants().iter().map(|participant| json!({
+            "partner_type": participant.partner_type().as_str(),
+            "name": participant.name(),
+            "alias_id": participant.alias_id(),
+        })).collect::<Vec<_>>(),
+        "discounts": ticket.discounts().iter().map(|discount| json!({
+            "name": discount.name(),
+            "alias_id": discount.alias_id(),
+            "measured_value": discount.measured_value().map(|value| value.to_string()),
+            "discount_percentage": discount.discount_percentage().map(|value| value.to_string()),
+            "weight_kg": discount.weight_kg(),
+        })).collect::<Vec<_>>(),
+        "third_party": ticket.third_party(),
+        "corrections": ticket.corrections().iter().map(|correction| json!({
+            "corrected_at": correction.corrected_at(),
+            "user_id": correction.user_id(),
+            "reason": correction.reason(),
+            "fields": correction.fields(),
+        })).collect::<Vec<_>>(),
+        "stock_status": stock.status().as_str(),
+        "stock_movement_id": stock.movement_id(),
+        "stock_rejection": stock.rejection(),
+        "harvest_id": stock.harvest_id(),
+        "alerted_at": stock.alerted_at(),
+        "created_at": ticket.created_at(),
+        "deleted_at": ticket.deleted_at(),
+    })
+}
+
+pub fn stock_json(ticket: &Ticket) -> Value {
+    let stock = ticket.stock();
+    json!({
+        "stock_status": stock.status().as_str(),
+        "stock_movement_id": stock.movement_id(),
+        "stock_rejection": stock.rejection(),
+        "harvest_id": stock.harvest_id(),
+        "alerted_at": stock.alerted_at(),
+    })
+}
+
+pub fn personal_fields(tickets: &[&Ticket]) -> Vec<String> {
+    let plates = tickets
+        .iter()
+        .map(|ticket| ticket.trailer_plates().len())
+        .max()
+        .unwrap_or_default();
+    let participants = tickets
+        .iter()
+        .map(|ticket| ticket.participants().len())
+        .max()
+        .unwrap_or_default();
+    std::iter::once("/tractor_plate".to_string())
+        .chain((0..plates).map(|index| format!("/trailer_plates/{index}")))
+        .chain((0..participants).map(|index| format!("/participants/{index}/name")))
+        .collect()
+}
+
+pub fn stock_requested(actor: &Actor, ticket: &Ticket, request: StockRequest) -> EventEnvelope {
+    EventEnvelope::new(
+        actor,
+        &TicketStockRequested {
+            ticket_id: ticket.id(),
+            company_id: ticket.company_id(),
+            kind: request.kind,
+            product_id: request.product_id,
+            owner_id: request.owner_id,
+            counterparty_id: request.counterparty_id,
+            harvest_id: request.harvest_id,
+            quantity_grams: request.quantity_grams,
+            occurred_at: request.occurred_at,
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::{World, owner};
+
+    #[tokio::test]
+    async fn the_audited_ticket_marks_plates_and_participant_names_as_personal() {
+        let world = World::new();
+        let ticket = world.import(&owner(world.company_id)).await;
+
+        let json = ticket_json(&ticket);
+        let fields = personal_fields(&[&ticket]);
+
+        assert_eq!(json["tractor_plate"], "ABC1D23");
+        assert_eq!(json["participants"][0]["name"], "Marco");
+        assert_eq!(json["discounts"][0]["measured_value"], "18");
+        assert_eq!(
+            fields,
+            [
+                "/tractor_plate",
+                "/trailer_plates/0",
+                "/participants/0/name",
+                "/participants/1/name"
+            ]
+        );
+        for field in &fields {
+            assert!(json.pointer(field).is_some(), "{field}");
+        }
+    }
+
+    #[tokio::test]
+    async fn labels_bring_the_names_of_the_links_of_the_active_company() {
+        let world = World::new().linked();
+        let ticket = world.import(&owner(world.company_id)).await;
+
+        let labels = TicketLabels::load(&world.sources(), world.company_id, &[&ticket])
+            .await
+            .unwrap();
+
+        let product_alias = labels
+            .aliases()
+            .product(ticket.product().unwrap().alias_id())
+            .unwrap();
+        assert_eq!(
+            labels.product_name(product_alias.product_id().unwrap()),
+            Some("Soja")
+        );
+        assert_eq!(
+            labels.partner_name(world.marco),
+            Some("Marco Antonio da Silva")
+        );
+        assert_eq!(
+            labels.scale(world.scale.id()).unwrap().name(),
+            "Balança da matriz"
+        );
+        assert_eq!(
+            labels.user_name(world.scale.responsible_user_id()),
+            Some("Ana Souza")
+        );
+
+        let elsewhere = TicketLabels::load(&world.sources(), uuid::Uuid::now_v7(), &[&ticket])
+            .await
+            .unwrap();
+        assert!(elsewhere.scale(world.scale.id()).is_none());
+        assert!(elsewhere.partner_name(world.marco).is_none());
+    }
+
+    fn values_at(value: &Value, pointer: &str, secrets: &[&str], found: &mut Vec<String>) {
+        match value {
+            Value::String(text) if secrets.contains(&text.as_str()) => {
+                found.push(pointer.to_string())
+            }
+            Value::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    values_at(item, &format!("{pointer}/{index}"), secrets, found);
+                }
+            }
+            Value::Object(fields) => {
+                for (key, item) in fields {
+                    values_at(item, &format!("{pointer}/{key}"), secrets, found);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    #[tokio::test]
+    async fn every_plate_and_participant_name_of_an_audited_ticket_is_declared_personal() {
+        use crate::application::usecases::fixtures::member;
+        use crate::application::usecases::ticket::purge::{PurgeTicketRequest, PurgeTicketUseCase};
+        use crate::application::usecases::ticket::remove::{
+            RemoveTicketRequest, RemoveTicketUseCase,
+        };
+        use crate::application::usecases::ticket::update::{
+            ParticipantChoice, UpdateTicketRequest, UpdateTicketUseCase,
+        };
+        use crate::enterprise::entities::participant_alias::ParticipantAlias;
+
+        let secrets = [
+            "ABC1D23",
+            "DEF4G56",
+            "GHI7J89",
+            "JKL1M23",
+            "XYZ9A87",
+            "Marco",
+            "José",
+            "Transportes Alfa",
+        ];
+        let world = World::new().linked();
+        let carrier = ParticipantAlias::new(
+            world.company_id,
+            world.scale.id(),
+            PartnerType::Carrier,
+            "30",
+            Some("Transportes Alfa"),
+        )
+        .unwrap();
+        world.store.add_participant_alias(carrier.clone());
+        let ticket = world.import(&owner(world.company_id)).await;
+        UpdateTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &member(world.company_id, &["ticket:update"]),
+                UpdateTicketRequest {
+                    tractor_plate: Some(Some("xyz-9a87".to_string())),
+                    trailer_plates: Some(vec![
+                        "DEF4G56".to_string(),
+                        "ghi7j89".to_string(),
+                        "jkl 1m23".to_string(),
+                    ]),
+                    participants: vec![
+                        ParticipantChoice {
+                            partner_type: PartnerType::Carrier,
+                            alias_id: Some(carrier.id()),
+                        },
+                        ParticipantChoice {
+                            partner_type: PartnerType::Driver,
+                            alias_id: None,
+                        },
+                    ],
+                    ..UpdateTicketRequest::new(ticket.id(), "Dados conferidos")
+                },
+            )
+            .await
+            .unwrap();
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.record_rejected("insufficient_stock");
+        });
+        RemoveTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &member(world.company_id, &["ticket:delete"]),
+                RemoveTicketRequest { id: ticket.id() },
+            )
+            .await
+            .unwrap();
+        PurgeTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &owner(world.company_id),
+                PurgeTicketRequest { id: ticket.id() },
+            )
+            .await
+            .unwrap();
+
+        let actions = world.store.actions();
+        let names: Vec<&str> = actions
+            .iter()
+            .map(|action| action.action.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "weighing.ticket.register",
+                "weighing.ticket.update",
+                "weighing.ticket.remove",
+                "weighing.ticket.purge"
+            ]
+        );
+        for action in &actions {
+            let mut declared = action.personal_fields.clone();
+            declared.sort();
+            declared.dedup();
+            assert_eq!(
+                declared.len(),
+                action.personal_fields.len(),
+                "{}",
+                action.action
+            );
+            let mut found = Vec::new();
+            for state in [&action.before, &action.after].into_iter().flatten() {
+                values_at(state, "", &secrets, &mut found);
+            }
+            assert!(!found.is_empty(), "{}", action.action);
+            for pointer in &found {
+                assert!(
+                    action.personal_fields.contains(pointer),
+                    "{}: {pointer} holds personal data and is not declared",
+                    action.action
+                );
+            }
+            for pointer in &action.personal_fields {
+                assert!(
+                    [&action.before, &action.after]
+                        .into_iter()
+                        .flatten()
+                        .any(|state| state.pointer(pointer).is_some()),
+                    "{}: {pointer} points at nothing",
+                    action.action
+                );
+            }
+            assert_eq!(action.subject_ids, [world.marco], "{}", action.action);
+        }
+        assert!(actions[0].before.is_none());
+        assert!(actions[3].after.is_none());
+        assert!(actions[2].after.is_some() && actions[2].before.is_some());
+    }
+}

@@ -1,0 +1,323 @@
+use std::sync::Arc;
+
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
+
+use super::{AliasReaders, TicketAliasMap, stock_json, stock_requested};
+use crate::application::repositories::traits::ticket_repository::{TicketKey, TicketRepository};
+use crate::application::usecases::require_system_caller;
+use crate::enterprise::entities::ticket::Ticket;
+
+const BATCH: i64 = 100;
+
+pub struct RequestTicketStockRequest;
+
+pub struct RequestTicketStockResponse {
+    pub data: Vec<Ticket>,
+}
+
+pub struct RequestTicketStockUseCase {
+    ticket_repository: Arc<dyn TicketRepository>,
+    alias_readers: AliasReaders,
+}
+
+impl RequestTicketStockUseCase {
+    pub fn new(ticket_repository: Arc<dyn TicketRepository>, alias_readers: AliasReaders) -> Self {
+        Self {
+            ticket_repository,
+            alias_readers,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        caller: &Caller,
+        _request: RequestTicketStockRequest,
+    ) -> Result<RequestTicketStockResponse, UseCaseError> {
+        require_system_caller(caller)?;
+
+        let mut requested = Vec::new();
+        let mut after = None;
+        loop {
+            let keys = self
+                .ticket_repository
+                .awaiting_complete(after, BATCH)
+                .await?;
+            for key in &keys {
+                if let Some(ticket) = self.request(caller, key).await? {
+                    requested.push(ticket);
+                }
+            }
+            if keys.len() < BATCH as usize {
+                break;
+            }
+            after = keys.last().copied();
+        }
+
+        Ok(RequestTicketStockResponse { data: requested })
+    }
+
+    async fn request(
+        &self,
+        caller: &Caller,
+        key: &TicketKey,
+    ) -> Result<Option<Ticket>, UseCaseError> {
+        let actor = Actor::system(caller.request_id(), key.company_id);
+        let Some(mut ticket) = self
+            .ticket_repository
+            .find_by_id(key.company_id, key.id)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let aliases = TicketAliasMap::load(&self.alias_readers, key.company_id, &[&ticket]).await?;
+        let before = stock_json(&ticket);
+        let Some(request) = ticket.request_stock(&aliases.links(&ticket)) else {
+            return Ok(None);
+        };
+        let event = stock_requested(&actor, &ticket, request);
+        let action = ActionPerformed::new(
+            &actor,
+            "weighing.ticket.request_stock",
+            "ticket",
+            ticket.id(),
+        )
+        .before(before)
+        .after(stock_json(&ticket));
+        match self
+            .ticket_repository
+            .save(&ticket, &action, &[event])
+            .await
+        {
+            Ok(()) => Ok(Some(ticket)),
+            Err(RepositoryError::Conflict(_)) => {
+                tracing::warn!(ticket_id = %ticket.id(), "ticket changed while being sent to the stock");
+                Ok(None)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::CallerKind;
+    use shared_kernel::events::TicketStockRequested;
+    use shared_kernel::value_objects::PartnerType;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{World, moment, owner, system_caller};
+    use crate::enterprise::value_objects::participant_link::ParticipantLink;
+    use crate::enterprise::value_objects::stock_status::StockStatus;
+
+    fn usecase(world: &World) -> RequestTicketStockUseCase {
+        RequestTicketStockUseCase::new(world.store.clone(), world.aliases())
+    }
+
+    #[tokio::test]
+    async fn awaiting_tickets_whose_links_are_now_complete_go_to_the_stock_oldest_first() {
+        let world = World::new();
+        let later = world.import(&owner(world.company_id)).await;
+        let mut request = world.request();
+        request.external_id = "8000".to_string();
+        request.first_weighing_at = moment("2020-01-01T08:00:00-03:00");
+        request.second_weighing_at = moment("2020-01-01T09:00:00-03:00");
+        let older = world.import_request(request).await;
+        world
+            .store
+            .update_product_alias(world.product_alias_of("3").id(), |alias| {
+                alias.relink(Some(world.soybean))
+            });
+        world
+            .store
+            .update_participant_alias(world.alias_of(PartnerType::Producer, "15").id(), |alias| {
+                alias.relink(ParticipantLink::OwnStock).unwrap()
+            });
+        world.store.forget_writes();
+
+        let requested = usecase(&world)
+            .handle(&system_caller(), RequestTicketStockRequest)
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(
+            requested.iter().map(Ticket::id).collect::<Vec<_>>(),
+            [older.id(), later.id()]
+        );
+        let events = world.store.published::<TicketStockRequested>();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].ticket_id, older.id());
+        assert_eq!(events[0].owner_id, None);
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 2);
+        assert_eq!(actions[0].action, "weighing.ticket.request_stock");
+        assert_eq!(actions[0].actor, CallerKind::System);
+        assert_eq!(actions[0].company_id, Some(world.company_id));
+        assert_eq!(
+            world.store.ticket(later.id()).unwrap().stock().status(),
+            StockStatus::Requested
+        );
+    }
+
+    #[tokio::test]
+    async fn incomplete_links_and_removed_tickets_are_left_alone() {
+        let world = World::new();
+        let removed = world.import(&owner(world.company_id)).await;
+        let mut request = world.request();
+        request.external_id = "9002".to_string();
+        request.participants.remove(0);
+        let without_producer = world.import_request(request).await;
+        world
+            .store
+            .update_product_alias(world.product_alias_of("3").id(), |alias| {
+                alias.relink(Some(world.soybean))
+            });
+        world
+            .store
+            .update_participant_alias(world.alias_of(PartnerType::Producer, "15").id(), |alias| {
+                alias.relink(ParticipantLink::Partner(world.marco)).unwrap()
+            });
+        world
+            .store
+            .update_ticket(removed.id(), |ticket| ticket.remove().unwrap());
+        world.store.forget_writes();
+
+        let requested = usecase(&world)
+            .handle(&system_caller(), RequestTicketStockRequest)
+            .await
+            .unwrap()
+            .data;
+
+        assert!(requested.is_empty());
+        assert!(world.store.events().is_empty());
+        assert_eq!(
+            world
+                .store
+                .ticket(without_producer.id())
+                .unwrap()
+                .stock()
+                .status(),
+            StockStatus::AwaitingLinks
+        );
+    }
+
+    #[tokio::test]
+    async fn only_the_system_runs_it() {
+        let world = World::new();
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &Caller::new(None, CallerKind::User(Uuid::now_v7())),
+                    RequestTicketStockRequest
+                )
+                .await,
+            Err(UseCaseError::Forbidden("system"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_backlog_larger_than_a_batch_is_sent_once_each_oldest_first() {
+        let world = World::new();
+        let mut expected = Vec::new();
+        for index in 0..250 {
+            let mut request = world.request();
+            request.external_id = format!("{}", 5000 + index);
+            request.second_weighing_at =
+                moment("2026-10-13T10:00:00-03:00") + chrono::Duration::minutes(index);
+            request.first_weighing_at = request.second_weighing_at - chrono::Duration::minutes(5);
+            expected.push(world.import_request(request).await.id());
+        }
+        world
+            .store
+            .update_product_alias(world.product_alias_of("3").id(), |alias| {
+                alias.relink(Some(world.soybean))
+            });
+        world
+            .store
+            .update_participant_alias(world.alias_of(PartnerType::Producer, "15").id(), |alias| {
+                alias.relink(ParticipantLink::Partner(world.marco)).unwrap()
+            });
+        world.store.forget_writes();
+
+        let first = usecase(&world)
+            .handle(&system_caller(), RequestTicketStockRequest)
+            .await
+            .unwrap()
+            .data;
+        let second = usecase(&world)
+            .handle(&system_caller(), RequestTicketStockRequest)
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(first.iter().map(Ticket::id).collect::<Vec<_>>(), expected);
+        assert!(second.is_empty());
+        let events = world.store.published::<TicketStockRequested>();
+        assert_eq!(events.len(), 250);
+        assert!(
+            events
+                .windows(2)
+                .all(|pair| pair[0].occurred_at < pair[1].occurred_at)
+        );
+        assert_eq!(world.store.actions().len(), 250);
+    }
+
+    #[tokio::test]
+    async fn the_job_leaves_every_other_status_alone_even_with_the_links_complete() {
+        let world = World::new().linked();
+        let mut tickets = Vec::new();
+        for status in [
+            StockStatus::Requested,
+            StockStatus::Posted,
+            StockStatus::Rejected,
+            StockStatus::ReversalRequested,
+            StockStatus::Reverted,
+        ] {
+            let mut request = world.request();
+            request.external_id = format!("{status:?}");
+            let ticket = world.import_request(request).await;
+            world
+                .store
+                .update_ticket(ticket.id(), |ticket| match status {
+                    StockStatus::Posted => {
+                        ticket.record_posted(Uuid::now_v7());
+                    }
+                    StockStatus::Rejected => {
+                        ticket.record_rejected("insufficient_stock");
+                    }
+                    StockStatus::ReversalRequested => {
+                        ticket.record_posted(Uuid::now_v7());
+                        ticket.revert().unwrap();
+                    }
+                    StockStatus::Reverted => {
+                        ticket.record_posted(Uuid::now_v7());
+                        ticket.revert().unwrap();
+                        ticket.record_reversed();
+                    }
+                    _ => {}
+                });
+            tickets.push(world.store.ticket(ticket.id()).unwrap());
+        }
+        let mut third_party = world.request();
+        third_party.external_id = "avulsa".to_string();
+        third_party.third_party = true;
+        tickets.push(world.import_request(third_party).await);
+        world.store.forget_writes();
+
+        let requested = usecase(&world)
+            .handle(&system_caller(), RequestTicketStockRequest)
+            .await
+            .unwrap()
+            .data;
+
+        assert!(requested.is_empty());
+        assert!(world.store.events().is_empty());
+        assert!(world.store.actions().is_empty());
+        for ticket in tickets {
+            assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
+        }
+    }
+}

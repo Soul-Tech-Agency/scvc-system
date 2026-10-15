@@ -1,0 +1,206 @@
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::value_objects::PartnerType;
+use shared_kernel::{DomainError, Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::discount_alias::DiscountAlias;
+use crate::enterprise::entities::participant_alias::ParticipantAlias;
+use crate::enterprise::entities::product_alias::ProductAlias;
+use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::normalized_name::NormalizedName;
+use crate::enterprise::value_objects::period::Period;
+use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::stock_status::StockStatus;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TicketAliases {
+    pub product: Option<ProductAlias>,
+    pub participants: Vec<ParticipantAlias>,
+    pub discounts: Vec<DiscountAlias>,
+}
+
+impl TicketAliases {
+    pub fn product(&self, external_id: &str) -> Option<&ProductAlias> {
+        self.product
+            .as_ref()
+            .filter(|alias| alias.external_id() == external_id)
+    }
+
+    pub fn participant(
+        &self,
+        partner_type: PartnerType,
+        external_id: &str,
+    ) -> Option<&ParticipantAlias> {
+        self.participants.iter().find(|alias| {
+            alias.partner_type() == partner_type && alias.external_id() == external_id
+        })
+    }
+
+    pub fn discount(&self, external_id: &str) -> Option<&DiscountAlias> {
+        self.discounts
+            .iter()
+            .find(|alias| alias.external_id() == external_id)
+    }
+}
+
+pub struct Admission {
+    pub ticket: Ticket,
+    pub action: ActionPerformed,
+    pub events: Vec<EventEnvelope>,
+}
+
+pub type Admit<'a> = dyn Fn(&TicketAliases) -> Result<Admission, DomainError> + Send + Sync + 'a;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartnerFilter {
+    pub partner_id: Uuid,
+    pub partner_type: Option<PartnerType>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TicketSearch {
+    pub text: String,
+    pub name: Option<NormalizedName>,
+    pub plate: Option<String>,
+}
+
+impl TicketSearch {
+    pub fn new(text: &str) -> Self {
+        let name = NormalizedName::new(text);
+        let plate = Plate::normalize(text);
+        Self {
+            text: text.to_string(),
+            name: (!name.is_empty()).then_some(name),
+            plate: (!plate.is_empty()).then_some(plate),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TicketFilter {
+    pub scale_id: Option<Uuid>,
+    pub period: Period,
+    pub scale_code: Option<String>,
+    pub direction: Option<Direction>,
+    pub third_party: Option<bool>,
+    pub corrected: Option<bool>,
+    pub stock_status: Option<StockStatus>,
+    pub product_alias_id: Option<Uuid>,
+    pub participant_alias_id: Option<Uuid>,
+    pub product_id: Option<Uuid>,
+    pub partner: Option<PartnerFilter>,
+    pub search: Option<TicketSearch>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TicketKey {
+    pub company_id: Uuid,
+    pub id: Uuid,
+    pub second_weighing_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AwaitingScale {
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub scale_name: String,
+    pub responsible_user_id: Uuid,
+    pub ticket_ids: Vec<Uuid>,
+}
+
+pub struct StockAnswer<'a> {
+    pub ticket: &'a Ticket,
+    pub action: &'a ActionPerformed,
+}
+
+#[async_trait]
+pub trait TicketRepository: Send + Sync {
+    async fn find_by_id(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Ticket>, RepositoryError>;
+
+    async fn find_any(&self, company_id: Uuid, id: Uuid)
+    -> Result<Option<Ticket>, RepositoryError>;
+
+    async fn find_by_external_id(
+        &self,
+        company_id: Uuid,
+        scale_id: Uuid,
+        external_id: &str,
+    ) -> Result<Option<Ticket>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &TicketFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Ticket>, RepositoryError>;
+
+    async fn register(
+        &self,
+        candidates: &TicketAliases,
+        admit: &Admit<'_>,
+    ) -> Result<Ticket, RepositoryError>;
+
+    async fn save(
+        &self,
+        ticket: &Ticket,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<(), RepositoryError>;
+
+    async fn answer(
+        &self,
+        inbox: &InboxEntry,
+        change: Option<StockAnswer<'_>>,
+    ) -> Result<bool, RepositoryError>;
+
+    async fn purge(&self, ticket: &Ticket, action: &ActionPerformed)
+    -> Result<(), RepositoryError>;
+
+    async fn awaiting_complete(
+        &self,
+        after: Option<TicketKey>,
+        limit: i64,
+    ) -> Result<Vec<TicketKey>, RepositoryError>;
+
+    async fn awaiting_alerts(
+        &self,
+        arrived_before: DateTime<Utc>,
+    ) -> Result<Vec<AwaitingScale>, RepositoryError>;
+
+    async fn mark_alerted(
+        &self,
+        ticket_ids: &[Uuid],
+        at: DateTime<Utc>,
+        action: &ActionPerformed,
+        event: &EventEnvelope,
+    ) -> Result<(), RepositoryError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_search_matches_names_without_accents_and_plates_without_symbols() {
+        let search = TicketSearch::new("Abc-1D23");
+
+        assert_eq!(search.text, "Abc-1D23");
+        assert_eq!(search.name.unwrap().as_str(), "abc1d23");
+        assert_eq!(search.plate.as_deref(), Some("ABC1D23"));
+    }
+
+    #[test]
+    fn a_search_of_symbols_only_has_no_name_or_plate() {
+        let search = TicketSearch::new("%_");
+
+        assert!(search.name.is_none());
+        assert!(search.plate.is_none());
+    }
+}

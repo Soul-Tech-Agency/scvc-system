@@ -1,0 +1,154 @@
+use std::sync::Arc;
+
+use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockReversalRequested};
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{TicketLabels, TicketSources, stock_json};
+use crate::application::repositories::traits::ticket_repository::TicketRepository;
+use crate::enterprise::entities::ticket::Ticket;
+
+pub struct RevertTicketRequest {
+    pub id: Uuid,
+}
+
+pub struct RevertTicketResponse {
+    pub data: Ticket,
+    pub labels: TicketLabels,
+}
+
+pub struct RevertTicketUseCase {
+    ticket_repository: Arc<dyn TicketRepository>,
+    sources: TicketSources,
+}
+
+impl RevertTicketUseCase {
+    pub fn new(ticket_repository: Arc<dyn TicketRepository>, sources: TicketSources) -> Self {
+        Self {
+            ticket_repository,
+            sources,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RevertTicketRequest,
+    ) -> Result<RevertTicketResponse, UseCaseError> {
+        actor.require("ticket:update")?;
+
+        let mut ticket = self
+            .ticket_repository
+            .find_by_id(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("ticket"))?;
+        let before = stock_json(&ticket);
+        let movement_id = ticket.revert()?;
+        let event = EventEnvelope::new(
+            actor,
+            &TicketStockReversalRequested {
+                ticket_id: ticket.id(),
+                company_id: ticket.company_id(),
+                movement_id,
+            },
+        );
+        let action = ActionPerformed::new(actor, "weighing.ticket.revert", "ticket", ticket.id())
+            .before(before)
+            .after(stock_json(&ticket));
+        self.ticket_repository
+            .save(&ticket, &action, &[event])
+            .await?;
+
+        let labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
+        Ok(RevertTicketResponse {
+            data: ticket,
+            labels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{World, member, owner};
+    use crate::enterprise::value_objects::stock_status::StockStatus;
+
+    fn usecase(world: &World) -> RevertTicketUseCase {
+        RevertTicketUseCase::new(world.store.clone(), world.sources())
+    }
+
+    #[tokio::test]
+    async fn a_posted_ticket_asks_the_stock_to_reverse_its_movement() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+        let movement_id = ticket.stock().movement_id().unwrap();
+
+        let reverted = usecase(&world)
+            .handle(
+                &member(world.company_id, &["ticket:update"]),
+                RevertTicketRequest { id: ticket.id() },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(reverted.stock().status(), StockStatus::ReversalRequested);
+        let requested = world.store.published::<TicketStockReversalRequested>();
+        assert_eq!(
+            requested,
+            [TicketStockReversalRequested {
+                ticket_id: ticket.id(),
+                company_id: world.company_id,
+                movement_id,
+            }]
+        );
+        assert_eq!(world.store.actions()[0].action, "weighing.ticket.revert");
+    }
+
+    #[tokio::test]
+    async fn only_a_posted_ticket_is_reverted() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Requested).await;
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &owner(world.company_id),
+                    RevertTicketRequest { id: ticket.id() }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "ticket_not_posted",
+                ..
+            }))
+        ));
+        assert!(world.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn requires_ticket_update_in_the_active_company() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &member(world.company_id, &["ticket:read"]),
+                    RevertTicketRequest { id: ticket.id() }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("ticket:update"))
+        ));
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &owner(Uuid::now_v7()),
+                    RevertTicketRequest { id: ticket.id() }
+                )
+                .await,
+            Err(UseCaseError::NotFound("ticket"))
+        ));
+    }
+}
