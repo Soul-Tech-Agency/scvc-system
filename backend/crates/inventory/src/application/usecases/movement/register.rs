@@ -681,6 +681,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_entry_that_would_overflow_the_balance_is_invalid_on_its_quantity_and_writes_nothing()
+     {
+        let world = world();
+        let entry = || request(MovementKind::Entry, vec![line(&world.soybean, i64::MAX)]);
+        register(&world, entry()).await.unwrap();
+
+        let field = field_of_after(&world, entry()).await;
+
+        assert_eq!(field, "lines.0.quantity");
+        assert_eq!(
+            world.movements.balance(own(&world, &world.soybean)),
+            (i64::MAX, 0)
+        );
+        assert_eq!(world.movements.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_transfer_that_would_overflow_its_destination_is_invalid_on_the_destination_quantity()
+    {
+        let world = world();
+        stock_joao(&world, 10).await;
+        register(
+            &world,
+            request(MovementKind::Entry, vec![line(&world.soybean, i64::MAX)]),
+        )
+        .await
+        .unwrap();
+
+        let field = field_of_after(
+            &world,
+            transfer(
+                &world,
+                Some(TransferPurpose::Correction),
+                (Some(world.joao), None),
+                (None, None),
+                10,
+            ),
+        )
+        .await;
+
+        assert_eq!(field, "lines.1.quantity");
+        assert_eq!(
+            world
+                .movements
+                .balance((world.company_id, world.soybean.id(), Some(world.joao), None)),
+            (10, 0)
+        );
+        assert_eq!(world.movements.actions().len(), 2);
+    }
+
+    #[tokio::test]
     async fn grain_goes_into_a_harvest_of_its_crop_and_has_no_cost() {
         let world = world();
 
@@ -1491,5 +1542,97 @@ mod tests {
         assert!(movements.stored().is_empty());
         assert!(movements.actions().is_empty());
         assert!(movements.events().is_empty());
+    }
+
+    fn used_exit(world: &World) -> RegisterMovementRequest {
+        RegisterMovementRequest {
+            used_in_harvest_id: Some(world.harvest.id()),
+            ..request(MovementKind::Exit, vec![line(&world.diesel, 10)])
+        }
+    }
+
+    fn purged_meanwhile(
+        world: &World,
+        ids: &[Uuid],
+    ) -> (Arc<FakeMovementRepository>, RegisterMovementUseCase) {
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_balance(own(world, &world.diesel), 100, 60)
+                .with_purged(ids),
+        );
+        let usecase = RegisterMovementUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![
+                world.soybean.clone(),
+                world.diesel.clone(),
+            ])),
+            Arc::new(FakeHarvestRepository::with(vec![world.harvest.clone()])),
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(FakeMembershipDirectory::default()),
+            Arc::new(FakeCompanyDirectory::default()),
+        );
+        (movements, usecase)
+    }
+
+    #[tokio::test]
+    async fn a_product_purged_while_the_movement_is_registered_is_not_found_and_writes_nothing() {
+        let world = world();
+        let (movements, usecase) = purged_meanwhile(&world, &[world.diesel.id()]);
+
+        let result = usecase
+            .handle(&world.actor, entry_of(&world.diesel, 10, 5))
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("product"))));
+        assert!(movements.stored().is_empty());
+        assert!(movements.actions().is_empty());
+        assert!(movements.events().is_empty());
+        assert_eq!(movements.balance(own(&world, &world.diesel)), (100, 60));
+    }
+
+    #[tokio::test]
+    async fn a_harvest_purged_while_the_movement_is_registered_is_not_found_and_writes_nothing() {
+        let world = world();
+        let (movements, usecase) = purged_meanwhile(&world, &[world.harvest.id()]);
+        let mut grain = line(&world.soybean, 10);
+        grain.harvest_id = Some(world.harvest.id());
+
+        let result = usecase
+            .handle(&world.actor, request(MovementKind::Entry, vec![grain]))
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("harvest"))));
+        assert!(movements.stored().is_empty());
+        assert!(movements.actions().is_empty());
+        assert!(movements.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_used_in_harvest_removed_while_the_movement_is_registered_is_not_found_and_writes_nothing()
+     {
+        let world = world();
+        let (movements, usecase) = removed_meanwhile(&world, None, Some(&world.harvest));
+
+        let result = usecase.handle(&world.actor, used_exit(&world)).await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("harvest"))));
+        assert!(movements.stored().is_empty());
+        assert!(movements.actions().is_empty());
+        assert!(movements.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_used_in_harvest_purged_while_the_movement_is_registered_is_not_found_and_writes_nothing()
+     {
+        let world = world();
+        let (movements, usecase) = purged_meanwhile(&world, &[world.harvest.id()]);
+
+        let result = usecase.handle(&world.actor, used_exit(&world)).await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("harvest"))));
+        assert!(movements.stored().is_empty());
+        assert!(movements.actions().is_empty());
+        assert!(movements.events().is_empty());
+        assert_eq!(movements.balance(own(&world, &world.diesel)), (100, 60));
     }
 }

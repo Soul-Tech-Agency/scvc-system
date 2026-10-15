@@ -409,7 +409,7 @@ pub async fn get(
         (status = 403, description = "Missing `movement:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No movement with a line in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The movement was reversed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The movement cannot be reversed or already was (`movement_not_reversible`), or a balance no longer has the quantity (`insufficient_stock`)", body = ErrorBody),
+        (status = 422, description = "The movement cannot be reversed or already was (`movement_not_reversible`), a balance no longer has the quantity (`insufficient_stock`), or a balance would pass the largest quantity or value it holds (`invalid`, with `field` `lines.<index>.quantity`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

@@ -287,10 +287,32 @@ impl ProductRepository for PgProductRepository {
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        let locked: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM inventory.products
+             WHERE id = $1 AND company_id = $2
+             FOR UPDATE",
+        )
+        .bind(product.id())
+        .bind(product.company_id())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if locked.is_none() {
+            return Err(RepositoryError::Conflict("inventory.products".to_string()));
+        }
+        let in_use: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM inventory.movement_lines WHERE product_id = $1)",
+        )
+        .bind(product.id())
+        .fetch_one(&mut *tx)
+        .await?;
+        if in_use {
+            return Err(RepositoryError::Conflict(
+                "inventory.movement_lines".to_string(),
+            ));
+        }
         let deleted = sqlx::query(
-            "DELETE FROM inventory.products p
-             WHERE p.id = $1 AND p.company_id = $2
-               AND NOT EXISTS (SELECT 1 FROM inventory.movement_lines l WHERE l.product_id = p.id)",
+            "DELETE FROM inventory.products
+             WHERE id = $1 AND company_id = $2",
         )
         .bind(product.id())
         .bind(product.company_id())

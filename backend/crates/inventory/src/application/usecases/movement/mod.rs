@@ -11,7 +11,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::America::Sao_Paulo;
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, BalanceChange, EventEnvelope, MovementRegistered};
-use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -137,10 +137,22 @@ fn unexpected(message: &str) -> UseCaseError {
     UseCaseError::Repository(RepositoryError::Unexpected(message.to_string().into()))
 }
 
+fn balance_overflow(line: usize) -> UseCaseError {
+    UseCaseError::Domain(DomainError::Invalid {
+        field: if line == 0 {
+            "lines.0.quantity"
+        } else {
+            "lines.1.quantity"
+        },
+        message: "O saldo passaria do limite que o estoque comporta.".to_string(),
+    })
+}
+
 fn registered(registration: Registration) -> Result<Vec<Movement>, UseCaseError> {
     match registration {
         Registration::Registered(movements) => Ok(movements),
         Registration::InsufficientStock => Err(insufficient_stock()),
+        Registration::Overflow(line) => Err(balance_overflow(line)),
         Registration::Unavailable(entity) => Err(UseCaseError::NotFound(entity)),
         Registration::AlreadyProcessed => Err(unexpected(
             "a movement without an inbox entry was reported as already processed",

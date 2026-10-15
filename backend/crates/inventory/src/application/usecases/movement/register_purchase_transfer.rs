@@ -163,6 +163,7 @@ impl RegisterPurchaseTransferUseCase {
             Registration::InsufficientStock => {
                 self.reject(actor, &request, INSUFFICIENT_STOCK).await
             }
+            Registration::Overflow(_) => self.reject(actor, &request, INVALID).await,
             Registration::AlreadyProcessed => Ok(RegisterPurchaseTransferResponse {
                 data: Outcome::Duplicate,
             }),
@@ -416,6 +417,50 @@ mod tests {
         assert!(purchase.movements.stored().is_empty());
     }
 
+    #[tokio::test]
+    async fn a_transfer_that_would_overflow_the_company_stock_is_rejected_as_invalid_and_recorded()
+    {
+        let purchase = purchase(0);
+        let key = |owner| {
+            (
+                purchase.company_id,
+                purchase.soybean.id(),
+                owner,
+                Some(purchase.harvest.id()),
+            )
+        };
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_balance(key(Some(purchase.producer)), 10, 0)
+                .with_balance(key(None), i64::MAX, 0),
+        );
+        let usecase = RegisterPurchaseTransferUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![purchase.soybean.clone()])),
+            Arc::new(FakeHarvestRepository::with(vec![purchase.harvest.clone()])),
+            Arc::new(FakePartnerDirectory::default().with(
+                purchase.company_id,
+                purchase.producer,
+                "João",
+            )),
+        );
+        let request = request(&purchase, 10);
+        let entry = request.inbox;
+
+        let outcome = usecase
+            .handle(&system(purchase.company_id), request)
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(outcome, Outcome::Rejected("invalid"));
+        let rejected: PurchaseRejected = decode(&movements.events()[0]);
+        assert_eq!(rejected.code, "invalid");
+        assert!(movements.recorded(&entry));
+        assert!(movements.actions().is_empty());
+        assert_eq!(movements.balance(key(Some(purchase.producer))), (10, 0));
+    }
+
     fn with_stale_references(
         purchase: &Purchase,
         removed_product: bool,
@@ -494,6 +539,59 @@ mod tests {
                 )),
                 (10_000, 0)
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_product_or_harvest_purged_meanwhile_answers_its_code_and_moves_nothing() {
+        let purchase = purchase(10_000);
+
+        for (purged, code) in [
+            (purchase.soybean.id(), "product_not_found"),
+            (purchase.harvest.id(), "harvest_not_found"),
+        ] {
+            let movements = Arc::new(
+                FakeMovementRepository::default()
+                    .with_balance(
+                        (
+                            purchase.company_id,
+                            purchase.soybean.id(),
+                            Some(purchase.producer),
+                            Some(purchase.harvest.id()),
+                        ),
+                        10_000,
+                        0,
+                    )
+                    .with_purged(&[purged]),
+            );
+            let usecase = RegisterPurchaseTransferUseCase::new(
+                movements.clone(),
+                Arc::new(FakeProductRepository::with(vec![purchase.soybean.clone()])),
+                Arc::new(FakeHarvestRepository::with(vec![purchase.harvest.clone()])),
+                Arc::new(FakePartnerDirectory::default().with(
+                    purchase.company_id,
+                    purchase.producer,
+                    "João",
+                )),
+            );
+            let request = request(&purchase, 8_000);
+            let (purchase_id, entry) = (request.purchase_id, request.inbox);
+
+            let outcome = usecase
+                .handle(&system(purchase.company_id), request)
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(outcome, Outcome::Rejected(code));
+            let events = movements.events();
+            assert_eq!(events.len(), 1);
+            let rejected: PurchaseRejected = decode(&events[0]);
+            assert_eq!(rejected.code, code);
+            assert_eq!(rejected.purchase_id, purchase_id);
+            assert!(movements.recorded(&entry));
+            assert!(movements.stored().is_empty());
+            assert!(movements.actions().is_empty());
         }
     }
 }

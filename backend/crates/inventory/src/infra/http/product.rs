@@ -262,7 +262,7 @@ pub async fn update(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `product:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such product in the company, or it was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The product was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 409, description = "The product was changed at the same time, or a movement just put stock in it (`conflict`)", body = ErrorBody),
         (status = 422, description = "A balance of the product is not zero (`product_has_stock`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

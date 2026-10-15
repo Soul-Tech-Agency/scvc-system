@@ -32,6 +32,7 @@ pub type RecordMovements<'a> = &'a (dyn Fn(&[Movement]) -> MovementRecords + Sen
 pub enum Registration {
     Registered(Vec<Movement>),
     InsufficientStock,
+    Overflow(usize),
     Unavailable(&'static str),
     AlreadyProcessed,
 }

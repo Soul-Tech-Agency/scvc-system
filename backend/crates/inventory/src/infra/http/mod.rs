@@ -973,7 +973,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    #[ignore = "defect: an entry that overflows the balance's bigint answers 500 instead of a 422"]
     async fn an_entry_that_would_overflow_the_balance_is_refused_as_invalid(pool: PgPool) {
         let api = api(&pool).await;
         let soybean = api
@@ -985,6 +984,156 @@ mod tests {
         let (status, body) = api.owner(Method::POST, "/movements", Some(entry)).await;
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(body["error"]["field"], "lines.0.quantity");
+        let (_, movements) = api.owner(Method::GET, "/movements", None).await;
+        assert_eq!(movements["meta"]["total"], 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_transfer_that_would_overflow_its_destination_is_refused_on_the_destination_quantity(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        api.created(
+            "/movements",
+            json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "quantity": i64::MAX }] }),
+        )
+        .await;
+        api.created(
+            "/movements",
+            json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "owner_id": api.joao, "quantity": 10 }] }),
+        )
+        .await;
+
+        let (status, body) = api
+            .owner(
+                Method::POST,
+                "/movements",
+                Some(json!({
+                    "kind": "transfer",
+                    "transfer_purpose": "correction",
+                    "lines": [
+                        { "product_id": soybean["id"], "owner_id": api.joao, "quantity": 10 },
+                        { "product_id": soybean["id"], "quantity": 10 }
+                    ]
+                })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(body["error"]["field"], "lines.1.quantity");
+        let (_, movements) = api.owner(Method::GET, "/movements", None).await;
+        assert_eq!(movements["meta"]["total"], 2);
+        let (_, balances) = api
+            .owner(
+                Method::GET,
+                &format!("/stock-balances?owner_id={}", api.joao),
+                None,
+            )
+            .await;
+        assert_eq!(balances["data"][0]["quantity"], 10);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_reversal_that_would_overflow_a_balance_is_refused_as_invalid_and_can_be_retried(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        api.created(
+            "/movements",
+            json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "quantity": 1_000 }] }),
+        )
+        .await;
+        let sale = api
+            .created(
+                "/movements",
+                json!({
+                    "kind": "transfer",
+                    "transfer_purpose": "sale",
+                    "lines": [
+                        { "product_id": soybean["id"], "quantity": 600 },
+                        { "product_id": soybean["id"], "owner_id": api.joao, "quantity": 600 }
+                    ]
+                }),
+            )
+            .await;
+        api.created(
+            "/movements",
+            json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "quantity": i64::MAX - 400 }] }),
+        )
+        .await;
+        let reverse = format!("/movements/{}/reverse", sale["id"].as_str().unwrap());
+
+        let (status, body) = api.owner(Method::POST, &reverse, None).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(body["error"]["field"], "lines.0.quantity");
+        let (_, unchanged) = api
+            .owner(
+                Method::GET,
+                &format!("/movements/{}", sale["id"].as_str().unwrap()),
+                None,
+            )
+            .await;
+        assert!(unchanged["data"]["reversed_by_id"].is_null());
+        let (_, movements) = api.owner(Method::GET, "/movements", None).await;
+        assert_eq!(movements["meta"]["total"], 3);
+        api.created(
+            "/movements",
+            json!({ "kind": "exit", "lines": [{ "product_id": soybean["id"], "quantity": 600 }] }),
+        )
+        .await;
+        let (retried, reversed) = api.owner(Method::POST, &reverse, None).await;
+        assert_eq!(retried, StatusCode::OK, "{reversed}");
+        assert!(reversed["data"]["reversed_by_id"].is_string());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_exit_used_in_a_removed_harvest_is_not_found_and_writes_nothing(pool: PgPool) {
+        let api = api(&pool).await;
+        let diesel = api
+            .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
+            .await;
+        let harvest = api
+            .created("/harvests", json!({ "name": "Soja 2025/26", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-04-30" }))
+            .await;
+        api.created(
+            "/movements",
+            json!({ "kind": "entry", "lines": [{ "product_id": diesel["id"], "quantity": 100, "cost": 60 }] }),
+        )
+        .await;
+        let (removed, _) = api
+            .owner(
+                Method::DELETE,
+                &format!("/harvests/{}", harvest["id"].as_str().unwrap()),
+                None,
+            )
+            .await;
+
+        let (status, body) = api
+            .owner(
+                Method::POST,
+                "/movements",
+                Some(json!({
+                    "kind": "exit",
+                    "used_in_harvest_id": harvest["id"],
+                    "lines": [{ "product_id": diesel["id"], "quantity": 10 }]
+                })),
+            )
+            .await;
+
+        assert_eq!(removed, StatusCode::OK);
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        assert_eq!(body["error"]["code"], "not_found");
         let (_, movements) = api.owner(Method::GET, "/movements", None).await;
         assert_eq!(movements["meta"]["total"], 1);
     }

@@ -25,6 +25,7 @@ pub struct FakeMovementRepository {
     pub(super) balances: Mutex<HashMap<BalanceKey, (i64, i64)>>,
     pub(super) products: Mutex<HashMap<Uuid, Product>>,
     harvests: Mutex<HashMap<Uuid, Harvest>>,
+    purged: Mutex<HashSet<Uuid>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
@@ -57,6 +58,11 @@ impl FakeMovementRepository {
                 .iter()
                 .map(|harvest| (harvest.id(), harvest.clone())),
         );
+        self
+    }
+
+    pub fn with_purged(self, ids: &[Uuid]) -> Self {
+        self.purged.lock().unwrap().extend(ids.iter().copied());
         self
     }
 
@@ -122,15 +128,15 @@ impl FakeMovementRepository {
     fn apply(
         balances: &mut HashMap<BalanceKey, (i64, i64)>,
         movement: &Movement,
-    ) -> Option<Vec<i64>> {
+    ) -> Result<Vec<i64>, Registration> {
         let mut costs = Vec::new();
         let mut origin_cost = 0;
-        for line in movement.lines() {
+        for (number, line) in movement.lines().iter().enumerate() {
             let balance = balances.entry(line.balance_key()).or_insert((0, 0));
             if line.quantity() < 0 {
                 let moved = -line.quantity();
                 if balance.0 < moved {
-                    return None;
+                    return Err(Registration::InsufficientStock);
                 }
                 let taken = match line.cost() {
                     LineCost::Known(cost) => -cost,
@@ -152,12 +158,17 @@ impl FakeMovementRepository {
                     LineCost::FromOrigin => origin_cost,
                     LineCost::Average => 0,
                 };
-                balance.0 += line.quantity();
-                balance.1 += added;
+                let (Some(quantity), Some(value)) = (
+                    balance.0.checked_add(line.quantity()),
+                    balance.1.checked_add(added),
+                ) else {
+                    return Err(Registration::Overflow(number));
+                };
+                *balance = (quantity, value);
                 costs.push(added);
             }
         }
-        Some(costs)
+        Ok(costs)
     }
 }
 
@@ -299,14 +310,15 @@ impl MovementRepository for FakeMovementRepository {
 
         let products = self.products.lock().unwrap().clone();
         let harvests = self.harvests.lock().unwrap().clone();
-        for movement in movements
-            .iter()
-            .filter(|movement| movement.needs_active_references())
-        {
+        let purged = self.purged.lock().unwrap().clone();
+        for movement in movements {
+            let needs_active = movement.needs_active_references();
             if movement.lines().iter().any(|line| {
-                products
-                    .get(&line.product_id())
-                    .is_some_and(Product::is_removed)
+                purged.contains(&line.product_id())
+                    || (needs_active
+                        && products
+                            .get(&line.product_id())
+                            .is_some_and(Product::is_removed))
             }) {
                 return Ok(Registration::Unavailable("product"));
             }
@@ -314,7 +326,11 @@ impl MovementRepository for FakeMovementRepository {
                 .lines()
                 .iter()
                 .filter_map(MovementLine::harvest_id)
-                .any(|id| harvests.get(&id).is_some_and(Harvest::is_removed))
+                .chain(movement.used_in_harvest_id())
+                .any(|id| {
+                    purged.contains(&id)
+                        || (needs_active && harvests.get(&id).is_some_and(Harvest::is_removed))
+                })
             {
                 return Ok(Registration::Unavailable("harvest"));
             }
@@ -323,8 +339,9 @@ impl MovementRepository for FakeMovementRepository {
         let mut balances = self.balances.lock().unwrap().clone();
         let mut settled = Vec::new();
         for movement in movements {
-            let Some(costs) = Self::apply(&mut balances, movement) else {
-                return Ok(Registration::InsufficientStock);
+            let costs = match Self::apply(&mut balances, movement) {
+                Ok(costs) => costs,
+                Err(refused) => return Ok(refused),
             };
             settled.push(
                 movement

@@ -708,5 +708,208 @@ mod tests {
                 (0, 0)
             );
         }
+
+        async fn inbox_entries(world: &World) -> i64 {
+            sqlx::query_scalar("SELECT count(*) FROM inventory.inbox")
+                .fetch_one(&world.pool)
+                .await
+                .unwrap()
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_ticket_that_would_overflow_the_balance_is_answered_invalid_once_and_writes_nothing(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, i64::MAX))
+                .await;
+            let overflowing = world.ticket(TicketStockKind::Entry, 1);
+
+            world.deliver(&overflowing).await;
+
+            let rejected = world.published::<TicketStockRejected>().await;
+            assert_eq!(rejected.len(), 1);
+            assert_eq!(rejected[0].ticket_id, overflowing.ticket_id);
+            assert_eq!(rejected[0].company_id, world.company_id);
+            assert_eq!(rejected[0].code, "invalid");
+            assert_eq!(world.movements().await.total, 1);
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (i64::MAX, 0)
+            );
+            assert_eq!(world.published::<MovementRegistered>().await.len(), 1);
+            assert_eq!(inbox_entries(&world).await, 2);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_purchase_that_would_overflow_the_company_stock_is_answered_invalid_once_and_moves_nothing(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, 10))
+                .await;
+            world
+                .deliver(&TicketStockRequested {
+                    owner_id: None,
+                    ..world.ticket(TicketStockKind::Entry, i64::MAX)
+                })
+                .await;
+            let purchase = PurchaseRegistered {
+                purchase_id: Uuid::now_v7(),
+                company_id: world.company_id,
+                producer_id: world.joao,
+                product_id: world.soybean.id(),
+                harvest_id: None,
+                quantity: 10,
+                occurred_at: Utc::now(),
+            };
+
+            world.deliver(&purchase).await;
+
+            let refused = world.published::<PurchaseRejected>().await;
+            assert_eq!(refused.len(), 1);
+            assert_eq!(refused[0].purchase_id, purchase.purchase_id);
+            assert_eq!(refused[0].code, "invalid");
+            assert_eq!(world.movements().await.total, 2);
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (10, 0)
+            );
+            assert_eq!(world.balance(&world.soybean, None).await, (i64::MAX, 0));
+            assert_eq!(world.published::<MovementRegistered>().await.len(), 2);
+            assert_eq!(inbox_entries(&world).await, 3);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_ticket_reversal_that_would_overflow_the_balance_is_answered_invalid_once_and_changes_nothing(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, 5_000))
+                .await;
+            let exit = world.ticket(TicketStockKind::Exit, 4_000);
+            world.deliver(&exit).await;
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, i64::MAX - 1_000))
+                .await;
+            let posted = world.published::<TicketStockPosted>().await;
+            let reverse = TicketStockReversalRequested {
+                ticket_id: exit.ticket_id,
+                company_id: world.company_id,
+                movement_id: posted
+                    .iter()
+                    .find(|posted| posted.ticket_id == exit.ticket_id)
+                    .unwrap()
+                    .movement_id,
+            };
+
+            world.deliver(&reverse).await;
+
+            let rejected = world.published::<TicketStockReversalRejected>().await;
+            assert_eq!(rejected.len(), 1);
+            assert_eq!(rejected[0].ticket_id, exit.ticket_id);
+            assert_eq!(rejected[0].code, "invalid");
+            assert!(world.published::<TicketStockReversed>().await.is_empty());
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (i64::MAX, 0)
+            );
+            assert_eq!(world.movements().await.total, 3);
+            assert_eq!(inbox_entries(&world).await, 4);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn an_input_purchase_that_would_overflow_a_balance_fails_every_time_and_enters_nothing(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            let item = |quantity: i64| InputPurchaseItem {
+                product_id: world.diesel.id(),
+                quantity,
+                cost: 50,
+            };
+            let purchase = |items: Vec<InputPurchaseItem>| InputPurchaseRegistered {
+                input_purchase_id: Uuid::now_v7(),
+                company_id: world.company_id,
+                occurred_at: Utc::now(),
+                items,
+            };
+            world.deliver(&purchase(vec![item(i64::MAX)])).await;
+            let subscriber = world
+                .subscribers
+                .iter()
+                .find(|subscriber| {
+                    subscriber.event_type()
+                        == <InputPurchaseRegistered as shared_kernel::events::Event>::TYPE
+                })
+                .unwrap();
+
+            for overflowing in [vec![item(1)], vec![item(2), item(i64::MAX)]] {
+                let envelope = EventEnvelope::new(&Caller::system(None), &purchase(overflowing));
+                for _ in 0..2 {
+                    let error = subscriber.handle(&envelope).await.unwrap_err().to_string();
+                    assert!(
+                        error.ends_with(
+                            "Um item da compra de insumos tem quantidade ou custo inválido."
+                        ),
+                        "{error}"
+                    );
+                }
+            }
+
+            assert_eq!(world.movements().await.total, 1);
+            assert_eq!(world.balance(&world.diesel, None).await, (i64::MAX, 50));
+            assert_eq!(world.published::<MovementRegistered>().await.len(), 1);
+            assert_eq!(inbox_entries(&world).await, 1);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn an_input_purchase_with_a_purged_product_fails_every_time_and_enters_nothing(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            PgProductRepository::new(world.pool.clone())
+                .purge(&world.diesel, &action(world.diesel.id()), &[])
+                .await
+                .unwrap();
+            let purchase = InputPurchaseRegistered {
+                input_purchase_id: Uuid::now_v7(),
+                company_id: world.company_id,
+                occurred_at: Utc::now(),
+                items: vec![
+                    InputPurchaseItem {
+                        product_id: world.soybean.id(),
+                        quantity: 5,
+                        cost: 0,
+                    },
+                    InputPurchaseItem {
+                        product_id: world.diesel.id(),
+                        quantity: 100,
+                        cost: 50,
+                    },
+                ],
+            };
+            let envelope = EventEnvelope::new(&Caller::system(None), &purchase);
+            let subscriber = world
+                .subscribers
+                .iter()
+                .find(|subscriber| {
+                    subscriber.event_type()
+                        == <InputPurchaseRegistered as shared_kernel::events::Event>::TYPE
+                })
+                .unwrap();
+
+            for _ in 0..2 {
+                assert!(subscriber.handle(&envelope).await.is_err());
+            }
+
+            assert_eq!(world.movements().await.total, 0);
+            assert_eq!(world.balance(&world.soybean, None).await, (0, 0));
+            assert!(world.published::<MovementRegistered>().await.is_empty());
+            assert_eq!(inbox_entries(&world).await, 0);
+        }
     }
 }

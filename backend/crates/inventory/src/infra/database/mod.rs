@@ -9,6 +9,7 @@ use shared_kernel::{DomainError, RepositoryError};
 
 const INBOX: &str = "inventory.inbox";
 const EXCLUSION_VIOLATION: &str = "23P01";
+const DEADLOCK_DETECTED: &str = "40P01";
 
 fn corrupt(error: DomainError) -> RepositoryError {
     RepositoryError::Unexpected(Box::new(error))
@@ -18,6 +19,9 @@ fn write_error(error: sqlx::Error) -> RepositoryError {
     match error.as_database_error() {
         Some(database) if database.code().as_deref() == Some(EXCLUSION_VIOLATION) => {
             RepositoryError::Conflict(database.constraint().unwrap_or("exclusion").to_string())
+        }
+        Some(database) if database.code().as_deref() == Some(DEADLOCK_DETECTED) => {
+            RepositoryError::Conflict("deadlock".to_string())
         }
         _ => error.into(),
     }

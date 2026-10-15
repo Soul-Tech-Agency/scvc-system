@@ -273,6 +273,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_product_purged_while_the_movement_is_reversed_is_not_found_and_writes_nothing() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let buyer = Uuid::now_v7();
+        let sale = sale(&product, buyer, 600);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(sale.clone())
+                .with_balance((company_id, product.id(), Some(buyer), None), 600, 0)
+                .with_purged(&[product.id()]),
+        );
+
+        let result = usecase(movements.clone(), vec![product.clone()])
+            .handle(
+                &member(company_id, &["movement:create"]),
+                ReverseMovementRequest { id: sale.id() },
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("product"))));
+        assert_eq!(movements.stored().len(), 1);
+        assert!(movements.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_reversal_that_would_overflow_a_balance_is_invalid_on_that_line_and_writes_nothing() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let buyer = Uuid::now_v7();
+        let sale = sale(&product, buyer, 600);
+        let own = (company_id, product.id(), None, None);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(sale.clone())
+                .with_balance(own, i64::MAX - 599, 0)
+                .with_balance((company_id, product.id(), Some(buyer), None), 600, 0),
+        );
+
+        let result = usecase(movements.clone(), vec![product.clone()])
+            .handle(
+                &member(company_id, &["movement:create"]),
+                ReverseMovementRequest { id: sale.id() },
+            )
+            .await;
+
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => {
+                assert_eq!(field, "lines.0.quantity");
+            }
+            other => panic!("expected invalid, got {:?}", other.err()),
+        }
+        assert_eq!(movements.balance(own), (i64::MAX - 599, 0));
+        assert_eq!(movements.stored().len(), 1);
+        assert!(movements.actions().is_empty());
+    }
+
+    #[tokio::test]
     async fn reverses_every_entry_of_an_input_purchase_together_with_their_costs() {
         let company_id = Uuid::now_v7();
         let diesel = diesel(company_id);

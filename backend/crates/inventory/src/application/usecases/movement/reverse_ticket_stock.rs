@@ -123,6 +123,7 @@ impl ReverseTicketStockUseCase {
             Registration::InsufficientStock => {
                 self.reject(actor, &request, INSUFFICIENT_STOCK).await
             }
+            Registration::Overflow(_) => self.reject(actor, &request, INVALID).await,
             Registration::AlreadyProcessed => Ok(ReverseTicketStockResponse {
                 data: Outcome::Duplicate,
             }),
@@ -429,6 +430,70 @@ mod tests {
         assert_eq!(registered.source_ticket_id, Some(ticket_id));
         assert_eq!(registered.changes[0].delta, 700);
         assert_eq!(registered.changes[0].harvest_id, Some(harvest_id));
+    }
+
+    #[tokio::test]
+    async fn a_product_purged_while_the_ticket_is_reversed_is_rejected_and_recorded() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let ticket_id = Uuid::now_v7();
+        let posted = ticket_entry(&product, ticket_id, 1_000);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(posted.clone())
+                .with_balance((company_id, product.id(), None, None), 1_000, 0)
+                .with_purged(&[product.id()]),
+        );
+        let request = request(ticket_id, posted.id());
+        let entry = request.inbox;
+
+        let outcome = ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product.clone()])),
+        )
+        .handle(&system(company_id), request)
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(outcome, Outcome::Rejected("product_not_found"));
+        let rejected: TicketStockReversalRejected = decode(&movements.events()[0]);
+        assert_eq!(rejected.code, "product_not_found");
+        assert!(movements.recorded(&entry));
+        assert_eq!(movements.stored().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_reversal_that_would_overflow_the_balance_is_rejected_as_invalid_and_recorded() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let harvest_id = Uuid::now_v7();
+        let ticket_id = Uuid::now_v7();
+        let posted = ticket_exit(&product, ticket_id, harvest_id, 700);
+        let key = (company_id, product.id(), None, Some(harvest_id));
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(posted.clone())
+                .with_balance(key, i64::MAX - 699, 0),
+        );
+        let request = request(ticket_id, posted.id());
+        let entry = request.inbox;
+
+        let outcome = ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product.clone()])),
+        )
+        .handle(&system(company_id), request)
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(outcome, Outcome::Rejected("invalid"));
+        let rejected: TicketStockReversalRejected = decode(&movements.events()[0]);
+        assert_eq!(rejected.code, "invalid");
+        assert!(movements.recorded(&entry));
+        assert!(movements.actions().is_empty());
+        assert_eq!(movements.balance(key), (i64::MAX - 699, 0));
     }
 
     #[tokio::test]

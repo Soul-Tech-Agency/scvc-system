@@ -39,6 +39,14 @@ pub struct RegisterInputPurchaseEntriesUseCase {
     product_repository: Arc<dyn ProductRepository>,
 }
 
+fn invalid_items() -> UseCaseError {
+    DomainError::Invalid {
+        field: "items",
+        message: "Um item da compra de insumos tem quantidade ou custo inválido.".to_string(),
+    }
+    .into()
+}
+
 impl RegisterInputPurchaseEntriesUseCase {
     pub fn new(
         movement_repository: Arc<dyn MovementRepository>,
@@ -74,12 +82,7 @@ impl RegisterInputPurchaseEntriesUseCase {
             .iter()
             .any(|item| item.quantity <= 0 || item.cost < 0)
         {
-            return Err(DomainError::Invalid {
-                field: "items",
-                message: "Um item da compra de insumos tem quantidade ou custo inválido."
-                    .to_string(),
-            }
-            .into());
+            return Err(invalid_items());
         }
 
         let ids: Vec<Uuid> = request.items.iter().map(|item| item.product_id).collect();
@@ -139,6 +142,7 @@ impl RegisterInputPurchaseEntriesUseCase {
                 Registration::Registered(saved) => Outcome::Registered(saved),
                 Registration::AlreadyProcessed => Outcome::Duplicate,
                 Registration::InsufficientStock => return Err(insufficient_stock()),
+                Registration::Overflow(_) => return Err(invalid_items()),
                 Registration::Unavailable(entity) => return Err(UseCaseError::NotFound(entity)),
             },
         })
@@ -340,6 +344,75 @@ mod tests {
             assert!(!movements.recorded(&entry));
         }
         assert!(movements.stored().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_product_purged_while_the_entries_are_registered_fails_for_a_retry() {
+        let company_id = Uuid::now_v7();
+        let diesel = diesel(company_id);
+        let movements = Arc::new(FakeMovementRepository::default().with_purged(&[diesel.id()]));
+        let request = request(vec![InputPurchaseItemInput {
+            product_id: diesel.id(),
+            quantity: 10,
+            cost: 5,
+        }]);
+        let entry = request.inbox;
+
+        let result = RegisterInputPurchaseEntriesUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![diesel.clone()])),
+        )
+        .handle(&system(company_id), request)
+        .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("product"))));
+        assert!(!movements.recorded(&entry));
+        assert!(movements.stored().is_empty());
+    }
+
+    #[tokio::test]
+    async fn items_that_would_overflow_the_balance_fail_with_the_fixed_error_and_register_nothing()
+    {
+        let company_id = Uuid::now_v7();
+        let diesel = diesel(company_id);
+        let movements = Arc::new(FakeMovementRepository::default());
+        let request = request(vec![
+            InputPurchaseItemInput {
+                product_id: diesel.id(),
+                quantity: i64::MAX,
+                cost: 5,
+            },
+            InputPurchaseItemInput {
+                product_id: diesel.id(),
+                quantity: 1,
+                cost: 5,
+            },
+        ]);
+        let entry = request.inbox;
+
+        let result = RegisterInputPurchaseEntriesUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![diesel.clone()])),
+        )
+        .handle(&system(company_id), request)
+        .await;
+
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "items");
+                assert_eq!(
+                    message,
+                    "Um item da compra de insumos tem quantidade ou custo inválido."
+                );
+            }
+            other => panic!("expected the fixed invalid error, got {:?}", other.err()),
+        }
+        assert!(!movements.recorded(&entry));
+        assert!(movements.stored().is_empty());
+        assert_eq!(
+            movements.balance((company_id, diesel.id(), None, None)),
+            (0, 0)
+        );
     }
 
     #[tokio::test]

@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{corrupt, write_error};
@@ -57,6 +57,18 @@ impl HarvestRow {
 
 pub struct PgHarvestRepository {
     pool: PgPool,
+}
+
+async fn lock_crop(conn: &mut PgConnection, harvest: &Harvest) -> Result<(), RepositoryError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!(
+            "inventory.harvests:{}:{}",
+            harvest.company_id(),
+            harvest.crop().as_str()
+        ))
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }
 
 impl PgHarvestRepository {
@@ -227,6 +239,7 @@ impl HarvestRepository for PgHarvestRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        lock_crop(&mut tx, harvest).await?;
         sqlx::query(
             "INSERT INTO inventory.harvests
                (id, company_id, name, crop, starts_on, ends_on, created_at, deleted_at)
@@ -254,6 +267,7 @@ impl HarvestRepository for PgHarvestRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        lock_crop(&mut tx, harvest).await?;
         let stored: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
             "SELECT deleted_at FROM inventory.harvests
              WHERE id = $1 AND company_id = $2
@@ -309,11 +323,31 @@ impl HarvestRepository for PgHarvestRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        let locked: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM inventory.harvests
+             WHERE id = $1 AND company_id = $2
+             FOR UPDATE",
+        )
+        .bind(harvest.id())
+        .bind(harvest.company_id())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if locked.is_none() {
+            return Err(RepositoryError::Conflict("inventory.harvests".to_string()));
+        }
+        let in_use: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM inventory.movement_lines WHERE harvest_id = $1)
+                 OR EXISTS (SELECT 1 FROM inventory.movements WHERE used_in_harvest_id = $1)",
+        )
+        .bind(harvest.id())
+        .fetch_one(&mut *tx)
+        .await?;
+        if in_use {
+            return Err(RepositoryError::Conflict("inventory.movements".to_string()));
+        }
         let deleted = sqlx::query(
-            "DELETE FROM inventory.harvests h
-             WHERE h.id = $1 AND h.company_id = $2
-               AND NOT EXISTS (SELECT 1 FROM inventory.movement_lines l WHERE l.harvest_id = h.id)
-               AND NOT EXISTS (SELECT 1 FROM inventory.movements m WHERE m.used_in_harvest_id = h.id)",
+            "DELETE FROM inventory.harvests
+             WHERE id = $1 AND company_id = $2",
         )
         .bind(harvest.id())
         .bind(harvest.company_id())
@@ -527,6 +561,115 @@ mod tests {
 
             assert_eq!(registered, 1);
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn overlapping_period_changes_at_once_leave_one_and_conflict_the_others(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = std::sync::Arc::new(PgHarvestRepository::new(pool.clone()));
+
+        for round in 0..5 {
+            let company_id = Uuid::now_v7();
+            let mut rivals = Vec::new();
+            for index in 0..6 {
+                let rival = harvest(
+                    company_id,
+                    &format!("Soja {round}/{index}"),
+                    Crop::Soybean,
+                    &format!("20{}-01-01", 10 + index),
+                    &format!("20{}-02-01", 10 + index),
+                );
+                repository
+                    .register(&rival, &action(rival.id()))
+                    .await
+                    .unwrap();
+                rivals.push(rival);
+            }
+            let tasks: Vec<_> = rivals
+                .into_iter()
+                .map(|mut rival| {
+                    let repository = repository.clone();
+                    rival
+                        .change_period(date("2025-09-01"), date("2026-04-30"))
+                        .unwrap();
+                    tokio::spawn(async move { repository.save(&rival, &action(rival.id())).await })
+                })
+                .collect();
+            let mut saved = 0;
+            for task in tasks {
+                match task.await.unwrap() {
+                    Ok(()) => saved += 1,
+                    Err(RepositoryError::Conflict(_)) => {}
+                    other => panic!("expected a conflict, got {other:?}"),
+                }
+            }
+
+            assert_eq!(saved, 1);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_deadlock_while_writing_a_harvest_is_a_conflict(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgHarvestRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let soy = harvest(
+            company_id,
+            "Soja",
+            Crop::Soybean,
+            "2025-09-01",
+            "2026-04-30",
+        );
+        let corn = harvest(company_id, "Milho", Crop::Corn, "2026-01-01", "2026-07-31");
+        for stored in [&soy, &corn] {
+            repository
+                .register(stored, &action(stored.id()))
+                .await
+                .unwrap();
+        }
+        let touch = "UPDATE inventory.harvests SET name = name WHERE id = $1";
+        let (first, second) = (soy.id(), corn.id());
+        let mut one = pool.begin().await.unwrap();
+        let mut other = pool.begin().await.unwrap();
+        sqlx::query(touch)
+            .bind(first)
+            .execute(&mut *one)
+            .await
+            .unwrap();
+        sqlx::query(touch)
+            .bind(second)
+            .execute(&mut *other)
+            .await
+            .unwrap();
+        let crossing = tokio::spawn(async move {
+            let result = sqlx::query(touch).bind(second).execute(&mut *one).await;
+            drop(one);
+            result.map(|_| ())
+        });
+
+        let here = sqlx::query(touch)
+            .bind(first)
+            .execute(&mut *other)
+            .await
+            .map(|_| ());
+        drop(other);
+        let there = crossing.await.unwrap();
+
+        let mut deadlocks: Vec<sqlx::Error> =
+            [here, there].into_iter().filter_map(Result::err).collect();
+        assert_eq!(deadlocks.len(), 1);
+        let deadlock = deadlocks.remove(0);
+        assert_eq!(
+            deadlock
+                .as_database_error()
+                .and_then(|database| database.code())
+                .as_deref(),
+            Some("40P01")
+        );
+        assert!(matches!(
+            write_error(deadlock),
+            RepositoryError::Conflict(_)
+        ));
     }
 
     #[sqlx::test(migrations = false)]
