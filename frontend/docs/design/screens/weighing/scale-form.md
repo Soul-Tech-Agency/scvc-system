@@ -2,7 +2,7 @@
 
 **Routes:** `/balanca/balancas/nova` (register) and `/balanca/balancas/{id}` (edit; also the read-only view) · **Layout:** App · **Users:** the owner or manager (sets up a scale), the office clerk with the permission · **Permission to open:** `scale:create` (new), `scale:read` (view), `scale:update` (edit), `scale:delete` (remove) · **Company kind:** grain merchant only
 
-Rules: `backend/crates/weighing/CLAUDE.md` (Scale, Import, Alerts, Usecases: Scale register / get / update / remove, Ports: `MembershipDirectory`). Patterns: `design-system.md` 6.3, 6.5, 8, 9. The list is `scales.md`.
+Rules: `backend/crates/weighing/CLAUDE.md` (Scale, Import, Alerts, Usecases: Scale register / get / update / remove, Routes, Errors, Ports: `MembershipDirectory`). Routes: the module's `utoipa` annotations (`backend/crates/weighing/src/infra/http/scale.rs`). Patterns: `design-system.md` 6.3, 6.5, 8, 9. The list is `scales.md`.
 
 ## Purpose
 
@@ -65,22 +65,23 @@ Phone (360 px): one column, fields at 44 px, `FormActions` as the sticky bottom 
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
-| Nome | text; placeholder "Ex.: Balança da matriz"; `autocomplete="off"` | none | yes | empty; autofocus (new) | "Informe o nome da balança." | `name` |
+| Nome | text; placeholder "Ex.: Balança da matriz"; `autocomplete="off"` | none | yes | empty; autofocus (new) | "Informe o nome da balança." · "Use no máximo 200 caracteres." (the name is trimmed first, as the API does) | `name` |
 | Responsável | `Select` of the members who can see tickets (below) | none | yes | the viewer, when the viewer is an owner or holds `ticket:read`; otherwise empty | "Escolha o responsável." | `responsible_user_id` |
 
 - The name must be unique among the scales not removed; the API refuses a repeated one.
 - **Who is offered:** the members who are owners or hold `ticket:read`, from the members list (`GET /members`, which embeds name and permissions, Q3). Each option shows the name and, below it, the role ("Dono" or "Restringido"); the viewer's own option adds "(Você)". With more than 7 eligible members the field becomes a searchable combobox, as the company switcher does. A member who is not eligible is not listed.
 - **Without `member:read`** the viewer can not read the members list. In a new scale the field is the viewer's own name as a `LabeledValue` when the viewer is eligible, with the text "Só quem pode ver os membros escolhe outro responsável."; if the viewer is not eligible, an `Alert` (info) "Você não pode escolher o responsável. Peça a um dono da companhia." and the submit button stays disabled. In edit, the field is the current responsible as a `LabeledValue` with the same text (Q28).
-- **A responsible who is no longer eligible** (the current one is not among the options): the field shows the name followed by "(não vê mais os tickets)" and the helper turns into the error style text "Escolha outro responsável: esta pessoa não recebe mais o aviso."
+- **A responsible who is no longer eligible** (the current one is not among the options): the field shows the name followed by "(não vê mais os tickets)" and the helper turns into the error style text "Escolha outro responsável: esta pessoa não recebe mais o aviso." When `responsible_name` is `null` the person is no longer a member at all: the field shows "Ex-membro" instead of a name, with the same helper, and the warnings go to the company's owners until someone else is chosen.
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
-| Cadastrar balança (submit; Enter) | on 201: toast "Balança cadastrada.", and the person goes to `/balanca/balancas/{id}`, where the identifier is | `POST /scales` `{ name, responsible_user_id }` (weighing, scale register) |
-| Salvar (edit) | sends only the fields that changed; toast "Alterações salvas."; back to the list | `PATCH /scales/{id}` `{ name?, responsible_user_id? }` (weighing, scale update) |
-| Copiar | copies the identifier | none |
-| Remover balança (edit) | the `simple` confirmation of `scales.md`; success toast "Balança removida." and back to the list | `DELETE /scales/{id}` |
+| Open the page (edit) | loads the scale | `GET /scales/{id}` (`weighing_scale_get`) → `{ data: { id, name, responsible_user_id, responsible_name, last_ticket_at, created_at, deleted_at } }`; 404 `not_found` also for a removed scale |
+| Cadastrar balança (submit; Enter) | on 201: toast "Balança cadastrada.", and the person goes to `/balanca/balancas/{id}`, where the identifier is | `POST /scales` `{ name, responsible_user_id }` (`weighing_scale_register`) → 201 with the scale |
+| Salvar (edit) | sends only the fields that changed (a request with nothing changed writes nothing); toast "Alterações salvas."; back to the list | `PATCH /scales/{id}` `{ name?, responsible_user_id? }` (`weighing_scale_update`) → 200 with the scale; any other field is a 400 `bad_request` |
+| Copiar | copies the identifier (`id`) | none |
+| Remover balança (edit) | the `simple` confirmation of `scales.md`; success toast "Balança removida." and back to the list | `DELETE /scales/{id}` (`weighing_scale_remove`) → 200 with the scale |
 | Cancelar | back to `/balanca/balancas`; with unsaved changes asks "Descartar as alterações?" (6.3) | none |
 
 ## States and texts
@@ -90,9 +91,10 @@ Phone (360 px): one column, fields at 44 px, `FormActions` as the sticky bottom 
 | Loading (edit) | the real title area, then skeleton blocks for the fields and the identifier |
 | Loading the members | the "Responsável" field shows a `Skeleton`; the name can be typed meanwhile |
 | Submitting | "Cadastrando…" or "Salvando…" on the button; the form disabled |
-| 422 `invalid_responsible` | `FieldError` under "Responsável": the API's message, with the line "Escolha alguém que possa ver os tickets."; the list of members is fetched again |
-| 422 `invalid` | the API's message under the field in `field` (`name`, `responsible_user_id`) |
-| 409 `conflict` or a name taken | under the name: the API's message when specific; with the generic one, "Já existe uma balança com este nome." |
+| 422 `invalid_responsible` | `FieldError` under "Responsável": the API's message, "O responsável precisa ser membro da companhia e poder ver os tickets."; the list of members is fetched again |
+| 422 `invalid` | the API's message under the field in `field` (`name`, `responsible_user_id`); a name with a control character or above 200 characters is one |
+| 409 `scale_name_in_use` (register and update; the 409 has no `field`) | under "Nome", with the focus on it: the API's message, "Já existe uma balança com este nome nesta companhia." |
+| 409 `conflict` (two requests at the same time, or the scale was changed at the same time) | `Alert` destructive at the top with the API's message and the button "Atualizar", which reads the scale again (on edit) |
 | Not found (edit) | the not-found state (6.7), "Voltar para balanças" |
 | Read-only (edit without `scale:update`) | `LabeledValue`s for the name and the responsible, the identifier section as usual, no buttons but "Voltar", and the `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
@@ -113,4 +115,5 @@ None (no feature spec). Derived from `weighing`: the name is required and unique
 ## Open points
 
 - The identifier is the scale's id: the docs say the automation sends `scale_id` but not where its operator reads it. This page is the proposal; if the technician needs it elsewhere (a printed sheet, a key's page), only the copy button moves.
-- The list of eligible responsibles when the editor can not read members (Q28), and a "last ticket received" for the scale (Q32), are in `design-system.md`, 14.2.
+- The list of eligible responsibles when the editor can not read members is Q28 in `design-system.md`, 14.2: the API has no route for the eligible members, so the screen is designed as Q28's option A.
+- Nothing else is assumed: the routes, bodies, and codes are the module's own. The "last ticket received" of Q32 is on the list (`scales.md`), not on this page.

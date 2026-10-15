@@ -132,5 +132,5 @@ None (no feature spec). Derived: the full key (`<id>.<secret>`) is returned only
 
 ## Open points
 
-- The matrix reads `GET /permissions` (Q2, answered) and leaves out `integration_key:*`. The catalog lists every module's permissions whatever the company's kind (Q66).
+- The matrix reads `GET /permissions` (Q2, answered) and leaves out `integration_key:*`. The catalog lists every module's permissions whatever the company's kind, and the matrix hides the resources of modules the active company's kind does not serve (6.10, Q66 decided): a farm's matrix has no Balanças, Tickets, or codes of the scale, so a key for a farm cannot be given "Criar" in Tickets. The key of the scale automation is for a cerealista.
 - Whether a key's permissions may be reduced after creation by a member who does not hold all of them is not in the docs; the screen keeps the ones the editor does not hold checked and disabled.

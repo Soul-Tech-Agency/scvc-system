@@ -2,7 +2,7 @@
 
 **Route:** `/balanca/codigos/descontos` · **Layout:** App · **Users:** the owner or manager and the office clerk who want to know which discounts the scale applies; read-only for everyone · **Permission to open:** owner or `discount_alias:read` · **Company kind:** grain merchant only
 
-Rules: `backend/crates/weighing/CLAUDE.md` (DiscountAlias, Usecases: DiscountAlias get / list, Linking scale codes to the system, rule 6). Patterns: `design-system.md` 3.5 (`SectionNav`), 6.1, 6.2, 6.6, 8. The page follows `participant-aliases.md` without the link.
+Rules: `backend/crates/weighing/CLAUDE.md` (DiscountAlias, Usecases: DiscountAlias get / list, Linking scale codes to the system, rule 6). Routes: the module's Routes section and its `utoipa` annotations (`backend/crates/weighing/src/infra/http/discount_alias.rs`). Patterns: `design-system.md` 3.5 (`SectionNav`), 6.1, 6.2, 6.6, 7.10, 8. The page follows `participant-aliases.md` without the link.
 
 ## Purpose
 
@@ -41,7 +41,7 @@ Phone (360 px): the search, and "Balança" below it when shown; each discount is
 
 ## Filters
 
-No default filter. The order is the API's, 20 per page.
+No default filter. The order is the API's (newest code first: `created_at DESC, id DESC`), 20 per page.
 
 | Control | Label / placeholder | Options | URL | API parameter |
 |---|---|---|---|---|
@@ -52,9 +52,9 @@ No default filter. The order is the API's, 20 per page.
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Desconto | the name as the scale last sent it | left | `name` |
+| Desconto | the name as the scale last sent it; "Código 1" in `text-muted-foreground` when the scale sent the code without a name (7.10) | left | `name` |
 | Código | the scale's code for it | left, `tabular-nums` | `external_id` |
-| Balança | the scale's name | left | `scale.name` |
+| Balança | the scale's name | left | `scale_name` |
 
 No row actions and no links: the first column is plain text because there is nothing to open. The page does not offer to change a name, a code, or the scale, and does not link to tickets (the ticket list has no filter by discount).
 
@@ -62,7 +62,7 @@ No row actions and no links: the first column is plain text because there is not
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the list; search; filter; page | changes the URL, then the query | `GET /discount-aliases?page=&per_page=&search=&scale_id=` (weighing, discount alias list; the route follows the API's standard and must be confirmed in `openapi.json`) |
+| Open the list; search; filter; page | changes the URL, then the query | `GET /discount-aliases?page=&per_page=&search=&scale_id=` (`weighing_discount_alias_list`) → `{ data: DiscountAliasData[], meta }`; an item is `id`, `scale_id`, `scale_name`, `external_id`, `name`, `created_at`. There is no update: discount codes only get created by the scale |
 | Limpar filtros | clears `busca` and `balanca` | same list call |
 
 ## States and texts
@@ -91,4 +91,5 @@ None (no feature spec). Derived from `weighing`: `list` filters `scale_id` and a
 
 ## Open points
 
+- Nothing here is assumed any more: the route, the parameters (`scale_id`, `search`), and the fields are the module's own (Q24 is in 14.1). The module is not in `backend/openapi.json` yet; `frontend-dev` confirms the names when it is. The search matches names only (Q70).
 - Whether this page is worth building before a report totals discounts by kind: the correction form needs the codes anyway (as a picker), but the list itself answers only a question that no one has asked yet. It is small, so it is specified; `frontend-dev` can build it last. It could also be dropped without touching any other screen.

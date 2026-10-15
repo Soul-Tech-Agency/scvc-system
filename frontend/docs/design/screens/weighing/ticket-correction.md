@@ -2,7 +2,7 @@
 
 **Route:** `/balanca/tickets/{id}/corrigir` · **Layout:** App · **Users:** the office clerk and the scale operator who fixes what the scale got wrong (a weight, a time, a plate, the code the operator picked), the owner · **Permission to open:** owner or `ticket:update`, and `ticket:read` to see the ticket; only a person, never an integration key · **Company kind:** grain merchant only
 
-Rules: `backend/crates/weighing/CLAUDE.md` (Ticket, TicketProduct, Participant, Discount, TicketCorrection, ParticipantAlias, ProductAlias, DiscountAlias, Correcting a ticket, Stock, Ticket usecases: update, Linking), `backend/crates/inventory/CLAUDE.md` (Tickets). Features: `docs/product/features/ticket-correction.md` (#7) and `docs/product/features/third-party-weighing.md` (#8, the manual flag). Patterns: `design-system.md` 6.3, 6.4, 6.9, 6.12 (`AliasCombobox`), 6.13, 7.2, 7.4, 8, 9.
+Rules: `backend/crates/weighing/CLAUDE.md` (Ticket, TicketProduct, Participant, Discount, TicketCorrection, ParticipantAlias, ProductAlias, DiscountAlias, Correcting a ticket, Stock, Ticket usecases: update, Linking), `backend/crates/inventory/CLAUDE.md` (Tickets). Routes: the module's `utoipa` annotations (`backend/crates/weighing/src/infra/http/ticket.rs`) and its Routes and Errors sections. Features: `docs/product/features/ticket-correction.md` (#7) and `docs/product/features/third-party-weighing.md` (#8, the manual flag). Patterns: `design-system.md` 6.3, 6.4, 6.9, 6.12 (`AliasCombobox`), 6.13, 7.2, 7.4, 7.10, 8, 9.
 
 ## Purpose
 
@@ -128,8 +128,8 @@ What the page shows by situation:
 | Situation | The `Alert` at the top | The fields that move the stock |
 |---|---|---|
 | Fora do estoque, Aguardando vínculo | none | free |
-| Recusado pelo estoque | `info`, "O estoque recusou este ticket. Corrija o que estiver errado e relance o ticket." plus the cause in words (as in `ticket.md`) | free |
-| Lançamento desfeito | `info`, "O lançamento foi desfeito. Corrija o que estiver errado e relance o ticket." | free |
+| Recusado pelo estoque | `info`, "O estoque recusou este ticket. Corrija o que estiver errado e relance o ticket." plus the cause in words (as in `ticket.md`, from `stock_rejection`) | free |
+| Lançamento desfeito | `info`, "O lançamento foi desfeito. Corrija o que estiver errado e relance o ticket." No cause: `stock_rejection` may still hold the code of an older refused reversal, and it is ignored here as in `ticket.md` | free |
 | No estoque | `warning`, title "Este ticket está no estoque", the sentence of the wireframe, and the button "Desfazer lançamento" (`outline`) that opens the confirmation of `ticket.md` | locked |
 | Aguardando o estoque, Desfazendo no estoque | `info`, title "O estoque está respondendo", "Os campos que mexem no estoque abrem quando ele responder. Costuma levar poucos segundos." plus 6.13 | locked |
 
@@ -147,8 +147,8 @@ All fields start with the ticket's current value; "free" means by the table abov
 | Tara | same | yes | `tare_weight_kg` | "Informe a tara." · "A tara deve ser maior que zero." | `tare_weight_kg` |
 | 1ª pesagem | `DateInput` and a time `Input` (`00:00`), Brasília time | yes | `first_weighing_at` | "Informe a data e a hora da 1ª pesagem." · "Data inválida. Use dd/mm/aaaa." · "Hora inválida. Use hh:mm." | `first_weighing_at` (ISO 8601 with offset) |
 | 2ª pesagem | same | yes | `second_weighing_at` | the same, and "A 2ª pesagem não pode ser antes da 1ª." | `second_weighing_at` |
-| Placa do cavalo (opcional) | text, shown in uppercase; spaces and hyphens are dropped as the person types or pastes; `autocapitalize="characters"`, `autocomplete="off"`. Helper: "Letras e números, sem espaço ou hífen. Exemplo: ABC1D23." No country format check | no | `tractor_plate` | none | `tractor_plate` (`null` to clear) |
-| Placas da carreta | a list of the same input, one per plate, in the order they came, each with a remove button (`aria-label` "Remover a placa {n} da carreta") and a `link` button "Adicionar placa da carreta" | no | `trailer_plates` | an empty slot: "Informe a placa ou remova o campo." | `trailer_plates` (the whole list) |
+| Placa do cavalo (opcional) | text, shown in uppercase; every character that is not a letter or a digit (spaces, hyphens, dots) is dropped as the person types or pastes, as the API does; `autocapitalize="characters"`, `autocomplete="off"`. Helper: "Letras e números, sem espaço ou hífen. Exemplo: ABC1D23." No country format check | no | `tractor_plate` | none (the API refuses only more than 200 characters) | `tractor_plate`; emptying the field sends `null`, which clears the plate |
+| Placas da carreta | a list of the same input, one per plate, in the order they came, each with a remove button (`aria-label` "Remover a placa {n} da carreta") and a `link` button "Adicionar placa da carreta" | no | `trailer_plates` | none: the API drops a blank entry, so a slot left empty is dropped when saving and the summary shows the list that results (the field is never stricter than the API, 7) | `trailer_plates` (the whole list, in order) |
 | Produto | `AliasCombobox` (product codes of the ticket's scale); clearable; the trigger shows the name as it is on the ticket and its code | no | `product` | none | `product` (an alias id, or `null` to remove) |
 | Produtor | `AliasCombobox` (participant codes of the ticket's scale, `partner_type=producer`); clearable | no | the ticket's producer | none | `participants.producer` |
 | Cliente | the same with `customer` | no | | none | `participants.customer` |
@@ -157,16 +157,17 @@ All fields start with the ticket's current value; "free" means by the table abov
 | Cerealista | the same with `grain_merchant` | no | | none | `participants.grain_merchant` |
 | Descontos | a list of rows, each with the four fields below; "Adicionar desconto" and a remove button per row; sent whole | no | `discounts` | the group: "Os descontos somam {x} kg e passam do peso líquido ({y} kg). Confira os pesos." | `discounts` |
 | — Desconto | `AliasCombobox` (discount codes of the scale); a code already used by another row is disabled | yes, per row | the row's code | "Escolha o desconto." | `discounts[].alias_id` |
-| — Medido (opcional) | decimal with comma, up to 3 decimals | no | `measured_value` | "Use um número maior ou igual a zero." · "Use até 3 casas decimais." | `measured_value` |
-| — Percentual (opcional) | decimal with comma and the suffix `%`, up to 3 decimals | no | `discount_percentage` | "Use um percentual de 0 a 100." · "Use até 3 casas decimais." | `discount_percentage` |
+| — Medido (opcional) | decimal with comma, up to 3 decimals | no | `measured_value` (the API's string, comma for point) | "Use um número maior ou igual a zero." · "Use até 3 casas decimais." | `discounts[].measured_value`, sent as a decimal string with a point (`"18.5"`), never a float; absent or `null` when empty |
+| — Percentual (opcional) | decimal with comma and the suffix `%`, up to 3 decimals | no | `discount_percentage` (the API's string, comma for point) | "Use um percentual de 0 a 100." · "Use até 3 casas decimais." | `discounts[].discount_percentage`, sent the same way |
 | — Peso descontado | `QuantityInput` `base="kg"`, whole kilos | yes, per row | `weight_kg` | "Informe o peso descontado." · "Use um número inteiro de quilos." | `discounts[].weight_kg` |
 | Esta é uma pesagem avulsa | `Checkbox` (never a `Switch` inside a form with a Save button, 5.1). Helper: "Caminhão de terceiros pesado na balança. Não entra no estoque e não gera cobrança." | no | `third_party` | none | `third_party` |
 | Motivo da correção | `Textarea`, 3 rows, with a counter "35/500" under it | yes | empty | "Informe o motivo da correção." · "Use pelo menos 3 caracteres." · "Use no máximo 500 caracteres." (the length counts without the spaces at the ends) | `reason` |
 
-- **Live lines.** Under the weights: "Peso líquido {x} kg · Peso final {y} kg", calculated from the bruto, the tara, and the discounts (display only; the scale's discounts are stored as typed, the system never recalculates them). Under the discounts: "Total dos descontos: {z} kg". When the product is grain, the net and the final also show the sacas in parentheses.
+- **Live lines.** Under the weights: "Peso líquido {x} kg · Peso final {y} kg", calculated from the bruto, the tara, and the discounts (display only; the scale's discounts are stored as typed, the system never recalculates them). Under the discounts: "Total dos descontos: {z} kg". When the product is grain, the net and the final also show the sacas in parentheses; whether it is grain comes from the linked product (`GET /products/{product_id}`, needs `product:read`; for a product just chosen in the picker, the `product_id` of the chosen code), and without it there are no sacas (Q69).
 - **Avulsa explains itself.** The helper changes with the choice: checked on a ticket that was not avulsa, "Ao salvar, o ticket sai do estoque e fica como «Fora do estoque»."; unchecked on a ticket that was, "Ao salvar, o ticket passa pela mesma checagem de um ticket novo: entra no estoque se o produto e o produtor estiverem vinculados; senão, fica aguardando vínculo." (a ticket with no product, or with a net weight of 0, stays out).
 - **Pickers without permission.** A picker whose list the member may not read is replaced by the current value as a `LabeledValue` and the text "Você não tem permissão para ver os códigos da balança." The rest of the form works.
 - **The link is shown, not required.** The picker shows the link of each code (6.12), so the person sees whether the ticket will go to the stock after picking it; choosing a code "Sem vínculo" is allowed (the ticket then waits for the link).
+- **Names after the correction.** A product or participant chosen in a picker takes the code's current name on the ticket (a code with no name leaves the ticket's name `null`, shown as "Código {código}", 7.10); a discount kept in the list keeps the name it had, and a new one takes its code's name. The summary says so only through the code it names.
 
 ## O que vai mudar (the summary)
 
@@ -185,10 +186,10 @@ With nothing changed: "Nada foi alterado ainda. Mude o que está errado acima." 
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the ticket (and the harvests only if the relaunch needs them) | `GET /tickets/{id}` |
-| Salvar correção (submit; Enter, except in the reason) | validates, sends `reason` and only the changed fields. With nothing changed it does not send: the summary's text turns into an `Alert` (info) "Você não mudou nenhum campo. Altere o que está errado e informe o motivo." and focus goes to the first field. On 200: toast "Ticket corrigido.", then back to `/balanca/tickets/{id}`, where the block shows the new situation | `PATCH /tickets/{id}` (weighing, ticket update) |
-| Salvar e relançar (secondary; only for Recusado pelo estoque and Lançamento desfeito, with `ticket:update`) | the same `PATCH`, then, on 200, the relaunch with the harvest the ticket already has. If both succeed: toast "Ticket corrigido e enviado ao estoque." If the correction is saved and the relaunch fails: the person still goes to the ticket, and an error toast says "Ticket corrigido, mas o estoque não recebeu: {mensagem da API}. Relance pelo ticket." (stays until dismissed) | `PATCH /tickets/{id}` then `POST /tickets/{id}/repost` (Q30) |
-| Desfazer lançamento (in the notice of a ticket No estoque) | the confirmation of `ticket.md`; the page then waits and unlocks the fields | `POST /tickets/{id}/revert` |
+| Open the page | loads the ticket, the codes the pickers need, and the linked product (for the sacas) | `GET /tickets/{id}` (`weighing_ticket_get`); the code lists of `AliasCombobox` (6.12); `GET /products/{product_id}` |
+| Salvar correção (submit; Enter, except in the reason) | validates, sends `reason` and only the changed fields. With nothing changed it does not send: the summary's text turns into an `Alert` (info) "Você não mudou nenhum campo. Altere o que está errado e informe o motivo." and focus goes to the first field. On 200: toast "Ticket corrigido.", then back to `/balanca/tickets/{id}`, where the block shows the new situation | `PATCH /tickets/{id}` (`weighing_ticket_update`) → 200 with the ticket, with the new correction. The body is `{ reason, scale_code?, direction?, tare_weight_kg?, gross_weight_kg?, first_weighing_at?, second_weighing_at?, tractor_plate?, trailer_plates?, product?, participants?: { producer?, customer?, carrier?, driver?, grain_merchant? }, discounts?, third_party? }`: `product` and each role an alias id or `null` (remove), `discounts` the whole list of `{ alias_id, measured_value?, discount_percentage?, weight_kg }`, `trailer_plates` the whole list, times in ISO 8601 with offset. A field left out stays; a role left out of `participants` stays; any field or role outside this list is a 400 `bad_request`. Only a person can call it (an integration key gets 403) |
+| Salvar e relançar (secondary; only for Recusado pelo estoque and Lançamento desfeito, with `ticket:update`) | the same `PATCH`, then, on 200, the relaunch keeping the harvest the ticket already has (`{}`). If both succeed: toast "Ticket corrigido e enviado ao estoque." If the correction is saved and the relaunch fails: the person still goes to the ticket, and an error toast says "Ticket corrigido, mas o estoque não recebeu: {mensagem da API}. Relance pelo ticket." (stays until dismissed) | `PATCH /tickets/{id}` then `POST /tickets/{id}/repost` with `{}` (`weighing_ticket_repost`; Q30) |
+| Desfazer lançamento (in the notice of a ticket No estoque) | the confirmation of `ticket.md`; the page then waits and unlocks the fields | `POST /tickets/{id}/revert` (`weighing_ticket_revert`) |
 | Adicionar placa da carreta; Adicionar desconto; the remove buttons | change the lists; the focus goes to the new field, or to the previous one after a removal | none |
 | Cancelar | back to the ticket; with unsaved changes asks "Descartar as alterações?" (6.3) | none |
 
@@ -203,10 +204,10 @@ The page does not offer "Salvar e cadastrar outro".
 | Waiting for the stock | the notice with the transitional wording, the live refetch of 6.13, then the unlocked or re-locked fields |
 | Submitting | "Salvando…" with `Spinner` on the primary button (on the secondary one, "Salvando e relançando…"); the form `disabled` |
 | 422 `invalid` | the API's message under the field in `field` (`reason`, `gross_weight_kg`, `tare_weight_kg`, `first_weighing_at`, `second_weighing_at`, `discounts`, `trailer_plates`, `tractor_plate`); the first invalid control takes focus. A field that is not in the form goes to an `Alert` at the top |
-| 422 `ticket_unchanged` | `Alert` (info) in the summary: the API's message; nothing was recorded |
+| 422 `ticket_unchanged` | `Alert` (info) in the summary: the API's message ("A correção não altera nenhum campo do ticket."); nothing was recorded |
 | 422 `ticket_in_stock` | `Alert` (warning) at the top with the API's message ("Desfaça o lançamento do ticket no estoque antes de corrigir este campo.") and the button "Atualizar o ticket": it asks the ticket again, locks the fields that move the stock, and puts them back to the ticket's values; what was typed in the free fields stays. It happens when a job or the stock moved the ticket while the form was open |
-| 404 `not_found` on a code | `FieldError` under that picker: "Este código não existe nesta balança. Escolha de novo."; the picker is fetched again |
-| 404 on the ticket | the not-found state (6.7), "Voltar para tickets" |
+| 404 `not_found` (no `field`) | the API answers 404 for a code that does not exist in the ticket's scale, for a code of another role, and for a ticket that was removed, and does not say which. The page does not guess (section 9): an `Alert` (destructive) at the top with the API's message and the line "Confira o produto, os participantes e os descontos: algum código pode ter deixado de existir.", the pickers are fetched again, and the ticket is read again; if the ticket itself is gone, the page shows the not-found state (6.7), "Voltar para tickets". What was typed stays |
+| 409 `conflict` | `Alert` (destructive) at the top with the API's message (the ticket was changed at the same time) and the button "Atualizar o ticket", which reads it again like the `ticket_in_stock` row |
 | 403 `forbidden` | toast with the API's message, and the member's permissions are refreshed (section 8) |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | No `ticket:update` | `Alert` (info) "Você pode ver este ticket, mas não pode corrigi-lo." and the button "Voltar ao ticket"; no form |
@@ -239,7 +240,7 @@ From `docs/product/features/ticket-correction.md`:
 | AC-4 (a weight of a `Posted` ticket is `ticket_in_stock`) | the weights are locked with the reason and the button "Desfazer lançamento"; if it still reaches the API, the `ticket_in_stock` row of the states |
 | AC-5 (a `Reverted` ticket is corrected, stays `Reverted`, and the relaunch uses the new weight) | the fields are free; "Salvar correção" keeps the situation; "Salvar e relançar" or the block's "Relançar no estoque" sends it |
 | AC-6 (the right producer code of an `AwaitingLinks` ticket, linked, makes it `Requested` in the same request) | the Produtor picker shows the link of each code; after saving, the ticket page shows the new situation |
-| AC-7 (a code of another scale is 404) | the pickers list only the ticket's scale; the 404 row of the states |
+| AC-7 (a code of another scale is 404) | the pickers list only the ticket's scale; the 404 row of the states (an `Alert`, because the API does not say which code) |
 | AC-8 (a broken rule of `register` is 422 `invalid`) | the same rules in the fields' messages (bruto not below tara, 2ª pesagem not before the 1ª, discounts not above the net); the API's message under the field |
 | AC-9 (a request that changes nothing is `ticket_unchanged`) | the summary's empty text, the `Alert` on submit, and the `ticket_unchanged` row |
 | AC-10, AC-11 (what the scale resends) | no interface: it concerns the automation |
@@ -259,7 +260,8 @@ From `docs/product/features/third-party-weighing.md`:
 
 ## Open points
 
-- The bodies of `PATCH /tickets/{id}` (the shape of `product`, `participants`, and `discounts`) and of `repost` are assumed (Q33); confirm in `openapi.json`. The screen sends `reason` and only the changed fields, as the usecase asks.
+- Nothing here is assumed any more: the bodies of `PATCH /tickets/{id}` and of `repost` are the module's own (Q33 is in 14.1). The module is not in `backend/openapi.json` yet; `frontend-dev` confirms the names when it is. The screen sends `reason` and only the changed fields, as the usecase asks.
 - "Salvar e relançar" chains two calls that are not atomic (Q30).
+- The sacas and the crop need the linked product's category, which the ticket does not carry (Q69). The search of the pickers matches names only, so a code with no name is not found by typing its code (Q70).
 - The unit of the measured value of a discount (Q27) is not shown.
 - The quick path for the avulsa flag alone (a dialog with the reason) is in `third-party-dialog.md`, so the clerk does not need this long page for that one fix.

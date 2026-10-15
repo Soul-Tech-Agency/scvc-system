@@ -2,7 +2,7 @@
 
 **Route:** none of its own: a `Dialog` opened from the participants list (`participant-aliases.md`), the products list (`product-aliases.md`), and the ticket page (`ticket.md`: the block "Aguardando vínculo", the refusals that ask for a link, and the table "Produto e participantes") · **Layout:** App · **Users:** the office clerk (all day, in the season), the owner, the manager who sets up a new scale · **Permission:** owner or `participant_alias:update` (participants) or `product_alias:update` (products); the picker needs `partner:read` or `product:read` · **Company kind:** grain merchant only
 
-Rules: `backend/crates/weighing/CLAUDE.md` (ParticipantAlias, ProductAlias, Stock, Usecases: ParticipantAlias update and ProductAlias update, Linking scale codes to the system), `backend/crates/party/CLAUDE.md` (partners as seen by `weighing`), `backend/crates/inventory/CLAUDE.md` (Product units). Patterns: `design-system.md` 6.4, 6.5, 6.12, 9.
+Rules: `backend/crates/weighing/CLAUDE.md` (ParticipantAlias, ProductAlias, Stock, Usecases: ParticipantAlias update and ProductAlias update, Linking scale codes to the system), `backend/crates/party/CLAUDE.md` (partners as seen by `weighing`), `backend/crates/inventory/CLAUDE.md` (Product units), the module's Routes and Errors sections, and its `utoipa` annotations (`backend/crates/weighing/src/infra/http/participant_alias.rs`, `product_alias.rs`). Patterns: `design-system.md` 6.4, 6.5, 6.12, 7.10, 9.
 
 ## Purpose
 
@@ -58,7 +58,7 @@ Phone (360 px): full width with 16 px margins; the pairs stack; the picker opens
 
 `Dialog` (`LinkAliasDialog`, in `features/weighing/components`), `LabeledValue`, `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `PartnerCombobox` (6.12, with the special first option "Estoque da companhia" for a producer code only), `ProductCombobox` (6.12), `Alert`, `Button`, `Spinner`, and for the undo `ConfirmDialog` (`simple`).
 
-The dialog takes the kind (`participant` or `product`), the code (its id, name, code, role, scale name, and current link), and where it was opened from, so that the lists and the ticket refresh.
+The dialog takes the kind (`participant` or `product`), the code (its id, `name`, `external_id`, role, `scale_name`, and current link: `partner_id`, `partner_name`, `own_stock`, or `product_id`, `product_name`), and where it was opened from, so that the lists and the ticket refresh. The ticket page passes the `alias_id` of its row. A code the scale sent without a name (`name` is `null`) has the title "Vincular o código 15" and the row "Na balança" reads "Código 15" alone (7.10); a current link whose name came `null` with the id set (the partner or product was removed) is written "um parceiro removido" or "um produto removido" in the change warning.
 
 ## Fields
 
@@ -75,7 +75,7 @@ The "Cadastrar parceiro" and "Cadastrar produto" links of the empty search open 
 
 | Action | What it does | Call |
 |---|---|---|
-| Vincular / Trocar vínculo (submit; Enter) | links the code. On 200 the dialog closes, a toast says "Código vinculado." ("Vínculo trocado." when it was a change), and the lists and the ticket that opened the dialog are fetched again | participant: `PATCH /participant-aliases/{id}` with `{ partner_id }` or `{ own_stock: true }`; product: `PATCH /product-aliases/{id}` with `{ product_id }` (weighing, participant alias update; product alias update) |
+| Vincular / Trocar vínculo (submit; Enter) | links the code. On 200 the dialog closes, a toast says "Código vinculado." ("Vínculo trocado." when it was a change), and the lists and the ticket that opened the dialog are fetched again | participant: `PATCH /participant-aliases/{id}` (`weighing_participant_alias_update`) with `{ partner_id }` for a partner, or `{ own_stock: true }` for "Estoque da companhia"; product: `PATCH /product-aliases/{id}` (`weighing_product_alias_update`) with `{ product_id }`. The dialog sends one side only: choosing a partner replaces the own stock and the other way round, and the API refuses both together (422 `invalid` on `own_stock`, "Escolha um parceiro ou o estoque da companhia, não os dois."). → 200 with the code and its new link names. Linking again to what the code already has changes nothing and still answers 200 |
 | Cancelar, `X`, Esc | closes with no question | none |
 
 When the dialog was opened from a ticket that is waiting for its links, the ticket page waits for the job (6.13, 5-second window of 90 seconds) and announces the new situation.
@@ -87,7 +87,7 @@ Not in the dialog: it is the item "Desfazer vínculo" of the row menu of a linke
 - Title: "Desfazer o vínculo de «{nome}»?"
 - Text for a producer or a product: "Os próximos tickets com este código esperam um novo vínculo para entrar no estoque. Os tickets que já estão no estoque não mudam." For the other roles: "Os tickets deste código deixam de aparecer quando você filtra por {parceiro}." (the filter takes effect for past and future tickets, `weighing` Linking, rule 5).
 - Buttons "Cancelar" and "Desfazer vínculo" (`destructive`); pending "Desfazendo…". Success toast: "Vínculo desfeito."
-- Call: the same `PATCH` with the link removed (`{ partner_id: null, own_stock: false }`, or `{ product_id: null }`).
+- Call: the same `PATCH` with the link removed: `{ partner_id: null, own_stock: false }` for a participant (both fields, so it works whichever side the code was linked on), `{ product_id: null }` for a product.
 
 ## States and texts
 
@@ -95,8 +95,10 @@ Not in the dialog: it is the item "Desfazer vínculo" of the row menu of a linke
 |---|---|
 | Ready | as in the layout |
 | Submitting | the button "Vinculando…" (or "Trocando…") with `Spinner`; the picker and both buttons disabled |
-| 422 `product_not_in_kilograms` | `FieldError` under "Produto": the API's message with "Escolha um produto medido em quilos."; the picker is fetched again |
-| 404 `not_found` | `FieldError` under the picker: "Este parceiro não existe mais. Escolha outro." (or "Este produto não existe mais. Escolha outro."); the picker is fetched again |
+| 422 `product_not_in_kilograms` | `FieldError` under "Produto": the API's message, "Só um produto medido em quilos pode ser vinculado, porque a balança pesa em quilos."; the picker is fetched again |
+| 422 `own_stock_not_producer` | `Alert` (destructive) inside the dialog with the API's message ("Só um produtor pode ser vinculado ao estoque da companhia."). The dialog offers the own stock to a producer code only, so this means the screen was out of date; the list is fetched again |
+| 404 `not_found` (no `field`) | the API answers it for the code or for the chosen partner or product. The dialog reads it as the chosen record, the only one the person can change: `FieldError` under the picker, "Este parceiro não existe mais. Escolha outro." (or "Este produto não existe mais. Escolha outro."), and the picker is fetched again; the list or ticket behind is fetched again too, and if the code is gone the dialog closes |
+| 409 `conflict` | `Alert` (destructive) inside the dialog with the API's message (the code changed at the same time) and the button "Atualizar", which reads the code again |
 | 403 `forbidden` | `Alert` (destructive) in the dialog with the API's message; the member's permissions are refreshed (section 8) |
 | The picker's list is not allowed | the field is replaced by "Você não tem permissão para ver os parceiros." (or "os produtos") and the dialog shows an `Alert` (info) with it; the confirm button stays disabled |
 | Network failure | `Alert` (destructive) "Sem conexão com o servidor. Confira a internet e tente de novo."; the choice stays |
@@ -115,5 +117,6 @@ None (no feature spec). Derived from `weighing`: an alias is linked to a partner
 
 ## Open points
 
-- The body of the update (`partner_id`, `own_stock`, `product_id`, and how to unlink) is assumed (Q33).
+- Nothing here is assumed any more: the bodies of the updates, how to unlink, and the codes are the module's own (Q33 is in 14.1). The module is not in `backend/openapi.json` yet; `frontend-dev` confirms the names when it is.
+- The product options that are not measured in kilograms are disabled using the `unit` of `GET /products` (inventory), which the picker already has; the weighing responses carry no unit (Q69). The API checks it anyway (`product_not_in_kilograms`).
 - Whether a `Producer` code may link to a partner that is not of the type Produtor is not limited by the rules; the picker offers every partner (Q31).

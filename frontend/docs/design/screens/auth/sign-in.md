@@ -59,11 +59,11 @@ The same at 360 px: no card border, content at the top, 16 px padding, `lg` butt
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
-| E-mail ou celular | `ContactInput` (7.8): a value with "@" is an e-mail, anything else a phone (the backend's rule, Q62) | phone: `(00) 00000-0000`, only while the text has no "@" and no letters; e-mail: none | yes | empty; autofocus | empty: "Informe seu e-mail ou celular."; with "@" and not an e-mail: "Confira o e-mail. Exemplo: nome@empresa.com.br."; without "@" and not a phone: "Informe o celular com DDD. Exemplo: (14) 99999-9999." | `contact` (`RegisterLoginCodeBody`; the e-mail lowercased, or the phone as `+55…`; the API accepts a masked phone too) |
+| E-mail ou celular | `ContactInput` (7.8): a value with "@" is an e-mail, anything else a phone (the backend's rule, Q62) | phone: `(00) 00000-0000`, only while the text has no "@" and no letters; e-mail: none | yes | empty; autofocus | empty: "Informe seu e-mail ou celular."; with "@" and not an e-mail: "Confira o e-mail. Exemplo: nome@empresa.com.br."; without "@" and with no digits or too few ("+" alone included): "Informe o celular com DDD. Exemplo: (14) 99999-9999."; without "@" and anything else that is not a phone (7.7 and 7.8): "Confira o celular. Exemplo: (14) 99999-9999." | `contact` (`RegisterLoginCodeBody`; the e-mail lowercased, or the phone as `+55…`; the API accepts a masked phone too) |
 
 - `autocomplete="username"`. The placeholder is "nome@empresa.com.br ou (14) 99999-9999".
 - **Keyboard:** the field always opens the e-mail keyboard on a phone (`inputMode="email"`); it does not switch to the phone keypad when the person starts typing a number (7.8). The digits are on that keyboard, one tap away.
-- The helper under the field changes with what is typed: "O código será enviado por e-mail." (the text has "@") or "O código será enviado por WhatsApp." (the text is only phone characters). Empty, or letters with no "@" yet: "Enviamos um código de acesso. Não precisa de senha."
+- The helper under the field changes with what is typed: "O código será enviado por e-mail." (the text has "@") or "O código será enviado por WhatsApp." (the text is only phone characters). Empty: "Enviamos um código de acesso. Não precisa de senha." Letters with no "@" yet: **no helper**, because the field does not know yet whether it is an e-mail or a phone (7.8); the neutral line comes back only when the field is empty.
 - The text never says whether the contact has an account.
 
 ## Actions

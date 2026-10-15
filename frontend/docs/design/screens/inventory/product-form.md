@@ -44,7 +44,7 @@ Why the name comes last: the category and the type suggest the name ("Diesel S10
 
 ## The categories
 
-The 14 categories, as the API stores them, their words, and the units each allows. The sub-items of each category, with their words and (for fuel) their unit, are the tables of `backend/crates/inventory/docs/product-categories.md`; the screen bundles them (Q16). A code that is not in the bundle is shown as its code and can not be chosen.
+The 14 categories, as the API stores them, their words, and the units each allows. The sub-items of each category, with their words and (for fuel) their unit, are the tables of `backend/crates/inventory/docs/product-categories.md`; the app bundles them in `src/lib/product-categories.ts` (Q16). A code that is not in the bundle is shown as its code and can not be chosen.
 
 | `category` | Categoria | Label of the type field | Allowed units |
 |---|---|---|---|
@@ -105,7 +105,7 @@ The 14 categories, as the API stores them, their words, and the units each allow
 
 ## Responsive
 
-360 px: one column, every field full width at 44 px; the unit radios are 44 px rows; `FormActions` is a sticky bottom bar with "Cancelar" and the primary button side by side; "Salvar e cadastrar outro" moves to an `outline` button under the title. The combobox lists open as a bottom `Sheet` with the search at the top (6.12), which matters for the 43 cultures.
+360 px: one column, every field full width at 44 px; the unit radios are 44 px rows; `FormActions` is a sticky bottom bar with "Cancelar" and the primary button side by side; "Salvar e cadastrar outro" moves to an `outline` button under the title. The combobox lists open as a bottom `Sheet` with the search at the top (6.12), which matters for the 42 crops.
 
 ## Accessibility
 
@@ -120,5 +120,5 @@ None (no feature spec). Derived: the name is unique in the company; every catego
 
 ## Open points
 
-- The table of categories, sub-items, and allowed units is bundled with the app (Q16, decided in `design-system.md` 14.1); the API has no route for it and is the authority on what it accepts.
+- The table of categories, sub-items, allowed units, and the 42 crops is bundled with the app in `src/lib/product-categories.ts`, shared with `ProductCombobox` and not part of `features/inventory` (Q16, decided in `design-system.md` 14.1); the API has no route for it and is the authority on what it accepts.
 - Whether "Outros" under a category (for example "Outros fertilizantes") needs a free description is not in the docs; the name does that job.

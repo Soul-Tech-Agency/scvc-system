@@ -105,5 +105,5 @@ None (no feature spec). Derived: `list` filters `category`, `subcategory`, and `
 
 ## Open points
 
-- The category and sub-item labels and the unit rules come from a table bundled with the app (Q16, decided in `design-system.md` 14.1); the API only validates what it receives.
+- The category and sub-item labels and the unit rules come from a table bundled with the app in `src/lib/product-categories.ts`, shared with `ProductCombobox` (Q16, decided in `design-system.md` 14.1); the API only validates what it receives.
 - Sorting is not offered: the API's order is fixed.

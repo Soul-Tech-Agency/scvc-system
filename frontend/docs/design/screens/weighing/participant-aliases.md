@@ -2,7 +2,7 @@
 
 **Route:** `/balanca/codigos/participantes` · **Layout:** App · **Users:** the office clerk (links producers all day in the season), the owner or manager (sets up a new scale); read-only for anyone with only `participant_alias:read` · **Permission to open:** owner or `participant_alias:read`; linking needs `participant_alias:update` · **Company kind:** grain merchant only
 
-Rules: `backend/crates/weighing/CLAUDE.md` (ParticipantAlias, Stock, Usecases: ParticipantAlias get / list / update, Linking scale codes to the system). Patterns: `design-system.md` 3.5 (`SectionNav`), 6.1, 6.2, 6.6, 6.9, 6.12, 8. The dialog that links is `link-alias-dialog.md`.
+Rules: `backend/crates/weighing/CLAUDE.md` (ParticipantAlias, Stock, Usecases: ParticipantAlias get / list / update, Linking scale codes to the system). Routes: the module's Routes section and its `utoipa` annotations (`backend/crates/weighing/src/infra/http/participant_alias.rs`). Patterns: `design-system.md` 3.5 (`SectionNav`), 6.1, 6.2, 6.6, 6.9, 6.12, 7.10, 8. The dialog that links is `link-alias-dialog.md`.
 
 ## Purpose
 
@@ -56,7 +56,7 @@ The default view is the codes without a link, in the API's order, 20 per page. T
 | Control | Label / placeholder | Options | URL | API parameter |
 |---|---|---|---|---|
 | Search | placeholder "Buscar pelo nome na balança"; hidden label "Buscar participantes"; matches the name without accents or capitals ("marco antonio" finds "MARCO ANTÔNIO") | free text, 300 ms debounce | `busca` | `search` |
-| Vínculo | "Vínculo: Sem vínculo" | Sem vínculo (`false`, the default); Só vinculados (`true`); Todos (`todos`: the filter is not sent). A producer linked to the company's own stock counts as linked | `vinculado` | the linked/unlinked filter (assumed `linked`) |
+| Vínculo | "Vínculo: Sem vínculo" | Sem vínculo (`false`, the default); Só vinculados (`true`); Todos (`todos`: the filter is not sent). A producer linked to the company's own stock counts as linked (the API says so) | `vinculado` | `linked` |
 | Papel | "Papel: Todos" | Todos; Produtor (`producer`); Cliente (`customer`); Transportadora (`carrier`); Cerealista (`grain_merchant`); Motorista (`driver`) | `papel` (the API's value) | `partner_type` |
 | Balança | "Balança: Todas" | Todas as balanças; the company's scales by name. **Shown only when the member may read scales and the company has two or more** | `balanca` (the id) | `scale_id` |
 | Parceiro | "Parceiro: Todos" | `PartnerCombobox`, first option "Todos os parceiros"; the codes linked to that partner | `parceiro` (the id) | `partner_id` |
@@ -69,22 +69,22 @@ A line under the filters, always shown, in `text-muted-foreground`: "Um produtor
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Na balança | the name as the scale last sent it, as plain text; below, in `text-muted-foreground`, "código {código}" (the first line is not a link: a code has no page of its own) | left | `name`, `external_id` |
+| Na balança | the name as the scale last sent it, as plain text; below, in `text-muted-foreground`, "código {código}" (the first line is not a link: a code has no page of its own). A code the scale sent without a name reads "Código 15" in `text-muted-foreground` on the first line and has no second line (7.10) | left | `name`, `external_id` |
 | Papel | the role as an outline `Badge` | left | `partner_type` |
-| Balança | the scale's name | left | `scale.name` |
-| Vínculo | see below | left | `partner`, `own_stock` |
+| Balança | the scale's name | left | `scale_name` |
+| Vínculo | see below | left | `partner_id`, `partner_name`, `own_stock` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 **Vínculo:**
 
 | The code | Shows | Inline button |
 |---|---|---|
-| linked to a partner | the partner's name, as a link to `/parceiros/{id}` (plain text without `partner:read`) | "Trocar vínculo" (`ghost`, `sm`) |
+| linked to a partner | the partner's name (`partner_name`), as a link to `/parceiros/{partner_id}` (plain text without `partner:read`). If `partner_name` is `null` with `partner_id` set, the partner was removed: "Parceiro removido" in `text-muted-foreground`, no link | "Trocar vínculo" (`ghost`, `sm`) |
 | a producer linked to the company's own stock | "Estoque da companhia" | "Trocar vínculo" |
 | a producer without a link | the badge "Sem vínculo" (`warning`, `Link2Off`) | "Vincular" (`outline`, `sm`) |
 | any other role without a link | the badge "Sem vínculo" (`outline` neutral, `Link2Off`) | "Vincular" (`outline`, `sm`) |
 
-The inline buttons need `participant_alias:update`; without it the cell only states the link. The order of the rows is the API's.
+The inline buttons need `participant_alias:update`; without it the cell only states the link. The order of the rows is the API's: newest code first (`created_at DESC, id DESC`), so the code that arrived last is on top of the queue.
 
 ## Row actions
 
@@ -101,9 +101,9 @@ The menu button is named "Ações de {nome} (código {código})".
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the list; search; filter; page | changes the URL, then the query | `GET /participant-aliases?page=&per_page=&search=&linked=&partner_type=&scale_id=&partner_id=` (weighing, participant alias list; the route follows the API's standard and must be confirmed in `openapi.json`) |
+| Open the list; search; filter; page | changes the URL, then the query | `GET /participant-aliases?page=&per_page=&search=&linked=&partner_type=&scale_id=&partner_id=` (`weighing_participant_alias_list`) → `{ data: ParticipantAliasData[], meta }`; an item is `id`, `scale_id`, `scale_name`, `partner_type`, `external_id`, `name`, `partner_id`, `partner_name`, `own_stock`, `created_at`. A `partner_type` or `search` the API refuses is a 422 `invalid` with `field`; `search` is trimmed and has at most 200 characters |
 | Limpar filtros | as above | same list call |
-| Vincular, Trocar vínculo, Desfazer vínculo | as in the dialog's spec; the list is fetched again after each, and a code that is now linked leaves the default view | `PATCH /participant-aliases/{id}` |
+| Vincular, Trocar vínculo, Desfazer vínculo | as in the dialog's spec; the list is fetched again after each, and a code that is now linked leaves the default view | `PATCH /participant-aliases/{id}` (`weighing_participant_alias_update`) |
 
 There are no calls to create or remove a code.
 
@@ -138,6 +138,6 @@ None (no feature spec). Derived from `weighing`: `list` filters `scale_id`, `par
 
 ## Open points
 
-- The parameter for linked or unlinked is assumed (`linked`); confirm in `openapi.json`.
+- Nothing here is assumed any more: the route, the parameters (`linked`, `partner_type`, `scale_id`, `partner_id`, `search`), and the fields are the module's own (Q24 and Q33 are in 14.1). The module is not in `backend/openapi.json` yet; `frontend-dev` confirms the names when it is.
 - Whether the picker should favor partners of the type of the code (Q31). The list shows the link only; the partner types are on the partners page.
-- The embedded `scale` and `partner` objects are Q24.
+- The search matches names only, so a code without a name is found in the list and not by typing its code (Q70).

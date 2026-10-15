@@ -69,7 +69,7 @@ Register a partner with what is needed to do business and, optionally, what is n
 
 **Address, all or nothing.** The address as a whole is optional, but it is stored as one group: if any field of it is filled, every field except the complemento is required, and the messages above appear when the form is submitted. "Limpar endereço" (ghost) empties the block and removes the requirement. The number accepts "S/N" as text.
 
-**The municipality list.** The IBGE code is not something a clerk knows, and the frontend does not call outside services, so the combobox draws from a municipality list bundled with the app (`lib/`). Until that list exists, the block shows instead a field "Código IBGE do município" (`inputMode="numeric"`, 7 digits, "Código IBGE inválido. Use 7 números.") and a text field "Município". This is Q6 in `design-system.md`, section 14.
+**The municipality list.** The IBGE code is not something a clerk knows, and the frontend does not call outside services, so the combobox draws from a municipality list bundled with the app (`lib/`). Until that list exists, the block shows instead a field "Código IBGE do município" (`inputMode="numeric"`, 7 digits; empty: "Informe o código IBGE do município."; incomplete: "Código IBGE inválido. Use 7 números.") and a text field "Município" (empty: "Informe o município."). Both are required when the address is in use, like the combobox they replace. This is Q6 in `design-system.md`, section 14.
 
 **Other rules the screen follows:**
 

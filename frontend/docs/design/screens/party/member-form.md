@@ -50,7 +50,7 @@ When "Dono" is selected, the matrix is replaced by an `Alert` info: "Donos têm 
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
-| E-mail ou celular da pessoa (add only) | `ContactInput` (7.8): a value with "@" is an e-mail, anything else a phone (Q62) | phone `(00) 00000-0000`, only while the text has no "@" and no letters | yes | empty; autofocus | "Informe o e-mail ou celular da pessoa." · with "@" and not an e-mail: "Confira o e-mail. Exemplo: nome@empresa.com.br." · without "@" and not a phone: "Confira o celular. Exemplo: (14) 99999-9999." | `contact` (`RegisterMemberBody`; the e-mail lowercased or the phone `+55…`; the API accepts a masked phone too) |
+| E-mail ou celular da pessoa (add only) | `ContactInput` (7.8): a value with "@" is an e-mail, anything else a phone (Q62) | phone `(00) 00000-0000`, only while the text has no "@" and no letters | yes | empty; autofocus | "Informe o e-mail ou celular da pessoa." · with "@" and not an e-mail: "Confira o e-mail. Exemplo: nome@empresa.com.br." · without "@" and with no digits or too few ("+" alone included): "Informe o celular com DDD. Exemplo: (14) 99999-9999." · without "@" and anything else that is not a phone (7.7 and 7.8): "Confira o celular. Exemplo: (14) 99999-9999." | `contact` (`RegisterMemberBody`; the e-mail lowercased or the phone `+55…`; the API accepts a masked phone too) |
 | Perfil | `RadioGroup`: "Dono" (`owner`), "Restringido" (`restricted`) | none | yes | "Restringido" (add); the current role (edit) | none | `role` |
 | Permissões | `PermissionsField`; only when "Restringido" | — | no | none checked (add); the current ones (edit) | none from the screen; the API's message if it refuses | `permissions` (list of `resource:action`) |
 
@@ -114,7 +114,7 @@ AC-7 to AC-9 (messages sent to the person, the audit) are not screen behavior.
 
 ## Open points
 
-- The editor's own permissions come with the company (`membership { member_id, role, permissions }` on `GET /company`, Q1, answered). The catalog of permissions for the matrix is `GET /permissions` (Q2, answered and in `openapi.json`); it lists every module's codes whatever the company's kind (Q66).
+- The editor's own permissions come with the company (`membership { member_id, role, permissions }` on `GET /company`, Q1, answered). The catalog of permissions for the matrix is `GET /permissions` (Q2, answered and in `openapi.json`); it lists every module's codes whatever the company's kind, and the matrix hides the resources of modules the active company's kind does not serve (6.10, Q66 decided): a farm's matrix has no Balanças, Tickets, or codes of the scale.
 - In edit mode the person's name, e-mail, and celular come from `GET /members/{id}` (flat `name`, `email`, `phone`, Q3, answered).
 - Whether a `Restricted` member with no permission at all is valid is not in the docs; the screen lets it through and the API decides (Q14).
 - Whether an editor may remove a permission they do not hold themselves (from someone else's list) is not in the docs; the screen keeps such permissions checked and disabled (Q14).

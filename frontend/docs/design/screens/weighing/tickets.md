@@ -2,7 +2,7 @@
 
 **Route:** `/balanca/tickets` · **Layout:** App · **Users:** the scale operator (phone or tablet: checks the tickets and where each one stands in the stock), the office clerk (finds a ticket, sees what is missing, corrects, relaunches), the owner or manager (follows the weighing); read-only for anyone with only `ticket:read` · **Permission to open:** owner or `ticket:read` · **Company kind:** grain merchant only (a farm gets the "not available" state, 6.7)
 
-Rules: `backend/crates/weighing/CLAUDE.md` (Import, Ticket, Stock, Alerts, Ticket usecases: get / list, Linking scale codes to the system). Features: `docs/product/features/ticket-correction.md` (the "Corrigido" mark and filter), `docs/product/features/third-party-weighing.md` (the avulsa mark and filter). Patterns: `design-system.md` 6.1, 6.2 (period, with the optional preset "Todo o período"), 6.6, 6.9 (ticket situations and marks), 6.12, 7.2, 7.4, 8.
+Rules: `backend/crates/weighing/CLAUDE.md` (Import, Ticket, Stock, Alerts, Ticket usecases: get / list, Linking scale codes to the system). Routes: the module's `utoipa` annotations (`backend/crates/weighing/src/infra/http/ticket.rs`) and its Routes section. Features: `docs/product/features/ticket-correction.md` (the "Corrigido" mark and filter), `docs/product/features/third-party-weighing.md` (the avulsa mark and filter). Patterns: `design-system.md` 6.1, 6.2 (period, with the optional preset "Todo o período"), 6.6, 6.9 (ticket situations and marks), 6.12, 7.2, 7.4, 7.10 (a name the scale left blank), 8.
 
 ## Purpose
 
@@ -29,7 +29,7 @@ Desktop:
 |     12 tickets aguardam vínculo e ainda não entraram no estoque.  [Ver tickets] [Vincular códigos]   |
 |     3 tickets foram recusados pelo estoque.                        [Ver tickets]                      |
 |                                                                                                      |
-| [ (lupa) Código do ticket       (x) ] [ Período: Últimos 7 dias v ] [ Situação: Todas v ]            |
+| [ (lupa) Buscar por código, placa ou nome (x) ] [ Período: Últimos 7 dias v ] [ Situação: Todas v ]  |
 | [ Sentido: Todos v ] [ Balança: Todas v ] [ Produto: Todos v ] [ Parceiro: Todos v ]                 |
 | [ Pesagem avulsa: Todas v ] [ Correção: Todos v ]   Limpar filtros                                   |
 | +--------------------------------------------------------------------------------------------------+ |
@@ -64,7 +64,7 @@ The code is the link (44 px high target), the actions button is at the top right
 
 ## Components
 
-`PageHeader` (no primary button: a ticket is never created here), `FilterBar` (`SearchInput` for the code, `PeriodFilter` with "Todo o período" enabled, `Select`, `ProductCombobox`, `PartnerCombobox`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (warning, the attention strip), `DataTable` with `mobileRow` and the pager, `Badge` (direction, situation, marks; 6.9), `Quantity` (`base="kg"`, 7.2), `DateTime`, `DropdownMenu`, `ConfirmDialog` (`simple`), `Dialog` (the relaunch, the avulsa, the link, see Row actions), `Empty`, `Skeleton`, `Button`, `RequirePermission`.
+`PageHeader` (no primary button: a ticket is never created here), `FilterBar` (`SearchInput` for the code, plate, or name, `PeriodFilter` with "Todo o período" enabled, `Select`, `ProductCombobox`, `PartnerCombobox`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (warning, the attention strip), `DataTable` with `mobileRow` and the pager, `Badge` (direction, situation, marks; 6.9), `Quantity` (`base="kg"`, 7.2), `DateTime`, `DropdownMenu`, `ConfirmDialog` (`simple`), `Dialog` (the relaunch, the avulsa, the link, see Row actions), `Empty`, `Skeleton`, `Button`, `RequirePermission`.
 
 ## The attention strip
 
@@ -83,14 +83,14 @@ The default view is the last 7 days, newest second weighing first (the API's ord
 
 | Control | Label (the closed control says it) | Options | URL | API parameter |
 |---|---|---|---|---|
-| Código do ticket | `SearchInput`, label hidden "Código do ticket", placeholder "Código do ticket (ex.: 48213)" | free text; Enter applies at once, otherwise 300 ms after the last key; matches the full code | `codigo` | `scale_code` |
-| Período | "Período: Últimos 7 dias" | the presets of 6.2 plus "Todo o período"; default Últimos 7 dias; on `second_weighing_at` | `periodo`, `de`, `ate` | `from`, `to` (assumed) |
+| Busca | `SearchInput`, label hidden "Buscar tickets", placeholder "Buscar por código, placa ou nome" | free text; Enter applies at once, otherwise 300 ms after the last key. The API matches part of the ticket code, of the scale's own ticket id, of a plate (by its letters and digits), or of a participant's or the product's name, as it came on the ticket or as its code is named now, without accents or capitals (Q25). Trimmed; at most 200 characters, no control characters | `busca` | `search` |
+| Período | "Período: Últimos 7 dias" | the presets of 6.2 plus "Todo o período"; default Últimos 7 dias; on `second_weighing_at`, both ends included | `periodo`, `de`, `ate` | `from`, `to` (ISO 8601 with offset, built as 6.2 says) |
 | Situação | "Situação: Todas" | Todas; the seven situations of 6.9 in the same words (Fora do estoque, Aguardando vínculo, Aguardando o estoque, No estoque, Recusado pelo estoque, Desfazendo no estoque, Lançamento desfeito) | `situacao` (the API's value, `awaiting_links`) | `stock_status` |
 | Sentido | "Sentido: Todos" | Todos; Entrada (`inbound`); Saída (`outbound`) | `sentido` | `direction` |
 | Balança | "Balança: Todas" | Todas as balanças; the company's scales by name. **Shown only when the member may read scales and the company has two or more** | `balanca` (the id) | `scale_id` |
 | Produto | "Produto: Todos" | `ProductCombobox` (6.12), first option "Todos os produtos"; the tickets whose product code is linked to that stock product | `produto` (the id) | `product_id` |
 | Parceiro | "Parceiro: Todos" | `PartnerCombobox`, first option "Todos os parceiros"; the tickets in which any participant is linked to that partner | `parceiro` (the id) | `partner_id` |
-| Papel | "Papel: Qualquer" | appears only after a partner is chosen: Qualquer; Produtor (`producer`); Cliente (`customer`); Transportadora (`carrier`); Cerealista (`grain_merchant`); Motorista (`driver`) | `papel` (the API's value) | `partner_type` (assumed name) |
+| Papel | "Papel: Qualquer" | appears only after a partner is chosen: Qualquer; Produtor (`producer`); Cliente (`customer`); Transportadora (`carrier`); Cerealista (`grain_merchant`); Motorista (`driver`). The API refuses `partner_type` without `partner_id` (422 `invalid`), so the control never sends it alone: clearing the partner clears the role | `papel` (the API's value) | `partner_type` |
 | Pesagem avulsa | "Pesagem avulsa: Todas" | Todas; Só avulsas (`true`); Sem as avulsas (`false`) | `avulsa` | `third_party` |
 | Correção | "Correção: Todos" | Todos; Só corrigidos (`true`); Sem correção (`false`) | `corrigido` | `corrected` |
 | (chip) Um código de produto | "Só este produto da balança: {nome}" with an `X` | none; appears only when opened from the product codes list | `produto_balanca` (the id) | `product_alias_id` |
@@ -98,23 +98,23 @@ The default view is the last 7 days, newest second weighing first (the API's ord
 
 A change in any filter goes back to page 1. "Limpar filtros" clears every filter and chip and puts the period back to Últimos 7 dias. The links from other screens (the attention strip, the code lists, the scale row) say their period: the strip and the code lists send `periodo=todos`, so the whole history of that situation or code shows; the scale row sends only `balanca`, so the default period applies.
 
-The code field matches the whole code, because that is what the API's `scale_code` filter does. To find a ticket by its producer the clerk uses the partner filter, which finds only participants already linked to a partner; there is no search by plate or by a name that is not linked (Q25 in `design-system.md`, 14.2).
+The search is the way to find "the truck with this plate", "ticket 48213", or "Marco's ticket", whether or not Marco's code is linked to a partner yet: it reads the names as they came on the tickets. The partner filter finds the tickets of a partner the system knows, including every code linked to him. The API also has an exact `scale_code` filter; the screen does not offer it, because the search covers it. A plate typed in the search stays in the list's own address (`busca`), as every list keeps its search (6.1; Q72); a plate is never put in a toast or a live message.
 
 ## Columns
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Ticket | the `scale_code` as a link to `/balanca/tickets/{id}`; below it the direction badge (Entrada, Saída); below that, the scale's name in `text-muted-foreground` | left | `scale_code`, `direction`, `scale.name` |
+| Ticket | the `scale_code` as a link to `/balanca/tickets/{id}`; below it the direction badge (Entrada, Saída); below that, the scale's name in `text-muted-foreground` | left | `scale_code`, `direction`, `scale_name` |
 | Quando | `DateTime` of the second weighing ("14/10/2026 09:12") | right, `tabular-nums` | `second_weighing_at` |
-| Produto | the product's name as it came on the ticket; "—" when the ticket has none | left | `product.name` |
-| Produtor | the `Producer` participant's name as it came; below it, for an exit with a customer, "Cliente: {nome}" in `text-muted-foreground`; "Sem produtor" in `text-muted-foreground` when the ticket has none | left | `participants[]` with `partner_type` `producer` and `customer` |
+| Produto | the product's name as it came on the ticket, or "Código 3" in `text-muted-foreground` when the scale sent the code without a name (7.10); "—" when the ticket has no product | left | `product.name`, `product.external_id` |
+| Produtor | the `Producer` participant's name as it came, or "Código 15" when it has no name; below it, for an exit with a customer, "Cliente: {nome}" (or "Cliente: código 7") in `text-muted-foreground`; "Sem produtor" in `text-muted-foreground` when the ticket has none | left | `participants[]` with `partner_type` `producer` and `customer`: `name`, `external_id` |
 | Placa | the tractor plate; "—" when none. Hidden below 1024 px | left, `tabular-nums` | `tractor_plate` |
 | Líquido | `Quantity` in kg, the weight the stock uses | right, `tabular-nums` | `net_weight_kg` |
 | Final | `Quantity` in kg, after the discounts. Hidden below 1024 px (between 768 and 1023 px it shares the "Líquido" cell, under the net weight) | right, `tabular-nums` | `final_weight_kg` |
 | Situação | the situation badge (6.9); beside it the marks "Corrigido" and "Avulsa" when they apply, wrapping | left | `stock_status`, `corrected`, `third_party` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
-Weights are whole kilograms (7.2, `base="kg"`), shown without sacas in the list: the ticket's detail has the sacas of a grain ticket. The names are the ones the scale sent with this ticket; linking never rewrites them (`weighing` Linking, rule 5).
+Weights are whole kilograms (7.2, `base="kg"`), shown without sacas in the list: the ticket's detail has the sacas of a grain ticket (the list response does not say whether the linked product is grain, Q69). The names are the ones the scale sent with this ticket; linking never rewrites them (`weighing` Linking, rule 5). The plate is the API's normalized one: uppercase letters and digits only ("ABC1D23").
 
 ## Row actions
 
@@ -137,8 +137,8 @@ The menu button is named "Ações do ticket {código}".
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the list; filter; page | changes the URL, then the query | `GET /tickets?page=&per_page=&scale_id=&from=&to=&scale_code=&direction=&third_party=&corrected=&stock_status=&product_alias_id=&participant_alias_id=&product_id=&partner_id=&partner_type=` (weighing, ticket list; the route follows the API's standard and must be confirmed in `openapi.json`) |
-| The attention strip | two counts, read from `meta.total` | `GET /tickets?stock_status=awaiting_links&per_page=1` and `GET /tickets?stock_status=rejected&per_page=1` |
+| Open the list; filter; page | changes the URL, then the query | `GET /tickets?page=&per_page=&search=&from=&to=&stock_status=&direction=&scale_id=&product_id=&partner_id=&partner_type=&third_party=&corrected=&product_alias_id=&participant_alias_id=` (`weighing_ticket_list`) → `{ data: TicketData[], meta }`, newest second weighing first (`second_weighing_at DESC, id DESC`); removed tickets are not listed. An invalid page, filter value, or period is a 422 `invalid` with `field` (the screen builds valid values; the message goes to the list's `Alert` if it ever happens). `scale_code` exists but is not used (see Filters) |
+| The attention strip | two counts, read from `meta.total` | `GET /tickets?stock_status=awaiting_links&per_page=1` and `GET /tickets?stock_status=rejected&per_page=1` (`weighing_ticket_list`) |
 | Limpar filtros | as above | same list call |
 | Row actions | as in the table above | see `ticket.md`, `ticket-correction.md`, `third-party-dialog.md` |
 
@@ -152,7 +152,7 @@ After a row action succeeds, the list and the two counts are fetched again.
 | Loading, again | rows at `opacity-60`, `aria-busy` |
 | Empty, the company has no scale | `Empty` with icon `Scale`, title "Nenhum ticket ainda", text "Cadastre a balança e ligue a automação a ela. Os tickets chegam sozinhos depois de cada pesagem.", button "Cadastrar balança" (only with `scale:create`); without that permission, the text only. Known only when the member may read scales; otherwise the next row applies |
 | Empty (the default filters) | `Empty` with icon `ReceiptText`, title "Nenhum ticket neste período", text "Os tickets chegam sozinhos, assim que a balança termina cada pesagem. Escolha um período maior para ver mais.", button "Mudar o período" |
-| Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum ticket corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
+| Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum ticket corresponde ao período, à busca e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
 | Empty, "Aguardando vínculo" | the same as the filtered one, with the text "Nenhum ticket está aguardando vínculo. Tudo o que chegou já foi para o estoque ou foi recusado." (a good result, said as such) |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | Error in the strip's counts | the strip is simply not drawn; the list works |
@@ -188,10 +188,10 @@ From `docs/product/features/third-party-weighing.md`:
 |---|---|
 | AC-7 (the list filters by `third_party`) | the "Pesagem avulsa" filter and the "Avulsa" mark |
 
-No feature spec for the rest (#6). Derived from `weighing`: `list` is ordered by `second_weighing_at DESC, id DESC`; filters `scale_id`, a period by `second_weighing_at`, `scale_code`, `direction`, `third_party`, `corrected`, `stock_status`, `product_alias_id`, `participant_alias_id`, `product_id`, and `partner_id` (optionally with a partner type); removed tickets are not listed; a pesagem avulsa is `Skipped` and never alerted.
+No feature spec for the rest (#6). Derived from `weighing`: `list` is ordered by `second_weighing_at DESC, id DESC`; filters `scale_id`, a period by `second_weighing_at`, `scale_code`, `direction`, `third_party`, `corrected`, `stock_status`, `product_alias_id`, `participant_alias_id`, `product_id`, `partner_id` (optionally with a partner type), and `search`; removed tickets are not listed; a pesagem avulsa is `Skipped` and never alerted.
 
 ## Open points
 
-- The names the screen shows (the scale, the product and participants as they came, `corrected`, `third_party`) are in the ticket's own fields; the harvest and the linked partner or product come embedded in the detail (Q24). The list needs nothing beyond `scale: { id, name }`.
-- Searching by plate or by name, and a total of the weight of the filtered tickets, are not in the API (Q25, Q26). Neither is designed.
-- The parameter names of the period (`from`, `to`) and of the partner type are assumed; confirm in `openapi.json`.
+- Nothing on this screen is assumed any more: the list, the filters (`search`, `from`, `to`, `partner_type`), and the fields (`scale_name`, `product.name`, `participants[].name`, `corrected`, `third_party`) are the module's own (Q24 and Q25 are in 14.1). The module is not in `backend/openapi.json` yet; `frontend-dev` confirms the names when it is.
+- A total of the weight of the filtered tickets is not in the API (Q26) and is not designed.
+- Whether a plate typed in the search may stay in the address is Q72.

@@ -2,7 +2,7 @@
 
 **Route:** `/balanca/tickets/{id}` · **Layout:** App · **Users:** the scale operator (phone: is my ticket in the stock?), the office clerk (links, relaunches, corrects), the owner or manager (checks a weighing and who corrected it) · **Permission to open:** owner or `ticket:read`; the actions need `ticket:update` (correct, relaunch, undo the launch, mark as avulsa), `ticket:delete` (remove), `participant_alias:update` or `product_alias:update` (link) · **Company kind:** grain merchant only
 
-Rules: `backend/crates/weighing/CLAUDE.md` (Ticket, TicketProduct, Participant, Discount, TicketCorrection, Stock, Correcting a ticket, Alerts, Ticket usecases: get / repost / revert / remove, Linking), `backend/crates/inventory/CLAUDE.md` (Tickets, Harvests). Features: `docs/product/features/ticket-correction.md`, `docs/product/features/third-party-weighing.md`. Patterns: `design-system.md` 3.5 (Detail), 6.4, 6.5, 6.7, 6.9, 6.13, 7.2, 7.4, 8, 9.
+Rules: `backend/crates/weighing/CLAUDE.md` (Ticket, TicketProduct, Participant, Discount, TicketCorrection, Stock, Correcting a ticket, Alerts, Ticket usecases: get / repost / revert / remove, Linking), `backend/crates/inventory/CLAUDE.md` (Tickets, Harvests). Routes: the module's `utoipa` annotations (`backend/crates/weighing/src/infra/http/ticket.rs`) and its Routes and Errors sections. Features: `docs/product/features/ticket-correction.md`, `docs/product/features/third-party-weighing.md`. Patterns: `design-system.md` 3.5 (Detail), 6.4, 6.5, 6.7, 6.9, 6.13, 7.2, 7.4, 7.10 (a name the scale left blank), 8, 9.
 
 ## Purpose
 
@@ -93,7 +93,7 @@ Desktop (a ticket in the stock, corrected once):
 | Descontos                                                                    |
 | +--------------------------------------------------------------------------+ |
 | | Desconto     Medido   Percentual   Peso descontado                       | |
-| | Umidade       18,5      3,000%        −540 kg                            | |
+| | Umidade       18,5      3%            −540 kg                            | |
 | +--------------------------------------------------------------------------+ |
 |                                                                              |
 | Produto e participantes                                                      |
@@ -115,7 +115,7 @@ Desktop (a ticket in the stock, corrected once):
 +------------------------------------------------------------------------------+
 ```
 
-`max-w-3xl`; the tables may use the full width. The line under the title ("Corrigido em…") is the `PageHeader` description and appears only on a corrected ticket, with the latest correction. "Sacas" shows only when the ticket's product is linked to a grain product. The status block is an `Alert` whose variant follows the situation (6.9): `success` for No estoque, `warning` for Aguardando vínculo, `destructive` for Recusado pelo estoque, `info` for the two waiting ones, and the default (neutral) for Fora do estoque and Lançamento desfeito.
+`max-w-3xl`; the tables may use the full width. The line under the title ("Corrigido em…") is the `PageHeader` description and appears only on a corrected ticket, with the latest correction. "Sacas" shows only when the ticket's product is linked to a grain product, which the ticket does not say: the page reads the linked product (`GET /products/{product_id}`, needs `product:read`) and checks its category (`grain`); without `product:read`, with no linked product, or when the read answers 404, there is no "Sacas" column (Q69). The status block is an `Alert` whose variant follows the situation (6.9): `success` for No estoque, `warning` for Aguardando vínculo, `destructive` for Recusado pelo estoque, `info` for the two waiting ones, and the default (neutral) for Fora do estoque and Lançamento desfeito.
 
 Phone (360 px): the title is two lines (code, then the badges); "Corrigir" and the menu go under it, side by side at 44 px; the status block comes first and is the largest thing on the page (text `text-base`, buttons full width); the `dl` pairs stack; the tables become blocks, one per row: the weights table keeps three lines per weight ("Peso líquido", "18.000 kg", "300,00 sc"), the participants become "Produtor" as a heading with "Na balança" and "No sistema" below and the button full width, the corrections one block each.
 
@@ -130,7 +130,7 @@ Phone (360 px): the title is two lines (code, then the badges); "Corrigir" and t
 | Breadcrumb | "Tickets / Ticket {código}"; below 640 px a single link "Tickets" |
 | Title | "Ticket {código}" |
 | Badges | direction (Entrada or Saída), the situation, and the marks "Corrigido" and "Avulsa" that apply (6.9) |
-| Description | on a corrected ticket: "Corrigido em {data hora} por {nome}. Ver correções" (the link scrolls to "Correções"); "Ex-membro" when the person is gone |
+| Description | on a corrected ticket: "Corrigido em {data hora} por {nome}. Ver correções" (the link scrolls to "Correções"); the data are the last of `corrections[]` (`corrected_at`, `user_name`); "Ex-membro" when `user_name` is `null`, which is a user who is no longer a member |
 | Button "Corrigir" | `outline`; owner or `ticket:update`; goes to `/balanca/tickets/{id}/corrigir` |
 | Menu "Mais ações" (`MoreHorizontal`) | "Marcar como avulsa" / "Desmarcar pesagem avulsa" (owner or `ticket:update`; disabled with the second line "Desfaça o lançamento antes." while the ticket is in the stock); "Registrar frete" (owner or `freight:create`; goes to `/financeiro/fretes/novo?ticket={id}`, `screens/finance/freight-form.md`); "Ver fretes do ticket" (owner or `freight:read`; goes to `/financeiro/fretes?ticket={id}`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `ticket:delete`, `text-destructive`; disabled with "Desfaça o lançamento antes." while the ticket is in the stock) |
 
@@ -143,21 +143,23 @@ One block, always first. Its title is the situation's word (as in 6.9), with the
 | Situation | Sentence | Buttons |
 |---|---|---|
 | Fora do estoque | by cause, in this order: a pesagem avulsa: "É uma pesagem avulsa: o caminhão é de terceiros. Não mexe no estoque e não gera cobrança." · no product: "O ticket não tem produto, então não há o que lançar. Se o produto foi esquecido, corrija o ticket." · net weight 0: "O peso líquido é 0 kg, então não há o que lançar. Se o peso está errado, corrija o ticket." | none (the header has "Corrigir") |
-| Aguardando vínculo | "O ticket entra no estoque quando o produto e o produtor estiverem vinculados ao cadastro do sistema." followed by the list "Falta:" with one item per missing link (below), then "Depois do vínculo, o ticket entra no estoque em cerca de 1 minuto." and "Tickets sem vínculo há mais de 24 horas geram um aviso por WhatsApp para o responsável da balança, {nome}." When the response has `alerted_at`: "Último aviso: {data hora}." | one button per missing link (below) |
+| Aguardando vínculo | "O ticket entra no estoque quando o produto e o produtor estiverem vinculados ao cadastro do sistema." followed by the list "Falta:" with one item per missing link (below), then "Depois do vínculo, o ticket entra no estoque em cerca de 1 minuto." and "Tickets sem vínculo há mais de 24 horas geram um aviso por WhatsApp para o responsável da balança, {nome}." with `scale_responsible_name`; when it is `null` (the responsible is no longer a member) the sentence ends at "…para o responsável da balança." When `alerted_at` is set: "Último aviso: {data hora}." | one button per missing link (below) |
 | Aguardando o estoque | "O estoque está registrando {a entrada\|a saída} de {18.000 kg}. Costuma levar poucos segundos." plus the waiting behavior of 6.13 | none |
-| No estoque | "O estoque registrou {a entrada\|a saída} de {18.000 kg} de {produto} {para\|de} {dono}." where the product is the linked stock product, and the owner is the linked partner or "o estoque da companhia"; then the pairs "Safra: {nome} (escolhida)" when the ticket has one, otherwise "Safra: escolhida pelo estoque"; "Movimento": links "Ver o movimento" (`/estoque/movimentos/{stock_movement_id}`, with `movement:read`) and "Ver todos os movimentos deste ticket" (`/estoque/movimentos?origem=ticket&origem_id={id}`; a ticket can be launched, undone, and launched again) | "Desfazer lançamento" (`outline`; owner or `ticket:update`) |
+| No estoque | "O estoque registrou {a entrada\|a saída} de {18.000 kg} de {produto} {para\|de} {dono}." where the product is the linked stock product (`product.product_name`), and the owner is the linked partner (`partner_name` of the producer) or "o estoque da companhia" (`own_stock`); when a linked name is `null` (the product or partner was removed) the sentence uses the name as it came on the ticket; then the pairs "Safra: {nome} (escolhida)" (`harvest_name`) when the ticket has `harvest_id`, "Safra: não encontrada (escolhida)" when it has the id and no name (the harvest was removed), otherwise "Safra: escolhida pelo estoque"; "Movimento": links "Ver o movimento" (`/estoque/movimentos/{stock_movement_id}`, with `movement:read`) and "Ver todos os movimentos deste ticket" (`/estoque/movimentos?origem=ticket&origem_id={id}`; a ticket can be launched, undone, and launched again) | "Desfazer lançamento" (`outline`; owner or `ticket:update`) |
 | Recusado pelo estoque | "O estoque não registrou este ticket." + the cause and what to do (table below) | by cause: "Relançar no estoque" (`default`), and "Vincular…" buttons (when the fix is a link, the link button is `default` and the relaunch is `outline`) |
 | Desfazendo no estoque | "O estoque está desfazendo o lançamento. Costuma levar poucos segundos." plus 6.13 | none |
 | Lançamento desfeito | "O ticket não conta mais no estoque. Corrija o que for preciso e relance o ticket." | "Relançar no estoque" (`default`) |
 
 A ticket that is **No estoque** and has a `stock_rejection` is one whose last reversal the stock refused (it went back to `posted`). The block then adds an `Alert` (destructive) inside it: "Não foi possível desfazer o lançamento." + the cause for a reversal (table below).
 
+**`stock_rejection` is read in two situations only.** The API keeps the last refusal until the next relaunch clears it, so the code can still be there when it no longer explains anything: after a refused reversal, a new "Desfazer lançamento" makes the ticket Desfazendo no estoque and then Lançamento desfeito with the old code still on it. The page uses `stock_rejection` only for Recusado pelo estoque (the cause of the refusal) and for No estoque (the cause of a refused reversal). In Aguardando o estoque, Desfazendo no estoque, Lançamento desfeito, Aguardando vínculo, and Fora do estoque it is ignored, and the correction page does the same (`ticket-correction.md`).
+
 **Missing links** (derived from the ticket; shown only for what is missing; each button opens `link-alias-dialog.md` for that code and needs `product_alias:update` or `participant_alias:update`; without it, the item has no button and the block adds "Peça a quem cuida dos códigos da balança para vincular."):
 
 | Missing | Item | Button |
 |---|---|---|
-| the product code has no linked product | "Vincular o produto «{nome}» (código {código})" | "Vincular produto" |
-| the producer's code has no linked partner and is not the company's own stock | "Vincular o produtor «{nome}» (código {código})" | "Vincular produtor" |
+| the product code has no linked product (`product.product_id` is `null`) | "Vincular o produto «{nome}» (código {código})", or "Vincular o produto do código {código}" when the scale sent no name | "Vincular produto" |
+| the producer's code has no linked partner and is not the company's own stock (`partner_id` is `null` and `own_stock` is false) | "Vincular o produtor «{nome}» (código {código})", or "Vincular o produtor do código {código}" when the scale sent no name | "Vincular produtor" |
 | the ticket has no producer | "O ticket não tem produtor. Corrija o ticket e escolha o produtor, ou remova o ticket." | "Corrigir ticket" (goes to the correction) |
 
 When there are two missing links, the first button is `default` and the second `outline`. After a successful link from this page, the block updates the list and, while the ticket is still `Aguardando vínculo` but its links are complete, the page asks for it again every 5 seconds for up to 90 seconds (6.13) and says when it moves.
@@ -171,7 +173,8 @@ When there are two missing links, the first button is `default` and the second `
 | `product_unit_not_kilogram` | "O produto vinculado não é medido em quilos, e a balança pesa em quilos. Vincule o código a um produto em quilos e relance o ticket." | "Trocar o produto vinculado" |
 | `owner_not_found` | "O produtor vinculado não existe mais no sistema. Vincule o código do produtor a outro parceiro e relance o ticket." | "Trocar o produtor vinculado" |
 | `harvest_not_found` | "A safra escolhida para o ticket não existe mais. Relance o ticket e escolha outra safra." | none |
-| any other | "O estoque recusou este ticket. Tente relançar; se recusar de novo, avise quem cuida do sistema." and, in `text-muted-foreground`, "Código: {código}" | none |
+| `invalid` | "O estoque não aceitou a quantidade deste ticket. Confira o peso líquido, corrija o ticket e relance." | "Corrigir ticket" (goes to the correction) |
+| any other (the API keeps the code as it comes) | "O estoque recusou este ticket. Tente relançar; se recusar de novo, avise quem cuida do sistema." and, in `text-muted-foreground`, "Código: {código}" | none |
 
 **Causes when the stock refuses to undo** (`stock_rejection` while No estoque):
 
@@ -180,6 +183,7 @@ When there are two missing links, the first button is `default` and the second `
 | `insufficient_stock` | "O estoque já não tem a quantidade deste ticket. Por exemplo, o grão já foi vendido. Registre o que falta no estoque e tente de novo." |
 | `product_not_found` | "O produto deste ticket não existe mais no estoque." |
 | `movement_not_found` | "O estoque não achou o movimento deste ticket. Avise quem cuida do sistema." |
+| `invalid` | "O estoque não conseguiu desfazer este lançamento. Avise quem cuida do sistema." |
 | any other | "O estoque recusou desfazer o lançamento." and "Código: {código}" |
 
 ## Content below the block
@@ -188,7 +192,7 @@ When there are two missing links, the first button is `default` and the second `
 
 | Label | Content | API field |
 |---|---|---|
-| Balança | the scale's name | `scale.name` |
+| Balança | the scale's name | `scale_name` |
 | Código do ticket | the code the producer gets | `scale_code` |
 | ID na balança | the scale's own id for the ticket | `external_id` |
 | Sentido | Entrada or Saída | `direction` |
@@ -198,7 +202,7 @@ When there are two missing links, the first button is `default` and the second `
 | Placas da carreta | the plates, separated by commas, in the order they came | `trailer_plates` |
 | Pesagem avulsa | "Sim" or "Não" | `third_party` |
 
-An empty value is "—" with the hidden text "não informado". Plates are personal data: they are on this page and in the audit, never in a toast, an `aria-live` message, or a URL.
+An empty value is "—" with the hidden text "não informado". Plates are personal data: they are on this page and in the audit, never in a toast, an `aria-live` message, or this page's address (the tickets list keeps whatever the person typed in its search, as every list does, Q72). The API sends them already normalized: uppercase letters and digits, no hyphen or space.
 
 ### Pesos
 
@@ -212,7 +216,7 @@ A table of five rows, right-aligned, `tabular-nums`, `text-base`:
 | Descontos | the sum of the discounts, with "−" (U+2212); "0 kg" when none | kg ÷ 60 |
 | Peso final (bold) | `final_weight_kg` | kg ÷ 60 |
 
-The "Sacas" column exists only when the ticket's product is linked to a grain product, and its header has the `abbr`/`title` "saca de 60 kg". Under the table: "O estoque usa o peso líquido. Os descontos não mudam o estoque."
+The "Sacas" column exists only when the ticket's product is linked to a grain product (read from the linked product, as the layout note says, Q69), and its header has the `abbr`/`title` "saca de 60 kg". Under the table: "O estoque usa o peso líquido. Os descontos não mudam o estoque."
 
 ### Descontos
 
@@ -220,9 +224,9 @@ Shown only when the ticket has discounts. One row per discount:
 
 | Column | Content | API field |
 |---|---|---|
-| Desconto | the name as it came | `discounts[].name` |
-| Medido | the analysis result as a number, up to 3 decimals, comma; "—" when none. The unit is not shown because the scale does not say it (Q27) | `measured_value` |
-| Percentual | `discount_percentage` as "3,000%" with up to 3 decimals; "—" when none | `discount_percentage` |
+| Desconto | the name as it came, or "Código 1" when the scale sent none (7.10) | `discounts[].name`, `discounts[].external_id` |
+| Medido | the analysis result, up to 3 decimals, comma; "—" when none. The API sends it as a decimal string without trailing zeros (`"18"`, `"18.5"`), and the page only swaps the point for a comma, never through a float. The unit is not shown because the scale does not say it (Q27) | `measured_value` (string or `null`) |
+| Percentual | `discount_percentage` the same way, with `%` ("3%", "3,125%"); "—" when none | `discount_percentage` (string or `null`) |
 | Peso descontado | `Quantity` in kg with "−" | `weight_kg` |
 
 ### Produto e participantes
@@ -232,9 +236,9 @@ A table with one row for the product and one for each participant the ticket has
 | Column | Content | API field |
 |---|---|---|
 | Papel | the role in words | `partner_type` |
-| Na balança | the name exactly as it came on this ticket, and "cód. {código}" in `text-muted-foreground` | `name`, the alias's code |
-| No sistema | the product: the linked stock product's name as a link to `/estoque/produtos/{id}` (with `product:read`), else plain text. A participant: the linked partner's name as a link to `/parceiros/{id}` (with `partner:read`); "Estoque da companhia" for a producer linked to the company's own stock; otherwise the badge "Sem vínculo" (`warning` with `Link2Off` for the product and the producer, whose missing link keeps the ticket out of the stock; `outline` neutral for the other roles, which the stock does not need) | the alias's link |
-| (Ações) | "Vincular" (`outline`, `sm`) on an unlinked row, "Trocar vínculo" (`ghost`, `sm`) on a linked one; both open the dialog of `link-alias-dialog.md`, and need the alias `:update` permission | — |
+| Na balança | the name exactly as it came on this ticket, and "cód. {código}" in `text-muted-foreground`; when the scale sent no name, "Código {código}" alone (7.10) | `name`, `external_id` |
+| No sistema | the product: the linked stock product's name (`product_name`) as a link to `/estoque/produtos/{product_id}` (with `product:read`), else plain text. A participant: the linked partner's name (`partner_name`) as a link to `/parceiros/{partner_id}` (with `partner:read`); "Estoque da companhia" for a producer with `own_stock`; otherwise the badge "Sem vínculo" (`warning` with `Link2Off` for the product and the producer, whose missing link keeps the ticket out of the stock; `outline` neutral for the other roles, which the stock does not need). A link whose name came `null` with the id set (the partner or product was removed) reads "Parceiro removido" or "Produto removido" in `text-muted-foreground`, with the button "Trocar vínculo" | `product_id`, `product_name`; `partner_id`, `partner_name`, `own_stock` |
+| (Ações) | "Vincular" (`outline`, `sm`) on an unlinked row, "Trocar vínculo" (`ghost`, `sm`) on a linked one; both open the dialog of `link-alias-dialog.md` with the row's `alias_id`, and need the alias `:update` permission | `alias_id` |
 
 The names on the ticket never change when a code is linked or re-linked (`weighing` Linking, rule 5); only a correction changes what a ticket says.
 
@@ -245,7 +249,7 @@ Shown only when the ticket has corrections (otherwise the section is absent). Ol
 | Column | Content | API field |
 |---|---|---|
 | Quando | `DateTime` | `corrected_at` |
-| Quem | the person's name; "Ex-membro" when gone | `user.name` (Q24) |
+| Quem | the person's name; "Ex-membro" when `user_name` is `null` (a user who is no longer a member) | `user_name` |
 | O que mudou | the fields in words, separated by commas (registry below) | `fields` |
 | Motivo | the reason as typed | `reason` |
 
@@ -301,8 +305,8 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 - The sentence is "a entrada" or "a saída" by the direction. **The financial paragraph depends on the direction** (settled with the finance screens; `crates/finance/docs/stock-and-pricing.md`, steps 5 and 6, and AC-15 of the correction feature). For an **outbound** ticket it is the paragraph above: finance made a sale (from the company's stock) or a withdrawal (from a producer's balance) from that exit, and cancels it. For an **inbound** ticket finance does nothing with an entry, so the paragraph is replaced by "A entrada não gera cobrança, então o financeiro não muda." The wireframe shows an outbound ticket. "Desfeita" and the sale's wait for a price are the words of `screens/finance/sale.md` and `withdrawal.md`.
 - The confirm is `destructive`: "Desfazer lançamento"; pending "Desfazendo…", both buttons disabled. The dialog does not close until the API answers.
 - **Success** (the API answers with the ticket in `Desfazendo no estoque`): the dialog closes; toast "Desfazendo o lançamento no estoque."; the page waits as in 6.13. When the stock answers, the situation becomes Lançamento desfeito (the block says what to do) or goes back to No estoque with the refusal.
-- **Error:** `ticket_not_posted` ("O ticket não está no estoque.") as an `Alert` (destructive) inside the dialog with the button "Atualizar" (asks the ticket again), and the confirm is disabled; any other error as in section 9.
-- **Call:** `POST /tickets/{id}/revert` (weighing, revert ticket).
+- **Error:** `ticket_not_posted` (422; the API's message, "Só um ticket lançado no estoque pode ter o lançamento desfeito.") as an `Alert` (destructive) inside the dialog with the button "Atualizar" (asks the ticket again), and the confirm is disabled; 409 `conflict` (the ticket changed at the same time) the same way, with the API's message; any other error as in section 9.
+- **Call:** `POST /tickets/{id}/revert` (`weighing_ticket_revert`), no body → 200 with the ticket in `reversal_requested`.
 
 ### Relançar no estoque (`Dialog`, because it has a field)
 
@@ -325,44 +329,45 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 
 - **Who and when:** owner or `ticket:update`; the ticket is Recusado pelo estoque or Lançamento desfeito (`ticket_not_repostable` otherwise).
 - **The info line** appears only for a refused ticket and repeats the cause in words (the table above). For a ticket whose launch was undone it is absent.
-- **Safra (opcional):** `HarvestSelect` (6.12) over the harvests of the ticket's product crop (`GET /harvests?crop=`), shown only when the ticket's linked product is grain and the member has `harvest:read`. Options, in this order: "Deixar o estoque escolher" (sends no harvest; the default, unless the ticket already has one chosen, which is then the default), then the harvests newest first, the first of them marked "Mais recente". For an exit, with `stock_balance:read` each option also shows the producer's balance in it ("Disponível: 12.500 kg"), so the person can pick the harvest that has enough; a harvest with less than the ticket's net weight is shown, not blocked (the stock decides). Without `harvest:read`, or for a product that is not grain, the field is absent and the ticket keeps the harvest it has.
+- **Safra (opcional):** `HarvestSelect` (6.12) over the harvests of the ticket's product crop (`GET /harvests?crop=`), shown only when the ticket's linked product is grain (its category and crop come from `GET /products/{product_id}`, needs `product:read`, Q69) and the member has `harvest:read`; the crop is the product's sub-item. Options, in this order: "Deixar o estoque escolher" (sends `harvest_id: null`; the default, unless the ticket already has a harvest chosen and that harvest still exists, which is then the default; a ticket whose `harvest_id` is set with a `harvest_name` of `null` has a harvest that was removed, so its default is "Deixar o estoque escolher"), then the harvests newest first, the first of them marked "Mais recente". For an exit, with `stock_balance:read` each option also shows the producer's balance in it ("Disponível: 12.500 kg"), so the person can pick the harvest that has enough; a harvest with less than the ticket's net weight is shown, not blocked (the stock decides). Without `harvest:read` or `product:read`, or for a product that is not grain, the field is absent and the dialog sends `{}`, which keeps the harvest the ticket has.
 - **Buttons:** "Cancelar" and "Relançar no estoque" (`default`); pending "Relançando…", both disabled.
 - **Success** (the API answers with the new situation): the dialog closes and the toast depends on it: Aguardando o estoque: "Ticket enviado ao estoque." · Aguardando vínculo: "O ticket está aguardando vínculo." · Fora do estoque: "Este ticket não entra no estoque." The page then shows the new block and waits as in 6.13 when needed.
-- **Errors:** `harvest_not_found` (404) under "Safra", the API's message with the line "Escolha outra safra.", and the list is fetched again; `ticket_not_repostable` as an `Alert` inside the dialog with "Atualizar"; the rest as in section 9.
-- **Call:** `POST /tickets/{id}/repost` with `{ harvest_id }` (a harvest id, or `null` to let the stock choose; always sent, so the ticket's choice is never changed by accident; the body is assumed, Q33).
+- **Errors:** an unknown harvest is a 404 `not_found` with no `field` (the same answer as a ticket that is gone). When the request carried a harvest id, the page shows it under "Safra": "Safra não encontrada.", with the line "Escolha outra safra.", fetches the harvests again, and reads the ticket again: if the ticket itself is gone, its page shows the not-found state (6.7). When the request carried `null` or `{}`, a 404 can only be the ticket, and the dialog closes into the not-found state. `ticket_not_repostable` (422; the API's message, "Só um ticket recusado pelo estoque ou com o lançamento desfeito pode ser relançado.") as an `Alert` inside the dialog with "Atualizar"; 409 `conflict` the same way; the rest as in section 9.
+- **Call:** `POST /tickets/{id}/repost` (`weighing_ticket_repost`) with `{ harvest_id }`: a harvest id, or `null` to let the stock choose; a body without the field (`{}`) keeps the harvest the ticket has. The dialog always sends the field when it shows "Safra", so what is on screen is what is sent. → 200 with the ticket in its new situation, its `stock_rejection` cleared.
 
 ### Remover (`ConfirmDialog`, `simple`)
 
 - Title "Remover o ticket {código}?"; text "Ele sai da lista de tickets e nunca entra no estoque. A balança não consegue enviá-lo de novo. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover".
 - Success: toast "Ticket removido." and the page goes to `/balanca/tickets`.
-- Error: `ticket_in_stock` as an `Alert` inside the dialog: the API's message with the line "Desfaça o lançamento do ticket antes de removê-lo."
-- Call: `DELETE /tickets/{id}` (weighing, remove ticket). Purging has no screen (Q11).
+- Error: `ticket_in_stock` (422) as an `Alert` inside the dialog with the API's message, which already says what to do: "Desfaça o lançamento do ticket no estoque antes de removê-lo."; 409 `conflict` the same way, with the API's message.
+- Call: `DELETE /tickets/{id}` (`weighing_ticket_remove`) → 200 with the ticket. The scale's `external_id` stays taken, which is why the confirmation says the scale cannot send it again. Purging (owner only) has no screen (Q11).
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the ticket with its product, participants, discounts, corrections, and stock state | `GET /tickets/{id}` (weighing, ticket get) |
+| Open the page | loads the ticket with its product, participants, discounts, corrections (oldest first), and stock state; then, when the ticket has a linked product and the member has `product:read`, the product (for the sacas and the crop) | `GET /tickets/{id}` (`weighing_ticket_get`); `GET /products/{product_id}` (inventory) |
 | Corrigir | goes to the correction | none |
-| Marcar / Desmarcar pesagem avulsa | opens `third-party-dialog.md` | `PATCH /tickets/{id}` |
-| Vincular, Trocar vínculo | opens `link-alias-dialog.md` | `PATCH /participant-aliases/{id}` or `PATCH /product-aliases/{id}` |
-| Desfazer lançamento | the confirmation above | `POST /tickets/{id}/revert` |
-| Relançar no estoque | the dialog above | `POST /tickets/{id}/repost` |
-| Remover | the confirmation above | `DELETE /tickets/{id}` |
+| Marcar / Desmarcar pesagem avulsa | opens `third-party-dialog.md` | `PATCH /tickets/{id}` (`weighing_ticket_update`) |
+| Vincular, Trocar vínculo | opens `link-alias-dialog.md` | `PATCH /participant-aliases/{alias_id}` (`weighing_participant_alias_update`) or `PATCH /product-aliases/{alias_id}` (`weighing_product_alias_update`) |
+| Desfazer lançamento | the confirmation above | `POST /tickets/{id}/revert` (`weighing_ticket_revert`) |
+| Relançar no estoque | the dialog above | `POST /tickets/{id}/repost` (`weighing_ticket_repost`) |
+| Remover | the confirmation above | `DELETE /tickets/{id}` (`weighing_ticket_remove`) |
 | Ver o movimento; Ver todos os movimentos | navigate | none |
 | Ver histórico; Ver correções | navigate (the second scrolls) | none |
 | Atualizar (after the wait ran out) | asks the ticket again | `GET /tickets/{id}` |
 
-## What the response must carry
+## What the response carries
 
-The page needs names and links the ticket row does not hold. Designed with the recommended option of Q24 (the response embeds them); until the API does, the screen would need one request per name.
+`GET /tickets/{id}` (and each item of the list) is the same `TicketData`, with the names the page needs as flat fields (Q24). A name is `null` when the partner, product, or harvest is no longer found, or the user is no longer a member.
 
-| Part | Needed |
+| Part | Fields |
 |---|---|
-| Ticket | `scale: { id, name }`; `harvest: { id, name }` or null; `stock_movement_id`; `stock_rejection`; `alerted_at`; `corrected`; `corrections[]` with `user: { id, name }` or null |
-| Product | `name`, `alias_id`, the alias's `code`, and `linked_product: { id, name, category, subcategory, unit }` or null |
-| Each participant | `partner_type`, `name`, `alias_id`, the alias's `code`, `own_stock`, and `linked_partner: { id, name }` or null |
-| Scale | `responsible: { id, name }` (for the 24-hour sentence) |
+| Ticket | `id`, `scale_id`, `scale_name`, `scale_responsible_user_id`, `scale_responsible_name`, `external_id`, `scale_code`, `direction` (`inbound`, `outbound`), `tare_weight_kg`, `gross_weight_kg`, `net_weight_kg`, `discount_weight_kg`, `final_weight_kg` (all whole kilograms; the last three computed by the API), `first_weighing_at`, `second_weighing_at`, `tractor_plate` (or `null`), `trailer_plates` (the normalized plates, in order), `third_party`, `corrected`, `stock_status`, `stock_movement_id`, `stock_rejection`, `harvest_id`, `harvest_name`, `alerted_at`, `created_at`, `deleted_at` |
+| Product | `product` is `null` or `{ name, alias_id, external_id, product_id, product_name }`; `name` is `null` when the scale sent the code without a name. There is no category, sub-item, or unit of the linked product (Q69) |
+| Each participant | `participants[]` of `{ partner_type, name, alias_id, external_id, partner_id, partner_name, own_stock }` (at most one per role) |
+| Each discount | `discounts[]` of `{ name, alias_id, external_id, measured_value, discount_percentage, weight_kg }`; the two decimals are strings without trailing zeros, or `null` |
+| Each correction | `corrections[]` of `{ corrected_at, user_id, user_name, reason, fields }`, oldest first |
 
 ## States and texts
 
@@ -412,8 +417,8 @@ No feature spec for the rest (#6). Derived from `weighing`: a ticket's links are
 
 ## Open points
 
-- The embedded names and links (Q24), the harvest default of the relaunch (Q29), and the unit of the measured value (Q27) are in `design-system.md`, 14.2.
-- The bodies of `repost` and of the alias update are assumed (Q33); confirm in `openapi.json`.
+- Still open, in `design-system.md` 14.2: the harvest default of the relaunch (Q29), the unit of the measured value (Q27), the sacas and the crop of the linked product (Q69, designed with a second read of the product), and the plate typed in a list's search (Q72).
+- Nothing here is assumed any more: the routes, the bodies of `revert`, `repost`, and the alias update, and the codes are the module's own (Q24 and Q33 are in 14.1). The module is not in `backend/openapi.json` yet; `frontend-dev` confirms the names when it is.
 - The paragraph about `finance` in the undo confirmation is settled with the finance screens (#9): see the confirmation above. A link from a ticket to its sale or withdrawal needs the `ticket_id` filter on those lists (Q36); until then the sale and withdrawal pages link to the ticket, and the ticket does not link back.
 - The menu items "Registrar frete" and "Ver fretes do ticket" were added with the finance screens (`screens/finance/freights.md`, `freight-form.md`); a farm has no tickets and no such items.
 - A ticket posted with a wrong producer or product is fixed by linking the right code, undoing the launch, and relaunching: the page offers each step where it applies, but there is no single button for the chain (the feature puts that out of scope).

@@ -65,7 +65,7 @@ The token and its hash never come to the screen. The order is the API's (newest 
 | Only the current session | the single row, plus the hint under the table: "Você só está conectado neste aparelho." |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | Ending one | the row's button "Encerrando…" and disabled |
-| 404 `not_found` when ending another session | the session was already over (it expired, or another device ended it): the list is read again and a toast says "Essa sessão já tinha terminado." |
+| 404 `not_found` when ending another session | the session was already over (it expired, or another device ended it): the list is read again and an **info toast** (6.8: nothing failed; what the person wanted already holds) says "Essa sessão já tinha terminado." |
 | 429 `too_many_requests` | toast with the API's message ("Muitas tentativas. Aguarde um minuto.") |
 | Ending all | the dialog's button "Saindo…" |
 | Empty | cannot happen (the current session exists); if the list comes empty the page shows the error state |

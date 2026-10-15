@@ -2,7 +2,7 @@
 
 **Route:** none of its own: a `Dialog` opened from the tickets list (`tickets.md`, row menu) and from the ticket page (`ticket.md`, menu "Mais ações"); the long form (`ticket-correction.md`) has the same flag as a checkbox · **Layout:** App · **Users:** the office clerk (fixes the scale's mistake), the scale operator with `ticket:update` · **Permission:** owner or `ticket:update`, a person only · **Company kind:** grain merchant only
 
-Rules: `docs/product/features/third-party-weighing.md` (#8), `docs/product/features/ticket-correction.md` (#7: marking is a correction, so it needs a reason and leaves the "Corrigido" mark), `backend/crates/weighing/CLAUDE.md` (Import, Stock, Correcting a ticket). Patterns: `design-system.md` 6.4, 6.9, 9.
+Rules: `docs/product/features/third-party-weighing.md` (#8), `docs/product/features/ticket-correction.md` (#7: marking is a correction, so it needs a reason and leaves the "Corrigido" mark), `backend/crates/weighing/CLAUDE.md` (Import, Stock, Correcting a ticket, Routes, Errors); routes in `backend/crates/weighing/src/infra/http/ticket.rs`. Patterns: `design-system.md` 6.4, 6.9, 9.
 
 ## Purpose
 
@@ -87,7 +87,7 @@ The flag itself is not a field: the title decides it. The request is `{ third_pa
 
 | Action | What it does | Call |
 |---|---|---|
-| Marcar como avulsa / Desmarcar avulsa (the submit button; Enter inside the reason is a line break, as in 6.3) | sends the correction. On 200 the dialog closes, a toast says "Ticket corrigido.", the list or the page asks for the ticket again and shows the new situation and the "Corrigido" and "Avulsa" marks (the second only while the flag is on) | `PATCH /tickets/{id}` `{ third_party, reason }` (weighing, ticket update) |
+| Marcar como avulsa / Desmarcar avulsa (the submit button; Enter inside the reason is a line break, as in 6.3) | sends the correction. On 200 the dialog closes, a toast says "Ticket corrigido.", the list or the page asks for the ticket again and shows the new situation and the "Corrigido" and "Avulsa" marks (the second only while the flag is on) | `PATCH /tickets/{id}` `{ third_party, reason }` (`weighing_ticket_update`) → 200 with the ticket (a ticket marked is `skipped` and its `stock_rejection` is cleared; one unmarked goes through the check of a new ticket). Only a person can call it |
 | Cancelar, `X`, Esc | closes the dialog with no question (the reason can be typed again) | none |
 
 After unmarking, when the ticket goes to the stock the page waits for the answer as in 6.13.
@@ -100,7 +100,8 @@ After unmarking, when the ticket goes to the stock the page waits for the answer
 | Submitting | the button "Salvando…" with `Spinner`; the field and both buttons disabled; the dialog does not close until the API answers |
 | 422 `invalid` on `reason` | `FieldError` under the reason: the API's message; focus on the field |
 | 422 `ticket_in_stock` | `Alert` (destructive) inside the dialog: the API's message ("Desfaça o lançamento do ticket no estoque antes de corrigir este campo.") and the button "Atualizar", which asks for the ticket again and closes the dialog; the confirm button stays disabled |
-| 422 `ticket_unchanged` | `Alert` (info) inside the dialog: the API's message; the ticket already has this value |
+| 422 `ticket_unchanged` | `Alert` (info) inside the dialog: the API's message ("A correção não altera nenhum campo do ticket."); the ticket already has this value |
+| 409 `conflict` | `Alert` (destructive) inside the dialog with the API's message (the ticket changed at the same time) and the button "Atualizar", which asks for the ticket again and closes the dialog |
 | 404 `not_found` | the ticket was removed: the dialog closes and the not-found state of the page applies (6.7); in the list, the row leaves and a toast says "Esse ticket não existe mais." |
 | 403 `forbidden` | `Alert` (destructive) in the dialog with the API's message; the member's permissions are refreshed (section 8) |
 | Network failure | `Alert` (destructive) "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
@@ -135,4 +136,4 @@ From `docs/product/features/ticket-correction.md`: AC-2 (the reason is required,
 ## Open points
 
 - The preview line is worked out on the client from what the page knows (links, product, net weight). If the API answered with the resulting situation in a dry-run, the line could be exact; the docs have no such call, so the line is only a preview and the toast plus the page show the result.
-- The `PATCH` body is assumed (Q33).
+- Nothing here is assumed any more: the `PATCH` body and the codes are the module's own (Q33 is in 14.1). The module is not in `backend/openapi.json` yet; `frontend-dev` confirms the names when it is.

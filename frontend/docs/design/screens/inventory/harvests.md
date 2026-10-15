@@ -38,7 +38,7 @@ Phone (360 px): the filters stacked; list rows: the name as a link with the badg
 
 | Control | Label / placeholder | Options | URL | API parameter |
 |---|---|---|---|---|
-| Cultura | the trigger shows "Cultura: Todas" | Todas as culturas; the 43 crops of `product-categories.md` (a searchable combobox) | `cultura` (the API's value, `soybean`) | `crop` |
+| Cultura | the trigger shows "Cultura: Todas" | Todas as culturas; the 42 crops of `product-categories.md` (the list in `lib/product-categories.ts`) (a searchable combobox) | `cultura` (the API's value, `soybean`) | `crop` |
 | Vigente em | label "Vigente em"; `DateInput` (7.5); hint "dd/mm/aaaa" | a date: lists the harvests whose period contains it; empty means all | `vigente_em` (`yyyy-MM-dd`) | `date` (a date without time, `yyyy-MM-dd`) |
 
 No default filter. A change goes back to page 1.

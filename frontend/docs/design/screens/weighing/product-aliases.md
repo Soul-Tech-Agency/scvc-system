@@ -2,7 +2,7 @@
 
 **Route:** `/balanca/codigos/produtos` · **Layout:** App · **Users:** the office clerk, the owner or manager (sets up a new scale); read-only for anyone with only `product_alias:read` · **Permission to open:** owner or `product_alias:read`; linking needs `product_alias:update` · **Company kind:** grain merchant only
 
-Rules: `backend/crates/weighing/CLAUDE.md` (ProductAlias, Stock, Usecases: ProductAlias get / list / update, Linking scale codes to the system, Ports: `ProductCatalog`), `backend/crates/inventory/CLAUDE.md` (Product, MeasurementUnit). Patterns: `design-system.md` 3.5 (`SectionNav`), 6.1, 6.2, 6.6, 6.9, 6.12, 8. The dialog that links is `link-alias-dialog.md`. The page follows `participant-aliases.md`; what differs is written here.
+Rules: `backend/crates/weighing/CLAUDE.md` (ProductAlias, Stock, Usecases: ProductAlias get / list / update, Linking scale codes to the system, Ports: `ProductCatalog`), `backend/crates/inventory/CLAUDE.md` (Product, MeasurementUnit). Routes: the module's Routes section and its `utoipa` annotations (`backend/crates/weighing/src/infra/http/product_alias.rs`). Patterns: `design-system.md` 3.5 (`SectionNav`), 6.1, 6.2, 6.6, 6.9, 6.12, 7.10, 8. The dialog that links is `link-alias-dialog.md`. The page follows `participant-aliases.md`; what differs is written here.
 
 ## Purpose
 
@@ -32,13 +32,12 @@ Only products measured in kilograms can be linked, because the scale weighs in k
 | | MILHO EM GRAO         Balança da matriz   [Sem vínculo]                  | |
 | | código 3                                  [ Vincular ]             [..]  | |
 | | SOJA                  Balança da matriz   Soja                           | |
-| | código 1                                  Grãos · Soja · kg               | |
-| |                                           [ Trocar vínculo ]       [..]  | |
+| | código 1                                  [ Trocar vínculo ]       [..]  | |
 | +--------------------------------------------------------------------------+ |
 +------------------------------------------------------------------------------+
 ```
 
-The count follows the view ("2 códigos sem vínculo", "9 códigos", "1 código"); the pager appears only past 20 rows. Phone (360 px): the search and "Vínculo" inline, the other two filters in a "Filtros" sheet; each code is a list item: the name on the first line, "código 3 · Balança da matriz" below in `text-muted-foreground`, the link below that (the linked product with its "Categoria · Tipo · kg" line, or the badge "Sem vínculo"), the button full width at 44 px, and the actions button at the top right.
+The count follows the view ("2 códigos sem vínculo", "9 códigos", "1 código"); the pager appears only past 20 rows. Phone (360 px): the search and "Vínculo" inline, the other two filters in a "Filtros" sheet; each code is a list item: the name on the first line, "código 3 · Balança da matriz" below in `text-muted-foreground`, the link below that (the linked product's name, or the badge "Sem vínculo"), the button full width at 44 px, and the actions button at the top right.
 
 ## Components
 
@@ -51,7 +50,7 @@ The default view is the codes without a link, in the API's order, 20 per page.
 | Control | Label / placeholder | Options | URL | API parameter |
 |---|---|---|---|---|
 | Search | placeholder "Buscar pelo nome na balança"; hidden label "Buscar produtos"; matches without accents or capitals | free text, 300 ms debounce | `busca` | `search` |
-| Vínculo | "Vínculo: Sem vínculo" | Sem vínculo (`false`, the default); Só vinculados (`true`); Todos (`todos`: not sent) | `vinculado` | the linked/unlinked filter (assumed `linked`) |
+| Vínculo | "Vínculo: Sem vínculo" | Sem vínculo (`false`, the default); Só vinculados (`true`); Todos (`todos`: not sent) | `vinculado` | `linked` |
 | Balança | "Balança: Todas" | Todas as balanças; the company's scales by name. **Shown only when the member may read scales and the company has two or more** | `balanca` (the id) | `scale_id` |
 | Produto | "Produto: Todos" | `ProductCombobox`, first option "Todos os produtos"; the codes linked to that stock product | `produto` (the id) | `product_id` |
 
@@ -61,9 +60,9 @@ A change goes back to page 1; "Limpar filtros" puts the default back. Choosing a
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Na balança | the name as the scale last sent it, plain text; below, "código {código}" in `text-muted-foreground` | left | `name`, `external_id` |
-| Balança | the scale's name | left | `scale.name` |
-| Vínculo | a linked code: the product's name as a link to `/estoque/produtos/{id}` (plain text without `product:read`) and, below it, "Categoria · Tipo · kg" in `text-muted-foreground`, with the inline button "Trocar vínculo" (`ghost`, `sm`); an unlinked code: the badge "Sem vínculo" (`warning`, `Link2Off`) with the inline button "Vincular" (`outline`, `sm`). The inline buttons need `product_alias:update` | left | `product` (embedded, Q24) |
+| Na balança | the name as the scale last sent it, plain text; below, "código {código}" in `text-muted-foreground`. A code the scale sent without a name reads "Código 3" in `text-muted-foreground` and has no second line (7.10) | left | `name`, `external_id` |
+| Balança | the scale's name | left | `scale_name` |
+| Vínculo | a linked code: the product's name (`product_name`) as a link to `/estoque/produtos/{product_id}` (plain text without `product:read`), with the inline button "Trocar vínculo" (`ghost`, `sm`); if `product_name` is `null` with `product_id` set the product was removed: "Produto removido" in `text-muted-foreground`, no link. An unlinked code: the badge "Sem vínculo" (`warning`, `Link2Off`) with the inline button "Vincular" (`outline`, `sm`). The inline buttons need `product_alias:update`. There is no "Categoria · Tipo · unidade" line: the API gives only the product's name (Q69) | left | `product_id`, `product_name` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 ## Row actions
@@ -81,9 +80,9 @@ The menu button is named "Ações de {nome} (código {código})".
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the list; search; filter; page | changes the URL, then the query | `GET /product-aliases?page=&per_page=&search=&linked=&scale_id=&product_id=` (weighing, product alias list; the route follows the API's standard and must be confirmed in `openapi.json`) |
+| Open the list; search; filter; page | changes the URL, then the query | `GET /product-aliases?page=&per_page=&search=&linked=&scale_id=&product_id=` (`weighing_product_alias_list`) → `{ data: ProductAliasData[], meta }`, newest code first (`created_at DESC, id DESC`); an item is `id`, `scale_id`, `scale_name`, `external_id`, `name`, `product_id`, `product_name`, `created_at` |
 | Limpar filtros | as above | same list call |
-| Vincular, Trocar vínculo, Desfazer vínculo | as in the dialog's spec; the list is fetched again after each | `PATCH /product-aliases/{id}` |
+| Vincular, Trocar vínculo, Desfazer vínculo | as in the dialog's spec; the list is fetched again after each | `PATCH /product-aliases/{id}` (`weighing_product_alias_update`) |
 
 ## States and texts
 
@@ -116,5 +115,5 @@ None (no feature spec). Derived from `weighing`: `list` filters `scale_id`, link
 
 ## Open points
 
-- The parameter for linked or unlinked is assumed (`linked`); confirm in `openapi.json`.
-- The linked product's category, type, and unit come embedded with the code (Q24); without them the second line is dropped.
+- Nothing here is assumed any more: the route, the parameters (`linked`, `scale_id`, `product_id`, `search`), and the fields are the module's own (Q24 and Q33 are in 14.1). The module is not in `backend/openapi.json` yet; `frontend-dev` confirms the names when it is.
+- The linked product's category, type, and unit do not come with the code (the `ProductCatalog` port gives only the name and whether it is measured in kilograms), so the second line of the "Vínculo" cell was dropped (Q69). The search matches names only (Q70).

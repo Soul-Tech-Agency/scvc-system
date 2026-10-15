@@ -44,7 +44,7 @@ Two harvests of the same crop can not overlap in time; harvests of different cro
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
-| Cultura | combobox, searchable (the 43 crops, in words) | none | yes | empty; autofocus (new) | "Escolha a cultura." | `crop` (the API's value, `soybean`) |
+| Cultura | combobox, searchable (the 42 crops, in words, from `lib/product-categories.ts`) | none | yes | empty; autofocus (new) | "Escolha a cultura." | `crop` (the API's value, `soybean`) |
 | Início | `DateInput` | `dd/mm/aaaa` | yes | empty | "Informe a data de início." · "Data inválida. Use dd/mm/aaaa." | `starts_on` (`yyyy-MM-dd`) |
 | Fim | `DateInput` | `dd/mm/aaaa` | yes | empty | "Informe a data final." · "Data inválida. Use dd/mm/aaaa." · "A data final não pode ser antes da inicial." | `ends_on` (`yyyy-MM-dd`) |
 | Nome | text | none | yes | the suggestion "{cultura} {ano}/{ano seguinte}" ("Soja 2025/26") when the start and end years differ, "{cultura} {ano}" ("Milho 2025") when they are the same, put in while the clerk has not typed in the field; the crop's word is cut at the first " (" | "Informe o nome." | `name` |
