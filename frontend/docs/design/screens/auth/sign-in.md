@@ -59,17 +59,18 @@ The same at 360 px: no card border, content at the top, 16 px padding, `lg` butt
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
-| E-mail ou celular | `ContactInput` (7.8): text that behaves as a phone when it starts with a digit, `(`, or `+` | phone: `(00) 00000-0000`; e-mail: none | yes | empty; autofocus | empty: "Informe seu e-mail ou celular."; bad e-mail: "Confira o e-mail. Exemplo: nome@empresa.com.br."; bad phone: "Informe o celular com DDD. Exemplo: (14) 99999-9999." | `contact` (assumed name; the e-mail lowercased, or the phone as `+55…`) |
+| E-mail ou celular | `ContactInput` (7.8): a value with "@" is an e-mail, anything else a phone (the backend's rule, Q62) | phone: `(00) 00000-0000`, only while the text has no "@" and no letters; e-mail: none | yes | empty; autofocus | empty: "Informe seu e-mail ou celular."; with "@" and not an e-mail: "Confira o e-mail. Exemplo: nome@empresa.com.br."; without "@" and not a phone: "Informe o celular com DDD. Exemplo: (14) 99999-9999." | `contact` (`RegisterLoginCodeBody`; the e-mail lowercased, or the phone as `+55…`; the API accepts a masked phone too) |
 
 - `autocomplete="username"`. The placeholder is "nome@empresa.com.br ou (14) 99999-9999".
-- The helper under the field changes with what is typed: "O código será enviado por e-mail." (an e-mail) or "O código será enviado por WhatsApp." (a phone). Empty: "Enviamos um código de acesso. Não precisa de senha."
+- **Keyboard:** the field always opens the e-mail keyboard on a phone (`inputMode="email"`); it does not switch to the phone keypad when the person starts typing a number (7.8). The digits are on that keyboard, one tap away.
+- The helper under the field changes with what is typed: "O código será enviado por e-mail." (the text has "@") or "O código será enviado por WhatsApp." (the text is only phone characters). Empty, or letters with no "@" yet: "Enviamos um código de acesso. Não precisa de senha."
 - The text never says whether the contact has an account.
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
-| Receber código (submit; Enter) | validates, sends the contact; on 202 goes to `/confirmar` with the contact, `purpose: login`, and `retorno` kept in the URL; the contact travels in memory (the `(public)` layout's flow state), never in the URL | `POST /auth/codes` → 202 (the same body whether the contact exists or not) |
+| Receber código (submit; Enter) | validates, sends the contact; on 202 goes to `/confirmar` with the contact, `purpose: login`, and `retorno` kept in the URL; the contact travels in memory (the `(public)` layout's flow state), never in the URL | `POST /auth/codes` `{ contact }` (`auth_login_code_register`) → 202 `{ data: { status: "accepted" } }`, the same body whether the contact exists or not |
 | Criar conta | goes to `/cadastro`, keeping `retorno` | none |
 
 If the person already has a valid session (`GET /me` answers 200), the page redirects to `/companhias` (or to `retorno`).
@@ -84,7 +85,7 @@ If the person already has a valid session (`GET /me` answers 200), the page redi
 | After removing the account (`motivo=conta-removida`) | `Alert` success: "Sua conta foi removida." |
 | 429 `too_many_requests` | `Alert` destructive (`role="alert"`) under the title: the API's "Muitas tentativas. Aguarde um minuto."; the button stays enabled |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo." |
-| 422 `invalid` on `contact` | `FieldError` with the API's message |
+| 422 `invalid` on `contact` | `FieldError` with the API's message ("Informe um e-mail ou telefone válido."); the form validates first, so this is the fallback |
 | Other errors | `Alert` destructive with the API's message |
 | No permission, empty, loading | not applicable (no data is loaded) |
 
@@ -107,5 +108,5 @@ None (no feature spec). Derived from auth: the answer to `POST /auth/codes` is a
 
 ## Open points
 
-- The name of the request field (`contact`) is assumed from the other auth routes; confirm in `openapi.json`.
+- On a phone the e-mail keyboard stays even when the person types a number (Q62). If field work shows this slows the scale operators, the answer is a separate screen or a choice before the field, not a keyboard that guesses.
 - Account recovery for a person who lost both contacts is Pending in `auth/CLAUDE.md`; the screen has no link for it. See Q12 in `design-system.md`, section 14, about the support contact.

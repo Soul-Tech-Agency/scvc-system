@@ -77,7 +77,8 @@ None. Each row is a choice.
 
 | Action | What it does | Call |
 |---|---|---|
-| Choose a row | stores the id in `localStorage` (`active_company_id`), clears the query cache, goes to `retorno` (if present and relative) or `/`; in the dialog, closes it and runs the failed requests again | `GET /companies` (already loaded) |
+| Open the page | loads the person's companies | `GET /companies?per_page=100` (`party_company_list`): the active companies the user is a member of, newest first, each with `id`, `name`, `document`, `kind`, `created_at`, `deleted_at`, and `membership { member_id, role, permissions }`. It takes only `page` and `per_page` |
+| Choose a row | stores the id in `localStorage` (`active_company_id`), clears the query cache, goes to `retorno` (if present and relative) or `/`; in the dialog, closes it and runs the failed requests again | none (the list is already loaded) |
 | Criar companhia / Criar outra companhia | goes to `/companhias/nova`, keeping `retorno` | none |
 | Sair (user menu in the Bare header) | ends the session | `DELETE /auth/sessions/current` |
 
@@ -108,5 +109,5 @@ None (no feature spec). Derived: `GET /companies` lists only the companies the u
 
 ## Open points
 
-- Q1 is answered by the API: each `GET /companies` item carries `membership { member_id, role, permissions }`, so the row shows the role badge.
-- Under the list (and in the empty state) the page offers two links for what happens to a company after it is gone: "Companhias removidas" (`/companhias/removidas`, `removed-companies.md`), shown when the user owns a removed company, and "Dados exportados" (`/companhias/exportacoes`, `screens/data_export/company-exports.md`), shown when the user has an export being built or ready. Both use the reads of the shell (3.7).
+- Q1 is answered by the API and confirmed in `openapi.json`: each `GET /companies` item carries `membership { member_id, role, permissions }`, so the row shows the role badge. The list is paginated (at most 100 per call); a person with more than 100 companies is not expected, and the page reads only the first call.
+- Under the list (and in the empty state) the page offers two links for what happens to a company after it is gone: "Companhias removidas" (`/companhias/removidas`, `removed-companies.md`), shown when the user owns a removed company, and "Dados exportados" (`/companhias/exportacoes`, `screens/data_export/company-exports.md`), shown when the user has an export being built or ready. Both use the reads of the shell (3.7). The `removed=true` read is in the party module's docs and not yet in `openapi.json` (Q55); until it is, the link stays hidden.

@@ -88,12 +88,13 @@ flowchart TD
 
 | Action | What it does | Call |
 |---|---|---|
-| Criar chave (submit) | on 201 opens the result dialog with the `key` of the response; the page behind shows the form disabled | `POST /integration-keys` `{ name, permissions }` (auth, integration key register); the response has `data` and `key` |
+| Criar chave (submit) | on 201 opens the result dialog with the `key` of the response; the page behind shows the form disabled | `POST /integration-keys` `{ name, permissions }` (`auth_integration_key_register`) → 201 `{ data, key }`; `data` is the key without the secret, `key` is `<id>.<secret>` and is shown only this once |
 | Copiar chave (in the dialog) | copies the full key to the clipboard; the button becomes "Chave copiada" with a `Check` for 3 seconds; a polite status says "Chave copiada para a área de transferência." If the browser blocks the copy, the text "Não foi possível copiar. Selecione a chave e copie." appears and the key stays selectable | none |
 | Guardei a chave em um lugar seguro (checkbox) | enables "Concluir" | none |
 | Concluir | closes the dialog, shows the toast "Chave criada." and goes to `/chaves-de-integracao` | none |
-| Salvar (edit) | sends only what changed; toast "Alterações salvas."; back to the list. Changing permissions does not change the key itself | `PATCH /integration-keys/{id}` `{ name?, permissions? }` (auth, integration key update) |
-| Revogar chave (edit) | the `simple` confirmation of `integration-keys.md`; success: toast "Chave revogada." and back to the list | `DELETE /integration-keys/{id}` |
+| Salvar (edit) | sends only what changed; toast "Alterações salvas."; back to the list. Changing permissions does not change the key itself. An update that changes nothing writes nothing | `PATCH /integration-keys/{id}` `{ name?, permissions? }` (`auth_integration_key_update`); any other field is a 400 `bad_request` |
+| Revogar chave (edit) | the `simple` confirmation of `integration-keys.md`; success: toast "Chave revogada." and back to the list | `DELETE /integration-keys/{id}` (`auth_integration_key_remove`) |
+| Open the page (edit) | loads the key | `GET /integration-keys/{id}` (`auth_integration_key_get`): the same item as the list; 404 `not_found` also for a revoked key |
 | Cancelar | back to the list; with unsaved changes, asks "Descartar as alterações?" | none |
 
 The result dialog does not close with Esc or a click outside; it closes only through "Concluir", which waits for the checkbox. While it is open, closing or reloading the tab triggers the browser's own warning (`beforeunload`). The browser's back button cannot be blocked, so the dialog's text is the protection against it. The key lives only in the dialog's memory: it is never put in the URL, a toast, a log, the query cache, or `localStorage`.
@@ -105,9 +106,11 @@ The result dialog does not close with Esc or a click outside; it closes only thr
 | Loading (edit) | skeleton of the identity rows and the matrix |
 | Submitting | "Criando chave…" or "Salvando…"; the form disabled |
 | 422 `invalid` | the API's message under the field in `field` |
-| 409 `conflict` | under the name: the API's message when specific; with the generic one, "Já existe uma chave com este nome." |
-| 403 `forbidden` | `Alert` destructive with the API's message; the matrix is refreshed from the server |
-| Not found (edit) | the not-found state (6.7), "Voltar para chaves" |
+| 409 `integration_key_name_in_use` (create and edit; the 409 has no `field`) | under the name, with the focus on it: the API's message, "Já existe uma chave de integração com este nome nesta companhia." Only keys not revoked count |
+| 409 `conflict` (edit: the key was revoked at the same time; create: two requests at once) | `Alert` destructive at the top with the API's message; on edit it adds the button "Voltar para chaves" (the key is gone), on create "Tentar de novo" |
+| 403 `forbidden` (missing the permission, or a permission of the key the member does not hold) | `Alert` destructive with the API's message; the matrix is refreshed from the server |
+| 404 `not_found` on create ("the company does not exist") | the global handling (section 9) |
+| Not found (edit; the key does not exist, or was revoked) | the not-found state (6.7), "Voltar para chaves" |
 | Read-only (edit without `integration_key:update`) | `LabeledValue`s and the permissions listed as text, `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
 | No permission | `ForbiddenState` |
 | Error loading | `Alert` destructive with "Tentar de novo" |
@@ -129,5 +132,5 @@ None (no feature spec). Derived: the full key (`<id>.<secret>`) is returned only
 
 ## Open points
 
-- The source of the permission catalog (Q2 in `design-system.md`, section 14) decides which resources the matrix shows.
+- The matrix reads `GET /permissions` (Q2, answered) and leaves out `integration_key:*`. The catalog lists every module's permissions whatever the company's kind (Q66).
 - Whether a key's permissions may be reduced after creation by a member who does not hold all of them is not in the docs; the screen keeps the ones the editor does not hold checked and disabled.

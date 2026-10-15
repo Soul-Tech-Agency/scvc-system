@@ -34,7 +34,8 @@ flowchart TD
     P --> R
     R -->|"201"| L["toast e volta para /estoque/movimentos"]
     R -->|"422 insufficient_stock"| Q["erro na quantidade, com o saldo disponível"]
-    R -->|"422 companies_not_same_owner, harvest_not_found, invalid"| F["erro no campo"]
+    R -->|"422 companies_not_same_owner, invalid"| F["erro no campo"]
+    R -->|"404 not_found (sem field)"| N["Alert no topo; atualiza as listas"]
 ```
 
 ## Layout
@@ -143,18 +144,29 @@ The same table by kind, as the form shows it (R = required, o = optional, – = 
 - **Cost:** an entry or an "Aumentar" of a product that is not grain carries the cost the person types, for the whole quantity ("Custo total", with the helper "O valor de toda a quantidade, não o preço de uma unidade. Pode ser R$ 0,00 no saldo inicial."). Under the field, a live line: "Custo por L: R$ 6,10" (the cost divided by the quantity, display only). An exit, loss, decrease, or transfer origin has no cost field: the system takes the average cost out. With the balance loaded (needs `stock_balance:read`), a line shows the estimate "Custo estimado: R$ 7.320,00 (custo médio de R$ 6,10 por L)"; it is an estimate, the system calculates it when it registers.
 - **Not allowed here:** a movement of a ticket, a purchase, a reversal (those come from other screens and modules).
 - **The harvest of grain is suggested by the same rules as tickets**, and the person can change it. For an entry: the harvest of the product's crop whose period contains the movement's date, else "Sem safra". For an exit, a loss, or a decrease: the most recent harvest of the crop (latest start on or before the date) in which the owner has the whole quantity, else the owner's stock "Sem safra". The suggestion is marked "Sugerida" under the field. For a transfer's "De", it is the same as an exit; for "Para", the same as an entry. The suggestion needs the owner's balances (`stock_balance:read`); without that permission there is none, and the field stays empty. Changing the owner or the quantity recalculates the suggestion until the person chooses a harvest by hand.
-- **"Disponível"** under the quantity is the balance of the chosen product, owner, and harvest; with "Usar tudo" (a `link` button) filling the quantity with it. Without `stock_balance:read` the line and the button are absent.
+- **"Disponível"** under the quantity is the balance of the chosen product, owner, and harvest (`GET /stock-balances` with `product_id`, `owner_id` or `company_stock=true`, and `harvest_id` or `without_harvest=true`; no row means 0); with "Usar tudo" (a `link` button) filling the quantity with it. Without `stock_balance:read` the line and the button are absent.
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
-| Registrar {entrada, saída, transferência, ajuste, perda} (submit; Enter) | the button is named for the kind ("Registrar saída"). On 201: toast "{Entrada registrada.}" ("Saída registrada.", "Transferência registrada.", "Ajuste registrado.", "Perda registrada."), back to `/estoque/movimentos` | `POST /movements` (inventory, movement register) |
+| Registrar {entrada, saída, transferência, ajuste, perda} (submit; Enter) | the button is named for the kind ("Registrar saída"). On 201: toast "{Entrada registrada.}" ("Saída registrada.", "Transferência registrada.", "Ajuste registrado.", "Perda registrada."), back to `/estoque/movimentos` | `POST /movements` (`inventory_movement_register`) |
 | Registrar e adicionar outro | registers, shows the toast, and keeps the kind, the owner, and (for an exit or loss) "Usado na safra"; clears the product, the quantity, the cost, and the details; focus on "Produto" | `POST /movements` |
 | Usar tudo | fills the quantity with the available balance | none |
 | Cancelar | back to `/estoque/movimentos`; with unsaved changes, asks "Descartar as alterações?" | none |
 
-**The request.** The docs name the usecase and the rules but not the body. The screen builds one movement with `kind`, `occurred_at`, `reason`, `counterparty_id`, `used_in_harvest_id`, `transfer_purpose`, `direction`, and a list of lines (`company_id` for a line in another company, `product_id`, `owner_id`, `harvest_id`, `quantity` as a positive integer in the smallest unit, `cost` for an entry or an increase); the system applies the sign by the kind and the direction. This is an assumption to confirm in `openapi.json`.
+**The request** (`RegisterMovementBody`, confirmed in `openapi.json`). The screen builds one movement with `kind` (never `reversal`), `occurred_at` (defaults to now; it cannot be in the future), `reason`, `counterparty_id`, `used_in_harvest_id`, `transfer_purpose` (`correction` or `sale`; a `purchase` only comes from finance), `direction` (`increase` or `decrease`, only for an adjustment), and `lines`: one line, or two for a transfer, the origin first and the destination second. Each line has `product_id`, `owner_id` (`null` is the company's own stock), `harvest_id`, `quantity` (a positive integer in the smallest unit; the kind and `direction` give the sign), `company_id` (only on a destination line in another company), and `cost` (cents, 0 is valid; only on an entry or an increase of a product outside grain). The origin line is always in the active company. `201` answers the movement with its lines, costs, and names (`MovementBody`).
+
+**Errors and where they go** (`POST /movements`):
+
+| Answer | Where it shows |
+|---|---|
+| 422 `invalid` with `field` `lines.<i>.<campo>` | `lines.0` is the first line ("De", or the only line) and `lines.1` the destination ("Para"). `lines.<i>.quantity` goes under "Quantidade" (one field serves both lines); `lines.<i>.cost` under "Custo total"; `lines.<i>.product_id`, `.owner_id`, `.harvest_id`, `.company_id` under the picker of that side. `transfer_purpose` under the transfer type, `reason` under "Motivo", `occurred_at` under the date, `direction` under "Direção", `kind` under the kind group |
+| 422 `insufficient_stock` (no `field`) | under "Quantidade", with "Disponível" when the balance is known |
+| 422 `companies_not_same_owner` | under "Companhia de destino" |
+| 404 `not_found`, with **no `field`** (a product, harvest, partner, or the destination company does not exist where the request says) | the API does not say which one, so the screen does not guess and puts nothing under a field. An `Alert` (destructive) at the top of the form shows the API's message and the button "Atualizar listas"; the product, owner, harvest, and destination pickers are read again, and a chosen option that no longer exists is cleared. Focus goes to the `Alert` |
+| 403 `forbidden` (no `movement:create` here or in the destination company, or a transfer between companies from an integration key) | `Alert` destructive at the top with the API's message |
+| 409 `conflict` ("registered at the same time") | toast with the API's message; the form keeps what was typed |
 
 ## States and texts
 
@@ -166,9 +178,10 @@ The same table by kind, as the form shows it (R = required, o = optional, – = 
 | Submitting | "Registrando…" with `Spinner` on the button; the form disabled |
 | 422 `insufficient_stock` | `FieldError` under the quantity: the API's message, then "Disponível: 12.500 kg." when the balance is known |
 | 422 `companies_not_same_owner` | `FieldError` under "Companhia de destino": the API's message |
-| 422 `harvest_not_found`, `product_not_found`, `owner_not_found` | `FieldError` under the field concerned: the API's message; the picker is refreshed |
-| 422 `invalid` | the API's message under the field in `field` (`transfer_purpose` under the transfer type, `reason` under the reason, `occurred_at` under the date); a field not in the form goes to an `Alert` at the top |
+| 404 `not_found` (no `field`: a product, harvest, partner, or destination company that does not exist) | `Alert` destructive at the top with the API's message and "Atualizar listas"; not under any field, because the API does not say which one. The codes `product_not_found`, `harvest_not_found`, and `owner_not_found` belong to the ticket and purchase events, not to this route |
+| 422 `invalid` | the API's message under the field in `field` (the table above maps `lines.<i>.<campo>`, `transfer_purpose`, `reason`, `occurred_at`); a field not in the form goes to an `Alert` at the top |
 | 403 `forbidden` (for example, no `movement:create` in the destination company) | `Alert` destructive at the top with the API's message |
+| 409 `conflict` | toast with the API's message |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | A picker without permission | the field says "Você não tem permissão para ver os produtos." (or partners, harvests); a required picker keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
@@ -194,6 +207,6 @@ None (no feature spec). Derived from the inventory rules: the five manual kinds;
 
 ## Open points
 
-- The request's body is assumed (see Actions); names, units, and the permission to read the destination's catalogs are Q15 and Q23 in `design-system.md`, 14.2.
+- The request's body is confirmed in `openapi.json` (see Actions). Names and units (Q15) were answered by the API. How the form reads the destination's catalogs is Q23, still open in `design-system.md`, 14.2: the API accepts the destination's id in `X-Company-Id` for a user who belongs to both companies, and has no route for the destination's choices.
 - The "Sale" transfer stays here: with the finance screens designed (#9, #10), it is the way a producer buys, at the lousa plus the acréscimo, the grain he wants to withdraw above his balance (`crates/finance/CLAUDE.md`, The stock and the money). The finance screens do not create sales; they price the ones the stock makes (`screens/finance/sale.md`).
-- The suggestion of the harvest for an exit asks the owner's balances by harvest; with many harvests it is one request (`GET /stock-balances?product_id=&owner_id=`).
+- The suggestion of the harvest for an exit asks the owner's balances by harvest; with many harvests it is one request (`GET /stock-balances?product_id=&owner_id=`, or `company_stock=true` for the company's own stock). The API hides balances at zero, so a harvest with no row has nothing available: "Disponível" reads 0 there, and the option shows "0 kg".

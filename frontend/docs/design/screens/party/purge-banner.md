@@ -32,7 +32,7 @@ An `Alert` (`warning`, `role="status"`, icon `TriangleAlert`) with one sentence 
 
 ## Where the data comes from
 
-`GET /company` returns the scheduled request: `purge_at` and who asked (assumed names; Q55). The shell already asks for the company; the banner reads it from the same query and adds no request of its own. The company is refreshed when the window regains focus and after any cancel, so a cancel by another owner makes the banner disappear on the next focus.
+`GET /company` returns the scheduled request: `purge_at` and who asked (`requested_by`). The party module's docs name both fields, but `openapi.json` does not have them yet and the shape of the object is assumed (Q55). The shell already asks for the company; the banner reads it from the same query and adds no request of its own. The company is refreshed when the window regains focus and after any cancel, so a cancel by another owner makes the banner disappear on the next focus.
 
 ## Cancelar o pedido (`ConfirmDialog`, `simple`)
 
@@ -49,7 +49,7 @@ An `Alert` (`warning`, `role="status"`, icon `TriangleAlert`) with one sentence 
 - Because the action is named "Cancelar pedido", the dismiss button is "Voltar" (6.5). The confirm is `default` (it undoes the destructive request; it is not destructive itself); pending "Cancelando…", both buttons disabled.
 - **Success:** toast "Pedido cancelado."; the company is read again, and the banner and the "Apagar a companhia" block of `/companhia` go away.
 - **Error:** the dialog stays open and the API's message is a toast (section 9; the module names no code for a cancel that came too late). If the 24 hours passed in the meantime, the request can no longer be canceled and the API refuses; after the toast the company is read again, so the banner or the dialog "A companhia saiu do ar" takes over.
-- Call: `POST /company/purge/cancel` (party, cancel purge; any owner, not only the one who asked). The route is in the module's docs (Routes) and not in `openapi.json` yet, so it is marked assumed (Q55).
+- Call: `POST /company/purge/cancel` (party, cancel purge; any owner, not only the one who asked). The route is in the module's docs (Routes, `POST /company/purge/cancel`, which also cancels a request still awaiting its code) and not in `openapi.json` yet (Q55).
 
 ## When the 24 hours end
 

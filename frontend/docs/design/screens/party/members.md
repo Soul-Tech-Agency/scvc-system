@@ -65,7 +65,8 @@ A restricted member never sees "Editar" or "Remover" on an owner's row (the rule
 | Action | What it does | Call |
 |---|---|---|
 | Adicionar membro (header button, `member:create`) | goes to `/membros/novo` | none |
-| Page navigation | changes `pagina` and `por_pagina` in the URL | `GET /members?page=&per_page=` |
+| Page navigation | changes `pagina` and `por_pagina` in the URL | `GET /members?page=&per_page=` (`party_member_list`) → `{ data: [{ id, user_id, name, email, phone, role, permissions, created_at }], meta }`, newest first |
+| Remover; Deixar a companhia | the confirmations above | `DELETE /members/{id}` (`party_member_remove`) → 200 with the member (without name, e-mail, or phone; the list is read again). Errors: 422 `last_owner` (an `Alert` in the dialog); 403 (a restricted member removing an owner, or removing another member without `member:delete`, even for an id that does not exist: a toast); 404 `not_found`; 409 `conflict` ("the company was changed at the same time": a toast, and the list is read again) |
 
 ## States and texts
 
@@ -95,5 +96,5 @@ None (the list has no feature spec). Derived: owners and holders of `member:read
 
 ## Open points
 
-- Q3 is answered by the API: `GET /members` and `GET /members/{id}` return `name`, `email`, and `phone` as flat fields next to `id`, `user_id`, `role`, `permissions`, and `created_at` (`MemberDetailsData` in `openapi.json`). The register and update responses (`MemberData`) do not carry them, so the list is asked again after a change.
+- Q3 is answered by the API: `GET /members` and `GET /members/{id}` return `name`, `email`, and `phone` as flat fields next to `id`, `user_id`, `role`, `permissions`, and `created_at` (`MemberDetailsData` in `openapi.json`). The register, update, and remove responses (`MemberData`: `id`, `user_id`, `role`, `permissions`, `created_at`, `deleted_at`) do not carry them, so the list is asked again after a change. The viewer's own row is the one whose `id` equals `membership.member_id`, or whose `user_id` equals the `id` of `GET /me`.
 - Q1 is answered by the API: the viewer's own member id, role, and permissions come as `membership { member_id, role, permissions }` on `GET /company` and on each item of `GET /companies`.

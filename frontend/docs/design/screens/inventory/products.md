@@ -62,16 +62,16 @@ The default view is every product, newest first (the API's order), 20 per page. 
 | Ver saldos | owner or `stock_balance:read` | goes to `/estoque/saldos?produto={id}` |
 | Ver movimentos | owner or `movement:read` | goes to `/estoque/movimentos?produto={id}` |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=product&registro={id}` |
-| Remover | owner or `product:delete` | `ConfirmDialog` then `DELETE /products/{id}` |
+| Remover | owner or `product:delete` | `ConfirmDialog` then `DELETE /products/{id}` (`inventory_product_remove`) → 200 with the product, removed |
 
-**Remover confirmation (`simple`):** title "Remover o produto {nome}?"; text "Ele sai da lista de produtos. O estoque dele precisa estar zerado. Os movimentos já registrados continuam no histórico. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Produto removido." and the list reloads. If the API refuses because a balance is not zero, the module names no code for it (the harvest's is `harvest_has_stock`), so by section 9 its message is a toast and the dialog stays open. When the module names the code, it shows as an `Alert` inside the dialog, with the line "Zere o estoque do produto com uma saída, uma perda ou um ajuste, e tente de novo." and the link "Ver saldos do produto" (with `stock_balance:read`).
+**Remover confirmation (`simple`):** title "Remover o produto {nome}?"; text "Ele sai da lista de produtos. O estoque dele precisa estar zerado. Os movimentos já registrados continuam no histórico. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Produto removido." and the list reloads. If the API refuses because a balance is not zero, it answers 422 `product_has_stock` ("O produto ainda tem estoque. Zere os saldos dele antes de remover."): the message shows as an `Alert` inside the dialog, which stays open, with the line "Zere o estoque do produto com uma saída, uma perda ou um ajuste, e tente de novo." and the link "Ver saldos do produto" (with `stock_balance:read`). A 404 `not_found` (already removed) closes the dialog and reads the list again; a 409 `conflict` is a toast.
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
 | Novo produto (`product:create`) | goes to `/estoque/produtos/novo` | none |
-| Search, filter, page | change the URL, then the query | `GET /products?page=&per_page=&search=&category=&subcategory=` |
+| Search, filter, page | change the URL, then the query | `GET /products?page=&per_page=&search=&category=&subcategory=` (`inventory_product_list`) → `{ data: [{ id, name, category, subcategory, unit, created_at, deleted_at }], meta }`, newest first; `search` matches the name without accents or case. A 422 `invalid` for a category or sub-item the API does not know is a toast |
 | Limpar filtros | clears `busca`, `categoria`, and `tipo`, goes to page 1 | same list call |
 
 Purging a product (owner only, only for one that is in no movement) has no screen: the foundation never says "apagar" (Q11).
@@ -105,5 +105,5 @@ None (no feature spec). Derived: `list` filters `category`, `subcategory`, and `
 
 ## Open points
 
-- The category and sub-item labels and the unit rules come from a table bundled with the app (Q16, `design-system.md` 14.2).
+- The category and sub-item labels and the unit rules come from a table bundled with the app (Q16, decided in `design-system.md` 14.1); the API only validates what it receives.
 - Sorting is not offered: the API's order is fixed.

@@ -58,7 +58,7 @@ The search finds names containing the term ("joao" finds "JOÃO") and documents 
 | Item | Visible when | Call |
 |---|---|---|
 | Editar (or "Ver" without `partner:update`) | the viewer can open it (always, for who sees the list) | goes to `/parceiros/{id}` |
-| Remover | owner or `partner:delete` | `ConfirmDialog` then `DELETE /partners/{id}` |
+| Remover | owner or `partner:delete` | `ConfirmDialog` then `DELETE /partners/{id}` (`party_partner_remove`) → 200 with the partner, removed; 404 `not_found` (already gone: the list is read again), 409 `conflict` (a toast) |
 
 **Remover confirmation (`simple`):** title "Remover o parceiro {nome}?"; text "Ele sai da lista de parceiros. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Parceiro removido." and the list reloads; if it was the only row on the last page, the page goes back by one.
 
@@ -67,7 +67,7 @@ The search finds names containing the term ("joao" finds "JOÃO") and documents 
 | Action | What it does | Call |
 |---|---|---|
 | Novo parceiro (`partner:create`) | goes to `/parceiros/novo` | none |
-| Search, filter, page | change the URL, then the query | `GET /partners?page=&per_page=&search=&type=` |
+| Search, filter, page | change the URL, then the query | `GET /partners?page=&per_page=&search=&type=` (`party_partner_list`) → `{ data: [{ id, name, phone, document, types, state_registration, address, created_at, deleted_at }], meta }`, newest first. `search` matches the name without accents or case, or the start of the document; a blank or punctuation-only `search` returns every partner |
 | Limpar filtros | clears `busca` and `tipo`, goes to page 1 | same list call |
 
 ## States and texts

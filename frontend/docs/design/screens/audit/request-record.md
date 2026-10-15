@@ -47,7 +47,7 @@ Show one request completely: what was asked, by whom, with which parameters, wha
 | Label | Content | API field |
 |---|---|---|
 | Quando | `DateTime` with seconds | `occurred_at` |
-| Quem fez | as in the list | `actor_kind`, `actor_id` |
+| Quem fez | as in the list (`actor_name`) | `actor_kind`, `actor_id`, `actor_name` |
 | Tipo | the type in words and the verb in parentheses ("Consulta (GET)", "Envio (POST)", "Alteração (PATCH)", "Remoção (DELETE)") | `method` |
 | Rota | the route as stored (the template, or the raw path when no route matched, then with the note "Nenhuma rota do sistema corresponde a este caminho.") | `route` |
 | Parâmetros | one "{nome}: {valor}" pair per key of `params`, joined by " · ", in words when the key is known: `page` "Página", `per_page` "Linhas por página", `search` "Busca", `document` "Documento", `type` "Tipo", `id` "Registro"; another key as it came. A value that is `[anonymized]` reads "não guardado" (the system does not keep what was searched or the document typed). No parameters: "—" | `params` |
@@ -66,7 +66,7 @@ Show one request completely: what was asked, by whom, with which parameters, wha
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the record | `GET /request-records/{id}` (audit, request record get) |
+| Open the page | loads the record | `GET /request-records/{id}` (`audit_request_record_get`) → `{ data }` with `params`, `ip`, and `user_agent` besides the list's fields (`ip` and `user_agent` are `null` once anonymized); 404 `not_found` when the record is not the company's |
 | The link | navigates | none |
 
 ## States and texts
@@ -94,5 +94,5 @@ None (no feature spec). Derived: a request record holds the method, the route te
 
 ## Open points
 
-- `GET /request-records/{id}` is assumed (the usecase `get` exists; the route is not named).
-- The change list is filtered by `request_id`, which is a field of the record (not the record's own `id`, which is the event's id); the screen needs `request_id` in the detail's response.
+- `GET /request-records/{id}` is confirmed in `openapi.json`.
+- The change list is filtered by `request_id`, which is a field of the record (not the record's own `id`, which is the event's id). Both the list item and the detail carry `request_id` (`RequestRecordSummaryData`, `RequestRecordData`), so the link needs no extra call. `params` is typed as a plain object.

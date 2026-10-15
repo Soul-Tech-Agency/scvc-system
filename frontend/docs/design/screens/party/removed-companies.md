@@ -80,7 +80,7 @@ A request `exporting` cannot be canceled: the 24 hours have passed and the file 
 
 ## Actions
 
-Routes follow the API's standard; the removed-company routes are in the module docs and are assumed until `openapi.json` has them (Q55).
+The removed-company routes (`GET /companies?removed=true`, `POST /companies/{id}/purge/cancel`) are in the party module's docs and not in `backend/openapi.json` yet (checked 2026-10-15: `GET /companies` takes only `page` and `per_page`), so the call is typed by hand until it is; the shape of `purge` stays assumed (Q55).
 
 | Action | What it does | Call |
 |---|---|---|

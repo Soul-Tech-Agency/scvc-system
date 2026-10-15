@@ -48,16 +48,16 @@ The default view is the last 7 days, newest first (the API's order is `occurred_
 
 | Control | Label (the closed control says it) | Options | URL | API parameter |
 |---|---|---|---|---|
-| Período | "Período: Últimos 7 dias" | the presets of 6.2; default Últimos 7 dias | `periodo`, `de`, `ate` | `from`, `to` (assumed) |
-| Quem fez | "Quem fez: Todos" | Todos; Você; the company's members by name; the integration keys by name. Searchable; each option has a hint ("Pessoa" or "Chave de integração") | `quem` (the id) | `actor_id` |
+| Período | "Período: Últimos 7 dias" | the presets of 6.2; default Últimos 7 dias | `periodo`, `de`, `ate` | `from`, `to` (ISO 8601 with offset, both optional, both included; 6.2) |
+| Quem fez | "Quem fez: Todos" | Todos; Você; the company's members by name; the integration keys by name. Searchable; each option has a hint ("Pessoa" or "Chave de integração") | `quem` (the id) | `actor_id`: for a person it is the **user's** id (`user_id` of the member, not the member's `id`), for a key the key's id |
 | Registro | "Registro: Todos" | Todos; the kinds of record, in the business's words (table below). Searchable | `entidade` (the API's value, `partner`) | `entity` |
 | Ação | "Ação: Todas" | Todas; the actions, grouped by kind of record. With a kind chosen, only its actions | `acao` (the API's value, `party.partner.update`) | `action` |
 | (chip) Um registro | "Só este registro" with an `X` | none; it appears only when the page is opened from a record ("Ver histórico") | `registro` | `entity_id` |
 | (chip) Uma requisição | "Só esta requisição" with an `X` | none; it appears only when the page is opened from a record's detail | `requisicao` | `request_id` |
 
-When `registro` or `requisicao` is in the URL and `periodo` is not, no period is sent, so the whole history of that record shows (Q22 in `design-system.md`, 14.2). Choosing a period afterwards applies it.
+When `registro` or `requisicao` is in the URL and `periodo` is not, no period is sent, so the whole history of that record shows (the period is optional in the API; Q22 in `design-system.md`, 14.1). Choosing a period afterwards applies it.
 
-"Quem fez" gets its options from the members list (`member:read`) and the keys list (`integration_key:read`); a viewer without one of those permissions simply sees fewer options. The system (jobs and the handlers of events) has no id, so it can not be filtered; it still appears in the rows.
+"Quem fez" gets its options from the members list (`GET /members`, `member:read`; the option's value is the member's `user_id`) and the keys list (`GET /integration-keys`, `integration_key:read`); a viewer without one of those permissions simply sees fewer options. The API has no list of actors, and the names in the rows come from the records themselves (below), so these two lists only feed the filter. The system (jobs and the handlers of events) has no id, so it can not be filtered; it still appears in the rows. The text filters `entidade` and `acao` are exact matches (the API compares the whole value), so they are comboboxes over the registry and never free text.
 
 ### Names in the registry
 
@@ -93,6 +93,7 @@ The kinds of record and the actions are shown in words. A registry in `features/
 | `board_price` | Lousa |
 | `category` | Categoria |
 | `settings` | Configurações do financeiro |
+| `user` | Conta de acesso (the entity of an anonymization of a person; `audit.records.anonymize`) |
 
 An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} de {entity in lowercase}":
 
@@ -149,8 +150,8 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 
 | `actor_kind` | Shows |
 |---|---|
-| `user` | the person's name, with the outline `Badge` "Você" when it is the viewer. A person that is not in the members list: "Ex-membro" (when the list was loaded) or "Pessoa" (when the viewer cannot read members). With `actor_name` in the response (Q18) it is used first |
-| `integration` | the key's name; without it, "Chave de integração" |
+| `user` | `actor_name` (Q18, decided), with the outline `Badge` "Você" when `actor_id` is the viewer's user id (`GET /me`). A person who left the company still has a name, because the name is the user's. `actor_name` is `null` only when the account was removed or erased: "Conta removida", with the `title` "A conta desta pessoa foi removida do sistema." |
+| `integration` | `actor_name` (the key's name, revoked keys included); without it, "Chave de integração" |
 | `system` | "Sistema" |
 | `anonymous` | "Sem login" (not expected in a company's records) |
 
@@ -164,7 +165,7 @@ None in a menu: the first column is the link, and the detail has the related lin
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the list; change filters or page | changes the URL, then the query | `GET /change-records?page=&per_page=&from=&to=&actor_id=&entity=&action=&entity_id=&request_id=` (audit, change record list; the route follows the API's standard and must be confirmed in `openapi.json`) |
+| Open the list; change filters or page | changes the URL, then the query | `GET /change-records?page=&per_page=&from=&to=&actor_id=&action=&entity=&entity_id=&request_id=` (`audit_change_record_list`) → `{ data, meta }`, newest first (`occurred_at`, then `id`). Errors: 422 `invalid` on `to` when it is before `from`; 400 `bad_request` for a time without its offset; 403 without `change_record:read` |
 | Limpar filtros | clears `quem`, `entidade`, `acao`, `registro`, `requisicao`; the period goes back to Últimos 7 dias; page 1 | same list call |
 | Open a record | goes to its detail | none |
 
@@ -196,8 +197,8 @@ None (no feature spec). Derived from the audit module: owner or `change_record:r
 
 ## Open points
 
-- The route and the parameter names are assumed (`/change-records`, `from`, `to`); confirm in `openapi.json`.
-- Names of people (Q18) and whether the period is required (Q22) are in `design-system.md`, 14.2.
+- The route, the parameters, and the fields are confirmed in `openapi.json` (`ChangeRecordData`: `id`, `request_id`, `actor_kind`, `actor_id`, `actor_name`, `action`, `entity`, `entity_id`, `before`, `after`, `occurred_at`, `anonymized_at`). Names of people (Q18) and the optional period (Q22) were answered by the API (`design-system.md`, 14.1).
+- The records without a company (sign-up, login, a person's own profile, a contact change) are not returned, so a viewer never sees them here.
 - `notification.delivery.register` records one row per message sent, for each person, including every login code (the code itself is never saved). If those rows have a company, they fill this list. The screen shows what the API returns; if it becomes noise, the answer is a default filter or hiding that action in the API, a decision for the product owner.
 - The saved `before` and `after` are the entity's state as each module builds it; their shape is not in the docs. The detail shows them generically (`change-record.md`) and each module's spec may add the labels of its fields.
 - The foundation lists (partners, members, keys) can add "Ver histórico" to their row menus, linking here with `entidade` and `registro` (6.1).

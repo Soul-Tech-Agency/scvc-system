@@ -48,16 +48,16 @@ The secret never reaches the list. Revoked keys are not listed.
 | Item | Visible when | Call |
 |---|---|---|
 | Editar (or "Ver" without `integration_key:update`) | always | goes to `/chaves-de-integracao/{id}` |
-| Revogar | owner or `integration_key:delete` | `ConfirmDialog` then `DELETE /integration-keys/{id}` |
+| Revogar | owner or `integration_key:delete` | `ConfirmDialog` then `DELETE /integration-keys/{id}` (`auth_integration_key_remove`) → 200 with the key, `revoked_at` set |
 
-**Revogar confirmation (`simple`):** title "Revogar a chave {nome}?"; text "Os programas que usam esta chave deixam de funcionar na hora. Esta ação não pode ser desfeita; para voltar a usar, crie uma chave nova."; buttons "Cancelar" and "Revogar". Success: toast "Chave revogada." and the row leaves the list.
+**Revogar confirmation (`simple`):** title "Revogar a chave {nome}?"; text "Os programas que usam esta chave deixam de funcionar na hora. Esta ação não pode ser desfeita; para voltar a usar, crie uma chave nova."; buttons "Cancelar" and "Revogar". Success: toast "Chave revogada." and the row leaves the list. Errors (the dialog stays open, section 9): 404 `not_found` (the key was already revoked, or never was the company's) is not an error for the person: the dialog closes, the list is read again, and the toast says "Essa chave já tinha sido revogada."; 409 `conflict` ("revoked at the same time") is a toast with the API's message and the list is read again; 403 is a toast.
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
 | Nova chave (`integration_key:create`) | goes to `/chaves-de-integracao/nova` | none |
-| Open the list | loads the keys | `GET /integration-keys?per_page=100` (auth, integration key list; the route follows the API's standard and must be confirmed) |
+| Open the list | loads the keys | `GET /integration-keys?per_page=100` (`auth_integration_key_list`): `{ data: [{ id, name, last_four, permissions, created_by, created_at, revoked_at }], meta }`, newest first, never the secret, revoked keys left out |
 
 ## States and texts
 
@@ -85,5 +85,5 @@ None (no feature spec). Derived: the list never returns the secret; a revoked ke
 
 ## Open points
 
-- `created_by` is a user id; showing "Criada por {nome}" would need the name from another module, so the column is left out.
-- Which route prefix the keys use (`/integration-keys` by the API's standard, or under `/auth`) is confirmed in `openapi.json`.
+- `created_by` is a user id (`IntegrationKeyData`); showing "Criada por {nome}" would need the name from another module, and the API embeds none, so the column is left out.
+- The routes are confirmed in `openapi.json`: `/integration-keys` (not under `/auth`). The module does not track when a key was last used: that is in the request records (actor `integration`), so the list has no "Último uso" column; a manager who wants it opens `/auditoria/requisicoes?quem={id da chave}`.

@@ -19,7 +19,7 @@ flowchart TD
     B -->|"não (recarregou a página)"| D["pede o contato e o código"]
     C --> E["POST /auth/sessions"]
     D --> E
-    E -->|"200, cookie definido"| F["GET /me e GET /companies"]
+    E -->|"201, cookie definido"| F["GET /me e GET /companies"]
     E -->|"422 invalid_code"| G["limpa o código, mostra o erro"]
     G --> C
     E -->|"429"| H["mostra o aviso"]
@@ -58,7 +58,9 @@ flowchart TD
 +--------------------------------+
 ```
 
-When the contact is not in memory (the page was reloaded or opened directly), a `ContactInput` "E-mail ou celular" appears above the code field, and the title is "Digite o código".
+When the contact is not in memory (the page was reloaded or opened directly), a `ContactInput` "E-mail ou celular" appears above the code field, and the title is "Digite o código". It behaves as in `sign-in.md` and 7.8: a value with "@" is an e-mail, anything else a phone, and the e-mail keyboard stays (Q62).
+
+The code field is the shared `CodeInput` (7.9): six joined slots of 44 × 44 px, with a shared border and no gaps between them (Q63). The wireframe above draws them as `[ ][ ][ ]` only to count the digits.
 
 ## Components
 
@@ -72,16 +74,16 @@ The `(public)` layout keeps a small in-memory flow state (a React context, lost 
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
-| E-mail ou celular (only without a contact in memory) | `ContactInput` | as in sign-in | yes | empty | as in sign-in | `contact` (assumed) |
-| Código de 6 dígitos | `CodeInput` | 6 digits, no separators | yes | empty; autofocus | incomplete on submit: "Digite os 6 números do código."; wrong, expired, or unknown contact (all the same answer): the API's message, with the fallback "Código incorreto ou vencido. Confira os números ou peça um novo código." | `code` (assumed) |
+| E-mail ou celular (only without a contact in memory) | `ContactInput` | as in sign-in | yes | empty | as in sign-in | `contact` (`RegisterSessionBody`) |
+| Código de 6 dígitos | `CodeInput` (joined slots, 7.9) | 6 digits, no separators | yes | empty; autofocus | incomplete on submit: "Digite os 6 números do código."; wrong, expired, used, replaced, or unknown contact (all the same answer, 422 `invalid_code`): the API's message ("Código incorreto ou vencido. Confira os números ou peça um novo código.") | `code` (`RegisterSessionBody`; a string, leading zeros kept) |
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
-| Entrar (submit; also automatic on the 6th digit) | sends the contact and the code. On 200 the API has set the `session` cookie: the client clears the query cache, loads `GET /me` and `GET /companies`, and decides where to go (below) | `POST /auth/sessions` |
-| Pedir novo código | asks for another code to the same contact, then starts a 60-second wait before it can be used again. A toast says "Pedimos um novo código. Ele pode levar alguns instantes para chegar." The screen can not tell whether a code was really sent (the API answers 202 even above its limits of 1 per minute and 5 per hour per contact), so it never says "enviado" | `POST /auth/codes` → 202 |
-| Receber por WhatsApp / Receber por e-mail (sign-up flow, when the other contact is in memory) | asks the code at the other contact the person gave, and switches the screen to it ("Enviamos um código de 6 dígitos para (14) 99999-9999.") | `POST /auth/codes` with the other contact |
+| Entrar (submit; also automatic on the 6th digit) | sends the contact and the code. On 201 the API has set the `session` cookie (`HttpOnly`, 30 days) and answers the session: the client clears the query cache, loads `GET /me` and `GET /companies?per_page=100`, and decides where to go (below). A `SignUp` code also confirms the account in the same call | `POST /auth/sessions` `{ contact, code }` (`auth_session_register`) → 201 |
+| Pedir novo código | asks for another code to the same contact, then starts a 60-second wait before it can be used again. A toast says "Pedimos um novo código. Ele pode levar alguns instantes para chegar." The screen can not tell whether a code was really sent (the API answers 202 even above its limits of 1 per minute and 5 per hour per contact), so it never says "enviado". A new code makes the earlier unused ones stop working | `POST /auth/codes` `{ contact }` → 202 |
+| Receber por WhatsApp / Receber por e-mail (sign-up flow, when the other contact is in memory) | asks the code at the other contact the person gave, and switches the screen to it ("Enviamos um código de 6 dígitos para (14) 99999-9999."). The code that matches may have gone to either contact of the account, so the session call accepts the code with whichever contact the screen holds | `POST /auth/codes` with the other contact |
 | Usar outro contato (sign-in flow) | goes back to `/entrar` | none |
 
 **Where to go after the session exists:**
@@ -115,7 +117,7 @@ The sign-in description is conditional on purpose: the screen never confirms tha
 
 ## Responsive
 
-360 px: each slot is 44 px by 44 px with 8 px between them (about 310 px in all); the whole row fits without scrolling. Same layout as `/entrar` for the card.
+360 px: the six slots are joined, 44 px by 44 px each with no gap, 264 px in all (Q63); the whole row fits without scrolling, even at 320 px. Same layout as `/entrar` for the card.
 
 ## Accessibility
 
@@ -133,4 +135,4 @@ None (no feature spec). Derived from auth: the same answer for a wrong code, an 
 ## Open points
 
 - A person who made a typo in the e-mail at sign-up can still confirm by the other contact ("Receber por WhatsApp"); fixing the wrong e-mail afterwards is the contact change (#2), in `screens/party/contact-change.md`, opened from Meu perfil.
-- The names of the request fields (`contact`, `code`) are assumed; confirm in `openapi.json`.
+- The request fields (`contact`, `code`) and the 201 are confirmed in `openapi.json` (`RegisterSessionBody`). A `ContactChange` or `CompanyPurge` code is answered by this call with `invalid_code`, so a person who pastes one here gets the ordinary message.

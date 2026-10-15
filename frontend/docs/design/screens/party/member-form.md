@@ -50,7 +50,7 @@ When "Dono" is selected, the matrix is replaced by an `Alert` info: "Donos têm 
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
-| E-mail ou celular da pessoa (add only) | `ContactInput` | phone `(00) 00000-0000` when it starts with a digit | yes | empty; autofocus | "Informe o e-mail ou celular da pessoa." · "Confira o e-mail. Exemplo: nome@empresa.com.br." · "Confira o celular. Exemplo: (14) 99999-9999." | `contact` (e-mail lowercased or phone `+55…`) |
+| E-mail ou celular da pessoa (add only) | `ContactInput` (7.8): a value with "@" is an e-mail, anything else a phone (Q62) | phone `(00) 00000-0000`, only while the text has no "@" and no letters | yes | empty; autofocus | "Informe o e-mail ou celular da pessoa." · with "@" and not an e-mail: "Confira o e-mail. Exemplo: nome@empresa.com.br." · without "@" and not a phone: "Confira o celular. Exemplo: (14) 99999-9999." | `contact` (`RegisterMemberBody`; the e-mail lowercased or the phone `+55…`; the API accepts a masked phone too) |
 | Perfil | `RadioGroup`: "Dono" (`owner`), "Restringido" (`restricted`) | none | yes | "Restringido" (add); the current role (edit) | none | `role` |
 | Permissões | `PermissionsField`; only when "Restringido" | — | no | none checked (add); the current ones (edit) | none from the screen; the API's message if it refuses | `permissions` (list of `resource:action`) |
 
@@ -65,8 +65,9 @@ When "Dono" is selected, the matrix is replaced by an `Alert` info: "Donos têm 
 
 | Action | What it does | Call |
 |---|---|---|
-| Adicionar membro (submit; add) | on 201: toast "Membro adicionado.", back to `/membros` | `POST /members` `{ contact, role, permissions }` (party, member register) |
-| Salvar (submit; edit) | sends only what changed; toast "Alterações salvas."; back to `/membros` | `PATCH /members/{id}` `{ role?, permissions? }` (party, member update) |
+| Open the page (edit) | loads the member | `GET /members/{id}` (`party_member_get`) → `{ data: { id, user_id, name, email, phone, role, permissions, created_at } }` |
+| Adicionar membro (submit; add) | on 201: toast "Membro adicionado.", back to `/membros` | `POST /members` `{ contact, role, permissions }` (`party_member_register`) → 201 with the member (`MemberData`, without name, e-mail, or phone). Finds the person by e-mail or phone; the account must be confirmed |
+| Salvar (submit; edit) | sends only what changed; toast "Alterações salvas."; back to `/membros` | `PATCH /members/{id}` `{ role?, permissions? }` (`party_member_update`) → 200 with the member (`MemberData`: the page keeps the name, e-mail, and celular it already has from `GET /members/{id}`). Any other field is a 400 `bad_request` |
 | Cancelar | back to `/membros`; with unsaved changes, asks "Descartar as alterações?" | none |
 
 The success toast does not promise a message to the person: the notification that the person was added is sent by the system (feature #1), not by this screen.
@@ -89,7 +90,7 @@ The success toast does not promise a message to the person: the notification tha
 
 ## Responsive
 
-360 px: single column; the role cards stacked; the matrix switches to the stacked-blocks form (6.10); `FormActions` sticky at the bottom with the two buttons side by side. The contact field is `inputMode="email"` until the first digit.
+360 px: single column; the role cards stacked; the matrix switches to the stacked-blocks form (6.10); `FormActions` sticky at the bottom with the two buttons side by side. The contact field is `inputMode="email"` always: it opens the e-mail keyboard and does not switch to the phone keypad when the person types a number (7.8, Q62); the digits are on that keyboard.
 
 ## Accessibility
 
@@ -103,7 +104,7 @@ The success toast does not promise a message to the person: the notification tha
 From `docs/product/features/add-member.md`, as far as the screen is concerned:
 
 - **AC-1** adding by e-mail with a chosen permission: fields `contact`, `role`, `permissions`; 201 and the toast.
-- **AC-2** adding by a masked phone: the `ContactInput` mask and the `+55` normalization.
+- **AC-2** adding by a masked phone: the `ContactInput` mask (applied while the text has no "@") and the `+55` normalization.
 - **AC-3** a contact with no confirmed account: the `user_not_found` message under the field.
 - **AC-4** a restricted member cannot grant more than they hold: disabled cells in the matrix; the API's refusal is shown if it happens anyway.
 - **AC-5** a restricted member cannot add an owner: the "Dono" card is disabled for them.
@@ -113,7 +114,7 @@ AC-7 to AC-9 (messages sent to the person, the audit) are not screen behavior.
 
 ## Open points
 
-- The editor's own permissions come with the company (`membership { member_id, role, permissions }` on `GET /company`, Q1, answered). The catalog of permissions for the matrix is still not in `openapi.json` (Q2: `GET /permissions`).
+- The editor's own permissions come with the company (`membership { member_id, role, permissions }` on `GET /company`, Q1, answered). The catalog of permissions for the matrix is `GET /permissions` (Q2, answered and in `openapi.json`); it lists every module's codes whatever the company's kind (Q66).
 - In edit mode the person's name, e-mail, and celular come from `GET /members/{id}` (flat `name`, `email`, `phone`, Q3, answered).
 - Whether a `Restricted` member with no permission at all is valid is not in the docs; the screen lets it through and the API decides (Q14).
 - Whether an editor may remove a permission they do not hold themselves (from someone else's list) is not in the docs; the screen keeps such permissions checked and disabled (Q14).

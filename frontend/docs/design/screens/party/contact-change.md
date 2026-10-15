@@ -97,9 +97,9 @@ The dialog takes one prop, the channel (`email` or `phone`), and the person's cu
 |---|---|---|---|---|---|---|
 | Novo e-mail | `type="email"`, `inputMode="email"`, `autocomplete="off"` (the browser would offer the current one), trimmed | none | yes | empty; autofocus | "Informe o novo e-mail." · "Confira o e-mail. Exemplo: nome@empresa.com.br." · same as the current: "Este já é o seu contato atual." | `email` of `POST /me/contact-changes` (lowercase) |
 | Novo celular | `PhoneInput` (7.7), `autocomplete="off"` | `(00) 00000-0000` or `(00) 0000-0000` | yes | empty; autofocus | "Informe o celular com DDD." · "Confira o telefone. Exemplo: (14) 99999-9999." · same as the current: "Este já é o seu contato atual." | `phone` of `POST /me/contact-changes` (`+55…`) |
-| Código de 6 dígitos | `CodeInput` inside `CodeConfirmation` | 6 digits | yes | empty; focus when the step opens | as in 6.11 | `code` of `POST /auth/contact-changes` (assumed name) |
+| Código de 6 dígitos | `CodeInput` (joined slots, 7.9) inside `CodeConfirmation` | 6 digits | yes | empty; focus when the step opens | as in 6.11 | `code` of `POST /auth/contact-changes` |
 
-A request carries exactly one of `email` or `phone`, the one of the dialog's channel. The confirmation carries the new contact and the code; the contact's field name in that body is not in the docs (the feature says only "the new contact and the code"), so it is assumed to be the same `email` or `phone`, to confirm in `openapi.json`.
+A request carries exactly one of `email` or `phone`, the one of the dialog's channel (neither, both, or any other field is a 400 `bad_request`). The confirmation carries the same one, `email` or `phone`, with the new contact, plus `code` (`ConfirmEmailBody`, `ConfirmPhoneBody`; also exactly one of the two). The API accepts the phone masked or as `+55…`. In the "Já tenho um código" variant the contact must be the one the newest code went to: a different one gets `invalid_code` without counting an attempt, so that field has the helper "Digite o mesmo {e-mail / celular} para o qual pedimos o código."
 
 Comparing with the current contact before sending (same normalization as the API) saves a request and shows the same text the API would: "Este já é o seu contato atual." The API stays the authority.
 
@@ -107,9 +107,9 @@ Comparing with the current contact before sending (same normalization as the API
 
 | Action | What it does | Call |
 |---|---|---|
-| Receber código (step 1 submit; Enter) | validates, asks the code. On 202 goes to step 2 with the `destination` the response returned, and starts the 60-second wait before the code can be asked again | `POST /me/contact-changes` `{ email }` or `{ phone }` (party, request contact change) |
+| Receber código (step 1 submit; Enter) | validates, asks the code. On 202 goes to step 2 with the `destination` the response returned (normalized), and starts the 60-second wait before the code can be asked again | `POST /me/contact-changes` `{ email }` or `{ phone }` (`party_user_request_contact_change`) → 202 `{ data: { id, channel, destination, created_at } }`, `channel` being `email` or `whatsapp`. A new request replaces the pending one of the same channel. Above 1 code per minute or 5 per hour for the same contact the answer is the same and nothing is sent |
 | Já tenho um código (link, step 1) | goes to step 2 asking also for the new contact; for someone who left the page, lost the tab, or closed the dialog after the code was asked | none |
-| Confirmar e-mail / Confirmar celular (step 2 submit; also automatic on the 6th digit) | sends the new contact and the code. On 200: the dialog closes, the profile starts the refresh described in "After the confirmation" | `POST /auth/contact-changes` (auth, confirm contact change) |
+| Confirmar e-mail / Confirmar celular (step 2 submit; also automatic on the 6th digit) | sends the new contact and the code. On 200: the dialog closes, the profile starts the refresh described in "After the confirmation" | `POST /auth/contact-changes` `{ email, code }` or `{ phone, code }` (`auth_login_code_confirm_contact_change`) → 200 `{ data: { channel, destination } }`; needs the session cookie, whose session is the one that stays |
 | Pedir novo código | asks for the same change again (the new request replaces the pending one and its code), restarts the 60-second wait; toast and helper as in 6.11 | `POST /me/contact-changes`, same body → 202 |
 | Corrigir o e-mail / Corrigir o celular (step 2, link) | back to step 1 with the typed value; a new request replaces the earlier one, and a line under the field says "O código enviado antes deixa de valer." | none |
 | Cancelar, `X`, Esc | closes the dialog, with no question | none |
@@ -121,7 +121,7 @@ The API answers 200 as soon as the code matches; the contact itself changes a mo
 1. The dialog closes. In the profile, the contact's row shows an `Alert` (`info`, `role="status"`, with `Spinner`): "Código confirmado. Estamos atualizando seu e-mail." The old value stays on the row.
 2. The profile asks `GET /me` again every 1.5 seconds, up to 10 times (about 15 seconds).
 3. When `GET /me` returns the new contact: the alert goes away, the row shows the new contact, the user menu updates, and a toast says "E-mail alterado." (or "Celular alterado."). The toast fires when the profile really shows the new value, never before.
-4. If it does not change after the 10 tries, the alert becomes `warning`: title "Seu e-mail ainda não mudou", text "Confirmamos o código, mas o e-mail continua {e-mail atual}. Pode ser só uma demora. Se não mudar, o novo e-mail pode ter sido cadastrado por outra conta no meio do caminho: peça a troca de novo.", buttons "Atualizar" (asks `GET /me` once more) and "Alterar e-mail" (reopens step 1). This is the case of AC-9: the API drops the change and the person keeps the old contact.
+4. If it does not change after the 10 tries, the alert becomes `warning`: title "Seu e-mail ainda não mudou", text "Confirmamos o código, mas o e-mail continua {e-mail atual}. Pode ser só uma demora. Se não mudar, outra conta pode ter ficado com o novo e-mail no meio do caminho, ou você pediu outra troca depois desta: peça a troca de novo.", buttons "Atualizar" (asks `GET /me` once more) and "Alterar e-mail" (reopens step 1). The two causes are the ones `openapi.json` gives for a 200 that changes nothing: the contact was taken by another account meanwhile (AC-9), or a newer request replaced this one. In both the API drops the change and the person keeps the old contact.
 
 The other devices find out on their next request (a 401, which sends them to `/entrar?motivo=sessao`). `sessions.md` needs no change: the list will simply show one session.
 
@@ -137,11 +137,12 @@ Nothing about the pending change is kept by the screen, and the API has no route
 | Asking the code | the button "Pedindo código…" with `Spinner`; the field disabled |
 | 422 `contact_unchanged` | `FieldError` under the field: the API's message "Este já é o seu contato atual."; focus on the field |
 | 422 `contact_in_use` | `FieldError` under the field: the API's message "Este e-mail ou telefone já está em uso por outra conta."; focus on the field. Nothing was sent |
-| 422 `invalid` | `FieldError` with the API's message under the field in `field` |
+| 422 `invalid` (`field` is `email` or `phone`) | `FieldError` with the API's message under the field |
 | Step 2, waiting for the code | as in the layout; the countdown "Pedir novo código em 0:45" |
 | Verifying | the slots disabled, the button "Confirmando…" with `Spinner` |
 | Wrong, expired, or used code (`invalid_code`) | as in 6.11: the slots clear, focus to the first slot, the message with its fallback, and after the third wrong attempt the line about the five errors |
-| 429 `too_many_requests` (the code confirmation is under `/auth/*`, 20 per minute per IP) | `Alert` destructive in the step: "Muitas tentativas. Aguarde um minuto." |
+| 429 `too_many_requests` (both `POST /me/contact-changes` and `POST /auth/contact-changes` share the budget of `/auth/*` and `POST /users`, 20 per minute per IP) | `Alert` destructive in the step: "Muitas tentativas. Aguarde um minuto." |
+| 404 `not_found` (the user no longer exists) or 403 `forbidden` | the global handling (section 9) |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | 401 | the session ended while the dialog was open: the global handling of section 9 |
 | Applying the change | the profile alert described above |
@@ -153,7 +154,7 @@ The screen never says the code was "enviado" as a fact. A code can be missing wi
 
 ## Responsive
 
-360 px: the dialog is full width with 16 px margins, fields `h-11`, the six slots 44 px each (about 310 px with the gaps, as in `confirm.md`); the footer stacks with the confirm button on top and "Cancelar" under it (6.4). The "Já tenho um código" and "Corrigir…" links are 44 px high. With the on-screen keyboard open the dialog scrolls inside itself; the focused field is never hidden.
+360 px: the dialog is full width with 16 px margins, fields `h-11`, the six joined slots 44 px each (264 px in all, no gaps, as in `confirm.md`); the footer stacks with the confirm button on top and "Cancelar" under it (6.4). The "Já tenho um código" and "Corrigir…" links are 44 px high. With the on-screen keyboard open the dialog scrolls inside itself; the focused field is never hidden.
 
 ## Accessibility
 
@@ -182,7 +183,7 @@ From `docs/product/features/contact-change.md`:
 
 ## Open points
 
-- The confirmation's request body (`contact`/`email`/`phone` and `code`) and the response of the request (`destination`, `channel`, `created_at`) are assumed; confirm in `openapi.json`.
+- The two bodies and the two responses are confirmed in `openapi.json`: `{ email }` or `{ phone }` and `{ id, channel, destination, created_at }` for the request; `{ email, code }` or `{ phone, code }` and `{ channel, destination }` for the confirmation. This dialog uses a field per channel (`type="email"` or `PhoneInput`), chosen by the button that opened it, so it does not use `ContactInput` and the "@" rule (Q62) does not apply here.
 - `contact_in_use` tells a logged-in person that an e-mail or number has an account. The feature asks for it (AC-3), and the public screens never do. It may be worth a look from `security-qa`: the limits of AC-12 cap the codes, not the number of questions a session can ask.
 - A person who lost the old contact can use this dialog as long as they are still logged in and own the new contact. A person who lost both and is logged out has no way back until the platform admin exists (#23); the screens show no support contact (Q12).
 - The 15-second wait is a guess about how fast the event reaches `party`; the outbox dispatcher wakes at once and polls every 5 seconds, so the common case is under 2 seconds.

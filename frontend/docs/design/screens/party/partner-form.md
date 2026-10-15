@@ -81,10 +81,11 @@ Register a partner with what is needed to do business and, optionally, what is n
 
 | Action | What it does | Call |
 |---|---|---|
-| Cadastrar parceiro (submit; Enter) | on 201: toast "Parceiro cadastrado.", back to `/parceiros` | `POST /partners` (party, partner register) |
+| Open the page (edit) | loads the partner | `GET /partners/{id}` (`party_partner_get`) → the same item as the list, `address` being `null` when there is none |
+| Cadastrar parceiro (submit; Enter) | on 201: toast "Parceiro cadastrado.", back to `/parceiros` | `POST /partners` `{ name, phone, document, types, state_registration?, address? }` (`party_partner_register`; `RegisterPartnerBody`) → 201 with the partner. `address` is `{ street, number, complement?, district, city, city_code, state, zip }` |
 | Salvar e cadastrar outro (new only) | saves, toast "Parceiro cadastrado.", empties the form, focus on "Nome" | `POST /partners` |
-| Salvar (edit) | sends only the changed fields. The address goes as a whole object when any of its fields changed, and as `address: null` when "Limpar endereço" emptied it; an inscrição estadual that was emptied goes as `state_registration: null`; a field that did not change is not sent. Toast "Alterações salvas."; back to `/parceiros` | `PATCH /partners/{id}` (party, partner update; `UpdatePartnerBody` in `openapi.json`) |
-| Remover parceiro (edit) | `simple` `ConfirmDialog` as in `partners.md`; success toast "Parceiro removido." and back to the list | `DELETE /partners/{id}` |
+| Salvar (edit) | sends only the changed fields. The address goes as a whole object when any of its fields changed, and as `address: null` when "Limpar endereço" emptied it; an inscrição estadual that was emptied goes as `state_registration: null`; a field that did not change is not sent. Toast "Alterações salvas."; back to `/parceiros` | `PATCH /partners/{id}` (`party_partner_update`; `UpdatePartnerBody` in `openapi.json`) → 200 with the partner. The document may be changed (same uniqueness rule); an unknown field is a 400 `bad_request` |
+| Remover parceiro (edit) | `simple` `ConfirmDialog` as in `partners.md`; success toast "Parceiro removido." and back to the list | `DELETE /partners/{id}` (`party_partner_remove`) |
 | Cancelar | back to `/parceiros`; with unsaved changes, asks "Descartar as alterações?" | none |
 
 ## States and texts

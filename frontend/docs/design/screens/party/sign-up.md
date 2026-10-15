@@ -60,7 +60,7 @@ One primary action: "Criar conta".
 
 | Action | What it does | Call |
 |---|---|---|
-| Criar conta (submit; Enter) | validates; on 201 goes to `/confirmar` with the contact of the chosen channel in the flow state, `purpose: sign_up`, and the other contact as `alternate` | `POST /users` (party, user register) → 201 |
+| Criar conta (submit; Enter) | validates; on 201 goes to `/confirmar` with the contact of the chosen channel in the flow state, `purpose: sign_up`, and the other contact as `alternate` | `POST /users` `{ name, email, phone, document, confirmation_channel }` (`party_user_register`; `RegisterUserBody`) → 201 with the user, still unconfirmed (`confirmed_at` is `null`). The route needs no session and no `X-Company-Id` |
 | Entrar (link) | goes to `/entrar`, keeping `retorno` | none |
 
 ## States and texts
@@ -94,7 +94,7 @@ None (no feature spec). Derived from party and auth: unique e-mail, phone, and d
 
 ## Open points
 
-- Q5 is answered by the API: the 409 carries a specific code (`email_in_use`, `phone_in_use`, `document_in_use`) and no `field`, so the screen maps each code to its field. The API checks them in this order (e-mail, then celular, then document) and answers the first it finds, so a person with two taken values learns the second after fixing the first.
+- Q5 is answered by the API and confirmed in `openapi.json`: the 409 carries a specific code (`email_in_use`, `phone_in_use`, `document_in_use`) and no `field`, so the screen maps each code to its field. A 409 answers one code at a time, so a person with two taken values may learn the second after fixing the first (the order the API checks them in is not in the docs). A 429 (`too_many_requests`) shares the budget of `/auth/*`.
 - Saying which value is taken tells anyone who tries a sign-up that an e-mail, a celular, or a document has an account, on a public screen (see "Voice and tone", 11, which otherwise never reveals who has an account). It is the contract the API chose (Q5); worth a look from `security-qa`, with the sign-up's rate limit as the only brake.
 - Terms of use and privacy policy: no text exists, so the screen has no consent line (Q10).
 - Someone who mistypes the e-mail and picks "E-mail" as the channel never gets the code and cannot sign up again for 24 hours; the "Receber por WhatsApp" link in `/confirmar` is the way out.

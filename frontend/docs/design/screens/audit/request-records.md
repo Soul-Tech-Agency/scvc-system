@@ -47,20 +47,19 @@ The default view is today, newest first (`occurred_at DESC, id DESC`), 20 per pa
 
 | Control | Label | Options | URL | API parameter |
 |---|---|---|---|---|
-| Período | "Período: Hoje" | the presets of 6.2; default Hoje | `periodo`, `de`, `ate` | `from`, `to` (assumed) |
+| Período | "Período: Hoje" | the presets of 6.2; default Hoje | `periodo`, `de`, `ate` | `from`, `to` (ISO 8601 with offset, both optional, both included; 6.2) |
 | Quem fez | "Quem fez: Todos" | as in `change-records.md` | `quem` | `actor_id` |
 | Tipo | "Tipo: Todos" | Todos; Consulta (`GET`); Envio (`POST`); Alteração (`PATCH`); Remoção (`DELETE`) | `metodo` (the HTTP verb) | `method` |
 | Resultado | "Resultado: Todos" | Todos; the common results, each as "{palavra} ({código})": Concluída (200), Criada (201), Aceita (202), Pedido inválido (400), Sem login (401), Sem permissão (403), Não encontrada (404), Conflito (409), Dados recusados (422), Muitas tentativas (429), Erro interno (500), Serviço externo (502). Searchable | `resultado` (the code) | `status` |
 | Rota | label "Rota"; placeholder "Ex.: /partners/{id}" | free text, 300 ms debounce | `rota` | `route` |
 
-A change in a filter goes back to page 1. The route is compared as the API stores it (the template, `/partners/{id}`), so the helper under the field says: "Use o caminho como aparece na lista." Only one result code can be chosen at a time (the API takes one `status`; a range such as "todos os erros" is not offered, see the open points).
-
+A change in a filter goes back to page 1. The route is compared as the API stores it, the whole template (`/partners/{id}`), trimmed, up to 200 characters, with no partial match (`openapi.json`), so the helper under the field says: "Use o caminho como aparece na lista." `metodo` is the verb in any case. Only one result code can be chosen at a time (the API takes one `status`, an integer from 100 to 599; a range such as "todos os erros" is not offered, see the open points).
 ## Columns
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | O que foi pedido | the type in words as a link to `/auditoria/requisicoes/{id}` ("Consulta", "Envio", "Alteração", "Remoção"; another verb as it came), and below it, in `text-muted-foreground`, the route | left | `method`, `route` |
-| Quem fez | as in `change-records.md` (a person's name, "Você", a key's name, "Chave de integração", "Ex-membro") | left | `actor_kind`, `actor_id` |
+| Quem fez | as in `change-records.md`: `actor_name`, "Você", "Chave de integração" without a name, "Conta removida"; "Sem login" for `anonymous` (not expected in a company's records) | left | `actor_kind`, `actor_id`, `actor_name` |
 | Resultado | `StatusBadge` "{palavra} {código}": 2xx "Concluída" (`success`, `CheckCircle2`), 4xx "Recusada" (`warning`, `TriangleAlert`), 5xx "Com erro" (`destructive`, `XCircle`), another code "Código {código}" (neutral, `Info`) | left | `status` |
 | Duração | "42 ms" | right, `tabular-nums` | `duration_ms` |
 | Quando | `DateTime` with seconds | right, `tabular-nums` | `occurred_at` |
@@ -75,7 +74,7 @@ None in a menu: the first column is the link.
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the list; change filters or page | changes the URL, then the query | `GET /request-records?page=&per_page=&from=&to=&actor_id=&method=&route=&status=` (audit, request record list; the route follows the API's standard and must be confirmed in `openapi.json`) |
+| Open the list; change filters or page | changes the URL, then the query | `GET /request-records?page=&per_page=&from=&to=&actor_id=&route=&method=&status=` (`audit_request_record_list`) → `{ data, meta }`, newest first, each item without the IP, the user agent, and the parameters. Errors: 422 `invalid` on `to` before `from`, or on a filter; 400 `bad_request` for a time without its offset; 403 without `request_record:read` |
 | Limpar filtros | clears every filter but the period, which goes back to Hoje; page 1 | same list call |
 | Open a record | goes to its detail | none |
 
@@ -107,7 +106,6 @@ None (no feature spec). Derived from the audit and app docs: owner or `request_r
 
 ## Open points
 
-- The route and the parameter names are assumed (`/request-records`, `from`, `to`, `method`, `route`, `status`); confirm in `openapi.json`.
-- If `status` accepted a class (`4xx`, `5xx`), "Resultado" would gain "Todas as recusas" and "Todos os erros", the filters a manager actually wants. Worth asking the backend.
-- Names of people (Q18) and whether the period is required (Q22) are in `design-system.md`, 14.2.
-- Whether `route` is an exact match or a "contains" is not in the docs; the helper text assumes exact.
+- The route, the parameters, and the fields are confirmed in `openapi.json` (`RequestRecordSummaryData`). `route` is an exact match of the whole template, as the helper assumed.
+- `status` takes one code (an integer from 100 to 599), not a class (`4xx`, `5xx`). With a class, "Resultado" would gain "Todas as recusas" and "Todos os erros", the filters a manager actually wants; worth asking the backend (Q67 in `design-system.md`, 14.2).
+- Names of people (Q18) and the optional period (Q22) were answered by the API (`design-system.md`, 14.1).

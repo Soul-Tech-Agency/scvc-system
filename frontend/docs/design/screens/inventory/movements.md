@@ -45,11 +45,11 @@ The default view is the last 30 days, newest registered first (the API's order),
 
 | Control | Label | Options | URL | API parameter |
 |---|---|---|---|---|
-| Período | "Período: Últimos 30 dias" | the presets of 6.2; default Últimos 30 dias | `periodo`, `de`, `ate` | `from`, `to` on `occurred_at` (assumed) |
+| Período | "Período: Últimos 30 dias" | the presets of 6.2; default Últimos 30 dias | `periodo`, `de`, `ate` | `from`, `to` on `occurred_at` (ISO 8601 with offset, both optional, both included; 6.2) |
 | Tipo | "Tipo: Todos" | Todos; Entrada (`entry`), Saída (`exit`), Transferência (`transfer`), Ajuste (`adjustment`), Perda (`loss`), Estorno (`reversal`) | `tipo` (the API's value) | `kind` |
 | Produto | "Produto: Todos" | `ProductCombobox` with the first option "Todos os produtos" | `produto` (the id) | `product_id` |
-| Dono | "Dono: Todos" | `PartnerCombobox` with "Todos os donos" and "Estoque da companhia" first; matches a movement with a line of that owner | `dono` (an id, or `companhia`) | `owner_id`; "Estoque da companhia" needs Q17 |
-| Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" and "Sem safra"; matches a movement with a line in that harvest | `safra` (an id, or `sem-safra`) | `harvest_id`; "Sem safra" needs Q17 |
+| Dono | "Dono: Todos" | `PartnerCombobox` with "Todos os donos" and "Estoque da companhia" first; matches a movement with a line of that owner | `dono` (an id, or `companhia`) | `owner_id`, or `company_stock=true` for "Estoque da companhia" (never both; Q17) |
+| Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" and "Sem safra"; matches a movement with a line in that harvest | `safra` (an id, or `sem-safra`) | `harvest_id`, or `without_harvest=true` for "Sem safra" (never both; Q17) |
 | Usado na safra | "Usado na safra: Todas" | `HarvestSelect`; the harvest an exit or loss of a supply was used in | `usada_na_safra` (an id) | `used_in_harvest_id` |
 | (chip) Origem | "Origem: Ticket" (or "Compra", "Compra de insumo", "Estorno", "Manual") with an `X` | none; it appears only when the page is opened from a record that has movements (a ticket, a purchase) | `origem`, `origem_id` | `origin`, `origin_id` |
 
@@ -59,21 +59,21 @@ A change in a filter goes back to page 1. "Limpar filtros" clears every filter a
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Produto | the product's name as a link to `/estoque/movimentos/{id}` | left | the first line's product |
-| Tipo | the kind `Badge` (6.9); for a movement already reversed, the extra badge "Estornado" | left | `kind`, and Q21 for the reversed mark |
-| Dono | see below | left | the lines' `owner_id` |
-| Safra | see below | left | the lines' `harvest_id`, `used_in_harvest_id` |
+| Produto | `product_name` as a link to `/estoque/movimentos/{id}`. The row reads **the first line that belongs to the active company** (its `company_id` is the active one): in a transfer between companies the origin line comes first, and for the destination company it is the other company's line, which carries ids only (no names, no unit) | left | the line's `product_id`, `product_name` |
+| Tipo | the kind `Badge` (6.9); for a movement already reversed (`reversed_by_id` is not `null`), the extra badge "Estornado" | left | `kind`, `reversed_by_id` (Q21, decided) |
+| Dono | see below | left | the lines' `owner_id`, `owner_name`, `counterparty_name` |
+| Safra | see below | left | the lines' `harvest_id`, `harvest_name`, `used_in_harvest_name` |
 | Origem | plain text: "Manual", "Ticket", "Compra", "Compra de insumo", "Estorno"; "Ticket" is a link to `/balanca/tickets/{origin_id}` for a member with `ticket:read`; "Compra" is a link to `/comercial/compras/{origin_id}` for a member with `purchase:read`; "Compra de insumo" is a link to `/financeiro/compras-de-insumos/{origin_id}` for a member with `input_purchase:read` | left | `origin`, `origin_id` |
-| Quantidade | `Quantity` in the product's unit, signed by the first line: "+12.500 kg" for what enters, "−1.200 L" for what leaves; a transfer shows the quantity moved with no sign. A grain quantity is only in kg here; the saca view is in the detail | right, `tabular-nums` | the first line's `quantity` |
+| Quantidade | `Quantity` in the product's unit, signed by the first line: "+12.500 kg" for what enters, "−1.200 L" for what leaves; a transfer shows the quantity moved with no sign. A grain quantity is only in kg here; the saca view is in the detail. The unit is the line's `unit` | right, `tabular-nums` | the line's `quantity` (an integer in the smallest unit, signed by the API: positive adds, negative takes out) and `unit` |
 | Quando | `DateTime` (`occurred_at`) | right, `tabular-nums` | `occurred_at` |
 
 **Dono and Safra by kind of movement:**
 
 | Movement | Dono | Safra |
 |---|---|---|
-| Entrada, saída, ajuste, perda | the partner's name, or "Estoque da companhia" | grain: the harvest's name or "Sem safra"; another product: "Usado em {safra}" for an exit or loss that says it, otherwise "—" |
-| Transferência in the company | "{de} → {para}" (names, "Estoque da companhia") | the name when both lines share a harvest, "{a} → {b}" when they differ, "—" for a product that is not grain |
-| Transferência to another company | "{companhia} · {dono} → {companhia} · {dono}" | as above |
+| Entrada, saída, ajuste, perda | `owner_name`; "Estoque da companhia" when `owner_id` is `null`; "Parceiro removido" when `owner_id` is set and `owner_name` is `null` | grain: `harvest_name` or "Sem safra" (`harvest_id` `null`); another product: "Usado em {used_in_harvest_name}" for an exit or loss that says it, otherwise "—" |
+| Transferência in the company | "{de} → {para}" (the names as above) | the name when both lines share a harvest, "{a} → {b}" when they differ, "—" for a product that is not grain |
+| Transferência to another company | the active company's side by its names, the other side "Outra companhia" (its line carries ids only): "{dono} → Outra companhia" from the origin company, "Outra companhia → {dono}" from the destination | as above, the other side "Outra companhia" |
 | Estorno | the owners of its lines, like the movement it reverses | as above |
 
 The list has no actions column: the first column is the link, and the detail has the actions (`movement.md`). The order is the API's.
@@ -83,7 +83,7 @@ The list has no actions column: the first column is the link, and the detail has
 | Action | What it does | Call |
 |---|---|---|
 | Registrar movimento (`movement:create`) | goes to `/estoque/movimentos/novo` | none |
-| Open the list; filter; page | changes the URL, then the query | `GET /movements?page=&per_page=&kind=&product_id=&owner_id=&harvest_id=&used_in_harvest_id=&origin=&origin_id=&from=&to=` (inventory, movement list) |
+| Open the list; filter; page | changes the URL, then the query | `GET /movements?page=&per_page=&kind=&product_id=&owner_id=&company_stock=&harvest_id=&without_harvest=&used_in_harvest_id=&origin=&origin_id=&from=&to=` (`inventory_movement_list`) → `{ data, meta }`, each movement with its `lines`, newest registered first (`created_at`, then `id`). `product_id`, the owner, and the harvest match one same line of the active company; `origin_id` needs `origin` (`manual`, `ticket`, `purchase`, `input_purchase`, `reversal`); a 400 `bad_request` for an unknown kind or a time without its offset, a 422 `invalid` for filters that exclude each other |
 | Limpar filtros | as above | same list call |
 
 ## States and texts
@@ -115,6 +115,6 @@ None (no feature spec). Derived: `list` returns the movements with a line in the
 
 ## Open points
 
-- Names and units with each line (Q15), the filters for the company's own stock and "sem safra" (Q17), and how to know a movement was reversed (Q21) are in `design-system.md`, 14.2.
-- The parameter names of the period are assumed (`from`, `to`); confirm in `openapi.json`.
+- Names and units with each line (Q15), the filters for the company's own stock and "sem safra" (Q17), the optional period (Q22), and the reversed mark (`reversed_by_id`, Q21) were answered by the API (`design-system.md`, 14.1). The period parameters are `from` and `to`, confirmed.
+- A line of another company (a transfer between companies) has `null` names and unit; the list reads the line of the active company and shows "Outra companhia" for the other side.
 - The ticket in "Origem: Ticket" links to the ticket page (`screens/weighing/ticket.md`); without `ticket:read`, or for a company that is not a grain merchant, it stays plain text. "Compra" and "Compra de insumo" link to the finance pages (`screens/finance/purchase.md`, `input-purchase.md`) in the same way, and the page of a purchase of supplies links back to this list with the chip "Origem" (`origem=input_purchase&origem_id={id}`).

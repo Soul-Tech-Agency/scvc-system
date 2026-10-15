@@ -39,17 +39,17 @@ A movement is never edited or deleted. This page tells the person how a mistake 
 +------------------------------------------------------------------------------+
 ```
 
-`max-w-3xl`; the lines table may use the full width. A reversed movement has the badge "Estornado" next to the kind badge and, under "Origem", the row "Estornado por" with a link to the reversal ("Estorno de 14/10/2026 15:10"). A reversal has the row "Estorno do movimento" with a link to the original.
+`max-w-3xl`; the lines table may use the full width. A reversed movement (`reversed_by_id` is not `null`) has the badge "Estornado" next to the kind badge and, under "Origem", the row "Estornado por" with the link "Ver o estorno" to `/estoque/movimentos/{reversed_by_id}`. A reversal has the row "Estorno do movimento" with the link "Ver o movimento original" to its `origin_id`. The links carry no date: the API gives the id only, and the page does not fetch the other movement to write it.
 
 Phone (360 px): the pairs stack; each line is a block: the product as a heading, then "Dono", "Safra", "Quantidade", and "Custo" as labelled pairs. "Estornar" goes under the title, full width, `outline`.
 
 ## Components
 
-`PageHeader` with `Breadcrumb`, `LabeledValue` (`dl`), `Table`, `Badge`, `Quantity`, `Money`, `DateTime`, `Button` (`outline`), a `Dialog` for the estorno (6.5), `Textarea`, `Alert`, `Skeleton`, `RequirePermission`.
+`PageHeader` with `Breadcrumb`, `LabeledValue` (`dl`), `Table`, `Badge`, `Quantity`, `Money`, `DateTime`, `Button` (`outline`), `ReverseMovementDialog` (a `simple` `ConfirmDialog`, 6.5), `Alert`, `Skeleton`, `RequirePermission`.
 
 ## Content
 
-**Title:** "{Tipo} de {produto}": "Entrada de Soja", "Saída de Diesel S10", "Transferência de Soja", "Ajuste de Ureia 46%", "Perda de Soja", "Estorno de Soja". The kind badge comes from 6.9.
+**Title:** "{Tipo} de {produto}": "Entrada de Soja", "Saída de Diesel S10", "Transferência de Soja", "Ajuste de Ureia 46%", "Perda de Soja", "Estorno de Soja". The kind badge comes from 6.9. The product is the `product_name` of the first line of the active company (a line of another company has no names).
 
 | Label | Content | Shown when | API field |
 |---|---|---|---|
@@ -57,22 +57,22 @@ Phone (360 px): the pairs stack; each line is a block: the product as a heading,
 | Registrado em | `DateTime` | always | `created_at` |
 | Origem | "Manual", "Ticket", "Compra", "Compra de insumo", or "Estorno"; for "Ticket", the text is a link to `/balanca/tickets/{origin_id}` with `ticket:read`; for "Compra", a link to `/comercial/compras/{origin_id}` with `purchase:read`; for "Compra de insumo", a link to `/financeiro/compras-de-insumos/{origin_id}` with `input_purchase:read` (without the permission each stays plain text) | always | `origin`, `origin_id` |
 | Objetivo | "Compra", "Venda", or "Correção" | a transfer inside one company | `transfer_purpose` |
-| Comprador | the partner's name | an exit with a buyer | `counterparty_id` |
-| Usado na safra | the harvest's name, as a link to `/estoque/safras/{id}/custos` (with `harvest:read`) | an exit or loss of a product that is not grain, when it says so | `used_in_harvest_id` |
+| Comprador | the partner's name | an exit with a buyer | `counterparty_name` (`counterparty_id` is the buyer's id) |
+| Usado na safra | the harvest's name, as a link to `/estoque/safras/{id}/custos` (with `harvest:read`) | an exit or loss of a product that is not grain, when it says so | `used_in_harvest_name`, `used_in_harvest_id` |
 | Motivo | the text | when there is one (adjustments and losses always have one) | `reason` |
-| Estorno do movimento | link to the original | origin Estorno | the origin's id |
-| Estornado por | link to the reversal | the movement was reversed (Q21) | Q21 |
+| Estorno do movimento | link to the original | origin Estorno | `origin_id` (a reversal's `origin_id` is the movement it undid) |
+| Estornado por | link to the reversal | the movement was reversed | `reversed_by_id` (Q21, decided) |
 
 **Linhas do movimento:** one row per balance it changed.
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Companhia | the company's name; only when the movement is a transfer between companies ("Outra companhia" if the person is not a member of the other one) | left | the line's `company_id` |
-| Produto | name | left | the line's product |
-| Dono | the partner's name, or "Estoque da companhia" | left | `owner_id` |
-| Safra | for grain, the harvest or "Sem safra"; otherwise "—" | left | `harvest_id` |
-| Quantidade | signed `Quantity`; for grain, the sacas under the kilos | right | `quantity` |
-| Custo | `Money`, **without sign** (the sign of the quantity already says if it entered or left); "—" for grain | right | `cost` |
+| Companhia | the company's name; only when the movement is a transfer between companies. The active company's name comes from `GET /company`; the other one's from `GET /companies` when the person is a member of it, else "Outra companhia" (a line carries `company_id`, never the company's name) | left | the line's `company_id` |
+| Produto | `product_name`; "Produto de outra companhia" in `text-muted-foreground` for a line of another company (it carries ids only) | left | `product_id`, `product_name` |
+| Dono | `owner_name`; "Estoque da companhia" when `owner_id` is `null`; "Parceiro removido" when `owner_id` is set and `owner_name` is `null`; "—" for a line of another company | left | `owner_id`, `owner_name` |
+| Safra | for grain, `harvest_name` or "Sem safra" (`harvest_id` `null`); otherwise "—" | left | `harvest_id`, `harvest_name` |
+| Quantidade | signed `Quantity`; for grain, the sacas under the kilos. For a line of another company, the quantity is shown in the unit of the active company's line, because a transfer between companies keeps category, sub-item, and unit | right | `quantity`, `unit` |
+| Custo | `Money`, **without sign** (the sign of the quantity already says if it entered or left); "—" for grain | right | `cost` (the API sends it signed, like the quantity: the screen shows its absolute value) |
 
 ## Como corrigir (what the page says in each case)
 
@@ -87,8 +87,7 @@ The block appears when the movement is not already reversed. It is plain text, w
 
 ## Estorno
 
-The button "Estornar" opens a `Dialog` (6.5, not an `AlertDialog`, because it has a field). The dialog is the shared component `ReverseMovementDialog` (`components/shared`): the pages of a purchase, a sale, and a purchase of supplies in finance (`screens/finance/purchase.md`, `sale.md`, `input-purchase.md`) open the same dialog on their movement, so the words are written once, here.
-
+The button "Estornar" opens a `simple` `ConfirmDialog` (6.5). It has no field: `POST /movements/{id}/reverse` takes no body, so there is no reason to ask for (Q20, decided); the audit record holds who did it and when. The dialog is the shared component `ReverseMovementDialog` (`components/shared`): the pages of a purchase, a sale, and a purchase of supplies in finance (`screens/finance/purchase.md`, `sale.md`, `input-purchase.md`) open the same dialog on their movement, so the words are written once, here.
 ```
 +------------------------------------------------------------+
 | Estornar a compra de Soja?                                 |
@@ -102,9 +101,6 @@ The button "Estornar" opens a `Dialog` (6.5, not an `AlertDialog`, because it ha
 | (!) A conta a pagar desta compra tem baixa de R$ 10.980,00.|
 |     Ver a conta a pagar                                    |
 |                                                            |
-| Motivo (opcional)                                          |
-| [__________________________________________________]      |
-|                                                            |
 |                          [ Cancelar ] [ Estornar ]         |
 +------------------------------------------------------------+
 ```
@@ -115,17 +111,17 @@ The button "Estornar" opens a `Dialog` (6.5, not an `AlertDialog`, because it ha
   - **Sale:** "O financeiro cancela a venda e remove a conta a receber dela. Se a venda foi precificada por fixações de um contrato, a quantidade volta a ficar livre nas fixações e o valor sai da conta a receber de cada uma. Se a conta já tem baixa, ela é mantida e a venda fica como «Desfeita»: estorne antes as baixas da conta, para ela sair junto."
   - **Purchase of supplies:** "Todas as entradas desta compra de insumos são estornadas juntas. O financeiro cancela a compra e remove a conta a pagar dela. Se a conta já tem baixa, ela é mantida e a compra fica como «Desfeita»: estorne antes as baixas da conta, para ela sair junto."
 - **The warning about a baixa** (an `Alert`, `warning`, inside the dialog): when the member has `title:read` and the dialog can find the conta of the operation, and the conta has a baixa, it says "A conta a pagar (a receber) desta compra (venda) tem baixa de {valor}. Estorne a baixa antes, para a conta sair junto." with the link "Ver a conta a pagar". It does not block the estorno: the API allows it and keeps both marked Desfeita. The page that opens the dialog passes the operation (a purchase or a purchase of supplies by the movement's `origin_id`; a sale by its movement, Q36); on the movement's own page the warning appears only when it can find it.
-- **Field:** "Motivo (opcional)", `Textarea`, 3 rows (Q20: if the API takes no reason, the field goes away).
+- **No field.** The dialog is a question and its consequences, nothing to type.
 - **Buttons:** "Cancelar" and "Estornar" (`destructive`). Pending: "Estornando…", both disabled. The dialog does not close until the answer comes.
-- **Success:** the dialog closes; toast "{Registro} estornado." ("Compra estornada.", "Venda estornada.", "Compra de insumos estornada."); the page reloads with the badge "Estornado" and the link to the reversal; the "Estornar" button and the "Como corrigir" block are gone.
-- **Errors, inside the dialog as an `Alert` (destructive) with the API's message:** `insufficient_stock`, with the extra line "O estoque já não tem a quantidade. Por exemplo, o grão comprado já foi vendido."; `movement_not_reversible` ("Este movimento não pode ser estornado." or the API's text); any other error as in section 9.
+- **Success:** the dialog closes; toast "{Registro} estornado." ("Compra estornada.", "Venda estornada.", "Compra de insumos estornada."); the page uses the answer, the reversed movement with its `reversed_by_id` set, and shows the badge "Estornado" and the link to the reversal; the "Estornar" button and the "Como corrigir" block are gone.
+- **Errors, inside the dialog as an `Alert` (destructive) with the API's message (the dialog stays open):** 422 `insufficient_stock` ("Saldo insuficiente."), with the extra line "O estoque já não tem a quantidade. Por exemplo, o grão comprado já foi vendido."; 422 `movement_not_reversible` ("Este movimento não pode ser estornado."; the API also gives it for a movement that was already reversed, so the page reads the movement again and shows it as "Estornado"). Any other error as in section 9: 403 `forbidden` without `movement:create` and 404 `not_found` are toasts; 409 `conflict` ("reversed at the same time") is a toast and the page reads the movement again.
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the movement with its lines | `GET /movements/{id}` (inventory, movement get) |
-| Estornar | as above | `POST /movements/{id}/reverse` (inventory, reverse movement), with `{ reason? }` (Q20) |
+| Open the page | loads the movement with its lines | `GET /movements/{id}` (`inventory_movement_get`); 404 `not_found` when no line of the movement belongs to the active company |
+| Estornar | as above | `POST /movements/{id}/reverse` (`inventory_movement_reverse`), **no body** → 200 with the reversed movement. Only a `purchase` or `sale` transfer, or an entry of an input purchase, can be reversed (for an input purchase, every entry of the purchase is reversed together); needs `movement:create` |
 | Ver o histórico deste movimento (owner or `change_record:read`) | goes to `/auditoria/alteracoes?entidade=movement&registro={id}` | none |
 
 ## States and texts
@@ -142,14 +138,14 @@ The button "Estornar" opens a `Dialog` (6.5, not an `AlertDialog`, because it ha
 
 ## Responsive
 
-360 px as above. The estorno dialog is full width with 16 px margins, its buttons stacked (the confirm on top), and the text area 3 rows.
+360 px as above. The estorno dialog is full width with 16 px margins, and its buttons stacked (the confirm on top).
 
 ## Accessibility
 
 - `h1` is the title ("Saída de Diesel S10"); the sections are `h2`; the pairs are `dl`; the lines are a real table with a hidden `caption` "Linhas do movimento".
 - The signs of the quantities are written ("−1.200 L"); the badges carry words and icons.
-- The dialog is `role="dialog"` with title and description; focus starts on the "Motivo" field, "Estornar" is not the initial focus; focus returns to the "Estornar" button, or to the page heading when the button is gone.
-- The links to the reversal and to the original have text that says where they go ("Estorno de 14/10/2026 15:10").
+- The dialog is an `alertdialog` with title and description; focus starts on "Cancelar" (Radix's default for an `AlertDialog`), so "Estornar" is not the initial focus; focus returns to the "Estornar" button, or to the page heading when the button is gone.
+- The links to the reversal and to the original have text that says where they go ("Ver o estorno", "Ver o movimento original").
 
 ## Acceptance criteria covered
 
@@ -157,6 +153,6 @@ None (no feature spec). Derived from the inventory rules: a movement is never ed
 
 ## Open points
 
-- The reason (Q20) and the reversed mark (Q21) are in `design-system.md`, 14.2.
+- The reason (Q20: none) and the reversed mark (Q21: `reversed_by_id`) were answered by the API (`design-system.md`, 14.1). The finance pages (`purchase.md`, `sale.md`, `input-purchase.md`) reuse this component and describe no reason field, so their specs needed no change.
 - The sentences about what `finance` does on an estorno are settled with the finance screens (#9): the purchase, the sale, and the purchase of supplies are canceled and their conta is removed, or both are kept as «Desfeita» when the conta has a baixa; the finance pages say the same in their "Como corrigir" blocks. What a person does with a conta kept that way is Q38 in `design-system.md`.
 - A movement of a ticket links to the ticket page (`screens/weighing/ticket.md`), where "Desfazer lançamento" reverses it through `weighing`.

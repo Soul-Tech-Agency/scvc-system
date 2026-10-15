@@ -53,7 +53,7 @@ Phone (360 px): the `LabeledValue` pairs stack (label above value); the diff tab
 | Label | Content | API field |
 |---|---|---|
 | Quando | `DateTime` with seconds | `occurred_at` |
-| Quem fez | as in the list (name, "Você", "Sistema", "Chave de integração", "Ex-membro") | `actor_kind`, `actor_id` |
+| Quem fez | as in the list: `actor_name`, "Você", "Sistema", "Chave de integração", "Conta removida" | `actor_kind`, `actor_id`, `actor_name` |
 | Ação | the action in words (registry of `change-records.md`) | `action` |
 | Registro | the kind of record and its name when the data has one | `entity`, `before`, `after` |
 | Dados pessoais | shown only when `anonymized_at` is set: "Anonimizados em {data}" with `EyeOff`; the text under it: "A pessoa a quem esses dados pertencem foi apagada do sistema." | `anonymized_at` |
@@ -84,7 +84,7 @@ A `Collapsible`, closed. Inside: the identifiers (the record's number, the reque
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the record | `GET /change-records/{id}` (audit, change record get) |
+| Open the page | loads the record | `GET /change-records/{id}` (`audit_change_record_get`) → `{ data }` with the same fields as the list item; 404 `not_found` when the record is not the company's |
 | Mostrar o que não mudou | local toggle | none |
 | The two links | navigate | none |
 | Copiar (in the complete data) | copies the value; the button says "Copiado" for 3 seconds | none |
@@ -116,5 +116,5 @@ None (no feature spec). Derived: a record holds `before` and `after` (absent for
 
 ## Open points
 
-- `GET /change-records/{id}` is assumed (the usecase `get` exists; the route is not named).
+- `GET /change-records/{id}` is confirmed in `openapi.json`. `before` and `after` are typed as `object | null`, with no further shape.
 - The generic layout is a stopgap for the missing shape of `before` and `after`. If the modules agree on a stable shape (flat, snake_case fields with the same names as the API), this page gains a precise label for every field with no change of structure.

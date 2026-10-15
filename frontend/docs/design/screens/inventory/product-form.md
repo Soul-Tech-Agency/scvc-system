@@ -80,10 +80,11 @@ The 14 categories, as the API stores them, their words, and the units each allow
 
 | Action | What it does | Call |
 |---|---|---|
-| Cadastrar produto (submit; Enter) | on 201: toast "Produto cadastrado.", back to `/estoque/produtos` | `POST /products` `{ name, category, subcategory?, unit }` (inventory, product register) |
+| Open the page (edit) | loads the product | `GET /products/{id}` (`inventory_product_get`); 404 `not_found` also for a removed product |
+| Cadastrar produto (submit; Enter) | on 201: toast "Produto cadastrado.", back to `/estoque/produtos` | `POST /products` `{ name, category, subcategory?, unit }` (`inventory_product_register`; `subcategory` absent only for `other`, `unit` is `kilogram`, `liter`, or `unit`) → 201 with the product |
 | Salvar e cadastrar outro (new only) | saves, toast "Produto cadastrado.", clears the form but the category, focus on "Tipo" | `POST /products` |
-| Salvar (edit) | sends only the name; toast "Alterações salvas."; back to the list | `PATCH /products/{id}` `{ name }` (inventory, product update) |
-| Remover produto (edit) | the `simple` confirmation of `products.md`; success toast "Produto removido." and back to the list | `DELETE /products/{id}` |
+| Salvar (edit) | sends only the name; toast "Alterações salvas."; back to the list | `PATCH /products/{id}` `{ name }` (`inventory_product_update`; `UpdateProductBody` has only `name`: `category`, `subcategory`, and `unit` answer 400 `bad_request`; a change that changes nothing writes nothing) |
+| Remover produto (edit) | the `simple` confirmation of `products.md`; success toast "Produto removido." and back to the list | `DELETE /products/{id}` (`inventory_product_remove`) |
 | Cancelar | back to `/estoque/produtos`; with unsaved changes, asks "Descartar as alterações?" | none |
 
 ## States and texts
@@ -92,8 +93,9 @@ The 14 categories, as the API stores them, their words, and the units each allow
 |---|---|
 | Loading (edit) | the real title area, then skeleton blocks for the values and the name |
 | Submitting | "Cadastrando…" or "Salvando…" on the button; the form disabled |
-| 422 `invalid` | the API's message under the field in `field`; a field not in the form goes to an `Alert` at the top |
-| 409 `conflict` or a unique-name error | under the name: the API's message when specific; with the generic one, "Já existe um produto com este nome." |
+| 422 `invalid` | the API's message under the field in `field` (`category`, `subcategory`, `unit`, `name`: for example a sub-item of another category, or a unit the category does not allow); a field not in the form goes to an `Alert` at the top |
+| 409 `product_name_in_use` (register and update; the 409 has no `field`) | under "Nome", with the focus on it: the API's message, "Já existe um produto com este nome nesta companhia." |
+| 409 `conflict` (two requests at the same time, or the product was changed at the same time) | `Alert` destructive at the top with the API's message and the button "Atualizar", which reads the product again |
 | Not found (edit) | the not-found state (6.7), "Voltar para produtos" |
 | Read-only (edit without `product:update`) | all fields as `LabeledValue`s, no buttons except "Voltar", and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
 | Removal refused (a balance is not zero) | inside the confirmation, as in `products.md` |
@@ -118,5 +120,5 @@ None (no feature spec). Derived: the name is unique in the company; every catego
 
 ## Open points
 
-- Where the table of categories, sub-items, and allowed units comes from is Q16 in `design-system.md`, 14.2 (bundled, with the API as the authority on what it accepts).
+- The table of categories, sub-items, and allowed units is bundled with the app (Q16, decided in `design-system.md` 14.1); the API has no route for it and is the authority on what it accepts.
 - Whether "Outros" under a category (for example "Outros fertilizantes") needs a free description is not in the docs; the name does that job.

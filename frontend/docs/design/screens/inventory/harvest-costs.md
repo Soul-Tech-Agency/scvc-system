@@ -47,10 +47,10 @@ Phone (360 px): the total as a large figure, then list rows: the product as a li
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Produto | the product's name as a link to `/estoque/movimentos?produto={id}&usada_na_safra={harvest id}` (with `movement:read`; plain text otherwise) | left | the item's product |
-| Quantidade usada | `Quantity` in the product's own unit | right, `tabular-nums` | the item's quantity |
-| Custo | `Money` | right, `tabular-nums` | the item's cost |
-| Total (last row) | `Money` | right | the response's total |
+| Produto | `product_name` as a link to `/estoque/movimentos?produto={product_id}&usada_na_safra={harvest id}` (with `movement:read`; plain text otherwise); below it, in `text-muted-foreground`, "Categoria · Tipo" from `category` and `subcategory`. `product_name` is `null` only if the product's data is gone; the cell then reads "Produto removido" | left | `product_id`, `product_name`, `category`, `subcategory` |
+| Quantidade usada | `Quantity` in the item's `unit` (`kilogram`, `liter`, or `unit`) | right, `tabular-nums` | `quantity` (integer in grams, milliliters, or units), `unit` |
+| Custo | `Money` | right, `tabular-nums` | `cost` (cents) |
+| Total (last row) | `Money` | right | the response's `total` (cents) |
 
 The order is the API's. A cost shown as zero is "R$ 0,00" (a product entered with no cost).
 
@@ -58,7 +58,7 @@ The order is the API's. A cost shown as zero is "R$ 0,00" (a product entered wit
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the harvest (for the title and the period) and its costs | `GET /harvests/{id}` and `GET /harvests/{id}/costs` (inventory, harvest costs) |
+| Open the page | loads the harvest (for the title and the period) and its costs | `GET /harvests/{id}` (`inventory_harvest_get`) and `GET /harvests/{id}/costs` (`inventory_harvest_costs`) → `{ data: { harvest_id, items: [{ product_id, product_name, category, subcategory, unit, quantity, cost }], total } }`, items ordered by product name; both need `harvest:read`, and a 404 `not_found` on either is the "Not found" state |
 | Registrar uso (`movement:create`) | goes to `/estoque/movimentos/novo?tipo=exit&usada_na_safra={id}`, with the kind "Saída" and the harvest already chosen | none |
 | A product's name | opens the movements that used that product in this harvest | none |
 
@@ -88,5 +88,5 @@ None (no feature spec). Derived from `HarvestCostsUseCase`: for each product out
 
 ## Open points
 
-- The shape of the costs response (item names, units, the total's field) is not in the docs; it depends on Q15 (product name and unit with each item).
+- The shape of the costs response is confirmed in `openapi.json` (`HarvestCostsData`): each item carries the product's name, category, sub-item, and unit (Q15, answered), and the total is the API's own.
 - Only the cost of supplies is here. The harvest's contracts, their prices, and the margin of linked contracts are in `finance` (`screens/finance/contracts.md`, reached from the harvests list with "Ver contratos"); the position per harvest (bought, sold, uncovered, in stock) is backlog #21 and is not designed.

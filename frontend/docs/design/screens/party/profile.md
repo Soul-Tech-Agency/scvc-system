@@ -62,11 +62,12 @@ While a contact change is being applied (see `contact-change.md`, "After the con
 
 | Action | What it does | Call |
 |---|---|---|
-| Salvar | changes the name; toast "Alterações salvas."; the user menu updates | `PATCH /me` `{ name }` (party, user update) |
+| Open the page | loads the person | `GET /me` (`party_user_get`) → `{ data: { id, name, email, phone, document, confirmed_at, created_at, deleted_at } }`; `phone` comes as `+55…` and `document` without punctuation |
+| Salvar | changes the name; toast "Alterações salvas."; the user menu updates | `PATCH /me` `{ name }` (`party_user_update`; `UpdateUserBody` has only `name`, any other field is a 400 `bad_request`; the e-mail and the phone change only through the contact change) |
 | Alterar (e-mail row) | opens `ContactChangeDialog` for the e-mail. Its accessible name is "Alterar e-mail" | the calls of `contact-change.md` |
 | Alterar (celular row) | opens `ContactChangeDialog` for the celular. Its accessible name is "Alterar celular" | the calls of `contact-change.md` |
 | Atualizar (in the "ainda não mudou" warning) | asks the profile again | `GET /me` |
-| Remover minha conta | opens a `strong` `ConfirmDialog`: title "Remover sua conta?"; text "Você perde o acesso a todas as companhias e não consegue mais entrar com este e-mail ou celular."; field "Para confirmar, digite REMOVER"; buttons "Cancelar" and "Remover minha conta" (destructive). On success, the session is already ended by the system: the app clears the cache and `active_company_id` and goes to `/entrar?motivo=conta-removida` | `DELETE /me` (party, user remove) |
+| Remover minha conta | opens a `strong` `ConfirmDialog`: title "Remover sua conta?"; text "Você perde o acesso a todas as companhias e não consegue mais entrar com este e-mail ou celular."; field "Para confirmar, digite REMOVER"; buttons "Cancelar" and "Remover minha conta" (destructive). On success, the session is already ended by the system: the app clears the cache and `active_company_id` and goes to `/entrar?motivo=conta-removida` | `DELETE /me` (`party_user_remove`) → 200 with the user, removed; the sessions end through an event a moment later, so the app does not wait for it: it clears its own state and goes to `/entrar` |
 
 If the person is the only owner of any company, the API refuses with 422 `last_owner` and its message ("A companhia precisa ter pelo menos um dono.") shows in an `Alert` inside the dialog (the screen cannot know this beforehand; the response does not name the company). The dialog then stays open with only "Fechar" as an action, and the text under the message sends the person to fix it: "Passe a posse para outra pessoa em Membros, ou remova a companhia em Dados da companhia." (when the screen has an active company).
 
@@ -79,6 +80,7 @@ If the person is the only owner of any company, the API refuses with 422 `last_o
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
 | Saving | "Salvando…" on the button; the name disabled |
 | 422 `invalid` | the API's message under the name |
+| 409 `conflict` (the person was changed at the same time) | `Alert` destructive with the API's message and the button "Atualizar", which reads `GET /me` again |
 | Contact change in progress | the dialog (`contact-change.md`); the profile behind it does not change |
 | Contact change being applied | `Alert` info with `Spinner` under the row: "Código confirmado. Estamos atualizando seu e-mail." (or "…seu celular."); the old value stays on the row; the "Alterar" button of that row is disabled meanwhile |
 | Contact changed | the row shows the new value, the alert goes away, toast "E-mail alterado." or "Celular alterado." |
@@ -105,5 +107,5 @@ The contact change (`docs/product/features/contact-change.md`, #2) is covered by
 
 ## Open points
 
-- "Remover minha conta" calls the user's `remove` (the account is deactivated and its sessions end). The user's `purge` (`POST /me/purge`, an irreversible erase) also exists; whether and where the screen offers it was decided in Q11 (`design-system.md`, 14.1): the foundation offers only "remover". The texts above do not promise that the data is erased.
+- "Remover minha conta" calls the user's `remove` (the account is deactivated and its sessions end). The user's `purge` (`POST /me/purge`, `party_user_purge`, an irreversible erase with the same `last_owner` block) also exists in `openapi.json`; whether and where the screen offers it was decided in Q11 (`design-system.md`, 14.1): the foundation offers only "remover". The texts above do not promise that the data is erased.
 - After a contact change the other sessions end; the sessions page then lists only this device (`sessions.md`).

@@ -58,7 +58,7 @@ One primary action: "Criar companhia".
 
 | Action | What it does | Call |
 |---|---|---|
-| Criar companhia (submit) | on 201: stores the new company as the active one, clears the cache, shows the toast "Companhia criada.", goes to `/` | `POST /companies` (party, company register) → 201 |
+| Criar companhia (submit) | on 201: stores the new company as the active one, clears the cache, shows the toast "Companhia criada.", goes to `/` | `POST /companies` `{ name, document, kind }` (`party_company_register`; `RegisterCompanyBody`) → 201 with the company, the creator as its owner. The route needs a session but no `X-Company-Id` |
 | Cancelar / "Escolher companhia" link | goes back to `/companhias` (or to the previous page when creating from the switcher) | none |
 
 ## States and texts
@@ -69,7 +69,7 @@ One primary action: "Criar companhia".
 | Submitting | "Criando companhia…" with `Spinner`; the form disabled |
 | 422 `invalid` | the API's message under the field |
 | 409 `company_document_in_use` (the 409 has no `field`) | under "CPF ou CNPJ", with the focus on it: the API's message, "Já existe uma companhia com este CPF ou CNPJ." |
-| 403 `forbidden`, 401 | the standard handling (`design-system.md` section 9); a person with an unconfirmed account cannot reach this screen |
+| 403 `forbidden` (the caller is not a confirmed user), 404 `not_found` (the user no longer exists), 401 | the standard handling (`design-system.md` section 9); a person with an unconfirmed account cannot reach this screen |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo." |
 | Success | toast "Companhia criada." and the app opens on the new company |
 | Loading, empty | not applicable |

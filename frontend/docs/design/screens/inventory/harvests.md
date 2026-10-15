@@ -39,7 +39,7 @@ Phone (360 px): the filters stacked; list rows: the name as a link with the badg
 | Control | Label / placeholder | Options | URL | API parameter |
 |---|---|---|---|---|
 | Cultura | the trigger shows "Cultura: Todas" | Todas as culturas; the 43 crops of `product-categories.md` (a searchable combobox) | `cultura` (the API's value, `soybean`) | `crop` |
-| Vigente em | label "Vigente em"; `DateInput` (7.5); hint "dd/mm/aaaa" | a date: lists the harvests whose period contains it; empty means all | `vigente_em` (`yyyy-MM-dd`) | `date` (assumed) |
+| Vigente em | label "Vigente em"; `DateInput` (7.5); hint "dd/mm/aaaa" | a date: lists the harvests whose period contains it; empty means all | `vigente_em` (`yyyy-MM-dd`) | `date` (a date without time, `yyyy-MM-dd`) |
 
 No default filter. A change goes back to page 1.
 
@@ -66,16 +66,16 @@ No default filter. A change goes back to page 1.
 | Ver movimentos | owner or `movement:read` | goes to `/estoque/movimentos?safra={id}` |
 | Ver contratos | owner or `contract:read` | goes to `/comercial/contratos?safra={id}&situacao=todos` (the contracts of the harvest, open and closed; `screens/finance/contracts.md`) |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=harvest&registro={id}` |
-| Remover | owner or `harvest:delete` | `ConfirmDialog` then `DELETE /harvests/{id}` |
+| Remover | owner or `harvest:delete` | `ConfirmDialog` then `DELETE /harvests/{id}` (`inventory_harvest_remove`) → 200 with the harvest, removed |
 
-**Remover confirmation (`simple`):** title "Remover a safra {nome}?"; text "Ela sai da lista de safras. A safra precisa estar sem estoque. Os movimentos já registrados continuam no histórico. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Safra removida." and the list reloads. If the API refuses with `harvest_has_stock`, its message appears in an `Alert` inside the dialog, with the line "Zere o estoque desta safra e tente de novo." and the link "Ver saldos da safra" (with `stock_balance:read`).
+**Remover confirmation (`simple`):** title "Remover a safra {nome}?"; text "Ela sai da lista de safras. A safra precisa estar sem estoque. Os movimentos já registrados continuam no histórico. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Safra removida." and the list reloads. If the API refuses with 422 `harvest_has_stock` ("A safra ainda tem estoque. Zere os saldos dela antes de remover."), its message appears in an `Alert` inside the dialog, which stays open, with the line "Zere o estoque desta safra e tente de novo." and the link "Ver saldos da safra" (with `stock_balance:read`). A 404 `not_found` (already removed) closes the dialog and reads the list again; a 409 `conflict` is a toast.
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
 | Nova safra (`harvest:create`) | goes to `/estoque/safras/nova` | none |
-| Filter, page | change the URL, then the query | `GET /harvests?page=&per_page=&crop=&date=` |
+| Filter, page | change the URL, then the query | `GET /harvests?page=&per_page=&crop=&date=` (`inventory_harvest_list`) → `{ data: [{ id, name, crop, starts_on, ends_on, created_at, deleted_at }], meta }`, latest `starts_on` first. A 422 `invalid` for a crop the API does not know is a toast |
 | Limpar filtros | clears `cultura` and `vigente_em`, goes to page 1 | same list call |
 
 Purging a harvest (owner only, only for one no movement ever used) has no screen (Q11).
@@ -109,5 +109,5 @@ None (no feature spec). Derived: `list` is ordered by `starts_on DESC, id DESC` 
 
 ## Open points
 
-- The name of the date parameter is assumed (`date`); confirm in `openapi.json`.
+- The date parameter is `date`, confirmed in `openapi.json`; the list has no `search`.
 - Sorting is not offered: the API's order is fixed.

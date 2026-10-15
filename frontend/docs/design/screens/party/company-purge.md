@@ -126,7 +126,7 @@ Bare layout, the title "Apagar os dados de {nome}", the breadcrumb "Companhias r
 - The scheduled view lists "Preparando o arquivo" after the date, once the 24 hours are over, with the link "Dados exportados" (`/companhias/exportacoes`).
 - Reads and cancel use the routes of the removed company (below). The page is found from `removed-companies.md`.
 
-Phone (360 px): one column, the buttons stacked and full width at 44 px (the primary on top); the radio options are 44 px rows; the six code slots are 44 px (about 310 px with the gaps, as in `confirm.md`). The ordered list is `text-base`.
+Phone (360 px): one column, the buttons stacked and full width at 44 px (the primary on top); the radio options are 44 px rows; the six code slots are joined, 44 px each (264 px in all, no gaps, as in `confirm.md`). The ordered list is `text-base`.
 
 ## Components
 
@@ -137,13 +137,13 @@ Phone (360 px): one column, the buttons stacked and full width at 44 px (the pri
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | Onde você quer receber o código? | `RadioGroup` with two options: "WhatsApp" with the owner's celular masked, and "E-mail" with the owner's e-mail masked (from `GET /me`) | yes | "WhatsApp" (as in the sign-up, Q13; the person changes it in one tap) | none (one is always selected) | `channel` (`whatsapp` or `email`) |
-| Código de 6 dígitos | `CodeInput` inside `CodeConfirmation` | yes | empty; focus when step 2 opens | as in 6.11 | `code` (assumed name) |
+| Código de 6 dígitos | `CodeInput` (joined slots, 7.9) inside `CodeConfirmation` | yes | empty; focus when step 2 opens | as in 6.11 | `code` (assumed name, like `purge_request_id`; the code is a string) |
 
 Masking: the e-mail keeps its first letter and the domain ("l•••@fazenda.com.br"); the celular keeps the area code and the last four digits ("(14) •••••-1111"). The code goes only to the owner's own contact; the screen never offers another destination. A person who has no celular on the account sees only the e-mail option.
 
 ## Actions
 
-Routes follow the API's standard; the purge routes are in `backend/CLAUDE.md` and the module docs and are assumed until `openapi.json` has them (Q55).
+None of these routes is in `backend/openapi.json` yet (checked 2026-10-15). The party module's docs (Routes, Purging a company) name the four party routes, the `channel` of the request, `purge_at` and `requested_by` in `GET /company`, and the 422 `purge_already_scheduled`; the auth module's docs name `POST /auth/company-purge-confirmations`, which takes the request's id and the code. What the docs do not give stays assumed (Q55): the shape of the objects, the name of who asked, and the body fields of the confirmation.
 
 | Action | What it does | Call |
 |---|---|---|

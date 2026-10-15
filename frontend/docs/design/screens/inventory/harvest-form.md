@@ -56,9 +56,10 @@ Two harvests of the same crop can not overlap in time; harvests of different cro
 
 | Action | What it does | Call |
 |---|---|---|
-| Cadastrar safra (submit; Enter) | on 201: toast "Safra cadastrada.", back to `/estoque/safras` | `POST /harvests` `{ name, crop, starts_on, ends_on }` (inventory, harvest register) |
-| Salvar (edit) | sends only the fields that changed; toast "Alterações salvas."; back to the list | `PATCH /harvests/{id}` `{ name?, starts_on?, ends_on? }` (inventory, harvest update) |
-| Remover safra (edit) | the `simple` confirmation of `harvests.md`; success toast "Safra removida." and back to the list | `DELETE /harvests/{id}` |
+| Open the page (edit) | loads the harvest | `GET /harvests/{id}` (`inventory_harvest_get`); 404 `not_found` also for a removed harvest |
+| Cadastrar safra (submit; Enter) | on 201: toast "Safra cadastrada.", back to `/estoque/safras` | `POST /harvests` `{ name, crop, starts_on, ends_on }` (`inventory_harvest_register`) → 201 with the harvest |
+| Salvar (edit) | sends only the fields that changed; toast "Alterações salvas."; back to the list | `PATCH /harvests/{id}` `{ name?, starts_on?, ends_on? }` (`inventory_harvest_update`); `crop` or any other field is a 400 `bad_request`. Changing the dates does not move stock already in the harvest |
+| Remover safra (edit) | the `simple` confirmation of `harvests.md`; success toast "Safra removida." and back to the list | `DELETE /harvests/{id}` (`inventory_harvest_remove`) |
 | Cancelar | back to `/estoque/safras`; with unsaved changes, asks "Descartar as alterações?" | none |
 
 ## States and texts
@@ -67,9 +68,10 @@ Two harvests of the same crop can not overlap in time; harvests of different cro
 |---|---|
 | Loading (edit) | the real title area, then skeleton blocks for the fields |
 | Submitting | "Cadastrando…" or "Salvando…" on the button; the form disabled |
-| 422 `harvest_overlap` | `FieldError` under the row of dates: the API's message; both dates `aria-invalid`; focus on "Início" |
-| 422 `invalid` | the API's message under the field in `field` |
-| 409 `conflict` or a unique-name error | under the name: the API's message when specific; with the generic one, "Já existe uma safra com este nome." |
+| 422 `harvest_overlap` (register and update) | `FieldError` under the row of dates: the API's message, which names the harvest in the way ("O período se sobrepõe ao da safra {nome}, da mesma cultura."); both dates `aria-invalid`; focus on "Início" |
+| 422 `invalid` | the API's message under the field in `field` (`name`, `crop`, `starts_on`, `ends_on`) |
+| 409 `harvest_name_in_use` (register and update; the 409 has no `field`) | under "Nome", with the focus on it: the API's message, "Já existe uma safra com este nome nesta companhia." |
+| 409 `conflict` (two requests at the same time, or the harvest was changed at the same time) | `Alert` destructive at the top with the API's message and the button "Atualizar", which reads the harvest again |
 | Not found (edit) | the not-found state (6.7), "Voltar para safras" |
 | Read-only (edit without `harvest:update`) | `LabeledValue`s, no buttons except "Voltar", and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
 | Removal refused (`harvest_has_stock`) | inside the confirmation, as in `harvests.md` |
@@ -93,4 +95,4 @@ None (no feature spec). Derived: the name is unique among harvests not removed; 
 
 ## Open points
 
-- The message of `harvest_overlap` may not say which harvest is in the way; if the API sent its name, the screen would show it with a link.
+- The message of `harvest_overlap` names the harvest in the way, as a string (the error has no id), so the screen shows the text and no link. The `harvest_overlap` check also has the database's exclusion constraint behind it, whose failure arrives as a generic 409 `conflict`.
