@@ -1,0 +1,114 @@
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::title_json;
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::Repositories;
+use crate::enterprise::entities::title::Title;
+
+pub struct RemoveTitleRequest {
+    pub id: Uuid,
+}
+
+pub struct RemoveTitleResponse {
+    pub data: Title,
+}
+
+pub struct RemoveTitleUseCase {
+    repositories: Repositories,
+}
+
+impl RemoveTitleUseCase {
+    pub fn new(repositories: Repositories) -> Self {
+        Self { repositories }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RemoveTitleRequest,
+    ) -> Result<RemoveTitleResponse, UseCaseError> {
+        actor.require("title:delete")?;
+
+        let stored = self
+            .repositories
+            .titles
+            .find(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("title"))?;
+        stored.check_removable()?;
+        let mut title = stored.clone();
+        title.remove();
+
+        let action = ActionPerformed::new(actor, "finance.title.remove", "title", title.id())
+            .before(title_json(&stored))
+            .after(title_json(&title))
+            .subject_ids([title.partner_id()]);
+        let mut changes = Changes::audited(action);
+        changes.titles.push(Stored::Changed(title.clone()));
+        self.repositories.unit_of_work.commit(changes).await?;
+
+        Ok(RemoveTitleResponse { data: title })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::fixtures::Kit;
+    use crate::enterprise::value_objects::title_kind::TitleKind;
+
+    #[tokio::test]
+    async fn removes_a_manual_title_without_settlements() {
+        let kit = Kit::new();
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+
+        let removed = RemoveTitleUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.member(&["title:delete"]),
+                RemoveTitleRequest { id: title.id() },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(removed.is_removed());
+        assert!(kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn keeps_a_title_with_settlements() {
+        let kit = Kit::new();
+        let mut title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        title.settle(1, 1).unwrap();
+        kit.store_title(&title);
+
+        assert!(matches!(
+            RemoveTitleUseCase::new(kit.repositories.clone())
+                .handle(&kit.owner(), RemoveTitleRequest { id: title.id() })
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "title_has_settlements",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn requires_title_delete() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            RemoveTitleUseCase::new(kit.repositories.clone())
+                .handle(
+                    &kit.member(&["title:update"]),
+                    RemoveTitleRequest { id: Uuid::now_v7() }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("title:delete"))
+        ));
+    }
+}

@@ -1,0 +1,310 @@
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::common::FinanceState;
+use crate::application::repositories::traits::transaction_repository::TransactionEntry;
+use crate::application::usecases::Labels;
+use crate::application::usecases::transaction::get::{
+    GetTransactionRequest, GetTransactionUseCase,
+};
+use crate::application::usecases::transaction::list::{
+    ListTransactionsRequest, ListTransactionsUseCase,
+};
+use crate::application::usecases::transaction::register::{
+    RegisterTransactionRequest, RegisterTransactionUseCase,
+};
+use crate::application::usecases::transaction::remove::{
+    RemoveTransactionRequest, RemoveTransactionUseCase,
+};
+use crate::enterprise::entities::transaction::Transaction;
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RegisterTransactionBody {
+    account_id: Uuid,
+    #[schema(example = "out")]
+    direction: String,
+    #[schema(example = 32_000)]
+    amount: i64,
+    #[schema(example = "2026-03-10")]
+    occurred_on: NaiveDate,
+    #[schema(example = "Conta de luz de março")]
+    description: String,
+    category_id: Uuid,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TransactionData {
+    id: Uuid,
+    account_id: Uuid,
+    #[schema(required = true, example = "Caixa")]
+    account_name: Option<String>,
+    #[schema(example = "out")]
+    direction: String,
+    amount: i64,
+    occurred_on: NaiveDate,
+    description: String,
+    #[schema(example = "manual")]
+    origin: String,
+    #[schema(required = true)]
+    origin_id: Option<Uuid>,
+    #[schema(required = true)]
+    category_id: Option<Uuid>,
+    #[schema(required = true, example = "Energia")]
+    category_name: Option<String>,
+    #[schema(required = true)]
+    title_id: Option<Uuid>,
+    #[schema(required = true)]
+    counterpart_account_id: Option<Uuid>,
+    #[schema(required = true)]
+    counterpart_account_name: Option<String>,
+    #[schema(required = true, example = 68_000)]
+    balance_after: Option<i64>,
+    created_at: DateTime<Utc>,
+    #[schema(required = true)]
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+impl TransactionData {
+    fn base(transaction: &Transaction) -> Self {
+        Self {
+            id: transaction.id(),
+            account_id: transaction.account_id(),
+            account_name: None,
+            direction: transaction.direction().as_str().to_string(),
+            amount: transaction.amount(),
+            occurred_on: transaction.occurred_on(),
+            description: transaction.description().to_string(),
+            origin: transaction.origin().as_str().to_string(),
+            origin_id: transaction.origin().origin_id(),
+            category_id: transaction.origin().category_id(),
+            category_name: None,
+            title_id: None,
+            counterpart_account_id: None,
+            counterpart_account_name: None,
+            balance_after: None,
+            created_at: transaction.created_at(),
+            deleted_at: transaction.deleted_at(),
+        }
+    }
+
+    pub fn new(entry: &TransactionEntry, labels: &Labels) -> Self {
+        Self {
+            account_name: labels
+                .account(entry.transaction.account_id())
+                .map(str::to_string),
+            category_id: entry.category_id,
+            category_name: entry
+                .category_id
+                .and_then(|id| labels.category(id))
+                .map(|category| category.name().to_string()),
+            title_id: entry.title_id,
+            counterpart_account_id: entry.counterpart_account_id,
+            counterpart_account_name: entry
+                .counterpart_account_id
+                .and_then(|id| labels.account(id))
+                .map(str::to_string),
+            balance_after: Some(entry.balance_after),
+            ..Self::base(&entry.transaction)
+        }
+    }
+
+    pub fn transfer_side(
+        transaction: &Transaction,
+        account_name: &str,
+        counterpart_account_id: Uuid,
+        counterpart_account_name: &str,
+    ) -> Self {
+        Self {
+            account_name: Some(account_name.to_string()),
+            counterpart_account_id: Some(counterpart_account_id),
+            counterpart_account_name: Some(counterpart_account_name.to_string()),
+            ..Self::base(transaction)
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TransactionBody {
+    data: TransactionData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TransactionListBody {
+    data: Vec<TransactionData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct TransactionListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+    account_id: Option<Uuid>,
+    #[param(example = "2026-03-01")]
+    from: Option<NaiveDate>,
+    #[param(example = "2026-03-31")]
+    to: Option<NaiveDate>,
+    #[param(example = "out")]
+    direction: Option<String>,
+    category_id: Option<Uuid>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/transactions",
+    operation_id = "finance_transaction_register",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    request_body = RegisterTransactionBody,
+    responses(
+        (status = 201, description = "The manual transaction, with the account's balance after it", body = TransactionBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `transaction:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The account or the category doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The account or the category was removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiJson(body): ApiJson<RegisterTransactionBody>,
+) -> Result<(StatusCode, Json<TransactionBody>), UseCaseError> {
+    let response =
+        RegisterTransactionUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                RegisterTransactionRequest {
+                    account_id: body.account_id,
+                    direction: body.direction,
+                    amount: body.amount,
+                    occurred_on: body.occurred_on,
+                    description: body.description,
+                    category_id: body.category_id,
+                },
+            )
+            .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(TransactionBody {
+            data: TransactionData::new(&response.data, &response.labels),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/transactions",
+    operation_id = "finance_transaction_list",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(TransactionListQuery),
+    responses(
+        (status = 200, description = "The company's transactions not removed, latest first (`occurred_on`, `created_at`, then `id`), each with its account's balance after it. A settlement's transaction has its title's category, so `category_id` finds it too; `from` and `to` are dates, both included", body = TransactionListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `transaction:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page, direction, or period (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<TransactionListQuery>,
+) -> Result<Json<TransactionListBody>, UseCaseError> {
+    let response =
+        ListTransactionsUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                ListTransactionsRequest {
+                    page: query.page,
+                    per_page: query.per_page,
+                    account_id: query.account_id,
+                    from: query.from,
+                    to: query.to,
+                    direction: query.direction,
+                    category_id: query.category_id,
+                },
+            )
+            .await?;
+    Ok(Json(TransactionListBody {
+        data: response
+            .data
+            .iter()
+            .map(|entry| TransactionData::new(entry, &response.labels))
+            .collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/transactions/{id}",
+    operation_id = "finance_transaction_get",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The transaction's id")),
+    responses(
+        (status = 200, description = "The transaction, with the account's balance after it", body = TransactionBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `transaction:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such transaction in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<TransactionBody>, UseCaseError> {
+    let response = GetTransactionUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(&actor, GetTransactionRequest { id })
+        .await?;
+    Ok(Json(TransactionBody {
+        data: TransactionData::new(&response.data, &response.labels),
+    }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/transactions/{id}",
+    operation_id = "finance_transaction_remove",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The transaction's id")),
+    responses(
+        (status = 200, description = "The transaction, removed (a transfer's side removes both sides); `balance_after` and the names are null", body = TransactionBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `transaction:delete` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such transaction in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "It was removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A settlement's transaction, removed only with its settlement (`transaction_from_settlement`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn remove(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<TransactionBody>, UseCaseError> {
+    let response = RemoveTransactionUseCase::new(finance.repositories.clone())
+        .handle(&actor, RemoveTransactionRequest { id })
+        .await?;
+    Ok(Json(TransactionBody {
+        data: TransactionData::base(&response.data),
+    }))
+}

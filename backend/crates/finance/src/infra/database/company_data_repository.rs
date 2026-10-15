@@ -1,0 +1,119 @@
+use async_trait::async_trait;
+use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::{RepositoryError, inbox, outbox};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::INBOX;
+use crate::application::repositories::traits::company_data_repository::{
+    CompanyDataRepository, CompanyFinanceCounts,
+};
+
+const PURGE_ORDER: [&str; 15] = [
+    "DELETE FROM finance.settlements WHERE company_id = $1",
+    "DELETE FROM finance.transactions WHERE company_id = $1",
+    "DELETE FROM finance.titles WHERE company_id = $1",
+    "DELETE FROM finance.sales WHERE company_id = $1",
+    "DELETE FROM finance.purchases WHERE company_id = $1",
+    "DELETE FROM finance.fixations WHERE company_id = $1",
+    "DELETE FROM finance.contract_links WHERE company_id = $1",
+    "DELETE FROM finance.contracts WHERE company_id = $1",
+    "DELETE FROM finance.withdrawals WHERE company_id = $1",
+    "DELETE FROM finance.input_purchases WHERE company_id = $1",
+    "DELETE FROM finance.freights WHERE company_id = $1",
+    "DELETE FROM finance.board_prices WHERE company_id = $1",
+    "DELETE FROM finance.accounts WHERE company_id = $1",
+    "DELETE FROM finance.categories WHERE company_id = $1",
+    "DELETE FROM finance.settings WHERE company_id = $1",
+];
+
+pub struct PgCompanyDataRepository {
+    pool: PgPool,
+}
+
+impl PgCompanyDataRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl CompanyDataRepository for PgCompanyDataRepository {
+    async fn count(&self, company_id: Uuid) -> Result<CompanyFinanceCounts, RepositoryError> {
+        let row: (
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+        ) = sqlx::query_as(
+            "SELECT
+               (SELECT count(*) FROM finance.accounts WHERE company_id = $1),
+               (SELECT count(*) FROM finance.transactions WHERE company_id = $1),
+               (SELECT count(*) FROM finance.categories WHERE company_id = $1),
+               (SELECT count(*) FROM finance.titles WHERE company_id = $1),
+               (SELECT count(*) FROM finance.settlements WHERE company_id = $1),
+               (SELECT count(*) FROM finance.contracts WHERE company_id = $1),
+               (SELECT count(*) FROM finance.fixations WHERE company_id = $1),
+               (SELECT count(*) FROM finance.contract_links WHERE company_id = $1),
+               (SELECT count(*) FROM finance.purchases WHERE company_id = $1),
+               (SELECT count(*) FROM finance.sales WHERE company_id = $1),
+               (SELECT count(*) FROM finance.withdrawals WHERE company_id = $1),
+               (SELECT count(*) FROM finance.input_purchases WHERE company_id = $1),
+               (SELECT count(*) FROM finance.board_prices WHERE company_id = $1),
+               (SELECT count(*) FROM finance.freights WHERE company_id = $1),
+               (SELECT count(*) FROM finance.settings WHERE company_id = $1)",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(CompanyFinanceCounts {
+            accounts: row.0,
+            transactions: row.1,
+            categories: row.2,
+            titles: row.3,
+            settlements: row.4,
+            contracts: row.5,
+            fixations: row.6,
+            contract_links: row.7,
+            purchases: row.8,
+            sales: row.9,
+            withdrawals: row.10,
+            input_purchases: row.11,
+            board_prices: row.12,
+            freights: row.13,
+            settings: row.14,
+        })
+    }
+
+    async fn purge(
+        &self,
+        company_id: Uuid,
+        action: &ActionPerformed,
+        inbox_entry: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !inbox::record(&mut tx, INBOX, inbox_entry).await? {
+            return Ok(false);
+        }
+        for statement in PURGE_ORDER {
+            sqlx::query(statement)
+                .bind(company_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+}

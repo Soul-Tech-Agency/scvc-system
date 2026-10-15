@@ -1,10 +1,357 @@
+mod account;
+mod board_price;
+mod category;
+mod common;
+mod contract;
+mod contract_link;
+mod fixation;
+mod freight;
+mod input_purchase;
+mod purchase;
+mod sale;
+mod settings;
+mod settlement;
+mod title;
+mod transaction;
+mod withdrawal;
+
+use std::sync::Arc;
+
 use axum::Router;
+use axum::routing::{get, post};
 use sqlx::PgPool;
-use utoipa::OpenApi;
+use utoipa::openapi::{Ref, RefOr};
+use utoipa::{Modify, OpenApi};
+
+use crate::application::ports::harvest_catalog::HarvestCatalog;
+use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::product_catalog::ProductCatalog;
+use crate::application::ports::stock_directory::StockDirectory;
+use crate::application::ports::ticket_directory::TicketDirectory;
+use crate::application::usecases::Ports;
+use crate::infra::database::repositories;
+use common::Finance;
+
+pub fn router(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    products: Arc<dyn ProductCatalog>,
+    harvests: Arc<dyn HarvestCatalog>,
+    tickets: Arc<dyn TicketDirectory>,
+    stock: Arc<dyn StockDirectory>,
+) -> Router {
+    let finance = Finance {
+        repositories: repositories(&pool),
+        ports: Ports {
+            partners,
+            products,
+            harvests,
+            tickets,
+            stock,
+        },
+    };
+
+    Router::new()
+        .route("/accounts", post(account::register).get(account::list))
+        .route(
+            "/accounts/{id}",
+            get(account::get)
+                .patch(account::update)
+                .delete(account::remove),
+        )
+        .route("/accounts/{id}/purge", post(account::purge))
+        .route("/accounts/{id}/transfer", post(account::transfer))
+        .route(
+            "/transactions",
+            post(transaction::register).get(transaction::list),
+        )
+        .route(
+            "/transactions/{id}",
+            get(transaction::get).delete(transaction::remove),
+        )
+        .route("/categories", post(category::register).get(category::list))
+        .route(
+            "/categories/{id}",
+            get(category::get)
+                .patch(category::update)
+                .delete(category::remove),
+        )
+        .route("/finance/reports/categories", get(category::report))
+        .route("/titles", post(title::register).get(title::list))
+        .route(
+            "/titles/{id}",
+            get(title::get).patch(title::update).delete(title::remove),
+        )
+        .route("/titles/{id}/purge", post(title::purge))
+        .route(
+            "/settlements",
+            post(settlement::register).get(settlement::list),
+        )
+        .route(
+            "/settlements/{id}",
+            get(settlement::get).delete(settlement::remove),
+        )
+        .route(
+            "/board-prices",
+            post(board_price::register).get(board_price::list),
+        )
+        .route(
+            "/board-prices/{id}",
+            get(board_price::get).delete(board_price::remove),
+        )
+        .route(
+            "/finance/settings",
+            get(settings::get).patch(settings::update),
+        )
+        .route("/contracts", post(contract::register).get(contract::list))
+        .route(
+            "/contracts/{id}",
+            get(contract::get)
+                .patch(contract::update)
+                .delete(contract::remove),
+        )
+        .route("/contracts/{id}/close", post(contract::close))
+        .route("/fixations", post(fixation::register).get(fixation::list))
+        .route(
+            "/fixations/{id}",
+            get(fixation::get).delete(fixation::remove),
+        )
+        .route(
+            "/contract-links",
+            post(contract_link::register).get(contract_link::list),
+        )
+        .route(
+            "/contract-links/{id}",
+            get(contract_link::get)
+                .patch(contract_link::update)
+                .delete(contract_link::remove),
+        )
+        .route("/purchases", post(purchase::register).get(purchase::list))
+        .route(
+            "/purchases/{id}",
+            get(purchase::get).patch(purchase::update),
+        )
+        .route("/sales", get(sale::list))
+        .route("/sales/{id}", get(sale::get).patch(sale::update))
+        .route("/sales/{id}/cancel", post(sale::cancel))
+        .route("/withdrawals", get(withdrawal::list))
+        .route(
+            "/withdrawals/{id}",
+            get(withdrawal::get).patch(withdrawal::update),
+        )
+        .route("/withdrawals/{id}/cancel", post(withdrawal::cancel))
+        .route(
+            "/input-purchases",
+            post(input_purchase::register).get(input_purchase::list),
+        )
+        .route("/input-purchases/{id}", get(input_purchase::get))
+        .route("/freights", post(freight::register).get(freight::list))
+        .route(
+            "/freights/{id}",
+            get(freight::get)
+                .patch(freight::update)
+                .delete(freight::remove),
+        )
+        .with_state(Arc::new(finance))
+}
 
 #[derive(OpenApi)]
+#[openapi(
+    paths(
+        account::register,
+        account::list,
+        account::get,
+        account::update,
+        account::remove,
+        account::purge,
+        account::transfer,
+        transaction::register,
+        transaction::list,
+        transaction::get,
+        transaction::remove,
+        category::register,
+        category::list,
+        category::get,
+        category::update,
+        category::remove,
+        category::report,
+        title::register,
+        title::list,
+        title::get,
+        title::update,
+        title::remove,
+        title::purge,
+        settlement::register,
+        settlement::list,
+        settlement::get,
+        settlement::remove,
+        board_price::register,
+        board_price::list,
+        board_price::get,
+        board_price::remove,
+        settings::get,
+        settings::update,
+        contract::register,
+        contract::list,
+        contract::get,
+        contract::update,
+        contract::close,
+        contract::remove,
+        fixation::register,
+        fixation::list,
+        fixation::get,
+        fixation::remove,
+        contract_link::register,
+        contract_link::list,
+        contract_link::get,
+        contract_link::update,
+        contract_link::remove,
+        purchase::register,
+        purchase::list,
+        purchase::get,
+        purchase::update,
+        sale::list,
+        sale::get,
+        sale::update,
+        sale::cancel,
+        withdrawal::list,
+        withdrawal::get,
+        withdrawal::update,
+        withdrawal::cancel,
+        input_purchase::register,
+        input_purchase::list,
+        input_purchase::get,
+        freight::register,
+        freight::list,
+        freight::get,
+        freight::update,
+        freight::remove,
+    ),
+    components(schemas(
+        common::TitleSummaryData,
+        common::ContractSummaryData,
+        account::BankBody,
+        account::RegisterAccountBody,
+        account::UpdateAccountBody,
+        account::TransferBody,
+        account::BankData,
+        account::AccountData,
+        account::AccountBody,
+        account::AccountListBody,
+        account::TransferData,
+        account::TransferResultBody,
+        transaction::RegisterTransactionBody,
+        transaction::TransactionData,
+        transaction::TransactionBody,
+        transaction::TransactionListBody,
+        category::RegisterCategoryBody,
+        category::UpdateCategoryBody,
+        category::CategoryData,
+        category::CategoryBody,
+        category::CategoryListBody,
+        category::CategoryReportLineData,
+        category::CategoryReportBody,
+        title::InstallmentBody,
+        title::RegisterTitleBody,
+        title::UpdateTitleBody,
+        title::InstallmentData,
+        title::TitleData,
+        title::TitleDetailData,
+        title::TitleBody,
+        title::TitleTotalsData,
+        title::TitleListMeta,
+        title::TitleListBody,
+        title::RemovedTitleBody,
+        settlement::RegisterSettlementBody,
+        settlement::SettlementData,
+        settlement::SettlementBody,
+        settlement::SettlementListBody,
+        board_price::RegisterBoardPriceBody,
+        board_price::BoardPriceData,
+        board_price::BoardPriceBody,
+        board_price::BoardPriceListBody,
+        settings::UpdateSettingsBody,
+        settings::SettingsData,
+        settings::SettingsBody,
+        contract::RegisterContractBody,
+        contract::UpdateContractBody,
+        contract::ContractData,
+        contract::ContractBody,
+        contract::ContractListBody,
+        fixation::RegisterFixationBody,
+        fixation::FixationData,
+        fixation::FixationBody,
+        fixation::FixationListBody,
+        contract_link::RegisterContractLinkBody,
+        contract_link::UpdateContractLinkBody,
+        contract_link::LinkedContractData,
+        contract_link::ContractLinkData,
+        contract_link::ContractLinkBody,
+        contract_link::ContractLinkListBody,
+        contract_link::RemovedContractLinkData,
+        contract_link::RemovedContractLinkBody,
+        purchase::SpotPriceBody,
+        purchase::ContractPriceBody,
+        purchase::RegisterPurchaseBody,
+        purchase::UpdatePurchaseBody,
+        purchase::SpotPriceData,
+        purchase::PurchaseItemData,
+        purchase::PurchaseData,
+        purchase::PurchaseBody,
+        purchase::PurchaseListBody,
+        sale::UpdateSaleBody,
+        sale::SaleItemData,
+        sale::SaleData,
+        sale::SaleBody,
+        sale::SaleListBody,
+        withdrawal::UpdateWithdrawalBody,
+        withdrawal::WithdrawalChargeData,
+        withdrawal::WithdrawalData,
+        withdrawal::WithdrawalBody,
+        withdrawal::WithdrawalListBody,
+        input_purchase::InputPurchaseItemBody,
+        input_purchase::PaidFromBody,
+        input_purchase::RegisterInputPurchaseBody,
+        input_purchase::InputPurchaseItemData,
+        input_purchase::InputPurchaseData,
+        input_purchase::InputPurchaseBody,
+        input_purchase::InputPurchaseListBody,
+        freight::FreightPaymentBody,
+        freight::RegisterFreightBody,
+        freight::UpdateFreightBody,
+        freight::FreightPaymentData,
+        freight::FreightData,
+        freight::FreightBody,
+        freight::FreightListBody,
+    )),
+    modifiers(&ActiveCompanyHeader),
+    tags((name = "finance", description = "Accounts, payables and receivables, contracts, the lousa, purchases, sales, withdrawals, input purchases, and freight"))
+)]
 pub struct ApiDoc;
 
-pub fn router(_pool: PgPool) -> Router {
-    Router::new()
+const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
+
+struct ActiveCompanyHeader;
+
+impl Modify for ActiveCompanyHeader {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        for item in openapi.paths.paths.values_mut() {
+            let operations = [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.patch,
+                &mut item.delete,
+            ];
+            for operation in operations.into_iter().flatten() {
+                operation
+                    .parameters
+                    .get_or_insert_with(Vec::new)
+                    .insert(0, RefOr::Ref(Ref::new(COMPANY_HEADER)));
+            }
+        }
+    }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,201 @@
+use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::corrupt;
+use crate::application::repositories::traits::withdrawal_repository::{
+    WithdrawalFilter, WithdrawalRepository,
+};
+use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalCharge, WithdrawalRecord};
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+
+macro_rules! select_withdrawals {
+    () => {
+        "SELECT w.id, w.company_id, w.movement_id, w.ticket_id, w.producer_id, w.product_id,
+                w.quantity, w.withdrawn_on, w.harvest_id, w.status, w.version, w.created_at,
+                c.fee_per_sack, c.value AS charge_value
+         FROM finance.withdrawals w
+         LEFT JOIN finance.withdrawal_charges c ON c.withdrawal_id = w.id"
+    };
+}
+
+macro_rules! filter_withdrawals {
+    () => {
+        " WHERE w.company_id = $1
+            AND ($2::uuid IS NULL OR w.producer_id = $2)
+            AND ($3::uuid IS NULL OR w.product_id = $3)
+            AND ($4::uuid IS NULL OR w.harvest_id = $4)
+            AND ($5::text IS NULL OR w.status = $5)
+            AND ($6::date IS NULL OR w.withdrawn_on >= $6)
+            AND ($7::date IS NULL OR w.withdrawn_on <= $7)
+            AND ($8::uuid IS NULL OR w.ticket_id = $8)
+            AND ($9::uuid IS NULL OR w.movement_id = $9)"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct WithdrawalRow {
+    id: Uuid,
+    company_id: Uuid,
+    movement_id: Uuid,
+    ticket_id: Option<Uuid>,
+    producer_id: Uuid,
+    product_id: Uuid,
+    quantity: i64,
+    withdrawn_on: NaiveDate,
+    harvest_id: Option<Uuid>,
+    status: String,
+    version: i64,
+    created_at: DateTime<Utc>,
+    fee_per_sack: Option<i64>,
+    charge_value: Option<i64>,
+}
+
+impl WithdrawalRow {
+    fn into_withdrawal(self) -> Result<Withdrawal, RepositoryError> {
+        let charge = match (self.fee_per_sack, self.charge_value) {
+            (Some(fee), Some(value)) => {
+                Some(WithdrawalCharge::restore(fee, value).map_err(corrupt)?)
+            }
+            _ => None,
+        };
+        Withdrawal::restore(WithdrawalRecord {
+            id: self.id,
+            company_id: self.company_id,
+            movement_id: self.movement_id,
+            ticket_id: self.ticket_id,
+            producer_id: self.producer_id,
+            product_id: self.product_id,
+            quantity: self.quantity,
+            withdrawn_on: self.withdrawn_on,
+            harvest_id: self.harvest_id,
+            charge,
+            status: self.status.parse::<CommercialStatus>().map_err(corrupt)?,
+            version: self.version,
+            created_at: self.created_at,
+        })
+        .map_err(corrupt)
+    }
+}
+
+pub struct PgWithdrawalRepository {
+    pool: PgPool,
+}
+
+impl PgWithdrawalRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    async fn one(
+        &self,
+        query: &'static str,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Withdrawal>, RepositoryError> {
+        sqlx::query_as::<_, WithdrawalRow>(query)
+            .bind(company_id)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(WithdrawalRow::into_withdrawal)
+            .transpose()
+    }
+}
+
+#[async_trait]
+impl WithdrawalRepository for PgWithdrawalRepository {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Withdrawal>, RepositoryError> {
+        self.one(
+            concat!(
+                select_withdrawals!(),
+                " WHERE w.company_id = $1 AND w.id = $2"
+            ),
+            company_id,
+            id,
+        )
+        .await
+    }
+
+    async fn by_movement(
+        &self,
+        company_id: Uuid,
+        movement_id: Uuid,
+    ) -> Result<Option<Withdrawal>, RepositoryError> {
+        self.one(
+            concat!(
+                select_withdrawals!(),
+                " WHERE w.company_id = $1 AND w.movement_id = $2"
+            ),
+            company_id,
+            movement_id,
+        )
+        .await
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &WithdrawalFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Withdrawal>, RepositoryError> {
+        let status = filter.status.map(|status| status.as_str());
+        let items = sqlx::query_as::<_, WithdrawalRow>(concat!(
+            select_withdrawals!(),
+            filter_withdrawals!(),
+            " ORDER BY w.withdrawn_on DESC, w.created_at DESC, w.id DESC LIMIT $10 OFFSET $11"
+        ))
+        .bind(company_id)
+        .bind(filter.producer_id)
+        .bind(filter.product_id)
+        .bind(filter.harvest_id)
+        .bind(status)
+        .bind(filter.period.from())
+        .bind(filter.period.to())
+        .bind(filter.ticket_id)
+        .bind(filter.movement_id)
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(WithdrawalRow::into_withdrawal)
+        .collect::<Result<_, _>>()?;
+        let total: i64 = sqlx::query_scalar(concat!(
+            "SELECT count(*) FROM finance.withdrawals w",
+            filter_withdrawals!()
+        ))
+        .bind(company_id)
+        .bind(filter.producer_id)
+        .bind(filter.product_id)
+        .bind(filter.harvest_id)
+        .bind(status)
+        .bind(filter.period.from())
+        .bind(filter.period.to())
+        .bind(filter.ticket_id)
+        .bind(filter.movement_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Page { items, total })
+    }
+
+    async fn pending(&self, company_id: Uuid) -> Result<Vec<Withdrawal>, RepositoryError> {
+        sqlx::query_as::<_, WithdrawalRow>(concat!(
+            select_withdrawals!(),
+            " WHERE w.company_id = $1 AND w.status = 'pending'
+              ORDER BY w.withdrawn_on, w.created_at, w.id"
+        ))
+        .bind(company_id)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(WithdrawalRow::into_withdrawal)
+        .collect()
+    }
+}

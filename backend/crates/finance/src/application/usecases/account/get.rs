@@ -1,0 +1,95 @@
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::repositories::traits::account_repository::AccountView;
+use crate::application::usecases::Repositories;
+
+pub struct GetAccountRequest {
+    pub id: Uuid,
+}
+
+pub struct GetAccountResponse {
+    pub data: AccountView,
+}
+
+pub struct GetAccountUseCase {
+    repositories: Repositories,
+}
+
+impl GetAccountUseCase {
+    pub fn new(repositories: Repositories) -> Self {
+        Self { repositories }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: GetAccountRequest,
+    ) -> Result<GetAccountResponse, UseCaseError> {
+        actor.require("account:read")?;
+
+        let view = self
+            .repositories
+            .accounts
+            .view(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("account"))?;
+
+        Ok(GetAccountResponse { data: view })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::Kit;
+
+    #[tokio::test]
+    async fn gets_an_account_with_its_balance() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 1_000);
+
+        let view = GetAccountUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.member(&["account:read"]),
+                GetAccountRequest { id: account.id() },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(view.account, account);
+        assert_eq!(view.balance, 1_000);
+        assert!(!view.has_transactions);
+    }
+
+    #[tokio::test]
+    async fn another_company_or_a_removed_account_is_not_found() {
+        let kit = Kit::new();
+        let mut removed = kit.account("Velha", 0);
+        removed.remove();
+        kit.store.seed(|state| state.accounts[0] = removed.clone());
+        let other = Kit::new().account("Outra", 0);
+
+        for id in [removed.id(), other.id()] {
+            assert!(matches!(
+                GetAccountUseCase::new(kit.repositories.clone())
+                    .handle(&kit.owner(), GetAccountRequest { id })
+                    .await,
+                Err(UseCaseError::NotFound("account"))
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn requires_account_read() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            GetAccountUseCase::new(kit.repositories.clone())
+                .handle(&kit.member(&[]), GetAccountRequest { id: Uuid::now_v7() })
+                .await,
+            Err(UseCaseError::Forbidden("account:read"))
+        ));
+    }
+}

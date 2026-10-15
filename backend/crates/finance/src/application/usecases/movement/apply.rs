@@ -1,0 +1,1246 @@
+use serde_json::json;
+use shared_kernel::events::{ActionPerformed, BalanceChange, InboxEntry, MovementRegistered};
+use shared_kernel::value_objects::{MovementKind, TransferPurpose};
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::ports::product_catalog::GRAIN;
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::commercial::{
+    sale_title, title_of, undo_sale, undo_title, withdrawal_title,
+};
+use crate::application::usecases::input_purchase::input_purchase_json;
+use crate::application::usecases::purchase::purchase_json;
+use crate::application::usecases::sale::sale_json;
+use crate::application::usecases::withdrawal::withdrawal_json;
+use crate::application::usecases::{
+    Ports, Repositories, product_name, require_system, system_category,
+};
+use crate::enterprise::entities::sale::{Sale, SaleDraft};
+use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
+use crate::enterprise::value_objects::system_category::SystemCategory;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+const ACTION_SALE: &str = "finance.sale.apply_movement";
+const ACTION_WITHDRAWAL: &str = "finance.withdrawal.apply_movement";
+const ACTION_PURCHASE: &str = "finance.purchase.apply_movement";
+const ACTION_INPUT_PURCHASE: &str = "finance.input_purchase.apply_movement";
+
+pub struct ApplyMovementRequest {
+    pub movement: MovementRegistered,
+    pub inbox: InboxEntry,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MovementOutcome {
+    Ignored,
+    Duplicate,
+    PurchaseMoved(Uuid),
+    SaleRegistered(Uuid),
+    WithdrawalRegistered(Uuid),
+    PurchaseUndone(Uuid),
+    SaleUndone(Uuid),
+    WithdrawalUndone(Uuid),
+    InputPurchaseUndone(Uuid),
+}
+
+impl MovementOutcome {
+    pub fn name(&self) -> &'static str {
+        match self {
+            MovementOutcome::Ignored => "ignored",
+            MovementOutcome::Duplicate => "duplicate",
+            MovementOutcome::PurchaseMoved(_) => "purchase_moved",
+            MovementOutcome::SaleRegistered(_) => "sale_registered",
+            MovementOutcome::WithdrawalRegistered(_) => "withdrawal_registered",
+            MovementOutcome::PurchaseUndone(_) => "purchase_undone",
+            MovementOutcome::SaleUndone(_) => "sale_undone",
+            MovementOutcome::WithdrawalUndone(_) => "withdrawal_undone",
+            MovementOutcome::InputPurchaseUndone(_) => "input_purchase_undone",
+        }
+    }
+}
+
+pub struct ApplyMovementResponse {
+    pub data: MovementOutcome,
+}
+
+pub struct ApplyMovementUseCase {
+    repositories: Repositories,
+    ports: Ports,
+}
+
+impl ApplyMovementUseCase {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: ApplyMovementRequest,
+    ) -> Result<ApplyMovementResponse, UseCaseError> {
+        require_system(actor)?;
+
+        let movement = &request.movement;
+        let own: Vec<&BalanceChange> = movement
+            .changes
+            .iter()
+            .filter(|change| change.company_id == actor.company_id())
+            .collect();
+        let mut changes = Changes::received(request.inbox);
+        let outcome = if movement.category != GRAIN {
+            match (movement.kind, movement.input_purchase_id) {
+                (MovementKind::Reversal, Some(id)) => {
+                    self.undo_input_purchase(actor, id, &mut changes).await?
+                }
+                _ => MovementOutcome::Ignored,
+            }
+        } else {
+            match (movement.kind, movement.transfer_purpose) {
+                (MovementKind::Transfer, Some(TransferPurpose::Purchase)) => {
+                    self.record_purchase_movement(actor, movement, &mut changes)
+                        .await?
+                }
+                (MovementKind::Exit, _) => self.exit(actor, movement, &own, &mut changes).await?,
+                (MovementKind::Transfer, Some(TransferPurpose::Sale)) => {
+                    self.sale_to_producer(actor, movement, &own, &mut changes)
+                        .await?
+                }
+                (MovementKind::Reversal, _) => {
+                    self.reversal(actor, movement, &own, &mut changes).await?
+                }
+                _ => MovementOutcome::Ignored,
+            }
+        };
+
+        let applied = self.repositories.unit_of_work.commit(changes).await?;
+        Ok(ApplyMovementResponse {
+            data: if applied {
+                outcome
+            } else {
+                MovementOutcome::Duplicate
+            },
+        })
+    }
+
+    async fn record_purchase_movement(
+        &self,
+        actor: &Actor,
+        movement: &MovementRegistered,
+        changes: &mut Changes,
+    ) -> Result<MovementOutcome, UseCaseError> {
+        let Some(purchase_id) = movement.purchase_id else {
+            return Ok(MovementOutcome::Ignored);
+        };
+        let Some(stored) = self
+            .repositories
+            .purchases
+            .find(actor.company_id(), purchase_id)
+            .await?
+        else {
+            return Ok(MovementOutcome::Ignored);
+        };
+        if stored.stock_movement_id().is_some() {
+            return Ok(MovementOutcome::Ignored);
+        }
+        let mut purchase = stored.clone();
+        purchase.record_movement(movement.movement_id);
+        changes.actions.push(
+            ActionPerformed::new(actor, ACTION_PURCHASE, "purchase", purchase.id())
+                .before(purchase_json(&stored))
+                .after(purchase_json(&purchase))
+                .subject_ids([purchase.producer_id()]),
+        );
+        changes.purchases.push(Stored::Changed(purchase));
+        Ok(MovementOutcome::PurchaseMoved(purchase_id))
+    }
+
+    async fn exit(
+        &self,
+        actor: &Actor,
+        movement: &MovementRegistered,
+        own: &[&BalanceChange],
+        changes: &mut Changes,
+    ) -> Result<MovementOutcome, UseCaseError> {
+        let Some(change) = own.iter().find(|change| change.delta < 0) else {
+            return Ok(MovementOutcome::Ignored);
+        };
+        match change.owner_id {
+            None => {
+                if self
+                    .repositories
+                    .sales
+                    .by_movement(actor.company_id(), movement.movement_id)
+                    .await?
+                    .is_some()
+                {
+                    return Ok(MovementOutcome::Ignored);
+                }
+                let sale = Sale::new(SaleDraft {
+                    company_id: actor.company_id(),
+                    movement_id: movement.movement_id,
+                    movement_kind: MovementKind::Exit,
+                    ticket_id: movement.source_ticket_id,
+                    buyer_id: movement.counterparty_id,
+                    product_id: movement.product_id,
+                    quantity: -change.delta,
+                    occurred_at: movement.occurred_at,
+                    harvest_id: change.harvest_id,
+                })?;
+                changes.actions.push(
+                    ActionPerformed::new(actor, ACTION_SALE, "sale", sale.id())
+                        .after(sale_json(&sale))
+                        .subject_ids(sale.buyer_id()),
+                );
+                let id = sale.id();
+                changes.sales.push(Stored::New(sale));
+                Ok(MovementOutcome::SaleRegistered(id))
+            }
+            Some(producer_id) => {
+                if self
+                    .repositories
+                    .withdrawals
+                    .by_movement(actor.company_id(), movement.movement_id)
+                    .await?
+                    .is_some()
+                {
+                    return Ok(MovementOutcome::Ignored);
+                }
+                let mut withdrawal = Withdrawal::new(WithdrawalDraft {
+                    company_id: actor.company_id(),
+                    movement_id: movement.movement_id,
+                    ticket_id: movement.source_ticket_id,
+                    producer_id,
+                    product_id: movement.product_id,
+                    quantity: -change.delta,
+                    occurred_at: movement.occurred_at,
+                    harvest_id: change.harvest_id,
+                })?;
+                let settings = self.repositories.settings.get(actor.company_id()).await?;
+                let mut title = None;
+                if let Some(fee) = settings.drying_cleaning_fee_per_sack() {
+                    withdrawal.charge_fee(fee)?;
+                    let category = system_category(
+                        &self.repositories,
+                        actor,
+                        SystemCategory::DryingCleaningFee,
+                    )
+                    .await?;
+                    let name =
+                        product_name(&self.ports, actor.company_id(), movement.product_id).await?;
+                    title = withdrawal_title(&withdrawal, name.as_deref(), category.id())?;
+                }
+                changes.actions.push(
+                    ActionPerformed::new(actor, ACTION_WITHDRAWAL, "withdrawal", withdrawal.id())
+                        .after(json!({
+                            "withdrawal": withdrawal_json(&withdrawal),
+                            "title_id": title.as_ref().map(|title| title.id()),
+                        }))
+                        .subject_ids([producer_id]),
+                );
+                if let Some(title) = title {
+                    changes.titles.push(Stored::New(title));
+                }
+                let id = withdrawal.id();
+                changes.withdrawals.push(Stored::New(withdrawal));
+                Ok(MovementOutcome::WithdrawalRegistered(id))
+            }
+        }
+    }
+
+    async fn sale_to_producer(
+        &self,
+        actor: &Actor,
+        movement: &MovementRegistered,
+        own: &[&BalanceChange],
+        changes: &mut Changes,
+    ) -> Result<MovementOutcome, UseCaseError> {
+        let Some(received) = own
+            .iter()
+            .find(|change| change.delta > 0 && change.owner_id.is_some())
+        else {
+            return Ok(MovementOutcome::Ignored);
+        };
+        if self
+            .repositories
+            .sales
+            .by_movement(actor.company_id(), movement.movement_id)
+            .await?
+            .is_some()
+        {
+            return Ok(MovementOutcome::Ignored);
+        }
+        let mut sale = Sale::new(SaleDraft {
+            company_id: actor.company_id(),
+            movement_id: movement.movement_id,
+            movement_kind: MovementKind::Transfer,
+            ticket_id: movement.source_ticket_id,
+            buyer_id: received.owner_id,
+            product_id: movement.product_id,
+            quantity: received.delta,
+            occurred_at: movement.occurred_at,
+            harvest_id: received.harvest_id,
+        })?;
+        let entry = self
+            .repositories
+            .board_prices
+            .in_effect_at(
+                actor.company_id(),
+                movement.product_id,
+                movement.occurred_at,
+            )
+            .await?;
+        let mut title = None;
+        if let Some(entry) = entry {
+            let settings = self.repositories.settings.get(actor.company_id()).await?;
+            sale.price_at_board(
+                entry.id(),
+                entry.price_per_sack(),
+                settings.withdrawal_markup_per_sack(),
+            )?;
+            let category =
+                system_category(&self.repositories, actor, SystemCategory::GrainSale).await?;
+            let name = product_name(&self.ports, actor.company_id(), movement.product_id).await?;
+            title = sale_title(&sale, None, name.as_deref(), category.id())?;
+        }
+        changes.actions.push(
+            ActionPerformed::new(actor, ACTION_SALE, "sale", sale.id())
+                .after(json!({
+                    "sale": sale_json(&sale),
+                    "title_id": title.as_ref().map(|title| title.id()),
+                }))
+                .subject_ids(sale.buyer_id()),
+        );
+        if let Some(title) = title {
+            changes.titles.push(Stored::New(title));
+        }
+        let id = sale.id();
+        changes.sales.push(Stored::New(sale));
+        Ok(MovementOutcome::SaleRegistered(id))
+    }
+
+    async fn reversal(
+        &self,
+        actor: &Actor,
+        movement: &MovementRegistered,
+        own: &[&BalanceChange],
+        changes: &mut Changes,
+    ) -> Result<MovementOutcome, UseCaseError> {
+        if let Some(purchase_id) = movement.purchase_id {
+            let stored = self
+                .repositories
+                .purchases
+                .find(actor.company_id(), purchase_id)
+                .await?
+                .ok_or(UseCaseError::NotFound("purchase"))?;
+            if stored.is_undone() {
+                return Ok(MovementOutcome::Ignored);
+            }
+            let title = title_of(
+                &self.repositories,
+                actor.company_id(),
+                TitleOrigin::Purchase(stored.id()),
+            )
+            .await?;
+            let kept = undo_title(title, changes);
+            let mut purchase = stored.clone();
+            purchase.undo(kept, None);
+            changes.actions.push(
+                ActionPerformed::new(actor, ACTION_PURCHASE, "purchase", purchase.id())
+                    .before(purchase_json(&stored))
+                    .after(json!({
+                        "purchase": purchase_json(&purchase),
+                        "title_kept": kept,
+                    }))
+                    .subject_ids([purchase.producer_id()]),
+            );
+            changes.purchases.push(Stored::Changed(purchase));
+            return Ok(MovementOutcome::PurchaseUndone(purchase_id));
+        }
+        let Some(reversed_id) = movement.reverses_id else {
+            return Ok(MovementOutcome::Ignored);
+        };
+        if let Some(stored) = self
+            .repositories
+            .sales
+            .by_movement(actor.company_id(), reversed_id)
+            .await?
+        {
+            if stored.is_undone() {
+                return Ok(MovementOutcome::Ignored);
+            }
+            let sale = undo_sale(
+                &self.repositories,
+                actor.company_id(),
+                stored.clone(),
+                changes,
+            )
+            .await?;
+            changes.actions.push(
+                ActionPerformed::new(actor, ACTION_SALE, "sale", sale.id())
+                    .before(sale_json(&stored))
+                    .after(sale_json(&sale))
+                    .subject_ids(sale.buyer_id()),
+            );
+            return Ok(MovementOutcome::SaleUndone(sale.id()));
+        }
+        if let Some(stored) = self
+            .repositories
+            .withdrawals
+            .by_movement(actor.company_id(), reversed_id)
+            .await?
+        {
+            if stored.is_undone() {
+                return Ok(MovementOutcome::Ignored);
+            }
+            let title = title_of(
+                &self.repositories,
+                actor.company_id(),
+                TitleOrigin::Withdrawal(stored.id()),
+            )
+            .await?;
+            let kept = undo_title(title, changes);
+            let mut withdrawal = stored.clone();
+            withdrawal.undo(kept);
+            changes.actions.push(
+                ActionPerformed::new(actor, ACTION_WITHDRAWAL, "withdrawal", withdrawal.id())
+                    .before(withdrawal_json(&stored))
+                    .after(json!({
+                        "withdrawal": withdrawal_json(&withdrawal),
+                        "title_kept": kept,
+                    }))
+                    .subject_ids([withdrawal.producer_id()]),
+            );
+            let id = withdrawal.id();
+            changes.withdrawals.push(Stored::Changed(withdrawal));
+            return Ok(MovementOutcome::WithdrawalUndone(id));
+        }
+        if reverses_an_exit_or_a_sale(own) {
+            return Err(UseCaseError::NotFound("sale"));
+        }
+        Ok(MovementOutcome::Ignored)
+    }
+
+    async fn undo_input_purchase(
+        &self,
+        actor: &Actor,
+        input_purchase_id: Uuid,
+        changes: &mut Changes,
+    ) -> Result<MovementOutcome, UseCaseError> {
+        let Some(stored) = self
+            .repositories
+            .input_purchases
+            .find(actor.company_id(), input_purchase_id)
+            .await?
+        else {
+            return Ok(MovementOutcome::Ignored);
+        };
+        if stored.is_undone() {
+            return Ok(MovementOutcome::Ignored);
+        }
+        let title = title_of(
+            &self.repositories,
+            actor.company_id(),
+            TitleOrigin::InputPurchase(stored.id()),
+        )
+        .await?;
+        let kept = undo_title(title, changes);
+        let mut purchase = stored.clone();
+        purchase.undo(kept);
+        changes.actions.push(
+            ActionPerformed::new(
+                actor,
+                ACTION_INPUT_PURCHASE,
+                "input_purchase",
+                purchase.id(),
+            )
+            .before(input_purchase_json(&stored))
+            .after(json!({
+                "input_purchase": input_purchase_json(&purchase),
+                "title_kept": kept,
+            }))
+            .subject_ids([purchase.supplier_id()]),
+        );
+        changes.input_purchases.push(Stored::Changed(purchase));
+        Ok(MovementOutcome::InputPurchaseUndone(input_purchase_id))
+    }
+}
+
+fn reverses_an_exit_or_a_sale(own: &[&BalanceChange]) -> bool {
+    match own {
+        [single] => single.delta > 0,
+        _ => {
+            own.iter()
+                .any(|change| change.owner_id.is_none() && change.delta > 0)
+                && own
+                    .iter()
+                    .any(|change| change.owner_id.is_some() && change.delta < 0)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, date, inbox, moment, sacks};
+    use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+    use crate::enterprise::entities::input_purchase::{
+        InputPurchase, InputPurchaseDraft, InputPurchaseItem,
+    };
+    use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
+    use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+    use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+    use crate::enterprise::value_objects::contract_kind::ContractKind;
+    use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
+    use crate::enterprise::value_objects::payment_modality::PaymentModality;
+    use crate::enterprise::value_objects::pricing::Pricing;
+    use crate::enterprise::value_objects::title_kind::TitleKind;
+
+    const SUBSCRIBER: &str = "finance.MovementRegistered";
+
+    fn change(kit: &Kit, owner_id: Option<Uuid>, delta: i64) -> BalanceChange {
+        BalanceChange {
+            company_id: kit.company_id,
+            product_id: kit.soybean.id,
+            owner_id,
+            harvest_id: Some(kit.harvest.id),
+            delta,
+        }
+    }
+
+    fn movement(
+        kit: &Kit,
+        kind: MovementKind,
+        purpose: Option<TransferPurpose>,
+        changes: Vec<BalanceChange>,
+    ) -> MovementRegistered {
+        MovementRegistered {
+            movement_id: Uuid::now_v7(),
+            company_id: kit.company_id,
+            product_id: kit.soybean.id,
+            category: "grain".to_string(),
+            kind,
+            transfer_purpose: purpose,
+            counterparty_id: None,
+            source_ticket_id: None,
+            input_purchase_id: None,
+            purchase_id: None,
+            reverses_id: None,
+            occurred_at: moment("2026-03-10T15:00:00Z"),
+            changes,
+        }
+    }
+
+    fn reversal_of(original: &MovementRegistered) -> MovementRegistered {
+        MovementRegistered {
+            movement_id: Uuid::now_v7(),
+            kind: MovementKind::Reversal,
+            transfer_purpose: None,
+            reverses_id: Some(original.movement_id),
+            occurred_at: Utc::now(),
+            changes: original
+                .changes
+                .iter()
+                .map(|change| BalanceChange {
+                    delta: -change.delta,
+                    ..change.clone()
+                })
+                .collect(),
+            ..original.clone()
+        }
+    }
+
+    async fn apply(
+        kit: &Kit,
+        movement: MovementRegistered,
+    ) -> Result<MovementOutcome, UseCaseError> {
+        ApplyMovementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.system(),
+                ApplyMovementRequest {
+                    movement,
+                    inbox: inbox(SUBSCRIBER),
+                },
+            )
+            .await
+            .map(|response| response.data)
+    }
+
+    #[tokio::test]
+    async fn an_exit_from_the_company_stock_is_a_pending_sale_to_the_counterparty() {
+        let kit = Kit::new();
+        let exit = MovementRegistered {
+            counterparty_id: Some(kit.buyer),
+            source_ticket_id: Some(Uuid::now_v7()),
+            occurred_at: moment("2026-03-11T01:00:00Z"),
+            ..movement(
+                &kit,
+                MovementKind::Exit,
+                None,
+                vec![change(&kit, None, -sacks(300))],
+            )
+        };
+
+        let outcome = apply(&kit, exit.clone()).await.unwrap();
+
+        let sale = kit.store.state().sales[0].clone();
+        assert_eq!(outcome, MovementOutcome::SaleRegistered(sale.id()));
+        assert_eq!(sale.buyer_id(), Some(kit.buyer));
+        assert_eq!(sale.quantity(), sacks(300));
+        assert_eq!(sale.sold_on(), date("2026-03-10"));
+        assert_eq!(sale.harvest_id(), Some(kit.harvest.id));
+        assert_eq!(sale.ticket_id(), exit.source_ticket_id);
+        assert_eq!(sale.status(), CommercialStatus::Pending);
+        assert_eq!(kit.store.action_names(), ["finance.sale.apply_movement"]);
+    }
+
+    #[tokio::test]
+    async fn an_exit_from_a_producer_is_a_withdrawal_charged_by_the_fee() {
+        let kit = Kit::new();
+        kit.settings(Some(350));
+        let exit = movement(
+            &kit,
+            MovementKind::Exit,
+            None,
+            vec![change(&kit, Some(kit.producer), -sacks(300))],
+        );
+
+        apply(&kit, exit).await.unwrap();
+
+        let withdrawal = kit.store.state().withdrawals[0].clone();
+        assert_eq!(withdrawal.producer_id(), kit.producer);
+        assert_eq!(withdrawal.status(), CommercialStatus::Priced);
+        let title = &kit.store.live_titles()[0];
+        assert_eq!(title.amount(), 105_000);
+        assert_eq!(title.installments()[0].due_on(), date("2026-03-10"));
+    }
+
+    #[tokio::test]
+    async fn without_a_fee_the_withdrawal_waits() {
+        let kit = Kit::new();
+        let exit = movement(
+            &kit,
+            MovementKind::Exit,
+            None,
+            vec![change(&kit, Some(kit.producer), -sacks(300))],
+        );
+
+        apply(&kit, exit).await.unwrap();
+
+        assert_eq!(
+            kit.store.state().withdrawals[0].status(),
+            CommercialStatus::Pending
+        );
+        assert!(kit.store.titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_sale_transfer_to_a_producer_takes_the_lousa_of_its_moment_plus_the_markup() {
+        let kit = Kit::new();
+        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
+        kit.board_price(kit.soybean.id, "2026-03-10T17:00:00Z", 12_150);
+        let transfer = movement(
+            &kit,
+            MovementKind::Transfer,
+            Some(TransferPurpose::Sale),
+            vec![
+                change(&kit, None, -sacks(10)),
+                change(&kit, Some(kit.producer), sacks(10)),
+            ],
+        );
+
+        apply(&kit, transfer).await.unwrap();
+
+        let sale = kit.store.state().sales[0].clone();
+        assert_eq!(sale.buyer_id(), Some(kit.producer));
+        assert_eq!(sale.items()[0].price_per_sack(), Some(13_000));
+        assert_eq!(sale.status(), CommercialStatus::Priced);
+        assert_eq!(kit.store.live_titles()[0].amount(), 130_000);
+    }
+
+    #[tokio::test]
+    async fn the_purchase_transfer_records_the_movement_on_the_purchase() {
+        let kit = Kit::new();
+        let purchase = Purchase::new(PurchaseDraft {
+            company_id: kit.company_id,
+            producer_id: kit.producer,
+            product_id: kit.soybean.id,
+            quantity: sacks(10),
+            purchased_on: date("2026-03-10"),
+            harvest_id: Some(kit.harvest.id),
+        })
+        .unwrap();
+        kit.store
+            .seed(|state| state.purchases.push(purchase.clone()));
+        let transfer = MovementRegistered {
+            purchase_id: Some(purchase.id()),
+            ..movement(
+                &kit,
+                MovementKind::Transfer,
+                Some(TransferPurpose::Purchase),
+                vec![
+                    change(&kit, Some(kit.producer), -sacks(10)),
+                    change(&kit, None, sacks(10)),
+                ],
+            )
+        };
+
+        apply(&kit, transfer.clone()).await.unwrap();
+
+        assert_eq!(
+            kit.store.state().purchases[0].stock_movement_id(),
+            Some(transfer.movement_id)
+        );
+        assert!(kit.store.state().sales.is_empty());
+    }
+
+    #[tokio::test]
+    async fn reversing_a_purchase_cancels_it_and_removes_its_payable_unless_settled() {
+        let kit = Kit::new();
+        let mut purchase = Purchase::new(PurchaseDraft {
+            company_id: kit.company_id,
+            producer_id: kit.producer,
+            product_id: kit.soybean.id,
+            quantity: sacks(10),
+            purchased_on: date("2026-03-10"),
+            harvest_id: Some(kit.harvest.id),
+        })
+        .unwrap();
+        purchase
+            .price_by_contract(Uuid::now_v7(), 6_000, None)
+            .unwrap();
+        let mut payable = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: kit.producer,
+            description: "Compra",
+            category_id: kit.category("Compra de grão").id(),
+            origin: TitleOrigin::Purchase(purchase.id()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-03-10"),
+                amount: 60_000,
+            }],
+        })
+        .unwrap();
+        payable.settle(1, 10_000).unwrap();
+        kit.store.seed(|state| {
+            state.purchases.push(purchase.clone());
+            state.titles.push(payable.clone());
+        });
+        let transfer = MovementRegistered {
+            purchase_id: Some(purchase.id()),
+            ..movement(
+                &kit,
+                MovementKind::Transfer,
+                Some(TransferPurpose::Purchase),
+                vec![
+                    change(&kit, Some(kit.producer), -sacks(10)),
+                    change(&kit, None, sacks(10)),
+                ],
+            )
+        };
+
+        apply(&kit, reversal_of(&transfer)).await.unwrap();
+
+        assert_eq!(
+            kit.store.state().purchases[0].status(),
+            CommercialStatus::Reverted
+        );
+        assert_eq!(kit.store.live_titles(), [payable]);
+    }
+
+    #[tokio::test]
+    async fn reversing_a_priced_sale_cancels_it_and_removes_its_receivable() {
+        let kit = Kit::new();
+        let exit = MovementRegistered {
+            counterparty_id: Some(kit.buyer),
+            ..movement(
+                &kit,
+                MovementKind::Exit,
+                None,
+                vec![change(&kit, None, -sacks(100))],
+            )
+        };
+        apply(&kit, exit.clone()).await.unwrap();
+        let sale_id = kit.store.state().sales[0].id();
+        UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    id: sale_id,
+                    buyer_id: None,
+                    price_per_sack: Some(6_500),
+                    contract_id: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        let outcome = apply(&kit, reversal_of(&exit)).await.unwrap();
+
+        assert_eq!(outcome, MovementOutcome::SaleUndone(sale_id));
+        assert_eq!(
+            kit.store.state().sales[0].status(),
+            CommercialStatus::Canceled
+        );
+        assert!(kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn reversing_a_sale_priced_by_a_fixation_takes_its_value_off_the_receivable() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            2_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        kit.fixation(&contract, 1_000, 13_000, "2026-03-01");
+        let mut exits = Vec::new();
+        for sacks_count in [600, 400] {
+            let exit = MovementRegistered {
+                counterparty_id: Some(kit.buyer),
+                ..movement(
+                    &kit,
+                    MovementKind::Exit,
+                    None,
+                    vec![change(&kit, None, -sacks(sacks_count))],
+                )
+            };
+            apply(&kit, exit.clone()).await.unwrap();
+            let sale_id = kit.store.state().sales.last().unwrap().id();
+            UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    UpdateSaleRequest {
+                        id: sale_id,
+                        buyer_id: None,
+                        price_per_sack: None,
+                        contract_id: Some(contract.id()),
+                    },
+                )
+                .await
+                .unwrap();
+            exits.push(exit);
+        }
+        assert_eq!(kit.store.live_titles()[0].amount(), 13_000_000);
+
+        apply(&kit, reversal_of(&exits[1])).await.unwrap();
+
+        assert_eq!(kit.store.live_titles()[0].amount(), 7_800_000);
+        assert_eq!(
+            kit.store.state().sales[1].status(),
+            CommercialStatus::Canceled
+        );
+    }
+
+    #[tokio::test]
+    async fn a_reversal_whose_sale_is_not_there_yet_fails_to_be_retried() {
+        let kit = Kit::new();
+        let exit = movement(
+            &kit,
+            MovementKind::Exit,
+            None,
+            vec![change(&kit, None, -sacks(1))],
+        );
+        let entry = movement(
+            &kit,
+            MovementKind::Entry,
+            None,
+            vec![change(&kit, None, sacks(1))],
+        );
+
+        assert!(matches!(
+            apply(&kit, reversal_of(&exit)).await,
+            Err(UseCaseError::NotFound("sale"))
+        ));
+        assert_eq!(
+            apply(&kit, reversal_of(&entry)).await.unwrap(),
+            MovementOutcome::Ignored
+        );
+        assert_eq!(kit.store.commits(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_reversal_of_an_input_purchase_entry_cancels_it() {
+        let kit = Kit::new();
+        let purchase = InputPurchase::new(InputPurchaseDraft {
+            company_id: kit.company_id,
+            supplier_id: kit.supplier,
+            invoice_number: None,
+            purchased_on: date("2026-03-10"),
+            category_id: kit.category("Combustível").id(),
+            items: vec![InputPurchaseItem::new(kit.diesel.id, 1_000, 600_000).unwrap()],
+        })
+        .unwrap();
+        kit.store
+            .seed(|state| state.input_purchases.push(purchase.clone()));
+        let reversal = MovementRegistered {
+            category: "fuel".to_string(),
+            product_id: kit.diesel.id,
+            input_purchase_id: Some(purchase.id()),
+            ..movement(&kit, MovementKind::Reversal, None, vec![])
+        };
+
+        apply(&kit, reversal.clone()).await.unwrap();
+        let again = apply(
+            &kit,
+            MovementRegistered {
+                movement_id: Uuid::now_v7(),
+                ..reversal
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            kit.store.state().input_purchases[0].status(),
+            InputPurchaseStatus::Canceled
+        );
+        assert_eq!(again, MovementOutcome::Ignored);
+    }
+
+    #[tokio::test]
+    async fn other_movements_change_nothing_and_a_repeated_event_is_a_duplicate() {
+        let kit = Kit::new();
+        let correction = movement(
+            &kit,
+            MovementKind::Transfer,
+            Some(TransferPurpose::Correction),
+            vec![
+                change(&kit, None, -sacks(1)),
+                change(&kit, Some(kit.producer), sacks(1)),
+            ],
+        );
+        let diesel_exit = MovementRegistered {
+            category: "fuel".to_string(),
+            ..movement(&kit, MovementKind::Exit, None, vec![change(&kit, None, -1)])
+        };
+        let usecase = ApplyMovementUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let entry = inbox(SUBSCRIBER);
+
+        for event in [correction, diesel_exit] {
+            assert_eq!(apply(&kit, event).await.unwrap(), MovementOutcome::Ignored);
+        }
+        let exit = movement(
+            &kit,
+            MovementKind::Exit,
+            None,
+            vec![change(&kit, None, -sacks(1))],
+        );
+        let first = usecase
+            .handle(
+                &kit.system(),
+                ApplyMovementRequest {
+                    movement: exit.clone(),
+                    inbox: entry,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let second = usecase
+            .handle(
+                &kit.system(),
+                ApplyMovementRequest {
+                    movement: exit,
+                    inbox: entry,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(matches!(first, MovementOutcome::SaleRegistered(_)));
+        assert_eq!(second, MovementOutcome::Duplicate);
+        assert_eq!(kit.store.state().sales.len(), 1);
+    }
+
+    fn exit_from_company(kit: &Kit, count: i64) -> MovementRegistered {
+        MovementRegistered {
+            counterparty_id: Some(kit.buyer),
+            ..movement(
+                kit,
+                MovementKind::Exit,
+                None,
+                vec![change(kit, None, -sacks(count))],
+            )
+        }
+    }
+
+    #[tokio::test]
+    async fn the_purchase_transfer_arriving_after_its_reversal_does_not_bring_the_purchase_back() {
+        let kit = Kit::new();
+        let purchase = Purchase::new(PurchaseDraft {
+            company_id: kit.company_id,
+            producer_id: kit.producer,
+            product_id: kit.soybean.id,
+            quantity: sacks(10),
+            purchased_on: date("2026-03-10"),
+            harvest_id: Some(kit.harvest.id),
+        })
+        .unwrap();
+        kit.store
+            .seed(|state| state.purchases.push(purchase.clone()));
+        let transfer = MovementRegistered {
+            purchase_id: Some(purchase.id()),
+            ..movement(
+                &kit,
+                MovementKind::Transfer,
+                Some(TransferPurpose::Purchase),
+                vec![
+                    change(&kit, Some(kit.producer), -sacks(10)),
+                    change(&kit, None, sacks(10)),
+                ],
+            )
+        };
+
+        apply(&kit, reversal_of(&transfer)).await.unwrap();
+        apply(&kit, transfer.clone()).await.unwrap();
+
+        let stored = kit.store.state().purchases[0].clone();
+        assert_eq!(stored.status(), CommercialStatus::Canceled);
+        assert_eq!(stored.stock_movement_id(), Some(transfer.movement_id));
+        assert!(kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn reversing_a_withdrawal_removes_its_receivable_unless_it_was_settled() {
+        let kit = Kit::new();
+        kit.settings(Some(350));
+        let mut exits = Vec::new();
+        for _ in 0..2 {
+            let exit = movement(
+                &kit,
+                MovementKind::Exit,
+                None,
+                vec![change(&kit, Some(kit.producer), -sacks(100))],
+            );
+            apply(&kit, exit.clone()).await.unwrap();
+            exits.push(exit);
+        }
+        let mut settled = kit.store.live_titles()[1].clone();
+        settled.settle(1, 1_000).unwrap();
+        kit.store_title(&settled);
+
+        let canceled = apply(&kit, reversal_of(&exits[0])).await.unwrap();
+        let reverted = apply(&kit, reversal_of(&exits[1])).await.unwrap();
+
+        let state = kit.store.state();
+        assert!(matches!(canceled, MovementOutcome::WithdrawalUndone(_)));
+        assert!(matches!(reverted, MovementOutcome::WithdrawalUndone(_)));
+        assert_eq!(state.withdrawals[0].status(), CommercialStatus::Canceled);
+        assert_eq!(state.withdrawals[1].status(), CommercialStatus::Reverted);
+        let live: Vec<_> = state
+            .titles
+            .iter()
+            .filter(|title| !title.is_removed())
+            .collect();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].settled(), 1_000);
+    }
+
+    #[tokio::test]
+    async fn a_withdrawal_waiting_for_its_fee_is_canceled_by_the_reversal_with_no_title() {
+        let kit = Kit::new();
+        let exit = movement(
+            &kit,
+            MovementKind::Exit,
+            None,
+            vec![change(&kit, Some(kit.producer), -sacks(100))],
+        );
+        apply(&kit, exit.clone()).await.unwrap();
+
+        apply(&kit, reversal_of(&exit)).await.unwrap();
+
+        assert_eq!(
+            kit.store.state().withdrawals[0].status(),
+            CommercialStatus::Canceled
+        );
+        assert!(kit.store.titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_sale_fixation_receivable_with_a_settlement_keeps_the_reversed_sale_and_its_items() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            2_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        kit.fixation(&contract, 1_000, 13_000, "2026-03-01");
+        let exit = exit_from_company(&kit, 600);
+        apply(&kit, exit.clone()).await.unwrap();
+        let sale_id = kit.store.state().sales[0].id();
+        UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    id: sale_id,
+                    buyer_id: None,
+                    price_per_sack: None,
+                    contract_id: Some(contract.id()),
+                },
+            )
+            .await
+            .unwrap();
+        let mut receivable = kit.store.live_titles()[0].clone();
+        receivable.settle(1, 7_800_000).unwrap();
+        kit.store_title(&receivable);
+
+        apply(&kit, reversal_of(&exit)).await.unwrap();
+
+        let sale = kit.store.state().sales[0].clone();
+        assert_eq!(sale.status(), CommercialStatus::Reverted);
+        assert_eq!(sale.items().len(), 1);
+        assert_eq!(sale.items()[0].value(), Some(7_800_000));
+        assert_eq!(kit.store.live_titles()[0].amount(), 7_800_000);
+    }
+
+    #[tokio::test]
+    async fn redelivering_an_exit_or_its_reversal_changes_nothing_the_second_time() {
+        let kit = Kit::new();
+        let exit = exit_from_company(&kit, 100);
+        let reversal = reversal_of(&exit);
+        let usecase = ApplyMovementUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let handle = |movement: MovementRegistered, entry: InboxEntry| {
+            let usecase = &usecase;
+            let kit = &kit;
+            async move {
+                usecase
+                    .handle(
+                        &kit.system(),
+                        ApplyMovementRequest {
+                            movement,
+                            inbox: entry,
+                        },
+                    )
+                    .await
+                    .unwrap()
+                    .data
+            }
+        };
+        let (exit_entry, reversal_entry) = (inbox(SUBSCRIBER), inbox(SUBSCRIBER));
+
+        assert!(matches!(
+            handle(exit.clone(), exit_entry).await,
+            MovementOutcome::SaleRegistered(_)
+        ));
+        assert_eq!(
+            handle(exit.clone(), exit_entry).await,
+            MovementOutcome::Duplicate
+        );
+        assert_eq!(
+            handle(exit.clone(), inbox(SUBSCRIBER)).await,
+            MovementOutcome::Ignored
+        );
+        assert!(matches!(
+            handle(reversal.clone(), reversal_entry).await,
+            MovementOutcome::SaleUndone(_)
+        ));
+        assert_eq!(
+            handle(reversal.clone(), reversal_entry).await,
+            MovementOutcome::Duplicate
+        );
+        assert_eq!(
+            handle(reversal, inbox(SUBSCRIBER)).await,
+            MovementOutcome::Ignored
+        );
+
+        assert_eq!(kit.store.state().sales.len(), 1);
+        assert_eq!(
+            kit.store.action_names(),
+            ["finance.sale.apply_movement", "finance.sale.apply_movement"]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_changes_of_another_company_are_not_this_companys_sale() {
+        let kit = Kit::new();
+        let foreign = MovementRegistered {
+            changes: vec![BalanceChange {
+                company_id: Uuid::now_v7(),
+                ..change(&kit, None, -sacks(5))
+            }],
+            ..exit_from_company(&kit, 5)
+        };
+
+        let outcome = apply(&kit, foreign).await.unwrap();
+
+        assert_eq!(outcome, MovementOutcome::Ignored);
+        assert!(kit.store.state().sales.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_audit_of_each_applied_movement_names_the_partner_and_keeps_names_out() {
+        let kit = Kit::new();
+        kit.settings(Some(350));
+        let exit = exit_from_company(&kit, 100);
+        let withdrawal = movement(
+            &kit,
+            MovementKind::Exit,
+            None,
+            vec![change(&kit, Some(kit.producer), -sacks(10))],
+        );
+        apply(&kit, exit.clone()).await.unwrap();
+        apply(&kit, withdrawal.clone()).await.unwrap();
+        apply(&kit, reversal_of(&exit)).await.unwrap();
+        apply(&kit, reversal_of(&withdrawal)).await.unwrap();
+
+        let actions = kit.store.actions();
+        assert_eq!(
+            actions
+                .iter()
+                .map(|action| action.action.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "finance.sale.apply_movement",
+                "finance.category.register_defaults",
+                "finance.withdrawal.apply_movement",
+                "finance.sale.apply_movement",
+                "finance.withdrawal.apply_movement",
+            ]
+        );
+        assert_eq!(actions[0].subject_ids, [kit.buyer]);
+        assert_eq!(actions[2].subject_ids, [kit.producer]);
+        assert_eq!(actions[3].subject_ids, [kit.buyer]);
+        assert_eq!(actions[4].subject_ids, [kit.producer]);
+        assert!(actions[0].before.is_none() && actions[3].before.is_some());
+        assert!(actions[2].before.is_none() && actions[4].before.is_some());
+        assert_eq!(actions[4].after.as_ref().unwrap()["title_kept"], false);
+        for action in &actions {
+            assert!(action.personal_fields.is_empty());
+            assert_eq!(action.company_id, Some(kit.company_id));
+            let json = format!("{:?}{:?}", action.before, action.after);
+            assert!(!json.contains("João") && !json.contains("Cerealista"));
+        }
+    }
+
+    #[tokio::test]
+    async fn only_the_system_applies_movements() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            ApplyMovementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    ApplyMovementRequest {
+                        movement: movement(&kit, MovementKind::Exit, None, vec![]),
+                        inbox: inbox(SUBSCRIBER),
+                    }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("system"))
+        ));
+    }
+}

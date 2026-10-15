@@ -1,0 +1,156 @@
+use serde_json::json;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::settlement_json;
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::Repositories;
+use crate::enterprise::entities::settlement::Settlement;
+
+pub struct RemoveSettlementRequest {
+    pub id: Uuid,
+}
+
+pub struct RemoveSettlementResponse {
+    pub data: Settlement,
+}
+
+pub struct RemoveSettlementUseCase {
+    repositories: Repositories,
+}
+
+impl RemoveSettlementUseCase {
+    pub fn new(repositories: Repositories) -> Self {
+        Self { repositories }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RemoveSettlementRequest,
+    ) -> Result<RemoveSettlementResponse, UseCaseError> {
+        actor.require("settlement:delete")?;
+
+        let stored = self
+            .repositories
+            .settlements
+            .find(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("settlement"))?;
+        let mut title = self
+            .repositories
+            .titles
+            .find_any(actor.company_id(), stored.title_id())
+            .await?
+            .ok_or(UseCaseError::NotFound("title"))?;
+        title.unsettle(stored.installment_number(), stored.amount())?;
+        let transaction = self
+            .repositories
+            .transactions
+            .of_settlement(actor.company_id(), stored.id())
+            .await?;
+        let mut settlement = stored.clone();
+        settlement.remove();
+
+        let action = ActionPerformed::new(
+            actor,
+            "finance.settlement.remove",
+            "settlement",
+            settlement.id(),
+        )
+        .before(settlement_json(&stored))
+        .after(json!({
+            "settlement": settlement_json(&settlement),
+            "transaction_id": transaction.as_ref().map(|transaction| transaction.id()),
+        }))
+        .subject_ids([title.partner_id()]);
+        let mut changes = Changes::audited(action);
+        changes.titles.push(Stored::Changed(title));
+        changes
+            .settlements
+            .push(Stored::Changed(settlement.clone()));
+        if let Some(mut transaction) = transaction {
+            transaction.remove();
+            changes.transactions.push(Stored::Changed(transaction));
+        }
+        self.repositories.unit_of_work.commit(changes).await?;
+
+        Ok(RemoveSettlementResponse { data: settlement })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::settlement::register::{
+        RegisterSettlementRequest, RegisterSettlementUseCase,
+    };
+    use crate::enterprise::value_objects::installment_status::InstallmentStatus;
+    use crate::enterprise::value_objects::title_kind::TitleKind;
+
+    #[tokio::test]
+    async fn the_estorno_reopens_the_installment_and_removes_the_transaction() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        let settlement =
+            RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RegisterSettlementRequest {
+                        title_id: title.id(),
+                        version: None,
+                        installment_number: 1,
+                        account_id: account.id(),
+                        amount: 1_000,
+                        interest: 0,
+                        discount: 0,
+                        settled_on: date("2026-04-10"),
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+
+        let removed = RemoveSettlementUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.member(&["settlement:delete"]),
+                RemoveSettlementRequest {
+                    id: settlement.id(),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let state = kit.store.state();
+        assert!(removed.is_removed());
+        assert_eq!(state.titles[0].status(), InstallmentStatus::Open);
+        assert!(state.transactions[0].is_removed());
+        assert_eq!(state.titles[0].version(), 2);
+    }
+
+    #[tokio::test]
+    async fn requires_settlement_delete_and_a_settlement_of_the_company() {
+        let kit = Kit::new();
+        let usecase = RemoveSettlementUseCase::new(kit.repositories.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.member(&["settlement:create"]),
+                    RemoveSettlementRequest { id: Uuid::now_v7() }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("settlement:delete"))
+        ));
+        assert!(matches!(
+            usecase
+                .handle(&kit.owner(), RemoveSettlementRequest { id: Uuid::now_v7() })
+                .await,
+            Err(UseCaseError::NotFound("settlement"))
+        ));
+    }
+}

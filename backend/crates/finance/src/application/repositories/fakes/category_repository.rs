@@ -1,0 +1,187 @@
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use chrono::NaiveDate;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use super::{FakeFinance, paginate};
+use crate::application::repositories::traits::category_repository::{
+    CategoryRepository, CategoryTotals,
+};
+use crate::enterprise::entities::category::Category;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
+use crate::enterprise::value_objects::system_category::SystemCategory;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+
+#[async_trait]
+impl CategoryRepository for FakeFinance {
+    async fn ensure_defaults(
+        &self,
+        company_id: Uuid,
+        defaults: &[Category],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut state = self.state();
+        if state
+            .categories
+            .iter()
+            .any(|category| category.company_id() == company_id)
+        {
+            return Ok(());
+        }
+        state.categories.extend(defaults.iter().cloned());
+        state.actions.push(action.clone());
+        Ok(())
+    }
+
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Category>, RepositoryError> {
+        Ok(self
+            .state()
+            .categories
+            .iter()
+            .find(|category| {
+                category.company_id() == company_id && category.id() == id && !category.is_removed()
+            })
+            .cloned())
+    }
+
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Category>, RepositoryError> {
+        Ok(self
+            .state()
+            .categories
+            .iter()
+            .filter(|category| category.company_id() == company_id && ids.contains(&category.id()))
+            .cloned()
+            .collect())
+    }
+
+    async fn system(
+        &self,
+        company_id: Uuid,
+        key: SystemCategory,
+    ) -> Result<Option<Category>, RepositoryError> {
+        Ok(self
+            .state()
+            .categories
+            .iter()
+            .find(|category| {
+                category.company_id() == company_id && category.system_key() == Some(key)
+            })
+            .cloned())
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        kind: Option<CategoryKind>,
+        page: &PageRequest,
+    ) -> Result<Page<Category>, RepositoryError> {
+        let mut categories: Vec<Category> = self
+            .state()
+            .categories
+            .iter()
+            .filter(|category| category.company_id() == company_id && !category.is_removed())
+            .filter(|category| kind.is_none_or(|kind| category.kind() == kind))
+            .cloned()
+            .collect();
+        categories.sort_by(|a, b| {
+            (a.kind().as_str(), a.name(), a.id()).cmp(&(b.kind().as_str(), b.name(), b.id()))
+        });
+        Ok(paginate(categories, page))
+    }
+
+    async fn name_taken(
+        &self,
+        company_id: Uuid,
+        name: &str,
+        except: Option<Uuid>,
+    ) -> Result<bool, RepositoryError> {
+        Ok(self.state().categories.iter().any(|category| {
+            category.company_id() == company_id
+                && !category.is_removed()
+                && category.name() == name
+                && Some(category.id()) != except
+        }))
+    }
+
+    async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
+        let state = self.state();
+        Ok(state.titles.iter().any(|title| {
+            title.company_id() == company_id && !title.is_removed() && title.category_id() == id
+        }) || state.transactions.iter().any(|transaction| {
+            transaction.company_id() == company_id
+                && !transaction.is_removed()
+                && transaction.origin() == TransactionOrigin::Manual(id)
+        }))
+    }
+
+    async fn report(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<CategoryTotals>, RepositoryError> {
+        let state = self.state();
+        let within = |date: NaiveDate| date >= from && date <= to;
+        let mut totals: HashMap<Uuid, (i64, i64)> = HashMap::new();
+        for title in state
+            .titles
+            .iter()
+            .filter(|title| title.company_id() == company_id && !title.is_removed())
+        {
+            let due: i64 = title
+                .installments()
+                .iter()
+                .filter(|installment| within(installment.due_on()))
+                .map(|installment| installment.amount())
+                .sum();
+            let done: i64 = state
+                .settlements
+                .iter()
+                .filter(|settlement| {
+                    settlement.title_id() == title.id()
+                        && !settlement.is_removed()
+                        && within(settlement.settled_on())
+                })
+                .map(|settlement| settlement.net())
+                .sum();
+            let entry = totals.entry(title.category_id()).or_default();
+            entry.0 += due;
+            entry.1 += done;
+        }
+        for transaction in state.transactions.iter().filter(|transaction| {
+            transaction.company_id() == company_id
+                && !transaction.is_removed()
+                && within(transaction.occurred_on())
+        }) {
+            if let TransactionOrigin::Manual(category_id) = transaction.origin() {
+                totals.entry(category_id).or_default().1 += transaction.amount();
+            }
+        }
+        let mut categories: Vec<&Category> = state
+            .categories
+            .iter()
+            .filter(|category| category.company_id() == company_id && !category.is_removed())
+            .collect();
+        categories.sort_by(|a, b| {
+            (a.kind().as_str(), a.name(), a.id()).cmp(&(b.kind().as_str(), b.name(), b.id()))
+        });
+        Ok(categories
+            .into_iter()
+            .map(|category| {
+                let (due, done) = totals.get(&category.id()).copied().unwrap_or_default();
+                CategoryTotals {
+                    category_id: category.id(),
+                    due,
+                    done,
+                }
+            })
+            .collect())
+    }
+}

@@ -1,0 +1,471 @@
+use chrono::NaiveDate;
+use serde_json::json;
+use shared_kernel::events::{
+    ActionPerformed, EventEnvelope, InputPurchaseItem as EventItem, InputPurchaseRegistered,
+};
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{input_purchase_json, label_ids};
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::commercial::{GeneratedTitle, generated};
+use crate::application::usecases::title::{InstallmentInput, drafts};
+use crate::application::usecases::{
+    Labels, Ports, Repositories, invalid, load_labels, require_partner, rule,
+};
+use crate::enterprise::entities::input_purchase::{
+    InputPurchase, InputPurchaseDraft, InputPurchaseItem,
+};
+use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
+use crate::enterprise::entities::title::InstallmentDraft;
+use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+use crate::enterprise::value_objects::calendar::{format_date, start_of};
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InputItemInput {
+    pub product_id: Uuid,
+    pub quantity: i64,
+    pub cost: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaidFromInput {
+    pub account_id: Uuid,
+    pub settled_on: NaiveDate,
+}
+
+pub struct RegisterInputPurchaseRequest {
+    pub supplier_id: Uuid,
+    pub invoice_number: Option<String>,
+    pub purchased_on: NaiveDate,
+    pub category_id: Uuid,
+    pub items: Vec<InputItemInput>,
+    pub installments: Option<Vec<InstallmentInput>>,
+    pub paid_from: Option<PaidFromInput>,
+}
+
+pub struct RegisterInputPurchaseResponse {
+    pub data: InputPurchase,
+    pub labels: Labels,
+}
+
+pub struct RegisterInputPurchaseUseCase {
+    repositories: Repositories,
+    ports: Ports,
+}
+
+fn describe(purchase: &InputPurchase) -> String {
+    match purchase.invoice_number() {
+        Some(number) => format!(
+            "Compra de insumos (NF {number}) em {}",
+            format_date(purchase.purchased_on())
+        ),
+        None => format!(
+            "Compra de insumos em {}",
+            format_date(purchase.purchased_on())
+        ),
+    }
+}
+
+impl RegisterInputPurchaseUseCase {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RegisterInputPurchaseRequest,
+    ) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
+        actor.require("input_purchase:create")?;
+
+        let items = request
+            .items
+            .iter()
+            .map(|item| InputPurchaseItem::new(item.product_id, item.quantity, item.cost))
+            .collect::<Result<Vec<_>, _>>()?;
+        let purchase = InputPurchase::new(InputPurchaseDraft {
+            company_id: actor.company_id(),
+            supplier_id: request.supplier_id,
+            invoice_number: request.invoice_number.as_deref(),
+            purchased_on: request.purchased_on,
+            category_id: request.category_id,
+            items,
+        })?;
+        let installments = match (&request.installments, request.paid_from) {
+            (Some(_), Some(_)) => {
+                return Err(invalid(
+                    "paid_from",
+                    "Informe as parcelas ou a conta do pagamento, não os dois.",
+                ));
+            }
+            (None, None) => {
+                return Err(invalid(
+                    "installments",
+                    "Informe as parcelas ou a conta de onde a compra já foi paga.",
+                ));
+            }
+            (Some(installments), None) => {
+                let total: i128 = installments
+                    .iter()
+                    .map(|installment| i128::from(installment.amount))
+                    .sum();
+                if total != i128::from(purchase.total()) {
+                    return Err(rule(
+                        "installments_total_mismatch",
+                        "O total das parcelas deve ser igual ao total dos itens.",
+                    ));
+                }
+                drafts(installments)
+            }
+            (None, Some(paid_from)) => vec![InstallmentDraft {
+                due_on: paid_from.settled_on,
+                amount: purchase.total(),
+            }],
+        };
+        require_partner(&self.ports, actor.company_id(), request.supplier_id).await?;
+        let category = self
+            .repositories
+            .categories
+            .find(actor.company_id(), request.category_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("category"))?;
+        TitleKind::Payable.check_category(category.kind())?;
+        let mut product_ids: Vec<Uuid> = purchase
+            .items()
+            .iter()
+            .map(|item| item.product_id())
+            .collect();
+        product_ids.sort();
+        product_ids.dedup();
+        let products = self
+            .ports
+            .products
+            .find(actor.company_id(), &product_ids)
+            .await?;
+        for id in &product_ids {
+            let product = products
+                .iter()
+                .find(|product| product.id == *id)
+                .ok_or(UseCaseError::NotFound("product"))?;
+            if product.is_grain() {
+                return Err(rule(
+                    "product_is_grain",
+                    "Uma compra de insumos não leva grão: a compra de grão do produtor é registrada em Compras.",
+                ));
+            }
+        }
+
+        let mut title = generated(GeneratedTitle {
+            company_id: actor.company_id(),
+            kind: TitleKind::Payable,
+            partner_id: purchase.supplier_id(),
+            description: &describe(&purchase),
+            category_id: category.id(),
+            origin: TitleOrigin::InputPurchase(purchase.id()),
+            installments,
+        })?;
+        let mut changes = Changes::default();
+        if let Some(paid_from) = request.paid_from {
+            let account = self
+                .repositories
+                .accounts
+                .find(actor.company_id(), paid_from.account_id)
+                .await?
+                .ok_or(UseCaseError::NotFound("account"))?;
+            account.check_date(paid_from.settled_on, "paid_from.settled_on")?;
+            let settlement = Settlement::new(SettlementDraft {
+                company_id: actor.company_id(),
+                title_id: title.id(),
+                installment_number: 1,
+                account_id: account.id(),
+                amount: purchase.total(),
+                interest: 0,
+                discount: 0,
+                settled_on: paid_from.settled_on,
+            })?;
+            title.settle(1, purchase.total())?;
+            changes
+                .transactions
+                .push(Stored::New(Transaction::new(TransactionDraft {
+                    company_id: actor.company_id(),
+                    account_id: account.id(),
+                    direction: title.kind().direction(),
+                    amount: settlement.net(),
+                    occurred_on: settlement.settled_on(),
+                    description: title.description(),
+                    origin: TransactionOrigin::Settlement(settlement.id()),
+                })?));
+            changes.settlements.push(Stored::New(settlement));
+        }
+
+        changes.actions.push(
+            ActionPerformed::new(
+                actor,
+                "finance.input_purchase.register",
+                "input_purchase",
+                purchase.id(),
+            )
+            .after(json!({
+                "input_purchase": input_purchase_json(&purchase),
+                "title_id": title.id(),
+                "paid": request.paid_from.is_some(),
+            }))
+            .subject_ids([purchase.supplier_id()]),
+        );
+        changes.events.push(EventEnvelope::new(
+            actor,
+            &InputPurchaseRegistered {
+                input_purchase_id: purchase.id(),
+                company_id: actor.company_id(),
+                occurred_at: start_of(purchase.purchased_on()),
+                items: purchase
+                    .items()
+                    .iter()
+                    .map(|item| EventItem {
+                        product_id: item.product_id(),
+                        quantity: item.quantity(),
+                        cost: item.cost(),
+                    })
+                    .collect(),
+            },
+        ));
+        changes.input_purchases.push(Stored::New(purchase.clone()));
+        changes.titles.push(Stored::New(title));
+        self.repositories.unit_of_work.commit(changes).await?;
+
+        let labels = load_labels(
+            &self.repositories,
+            &self.ports,
+            actor.company_id(),
+            label_ids(std::iter::once(&purchase)),
+        )
+        .await?;
+        Ok(RegisterInputPurchaseResponse {
+            data: purchase,
+            labels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, date, decode};
+    use crate::enterprise::value_objects::cash_direction::CashDirection;
+    use crate::enterprise::value_objects::installment_status::InstallmentStatus;
+
+    fn request(kit: &Kit) -> RegisterInputPurchaseRequest {
+        RegisterInputPurchaseRequest {
+            supplier_id: kit.supplier,
+            invoice_number: Some("4521".to_string()),
+            purchased_on: date("2026-03-10"),
+            category_id: kit.category("Combustível").id(),
+            items: vec![InputItemInput {
+                product_id: kit.diesel.id,
+                quantity: 2_000_000,
+                cost: 1_200_000,
+            }],
+            installments: Some(vec![InstallmentInput {
+                due_on: date("2026-04-10"),
+                amount: 1_200_000,
+            }]),
+            paid_from: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn registers_the_purchase_its_payable_and_the_event_for_the_stock() {
+        let kit = Kit::new();
+
+        let purchase =
+            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.member(&["input_purchase:create"]), request(&kit))
+                .await
+                .unwrap()
+                .data;
+
+        let title = &kit.store.titles()[0];
+        assert_eq!(title.origin(), TitleOrigin::InputPurchase(purchase.id()));
+        assert_eq!(title.amount(), 1_200_000);
+        assert_eq!(
+            title.description(),
+            "Compra de insumos (NF 4521) em 10/03/2026"
+        );
+        assert_eq!(title.partner_id(), kit.supplier);
+        let event: InputPurchaseRegistered = decode(&kit.store.events()[0]);
+        assert_eq!(event.items[0].cost, 1_200_000);
+        assert_eq!(event.input_purchase_id, purchase.id());
+    }
+
+    #[tokio::test]
+    async fn a_purchase_already_paid_is_settled_from_the_account() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+
+        RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterInputPurchaseRequest {
+                    invoice_number: None,
+                    installments: None,
+                    paid_from: Some(PaidFromInput {
+                        account_id: account.id(),
+                        settled_on: date("2026-03-10"),
+                    }),
+                    ..request(&kit)
+                },
+            )
+            .await
+            .unwrap();
+
+        let state = kit.store.state();
+        assert_eq!(state.titles[0].status(), InstallmentStatus::Settled);
+        assert_eq!(
+            state.titles[0].description(),
+            "Compra de insumos em 10/03/2026"
+        );
+        assert_eq!(state.settlements.len(), 1);
+        assert_eq!(state.transactions[0].direction(), CashDirection::Out);
+        assert_eq!(state.transactions[0].amount(), 1_200_000);
+    }
+
+    #[tokio::test]
+    async fn the_installments_add_up_to_the_items_and_one_of_the_two_ways_to_pay_is_given() {
+        let kit = Kit::new();
+        let usecase =
+            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    RegisterInputPurchaseRequest {
+                        installments: Some(vec![InstallmentInput {
+                            due_on: date("2026-04-10"),
+                            amount: 1,
+                        }]),
+                        ..request(&kit)
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "installments_total_mismatch",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    RegisterInputPurchaseRequest {
+                        installments: None,
+                        ..request(&kit)
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "installments",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn grain_is_not_an_input_and_the_category_is_an_expense() {
+        let kit = Kit::new();
+        let usecase =
+            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    RegisterInputPurchaseRequest {
+                        items: vec![InputItemInput {
+                            product_id: kit.soybean.id,
+                            quantity: 1,
+                            cost: 1_200_000,
+                        }],
+                        ..request(&kit)
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "product_is_grain",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    RegisterInputPurchaseRequest {
+                        category_id: kit.income().id(),
+                        ..request(&kit)
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "category_kind_mismatch",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_supplier_and_the_products_belong_to_the_company() {
+        let kit = Kit::new();
+        let usecase =
+            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    RegisterInputPurchaseRequest {
+                        supplier_id: Uuid::now_v7(),
+                        ..request(&kit)
+                    }
+                )
+                .await,
+            Err(UseCaseError::NotFound("partner"))
+        ));
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    RegisterInputPurchaseRequest {
+                        items: vec![InputItemInput {
+                            product_id: Uuid::now_v7(),
+                            quantity: 1,
+                            cost: 1_200_000,
+                        }],
+                        ..request(&kit)
+                    }
+                )
+                .await,
+            Err(UseCaseError::NotFound("product"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn requires_input_purchase_create() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.member(&["input_purchase:read"]), request(&kit))
+                .await,
+            Err(UseCaseError::Forbidden("input_purchase:create"))
+        ));
+    }
+}

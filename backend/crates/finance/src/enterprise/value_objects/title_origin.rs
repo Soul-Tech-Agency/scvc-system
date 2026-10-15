@@ -1,0 +1,116 @@
+use shared_kernel::DomainError;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TitleOriginKind {
+    Manual,
+    Purchase,
+    Sale,
+    Fixation,
+    Withdrawal,
+    Freight,
+    InputPurchase,
+}
+
+text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
+    Manual => "manual",
+    Purchase => "purchase",
+    Sale => "sale",
+    Fixation => "fixation",
+    Withdrawal => "withdrawal",
+    Freight => "freight",
+    InputPurchase => "input_purchase",
+});
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TitleOrigin {
+    Manual,
+    Purchase(Uuid),
+    Sale(Uuid),
+    Fixation(Uuid),
+    Withdrawal(Uuid),
+    Freight(Uuid),
+    InputPurchase(Uuid),
+}
+
+impl TitleOrigin {
+    pub fn new(kind: TitleOriginKind, id: Option<Uuid>) -> Result<Self, DomainError> {
+        let invalid = || DomainError::Invalid {
+            field: "origin_id",
+            message: "Origem inválida.".to_string(),
+        };
+        match (kind, id) {
+            (TitleOriginKind::Manual, None) => Ok(TitleOrigin::Manual),
+            (TitleOriginKind::Manual, Some(_)) => Err(invalid()),
+            (_, None) => Err(invalid()),
+            (TitleOriginKind::Purchase, Some(id)) => Ok(TitleOrigin::Purchase(id)),
+            (TitleOriginKind::Sale, Some(id)) => Ok(TitleOrigin::Sale(id)),
+            (TitleOriginKind::Fixation, Some(id)) => Ok(TitleOrigin::Fixation(id)),
+            (TitleOriginKind::Withdrawal, Some(id)) => Ok(TitleOrigin::Withdrawal(id)),
+            (TitleOriginKind::Freight, Some(id)) => Ok(TitleOrigin::Freight(id)),
+            (TitleOriginKind::InputPurchase, Some(id)) => Ok(TitleOrigin::InputPurchase(id)),
+        }
+    }
+
+    pub fn kind(&self) -> TitleOriginKind {
+        match self {
+            TitleOrigin::Manual => TitleOriginKind::Manual,
+            TitleOrigin::Purchase(_) => TitleOriginKind::Purchase,
+            TitleOrigin::Sale(_) => TitleOriginKind::Sale,
+            TitleOrigin::Fixation(_) => TitleOriginKind::Fixation,
+            TitleOrigin::Withdrawal(_) => TitleOriginKind::Withdrawal,
+            TitleOrigin::Freight(_) => TitleOriginKind::Freight,
+            TitleOrigin::InputPurchase(_) => TitleOriginKind::InputPurchase,
+        }
+    }
+
+    pub fn id(&self) -> Option<Uuid> {
+        match self {
+            TitleOrigin::Manual => None,
+            TitleOrigin::Purchase(id)
+            | TitleOrigin::Sale(id)
+            | TitleOrigin::Fixation(id)
+            | TitleOrigin::Withdrawal(id)
+            | TitleOrigin::Freight(id)
+            | TitleOrigin::InputPurchase(id) => Some(*id),
+        }
+    }
+
+    pub fn is_generated(&self) -> bool {
+        !matches!(self, TitleOrigin::Manual)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    text_enum_tests!(TitleOriginKind);
+
+    #[test]
+    fn every_origin_comes_back_from_its_kind_and_id() {
+        let id = Uuid::now_v7();
+        for origin in [
+            TitleOrigin::Manual,
+            TitleOrigin::Purchase(id),
+            TitleOrigin::Sale(id),
+            TitleOrigin::Fixation(id),
+            TitleOrigin::Withdrawal(id),
+            TitleOrigin::Freight(id),
+            TitleOrigin::InputPurchase(id),
+        ] {
+            assert_eq!(
+                TitleOrigin::new(origin.kind(), origin.id()).unwrap(),
+                origin
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_manual_origin_has_no_id() {
+        assert!(TitleOrigin::new(TitleOriginKind::Manual, Some(Uuid::now_v7())).is_err());
+        assert!(TitleOrigin::new(TitleOriginKind::Sale, None).is_err());
+        assert!(!TitleOrigin::Manual.is_generated());
+        assert!(TitleOrigin::Sale(Uuid::now_v7()).is_generated());
+    }
+}

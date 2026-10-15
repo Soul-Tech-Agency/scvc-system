@@ -1,0 +1,134 @@
+use serde_json::json;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::freight_json;
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::Repositories;
+use crate::application::usecases::commercial::title_of;
+use crate::enterprise::entities::freight::Freight;
+use crate::enterprise::entities::title::title_has_settlements;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+pub struct RemoveFreightRequest {
+    pub id: Uuid,
+}
+
+pub struct RemoveFreightResponse {
+    pub data: Freight,
+}
+
+pub struct RemoveFreightUseCase {
+    repositories: Repositories,
+}
+
+impl RemoveFreightUseCase {
+    pub fn new(repositories: Repositories) -> Self {
+        Self { repositories }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RemoveFreightRequest,
+    ) -> Result<RemoveFreightResponse, UseCaseError> {
+        actor.require("freight:delete")?;
+
+        let stored = self
+            .repositories
+            .freights
+            .find(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("freight"))?;
+        let title = title_of(
+            &self.repositories,
+            actor.company_id(),
+            TitleOrigin::Freight(stored.id()),
+        )
+        .await?;
+        if title.as_ref().is_some_and(|title| title.has_settlements()) {
+            return Err(title_has_settlements().into());
+        }
+        let mut freight = stored.clone();
+        freight.remove();
+
+        let mut changes = Changes::audited(
+            ActionPerformed::new(actor, "finance.freight.remove", "freight", freight.id())
+                .before(freight_json(&stored))
+                .after(json!({
+                    "freight": freight_json(&freight),
+                    "removed_title_id": title.as_ref().map(|title| title.id()),
+                }))
+                .subject_ids([freight.carrier_id()]),
+        );
+        if let Some(mut title) = title {
+            title.remove();
+            changes.titles.push(Stored::Changed(title));
+        }
+        changes.freights.push(Stored::Changed(freight.clone()));
+        self.repositories.unit_of_work.commit(changes).await?;
+
+        Ok(RemoveFreightResponse { data: freight })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::fixtures::Kit;
+
+    #[tokio::test]
+    async fn removes_the_freight_and_its_payable() {
+        let kit = Kit::new();
+        let freight = kit.freight(true);
+
+        let removed = RemoveFreightUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.member(&["freight:delete"]),
+                RemoveFreightRequest { id: freight.id() },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(removed.is_removed());
+        assert!(kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_settled_payable_keeps_the_freight() {
+        let kit = Kit::new();
+        let freight = kit.freight(true);
+        let mut title = kit.store.live_titles()[0].clone();
+        title.settle(1, 1).unwrap();
+        kit.store_title(&title);
+
+        assert!(matches!(
+            RemoveFreightUseCase::new(kit.repositories.clone())
+                .handle(&kit.owner(), RemoveFreightRequest { id: freight.id() })
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "title_has_settlements",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn requires_freight_delete() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            RemoveFreightUseCase::new(kit.repositories.clone())
+                .handle(
+                    &kit.member(&["freight:update"]),
+                    RemoveFreightRequest { id: Uuid::now_v7() }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("freight:delete"))
+        ));
+    }
+}

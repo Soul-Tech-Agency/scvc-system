@@ -1,0 +1,85 @@
+pub mod get;
+pub mod list;
+pub mod register;
+pub mod reject;
+pub mod update;
+
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::application::usecases::LabelIds;
+use crate::application::usecases::commercial::{ContractRequest, SpotRequest};
+use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpotPriceInput {
+    pub board_price_id: Option<Uuid>,
+    pub premium: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContractInput {
+    pub contract_id: Uuid,
+    pub board_price_id: Option<Uuid>,
+}
+
+impl SpotPriceInput {
+    pub fn request(&self) -> SpotRequest {
+        SpotRequest {
+            board_price_id: self.board_price_id,
+            premium: self.premium,
+        }
+    }
+}
+
+impl ContractInput {
+    pub fn request(&self) -> ContractRequest {
+        ContractRequest {
+            contract_id: self.contract_id,
+            board_price_id: self.board_price_id,
+        }
+    }
+}
+
+pub fn purchase_json(purchase: &Purchase) -> serde_json::Value {
+    let item = purchase.item();
+    json!({
+        "id": purchase.id(),
+        "company_id": purchase.company_id(),
+        "producer_id": purchase.producer_id(),
+        "product_id": purchase.product_id(),
+        "quantity": purchase.quantity(),
+        "purchased_on": purchase.purchased_on(),
+        "harvest_id": purchase.harvest_id(),
+        "spot_price": purchase.spot_price().map(|spot| json!({
+            "board_price_id": spot.board_price_id(),
+            "board_price": spot.board_price(),
+            "premium": spot.premium(),
+        })),
+        "contract_id": purchase.contract_id(),
+        "items": [{
+            "quantity": item.quantity(),
+            "price_per_sack": item.price_per_sack(),
+            "board_price_id": item.board_price_id(),
+            "value": item.value(),
+        }],
+        "status": purchase.status().as_str(),
+        "stock_movement_id": purchase.stock_movement_id(),
+        "rejection_code": purchase.rejection_code(),
+        "created_at": purchase.created_at(),
+    })
+}
+
+pub fn label_ids<'a>(purchases: impl Iterator<Item = &'a Purchase>) -> LabelIds {
+    let mut ids = LabelIds::default();
+    for purchase in purchases {
+        ids.partners.push(purchase.producer_id());
+        ids.products.push(purchase.product_id());
+        ids.harvests.extend(purchase.harvest_id());
+        ids.contracts.extend(purchase.contract_id());
+        ids.board_prices.extend(purchase.item().board_price_id());
+        ids.titles.push(TitleOrigin::Purchase(purchase.id()));
+    }
+    ids
+}

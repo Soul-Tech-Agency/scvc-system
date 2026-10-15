@@ -1,0 +1,56 @@
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::payment_modality::PaymentModality;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ContractFilter {
+    pub kind: Option<ContractKind>,
+    pub partner_id: Option<Uuid>,
+    pub product_id: Option<Uuid>,
+    pub harvest_id: Option<Uuid>,
+    pub payment_modality: Option<PaymentModality>,
+    pub open: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ContractTotals {
+    pub delivered: i64,
+    pub priced_quantity: i64,
+    pub average_price: Option<i64>,
+    pub fixed: i64,
+    pub fixation_average_price: Option<i64>,
+    pub unpriced_delivered: i64,
+    pub covered: i64,
+}
+
+#[async_trait]
+pub trait ContractRepository: Send + Sync {
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Contract>, RepositoryError>;
+
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Contract>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &ContractFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Contract>, RepositoryError>;
+
+    async fn totals(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, ContractTotals>, RepositoryError>;
+
+    async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError>;
+}

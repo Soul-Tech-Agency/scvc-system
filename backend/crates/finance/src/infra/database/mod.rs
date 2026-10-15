@@ -1,0 +1,101 @@
+pub mod account_repository;
+pub mod board_price_repository;
+pub mod category_repository;
+pub mod company_data_repository;
+pub mod contract_link_repository;
+pub mod contract_repository;
+pub mod fixation_repository;
+pub mod freight_repository;
+pub mod input_purchase_repository;
+pub mod purchase_repository;
+pub mod queries;
+pub mod sale_repository;
+pub mod settings_repository;
+pub mod settlement_repository;
+pub mod title_repository;
+pub mod transaction_repository;
+pub mod unit_of_work;
+pub mod withdrawal_repository;
+
+use std::sync::Arc;
+
+use shared_kernel::{DomainError, RepositoryError};
+use sqlx::PgPool;
+
+use crate::application::usecases::Repositories;
+
+const INBOX: &str = "finance.inbox";
+const FOREIGN_KEY_VIOLATION: &str = "23503";
+
+pub fn repositories(pool: &PgPool) -> Repositories {
+    Repositories {
+        accounts: Arc::new(account_repository::PgAccountRepository::new(pool.clone())),
+        transactions: Arc::new(transaction_repository::PgTransactionRepository::new(
+            pool.clone(),
+        )),
+        categories: Arc::new(category_repository::PgCategoryRepository::new(pool.clone())),
+        titles: Arc::new(title_repository::PgTitleRepository::new(pool.clone())),
+        settlements: Arc::new(settlement_repository::PgSettlementRepository::new(
+            pool.clone(),
+        )),
+        board_prices: Arc::new(board_price_repository::PgBoardPriceRepository::new(
+            pool.clone(),
+        )),
+        settings: Arc::new(settings_repository::PgSettingsRepository::new(pool.clone())),
+        contracts: Arc::new(contract_repository::PgContractRepository::new(pool.clone())),
+        fixations: Arc::new(fixation_repository::PgFixationRepository::new(pool.clone())),
+        links: Arc::new(contract_link_repository::PgContractLinkRepository::new(
+            pool.clone(),
+        )),
+        purchases: Arc::new(purchase_repository::PgPurchaseRepository::new(pool.clone())),
+        sales: Arc::new(sale_repository::PgSaleRepository::new(pool.clone())),
+        withdrawals: Arc::new(withdrawal_repository::PgWithdrawalRepository::new(
+            pool.clone(),
+        )),
+        input_purchases: Arc::new(input_purchase_repository::PgInputPurchaseRepository::new(
+            pool.clone(),
+        )),
+        freights: Arc::new(freight_repository::PgFreightRepository::new(pool.clone())),
+        unit_of_work: Arc::new(unit_of_work::PgUnitOfWork::new(pool.clone())),
+    }
+}
+
+fn corrupt(error: DomainError) -> RepositoryError {
+    RepositoryError::Unexpected(Box::new(error))
+}
+
+fn write_error(error: sqlx::Error) -> RepositoryError {
+    match error.as_database_error() {
+        Some(database) if database.code().as_deref() == Some(FOREIGN_KEY_VIOLATION) => {
+            RepositoryError::Conflict(database.constraint().unwrap_or("foreign_key").to_string())
+        }
+        _ => error.into(),
+    }
+}
+
+fn conflict(table: &str) -> RepositoryError {
+    RepositoryError::Conflict(format!("finance.{table}"))
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use sqlx::PgPool;
+
+    pub async fn migrate(pool: &PgPool) {
+        let mut outbox = sqlx::migrate!("../../app/migrations");
+        outbox.dangerous_set_table_name("outbox._sqlx_migrations");
+        outbox.create_schema("outbox");
+        outbox.run(pool).await.unwrap();
+        crate::migrate(pool).await.unwrap();
+    }
+
+    pub async fn outbox_types(pool: &PgPool) -> Vec<String> {
+        sqlx::query_scalar("SELECT event_type FROM outbox.events ORDER BY event_type")
+            .fetch_all(pool)
+            .await
+            .unwrap()
+    }
+}

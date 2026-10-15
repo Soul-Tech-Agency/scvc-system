@@ -1,0 +1,161 @@
+use serde_json::json;
+use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::{Actor, UseCaseError};
+
+use crate::application::repositories::traits::company_data_repository::{
+    CompanyDataRepository, CompanyFinanceCounts,
+};
+use crate::application::repositories::traits::unit_of_work::{Changes, UnitOfWork};
+use crate::application::usecases::require_system;
+
+use std::sync::Arc;
+
+pub struct PurgeCompanyFinanceRequest {
+    pub inbox: InboxEntry,
+}
+
+pub struct PurgeCompanyFinanceResponse {
+    pub data: Option<CompanyFinanceCounts>,
+}
+
+pub struct PurgeCompanyFinanceUseCase {
+    company_data: Arc<dyn CompanyDataRepository>,
+    unit_of_work: Arc<dyn UnitOfWork>,
+}
+
+impl PurgeCompanyFinanceUseCase {
+    pub fn new(
+        company_data: Arc<dyn CompanyDataRepository>,
+        unit_of_work: Arc<dyn UnitOfWork>,
+    ) -> Self {
+        Self {
+            company_data,
+            unit_of_work,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: PurgeCompanyFinanceRequest,
+    ) -> Result<PurgeCompanyFinanceResponse, UseCaseError> {
+        require_system(actor)?;
+
+        let counts = self.company_data.count(actor.company_id()).await?;
+        if counts.is_empty() {
+            self.unit_of_work
+                .commit(Changes::received(request.inbox))
+                .await?;
+            return Ok(PurgeCompanyFinanceResponse { data: None });
+        }
+
+        let action = ActionPerformed::new(
+            actor,
+            "finance.company_purged",
+            "company",
+            actor.company_id(),
+        )
+        .after(json!({
+            "accounts": counts.accounts,
+            "transactions": counts.transactions,
+            "categories": counts.categories,
+            "titles": counts.titles,
+            "settlements": counts.settlements,
+            "contracts": counts.contracts,
+            "fixations": counts.fixations,
+            "contract_links": counts.contract_links,
+            "purchases": counts.purchases,
+            "sales": counts.sales,
+            "withdrawals": counts.withdrawals,
+            "input_purchases": counts.input_purchases,
+            "board_prices": counts.board_prices,
+            "freights": counts.freights,
+            "settings": counts.settings,
+        }));
+        let purged = self
+            .company_data
+            .purge(actor.company_id(), &action, &request.inbox)
+            .await?;
+
+        Ok(PurgeCompanyFinanceResponse {
+            data: purged.then_some(counts),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, inbox};
+    use crate::enterprise::value_objects::title_kind::TitleKind;
+
+    fn usecase(kit: &Kit) -> PurgeCompanyFinanceUseCase {
+        PurgeCompanyFinanceUseCase::new(kit.store.clone(), kit.store.clone())
+    }
+
+    #[tokio::test]
+    async fn purges_every_record_of_the_company_and_only_of_it() {
+        let kit = Kit::new();
+        let other = Kit::new();
+        kit.manual_title(TitleKind::Payable, "2026-04-10", 100);
+        kit.account("Caixa", 0);
+        other.account("Outra", 0);
+        other.store.seed(|_| {});
+
+        let counts = usecase(&kit)
+            .handle(
+                &kit.system(),
+                PurgeCompanyFinanceRequest {
+                    inbox: inbox("finance.CompanyPurged"),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert_eq!(counts.accounts, 1);
+        assert_eq!(counts.titles, 1);
+        assert_eq!(counts.categories, 11);
+        let state = kit.store.state();
+        assert!(state.accounts.is_empty() && state.titles.is_empty());
+        assert_eq!(state.actions[0].action, "finance.company_purged");
+        assert_eq!(other.store.state().accounts.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_company_without_data_records_only_the_event() {
+        let kit = Kit::new();
+
+        let response = usecase(&kit)
+            .handle(
+                &kit.system(),
+                PurgeCompanyFinanceRequest {
+                    inbox: inbox("finance.CompanyPurged"),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert!(kit.store.actions().is_empty());
+        assert_eq!(kit.store.state().inbox.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn only_the_system_purges() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    PurgeCompanyFinanceRequest {
+                        inbox: inbox("finance.CompanyPurged")
+                    }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("system"))
+        ));
+    }
+}

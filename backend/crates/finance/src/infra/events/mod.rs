@@ -1,8 +1,119 @@
+mod company_purged;
+mod movement_registered;
+mod purchase_rejected;
+
 use std::sync::Arc;
 
 use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
-pub fn subscribers(_pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
-    Vec::new()
+use crate::application::ports::harvest_catalog::HarvestCatalog;
+use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::product_catalog::ProductCatalog;
+use crate::application::ports::stock_directory::StockDirectory;
+use crate::application::ports::ticket_directory::TicketDirectory;
+use crate::application::usecases::Ports;
+use crate::application::usecases::company::purge::PurgeCompanyFinanceUseCase;
+use crate::application::usecases::movement::apply::ApplyMovementUseCase;
+use crate::application::usecases::purchase::reject::RejectPurchaseUseCase;
+use crate::infra::database::company_data_repository::PgCompanyDataRepository;
+use crate::infra::database::repositories;
+use company_purged::CompanyPurgedSubscriber;
+use movement_registered::MovementRegisteredSubscriber;
+use purchase_rejected::PurchaseRejectedSubscriber;
+
+pub fn subscribers(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    products: Arc<dyn ProductCatalog>,
+    harvests: Arc<dyn HarvestCatalog>,
+    tickets: Arc<dyn TicketDirectory>,
+    stock: Arc<dyn StockDirectory>,
+) -> Vec<Arc<dyn EventSubscriber>> {
+    let repositories = repositories(&pool);
+    let ports = Ports {
+        partners,
+        products,
+        harvests,
+        tickets,
+        stock,
+    };
+
+    vec![
+        Arc::new(MovementRegisteredSubscriber::new(
+            ApplyMovementUseCase::new(repositories.clone(), ports),
+        )),
+        Arc::new(PurchaseRejectedSubscriber::new(RejectPurchaseUseCase::new(
+            repositories.clone(),
+        ))),
+        Arc::new(CompanyPurgedSubscriber::new(
+            PurgeCompanyFinanceUseCase::new(
+                Arc::new(PgCompanyDataRepository::new(pool)),
+                repositories.unit_of_work,
+            ),
+        )),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
+    use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+    use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
+    use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
+
+    fn registered() -> Vec<Arc<dyn EventSubscriber>> {
+        let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
+        subscribers(
+            pool,
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(FakeProductCatalog::default()),
+            Arc::new(FakeHarvestCatalog::default()),
+            Arc::new(FakeTicketDirectory::default()),
+            Arc::new(FakeStockDirectory::default()),
+        )
+    }
+
+    #[tokio::test]
+    async fn registers_one_subscriber_per_event_finance_consumes() {
+        let registered: Vec<(&str, &str)> = registered()
+            .iter()
+            .map(|subscriber| (subscriber.name(), subscriber.event_type()))
+            .collect();
+
+        assert_eq!(
+            registered,
+            [
+                ("finance.MovementRegistered", "MovementRegistered"),
+                ("finance.PurchaseRejected", "PurchaseRejected"),
+                ("finance.CompanyPurged", "CompanyPurged"),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_payload_that_does_not_decode_fails_with_a_fixed_text() {
+        use shared_kernel::events::{EventEnvelope, UserPurged};
+
+        for subscriber in registered() {
+            let envelope = EventEnvelope {
+                event_type: subscriber.event_type().to_string(),
+                ..EventEnvelope::new(
+                    &shared_kernel::Caller::system(None),
+                    &UserPurged {
+                        user_id: uuid::Uuid::now_v7(),
+                    },
+                )
+            };
+
+            let error = subscriber.handle(&envelope).await.unwrap_err().to_string();
+
+            assert_eq!(
+                error,
+                format!("could not decode the {} payload", subscriber.event_type())
+            );
+        }
+    }
 }

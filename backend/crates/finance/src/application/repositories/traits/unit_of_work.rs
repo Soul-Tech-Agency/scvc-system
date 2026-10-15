@@ -1,0 +1,89 @@
+use async_trait::async_trait;
+use shared_kernel::RepositoryError;
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+
+use crate::enterprise::entities::account::Account;
+use crate::enterprise::entities::board_price::BoardPrice;
+use crate::enterprise::entities::category::Category;
+use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::contract_link::ContractLink;
+use crate::enterprise::entities::fixation::Fixation;
+use crate::enterprise::entities::freight::Freight;
+use crate::enterprise::entities::input_purchase::InputPurchase;
+use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::entities::settings::Settings;
+use crate::enterprise::entities::settlement::Settlement;
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::transaction::Transaction;
+use crate::enterprise::entities::withdrawal::Withdrawal;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stored<T> {
+    New(T),
+    Changed(T),
+}
+
+impl<T> Stored<T> {
+    #[cfg(test)]
+    pub fn entity(&self) -> &T {
+        match self {
+            Stored::New(entity) | Stored::Changed(entity) => entity,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsChange {
+    pub before: Settings,
+    pub after: Settings,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Changes {
+    pub accounts: Vec<Stored<Account>>,
+    pub purged_accounts: Vec<Account>,
+    pub transactions: Vec<Stored<Transaction>>,
+    pub categories: Vec<Stored<Category>>,
+    pub titles: Vec<Stored<Title>>,
+    pub purged_titles: Vec<Title>,
+    pub settlements: Vec<Stored<Settlement>>,
+    pub board_prices: Vec<BoardPrice>,
+    pub deleted_board_prices: Vec<BoardPrice>,
+    pub settings: Option<SettingsChange>,
+    pub contracts: Vec<Stored<Contract>>,
+    pub touched_contracts: Vec<Contract>,
+    pub fixations: Vec<Fixation>,
+    pub deleted_fixations: Vec<Fixation>,
+    pub links: Vec<Stored<ContractLink>>,
+    pub deleted_links: Vec<ContractLink>,
+    pub purchases: Vec<Stored<Purchase>>,
+    pub sales: Vec<Stored<Sale>>,
+    pub withdrawals: Vec<Stored<Withdrawal>>,
+    pub input_purchases: Vec<Stored<InputPurchase>>,
+    pub freights: Vec<Stored<Freight>>,
+    pub actions: Vec<ActionPerformed>,
+    pub events: Vec<EventEnvelope>,
+    pub inbox: Option<InboxEntry>,
+}
+
+impl Changes {
+    pub fn audited(action: ActionPerformed) -> Self {
+        Self {
+            actions: vec![action],
+            ..Self::default()
+        }
+    }
+
+    pub fn received(inbox: InboxEntry) -> Self {
+        Self {
+            inbox: Some(inbox),
+            ..Self::default()
+        }
+    }
+}
+
+#[async_trait]
+pub trait UnitOfWork: Send + Sync {
+    async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError>;
+}

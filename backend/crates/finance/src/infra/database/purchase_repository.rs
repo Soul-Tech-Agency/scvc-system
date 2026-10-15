@@ -1,0 +1,173 @@
+use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::corrupt;
+use crate::application::repositories::traits::purchase_repository::{
+    PurchaseFilter, PurchaseRepository,
+};
+use crate::enterprise::entities::purchase::{Purchase, PurchaseItem, PurchaseRecord, SpotPrice};
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+
+macro_rules! select_purchases {
+    () => {
+        "SELECT p.id, p.company_id, p.producer_id, p.product_id, p.quantity, p.purchased_on,
+                p.harvest_id, p.contract_id, p.status, p.stock_movement_id, p.rejection_code,
+                p.version, p.created_at,
+                sp.board_price_id AS spot_board_price_id, sp.board_price AS spot_board_price,
+                sp.premium AS spot_premium,
+                i.quantity AS item_quantity, i.price_per_sack AS item_price_per_sack,
+                i.board_price_id AS item_board_price_id, i.value AS item_value
+         FROM finance.purchases p
+         JOIN finance.purchase_items i ON i.purchase_id = p.id AND i.line = 1
+         LEFT JOIN finance.purchase_spot_prices sp ON sp.purchase_id = p.id"
+    };
+}
+
+macro_rules! filter_purchases {
+    () => {
+        " WHERE p.company_id = $1
+            AND ($2::uuid IS NULL OR p.producer_id = $2)
+            AND ($3::uuid IS NULL OR p.product_id = $3)
+            AND ($4::uuid IS NULL OR p.harvest_id = $4)
+            AND ($5::text IS NULL OR p.status = $5)
+            AND ($6::date IS NULL OR p.purchased_on >= $6)
+            AND ($7::date IS NULL OR p.purchased_on <= $7)
+            AND ($8::uuid IS NULL OR p.contract_id = $8)"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct PurchaseRow {
+    id: Uuid,
+    company_id: Uuid,
+    producer_id: Uuid,
+    product_id: Uuid,
+    quantity: i64,
+    purchased_on: NaiveDate,
+    harvest_id: Option<Uuid>,
+    contract_id: Option<Uuid>,
+    status: String,
+    stock_movement_id: Option<Uuid>,
+    rejection_code: Option<String>,
+    version: i64,
+    created_at: DateTime<Utc>,
+    spot_board_price_id: Option<Uuid>,
+    spot_board_price: Option<i64>,
+    spot_premium: Option<i64>,
+    item_quantity: i64,
+    item_price_per_sack: Option<i64>,
+    item_board_price_id: Option<Uuid>,
+    item_value: Option<i64>,
+}
+
+impl PurchaseRow {
+    fn into_purchase(self) -> Result<Purchase, RepositoryError> {
+        let spot_price = match (
+            self.spot_board_price_id,
+            self.spot_board_price,
+            self.spot_premium,
+        ) {
+            (Some(id), Some(price), Some(premium)) => {
+                Some(SpotPrice::new(id, price, premium).map_err(corrupt)?)
+            }
+            _ => None,
+        };
+        Purchase::restore(PurchaseRecord {
+            id: self.id,
+            company_id: self.company_id,
+            producer_id: self.producer_id,
+            product_id: self.product_id,
+            quantity: self.quantity,
+            purchased_on: self.purchased_on,
+            harvest_id: self.harvest_id,
+            spot_price,
+            contract_id: self.contract_id,
+            item: PurchaseItem::restore(
+                self.item_quantity,
+                self.item_price_per_sack,
+                self.item_board_price_id,
+                self.item_value,
+            )
+            .map_err(corrupt)?,
+            status: self.status.parse::<CommercialStatus>().map_err(corrupt)?,
+            stock_movement_id: self.stock_movement_id,
+            rejection_code: self.rejection_code,
+            version: self.version,
+            created_at: self.created_at,
+        })
+        .map_err(corrupt)
+    }
+}
+
+pub struct PgPurchaseRepository {
+    pool: PgPool,
+}
+
+impl PgPurchaseRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl PurchaseRepository for PgPurchaseRepository {
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Purchase>, RepositoryError> {
+        sqlx::query_as::<_, PurchaseRow>(concat!(
+            select_purchases!(),
+            " WHERE p.company_id = $1 AND p.id = $2"
+        ))
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(PurchaseRow::into_purchase)
+        .transpose()
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &PurchaseFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Purchase>, RepositoryError> {
+        let status = filter.status.map(|status| status.as_str());
+        let items = sqlx::query_as::<_, PurchaseRow>(concat!(
+            select_purchases!(),
+            filter_purchases!(),
+            " ORDER BY p.purchased_on DESC, p.created_at DESC, p.id DESC LIMIT $9 OFFSET $10"
+        ))
+        .bind(company_id)
+        .bind(filter.producer_id)
+        .bind(filter.product_id)
+        .bind(filter.harvest_id)
+        .bind(status)
+        .bind(filter.period.from())
+        .bind(filter.period.to())
+        .bind(filter.contract_id)
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(PurchaseRow::into_purchase)
+        .collect::<Result<_, _>>()?;
+        let total: i64 = sqlx::query_scalar(concat!(
+            "SELECT count(*) FROM finance.purchases p",
+            filter_purchases!()
+        ))
+        .bind(company_id)
+        .bind(filter.producer_id)
+        .bind(filter.product_id)
+        .bind(filter.harvest_id)
+        .bind(status)
+        .bind(filter.period.from())
+        .bind(filter.period.to())
+        .bind(filter.contract_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Page { items, total })
+    }
+}

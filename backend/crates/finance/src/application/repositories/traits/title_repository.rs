@@ -1,0 +1,80 @@
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use chrono::NaiveDate;
+use shared_kernel::{DomainError, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::period::DatePeriod;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleStatusFilter {
+    Open,
+    Overdue,
+    Settled,
+}
+
+impl std::str::FromStr for TitleStatusFilter {
+    type Err = DomainError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "open" => Ok(TitleStatusFilter::Open),
+            "overdue" => Ok(TitleStatusFilter::Overdue),
+            "settled" => Ok(TitleStatusFilter::Settled),
+            _ => Err(DomainError::Invalid {
+                field: "status",
+                message: "Situação inválida: use open, overdue ou settled.".to_string(),
+            }),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TitleFilter {
+    pub kind: Option<TitleKind>,
+    pub partner_id: Option<Uuid>,
+    pub category_id: Option<Uuid>,
+    pub status: Option<TitleStatusFilter>,
+    pub due: DatePeriod,
+    pub origin: Option<TitleOriginKind>,
+    pub origin_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitlePage {
+    pub items: Vec<Title>,
+    pub total: i64,
+    pub open_amount: i64,
+    pub overdue_amount: i64,
+}
+
+#[async_trait]
+pub trait TitleRepository: Send + Sync {
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Title>, RepositoryError>;
+
+    async fn find_any(&self, company_id: Uuid, id: Uuid) -> Result<Option<Title>, RepositoryError>;
+
+    async fn by_origins(
+        &self,
+        company_id: Uuid,
+        origins: &[TitleOrigin],
+    ) -> Result<Vec<Title>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &TitleFilter,
+        today: NaiveDate,
+        page: &PageRequest,
+    ) -> Result<TitlePage, RepositoryError>;
+
+    async fn origin_statuses(
+        &self,
+        company_id: Uuid,
+        origins: &[TitleOrigin],
+    ) -> Result<HashMap<Uuid, String>, RepositoryError>;
+}

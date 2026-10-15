@@ -1,0 +1,147 @@
+use chrono::NaiveDate;
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use uuid::Uuid;
+
+use super::label_ids;
+use crate::application::repositories::traits::sale_repository::SaleFilter;
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
+use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::value_objects::period::DatePeriod;
+
+pub struct ListSalesRequest {
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+    pub buyer_id: Option<Uuid>,
+    pub product_id: Option<Uuid>,
+    pub harvest_id: Option<Uuid>,
+    pub status: Option<String>,
+    pub from: Option<NaiveDate>,
+    pub to: Option<NaiveDate>,
+    pub contract_id: Option<Uuid>,
+    pub ticket_id: Option<Uuid>,
+    pub movement_id: Option<Uuid>,
+}
+
+pub struct ListSalesResponse {
+    pub data: Vec<Sale>,
+    pub meta: PageMeta,
+    pub labels: Labels,
+}
+
+pub struct ListSalesUseCase {
+    repositories: Repositories,
+    ports: Ports,
+}
+
+impl ListSalesUseCase {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: ListSalesRequest,
+    ) -> Result<ListSalesResponse, UseCaseError> {
+        actor.require("sale:read")?;
+        let page = page(request.page, request.per_page)?;
+        let filter = SaleFilter {
+            buyer_id: request.buyer_id,
+            product_id: request.product_id,
+            harvest_id: request.harvest_id,
+            status: parse(request.status.as_deref())?,
+            period: DatePeriod::new(request.from, request.to)?,
+            contract_id: request.contract_id,
+            ticket_id: request.ticket_id,
+            movement_id: request.movement_id,
+        };
+
+        let sales = self
+            .repositories
+            .sales
+            .list(actor.company_id(), &filter, &page)
+            .await?;
+        let labels = load_labels(
+            &self.repositories,
+            &self.ports,
+            actor.company_id(),
+            label_ids(sales.items.iter()),
+        )
+        .await?;
+
+        Ok(ListSalesResponse {
+            meta: PageMeta::new(&page, sales.total),
+            data: sales.items,
+            labels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::Kit;
+
+    fn request() -> ListSalesRequest {
+        ListSalesRequest {
+            page: None,
+            per_page: None,
+            buyer_id: None,
+            product_id: None,
+            harvest_id: None,
+            status: None,
+            from: None,
+            to: None,
+            contract_id: None,
+            ticket_id: None,
+            movement_id: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn filters_by_the_movement_and_the_buyer() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        kit.sale(kit.producer, 100, "2026-03-11T15:00:00Z");
+        let usecase = ListSalesUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let by_movement = usecase
+            .handle(
+                &kit.member(&["sale:read"]),
+                ListSalesRequest {
+                    movement_id: Some(sale.movement_id()),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+        let by_buyer = usecase
+            .handle(
+                &kit.owner(),
+                ListSalesRequest {
+                    buyer_id: Some(kit.buyer),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(by_movement.data, std::slice::from_ref(&sale));
+        assert_eq!(by_buyer.data, [sale]);
+    }
+
+    #[tokio::test]
+    async fn requires_sale_read() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            ListSalesUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.member(&[]), request())
+                .await,
+            Err(UseCaseError::Forbidden("sale:read"))
+        ));
+    }
+}

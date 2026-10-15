@@ -1,0 +1,58 @@
+use async_trait::async_trait;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::transaction::Transaction;
+use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::period::DatePeriod;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransactionEntry {
+    pub transaction: Transaction,
+    pub balance_after: i64,
+    pub category_id: Option<Uuid>,
+    pub title_id: Option<Uuid>,
+    pub counterpart_account_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TransactionFilter {
+    pub account_id: Option<Uuid>,
+    pub period: DatePeriod,
+    pub direction: Option<CashDirection>,
+    pub category_id: Option<Uuid>,
+}
+
+#[async_trait]
+pub trait TransactionRepository: Send + Sync {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Transaction>, RepositoryError>;
+
+    async fn entry(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TransactionEntry>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &TransactionFilter,
+        page: &PageRequest,
+    ) -> Result<Page<TransactionEntry>, RepositoryError>;
+
+    async fn of_transfer(
+        &self,
+        company_id: Uuid,
+        transfer_id: Uuid,
+    ) -> Result<Vec<Transaction>, RepositoryError>;
+
+    async fn of_settlement(
+        &self,
+        company_id: Uuid,
+        settlement_id: Uuid,
+    ) -> Result<Option<Transaction>, RepositoryError>;
+}

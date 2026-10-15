@@ -1,0 +1,90 @@
+pub mod get;
+pub mod list;
+pub mod purge;
+pub mod register;
+pub mod remove;
+pub mod update;
+
+use chrono::NaiveDate;
+use serde_json::json;
+use shared_kernel::{RepositoryError, UseCaseError};
+
+use crate::application::usecases::LabelIds;
+use crate::enterprise::entities::settlement::Settlement;
+use crate::enterprise::entities::title::{InstallmentDraft, Title};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InstallmentInput {
+    pub due_on: NaiveDate,
+    pub amount: i64,
+}
+
+impl InstallmentInput {
+    pub fn draft(&self) -> InstallmentDraft {
+        InstallmentDraft {
+            due_on: self.due_on,
+            amount: self.amount,
+        }
+    }
+}
+
+pub fn drafts(installments: &[InstallmentInput]) -> Vec<InstallmentDraft> {
+    installments.iter().map(InstallmentInput::draft).collect()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitleView {
+    pub title: Title,
+    pub settlements: Vec<Settlement>,
+}
+
+pub fn check_version(title: &Title, version: Option<i64>) -> Result<(), UseCaseError> {
+    match version {
+        Some(version) if version != title.version() => Err(UseCaseError::Repository(
+            RepositoryError::Conflict("finance.titles".to_string()),
+        )),
+        _ => Ok(()),
+    }
+}
+
+pub fn title_json(title: &Title) -> serde_json::Value {
+    json!({
+        "id": title.id(),
+        "company_id": title.company_id(),
+        "kind": title.kind().as_str(),
+        "partner_id": title.partner_id(),
+        "description": title.description(),
+        "category_id": title.category_id(),
+        "origin": title.origin().kind().as_str(),
+        "origin_id": title.origin().id(),
+        "installments": title
+            .installments()
+            .iter()
+            .map(|installment| json!({
+                "number": installment.number(),
+                "due_on": installment.due_on(),
+                "amount": installment.amount(),
+                "settled": installment.settled(),
+            }))
+            .collect::<Vec<_>>(),
+        "created_at": title.created_at(),
+        "deleted_at": title.deleted_at(),
+    })
+}
+
+pub fn label_ids<'a>(
+    titles: impl Iterator<Item = &'a Title>,
+    settlements: &[Settlement],
+) -> LabelIds {
+    let mut ids = LabelIds::default();
+    for title in titles {
+        ids.partners.push(title.partner_id());
+        ids.categories.push(title.category_id());
+        if title.is_generated() {
+            ids.origin_statuses.push(title.origin());
+        }
+    }
+    ids.accounts
+        .extend(settlements.iter().map(Settlement::account_id));
+    ids
+}

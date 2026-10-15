@@ -1,0 +1,63 @@
+use async_trait::async_trait;
+use chrono::NaiveDate;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::category::Category;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
+use crate::enterprise::value_objects::system_category::SystemCategory;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CategoryTotals {
+    pub category_id: Uuid,
+    pub due: i64,
+    pub done: i64,
+}
+
+#[async_trait]
+pub trait CategoryRepository: Send + Sync {
+    async fn ensure_defaults(
+        &self,
+        company_id: Uuid,
+        defaults: &[Category],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Category>, RepositoryError>;
+
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Category>, RepositoryError>;
+
+    async fn system(
+        &self,
+        company_id: Uuid,
+        key: SystemCategory,
+    ) -> Result<Option<Category>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        kind: Option<CategoryKind>,
+        page: &PageRequest,
+    ) -> Result<Page<Category>, RepositoryError>;
+
+    async fn name_taken(
+        &self,
+        company_id: Uuid,
+        name: &str,
+        except: Option<Uuid>,
+    ) -> Result<bool, RepositoryError>;
+
+    async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError>;
+
+    async fn report(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<CategoryTotals>, RepositoryError>;
+}

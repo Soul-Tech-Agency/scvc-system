@@ -1,0 +1,289 @@
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::common::{FinanceState, TitleSummaryData};
+use super::title::{InstallmentBody, inputs};
+use crate::application::usecases::Labels;
+use crate::application::usecases::input_purchase::get::{
+    GetInputPurchaseRequest, GetInputPurchaseUseCase,
+};
+use crate::application::usecases::input_purchase::list::{
+    ListInputPurchasesRequest, ListInputPurchasesUseCase,
+};
+use crate::application::usecases::input_purchase::register::{
+    InputItemInput, PaidFromInput, RegisterInputPurchaseRequest, RegisterInputPurchaseUseCase,
+};
+use crate::enterprise::entities::input_purchase::InputPurchase;
+
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+pub struct InputPurchaseItemBody {
+    product_id: Uuid,
+    #[schema(example = 2_000_000)]
+    quantity: i64,
+    #[schema(example = 1_200_000)]
+    cost: i64,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+pub struct PaidFromBody {
+    account_id: Uuid,
+    #[schema(example = "2026-03-10")]
+    settled_on: NaiveDate,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RegisterInputPurchaseBody {
+    supplier_id: Uuid,
+    #[schema(example = "4521")]
+    invoice_number: Option<String>,
+    #[schema(example = "2026-03-10")]
+    purchased_on: NaiveDate,
+    category_id: Uuid,
+    items: Vec<InputPurchaseItemBody>,
+    installments: Option<Vec<InstallmentBody>>,
+    paid_from: Option<PaidFromBody>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InputPurchaseItemData {
+    product_id: Uuid,
+    #[schema(required = true, example = "Diesel S10")]
+    product_name: Option<String>,
+    #[schema(required = true, example = "fuel")]
+    product_category: Option<String>,
+    #[schema(required = true, example = "diesel_s10")]
+    product_subcategory: Option<String>,
+    #[schema(required = true, example = "liter")]
+    product_unit: Option<String>,
+    quantity: i64,
+    cost: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InputPurchaseData {
+    id: Uuid,
+    supplier_id: Uuid,
+    #[schema(required = true, example = "Posto Estrada")]
+    supplier_name: Option<String>,
+    #[schema(required = true)]
+    invoice_number: Option<String>,
+    purchased_on: NaiveDate,
+    category_id: Uuid,
+    #[schema(required = true, example = "Combustível")]
+    category_name: Option<String>,
+    #[schema(example = "registered")]
+    status: String,
+    total: i64,
+    items: Vec<InputPurchaseItemData>,
+    #[serde(flatten)]
+    title: TitleSummaryData,
+    created_at: DateTime<Utc>,
+}
+
+impl InputPurchaseData {
+    fn new(purchase: &InputPurchase, labels: &Labels) -> Self {
+        Self {
+            id: purchase.id(),
+            supplier_id: purchase.supplier_id(),
+            supplier_name: labels.partner(purchase.supplier_id()).map(str::to_string),
+            invoice_number: purchase.invoice_number().map(str::to_string),
+            purchased_on: purchase.purchased_on(),
+            category_id: purchase.category_id(),
+            category_name: labels
+                .category(purchase.category_id())
+                .map(|category| category.name().to_string()),
+            status: purchase.status().as_str().to_string(),
+            total: purchase.total(),
+            items: purchase
+                .items()
+                .iter()
+                .map(|item| {
+                    let product = labels.product(item.product_id());
+                    InputPurchaseItemData {
+                        product_id: item.product_id(),
+                        product_name: product.map(|product| product.name.clone()),
+                        product_category: product.map(|product| product.category.clone()),
+                        product_subcategory: product
+                            .and_then(|product| product.subcategory.clone()),
+                        product_unit: product.map(|product| product.unit.clone()),
+                        quantity: item.quantity(),
+                        cost: item.cost(),
+                    }
+                })
+                .collect(),
+            title: TitleSummaryData::from_labels(labels, purchase.id()),
+            created_at: purchase.created_at(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InputPurchaseBody {
+    data: InputPurchaseData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InputPurchaseListBody {
+    data: Vec<InputPurchaseData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct InputPurchaseListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+    supplier_id: Option<Uuid>,
+    product_id: Option<Uuid>,
+    #[param(example = "registered")]
+    status: Option<String>,
+    #[param(example = "2026-03-01")]
+    from: Option<NaiveDate>,
+    #[param(example = "2026-03-31")]
+    to: Option<NaiveDate>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/input-purchases",
+    operation_id = "finance_input_purchase_register",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    request_body(
+        content = RegisterInputPurchaseBody,
+        description = "A purchase of supplies (no grain): the supplier, the items with their total costs, and either the payable's `installments` (adding up to the items' total) or `paid_from`, for one already paid (the payable is then settled on that date from that account)"
+    ),
+    responses(
+        (status = 201, description = "The input purchase and its payable; `inventory` then registers one entry per item in the company's own stock", body = InputPurchaseBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_purchase:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The supplier, a product, the category, or the account doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The category or the account was removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiJson(body): ApiJson<RegisterInputPurchaseBody>,
+) -> Result<(StatusCode, Json<InputPurchaseBody>), UseCaseError> {
+    let response =
+        RegisterInputPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                RegisterInputPurchaseRequest {
+                    supplier_id: body.supplier_id,
+                    invoice_number: body.invoice_number,
+                    purchased_on: body.purchased_on,
+                    category_id: body.category_id,
+                    items: body
+                        .items
+                        .iter()
+                        .map(|item| InputItemInput {
+                            product_id: item.product_id,
+                            quantity: item.quantity,
+                            cost: item.cost,
+                        })
+                        .collect(),
+                    installments: body.installments.map(inputs),
+                    paid_from: body.paid_from.map(|paid| PaidFromInput {
+                        account_id: paid.account_id,
+                        settled_on: paid.settled_on,
+                    }),
+                },
+            )
+            .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(InputPurchaseBody {
+            data: InputPurchaseData::new(&response.data, &response.labels),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/input-purchases",
+    operation_id = "finance_input_purchase_list",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(InputPurchaseListQuery),
+    responses(
+        (status = 200, description = "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`", body = InputPurchaseListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_purchase:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page, status, or period (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<InputPurchaseListQuery>,
+) -> Result<Json<InputPurchaseListBody>, UseCaseError> {
+    let response =
+        ListInputPurchasesUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                ListInputPurchasesRequest {
+                    page: query.page,
+                    per_page: query.per_page,
+                    supplier_id: query.supplier_id,
+                    product_id: query.product_id,
+                    status: query.status,
+                    from: query.from,
+                    to: query.to,
+                },
+            )
+            .await?;
+    Ok(Json(InputPurchaseListBody {
+        data: response
+            .data
+            .iter()
+            .map(|purchase| InputPurchaseData::new(purchase, &response.labels))
+            .collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/input-purchases/{id}",
+    operation_id = "finance_input_purchase_get",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The input purchase's id")),
+    responses(
+        (status = 200, description = "The input purchase, with its items and its payable", body = InputPurchaseBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_purchase:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such input purchase in the company (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<InputPurchaseBody>, UseCaseError> {
+    let response =
+        GetInputPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(&actor, GetInputPurchaseRequest { id })
+            .await?;
+    Ok(Json(InputPurchaseBody {
+        data: InputPurchaseData::new(&response.data, &response.labels),
+    }))
+}

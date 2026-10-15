@@ -1,0 +1,1290 @@
+use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{RepositoryError, inbox, outbox};
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use super::{INBOX, conflict, write_error};
+use crate::application::repositories::traits::unit_of_work::{
+    Changes, SettingsChange, Stored, UnitOfWork,
+};
+use crate::enterprise::entities::account::Account;
+use crate::enterprise::entities::board_price::BoardPrice;
+use crate::enterprise::entities::category::Category;
+use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::contract_link::ContractLink;
+use crate::enterprise::entities::fixation::Fixation;
+use crate::enterprise::entities::freight::Freight;
+use crate::enterprise::entities::input_purchase::InputPurchase;
+use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::entities::settlement::Settlement;
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::transaction::Transaction;
+use crate::enterprise::entities::withdrawal::Withdrawal;
+
+type StoredAccount = (String, i64, NaiveDate, Option<DateTime<Utc>>, i64);
+
+pub struct PgUnitOfWork {
+    pool: PgPool,
+}
+
+impl PgUnitOfWork {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+fn expect_one(affected: u64, table: &str) -> Result<(), RepositoryError> {
+    if affected == 1 {
+        Ok(())
+    } else {
+        Err(conflict(table))
+    }
+}
+
+async fn touch_contract(
+    conn: &mut PgConnection,
+    contract: &Contract,
+) -> Result<(), RepositoryError> {
+    let updated = sqlx::query(
+        "UPDATE finance.contracts SET version = version + 1
+         WHERE id = $1 AND company_id = $2 AND version = $3",
+    )
+    .bind(contract.id())
+    .bind(contract.company_id())
+    .bind(contract.version())
+    .execute(&mut *conn)
+    .await?;
+    expect_one(updated.rows_affected(), "contracts")
+}
+
+async fn write_category(
+    conn: &mut PgConnection,
+    change: &Stored<Category>,
+) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(category) => {
+            sqlx::query(
+                "INSERT INTO finance.categories
+                   (id, company_id, name, kind, system_key, created_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            )
+            .bind(category.id())
+            .bind(category.company_id())
+            .bind(category.name())
+            .bind(category.kind().as_str())
+            .bind(category.system_key().map(|key| key.as_str()))
+            .bind(category.created_at())
+            .bind(category.deleted_at())
+            .execute(&mut *conn)
+            .await?;
+        }
+        Stored::Changed(category) => {
+            let stored: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
+                "SELECT deleted_at FROM finance.categories
+                 WHERE id = $1 AND company_id = $2 FOR UPDATE",
+            )
+            .bind(category.id())
+            .bind(category.company_id())
+            .fetch_optional(&mut *conn)
+            .await?;
+            let Some(stored) = stored else {
+                return Err(conflict("categories"));
+            };
+            if stored.is_none() && category.is_removed() {
+                let in_use: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (
+                       SELECT 1 FROM finance.titles WHERE category_id = $1 AND deleted_at IS NULL)
+                     OR EXISTS (
+                       SELECT 1 FROM finance.transactions WHERE category_id = $1 AND deleted_at IS NULL)",
+                )
+                .bind(category.id())
+                .fetch_one(&mut *conn)
+                .await?;
+                if in_use {
+                    return Err(conflict("titles"));
+                }
+            }
+            sqlx::query(
+                "UPDATE finance.categories SET name = $3, deleted_at = $4
+                 WHERE id = $1 AND company_id = $2",
+            )
+            .bind(category.id())
+            .bind(category.company_id())
+            .bind(category.name())
+            .bind(category.deleted_at())
+            .execute(&mut *conn)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+async fn require_live_category(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    category_id: Uuid,
+) -> Result<(), RepositoryError> {
+    let stored: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
+        "SELECT deleted_at FROM finance.categories WHERE id = $1 AND company_id = $2 FOR SHARE",
+    )
+    .bind(category_id)
+    .bind(company_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    match stored {
+        Some(None) => Ok(()),
+        _ => Err(conflict("categories")),
+    }
+}
+
+async fn write_bank(conn: &mut PgConnection, account: &Account) -> Result<(), RepositoryError> {
+    sqlx::query("DELETE FROM finance.bank_accounts WHERE account_id = $1")
+        .bind(account.id())
+        .execute(&mut *conn)
+        .await?;
+    if let Some(bank) = account.bank() {
+        sqlx::query(
+            "INSERT INTO finance.bank_accounts (account_id, bank_code, branch, number)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(account.id())
+        .bind(bank.bank_code())
+        .bind(bank.branch())
+        .bind(bank.number())
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn write_account(
+    conn: &mut PgConnection,
+    change: &Stored<Account>,
+) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(account) => {
+            sqlx::query(
+                "INSERT INTO finance.accounts
+                   (id, company_id, name, kind, opening_balance, opening_on, version, created_at,
+                    deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            )
+            .bind(account.id())
+            .bind(account.company_id())
+            .bind(account.name())
+            .bind(account.kind().as_str())
+            .bind(account.opening_balance())
+            .bind(account.opening_on())
+            .bind(account.version())
+            .bind(account.created_at())
+            .bind(account.deleted_at())
+            .execute(&mut *conn)
+            .await?;
+            write_bank(conn, account).await
+        }
+        Stored::Changed(account) => {
+            let stored: Option<StoredAccount> = sqlx::query_as(
+                "SELECT kind, opening_balance, opening_on, deleted_at, version
+                     FROM finance.accounts WHERE id = $1 AND company_id = $2 FOR UPDATE",
+            )
+            .bind(account.id())
+            .bind(account.company_id())
+            .fetch_optional(&mut *conn)
+            .await?;
+            let Some((kind, opening_balance, opening_on, deleted_at, version)) = stored else {
+                return Err(conflict("accounts"));
+            };
+            if version != account.version() {
+                return Err(conflict("accounts"));
+            }
+            let reshaped = kind != account.kind().as_str()
+                || opening_balance != account.opening_balance()
+                || opening_on != account.opening_on();
+            if reshaped || (deleted_at.is_none() && account.is_removed()) {
+                let (has_transactions, movement): (bool, i64) = sqlx::query_as(
+                    "SELECT count(*) > 0,
+                            COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END)
+                              FILTER (WHERE deleted_at IS NULL), 0)::bigint
+                     FROM finance.transactions WHERE account_id = $1",
+                )
+                .bind(account.id())
+                .fetch_one(&mut *conn)
+                .await?;
+                if reshaped && has_transactions {
+                    return Err(conflict("transactions"));
+                }
+                if deleted_at.is_none()
+                    && account.is_removed()
+                    && account.opening_balance() + movement != 0
+                {
+                    return Err(conflict("transactions"));
+                }
+            }
+            sqlx::query(
+                "UPDATE finance.accounts
+                 SET name = $3, kind = $4, opening_balance = $5, opening_on = $6, deleted_at = $7,
+                     version = version + 1
+                 WHERE id = $1 AND company_id = $2",
+            )
+            .bind(account.id())
+            .bind(account.company_id())
+            .bind(account.name())
+            .bind(account.kind().as_str())
+            .bind(account.opening_balance())
+            .bind(account.opening_on())
+            .bind(account.deleted_at())
+            .execute(&mut *conn)
+            .await?;
+            write_bank(conn, account).await
+        }
+    }
+}
+
+async fn purge_account(conn: &mut PgConnection, account: &Account) -> Result<(), RepositoryError> {
+    let deleted = sqlx::query("DELETE FROM finance.accounts WHERE id = $1 AND company_id = $2")
+        .bind(account.id())
+        .bind(account.company_id())
+        .execute(&mut *conn)
+        .await
+        .map_err(write_error)?;
+    expect_one(deleted.rows_affected(), "accounts")
+}
+
+async fn write_transaction(
+    conn: &mut PgConnection,
+    change: &Stored<Transaction>,
+) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(transaction) => {
+            let account: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
+                "SELECT deleted_at FROM finance.accounts
+                 WHERE id = $1 AND company_id = $2 FOR SHARE",
+            )
+            .bind(transaction.account_id())
+            .bind(transaction.company_id())
+            .fetch_optional(&mut *conn)
+            .await?;
+            if account != Some(None) {
+                return Err(conflict("accounts"));
+            }
+            if let Some(category_id) = transaction.origin().category_id() {
+                require_live_category(conn, transaction.company_id(), category_id).await?;
+            }
+            sqlx::query(
+                "INSERT INTO finance.transactions
+                   (id, company_id, account_id, direction, amount, occurred_on, description,
+                    origin, origin_id, category_id, created_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+            )
+            .bind(transaction.id())
+            .bind(transaction.company_id())
+            .bind(transaction.account_id())
+            .bind(transaction.direction().as_str())
+            .bind(transaction.amount())
+            .bind(transaction.occurred_on())
+            .bind(transaction.description())
+            .bind(transaction.origin().as_str())
+            .bind(transaction.origin().origin_id())
+            .bind(transaction.origin().category_id())
+            .bind(transaction.created_at())
+            .bind(transaction.deleted_at())
+            .execute(&mut *conn)
+            .await
+            .map_err(write_error)?;
+        }
+        Stored::Changed(transaction) => {
+            let updated = sqlx::query(
+                "UPDATE finance.transactions SET deleted_at = $3
+                 WHERE id = $1 AND company_id = $2",
+            )
+            .bind(transaction.id())
+            .bind(transaction.company_id())
+            .bind(transaction.deleted_at())
+            .execute(&mut *conn)
+            .await?;
+            expect_one(updated.rows_affected(), "transactions")?;
+        }
+    }
+    Ok(())
+}
+
+async fn insert_installments(
+    conn: &mut PgConnection,
+    title: &Title,
+) -> Result<(), RepositoryError> {
+    let installments = title.installments();
+    let numbers: Vec<i16> = installments
+        .iter()
+        .map(|installment| installment.number())
+        .collect();
+    let due: Vec<NaiveDate> = installments
+        .iter()
+        .map(|installment| installment.due_on())
+        .collect();
+    let amounts: Vec<i64> = installments
+        .iter()
+        .map(|installment| installment.amount())
+        .collect();
+    let settled: Vec<i64> = installments
+        .iter()
+        .map(|installment| installment.settled())
+        .collect();
+    sqlx::query(
+        "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
+         SELECT $1, number, due_on, amount, settled
+         FROM unnest($2::smallint[], $3::date[], $4::bigint[], $5::bigint[])
+           AS installment (number, due_on, amount, settled)",
+    )
+    .bind(title.id())
+    .bind(&numbers)
+    .bind(&due)
+    .bind(&amounts)
+    .bind(&settled)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+async fn write_title(
+    conn: &mut PgConnection,
+    change: &Stored<Title>,
+) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(title) => {
+            require_live_category(conn, title.company_id(), title.category_id()).await?;
+            sqlx::query(
+                "INSERT INTO finance.titles
+                   (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+                    version, created_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            )
+            .bind(title.id())
+            .bind(title.company_id())
+            .bind(title.kind().as_str())
+            .bind(title.partner_id())
+            .bind(title.description())
+            .bind(title.category_id())
+            .bind(title.origin().kind().as_str())
+            .bind(title.origin().id())
+            .bind(title.version())
+            .bind(title.created_at())
+            .bind(title.deleted_at())
+            .execute(&mut *conn)
+            .await?;
+            insert_installments(conn, title).await
+        }
+        Stored::Changed(title) => {
+            if !title.is_removed() {
+                let stored: Option<Uuid> = sqlx::query_scalar(
+                    "SELECT category_id FROM finance.titles WHERE id = $1 AND company_id = $2",
+                )
+                .bind(title.id())
+                .bind(title.company_id())
+                .fetch_optional(&mut *conn)
+                .await?;
+                if stored.is_some_and(|stored| stored != title.category_id()) {
+                    require_live_category(conn, title.company_id(), title.category_id()).await?;
+                }
+            }
+            let updated = sqlx::query(
+                "UPDATE finance.titles
+                 SET description = $4, category_id = $5, partner_id = $6, deleted_at = $7,
+                     version = version + 1
+                 WHERE id = $1 AND company_id = $2 AND version = $3",
+            )
+            .bind(title.id())
+            .bind(title.company_id())
+            .bind(title.version())
+            .bind(title.description())
+            .bind(title.category_id())
+            .bind(title.partner_id())
+            .bind(title.deleted_at())
+            .execute(&mut *conn)
+            .await
+            .map_err(write_error)?;
+            expect_one(updated.rows_affected(), "titles")?;
+            sqlx::query("DELETE FROM finance.installments WHERE title_id = $1")
+                .bind(title.id())
+                .execute(&mut *conn)
+                .await?;
+            insert_installments(conn, title).await
+        }
+    }
+}
+
+async fn purge_title(conn: &mut PgConnection, title: &Title) -> Result<(), RepositoryError> {
+    let deleted = sqlx::query(
+        "DELETE FROM finance.titles t
+         WHERE t.id = $1 AND t.company_id = $2
+           AND NOT EXISTS (
+             SELECT 1 FROM finance.settlements s WHERE s.title_id = t.id AND s.deleted_at IS NULL)",
+    )
+    .bind(title.id())
+    .bind(title.company_id())
+    .execute(&mut *conn)
+    .await?;
+    expect_one(deleted.rows_affected(), "titles")
+}
+
+async fn write_settlement(
+    conn: &mut PgConnection,
+    change: &Stored<Settlement>,
+) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(settlement) => {
+            sqlx::query(
+                "INSERT INTO finance.settlements
+                   (id, company_id, title_id, installment_number, account_id, amount, interest,
+                    discount, settled_on, created_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            )
+            .bind(settlement.id())
+            .bind(settlement.company_id())
+            .bind(settlement.title_id())
+            .bind(settlement.installment_number())
+            .bind(settlement.account_id())
+            .bind(settlement.amount())
+            .bind(settlement.interest())
+            .bind(settlement.discount())
+            .bind(settlement.settled_on())
+            .bind(settlement.created_at())
+            .bind(settlement.deleted_at())
+            .execute(&mut *conn)
+            .await
+            .map_err(write_error)?;
+        }
+        Stored::Changed(settlement) => {
+            let updated = sqlx::query(
+                "UPDATE finance.settlements SET deleted_at = $3 WHERE id = $1 AND company_id = $2",
+            )
+            .bind(settlement.id())
+            .bind(settlement.company_id())
+            .bind(settlement.deleted_at())
+            .execute(&mut *conn)
+            .await?;
+            expect_one(updated.rows_affected(), "settlements")?;
+        }
+    }
+    Ok(())
+}
+
+async fn insert_board_price(
+    conn: &mut PgConnection,
+    entry: &BoardPrice,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO finance.board_prices
+           (id, company_id, product_id, effective_at, price_per_sack, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(entry.id())
+    .bind(entry.company_id())
+    .bind(entry.product_id())
+    .bind(entry.effective_at())
+    .bind(entry.price_per_sack())
+    .bind(entry.created_at())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+async fn delete_board_price(
+    conn: &mut PgConnection,
+    entry: &BoardPrice,
+) -> Result<(), RepositoryError> {
+    let deleted = sqlx::query("DELETE FROM finance.board_prices WHERE id = $1 AND company_id = $2")
+        .bind(entry.id())
+        .bind(entry.company_id())
+        .execute(&mut *conn)
+        .await
+        .map_err(write_error)?;
+    expect_one(deleted.rows_affected(), "board_prices")
+}
+
+async fn write_settings(
+    conn: &mut PgConnection,
+    change: &SettingsChange,
+) -> Result<(), RepositoryError> {
+    let (before, after) = (&change.before, &change.after);
+    sqlx::query(
+        "INSERT INTO finance.settings
+           (company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (company_id) DO UPDATE
+         SET withdrawal_markup_per_sack = CASE WHEN $4
+               THEN EXCLUDED.withdrawal_markup_per_sack
+               ELSE finance.settings.withdrawal_markup_per_sack END,
+             drying_cleaning_fee_per_sack = CASE WHEN $5
+               THEN EXCLUDED.drying_cleaning_fee_per_sack
+               ELSE finance.settings.drying_cleaning_fee_per_sack END",
+    )
+    .bind(after.company_id())
+    .bind(after.withdrawal_markup_per_sack())
+    .bind(after.drying_cleaning_fee_per_sack())
+    .bind(before.withdrawal_markup_per_sack() != after.withdrawal_markup_per_sack())
+    .bind(before.drying_cleaning_fee_per_sack() != after.drying_cleaning_fee_per_sack())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+async fn write_contract(
+    conn: &mut PgConnection,
+    change: &Stored<Contract>,
+) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(contract) => {
+            sqlx::query(
+                "INSERT INTO finance.contracts
+                   (id, company_id, kind, partner_id, product_id, harvest_id, quantity, pricing,
+                    price_per_sack, premium, payment_modality, payment_term_days, payment_due_on,
+                    delivery_from, delivery_until, notes, closed_at, version, created_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+                         $17, $18, $19, $20)",
+            )
+            .bind(contract.id())
+            .bind(contract.company_id())
+            .bind(contract.kind().as_str())
+            .bind(contract.partner_id())
+            .bind(contract.product_id())
+            .bind(contract.harvest_id())
+            .bind(contract.quantity())
+            .bind(contract.pricing().as_str())
+            .bind(contract.pricing().price_per_sack())
+            .bind(contract.premium())
+            .bind(contract.payment().modality().as_str())
+            .bind(contract.payment().term_days())
+            .bind(contract.payment().due_on())
+            .bind(contract.delivery_from())
+            .bind(contract.delivery_until())
+            .bind(contract.notes())
+            .bind(contract.closed_at())
+            .bind(contract.version())
+            .bind(contract.created_at())
+            .bind(contract.deleted_at())
+            .execute(&mut *conn)
+            .await?;
+        }
+        Stored::Changed(contract) => {
+            let updated = sqlx::query(
+                "UPDATE finance.contracts
+                 SET harvest_id = $4, quantity = $5, pricing = $6, price_per_sack = $7,
+                     premium = $8, payment_modality = $9, payment_term_days = $10,
+                     payment_due_on = $11, delivery_from = $12, delivery_until = $13, notes = $14,
+                     closed_at = $15, deleted_at = $16, version = version + 1
+                 WHERE id = $1 AND company_id = $2 AND version = $3",
+            )
+            .bind(contract.id())
+            .bind(contract.company_id())
+            .bind(contract.version())
+            .bind(contract.harvest_id())
+            .bind(contract.quantity())
+            .bind(contract.pricing().as_str())
+            .bind(contract.pricing().price_per_sack())
+            .bind(contract.premium())
+            .bind(contract.payment().modality().as_str())
+            .bind(contract.payment().term_days())
+            .bind(contract.payment().due_on())
+            .bind(contract.delivery_from())
+            .bind(contract.delivery_until())
+            .bind(contract.notes())
+            .bind(contract.closed_at())
+            .bind(contract.deleted_at())
+            .execute(&mut *conn)
+            .await?;
+            expect_one(updated.rows_affected(), "contracts")?;
+        }
+    }
+    Ok(())
+}
+
+async fn insert_fixation(
+    conn: &mut PgConnection,
+    fixation: &Fixation,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO finance.fixations
+           (id, company_id, contract_id, quantity, price_per_sack, fixed_on, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(fixation.id())
+    .bind(fixation.company_id())
+    .bind(fixation.contract_id())
+    .bind(fixation.quantity())
+    .bind(fixation.price_per_sack())
+    .bind(fixation.fixed_on())
+    .bind(fixation.created_at())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+async fn delete_fixation(
+    conn: &mut PgConnection,
+    fixation: &Fixation,
+) -> Result<(), RepositoryError> {
+    let deleted = sqlx::query(
+        "DELETE FROM finance.fixations f
+         WHERE f.id = $1 AND f.company_id = $2
+           AND NOT EXISTS (
+             SELECT 1 FROM finance.sale_items i JOIN finance.sales s ON s.id = i.sale_id
+             WHERE i.fixation_id = f.id AND s.status <> 'canceled')",
+    )
+    .bind(fixation.id())
+    .bind(fixation.company_id())
+    .execute(&mut *conn)
+    .await?;
+    expect_one(deleted.rows_affected(), "fixations")
+}
+
+async fn write_link(
+    conn: &mut PgConnection,
+    change: &Stored<ContractLink>,
+) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(link) => {
+            sqlx::query(
+                "INSERT INTO finance.contract_links
+                   (id, company_id, sale_contract_id, purchase_contract_id, quantity, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6)",
+            )
+            .bind(link.id())
+            .bind(link.company_id())
+            .bind(link.sale_contract_id())
+            .bind(link.purchase_contract_id())
+            .bind(link.quantity())
+            .bind(link.created_at())
+            .execute(&mut *conn)
+            .await?;
+        }
+        Stored::Changed(link) => {
+            let updated = sqlx::query(
+                "UPDATE finance.contract_links SET quantity = $3 WHERE id = $1 AND company_id = $2",
+            )
+            .bind(link.id())
+            .bind(link.company_id())
+            .bind(link.quantity())
+            .execute(&mut *conn)
+            .await?;
+            expect_one(updated.rows_affected(), "contract_links")?;
+        }
+    }
+    Ok(())
+}
+
+async fn delete_link(conn: &mut PgConnection, link: &ContractLink) -> Result<(), RepositoryError> {
+    sqlx::query("DELETE FROM finance.contract_links WHERE id = $1 AND company_id = $2")
+        .bind(link.id())
+        .bind(link.company_id())
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+async fn write_purchase_parts(
+    conn: &mut PgConnection,
+    purchase: &Purchase,
+) -> Result<(), RepositoryError> {
+    sqlx::query("DELETE FROM finance.purchase_spot_prices WHERE purchase_id = $1")
+        .bind(purchase.id())
+        .execute(&mut *conn)
+        .await?;
+    if let Some(spot) = purchase.spot_price() {
+        sqlx::query(
+            "INSERT INTO finance.purchase_spot_prices
+               (purchase_id, board_price_id, board_price, premium)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(purchase.id())
+        .bind(spot.board_price_id())
+        .bind(spot.board_price())
+        .bind(spot.premium())
+        .execute(&mut *conn)
+        .await
+        .map_err(write_error)?;
+    }
+    let item = purchase.item();
+    sqlx::query(
+        "INSERT INTO finance.purchase_items
+           (purchase_id, line, quantity, price_per_sack, board_price_id, value)
+         VALUES ($1, 1, $2, $3, $4, $5)
+         ON CONFLICT (purchase_id, line) DO UPDATE
+         SET quantity = EXCLUDED.quantity, price_per_sack = EXCLUDED.price_per_sack,
+             board_price_id = EXCLUDED.board_price_id, value = EXCLUDED.value",
+    )
+    .bind(purchase.id())
+    .bind(item.quantity())
+    .bind(item.price_per_sack())
+    .bind(item.board_price_id())
+    .bind(item.value())
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    Ok(())
+}
+
+async fn write_purchase(
+    conn: &mut PgConnection,
+    change: &Stored<Purchase>,
+) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(purchase) => {
+            sqlx::query(
+                "INSERT INTO finance.purchases
+                   (id, company_id, producer_id, product_id, quantity, purchased_on, harvest_id,
+                    contract_id, status, stock_movement_id, rejection_code, version, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+            )
+            .bind(purchase.id())
+            .bind(purchase.company_id())
+            .bind(purchase.producer_id())
+            .bind(purchase.product_id())
+            .bind(purchase.quantity())
+            .bind(purchase.purchased_on())
+            .bind(purchase.harvest_id())
+            .bind(purchase.contract_id())
+            .bind(purchase.status().as_str())
+            .bind(purchase.stock_movement_id())
+            .bind(purchase.rejection_code())
+            .bind(purchase.version())
+            .bind(purchase.created_at())
+            .execute(&mut *conn)
+            .await
+            .map_err(write_error)?;
+            write_purchase_parts(conn, purchase).await
+        }
+        Stored::Changed(purchase) => {
+            let updated = sqlx::query(
+                "UPDATE finance.purchases
+                 SET contract_id = $4, status = $5, stock_movement_id = $6, rejection_code = $7,
+                     version = version + 1
+                 WHERE id = $1 AND company_id = $2 AND version = $3",
+            )
+            .bind(purchase.id())
+            .bind(purchase.company_id())
+            .bind(purchase.version())
+            .bind(purchase.contract_id())
+            .bind(purchase.status().as_str())
+            .bind(purchase.stock_movement_id())
+            .bind(purchase.rejection_code())
+            .execute(&mut *conn)
+            .await
+            .map_err(write_error)?;
+            expect_one(updated.rows_affected(), "purchases")?;
+            write_purchase_parts(conn, purchase).await
+        }
+    }
+}
+
+async fn write_sale_items(conn: &mut PgConnection, sale: &Sale) -> Result<(), RepositoryError> {
+    sqlx::query("DELETE FROM finance.sale_items WHERE sale_id = $1")
+        .bind(sale.id())
+        .execute(&mut *conn)
+        .await?;
+    let items = sale.items();
+    let lines: Vec<i16> = (1..).take(items.len()).collect();
+    let quantities: Vec<i64> = items.iter().map(|item| item.quantity()).collect();
+    let prices: Vec<Option<i64>> = items.iter().map(|item| item.price_per_sack()).collect();
+    let fixations: Vec<Option<Uuid>> = items.iter().map(|item| item.fixation_id()).collect();
+    let board_prices: Vec<Option<Uuid>> = items.iter().map(|item| item.board_price_id()).collect();
+    let values: Vec<Option<i64>> = items.iter().map(|item| item.value()).collect();
+    sqlx::query(
+        "INSERT INTO finance.sale_items
+           (sale_id, line, quantity, price_per_sack, fixation_id, board_price_id, value)
+         SELECT $1, line, quantity, price_per_sack, fixation_id, board_price_id, value
+         FROM unnest($2::smallint[], $3::bigint[], $4::bigint[], $5::uuid[], $6::uuid[],
+                     $7::bigint[])
+           AS item (line, quantity, price_per_sack, fixation_id, board_price_id, value)",
+    )
+    .bind(sale.id())
+    .bind(&lines)
+    .bind(&quantities)
+    .bind(&prices)
+    .bind(&fixations)
+    .bind(&board_prices)
+    .bind(&values)
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    Ok(())
+}
+
+async fn write_sale(conn: &mut PgConnection, change: &Stored<Sale>) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(sale) => {
+            sqlx::query(
+                "INSERT INTO finance.sales
+                   (id, company_id, movement_id, movement_kind, ticket_id, buyer_id, product_id,
+                    quantity, sold_on, occurred_at, harvest_id, price_per_sack, contract_id, status,
+                    version, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+            )
+            .bind(sale.id())
+            .bind(sale.company_id())
+            .bind(sale.movement_id())
+            .bind(sale.movement_kind().as_str())
+            .bind(sale.ticket_id())
+            .bind(sale.buyer_id())
+            .bind(sale.product_id())
+            .bind(sale.quantity())
+            .bind(sale.sold_on())
+            .bind(sale.occurred_at())
+            .bind(sale.harvest_id())
+            .bind(sale.price_per_sack())
+            .bind(sale.contract_id())
+            .bind(sale.status().as_str())
+            .bind(sale.version())
+            .bind(sale.created_at())
+            .execute(&mut *conn)
+            .await
+            .map_err(write_error)?;
+            write_sale_items(conn, sale).await
+        }
+        Stored::Changed(sale) => {
+            let updated = sqlx::query(
+                "UPDATE finance.sales
+                 SET buyer_id = $4, price_per_sack = $5, contract_id = $6, status = $7,
+                     version = version + 1
+                 WHERE id = $1 AND company_id = $2 AND version = $3",
+            )
+            .bind(sale.id())
+            .bind(sale.company_id())
+            .bind(sale.version())
+            .bind(sale.buyer_id())
+            .bind(sale.price_per_sack())
+            .bind(sale.contract_id())
+            .bind(sale.status().as_str())
+            .execute(&mut *conn)
+            .await
+            .map_err(write_error)?;
+            expect_one(updated.rows_affected(), "sales")?;
+            write_sale_items(conn, sale).await
+        }
+    }
+}
+
+async fn write_withdrawal(
+    conn: &mut PgConnection,
+    change: &Stored<Withdrawal>,
+) -> Result<(), RepositoryError> {
+    let withdrawal = match change {
+        Stored::New(withdrawal) => {
+            sqlx::query(
+                "INSERT INTO finance.withdrawals
+                   (id, company_id, movement_id, ticket_id, producer_id, product_id, quantity,
+                    withdrawn_on, harvest_id, status, version, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+            )
+            .bind(withdrawal.id())
+            .bind(withdrawal.company_id())
+            .bind(withdrawal.movement_id())
+            .bind(withdrawal.ticket_id())
+            .bind(withdrawal.producer_id())
+            .bind(withdrawal.product_id())
+            .bind(withdrawal.quantity())
+            .bind(withdrawal.withdrawn_on())
+            .bind(withdrawal.harvest_id())
+            .bind(withdrawal.status().as_str())
+            .bind(withdrawal.version())
+            .bind(withdrawal.created_at())
+            .execute(&mut *conn)
+            .await?;
+            withdrawal
+        }
+        Stored::Changed(withdrawal) => {
+            let updated = sqlx::query(
+                "UPDATE finance.withdrawals SET status = $4, version = version + 1
+                 WHERE id = $1 AND company_id = $2 AND version = $3",
+            )
+            .bind(withdrawal.id())
+            .bind(withdrawal.company_id())
+            .bind(withdrawal.version())
+            .bind(withdrawal.status().as_str())
+            .execute(&mut *conn)
+            .await?;
+            expect_one(updated.rows_affected(), "withdrawals")?;
+            withdrawal
+        }
+    };
+    sqlx::query("DELETE FROM finance.withdrawal_charges WHERE withdrawal_id = $1")
+        .bind(withdrawal.id())
+        .execute(&mut *conn)
+        .await?;
+    if let Some(charge) = withdrawal.charge() {
+        sqlx::query(
+            "INSERT INTO finance.withdrawal_charges (withdrawal_id, fee_per_sack, value)
+             VALUES ($1, $2, $3)",
+        )
+        .bind(withdrawal.id())
+        .bind(charge.fee_per_sack())
+        .bind(charge.value())
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn write_input_purchase(
+    conn: &mut PgConnection,
+    change: &Stored<InputPurchase>,
+) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(purchase) => {
+            require_live_category(conn, purchase.company_id(), purchase.category_id()).await?;
+            sqlx::query(
+                "INSERT INTO finance.input_purchases
+                   (id, company_id, supplier_id, invoice_number, purchased_on, category_id, status,
+                    version, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            )
+            .bind(purchase.id())
+            .bind(purchase.company_id())
+            .bind(purchase.supplier_id())
+            .bind(purchase.invoice_number())
+            .bind(purchase.purchased_on())
+            .bind(purchase.category_id())
+            .bind(purchase.status().as_str())
+            .bind(purchase.version())
+            .bind(purchase.created_at())
+            .execute(&mut *conn)
+            .await?;
+            let items = purchase.items();
+            let lines: Vec<i16> = (1..).take(items.len()).collect();
+            let products: Vec<Uuid> = items.iter().map(|item| item.product_id()).collect();
+            let quantities: Vec<i64> = items.iter().map(|item| item.quantity()).collect();
+            let costs: Vec<i64> = items.iter().map(|item| item.cost()).collect();
+            sqlx::query(
+                "INSERT INTO finance.input_purchase_items
+                   (input_purchase_id, line, product_id, quantity, cost)
+                 SELECT $1, line, product_id, quantity, cost
+                 FROM unnest($2::smallint[], $3::uuid[], $4::bigint[], $5::bigint[])
+                   AS item (line, product_id, quantity, cost)",
+            )
+            .bind(purchase.id())
+            .bind(&lines)
+            .bind(&products)
+            .bind(&quantities)
+            .bind(&costs)
+            .execute(&mut *conn)
+            .await?;
+        }
+        Stored::Changed(purchase) => {
+            let updated = sqlx::query(
+                "UPDATE finance.input_purchases SET status = $4, version = version + 1
+                 WHERE id = $1 AND company_id = $2 AND version = $3",
+            )
+            .bind(purchase.id())
+            .bind(purchase.company_id())
+            .bind(purchase.version())
+            .bind(purchase.status().as_str())
+            .execute(&mut *conn)
+            .await?;
+            expect_one(updated.rows_affected(), "input_purchases")?;
+        }
+    }
+    Ok(())
+}
+
+async fn write_freight(
+    conn: &mut PgConnection,
+    change: &Stored<Freight>,
+) -> Result<(), RepositoryError> {
+    let freight = match change {
+        Stored::New(freight) => {
+            sqlx::query(
+                "INSERT INTO finance.freights
+                   (id, company_id, ticket_id, carrier_id, terms, company_pays, informed_value,
+                    version, created_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            )
+            .bind(freight.id())
+            .bind(freight.company_id())
+            .bind(freight.ticket_id())
+            .bind(freight.carrier_id())
+            .bind(freight.terms().as_str())
+            .bind(freight.company_pays())
+            .bind(freight.informed_value())
+            .bind(freight.version())
+            .bind(freight.created_at())
+            .bind(freight.deleted_at())
+            .execute(&mut *conn)
+            .await?;
+            freight
+        }
+        Stored::Changed(freight) => {
+            let updated = sqlx::query(
+                "UPDATE finance.freights
+                 SET carrier_id = $4, terms = $5, company_pays = $6, informed_value = $7,
+                     deleted_at = $8, version = version + 1
+                 WHERE id = $1 AND company_id = $2 AND version = $3",
+            )
+            .bind(freight.id())
+            .bind(freight.company_id())
+            .bind(freight.version())
+            .bind(freight.carrier_id())
+            .bind(freight.terms().as_str())
+            .bind(freight.company_pays())
+            .bind(freight.informed_value())
+            .bind(freight.deleted_at())
+            .execute(&mut *conn)
+            .await?;
+            expect_one(updated.rows_affected(), "freights")?;
+            freight
+        }
+    };
+    sqlx::query("DELETE FROM finance.freight_payments WHERE freight_id = $1")
+        .bind(freight.id())
+        .execute(&mut *conn)
+        .await?;
+    if let Some(payment) = freight.payment() {
+        sqlx::query(
+            "INSERT INTO finance.freight_payments (freight_id, method, rate, measure, value, due_on)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(freight.id())
+        .bind(payment.method().as_str())
+        .bind(payment.rate())
+        .bind(payment.measure())
+        .bind(payment.value())
+        .bind(payment.due_on())
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn enqueue(
+    conn: &mut PgConnection,
+    actions: &[ActionPerformed],
+    events: &[shared_kernel::events::EventEnvelope],
+) -> Result<(), RepositoryError> {
+    match actions.split_first() {
+        Some((first, rest)) => {
+            outbox::enqueue(&mut *conn, first, events).await?;
+            let rest: Vec<_> = rest.iter().map(ActionPerformed::envelope).collect();
+            outbox::enqueue_events(&mut *conn, &rest).await
+        }
+        None => outbox::enqueue_events(&mut *conn, events).await,
+    }
+}
+
+#[async_trait]
+impl UnitOfWork for PgUnitOfWork {
+    async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if let Some(entry) = &changes.inbox
+            && !inbox::record(&mut tx, INBOX, entry).await?
+        {
+            return Ok(false);
+        }
+        for contract in &changes.touched_contracts {
+            touch_contract(&mut tx, contract).await?;
+        }
+        for change in &changes.categories {
+            write_category(&mut tx, change).await?;
+        }
+        for change in &changes.accounts {
+            write_account(&mut tx, change).await?;
+        }
+        for entry in &changes.board_prices {
+            insert_board_price(&mut tx, entry).await?;
+        }
+        if let Some(settings) = &changes.settings {
+            write_settings(&mut tx, settings).await?;
+        }
+        for change in &changes.contracts {
+            write_contract(&mut tx, change).await?;
+        }
+        for fixation in &changes.fixations {
+            insert_fixation(&mut tx, fixation).await?;
+        }
+        for change in &changes.links {
+            write_link(&mut tx, change).await?;
+        }
+        for link in &changes.deleted_links {
+            delete_link(&mut tx, link).await?;
+        }
+        for change in &changes.purchases {
+            write_purchase(&mut tx, change).await?;
+        }
+        for change in &changes.sales {
+            write_sale(&mut tx, change).await?;
+        }
+        for change in &changes.withdrawals {
+            write_withdrawal(&mut tx, change).await?;
+        }
+        for change in &changes.input_purchases {
+            write_input_purchase(&mut tx, change).await?;
+        }
+        for change in &changes.freights {
+            write_freight(&mut tx, change).await?;
+        }
+        for fixation in &changes.deleted_fixations {
+            delete_fixation(&mut tx, fixation).await?;
+        }
+        for change in &changes.titles {
+            write_title(&mut tx, change).await?;
+        }
+        for title in &changes.purged_titles {
+            purge_title(&mut tx, title).await?;
+        }
+        for change in &changes.settlements {
+            write_settlement(&mut tx, change).await?;
+        }
+        for change in &changes.transactions {
+            write_transaction(&mut tx, change).await?;
+        }
+        for account in &changes.purged_accounts {
+            purge_account(&mut tx, account).await?;
+        }
+        for entry in &changes.deleted_board_prices {
+            delete_board_price(&mut tx, entry).await?;
+        }
+        enqueue(&mut tx, &changes.actions, &changes.events).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+    use shared_kernel::Caller;
+    use shared_kernel::events::InboxEntry;
+
+    use super::*;
+    use crate::enterprise::entities::category::Category;
+    use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
+    use crate::enterprise::value_objects::category_kind::CategoryKind;
+    use crate::enterprise::value_objects::title_kind::TitleKind;
+    use crate::enterprise::value_objects::title_origin::TitleOrigin;
+    use crate::infra::database::testing::migrate;
+
+    fn action(entity_id: Uuid) -> ActionPerformed {
+        ActionPerformed::new(&Caller::system(None), "finance.test", "test", entity_id)
+    }
+
+    async fn title(pool: &PgPool) -> (PgUnitOfWork, Title) {
+        migrate(pool).await;
+        let company_id = Uuid::now_v7();
+        let category = Category::new(company_id, "Energia", CategoryKind::Expense).unwrap();
+        let title = Title::new(TitleDraft {
+            company_id,
+            kind: TitleKind::Payable,
+            partner_id: Uuid::now_v7(),
+            description: "Energia",
+            category_id: category.id(),
+            origin: TitleOrigin::Manual,
+            installments: vec![InstallmentDraft {
+                due_on: Utc::now().date_naive(),
+                amount: 1_000,
+            }],
+        })
+        .unwrap();
+        let unit_of_work = PgUnitOfWork::new(pool.clone());
+        let mut changes = Changes::audited(action(title.id()));
+        changes.categories.push(Stored::New(category));
+        changes.titles.push(Stored::New(title.clone()));
+        assert!(unit_of_work.commit(changes).await.unwrap());
+        (unit_of_work, title)
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_change_on_a_stale_version_writes_nothing(pool: PgPool) {
+        let (unit_of_work, title) = title(&pool).await;
+        let mut first = title.clone();
+        first.describe("Energia de março").unwrap();
+        let mut second = title.clone();
+        second.describe("Energia de abril").unwrap();
+
+        let mut changes = Changes::audited(action(title.id()));
+        changes.titles.push(Stored::Changed(first));
+        unit_of_work.commit(changes).await.unwrap();
+        let mut stale = Changes::audited(action(title.id()));
+        stale.titles.push(Stored::Changed(second));
+        let result = unit_of_work.commit(stale).await;
+
+        assert!(matches!(result, Err(RepositoryError::Conflict(_))));
+        let description: String =
+            sqlx::query_scalar("SELECT description FROM finance.titles WHERE id = $1")
+                .bind(title.id())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(description, "Energia de março");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_event_already_recorded_writes_nothing_more(pool: PgPool) {
+        let (unit_of_work, title) = title(&pool).await;
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "finance.test",
+        };
+        let mut removed = title.clone();
+        removed.remove();
+
+        let first = unit_of_work.commit(Changes::received(entry)).await.unwrap();
+        let mut again = Changes::received(entry);
+        again.titles.push(Stored::Changed(removed));
+        let second = unit_of_work.commit(again).await.unwrap();
+
+        assert!(first);
+        assert!(!second);
+        let removed_at: Option<DateTime<Utc>> =
+            sqlx::query_scalar("SELECT deleted_at FROM finance.titles WHERE id = $1")
+                .bind(title.id())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(removed_at.is_none());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removed_account_takes_no_transaction(pool: PgPool) {
+        use crate::enterprise::entities::transaction::TransactionDraft;
+        use crate::enterprise::value_objects::account_kind::AccountKind;
+        use crate::enterprise::value_objects::cash_direction::CashDirection;
+        use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+
+        let (unit_of_work, title) = title(&pool).await;
+        let mut account = Account::new(
+            title.company_id(),
+            "Caixa",
+            AccountKind::Cash,
+            None,
+            0,
+            Utc::now().date_naive(),
+        )
+        .unwrap();
+        let mut changes = Changes::audited(action(account.id()));
+        changes.accounts.push(Stored::New(account.clone()));
+        unit_of_work.commit(changes).await.unwrap();
+        account.remove();
+        let mut removal = Changes::audited(action(account.id()));
+        removal.accounts.push(Stored::Changed(account.clone()));
+        unit_of_work.commit(removal).await.unwrap();
+
+        let mut late = Changes::audited(action(account.id()));
+        late.transactions.push(Stored::New(
+            Transaction::new(TransactionDraft {
+                company_id: title.company_id(),
+                account_id: account.id(),
+                direction: CashDirection::Out,
+                amount: 1,
+                occurred_on: Utc::now().date_naive(),
+                description: "Luz",
+                origin: TransactionOrigin::Manual(title.category_id()),
+            })
+            .unwrap(),
+        ));
+
+        assert!(matches!(
+            unit_of_work.commit(late).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+    }
+}

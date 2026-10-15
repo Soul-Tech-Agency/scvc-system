@@ -1,0 +1,123 @@
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::figures::{ContractView, view};
+use super::{contract_json, label_ids};
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+
+pub struct CloseContractRequest {
+    pub id: Uuid,
+}
+
+pub struct CloseContractResponse {
+    pub data: ContractView,
+    pub labels: Labels,
+}
+
+pub struct CloseContractUseCase {
+    repositories: Repositories,
+    ports: Ports,
+}
+
+impl CloseContractUseCase {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: CloseContractRequest,
+    ) -> Result<CloseContractResponse, UseCaseError> {
+        actor.require("contract:update")?;
+
+        let stored = self
+            .repositories
+            .contracts
+            .find(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("contract"))?;
+        let mut contract = stored.clone();
+        contract.close();
+        if contract != stored {
+            let action =
+                ActionPerformed::new(actor, "finance.contract.close", "contract", contract.id())
+                    .before(contract_json(&stored))
+                    .after(contract_json(&contract))
+                    .subject_ids([contract.partner_id()]);
+            let mut changes = Changes::audited(action);
+            changes.contracts.push(Stored::Changed(contract.clone()));
+            self.repositories.unit_of_work.commit(changes).await?;
+        }
+
+        let data = view(&self.repositories, actor.company_id(), contract).await?;
+        let labels = load_labels(
+            &self.repositories,
+            &self.ports,
+            actor.company_id(),
+            label_ids(std::iter::once(&data.contract)),
+        )
+        .await?;
+        Ok(CloseContractResponse { data, labels })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::Kit;
+    use crate::enterprise::value_objects::contract_kind::ContractKind;
+    use crate::enterprise::value_objects::payment_modality::PaymentModality;
+    use crate::enterprise::value_objects::pricing::Pricing;
+
+    #[tokio::test]
+    async fn closes_a_contract_once() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let usecase = CloseContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let closed = usecase
+            .handle(
+                &kit.member(&["contract:update"]),
+                CloseContractRequest { id: contract.id() },
+            )
+            .await
+            .unwrap()
+            .data
+            .contract;
+        usecase
+            .handle(&kit.owner(), CloseContractRequest { id: contract.id() })
+            .await
+            .unwrap();
+
+        assert!(closed.closed_at().is_some());
+        assert_eq!(kit.store.action_names(), ["finance.contract.close"]);
+    }
+
+    #[tokio::test]
+    async fn requires_contract_update() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            CloseContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.member(&["contract:read"]),
+                    CloseContractRequest { id: Uuid::now_v7() }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("contract:update"))
+        ));
+    }
+}

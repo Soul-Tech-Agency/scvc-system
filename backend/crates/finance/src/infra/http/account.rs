@@ -1,0 +1,442 @@
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::common::{FinanceState, present};
+use super::transaction::TransactionData;
+use crate::application::repositories::traits::account_repository::AccountView;
+use crate::application::usecases::account::BankInput;
+use crate::application::usecases::account::get::{GetAccountRequest, GetAccountUseCase};
+use crate::application::usecases::account::list::{ListAccountsRequest, ListAccountsUseCase};
+use crate::application::usecases::account::purge::{PurgeAccountRequest, PurgeAccountUseCase};
+use crate::application::usecases::account::register::{
+    RegisterAccountRequest, RegisterAccountUseCase,
+};
+use crate::application::usecases::account::remove::{RemoveAccountRequest, RemoveAccountUseCase};
+use crate::application::usecases::account::transfer::{
+    TransferBetweenAccountsRequest, TransferBetweenAccountsUseCase,
+};
+use crate::application::usecases::account::update::{UpdateAccountRequest, UpdateAccountUseCase};
+use crate::enterprise::entities::account::Account;
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct BankBody {
+    #[schema(example = "001")]
+    bank_code: String,
+    #[schema(example = "1234-5")]
+    branch: String,
+    #[schema(example = "98765-0")]
+    number: String,
+}
+
+impl BankBody {
+    fn input(self) -> BankInput {
+        BankInput {
+            bank_code: self.bank_code,
+            branch: self.branch,
+            number: self.number,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RegisterAccountBody {
+    #[schema(example = "Banco do Brasil")]
+    name: String,
+    #[schema(example = "bank")]
+    kind: String,
+    #[serde(default)]
+    bank: Option<BankBody>,
+    #[schema(example = 150_000)]
+    opening_balance: i64,
+    #[schema(example = "2026-01-01")]
+    opening_on: NaiveDate,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateAccountBody {
+    name: Option<String>,
+    kind: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<BankBody>)]
+    bank: Option<Option<BankBody>>,
+    opening_balance: Option<i64>,
+    opening_on: Option<NaiveDate>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct TransferBody {
+    to_account_id: Uuid,
+    #[schema(example = 50_000)]
+    amount: i64,
+    #[schema(example = "2026-03-10")]
+    occurred_on: NaiveDate,
+    #[schema(example = "Depósito do caixa")]
+    description: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BankData {
+    bank_code: String,
+    branch: String,
+    number: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AccountData {
+    id: Uuid,
+    name: String,
+    #[schema(example = "bank")]
+    kind: String,
+    #[schema(required = true)]
+    bank: Option<BankData>,
+    opening_balance: i64,
+    opening_on: NaiveDate,
+    #[schema(example = 150_000)]
+    balance: i64,
+    has_transactions: bool,
+    created_at: DateTime<Utc>,
+    #[schema(required = true)]
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+impl AccountData {
+    fn new(account: &Account, balance: i64, has_transactions: bool) -> Self {
+        Self {
+            id: account.id(),
+            name: account.name().to_string(),
+            kind: account.kind().as_str().to_string(),
+            bank: account.bank().map(|bank| BankData {
+                bank_code: bank.bank_code().to_string(),
+                branch: bank.branch().to_string(),
+                number: bank.number().to_string(),
+            }),
+            opening_balance: account.opening_balance(),
+            opening_on: account.opening_on(),
+            balance,
+            has_transactions,
+            created_at: account.created_at(),
+            deleted_at: account.deleted_at(),
+        }
+    }
+}
+
+impl From<&AccountView> for AccountData {
+    fn from(view: &AccountView) -> Self {
+        Self::new(&view.account, view.balance, view.has_transactions)
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AccountBody {
+    data: AccountData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AccountListBody {
+    data: Vec<AccountData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TransferData {
+    transfer_id: Uuid,
+    outgoing: TransactionData,
+    incoming: TransactionData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TransferResultBody {
+    data: TransferData,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct AccountListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/accounts",
+    operation_id = "finance_account_register",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    request_body = RegisterAccountBody,
+    responses(
+        (status = 201, description = "The account, with its balance", body = AccountBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `account:create` (`forbidden`)", body = ErrorBody),
+        (status = 409, description = "Another account of the company has this name (`account_name_in_use`), or one was registered at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`): `bank` is required for `bank` and absent for `cash`", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiJson(body): ApiJson<RegisterAccountBody>,
+) -> Result<(StatusCode, Json<AccountBody>), UseCaseError> {
+    let response = RegisterAccountUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            RegisterAccountRequest {
+                name: body.name,
+                kind: body.kind,
+                bank: body.bank.map(BankBody::input),
+                opening_balance: body.opening_balance,
+                opening_on: body.opening_on,
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(AccountBody {
+            data: AccountData::from(&response.data),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/accounts",
+    operation_id = "finance_account_list",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(AccountListQuery),
+    responses(
+        (status = 200, description = "The company's accounts not removed, by name, each with its balance (the opening balance plus its transactions not removed)", body = AccountListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `account:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<AccountListQuery>,
+) -> Result<Json<AccountListBody>, UseCaseError> {
+    let response = ListAccountsUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            ListAccountsRequest {
+                page: query.page,
+                per_page: query.per_page,
+            },
+        )
+        .await?;
+    Ok(Json(AccountListBody {
+        data: response.data.iter().map(AccountData::from).collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/accounts/{id}",
+    operation_id = "finance_account_get",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The account's id")),
+    responses(
+        (status = 200, description = "The account, with its balance", body = AccountBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `account:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such account in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<AccountBody>, UseCaseError> {
+    let response = GetAccountUseCase::new(finance.repositories.clone())
+        .handle(&actor, GetAccountRequest { id })
+        .await?;
+    Ok(Json(AccountBody {
+        data: AccountData::from(&response.data),
+    }))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/accounts/{id}",
+    operation_id = "finance_account_update",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The account's id")),
+    request_body(
+        content = UpdateAccountBody,
+        description = "Only the fields that change; `bank: null` clears the bank details (a `cash` account). The kind, the opening balance, and the opening date change only before the first transaction"
+    ),
+    responses(
+        (status = 200, description = "The account with the changes", body = AccountBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `account:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such account in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another account has this name (`account_name_in_use`), or it was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The kind or the opening changes after a transaction (`account_has_transactions`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn update(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdateAccountBody>,
+) -> Result<Json<AccountBody>, UseCaseError> {
+    let response = UpdateAccountUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            UpdateAccountRequest {
+                id,
+                name: body.name,
+                kind: body.kind,
+                bank: body.bank.map(|bank| bank.map(BankBody::input)),
+                opening_balance: body.opening_balance,
+                opening_on: body.opening_on,
+            },
+        )
+        .await?;
+    Ok(Json(AccountBody {
+        data: AccountData::from(&response.data),
+    }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/accounts/{id}",
+    operation_id = "finance_account_remove",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The account's id")),
+    responses(
+        (status = 200, description = "The account, removed", body = AccountBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `account:delete` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such account in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The account was changed, or got a transaction, at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The balance is not zero (`account_has_balance`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn remove(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<AccountBody>, UseCaseError> {
+    let response = RemoveAccountUseCase::new(finance.repositories.clone())
+        .handle(&actor, RemoveAccountRequest { id })
+        .await?;
+    Ok(Json(AccountBody {
+        data: AccountData::from(&response.data),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/accounts/{id}/purge",
+    operation_id = "finance_account_purge",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The account's id, removed or not")),
+    responses(
+        (status = 200, description = "The account as it was before it was erased", body = AccountBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only the owner purges (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such account in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "A transaction was registered at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The account has transactions, even removed ones (`account_has_transactions`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn purge(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<AccountBody>, UseCaseError> {
+    let response = PurgeAccountUseCase::new(finance.repositories.clone())
+        .handle(&actor, PurgeAccountRequest { id })
+        .await?;
+    Ok(Json(AccountBody {
+        data: AccountData::new(&response.data, response.data.opening_balance(), false),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/accounts/{id}/transfer",
+    operation_id = "finance_account_transfer",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The account the money leaves")),
+    request_body = TransferBody,
+    responses(
+        (status = 201, description = "The two transactions of the transfer, with the same `transfer_id` as their `origin_id`", body = TransferResultBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `transaction:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "One of the accounts doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "An account was removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The same account on both sides, a date before an account's opening, or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn transfer(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<TransferBody>,
+) -> Result<(StatusCode, Json<TransferResultBody>), UseCaseError> {
+    let response = TransferBetweenAccountsUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            TransferBetweenAccountsRequest {
+                from_account_id: id,
+                to_account_id: body.to_account_id,
+                amount: body.amount,
+                occurred_on: body.occurred_on,
+                description: body.description,
+            },
+        )
+        .await?;
+    let transfer = response.data;
+    Ok((
+        StatusCode::CREATED,
+        Json(TransferResultBody {
+            data: TransferData {
+                transfer_id: transfer.transfer_id,
+                outgoing: TransactionData::transfer_side(
+                    &transfer.outgoing,
+                    &transfer.from_account_name,
+                    transfer.incoming.account_id(),
+                    &transfer.to_account_name,
+                ),
+                incoming: TransactionData::transfer_side(
+                    &transfer.incoming,
+                    &transfer.to_account_name,
+                    transfer.outgoing.account_id(),
+                    &transfer.from_account_name,
+                ),
+            },
+        }),
+    ))
+}

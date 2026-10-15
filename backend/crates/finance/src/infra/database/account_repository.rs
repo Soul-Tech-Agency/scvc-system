@@ -1,0 +1,211 @@
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::corrupt;
+use crate::application::repositories::traits::account_repository::{
+    AccountRepository, AccountView,
+};
+use crate::enterprise::entities::account::{Account, AccountRecord, BankDetails};
+use crate::enterprise::value_objects::account_kind::AccountKind;
+
+macro_rules! select_accounts {
+    () => {
+        "SELECT a.id, a.company_id, a.name, a.kind, a.opening_balance, a.opening_on, a.version,
+                a.created_at, a.deleted_at, b.bank_code, b.branch, b.number,
+                (a.opening_balance + COALESCE((
+                   SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
+                   FROM finance.transactions t
+                   WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0))::bigint AS balance,
+                EXISTS (SELECT 1 FROM finance.transactions t WHERE t.account_id = a.id)
+                  AS has_transactions
+         FROM finance.accounts a
+         LEFT JOIN finance.bank_accounts b ON b.account_id = a.id"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct AccountRow {
+    id: Uuid,
+    company_id: Uuid,
+    name: String,
+    kind: String,
+    opening_balance: i64,
+    opening_on: NaiveDate,
+    version: i64,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+    bank_code: Option<String>,
+    branch: Option<String>,
+    number: Option<String>,
+    balance: i64,
+    has_transactions: bool,
+}
+
+impl AccountRow {
+    fn into_view(self) -> Result<AccountView, RepositoryError> {
+        let bank = match (&self.bank_code, &self.branch, &self.number) {
+            (Some(code), Some(branch), Some(number)) => {
+                Some(BankDetails::new(code, branch, number).map_err(corrupt)?)
+            }
+            _ => None,
+        };
+        let account = Account::restore(AccountRecord {
+            id: self.id,
+            company_id: self.company_id,
+            name: self.name,
+            kind: self.kind.parse::<AccountKind>().map_err(corrupt)?,
+            bank,
+            opening_balance: self.opening_balance,
+            opening_on: self.opening_on,
+            version: self.version,
+            created_at: self.created_at,
+            deleted_at: self.deleted_at,
+        })
+        .map_err(corrupt)?;
+        Ok(AccountView {
+            account,
+            balance: self.balance,
+            has_transactions: self.has_transactions,
+        })
+    }
+}
+
+pub struct PgAccountRepository {
+    pool: PgPool,
+}
+
+impl PgAccountRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    async fn fetch(
+        &self,
+        query: &'static str,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<AccountView>, RepositoryError> {
+        sqlx::query_as::<_, AccountRow>(query)
+            .bind(company_id)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(AccountRow::into_view)
+            .transpose()
+    }
+}
+
+#[async_trait]
+impl AccountRepository for PgAccountRepository {
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Account>, RepositoryError> {
+        Ok(self.view(company_id, id).await?.map(|view| view.account))
+    }
+
+    async fn find_any(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Account>, RepositoryError> {
+        Ok(self
+            .fetch(
+                concat!(select_accounts!(), " WHERE a.company_id = $1 AND a.id = $2"),
+                company_id,
+                id,
+            )
+            .await?
+            .map(|view| view.account))
+    }
+
+    async fn view(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<AccountView>, RepositoryError> {
+        self.fetch(
+            concat!(
+                select_accounts!(),
+                " WHERE a.company_id = $1 AND a.id = $2 AND a.deleted_at IS NULL"
+            ),
+            company_id,
+            id,
+        )
+        .await
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<AccountView>, RepositoryError> {
+        let items = sqlx::query_as::<_, AccountRow>(concat!(
+            select_accounts!(),
+            " WHERE a.company_id = $1 AND a.deleted_at IS NULL
+              ORDER BY a.name, a.id LIMIT $2 OFFSET $3"
+        ))
+        .bind(company_id)
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(AccountRow::into_view)
+        .collect::<Result<_, _>>()?;
+        let total: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.accounts WHERE company_id = $1 AND deleted_at IS NULL",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Page { items, total })
+    }
+
+    async fn names(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, RepositoryError> {
+        let rows: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, name FROM finance.accounts WHERE company_id = $1 AND id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    async fn has_transactions(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM finance.transactions WHERE company_id = $1 AND account_id = $2)",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    async fn name_taken(
+        &self,
+        company_id: Uuid,
+        name: &str,
+        except: Option<Uuid>,
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM finance.accounts
+               WHERE company_id = $1 AND name = $2 AND deleted_at IS NULL
+                 AND ($3::uuid IS NULL OR id <> $3))",
+        )
+        .bind(company_id)
+        .bind(name)
+        .bind(except)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+}

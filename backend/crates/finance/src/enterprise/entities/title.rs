@@ -1,0 +1,655 @@
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::DomainError;
+use uuid::Uuid;
+
+use crate::enterprise::value_objects::installment_status::InstallmentStatus;
+use crate::enterprise::value_objects::money::cents;
+use crate::enterprise::value_objects::text::DESCRIPTION;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Installment {
+    number: i16,
+    due_on: NaiveDate,
+    amount: i64,
+    settled: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InstallmentDraft {
+    pub due_on: NaiveDate,
+    pub amount: i64,
+}
+
+fn status_of(amount: i64, settled: i64) -> InstallmentStatus {
+    if settled == 0 {
+        InstallmentStatus::Open
+    } else if settled >= amount {
+        InstallmentStatus::Settled
+    } else {
+        InstallmentStatus::Partial
+    }
+}
+
+impl Installment {
+    pub fn restore(
+        number: i16,
+        due_on: NaiveDate,
+        amount: i64,
+        settled: i64,
+    ) -> Result<Self, DomainError> {
+        if amount <= 0 || settled < 0 || settled > amount {
+            return Err(DomainError::Invalid {
+                field: "installments",
+                message: "Parcela inválida.".to_string(),
+            });
+        }
+        Ok(Self {
+            number,
+            due_on,
+            amount,
+            settled,
+        })
+    }
+
+    pub fn number(&self) -> i16 {
+        self.number
+    }
+
+    pub fn due_on(&self) -> NaiveDate {
+        self.due_on
+    }
+
+    pub fn amount(&self) -> i64 {
+        self.amount
+    }
+
+    pub fn settled(&self) -> i64 {
+        self.settled
+    }
+
+    pub fn open(&self) -> i64 {
+        self.amount - self.settled
+    }
+
+    pub fn status(&self) -> InstallmentStatus {
+        status_of(self.amount, self.settled)
+    }
+
+    pub fn is_overdue(&self, today: NaiveDate) -> bool {
+        self.open() > 0 && self.due_on < today
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Title {
+    id: Uuid,
+    company_id: Uuid,
+    kind: TitleKind,
+    partner_id: Uuid,
+    description: String,
+    category_id: Uuid,
+    origin: TitleOrigin,
+    installments: Vec<Installment>,
+    version: i64,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+pub struct TitleDraft<'a> {
+    pub company_id: Uuid,
+    pub kind: TitleKind,
+    pub partner_id: Uuid,
+    pub description: &'a str,
+    pub category_id: Uuid,
+    pub origin: TitleOrigin,
+    pub installments: Vec<InstallmentDraft>,
+}
+
+pub struct TitleRecord {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub kind: TitleKind,
+    pub partner_id: Uuid,
+    pub description: String,
+    pub category_id: Uuid,
+    pub origin: TitleOrigin,
+    pub installments: Vec<Installment>,
+    pub version: i64,
+    pub created_at: DateTime<Utc>,
+    pub deleted_at: Option<DateTime<Utc>>,
+}
+
+fn invalid_installments(message: &str) -> DomainError {
+    DomainError::Invalid {
+        field: "installments",
+        message: message.to_string(),
+    }
+}
+
+fn number(mut drafts: Vec<InstallmentDraft>) -> Result<Vec<Installment>, DomainError> {
+    if drafts.is_empty() {
+        return Err(invalid_installments("Informe ao menos uma parcela."));
+    }
+    if drafts.len() > usize::from(i16::MAX.unsigned_abs()) {
+        return Err(invalid_installments("Parcelas demais."));
+    }
+    if drafts.iter().any(|draft| draft.amount <= 0) {
+        return Err(invalid_installments(
+            "Cada parcela deve ter valor maior que zero.",
+        ));
+    }
+    cents(drafts.iter().map(|draft| i128::from(draft.amount)).sum())?;
+    drafts.sort_by_key(|draft| draft.due_on);
+    Ok(drafts
+        .into_iter()
+        .zip(1_i16..)
+        .map(|(draft, number)| Installment {
+            number,
+            due_on: draft.due_on,
+            amount: draft.amount,
+            settled: 0,
+        })
+        .collect())
+}
+
+pub fn title_has_settlements() -> DomainError {
+    DomainError::Rule {
+        code: "title_has_settlements",
+        message: "A conta já tem baixas. Estorne as baixas antes.".to_string(),
+    }
+}
+
+impl Title {
+    pub fn new(draft: TitleDraft<'_>) -> Result<Self, DomainError> {
+        Ok(Self {
+            id: Uuid::now_v7(),
+            company_id: draft.company_id,
+            kind: draft.kind,
+            partner_id: draft.partner_id,
+            description: DESCRIPTION.required(draft.description)?,
+            category_id: draft.category_id,
+            origin: draft.origin,
+            installments: number(draft.installments)?,
+            version: 0,
+            created_at: Utc::now(),
+            deleted_at: None,
+        })
+    }
+
+    pub fn restore(record: TitleRecord) -> Result<Self, DomainError> {
+        if record.installments.is_empty() {
+            return Err(invalid_installments("Informe ao menos uma parcela."));
+        }
+        Ok(Self {
+            id: record.id,
+            company_id: record.company_id,
+            kind: record.kind,
+            partner_id: record.partner_id,
+            description: DESCRIPTION.required(&record.description)?,
+            category_id: record.category_id,
+            origin: record.origin,
+            installments: record.installments,
+            version: record.version,
+            created_at: record.created_at,
+            deleted_at: record.deleted_at,
+        })
+    }
+
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub fn company_id(&self) -> Uuid {
+        self.company_id
+    }
+
+    pub fn kind(&self) -> TitleKind {
+        self.kind
+    }
+
+    pub fn partner_id(&self) -> Uuid {
+        self.partner_id
+    }
+
+    pub fn description(&self) -> &str {
+        &self.description
+    }
+
+    pub fn category_id(&self) -> Uuid {
+        self.category_id
+    }
+
+    pub fn origin(&self) -> TitleOrigin {
+        self.origin
+    }
+
+    pub fn installments(&self) -> &[Installment] {
+        &self.installments
+    }
+
+    pub fn version(&self) -> i64 {
+        self.version
+    }
+
+    #[cfg(test)]
+    pub fn next_version(mut self) -> Self {
+        self.version += 1;
+        self
+    }
+
+    pub fn created_at(&self) -> DateTime<Utc> {
+        self.created_at
+    }
+
+    pub fn deleted_at(&self) -> Option<DateTime<Utc>> {
+        self.deleted_at
+    }
+
+    pub fn is_removed(&self) -> bool {
+        self.deleted_at.is_some()
+    }
+
+    pub fn amount(&self) -> i64 {
+        self.installments.iter().map(Installment::amount).sum()
+    }
+
+    pub fn settled(&self) -> i64 {
+        self.installments.iter().map(Installment::settled).sum()
+    }
+
+    pub fn open_amount(&self) -> i64 {
+        self.amount() - self.settled()
+    }
+
+    pub fn status(&self) -> InstallmentStatus {
+        status_of(self.amount(), self.settled())
+    }
+
+    pub fn has_settlements(&self) -> bool {
+        self.settled() > 0
+    }
+
+    pub fn is_overdue(&self, today: NaiveDate) -> bool {
+        self.installments
+            .iter()
+            .any(|installment| installment.is_overdue(today))
+    }
+
+    #[cfg(test)]
+    pub fn overdue_amount(&self, today: NaiveDate) -> i64 {
+        self.installments
+            .iter()
+            .filter(|installment| installment.is_overdue(today))
+            .map(Installment::open)
+            .sum()
+    }
+
+    pub fn next_due_on(&self) -> Option<NaiveDate> {
+        self.installments
+            .iter()
+            .filter(|installment| installment.open() > 0)
+            .map(Installment::due_on)
+            .min()
+    }
+
+    pub fn is_generated(&self) -> bool {
+        self.origin.is_generated()
+    }
+
+    pub fn describe(&mut self, description: &str) -> Result<(), DomainError> {
+        self.description = DESCRIPTION.required(description)?;
+        Ok(())
+    }
+
+    pub fn reassign(&mut self, partner_id: Uuid) -> Result<(), DomainError> {
+        if partner_id != self.partner_id && self.has_settlements() {
+            return Err(title_has_settlements());
+        }
+        self.partner_id = partner_id;
+        Ok(())
+    }
+
+    pub fn categorize(&mut self, category_id: Uuid) {
+        self.category_id = category_id;
+    }
+
+    pub fn replace_installments(
+        &mut self,
+        drafts: Vec<InstallmentDraft>,
+    ) -> Result<(), DomainError> {
+        if self.has_settlements() {
+            return Err(title_has_settlements());
+        }
+        let installments = number(drafts)?;
+        let total: i64 = installments.iter().map(Installment::amount).sum();
+        if self.is_generated() && total != self.amount() {
+            return Err(DomainError::Rule {
+                code: "title_total_fixed",
+                message: "O total de uma conta gerada por uma operação não pode mudar.".to_string(),
+            });
+        }
+        self.installments = installments;
+        Ok(())
+    }
+
+    pub fn revalue(&mut self, drafts: Vec<InstallmentDraft>) -> Result<(), DomainError> {
+        if self.has_settlements() {
+            return Err(title_has_settlements());
+        }
+        self.installments = number(drafts)?;
+        Ok(())
+    }
+
+    fn installment_mut(&mut self, number: i16) -> Result<&mut Installment, DomainError> {
+        self.installments
+            .iter_mut()
+            .find(|installment| installment.number == number)
+            .ok_or_else(|| DomainError::Invalid {
+                field: "installment_number",
+                message: "Parcela não encontrada nesta conta.".to_string(),
+            })
+    }
+
+    pub fn settle(&mut self, number: i16, amount: i64) -> Result<(), DomainError> {
+        if self.is_removed() {
+            return Err(DomainError::Rule {
+                code: "title_removed",
+                message: "Esta conta foi removida.".to_string(),
+            });
+        }
+        let installment = self.installment_mut(number)?;
+        if amount > installment.open() {
+            return Err(DomainError::Rule {
+                code: "settlement_exceeds_installment",
+                message: "O valor passa do que falta pagar desta parcela.".to_string(),
+            });
+        }
+        installment.settled += amount;
+        Ok(())
+    }
+
+    pub fn unsettle(&mut self, number: i16, amount: i64) -> Result<(), DomainError> {
+        let installment = self.installment_mut(number)?;
+        installment.settled = (installment.settled - amount).max(0);
+        Ok(())
+    }
+
+    pub fn grow(&mut self, value: i64) -> Result<(), DomainError> {
+        let Some(installment) = self.installments.last_mut() else {
+            return Err(invalid_installments("Informe ao menos uma parcela."));
+        };
+        installment.amount = cents(i128::from(installment.amount) + i128::from(value))?;
+        Ok(())
+    }
+
+    pub fn can_shrink(&self, value: i64) -> bool {
+        let Some(installment) = self.installments.last() else {
+            return false;
+        };
+        installment.amount - value >= installment.settled.max(1)
+    }
+
+    pub fn shrink(&mut self, value: i64) -> Result<(), DomainError> {
+        if !self.can_shrink(value) {
+            return Err(title_has_settlements());
+        }
+        if let Some(installment) = self.installments.last_mut() {
+            installment.amount -= value;
+        }
+        Ok(())
+    }
+
+    pub fn check_removable(&self) -> Result<(), DomainError> {
+        if self.is_generated() {
+            return Err(DomainError::Rule {
+                code: "title_generated",
+                message: "Esta conta foi gerada por uma operação e não pode ser removida por aqui. Desfaça a operação.".to_string(),
+            });
+        }
+        if self.has_settlements() {
+            return Err(title_has_settlements());
+        }
+        Ok(())
+    }
+
+    pub fn remove(&mut self) {
+        if self.deleted_at.is_none() {
+            self.deleted_at = Some(Utc::now());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn date(text: &str) -> NaiveDate {
+        text.parse().unwrap()
+    }
+
+    fn installment(due_on: &str, amount: i64) -> InstallmentDraft {
+        InstallmentDraft {
+            due_on: date(due_on),
+            amount,
+        }
+    }
+
+    fn title(origin: TitleOrigin, installments: Vec<InstallmentDraft>) -> Title {
+        Title::new(TitleDraft {
+            company_id: Uuid::now_v7(),
+            kind: TitleKind::Payable,
+            partner_id: Uuid::now_v7(),
+            description: "Energia de março",
+            category_id: Uuid::now_v7(),
+            origin,
+            installments,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn installments_are_numbered_in_due_date_order() {
+        let title = title(
+            TitleOrigin::Manual,
+            vec![
+                installment("2026-05-10", 300),
+                installment("2026-04-10", 200),
+            ],
+        );
+
+        let numbered: Vec<(i16, NaiveDate, i64)> = title
+            .installments()
+            .iter()
+            .map(|installment| {
+                (
+                    installment.number(),
+                    installment.due_on(),
+                    installment.amount(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            numbered,
+            [(1, date("2026-04-10"), 200), (2, date("2026-05-10"), 300)]
+        );
+        assert_eq!(title.amount(), 500);
+        assert_eq!(title.status(), InstallmentStatus::Open);
+    }
+
+    #[test]
+    fn a_title_needs_installments_with_positive_amounts() {
+        for installments in [vec![], vec![installment("2026-04-10", 0)]] {
+            assert!(matches!(
+                Title::new(TitleDraft {
+                    company_id: Uuid::now_v7(),
+                    kind: TitleKind::Payable,
+                    partner_id: Uuid::now_v7(),
+                    description: "Luz",
+                    category_id: Uuid::now_v7(),
+                    origin: TitleOrigin::Manual,
+                    installments,
+                }),
+                Err(DomainError::Invalid {
+                    field: "installments",
+                    ..
+                })
+            ));
+        }
+    }
+
+    #[test]
+    fn settling_moves_the_status_and_never_passes_what_is_owed() {
+        let mut title = title(TitleOrigin::Manual, vec![installment("2026-04-10", 1_000)]);
+
+        title.settle(1, 400).unwrap();
+        assert_eq!(title.status(), InstallmentStatus::Partial);
+        assert!(matches!(
+            title.settle(1, 601),
+            Err(DomainError::Rule {
+                code: "settlement_exceeds_installment",
+                ..
+            })
+        ));
+        title.settle(1, 600).unwrap();
+        assert_eq!(title.status(), InstallmentStatus::Settled);
+        assert_eq!(title.next_due_on(), None);
+        title.unsettle(1, 600).unwrap();
+        assert_eq!(title.open_amount(), 600);
+        assert!(matches!(
+            title.settle(2, 1),
+            Err(DomainError::Invalid {
+                field: "installment_number",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn an_open_installment_past_its_due_date_is_overdue() {
+        let mut title = title(
+            TitleOrigin::Manual,
+            vec![
+                installment("2026-04-10", 1_000),
+                installment("2026-05-10", 500),
+            ],
+        );
+
+        assert!(title.is_overdue(date("2026-04-11")));
+        assert!(!title.is_overdue(date("2026-04-10")));
+        assert_eq!(title.overdue_amount(date("2026-05-11")), 1_500);
+        title.settle(1, 1_000).unwrap();
+        assert!(!title.is_overdue(date("2026-04-11")));
+        assert_eq!(title.next_due_on(), Some(date("2026-05-10")));
+    }
+
+    #[test]
+    fn installments_change_only_without_settlements_and_keep_a_generated_total() {
+        let mut manual = title(TitleOrigin::Manual, vec![installment("2026-04-10", 1_000)]);
+        manual
+            .replace_installments(vec![installment("2026-04-10", 700)])
+            .unwrap();
+        assert_eq!(manual.amount(), 700);
+
+        let mut generated = title(
+            TitleOrigin::Purchase(Uuid::now_v7()),
+            vec![installment("2026-04-10", 1_000)],
+        );
+        assert!(matches!(
+            generated.replace_installments(vec![installment("2026-04-10", 900)]),
+            Err(DomainError::Rule {
+                code: "title_total_fixed",
+                ..
+            })
+        ));
+        generated
+            .replace_installments(vec![
+                installment("2026-04-10", 500),
+                installment("2026-05-10", 500),
+            ])
+            .unwrap();
+        generated.settle(1, 1).unwrap();
+        assert!(matches!(
+            generated.replace_installments(vec![installment("2026-04-10", 1_000)]),
+            Err(DomainError::Rule {
+                code: "title_has_settlements",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn the_partner_changes_only_without_settlements() {
+        let mut title = title(
+            TitleOrigin::Freight(Uuid::now_v7()),
+            vec![installment("2026-04-10", 1_000)],
+        );
+        let carrier = Uuid::now_v7();
+
+        title.reassign(carrier).unwrap();
+        assert_eq!(title.partner_id(), carrier);
+        title.settle(1, 1).unwrap();
+        assert!(title.reassign(Uuid::now_v7()).is_err());
+    }
+
+    #[test]
+    fn an_operation_revalues_its_title_only_without_settlements() {
+        let mut title = title(
+            TitleOrigin::Withdrawal(Uuid::now_v7()),
+            vec![installment("2026-04-10", 1_000)],
+        );
+
+        title.revalue(vec![installment("2026-04-10", 700)]).unwrap();
+        assert_eq!(title.amount(), 700);
+        title.settle(1, 1).unwrap();
+        assert!(matches!(
+            title.revalue(vec![installment("2026-04-10", 900)]),
+            Err(DomainError::Rule {
+                code: "title_has_settlements",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn only_a_manual_title_without_settlements_is_removable() {
+        let generated = title(
+            TitleOrigin::Sale(Uuid::now_v7()),
+            vec![installment("2026-04-10", 1)],
+        );
+        assert!(matches!(
+            generated.check_removable(),
+            Err(DomainError::Rule {
+                code: "title_generated",
+                ..
+            })
+        ));
+        let mut settled = title(TitleOrigin::Manual, vec![installment("2026-04-10", 1)]);
+        settled.settle(1, 1).unwrap();
+        assert!(matches!(
+            settled.check_removable(),
+            Err(DomainError::Rule {
+                code: "title_has_settlements",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_fixation_receivable_grows_and_shrinks_but_never_below_what_was_settled() {
+        let mut receivable = title(
+            TitleOrigin::Fixation(Uuid::now_v7()),
+            vec![installment("2026-04-10", 1_000)],
+        );
+
+        receivable.grow(500).unwrap();
+        assert_eq!(receivable.amount(), 1_500);
+        receivable.settle(1, 1_200).unwrap();
+        assert!(!receivable.can_shrink(400));
+        assert!(receivable.shrink(400).is_err());
+        receivable.shrink(300).unwrap();
+        assert_eq!(receivable.amount(), 1_200);
+        assert!(!receivable.can_shrink(1_200));
+    }
+}

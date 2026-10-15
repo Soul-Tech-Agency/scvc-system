@@ -1,0 +1,32 @@
+use async_trait::async_trait;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::settlement::Settlement;
+use crate::enterprise::value_objects::period::DatePeriod;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SettlementFilter {
+    pub title_id: Option<Uuid>,
+    pub account_id: Option<Uuid>,
+    pub period: DatePeriod,
+}
+
+#[async_trait]
+pub trait SettlementRepository: Send + Sync {
+    async fn find(&self, company_id: Uuid, id: Uuid)
+    -> Result<Option<Settlement>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &SettlementFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Settlement>, RepositoryError>;
+
+    async fn of_title(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<Settlement>, RepositoryError>;
+}

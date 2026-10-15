@@ -1,0 +1,52 @@
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::account::Account;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountView {
+    pub account: Account,
+    pub balance: i64,
+    pub has_transactions: bool,
+}
+
+#[async_trait]
+pub trait AccountRepository: Send + Sync {
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Account>, RepositoryError>;
+
+    async fn find_any(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Account>, RepositoryError>;
+
+    async fn view(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<AccountView>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<AccountView>, RepositoryError>;
+
+    async fn names(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, RepositoryError>;
+
+    async fn has_transactions(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError>;
+
+    async fn name_taken(
+        &self,
+        company_id: Uuid,
+        name: &str,
+        except: Option<Uuid>,
+    ) -> Result<bool, RepositoryError>;
+}

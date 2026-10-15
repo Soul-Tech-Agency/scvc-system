@@ -1,0 +1,656 @@
+use chrono::{DateTime, Days, NaiveDate, Utc};
+use shared_kernel::DomainError;
+use uuid::Uuid;
+
+use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::payment_modality::PaymentModality;
+use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::text::NOTES;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaymentTerms {
+    modality: PaymentModality,
+    term_days: Option<i32>,
+    due_on: Option<NaiveDate>,
+}
+
+fn invalid(field: &'static str, message: &str) -> DomainError {
+    DomainError::Invalid {
+        field,
+        message: message.to_string(),
+    }
+}
+
+impl PaymentTerms {
+    pub fn new(
+        modality: PaymentModality,
+        term_days: Option<i32>,
+        due_on: Option<NaiveDate>,
+        pricing: Pricing,
+    ) -> Result<Self, DomainError> {
+        if term_days.is_some_and(|days| days < 0) {
+            return Err(invalid(
+                "payment_term_days",
+                "Os dias de prazo não podem ser negativos.",
+            ));
+        }
+        match modality {
+            PaymentModality::Term => {
+                if term_days.is_some() == due_on.is_some() {
+                    return Err(invalid(
+                        "payment_term_days",
+                        "Informe os dias de prazo ou a data de vencimento, um dos dois.",
+                    ));
+                }
+                Ok(Self {
+                    modality,
+                    term_days,
+                    due_on,
+                })
+            }
+            PaymentModality::OnFixation => {
+                if !pricing.is_to_be_fixed() {
+                    return Err(invalid(
+                        "payment_modality",
+                        "O pagamento por fixação só vale para contratos a fixar.",
+                    ));
+                }
+                if due_on.is_some() {
+                    return Err(invalid(
+                        "payment_due_on",
+                        "A data de vencimento só vale para pagamento a prazo.",
+                    ));
+                }
+                Ok(Self {
+                    modality,
+                    term_days: Some(term_days.unwrap_or(0)),
+                    due_on: None,
+                })
+            }
+            PaymentModality::OnDelivery => {
+                if term_days.is_some() {
+                    return Err(invalid(
+                        "payment_term_days",
+                        "O pagamento sobre rodas não tem dias de prazo.",
+                    ));
+                }
+                if due_on.is_some() {
+                    return Err(invalid(
+                        "payment_due_on",
+                        "A data de vencimento só vale para pagamento a prazo.",
+                    ));
+                }
+                Ok(Self {
+                    modality,
+                    term_days: None,
+                    due_on: None,
+                })
+            }
+        }
+    }
+
+    pub fn modality(&self) -> PaymentModality {
+        self.modality
+    }
+
+    pub fn term_days(&self) -> Option<i32> {
+        self.term_days
+    }
+
+    pub fn due_on(&self) -> Option<NaiveDate> {
+        self.due_on
+    }
+
+    pub fn due_date(&self, date: NaiveDate) -> NaiveDate {
+        let after_days = || {
+            let days = u64::try_from(self.term_days.unwrap_or(0)).unwrap_or(0);
+            date.checked_add_days(Days::new(days)).unwrap_or(date)
+        };
+        match self.modality {
+            PaymentModality::Term => match self.due_on {
+                Some(due_on) => due_on.max(date),
+                None => after_days(),
+            },
+            PaymentModality::OnFixation => after_days(),
+            PaymentModality::OnDelivery => date,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Contract {
+    id: Uuid,
+    company_id: Uuid,
+    kind: ContractKind,
+    partner_id: Uuid,
+    product_id: Uuid,
+    harvest_id: Uuid,
+    quantity: i64,
+    pricing: Pricing,
+    premium: Option<i64>,
+    payment: PaymentTerms,
+    delivery_from: NaiveDate,
+    delivery_until: NaiveDate,
+    notes: Option<String>,
+    closed_at: Option<DateTime<Utc>>,
+    version: i64,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+pub struct ContractTerms<'a> {
+    pub kind: ContractKind,
+    pub partner_id: Uuid,
+    pub product_id: Uuid,
+    pub harvest_id: Uuid,
+    pub quantity: i64,
+    pub pricing: Pricing,
+    pub premium: Option<i64>,
+    pub payment_modality: PaymentModality,
+    pub payment_term_days: Option<i32>,
+    pub payment_due_on: Option<NaiveDate>,
+    pub delivery_from: NaiveDate,
+    pub delivery_until: NaiveDate,
+    pub notes: Option<&'a str>,
+}
+
+pub struct ContractRecord {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub kind: ContractKind,
+    pub partner_id: Uuid,
+    pub product_id: Uuid,
+    pub harvest_id: Uuid,
+    pub quantity: i64,
+    pub pricing: Pricing,
+    pub premium: Option<i64>,
+    pub payment_modality: PaymentModality,
+    pub payment_term_days: Option<i32>,
+    pub payment_due_on: Option<NaiveDate>,
+    pub delivery_from: NaiveDate,
+    pub delivery_until: NaiveDate,
+    pub notes: Option<String>,
+    pub closed_at: Option<DateTime<Utc>>,
+    pub version: i64,
+    pub created_at: DateTime<Utc>,
+    pub deleted_at: Option<DateTime<Utc>>,
+}
+
+fn check_quantity(quantity: i64) -> Result<(), DomainError> {
+    if quantity <= 0 {
+        return Err(invalid("quantity", "A quantidade deve ser maior que zero."));
+    }
+    Ok(())
+}
+
+fn check_premium(
+    kind: ContractKind,
+    pricing: Pricing,
+    premium: Option<i64>,
+) -> Result<Option<i64>, DomainError> {
+    if kind == ContractKind::Purchase && pricing.is_to_be_fixed() {
+        let premium = premium.unwrap_or(0);
+        if premium < 0 {
+            return Err(invalid("premium", "O adicional não pode ser negativo."));
+        }
+        return Ok(Some(premium));
+    }
+    if premium.is_some() {
+        return Err(invalid(
+            "premium",
+            "Só um contrato de compra a fixar tem adicional.",
+        ));
+    }
+    Ok(None)
+}
+
+fn check_delivery(from: NaiveDate, until: NaiveDate) -> Result<(), DomainError> {
+    if until < from {
+        return Err(invalid(
+            "delivery_until",
+            "O fim da entrega não pode ser antes do início.",
+        ));
+    }
+    Ok(())
+}
+
+impl Contract {
+    pub fn new(company_id: Uuid, terms: ContractTerms<'_>) -> Result<Self, DomainError> {
+        check_quantity(terms.quantity)?;
+        let premium = check_premium(terms.kind, terms.pricing, terms.premium)?;
+        let payment = PaymentTerms::new(
+            terms.payment_modality,
+            terms.payment_term_days,
+            terms.payment_due_on,
+            terms.pricing,
+        )?;
+        check_delivery(terms.delivery_from, terms.delivery_until)?;
+        Ok(Self {
+            id: Uuid::now_v7(),
+            company_id,
+            kind: terms.kind,
+            partner_id: terms.partner_id,
+            product_id: terms.product_id,
+            harvest_id: terms.harvest_id,
+            quantity: terms.quantity,
+            pricing: terms.pricing,
+            premium,
+            payment,
+            delivery_from: terms.delivery_from,
+            delivery_until: terms.delivery_until,
+            notes: NOTES.optional(terms.notes)?,
+            closed_at: None,
+            version: 0,
+            created_at: Utc::now(),
+            deleted_at: None,
+        })
+    }
+
+    pub fn restore(record: ContractRecord) -> Result<Self, DomainError> {
+        check_quantity(record.quantity)?;
+        let premium = check_premium(record.kind, record.pricing, record.premium)?;
+        let payment = PaymentTerms::new(
+            record.payment_modality,
+            record.payment_term_days,
+            record.payment_due_on,
+            record.pricing,
+        )?;
+        check_delivery(record.delivery_from, record.delivery_until)?;
+        Ok(Self {
+            id: record.id,
+            company_id: record.company_id,
+            kind: record.kind,
+            partner_id: record.partner_id,
+            product_id: record.product_id,
+            harvest_id: record.harvest_id,
+            quantity: record.quantity,
+            pricing: record.pricing,
+            premium,
+            payment,
+            delivery_from: record.delivery_from,
+            delivery_until: record.delivery_until,
+            notes: NOTES.optional(record.notes.as_deref())?,
+            closed_at: record.closed_at,
+            version: record.version,
+            created_at: record.created_at,
+            deleted_at: record.deleted_at,
+        })
+    }
+
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub fn company_id(&self) -> Uuid {
+        self.company_id
+    }
+
+    pub fn kind(&self) -> ContractKind {
+        self.kind
+    }
+
+    pub fn partner_id(&self) -> Uuid {
+        self.partner_id
+    }
+
+    pub fn product_id(&self) -> Uuid {
+        self.product_id
+    }
+
+    pub fn harvest_id(&self) -> Uuid {
+        self.harvest_id
+    }
+
+    pub fn quantity(&self) -> i64 {
+        self.quantity
+    }
+
+    pub fn pricing(&self) -> Pricing {
+        self.pricing
+    }
+
+    pub fn premium(&self) -> Option<i64> {
+        self.premium
+    }
+
+    pub fn payment(&self) -> PaymentTerms {
+        self.payment
+    }
+
+    pub fn delivery_from(&self) -> NaiveDate {
+        self.delivery_from
+    }
+
+    pub fn delivery_until(&self) -> NaiveDate {
+        self.delivery_until
+    }
+
+    pub fn notes(&self) -> Option<&str> {
+        self.notes.as_deref()
+    }
+
+    pub fn closed_at(&self) -> Option<DateTime<Utc>> {
+        self.closed_at
+    }
+
+    pub fn version(&self) -> i64 {
+        self.version
+    }
+
+    #[cfg(test)]
+    pub fn next_version(mut self) -> Self {
+        self.version += 1;
+        self
+    }
+
+    pub fn created_at(&self) -> DateTime<Utc> {
+        self.created_at
+    }
+
+    pub fn deleted_at(&self) -> Option<DateTime<Utc>> {
+        self.deleted_at
+    }
+
+    #[cfg(test)]
+    pub fn is_removed(&self) -> bool {
+        self.deleted_at.is_some()
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.closed_at.is_none() && self.deleted_at.is_none()
+    }
+
+    pub fn check_open(&self) -> Result<(), DomainError> {
+        if self.is_open() {
+            return Ok(());
+        }
+        Err(DomainError::Rule {
+            code: "contract_closed",
+            message: "O contrato está encerrado e não recebe novas entregas, fixações ou ligações."
+                .to_string(),
+        })
+    }
+
+    pub fn due_date(&self, date: NaiveDate) -> NaiveDate {
+        self.payment.due_date(date)
+    }
+
+    pub fn set_notes(&mut self, notes: Option<&str>) -> Result<(), DomainError> {
+        self.notes = NOTES.optional(notes)?;
+        Ok(())
+    }
+
+    pub fn set_delivery(&mut self, from: NaiveDate, until: NaiveDate) -> Result<(), DomainError> {
+        check_delivery(from, until)?;
+        self.delivery_from = from;
+        self.delivery_until = until;
+        Ok(())
+    }
+
+    pub fn set_quantity(&mut self, quantity: i64) -> Result<(), DomainError> {
+        check_quantity(quantity)?;
+        self.quantity = quantity;
+        Ok(())
+    }
+
+    pub fn set_terms(
+        &mut self,
+        pricing: Pricing,
+        premium: Option<i64>,
+        modality: PaymentModality,
+        term_days: Option<i32>,
+        due_on: Option<NaiveDate>,
+    ) -> Result<(), DomainError> {
+        let premium = check_premium(self.kind, pricing, premium)?;
+        let payment = PaymentTerms::new(modality, term_days, due_on, pricing)?;
+        self.pricing = pricing;
+        self.premium = premium;
+        self.payment = payment;
+        Ok(())
+    }
+
+    pub fn set_harvest(&mut self, harvest_id: Uuid) {
+        self.harvest_id = harvest_id;
+    }
+
+    pub fn close(&mut self) {
+        if self.closed_at.is_none() {
+            self.closed_at = Some(Utc::now());
+        }
+    }
+
+    pub fn remove(&mut self) {
+        if self.deleted_at.is_none() {
+            self.deleted_at = Some(Utc::now());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn date(text: &str) -> NaiveDate {
+        text.parse().unwrap()
+    }
+
+    fn terms(
+        kind: ContractKind,
+        pricing: Pricing,
+        modality: PaymentModality,
+        days: Option<i32>,
+        due_on: Option<&str>,
+    ) -> ContractTerms<'static> {
+        ContractTerms {
+            kind,
+            partner_id: Uuid::now_v7(),
+            product_id: Uuid::now_v7(),
+            harvest_id: Uuid::now_v7(),
+            quantity: 30_000_000,
+            pricing,
+            premium: None,
+            payment_modality: modality,
+            payment_term_days: days,
+            payment_due_on: due_on.map(date),
+            delivery_from: date("2026-02-01"),
+            delivery_until: date("2026-04-30"),
+            notes: None,
+        }
+    }
+
+    fn field_of(result: Result<Contract, DomainError>) -> &'static str {
+        match result {
+            Err(DomainError::Invalid { field, .. }) => field,
+            other => panic!("expected invalid, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn payment_on_fixation_needs_pricing_to_be_fixed() {
+        assert_eq!(
+            field_of(Contract::new(
+                Uuid::now_v7(),
+                terms(
+                    ContractKind::Purchase,
+                    Pricing::Fixed(6_000),
+                    PaymentModality::OnFixation,
+                    None,
+                    None
+                )
+            )),
+            "payment_modality"
+        );
+        let contract = Contract::new(
+            Uuid::now_v7(),
+            terms(
+                ContractKind::Sale,
+                Pricing::ToBeFixed,
+                PaymentModality::OnFixation,
+                None,
+                None,
+            ),
+        )
+        .unwrap();
+        assert_eq!(contract.payment().term_days(), Some(0));
+    }
+
+    #[test]
+    fn a_term_contract_has_exactly_one_of_days_and_a_due_date() {
+        for (days, due_on) in [(None, None), (Some(30), Some("2026-04-30"))] {
+            assert_eq!(
+                field_of(Contract::new(
+                    Uuid::now_v7(),
+                    terms(
+                        ContractKind::Sale,
+                        Pricing::Fixed(6_500),
+                        PaymentModality::Term,
+                        days,
+                        due_on
+                    )
+                )),
+                "payment_term_days"
+            );
+        }
+    }
+
+    #[test]
+    fn on_delivery_takes_no_days_and_no_due_date() {
+        assert_eq!(
+            field_of(Contract::new(
+                Uuid::now_v7(),
+                terms(
+                    ContractKind::Sale,
+                    Pricing::Fixed(6_500),
+                    PaymentModality::OnDelivery,
+                    Some(1),
+                    None
+                )
+            )),
+            "payment_term_days"
+        );
+        assert_eq!(
+            field_of(Contract::new(
+                Uuid::now_v7(),
+                terms(
+                    ContractKind::Sale,
+                    Pricing::Fixed(6_500),
+                    PaymentModality::OnDelivery,
+                    None,
+                    Some("2026-04-30")
+                )
+            )),
+            "payment_due_on"
+        );
+    }
+
+    #[test]
+    fn due_dates_follow_the_payment_modality() {
+        let delivered_on = date("2026-03-10");
+        let on_delivery = PaymentTerms::new(
+            PaymentModality::OnDelivery,
+            None,
+            None,
+            Pricing::Fixed(6_000),
+        )
+        .unwrap();
+        let thirty_days =
+            PaymentTerms::new(PaymentModality::Term, Some(30), None, Pricing::Fixed(6_000))
+                .unwrap();
+        let fixed_date = PaymentTerms::new(
+            PaymentModality::Term,
+            None,
+            Some(date("2026-04-30")),
+            Pricing::Fixed(6_000),
+        )
+        .unwrap();
+
+        assert_eq!(on_delivery.due_date(delivered_on), date("2026-03-10"));
+        assert_eq!(thirty_days.due_date(delivered_on), date("2026-04-09"));
+        assert_eq!(fixed_date.due_date(delivered_on), date("2026-04-30"));
+        assert_eq!(fixed_date.due_date(date("2026-05-02")), date("2026-05-02"));
+    }
+
+    #[test]
+    fn only_a_purchase_contract_to_be_fixed_has_a_premium() {
+        let mut purchase = terms(
+            ContractKind::Purchase,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        purchase.premium = None;
+        assert_eq!(
+            Contract::new(Uuid::now_v7(), purchase).unwrap().premium(),
+            Some(0)
+        );
+        let mut negative = terms(
+            ContractKind::Purchase,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        negative.premium = Some(-1);
+        assert_eq!(field_of(Contract::new(Uuid::now_v7(), negative)), "premium");
+        let mut sale = terms(
+            ContractKind::Sale,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        sale.premium = Some(100);
+        assert_eq!(field_of(Contract::new(Uuid::now_v7(), sale)), "premium");
+    }
+
+    #[test]
+    fn the_delivery_period_and_the_quantity_are_checked() {
+        let mut backwards = terms(
+            ContractKind::Sale,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        backwards.delivery_until = date("2026-01-01");
+        assert_eq!(
+            field_of(Contract::new(Uuid::now_v7(), backwards)),
+            "delivery_until"
+        );
+        let mut empty = terms(
+            ContractKind::Sale,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        empty.quantity = 0;
+        assert_eq!(field_of(Contract::new(Uuid::now_v7(), empty)), "quantity");
+    }
+
+    #[test]
+    fn a_closed_contract_takes_nothing_new() {
+        let mut contract = Contract::new(
+            Uuid::now_v7(),
+            terms(
+                ContractKind::Sale,
+                Pricing::Fixed(6_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            ),
+        )
+        .unwrap();
+        assert!(contract.check_open().is_ok());
+        contract.close();
+
+        assert!(matches!(
+            contract.check_open(),
+            Err(DomainError::Rule {
+                code: "contract_closed",
+                ..
+            })
+        ));
+    }
+}

@@ -1,0 +1,417 @@
+pub mod account;
+pub mod board_price;
+pub mod category;
+pub mod commercial;
+pub mod company;
+pub mod contract;
+pub mod contract_link;
+pub mod fixation;
+#[cfg(test)]
+pub(crate) mod fixtures;
+pub mod freight;
+pub mod input_purchase;
+pub mod movement;
+pub mod purchase;
+pub mod sale;
+pub mod settings;
+pub mod settlement;
+pub mod title;
+pub mod transaction;
+pub mod withdrawal;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use serde_json::json;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, CallerKind, DomainError, PageRequest, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::ports::harvest_catalog::HarvestCatalog;
+use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::product_catalog::{ProductCatalog, ProductInfo};
+use crate::application::ports::stock_directory::StockDirectory;
+use crate::application::ports::ticket_directory::TicketDirectory;
+use crate::application::repositories::traits::account_repository::AccountRepository;
+use crate::application::repositories::traits::board_price_repository::BoardPriceRepository;
+use crate::application::repositories::traits::category_repository::CategoryRepository;
+use crate::application::repositories::traits::contract_link_repository::ContractLinkRepository;
+use crate::application::repositories::traits::contract_repository::ContractRepository;
+use crate::application::repositories::traits::fixation_repository::FixationRepository;
+use crate::application::repositories::traits::freight_repository::FreightRepository;
+use crate::application::repositories::traits::input_purchase_repository::InputPurchaseRepository;
+use crate::application::repositories::traits::purchase_repository::PurchaseRepository;
+use crate::application::repositories::traits::sale_repository::SaleRepository;
+use crate::application::repositories::traits::settings_repository::SettingsRepository;
+use crate::application::repositories::traits::settlement_repository::SettlementRepository;
+use crate::application::repositories::traits::title_repository::TitleRepository;
+use crate::application::repositories::traits::transaction_repository::TransactionRepository;
+use crate::application::repositories::traits::unit_of_work::UnitOfWork;
+use crate::application::repositories::traits::withdrawal_repository::WithdrawalRepository;
+use crate::enterprise::entities::board_price::BoardPrice;
+use crate::enterprise::entities::category::Category;
+use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::fixation::Fixation;
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::system_category::SystemCategory;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+#[derive(Clone)]
+pub struct Repositories {
+    pub accounts: Arc<dyn AccountRepository>,
+    pub transactions: Arc<dyn TransactionRepository>,
+    pub categories: Arc<dyn CategoryRepository>,
+    pub titles: Arc<dyn TitleRepository>,
+    pub settlements: Arc<dyn SettlementRepository>,
+    pub board_prices: Arc<dyn BoardPriceRepository>,
+    pub settings: Arc<dyn SettingsRepository>,
+    pub contracts: Arc<dyn ContractRepository>,
+    pub fixations: Arc<dyn FixationRepository>,
+    pub links: Arc<dyn ContractLinkRepository>,
+    pub purchases: Arc<dyn PurchaseRepository>,
+    pub sales: Arc<dyn SaleRepository>,
+    pub withdrawals: Arc<dyn WithdrawalRepository>,
+    pub input_purchases: Arc<dyn InputPurchaseRepository>,
+    pub freights: Arc<dyn FreightRepository>,
+    pub unit_of_work: Arc<dyn UnitOfWork>,
+}
+
+#[derive(Clone)]
+pub struct Ports {
+    pub partners: Arc<dyn PartnerDirectory>,
+    pub products: Arc<dyn ProductCatalog>,
+    pub harvests: Arc<dyn HarvestCatalog>,
+    pub tickets: Arc<dyn TicketDirectory>,
+    pub stock: Arc<dyn StockDirectory>,
+}
+
+pub fn rule(code: &'static str, message: &str) -> UseCaseError {
+    UseCaseError::Domain(DomainError::Rule {
+        code,
+        message: message.to_string(),
+    })
+}
+
+pub fn conflict(code: &'static str, message: &str) -> UseCaseError {
+    UseCaseError::Conflict {
+        code,
+        message: message.to_string(),
+    }
+}
+
+pub fn invalid(field: &'static str, message: &str) -> UseCaseError {
+    UseCaseError::Domain(DomainError::Invalid {
+        field,
+        message: message.to_string(),
+    })
+}
+
+pub fn require_system(actor: &Actor) -> Result<(), UseCaseError> {
+    match actor.caller().kind() {
+        CallerKind::System => Ok(()),
+        _ => Err(UseCaseError::Forbidden("system")),
+    }
+}
+
+pub fn page(page: Option<u32>, per_page: Option<u32>) -> Result<PageRequest, UseCaseError> {
+    Ok(PageRequest::new(page, per_page)?)
+}
+
+pub fn parse<T: std::str::FromStr<Err = DomainError>>(
+    value: Option<&str>,
+) -> Result<Option<T>, UseCaseError> {
+    Ok(value
+        .filter(|value| !value.is_empty())
+        .map(str::parse)
+        .transpose()?)
+}
+
+pub async fn require_partner(
+    ports: &Ports,
+    company_id: Uuid,
+    partner_id: Uuid,
+) -> Result<(), UseCaseError> {
+    if ports.partners.exists(company_id, partner_id).await? {
+        Ok(())
+    } else {
+        Err(UseCaseError::NotFound("partner"))
+    }
+}
+
+pub async fn find_product(
+    ports: &Ports,
+    company_id: Uuid,
+    product_id: Uuid,
+) -> Result<ProductInfo, UseCaseError> {
+    ports
+        .products
+        .find(company_id, &[product_id])
+        .await?
+        .into_iter()
+        .find(|product| product.id == product_id)
+        .ok_or(UseCaseError::NotFound("product"))
+}
+
+pub async fn product_name(
+    ports: &Ports,
+    company_id: Uuid,
+    product_id: Uuid,
+) -> Result<Option<String>, UseCaseError> {
+    Ok(ports
+        .products
+        .find(company_id, &[product_id])
+        .await?
+        .into_iter()
+        .find(|product| product.id == product_id)
+        .map(|product| product.name))
+}
+
+pub async fn system_category(
+    repositories: &Repositories,
+    actor: &Actor,
+    key: SystemCategory,
+) -> Result<Category, UseCaseError> {
+    if let Some(category) = repositories
+        .categories
+        .system(actor.company_id(), key)
+        .await?
+    {
+        return Ok(category);
+    }
+    ensure_categories(repositories, actor).await?;
+    repositories
+        .categories
+        .system(actor.company_id(), key)
+        .await?
+        .ok_or(UseCaseError::NotFound("category"))
+}
+
+pub async fn ensure_categories(
+    repositories: &Repositories,
+    actor: &Actor,
+) -> Result<(), UseCaseError> {
+    let defaults = Category::defaults(actor.company_id())?;
+    let action = ActionPerformed::new(
+        actor,
+        "finance.category.register_defaults",
+        "company",
+        actor.company_id(),
+    )
+    .after(json!({
+        "categories": defaults
+            .iter()
+            .map(|category| json!({
+                "id": category.id(),
+                "name": category.name(),
+                "kind": category.kind().as_str(),
+                "system_key": category.system_key().map(|key| key.as_str()),
+            }))
+            .collect::<Vec<_>>(),
+    }));
+    repositories
+        .categories
+        .ensure_defaults(actor.company_id(), &defaults, &action)
+        .await?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Labels {
+    partners: HashMap<Uuid, String>,
+    products: HashMap<Uuid, ProductInfo>,
+    harvests: HashMap<Uuid, String>,
+    accounts: HashMap<Uuid, String>,
+    categories: HashMap<Uuid, Category>,
+    tickets: HashMap<Uuid, String>,
+    contracts: HashMap<Uuid, Contract>,
+    fixations: HashMap<Uuid, Fixation>,
+    board_prices: HashMap<Uuid, BoardPrice>,
+    titles: HashMap<Uuid, Title>,
+    origin_statuses: HashMap<Uuid, String>,
+}
+
+impl Labels {
+    pub fn partner(&self, id: Uuid) -> Option<&str> {
+        self.partners.get(&id).map(String::as_str)
+    }
+
+    pub fn product(&self, id: Uuid) -> Option<&ProductInfo> {
+        self.products.get(&id)
+    }
+
+    pub fn harvest(&self, id: Uuid) -> Option<&str> {
+        self.harvests.get(&id).map(String::as_str)
+    }
+
+    pub fn account(&self, id: Uuid) -> Option<&str> {
+        self.accounts.get(&id).map(String::as_str)
+    }
+
+    pub fn category(&self, id: Uuid) -> Option<&Category> {
+        self.categories.get(&id)
+    }
+
+    pub fn ticket(&self, id: Uuid) -> Option<&str> {
+        self.tickets.get(&id).map(String::as_str)
+    }
+
+    pub fn contract(&self, id: Uuid) -> Option<&Contract> {
+        self.contracts.get(&id)
+    }
+
+    pub fn fixation(&self, id: Uuid) -> Option<&Fixation> {
+        self.fixations.get(&id)
+    }
+
+    pub fn board_price(&self, id: Uuid) -> Option<&BoardPrice> {
+        self.board_prices.get(&id)
+    }
+
+    pub fn title_of(&self, origin_id: Uuid) -> Option<&Title> {
+        self.titles.get(&origin_id)
+    }
+
+    pub fn origin_status(&self, origin_id: Uuid) -> Option<&str> {
+        self.origin_statuses.get(&origin_id).map(String::as_str)
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LabelIds {
+    pub partners: Vec<Uuid>,
+    pub products: Vec<Uuid>,
+    pub harvests: Vec<Uuid>,
+    pub accounts: Vec<Uuid>,
+    pub categories: Vec<Uuid>,
+    pub tickets: Vec<Uuid>,
+    pub contracts: Vec<Uuid>,
+    pub fixations: Vec<Uuid>,
+    pub board_prices: Vec<Uuid>,
+    pub titles: Vec<TitleOrigin>,
+    pub origin_statuses: Vec<TitleOrigin>,
+}
+
+fn unique(mut ids: Vec<Uuid>) -> Vec<Uuid> {
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+pub async fn load_labels(
+    repositories: &Repositories,
+    ports: &Ports,
+    company_id: Uuid,
+    ids: LabelIds,
+) -> Result<Labels, UseCaseError> {
+    let mut labels = Labels::default();
+    let mut partners = ids.partners;
+    let mut products = ids.products;
+    let mut harvests = ids.harvests;
+    let mut fixations = ids.fixations;
+    let mut titles = ids.titles;
+
+    let contract_ids = unique(ids.contracts);
+    if !contract_ids.is_empty() {
+        for contract in repositories
+            .contracts
+            .find_many(company_id, &contract_ids)
+            .await?
+        {
+            partners.push(contract.partner_id());
+            products.push(contract.product_id());
+            harvests.push(contract.harvest_id());
+            labels.contracts.insert(contract.id(), contract);
+        }
+    }
+    let fixation_ids = unique(std::mem::take(&mut fixations));
+    if !fixation_ids.is_empty() {
+        for fixation in repositories
+            .fixations
+            .find_many(company_id, &fixation_ids)
+            .await?
+        {
+            titles.push(TitleOrigin::Fixation(fixation.id()));
+            labels.fixations.insert(fixation.id(), fixation);
+        }
+    }
+    let partner_ids = unique(partners);
+    if !partner_ids.is_empty() {
+        labels.partners = ports.partners.names(company_id, &partner_ids).await?;
+    }
+    let product_ids = unique(products);
+    if !product_ids.is_empty() {
+        labels.products = ports
+            .products
+            .find(company_id, &product_ids)
+            .await?
+            .into_iter()
+            .map(|product| (product.id, product))
+            .collect();
+    }
+    let harvest_ids = unique(harvests);
+    if !harvest_ids.is_empty() {
+        labels.harvests = ports
+            .harvests
+            .find(company_id, &harvest_ids)
+            .await?
+            .into_iter()
+            .map(|harvest| (harvest.id, harvest.name))
+            .collect();
+    }
+    let account_ids = unique(ids.accounts);
+    if !account_ids.is_empty() {
+        labels.accounts = repositories
+            .accounts
+            .names(company_id, &account_ids)
+            .await?;
+    }
+    let category_ids = unique(ids.categories);
+    if !category_ids.is_empty() {
+        labels.categories = repositories
+            .categories
+            .find_many(company_id, &category_ids)
+            .await?
+            .into_iter()
+            .map(|category| (category.id(), category))
+            .collect();
+    }
+    let ticket_ids = unique(ids.tickets);
+    if !ticket_ids.is_empty() {
+        labels.tickets = ports
+            .tickets
+            .find(company_id, &ticket_ids)
+            .await?
+            .into_iter()
+            .map(|ticket| (ticket.id, ticket.scale_code))
+            .collect();
+    }
+    let board_price_ids = unique(ids.board_prices);
+    if !board_price_ids.is_empty() {
+        labels.board_prices = repositories
+            .board_prices
+            .find_many(company_id, &board_price_ids)
+            .await?
+            .into_iter()
+            .map(|entry| (entry.id(), entry))
+            .collect();
+    }
+    titles.sort_by_key(|origin| origin.id());
+    titles.dedup();
+    if !titles.is_empty() {
+        for title in repositories.titles.by_origins(company_id, &titles).await? {
+            if let Some(origin_id) = title.origin().id() {
+                labels.titles.insert(origin_id, title);
+            }
+        }
+    }
+    let mut origins = ids.origin_statuses;
+    origins.sort_by_key(|origin| origin.id());
+    origins.dedup();
+    if !origins.is_empty() {
+        labels.origin_statuses = repositories
+            .titles
+            .origin_statuses(company_id, &origins)
+            .await?;
+    }
+    Ok(labels)
+}

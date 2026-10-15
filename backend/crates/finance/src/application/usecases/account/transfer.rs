@@ -1,0 +1,200 @@
+use chrono::NaiveDate;
+use serde_json::json;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::transaction::transaction_json;
+use crate::application::usecases::{Repositories, invalid};
+use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+
+pub struct TransferBetweenAccountsRequest {
+    pub from_account_id: Uuid,
+    pub to_account_id: Uuid,
+    pub amount: i64,
+    pub occurred_on: NaiveDate,
+    pub description: String,
+}
+
+pub struct Transfer {
+    pub transfer_id: Uuid,
+    pub outgoing: Transaction,
+    pub incoming: Transaction,
+    pub from_account_name: String,
+    pub to_account_name: String,
+}
+
+pub struct TransferBetweenAccountsResponse {
+    pub data: Transfer,
+}
+
+pub struct TransferBetweenAccountsUseCase {
+    repositories: Repositories,
+}
+
+impl TransferBetweenAccountsUseCase {
+    pub fn new(repositories: Repositories) -> Self {
+        Self { repositories }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: TransferBetweenAccountsRequest,
+    ) -> Result<TransferBetweenAccountsResponse, UseCaseError> {
+        actor.require("transaction:create")?;
+
+        let from = self
+            .repositories
+            .accounts
+            .find(actor.company_id(), request.from_account_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("account"))?;
+        if request.to_account_id == from.id() {
+            return Err(invalid(
+                "to_account_id",
+                "Escolha uma conta de destino diferente da de origem.",
+            ));
+        }
+        let to = self
+            .repositories
+            .accounts
+            .find(actor.company_id(), request.to_account_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("account"))?;
+        from.check_date(request.occurred_on, "occurred_on")?;
+        to.check_date(request.occurred_on, "occurred_on")?;
+
+        let transfer_id = Uuid::now_v7();
+        let side = |account_id, direction| {
+            Transaction::new(TransactionDraft {
+                company_id: actor.company_id(),
+                account_id,
+                direction,
+                amount: request.amount,
+                occurred_on: request.occurred_on,
+                description: &request.description,
+                origin: TransactionOrigin::Transfer(transfer_id),
+            })
+        };
+        let outgoing = side(from.id(), CashDirection::Out)?;
+        let incoming = side(to.id(), CashDirection::In)?;
+
+        let action = ActionPerformed::new(actor, "finance.account.transfer", "account", from.id())
+            .after(json!({
+                "transfer_id": transfer_id,
+                "out": transaction_json(&outgoing),
+                "in": transaction_json(&incoming),
+            }));
+        let mut changes = Changes::audited(action);
+        changes.transactions.push(Stored::New(outgoing.clone()));
+        changes.transactions.push(Stored::New(incoming.clone()));
+        self.repositories.unit_of_work.commit(changes).await?;
+
+        Ok(TransferBetweenAccountsResponse {
+            data: Transfer {
+                transfer_id,
+                outgoing,
+                incoming,
+                from_account_name: from.name().to_string(),
+                to_account_name: to.name().to_string(),
+            },
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, date};
+
+    fn request(from: Uuid, to: Uuid, occurred_on: &str) -> TransferBetweenAccountsRequest {
+        TransferBetweenAccountsRequest {
+            from_account_id: from,
+            to_account_id: to,
+            amount: 50_000,
+            occurred_on: date(occurred_on),
+            description: "Depósito do caixa".to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn moves_money_with_two_sides_of_the_same_transfer() {
+        let kit = Kit::new();
+        let cash = kit.account("Caixa", 100_000);
+        let bank = kit.account("Sicredi", 0);
+
+        let transfer = TransferBetweenAccountsUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.member(&["transaction:create"]),
+                request(cash.id(), bank.id(), "2026-03-10"),
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(transfer.outgoing.direction(), CashDirection::Out);
+        assert_eq!(transfer.outgoing.account_id(), cash.id());
+        assert_eq!(transfer.incoming.account_id(), bank.id());
+        assert_eq!(
+            transfer.incoming.origin(),
+            TransactionOrigin::Transfer(transfer.transfer_id)
+        );
+        assert_eq!(kit.store.state().transactions.len(), 2);
+        assert_eq!(kit.store.action_names(), ["finance.account.transfer"]);
+    }
+
+    #[tokio::test]
+    async fn rejects_the_same_account_a_date_before_an_opening_and_another_company() {
+        let kit = Kit::new();
+        let cash = kit.account("Caixa", 0);
+        let bank = kit.account("Sicredi", 0);
+        let other = Kit::new().account("Outra", 0);
+        let usecase = TransferBetweenAccountsUseCase::new(kit.repositories.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(&kit.owner(), request(cash.id(), cash.id(), "2026-03-10"))
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "to_account_id",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            usecase
+                .handle(&kit.owner(), request(cash.id(), bank.id(), "2025-12-31"))
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "occurred_on",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            usecase
+                .handle(&kit.owner(), request(cash.id(), other.id(), "2026-03-10"))
+                .await,
+            Err(UseCaseError::NotFound("account"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn requires_transaction_create() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            TransferBetweenAccountsUseCase::new(kit.repositories.clone())
+                .handle(
+                    &kit.member(&["account:update"]),
+                    request(Uuid::now_v7(), Uuid::now_v7(), "2026-03-10")
+                )
+                .await,
+            Err(UseCaseError::Forbidden("transaction:create"))
+        ));
+    }
+}

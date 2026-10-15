@@ -182,7 +182,7 @@ Each settlement creates one transaction, with origin `Settlement`: `In` for a re
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
-Computed in `get` and `list`: `delivered` (the quantity of the purchases or sales not canceled allocated to it), `fixed` (for a sale contract, the sum of its fixations; for a purchase contract, the same as `delivered`, since each purchase is priced when registered), and, from its links, `covered`, `uncovered`, and the margin (see ContractLink).
+Computed in `get` and `list`: `delivered` (the quantity of the purchases or sales allocated to it that aren't `Canceled`: `Pending`, `Priced`, and `Reverted` ones count), `fixed` (for a sale contract, the sum of its fixations; for a purchase contract, the same as `delivered`, since each purchase is priced when registered), and, from its links, `covered`, `uncovered`, and the margin (see ContractLink).
 
 Only purchases and sales of the contract's harvest are allocated to it: one of another harvest, or sem safra, is `DomainError::Rule` with code `contract_harvest_mismatch` ("A safra da compra ou da venda não é a safra do contrato."). A sale whose grain left from another harvest is fixed in `inventory` or `weighing` (a ticket is reverted and reposted with the contract's harvest).
 
@@ -228,6 +228,7 @@ Which purchase contract covers which sale contract, and for how much: for planni
 
 - A contract's price for the margin: `Fixed`, its price; a `ToBeFixed` purchase contract, the average price of its purchases; a `ToBeFixed` sale contract, the average price of its fixations. While part of it isn't priced yet, the margin uses what is priced and is marked partial; with nothing priced on a side, there is no margin ("preço a fixar").
 - The margin is gross: no freight, drying, taxes, or the cost of the payment terms.
+- A `margin_total` too large to compute in a 64-bit integer of cents (only with absurd quantities, around 10^17 grams or more) is `null`, with `margin_per_sack` still shown; the quantities themselves are never refused for it.
 
 ### Purchase
 
@@ -244,6 +245,8 @@ Which purchase contract covers which sale contract, and for how much: for planni
 | contract_id | `Option<Uuid>` | a purchase contract of the producer for this product and this purchase's harvest (see Contract); not together with a spot price |
 | items | `Vec<PurchaseItem>` | one item once priced: `quantity`, `price_per_sack` (`None` while unpriced), `board_price_id` (the lousa entry, when the price came from the lousa: a spot price or a `ToBeFixed` contract), and `value` |
 | status | `CommercialStatus` | `Pending`, `Priced`, `Canceled`, or `Reverted`; once `Priced`, it has a payable (a title with this purchase as origin) |
+| stock_movement_id | `Option<Uuid>` | the `Purchase` transfer that moved the grain, recorded when its `MovementRegistered` arrives; `None` until then |
+| rejection_code | `Option<String>` | the code of the `PurchaseRejected` that canceled it, if any |
 
 ### Sale
 
@@ -252,11 +255,13 @@ Which purchase contract covers which sale contract, and for how much: for planni
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | movement_id | `Uuid` | the exit from the company's own stock |
+| movement_kind | `MovementKind` | `Exit` (an exit from the company's own stock) or `Transfer` (a `Sale` transfer to a producer) |
 | ticket_id | `Option<Uuid>` | the ticket, when the movement came from one |
 | buyer_id | `Option<Uuid>` | starts as the movement's `counterparty_id`; can be set while `Pending` |
 | product_id | `Uuid` | |
 | quantity | `i64` | grams |
 | sold_on | `NaiveDate` | the date of the movement's `occurred_at` |
+| occurred_at | `DateTime<Utc>` | the movement's `occurred_at`, the moment whose lousa prices a sale to a producer |
 | harvest_id | `Option<Uuid>` | the `inventory` harvest of the grain, from the movement; `None` = sem safra |
 | price_per_sack | `Option<i64>` | a typed price (the buyer's); not together with `contract_id` |
 | contract_id | `Option<Uuid>` | a sale contract of the buyer for this product and this sale's harvest (see Contract) |
@@ -316,7 +321,7 @@ The lousa: the price the company posts for a grain. It can change several times 
 
 ### Settings
 
-One per company, created with the defaults the first time it is read.
+One per company. Until the owner first changes it, `get` answers the defaults (below) without writing a row; the first `update` writes the row.
 
 | Field | Type | Rules |
 |---|---|---|
@@ -458,7 +463,7 @@ finance_report:read
 |---|---|---|
 | purchase register | owner or `purchase:create` | `RegisterPurchaseUseCase`; see Registering a purchase in `docs/stock-and-pricing.md` |
 | purchase get / list | owner or `purchase:read` | filters: `producer_id`, `product_id`, `harvest_id`, status, a period |
-| purchase update | owner or `purchase:update` | sets the spot price (the lousa entry, by default the one in effect on `purchased_on`, and the adicional) or allocates the purchase to an open purchase contract of the producer for the product and the purchase's harvest, or undoes either; only while `Pending` (`purchase_not_pending`) |
+| purchase update | owner or `purchase:update` | sets the spot price (the lousa entry, by default the one in effect on `purchased_on`, and the adicional) or allocates the purchase to an open purchase contract of the producer for the product and the purchase's harvest, which prices it and generates its payable; only while `Pending` (`purchase_not_pending`), so a priced purchase's spot price or contract never changes; a request with neither changes nothing, and one with both is `invalid` on `contract` |
 | sale get / list | owner or `sale:read` | filters: `buyer_id`, `product_id`, `harvest_id`, status, a period |
 | sale update | owner or `sale:update` | sets the buyer, the typed price, or the sale contract (of the sale's harvest); only while `Pending` (`sale_not_pending`) |
 | sale cancel | owner or `sale:update` | `CancelSaleUseCase`: a `Pending` sale that isn't a sale (an exit for another reason) becomes `Canceled` |
@@ -486,7 +491,7 @@ Sales and withdrawals are never created through the API: they follow the stock. 
 | board price update | — | not exposed: a new price is a new entry |
 | board price remove | owner or `board_price:delete` | only an entry no purchase or sale used (`board_price_in_use`); a hard delete |
 | settings get | any member of the company | |
-| settings update | owner only | setting `drying_cleaning_fee_per_sack` values the `Pending` withdrawals |
+| settings update | owner only | writes only the fields the request changes, so two updates of different fields at the same time both land; setting `drying_cleaning_fee_per_sack` values the `Pending` withdrawals; answers the settings as stored after the change |
 
 ### Category and report
 
@@ -504,8 +509,76 @@ Sales and withdrawals are never created through the API: they follow the stock. 
 |---|---|---|
 | register | owner or `freight:create` | see Freight; when `company_pays`, generates the payable to the carrier in the same transaction |
 | get / list | owner or `freight:read` | filters: `ticket_id`, `carrier_id`, `company_pays`, a period |
-| update | owner or `freight:update` | any field but `ticket_id`; when `company_pays`, recalculates the value and updates the payable, only while it has no settlement (`title_has_settlements`) |
+| update | owner or `freight:update` | any field but `ticket_id`; when `company_pays`, recalculates the value; the payable changes only when the value, the due date, or the carrier changes, and then only while it has no settlement (`title_has_settlements`); a change that keeps them (e.g., only `terms`, without a ticket) is allowed with a settled payable, which stays as it is |
 | remove | owner or `freight:delete` | only while its payable has no settlement; removes the payable too |
+
+## Routes
+
+The standard routes (`/accounts`, `/transactions`, `/categories`, `/titles`, `/settlements`, `/board-prices`, `/contracts`, `/fixations`, `/contract-links`, `/purchases`, `/sales`, `/withdrawals`, `/input-purchases`, `/freights`), plus `POST /accounts/{id}/transfer`, `POST /contracts/{id}/close`, `POST /sales/{id}/cancel`, `POST /withdrawals/{id}/cancel`, `GET` and `PATCH /finance/settings`, and `GET /finance/reports/categories?from=&to=` (both dates required). Sales and withdrawals have no register route (they follow the stock), purchases, sales, and withdrawals no remove or purge, input purchases only register, get, and list, and board prices no update.
+
+- Responses embed what the screens show as flat fields: `partner_name`, `producer_name`, `buyer_name`, `supplier_name`, `carrier_name` (`PartnerDirectory.names`), `product_name` (and an input purchase item's `product_category`, `product_subcategory`, `product_unit`), `harvest_name`, `account_name`, `category_name`, and `ticket_scale_code` (`TicketDirectory`). A product, harvest, or partner the other module no longer finds has its name `null`. A response to a remove, purge, or cancel carries the names as `null`.
+- A purchase or sale carries its contract as `contract_id`, `contract_kind`, `contract_partner_name`, `contract_quantity`, `contract_pricing`, `contract_price_per_sack`, `contract_premium`, and `contract_payment_modality`; a purchase, sale, withdrawal, input purchase, or freight carries its generated title as `title_id`, `title_description`, `title_amount`, `title_status` (`open`, `partial`, or `settled`), `title_overdue`, `title_next_due_on`, `title_installments_count`, and `title_has_settlements`, all `null` when it has none. A purchase also carries `stock_movement_id` and `rejection_code`; its spot price and each item carry the lousa entry's price and `effective_at`. A sale's items carry their fixation's `fixed_on` and its receivable.
+- A title carries `amount`, `settled_amount`, `open_amount`, `status`, `overdue`, `has_settlements`, `next_due_on`, `version`, each installment's `open`, `status`, and `overdue`, and, for a generated title, the operation's status (`origin_status`). `GET`, `POST`, and `PATCH /titles` answer the title with its settlements not removed. `GET /titles` is ordered by the next open due date (settled titles last), then `created_at DESC, id DESC`; `status=open` keeps the titles with anything left to settle (partial and overdue included), `overdue` those with an open installment past its due date (Brasília's today), and `settled` the rest; `from` and `to` keep the titles with an installment due in the period; `origin` and `origin_id` filter by the operation. Its `meta` adds `totals`: `open_amount` and `overdue_amount` of the whole filtered set. `PATCH /titles/{id}` and `POST /settlements` take an optional `version`, the title's version the client read; a different one answers 409 `conflict`.
+- A transaction carries `balance_after`, the account's balance after it (the opening balance plus the account's transactions not removed up to it, by `occurred_on`, `created_at`, then `id`), `title_id` for a settlement's transaction, and `counterpart_account_id` and `counterpart_account_name` for a transfer's side. A settlement's transaction carries its title's category as `category_id`, and the `category_id` filter finds it too. `POST /accounts/{id}/transfer` takes `to_account_id`, `amount`, `occurred_on`, and `description`, and answers both sides. An account carries its `balance` and `has_transactions`.
+- A contract carries `status` (`open` or `closed`), its figures (`delivered`, `fixed`, `covered`, `uncovered`, `average_linked_price`, `margin_per_sack`, `margin_total`, `margin_partial`), `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations, rounded to the cent; `null` while nothing is priced), and `unpriced_delivered` (only for a sale contract a fixar: the delivered grams no fixation priced yet; `null` otherwise). `GET /contracts` takes `status=open|closed`. A link carries both contracts (partner, quantity, pricing, price, `effective_price`, `covered`, `uncovered`, `status`) and their product and harvest. A fixation carries `used_quantity`, `free_quantity`, and its receivable.
+- `GET /purchases` takes `contract_id`; `GET /sales` takes `contract_id`, `ticket_id`, and `movement_id`; `GET /withdrawals` takes `ticket_id` and `movement_id`. Their `from` and `to` are dates on `purchased_on`, `sold_on`, or `withdrawn_on`. `GET /freights` filters `from` and `to` by the registration date in Brasília time. `GET /board-prices` takes `from` and `to` (moments, on `effective_at`), `in_effect_at` (a moment: for each product, the entry in effect then), and `in_effect_on` (a date: the entries in effect at some moment of that date in Brasília time, the one in effect when the day starts and those that took effect during it, the ones a purchase of that date may name). Lists of purchases, sales, withdrawals, and input purchases are ordered by their date, then `created_at DESC, id DESC`; settlements by `settled_on`, then `created_at DESC, id DESC`; fixations by `fixed_on`, then `created_at DESC, id DESC`; contracts, links, and freights by `created_at DESC, id DESC`.
+- `POST /purchases` takes `spot_price: { board_price_id, premium }` (both optional: the entry in effect at the end of `purchased_on` and no premium) or `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar), and optional `installments` (`due_on`, `amount`). `PATCH /purchases/{id}` takes the same `spot_price` or `contract`. `PATCH /sales/{id}` takes `buyer_id`, `price_per_sack`, or `contract_id`. `PATCH /withdrawals/{id}` takes `fee_per_sack`. `POST /input-purchases` takes `items` (`product_id`, `quantity`, `cost`) and either `installments` or `paid_from: { account_id, settled_on }`. `POST /freights` takes `payment: { method, rate, measure, due_on }`, where `measure` is a decimal string with up to 3 places.
+- `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; `null` clears the optional fields that may be cleared (an account's `bank`; a contract's `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, and `premium`; a freight's `payment` and `informed_value`). An update that changes nothing writes nothing.
+- Names, descriptions, notes, bank details, and invoice numbers are trimmed, and are `invalid` when they hold a control character or exceed 200 characters.
+
+## Errors
+
+The codes this module answers besides the kernel's (see Errors in `backend/CLAUDE.md`):
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `account_name_in_use` | 409 | Já existe uma conta com este nome nesta companhia. | account `register` or `update` with the name of another account not removed |
+| `account_has_transactions` | 422 | O tipo, o saldo inicial e a data de abertura não podem mudar depois do primeiro lançamento. / A conta tem lançamentos e não pode ser apagada. | account `update` of the kind or the opening after a transaction; account `purge` of an account with transactions |
+| `account_has_balance` | 422 | A conta ainda tem saldo. Zere o saldo antes de remover. | account `remove` with a balance |
+| `transaction_from_settlement` | 422 | Este lançamento é de uma baixa: estorne a baixa para removê-lo. | transaction `remove` of a settlement's transaction |
+| `category_name_in_use` | 409 | Já existe uma categoria com este nome nesta companhia. | category `register` or `update` with the name of another category not removed |
+| `category_kind_mismatch` | 422 | Use uma categoria de despesa para saídas e contas a pagar, e uma de receita para entradas e contas a receber. | a title, transaction, or input purchase with a category of the other kind |
+| `system_category` | 422 | Esta categoria é usada pelo sistema e não pode ser removida. | category `remove` of a system category |
+| `category_in_use` | 422 | A categoria está em uso em contas ou lançamentos e não pode ser removida. | category `remove` while a title or manual transaction not removed uses it |
+| `title_generated` | 422 | Esta conta foi gerada por uma operação e não pode ser removida por aqui. Desfaça a operação. | title `remove` or `purge` of a generated title |
+| `title_has_settlements` | 422 | A conta já tem baixas. Estorne as baixas antes. | changing the installments, removing, or revaluing a title with settlements (title, withdrawal, freight, fixation, and sale usecases) |
+| `title_total_fixed` | 422 | O total de uma conta gerada por uma operação não pode mudar. | title `update` changing a generated title's total |
+| `settlement_exceeds_installment` | 422 | O valor passa do que falta pagar desta parcela. | settlement `register` above what the installment still owes |
+| `product_not_grain` | 422 | A lousa e os contratos são só para produtos da categoria Grão. | a board price, contract, or purchase of a product outside `Grain` |
+| `product_is_grain` | 422 | Uma compra de insumos não leva grão: a compra de grão do produtor é registrada em Compras. | input purchase `register` with a `Grain` product |
+| `board_price_exists` | 409 | Já existe uma lousa deste produto valendo a partir desse momento. | board price `register` at a moment another entry of the product already takes effect |
+| `board_price_missing` | 422 | Não há lousa de {produto} em vigor nesse momento. | pricing by the lousa with no entry in effect |
+| `board_price_not_in_effect` | 422 | Essa lousa não estava em vigor nessa data para este produto. | a purchase naming an entry not in effect at any moment of its date, or of another product |
+| `board_price_in_use` | 422 | Esta lousa já foi usada em compras ou vendas e não pode ser apagada. | board price `remove` of an entry a purchase or sale used |
+| `harvest_crop_mismatch` | 422 | A safra é de outra cultura, não da cultura do produto. | a contract or purchase with a harvest of another crop |
+| `contract_closed` | 422 | O contrato está encerrado e não recebe novas entregas, fixações ou ligações. | allocating a purchase or sale to, or fixing, a closed contract |
+| `contract_mismatch` | 422 | O contrato não é deste parceiro e deste produto, ou não é do tipo desta operação. | allocating a purchase or sale to a contract of another partner, product, or kind |
+| `contract_harvest_mismatch` | 422 | A safra da compra ou da venda não é a safra do contrato. | allocating a purchase or sale of another harvest, or sem safra |
+| `contract_in_use` | 422 | O contrato já tem compras, vendas ou fixações: o preço, o adicional, a modalidade de pagamento e a safra não mudam mais. / O contrato já tem compras, vendas ou fixações e não pode ser removido. | contract `update` of the terms, or `remove`, after an allocation or fixation |
+| `contract_linked` | 422 | A safra não pode mudar enquanto o contrato tem ligações com outros contratos. | contract `update` of the harvest while it has links |
+| `contract_quantity_below_used` | 422 | A quantidade não pode ficar abaixo do que já foi entregue, fixado ou ligado. | contract `update` of the quantity below what is delivered, fixed, or linked |
+| `fixation_not_allowed` | 422 | Num contrato de compra, cada fixação é uma compra: registre a compra pelo contrato. / Só contratos de venda a fixar recebem fixações. | fixation `register` on a purchase contract or a fixed sale contract |
+| `fixation_exceeds_contract` | 422 | As fixações passam da quantidade do contrato. | fixation `register` past the contract's quantity |
+| `fixation_in_use` | 422 | Esta fixação já precificou vendas e não pode ser apagada. | fixation `remove` while an item of a sale not canceled uses it |
+| `contracts_not_linkable` | 422 | Só é possível ligar contratos abertos do mesmo produto e da mesma safra. | contract link `register` of contracts that aren't an open sale and an open purchase contract of the same product and harvest |
+| `link_exceeds_contract` | 422 | A quantidade ligada passa do que o contrato ainda tem livre. | contract link `register` or `update` past a contract's quantity |
+| `contract_link_exists` | 409 | Esses contratos já estão ligados. Altere a quantidade da ligação. | contract link `register` of a pair already linked |
+| `insufficient_stock` | 422 | O produtor não tem essa quantidade desse grão e dessa safra no armazém. | purchase `register` above the producer's balance (`StockDirectory`) |
+| `installments_total_mismatch` | 422 | O total das parcelas deve ser igual ao valor da compra. / O total das parcelas deve ser igual ao total dos itens. | purchase or input purchase `register` whose installments don't add up |
+| `purchase_not_pending` | 422 | Esta compra já tem preço ou foi cancelada. | purchase `update` of a purchase not `Pending` |
+| `sale_not_pending` | 422 | Esta venda já tem preço ou foi cancelada. | sale `update` or `cancel` of a sale not `Pending` |
+| `withdrawal_undone` | 422 | Esta retirada foi cancelada ou desfeita. | withdrawal `update` or `cancel` of a canceled or reverted withdrawal |
+| `freight_payer_fixed` | 422 | Quem paga o frete não muda depois de registrado. Remova o frete e registre de novo. | freight `update` that would change `company_pays` |
+
+A partner, product, harvest, ticket, account, category, contract, or lousa entry that doesn't exist where the request says answers 404 `not_found`. Two requests at the same time can still get the kernel's generic 409 `conflict` (see Concurrency).
+
+## Concurrency
+
+- Every write goes through the `UnitOfWork`: the usecase hands it a `Changes` (the entities to insert, change, or delete, its `ActionPerformed`s, its events, and the inbox entry of an event), and `PgUnitOfWork` writes them in one transaction with the outbox; with an inbox entry already recorded, it writes nothing. The usecases receive the module's repositories (`Repositories`) and ports (`Ports`) as two bundles.
+- Accounts, titles, contracts, purchases, sales, withdrawals, input purchases, and freights have a `version`: a change writes only if the version is the one read (`UPDATE ... SET version = version + 1 WHERE ... AND version = $v`), otherwise `RepositoryError::Conflict` and nothing is written. A write that depends on a contract without changing it (an allocation, a fixation, a link, releasing a sale's fixation items) bumps the contract's version the same way, so two of them on one contract never interleave.
+- A new transaction locks its account (`FOR SHARE`) and refuses a removed one; removing an account locks it (`FOR UPDATE`) and refuses it when its balance isn't zero; changing its kind or opening refuses it when it has transactions. Removing a category locks it and refuses it while a title or transaction not removed uses it; a new title, a title update that changes its category, a manual transaction, or an input purchase locks its category and refuses a removed one.
+- Undoing or repricing a sale priced by fixations changes the fixations' receivables in the order of the receivables' ids, so two of them never lock the same receivables in opposite orders.
+- Deleting a lousa entry used by a purchase or sale, or a fixation used by a sale not canceled, fails on the foreign key or the guard and answers 409 `conflict`.
 
 ## Ports
 
@@ -513,19 +586,19 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `PartnerDirectory` | `exists(company_id, partner_id)` | `party::find_partners` |
-| `ProductCatalog` | `find(company_id, ids)`: the `id`, `name`, `category`, and `subcategory` (a `Grain` product's crop, to check harvests) of the products that exist | `inventory::find_products` |
-| `TicketDirectory` | `find(company_id, ids)`: the `direction`, `net_weight_kg`, `carrier_id` (the partner linked to the `Carrier` participant, if any), and `second_weighing_at` of the tickets that exist | `weighing::find_tickets` |
-| `HarvestCatalog` | `find(company_id, ids)`: the `crop` of the harvests that exist and aren't removed | `inventory::find_harvests` |
+| `PartnerDirectory` | `exists(company_id, partner_id)`, `names(company_id, ids)` | `party::find_partners` |
+| `ProductCatalog` | `find(company_id, ids)`: the `id`, `name`, `category`, `subcategory` (a `Grain` product's crop, to check harvests), and `unit` of the products that exist | `inventory::find_products` |
+| `TicketDirectory` | `find(company_id, ids)`: the `scale_code`, `direction` (finance's own `TicketDirection`: `Inbound` or `Outbound`), `net_weight_kg`, `carrier_id` (the partner linked to the `Carrier` participant, if any), and `second_weighing_at` of the tickets that exist | `weighing::find_tickets` |
+| `HarvestCatalog` | `find(company_id, ids)`: the `name` and `crop` of the harvests that exist and aren't removed | `inventory::find_harvests` |
 | `StockDirectory` | `quantity(company_id, product_id, owner_id, harvest_id)`: the balance's quantity, 0 if there is none | `inventory::find_balances` |
 
 ## Public queries
 
 | Query | Returns | Used by |
 |---|---|---|
-| `find_sales(company_id, ids)` | `Vec<SaleSummary>`: `id`, `buyer_id`, `product_id`, `quantity`, `sold_on`, `ticket_id`, the priced items (`quantity`, `price_per_sack`, `value`), `value`, the installments of its receivable (for a sale priced by fixations, one per item: its fixation's due date and the item's value), and, when a freight exists for its ticket, the freight's `terms` and `carrier_id` | `fiscal`, through its `FinanceDirectory` port |
+| `find_sales(company_id, ids)` | `Vec<SaleSummary>`: `id`, `buyer_id`, `product_id`, `quantity`, `sold_on`, `ticket_id`, `status` (the `CommercialStatus` as stored: `pending`, `priced`, `canceled`, or `reverted`), `fully_priced` (every item has a price; a `canceled` or `reverted` sale may be fully priced, and a `pending` one without a buyer too, so only `status` `priced` is a sale ready to invoice), the priced items (`quantity`, `price_per_sack`, `value`), `value`, the installments of its receivable (for a sale priced by fixations, one per item: its fixation's due date and the item's value), and, when a freight exists for its ticket, the freight's `terms` and `carrier_id` | `fiscal`, through its `FinanceDirectory` port |
 | `find_operation_ids(company_id, kind, ids)` | the ids, among `ids`, of the purchases, sales, input purchases, or freights (`kind`) that exist | `fiscal`, through its `FinanceDirectory` port |
-| `export_company(company_id)` | the company's files for its data export, in `financeiro/`: `contas.csv`, `lancamentos.csv`, `categorias.csv`, `titulos.csv`, `parcelas.csv`, `baixas.csv`, `contratos.csv`, `fixacoes.csv`, `ligacoes_entre_contratos.csv`, `compras.csv`, `itens_das_compras.csv`, `vendas.csv`, `itens_das_vendas.csv`, `retiradas.csv`, `compras_de_insumos.csv`, `itens_das_compras_de_insumos.csv`, `lousas.csv`, `fretes.csv`, `configuracoes.csv`, in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
+| `export_company(company_id)` | the company's files for its data export, in `financeiro/`: `contas.csv`, `lancamentos.csv`, `categorias.csv`, `titulos.csv`, `parcelas.csv`, `baixas.csv`, `contratos.csv`, `fixacoes.csv`, `ligacoes_entre_contratos.csv`, `compras.csv`, `itens_das_compras.csv`, `vendas.csv`, `itens_das_vendas.csv`, `retiradas.csv`, `compras_de_insumos.csv`, `itens_das_compras_de_insumos.csv`, `lousas.csv`, `fretes.csv`, `configuracoes.csv`, in the format of `crates/data_export/CLAUDE.md`; it reads a removed company. Not implemented yet: it comes with the data export (#14) | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
 
@@ -541,7 +614,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Event | Source module | What it does |
 |---|---|---|
 | `MovementRegistered` | `inventory` | creates purchases, sales, and withdrawals (see `docs/stock-and-pricing.md`); the reversal of an input purchase's entries cancels it (see Input purchases) |
-| `PurchaseRejected` | `inventory` | cancels the purchase (see Registering a purchase in `docs/stock-and-pricing.md`) |
+| `PurchaseRejected` | `inventory` | cancels the purchase and keeps the code as its `rejection_code` (see Registering a purchase in `docs/stock-and-pricing.md`); every code is handled the same way: `invalid` (a quantity not positive), `product_not_found`, `owner_not_found`, `harvest_not_found`, and `insufficient_stock` |
 | `CompanyPurged` | `party` | purges all of the company's financial data (already in its data export) |
 
 `PartnerPurged` is not consumed: titles, contracts, purchases, sales, and withdrawals keep the partner id as history.
@@ -552,27 +625,27 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
 
 | Table | Description |
 |---|---|
-| `finance.accounts` | accounts; unique `(company_id, name)` among those not removed |
+| `finance.accounts` | accounts; with `version`; unique `(company_id, name)` among those not removed |
 | `finance.bank_accounts` | the bank details of each `bank` account, 1:1 (primary key `account_id`) |
 | `finance.transactions` | transactions; `origin`, `origin_id`, and `category_id`, with a `CHECK` that `category_id` is set only for `manual`; indexes on `(account_id, occurred_on)` and `(origin, origin_id)` |
-| `finance.titles` | titles; with `version`; `origin` and `origin_id`, unique `(origin, origin_id)` where `origin_id` is set |
+| `finance.titles` | titles; with `version`; `origin` and `origin_id`, unique `(origin, origin_id)` where `origin_id` is set and the title isn't removed (an operation's removed title doesn't block a new one) |
 | `finance.installments` | installments; primary key `(title_id, number)` |
 | `finance.settlements` | settlements |
-| `finance.contracts` | contracts; `CHECK` constraints tying `price_per_sack` and `premium` to `pricing`, `on_fixation` to `to_be_fixed`, and `payment_term_days` and `payment_due_on` to `payment_modality` |
+| `finance.contracts` | contracts; with `version`; `CHECK` constraints tying `price_per_sack` and `premium` to `pricing`, `on_fixation` to `to_be_fixed`, and `payment_term_days` and `payment_due_on` to `payment_modality` |
 | `finance.fixations` | fixations |
 | `finance.contract_links` | links between a sale contract and a purchase contract; unique `(sale_contract_id, purchase_contract_id)`; index on `purchase_contract_id` |
-| `finance.purchases` | purchases |
+| `finance.purchases` | purchases; with `version`, `stock_movement_id`, and `rejection_code` (only on a canceled or reverted purchase) |
 | `finance.purchase_spot_prices` | the spot price of each purchase that has one, 1:1 (primary key `purchase_id`): `board_price_id`, the copied `board_price`, and `premium` |
 | `finance.purchase_items` | the items of each purchase |
-| `finance.sales` | sales; unique `movement_id` |
+| `finance.sales` | sales; with `version`, `movement_kind`, and `occurred_at`; unique `(company_id, movement_id)` |
 | `finance.sale_items` | the items of each sale |
 | `finance.board_prices` | the lousa's history; unique `(company_id, product_id, effective_at)`, which also serves the "in effect at" lookup |
 | `finance.settings` | one row per company |
-| `finance.freights` | freights; index on `ticket_id` |
+| `finance.freights` | freights; with `version`; index on `ticket_id` |
 | `finance.freight_payments` | the payment of each freight the company pays, 1:1 (primary key `freight_id`) |
-| `finance.withdrawals` | withdrawals; unique `movement_id` |
+| `finance.withdrawals` | withdrawals; with `version`; unique `(company_id, movement_id)` |
 | `finance.withdrawal_charges` | the fee of each withdrawal that has one, 1:1 (primary key `withdrawal_id`) |
-| `finance.input_purchases` | input purchases |
+| `finance.input_purchases` | input purchases; with `version` |
 | `finance.input_purchase_items` | the items of each input purchase |
 | `finance.categories` | categories; unique `(company_id, name)` among those not removed, and `(company_id, system_key)` where `system_key` is set |
 | `finance.inbox` | events already processed (see Events in `backend/CLAUDE.md`) |

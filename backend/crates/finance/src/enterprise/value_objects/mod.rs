@@ -1,0 +1,80 @@
+macro_rules! text_enum {
+    ($name:ident, $field:literal, $message:literal, { $($variant:ident => $text:literal),+ $(,)? }) => {
+        impl $name {
+            #[cfg(test)]
+            pub const ALL: &'static [$name] = &[$($name::$variant),+];
+
+            pub fn as_str(&self) -> &'static str {
+                match self {
+                    $($name::$variant => $text),+
+                }
+            }
+
+            pub fn from_text(value: &str) -> Option<Self> {
+                match value {
+                    $($text => Some($name::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+
+        impl std::str::FromStr for $name {
+            type Err = shared_kernel::DomainError;
+
+            fn from_str(value: &str) -> Result<Self, Self::Err> {
+                $name::from_text(value).ok_or_else(|| shared_kernel::DomainError::Invalid {
+                    field: $field,
+                    message: $message.to_string(),
+                })
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str(self.as_str())
+            }
+        }
+    };
+}
+
+#[cfg(test)]
+macro_rules! text_enum_tests {
+    ($name:ident) => {
+        #[test]
+        fn every_variant_round_trips_through_its_text() {
+            for variant in $name::ALL {
+                assert_eq!(variant.as_str().parse::<$name>().unwrap(), *variant);
+                assert_eq!(variant.to_string(), variant.as_str());
+            }
+        }
+
+        #[test]
+        fn an_unknown_text_is_invalid() {
+            assert!(matches!(
+                "unknown".parse::<$name>(),
+                Err(shared_kernel::DomainError::Invalid { .. })
+            ));
+        }
+    };
+}
+
+pub mod account_kind;
+pub mod calendar;
+pub mod cash_direction;
+pub mod category_kind;
+pub mod commercial_status;
+pub mod contract_kind;
+pub mod freight_method;
+pub mod freight_terms;
+pub mod input_purchase_status;
+pub mod installment_status;
+pub mod money;
+pub mod payment_modality;
+pub mod period;
+pub mod pricing;
+pub mod system_category;
+pub mod text;
+pub mod ticket_direction;
+pub mod title_kind;
+pub mod title_origin;
+pub mod transaction_origin;

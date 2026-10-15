@@ -1,0 +1,41 @@
+use async_trait::async_trait;
+use shared_kernel::RepositoryError;
+use shared_kernel::events::{ActionPerformed, InboxEntry};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CompanyFinanceCounts {
+    pub accounts: i64,
+    pub transactions: i64,
+    pub categories: i64,
+    pub titles: i64,
+    pub settlements: i64,
+    pub contracts: i64,
+    pub fixations: i64,
+    pub contract_links: i64,
+    pub purchases: i64,
+    pub sales: i64,
+    pub withdrawals: i64,
+    pub input_purchases: i64,
+    pub board_prices: i64,
+    pub freights: i64,
+    pub settings: i64,
+}
+
+impl CompanyFinanceCounts {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[async_trait]
+pub trait CompanyDataRepository: Send + Sync {
+    async fn count(&self, company_id: Uuid) -> Result<CompanyFinanceCounts, RepositoryError>;
+
+    async fn purge(
+        &self,
+        company_id: Uuid,
+        action: &ActionPerformed,
+        inbox: &InboxEntry,
+    ) -> Result<bool, RepositoryError>;
+}

@@ -1,0 +1,522 @@
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::Actor;
+use shared_kernel::events::{Event, EventEnvelope, InboxEntry};
+use uuid::Uuid;
+
+use super::{Ports, Repositories};
+use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
+use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
+use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
+use crate::application::ports::harvest_catalog::HarvestInfo;
+use crate::application::ports::product_catalog::ProductInfo;
+use crate::application::ports::ticket_directory::TicketInfo;
+use crate::application::repositories::fakes::FakeFinance;
+use crate::enterprise::entities::account::Account;
+use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
+use crate::enterprise::entities::category::Category;
+use crate::enterprise::entities::contract::{Contract, ContractTerms};
+use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::payment_modality::PaymentModality;
+use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::ticket_direction::TicketDirection;
+
+pub const SACK: i64 = 60_000;
+
+pub fn sacks(count: i64) -> i64 {
+    count * SACK
+}
+
+pub fn owner(company_id: Uuid) -> Actor {
+    Actor::user(
+        Some(Uuid::now_v7()),
+        Uuid::now_v7(),
+        company_id,
+        true,
+        BTreeSet::new(),
+    )
+}
+
+pub fn member(company_id: Uuid, granted: &[&str]) -> Actor {
+    Actor::user(
+        Some(Uuid::now_v7()),
+        Uuid::now_v7(),
+        company_id,
+        false,
+        granted.iter().map(|value| value.to_string()).collect(),
+    )
+}
+
+pub fn system(company_id: Uuid) -> Actor {
+    Actor::system(Some(Uuid::now_v7()), company_id)
+}
+
+pub fn inbox(subscriber: &'static str) -> InboxEntry {
+    InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber,
+    }
+}
+
+pub fn date(text: &str) -> NaiveDate {
+    text.parse().unwrap()
+}
+
+pub fn moment(text: &str) -> DateTime<Utc> {
+    text.parse().unwrap()
+}
+
+pub fn decode<E: Event>(envelope: &EventEnvelope) -> E {
+    assert_eq!(envelope.event_type, E::TYPE);
+    envelope.decode().unwrap()
+}
+
+pub struct Kit {
+    pub company_id: Uuid,
+    pub store: Arc<FakeFinance>,
+    pub repositories: Repositories,
+    pub ports: Ports,
+    pub tickets: Arc<FakeTicketDirectory>,
+    pub stock: Arc<FakeStockDirectory>,
+    pub soybean: ProductInfo,
+    pub corn: ProductInfo,
+    pub diesel: ProductInfo,
+    pub harvest: HarvestInfo,
+    pub old_harvest: HarvestInfo,
+    pub corn_harvest: HarvestInfo,
+    pub producer: Uuid,
+    pub buyer: Uuid,
+    pub supplier: Uuid,
+    pub carrier: Uuid,
+}
+
+pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
+    Repositories {
+        accounts: store.clone(),
+        transactions: store.clone(),
+        categories: store.clone(),
+        titles: store.clone(),
+        settlements: store.clone(),
+        board_prices: store.clone(),
+        settings: store.clone(),
+        contracts: store.clone(),
+        fixations: store.clone(),
+        links: store.clone(),
+        purchases: store.clone(),
+        sales: store.clone(),
+        withdrawals: store.clone(),
+        input_purchases: store.clone(),
+        freights: store.clone(),
+        unit_of_work: store.clone(),
+    }
+}
+
+fn product(name: &str, category: &str, subcategory: &str, unit: &str) -> ProductInfo {
+    ProductInfo {
+        id: Uuid::now_v7(),
+        name: name.to_string(),
+        category: category.to_string(),
+        subcategory: Some(subcategory.to_string()),
+        unit: unit.to_string(),
+    }
+}
+
+fn harvest(name: &str, crop: &str) -> HarvestInfo {
+    HarvestInfo {
+        id: Uuid::now_v7(),
+        name: name.to_string(),
+        crop: crop.to_string(),
+    }
+}
+
+impl Kit {
+    pub fn new() -> Self {
+        let company_id = Uuid::now_v7();
+        let store = Arc::new(FakeFinance::default());
+        let soybean = product("Soja", "grain", "soybean", "kilogram");
+        let corn = product("Milho", "grain", "corn", "kilogram");
+        let diesel = product("Diesel S10", "fuel", "diesel_s10", "liter");
+        let harvest_now = harvest("Soja 2025/26", "soybean");
+        let old_harvest = harvest("Soja 2024/25", "soybean");
+        let corn_harvest = harvest("Milho 2026", "corn");
+        let producer = Uuid::now_v7();
+        let buyer = Uuid::now_v7();
+        let supplier = Uuid::now_v7();
+        let carrier = Uuid::now_v7();
+        let partners = Arc::new(
+            FakePartnerDirectory::default()
+                .with(company_id, producer, "João da Silva")
+                .with(company_id, buyer, "Cerealista Boa Safra")
+                .with(company_id, supplier, "Posto Estrada")
+                .with(company_id, carrier, "Transportes Rápidos"),
+        );
+        let products = Arc::new(
+            FakeProductCatalog::default()
+                .with(company_id, soybean.clone())
+                .with(company_id, corn.clone())
+                .with(company_id, diesel.clone()),
+        );
+        let harvests = Arc::new(
+            FakeHarvestCatalog::default()
+                .with(company_id, harvest_now.clone())
+                .with(company_id, old_harvest.clone())
+                .with(company_id, corn_harvest.clone()),
+        );
+        let tickets = Arc::new(FakeTicketDirectory::default());
+        let stock = Arc::new(FakeStockDirectory::default());
+        Self {
+            company_id,
+            repositories: repositories(&store),
+            ports: Ports {
+                partners: partners.clone(),
+                products: products.clone(),
+                harvests: harvests.clone(),
+                tickets: tickets.clone(),
+                stock: stock.clone(),
+            },
+            store,
+            tickets,
+            stock,
+            soybean,
+            corn,
+            diesel,
+            harvest: harvest_now,
+            old_harvest,
+            corn_harvest,
+            producer,
+            buyer,
+            supplier,
+            carrier,
+        }
+    }
+
+    pub fn owner(&self) -> Actor {
+        owner(self.company_id)
+    }
+
+    pub fn member(&self, granted: &[&str]) -> Actor {
+        member(self.company_id, granted)
+    }
+
+    pub fn system(&self) -> Actor {
+        system(self.company_id)
+    }
+
+    pub fn categories(&self) -> Vec<Category> {
+        let defaults = Category::defaults(self.company_id).unwrap();
+        self.store
+            .seed(|state| state.categories.extend(defaults.iter().cloned()));
+        defaults
+    }
+
+    pub fn category(&self, name: &str) -> Category {
+        let existing = self
+            .store
+            .state()
+            .categories
+            .iter()
+            .find(|category| category.company_id() == self.company_id && category.name() == name)
+            .cloned();
+        existing.unwrap_or_else(|| {
+            self.categories()
+                .into_iter()
+                .find(|category| category.name() == name)
+                .unwrap()
+        })
+    }
+
+    pub fn expense(&self) -> Category {
+        self.category("Energia")
+    }
+
+    pub fn income(&self) -> Category {
+        self.category("Outras receitas")
+    }
+
+    pub fn account(&self, name: &str, opening_balance: i64) -> Account {
+        let account = Account::new(
+            self.company_id,
+            name,
+            AccountKind::Cash,
+            None,
+            opening_balance,
+            date("2026-01-01"),
+        )
+        .unwrap();
+        self.store
+            .seed(|state| state.accounts.push(account.clone()));
+        account
+    }
+
+    pub fn board_price(&self, product_id: Uuid, effective_at: &str, price: i64) -> BoardPrice {
+        let entry = BoardPrice::restore(BoardPriceRecord {
+            id: Uuid::now_v7(),
+            company_id: self.company_id,
+            product_id,
+            effective_at: moment(effective_at),
+            price_per_sack: price,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+        self.store
+            .seed(|state| state.board_prices.push(entry.clone()));
+        entry
+    }
+
+    pub fn contract(
+        &self,
+        kind: ContractKind,
+        sacks_count: i64,
+        pricing: Pricing,
+        modality: PaymentModality,
+        term_days: Option<i32>,
+        due_on: Option<&str>,
+    ) -> Contract {
+        let partner_id = match kind {
+            ContractKind::Purchase => self.producer,
+            ContractKind::Sale => self.buyer,
+        };
+        let contract = Contract::new(
+            self.company_id,
+            ContractTerms {
+                kind,
+                partner_id,
+                product_id: self.soybean.id,
+                harvest_id: self.harvest.id,
+                quantity: sacks(sacks_count),
+                pricing,
+                premium: if kind == ContractKind::Purchase && pricing.is_to_be_fixed() {
+                    Some(100)
+                } else {
+                    None
+                },
+                payment_modality: modality,
+                payment_term_days: term_days,
+                payment_due_on: due_on.map(date),
+                delivery_from: date("2026-01-01"),
+                delivery_until: date("2026-06-30"),
+                notes: None,
+            },
+        )
+        .unwrap();
+        self.store
+            .seed(|state| state.contracts.push(contract.clone()));
+        contract
+    }
+
+    pub fn ticket(&self, direction: TicketDirection, net_weight_kg: i64) -> TicketInfo {
+        let ticket = TicketInfo {
+            id: Uuid::now_v7(),
+            scale_code: "000123".to_string(),
+            direction,
+            net_weight_kg,
+            carrier_id: Some(self.carrier),
+            second_weighing_at: moment("2026-03-10T14:00:00Z"),
+        };
+        self.tickets.set(self.company_id, ticket.clone());
+        ticket
+    }
+}
+
+impl Kit {
+    pub fn manual_transaction(
+        &self,
+        account: &crate::enterprise::entities::account::Account,
+        direction: crate::enterprise::value_objects::cash_direction::CashDirection,
+        amount: i64,
+        occurred_on: &str,
+    ) -> crate::enterprise::entities::transaction::Transaction {
+        use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+        use crate::enterprise::value_objects::cash_direction::CashDirection;
+        use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+
+        let category = match direction {
+            CashDirection::In => self.income(),
+            CashDirection::Out => self.expense(),
+        };
+        let transaction = Transaction::new(TransactionDraft {
+            company_id: self.company_id,
+            account_id: account.id(),
+            direction,
+            amount,
+            occurred_on: date(occurred_on),
+            description: "Lançamento",
+            origin: TransactionOrigin::Manual(category.id()),
+        })
+        .unwrap();
+        self.store
+            .seed(|state| state.transactions.push(transaction.clone()));
+        transaction
+    }
+}
+
+impl Kit {
+    pub fn manual_title(
+        &self,
+        kind: crate::enterprise::value_objects::title_kind::TitleKind,
+        due_on: &str,
+        amount: i64,
+    ) -> crate::enterprise::entities::title::Title {
+        use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+        use crate::enterprise::value_objects::title_kind::TitleKind;
+        use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+        let (partner_id, category) = match kind {
+            TitleKind::Payable => (self.supplier, self.expense()),
+            TitleKind::Receivable => (self.buyer, self.income()),
+        };
+        let title = Title::new(TitleDraft {
+            company_id: self.company_id,
+            kind,
+            partner_id,
+            description: "Conta manual",
+            category_id: category.id(),
+            origin: TitleOrigin::Manual,
+            installments: vec![InstallmentDraft {
+                due_on: date(due_on),
+                amount,
+            }],
+        })
+        .unwrap();
+        self.store.seed(|state| state.titles.push(title.clone()));
+        title
+    }
+
+    pub fn store_title(&self, title: &crate::enterprise::entities::title::Title) {
+        self.store.seed(|state| {
+            state.titles.retain(|stored| stored.id() != title.id());
+            state.titles.push(title.clone());
+        });
+    }
+}
+
+impl Kit {
+    pub fn settings(&self, fee: Option<i64>) {
+        let mut settings =
+            crate::enterprise::entities::settings::Settings::defaults(self.company_id);
+        if let Some(fee) = fee {
+            settings.set_drying_cleaning_fee(fee).unwrap();
+        }
+        self.store.seed(|state| {
+            state
+                .settings
+                .retain(|stored| stored.company_id() != settings.company_id());
+            state.settings.push(settings);
+        });
+    }
+}
+
+impl Kit {
+    pub fn sale(
+        &self,
+        buyer_id: Uuid,
+        sacks_count: i64,
+        occurred_at: &str,
+    ) -> crate::enterprise::entities::sale::Sale {
+        use crate::enterprise::entities::sale::{Sale, SaleDraft};
+        use shared_kernel::value_objects::MovementKind;
+
+        let sale = Sale::new(SaleDraft {
+            company_id: self.company_id,
+            movement_id: Uuid::now_v7(),
+            movement_kind: MovementKind::Exit,
+            ticket_id: None,
+            buyer_id: Some(buyer_id),
+            product_id: self.soybean.id,
+            quantity: sacks(sacks_count),
+            occurred_at: moment(occurred_at),
+            harvest_id: Some(self.harvest.id),
+        })
+        .unwrap();
+        self.store.seed(|state| state.sales.push(sale.clone()));
+        sale
+    }
+
+    pub fn store_sale(&self, sale: &crate::enterprise::entities::sale::Sale) {
+        self.store.seed(|state| {
+            state.sales.retain(|stored| stored.id() != sale.id());
+            state.sales.push(sale.clone());
+        });
+    }
+
+    pub fn fixation(
+        &self,
+        contract: &Contract,
+        sacks_count: i64,
+        price: i64,
+        fixed_on: &str,
+    ) -> crate::enterprise::entities::fixation::Fixation {
+        let fixation = crate::enterprise::entities::fixation::Fixation::new(
+            self.company_id,
+            contract.id(),
+            sacks(sacks_count),
+            price,
+            date(fixed_on),
+        )
+        .unwrap();
+        self.store
+            .seed(|state| state.fixations.push(fixation.clone()));
+        fixation
+    }
+}
+
+impl Kit {
+    pub fn withdrawal(
+        &self,
+        sacks_count: i64,
+        occurred_at: &str,
+    ) -> crate::enterprise::entities::withdrawal::Withdrawal {
+        use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
+
+        let withdrawal = Withdrawal::new(WithdrawalDraft {
+            company_id: self.company_id,
+            movement_id: Uuid::now_v7(),
+            ticket_id: None,
+            producer_id: self.producer,
+            product_id: self.soybean.id,
+            quantity: sacks(sacks_count),
+            occurred_at: moment(occurred_at),
+            harvest_id: Some(self.harvest.id),
+        })
+        .unwrap();
+        self.store
+            .seed(|state| state.withdrawals.push(withdrawal.clone()));
+        withdrawal
+    }
+}
+
+impl Kit {
+    pub fn freight(&self, company_pays: bool) -> crate::enterprise::entities::freight::Freight {
+        use crate::application::usecases::freight::freight_title;
+        use crate::enterprise::entities::freight::{Freight, FreightPayment, FreightTermsDraft};
+        use crate::enterprise::value_objects::freight_method::FreightMethod;
+        use crate::enterprise::value_objects::freight_terms::FreightTerms;
+
+        let payment = company_pays.then(|| {
+            FreightPayment::new(FreightMethod::Fixed, 80_000, None, date("2026-04-10")).unwrap()
+        });
+        let freight = Freight::new(
+            self.company_id,
+            None,
+            FreightTermsDraft {
+                carrier_id: self.carrier,
+                terms: FreightTerms::Cif,
+                company_pays,
+                payment,
+                informed_value: None,
+            },
+        )
+        .unwrap();
+        let title = freight_title(&freight, self.category("Frete").id()).unwrap();
+        self.store.seed(|state| {
+            state.freights.push(freight.clone());
+            state.titles.extend(title);
+        });
+        freight
+    }
+}

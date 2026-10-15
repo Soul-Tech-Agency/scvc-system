@@ -1,0 +1,256 @@
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::common::FinanceState;
+use crate::application::usecases::Labels;
+use crate::application::usecases::settlement::get::{GetSettlementRequest, GetSettlementUseCase};
+use crate::application::usecases::settlement::list::{
+    ListSettlementsRequest, ListSettlementsUseCase,
+};
+use crate::application::usecases::settlement::register::{
+    RegisterSettlementRequest, RegisterSettlementUseCase,
+};
+use crate::application::usecases::settlement::remove::{
+    RemoveSettlementRequest, RemoveSettlementUseCase,
+};
+use crate::enterprise::entities::settlement::Settlement;
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RegisterSettlementBody {
+    title_id: Uuid,
+    #[schema(example = 0)]
+    version: Option<i64>,
+    #[schema(example = 1)]
+    installment_number: i16,
+    account_id: Uuid,
+    #[schema(example = 1_098_000)]
+    amount: i64,
+    #[serde(default)]
+    #[schema(example = 0)]
+    interest: i64,
+    #[serde(default)]
+    #[schema(example = 0)]
+    discount: i64,
+    #[schema(example = "2026-04-10")]
+    settled_on: NaiveDate,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SettlementData {
+    id: Uuid,
+    title_id: Uuid,
+    installment_number: i16,
+    account_id: Uuid,
+    #[schema(required = true, example = "Caixa")]
+    account_name: Option<String>,
+    amount: i64,
+    interest: i64,
+    discount: i64,
+    net: i64,
+    settled_on: NaiveDate,
+    created_at: DateTime<Utc>,
+    #[schema(required = true)]
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+impl SettlementData {
+    pub fn new(settlement: &Settlement, labels: &Labels) -> Self {
+        Self {
+            id: settlement.id(),
+            title_id: settlement.title_id(),
+            installment_number: settlement.installment_number(),
+            account_id: settlement.account_id(),
+            account_name: labels.account(settlement.account_id()).map(str::to_string),
+            amount: settlement.amount(),
+            interest: settlement.interest(),
+            discount: settlement.discount(),
+            net: settlement.net(),
+            settled_on: settlement.settled_on(),
+            created_at: settlement.created_at(),
+            deleted_at: settlement.deleted_at(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SettlementBody {
+    data: SettlementData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SettlementListBody {
+    data: Vec<SettlementData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct SettlementListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+    title_id: Option<Uuid>,
+    account_id: Option<Uuid>,
+    #[param(example = "2026-03-01")]
+    from: Option<NaiveDate>,
+    #[param(example = "2026-03-31")]
+    to: Option<NaiveDate>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/settlements",
+    operation_id = "finance_settlement_register",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    request_body = RegisterSettlementBody,
+    responses(
+        (status = 201, description = "The settlement; its transaction (amount + interest − discount, `in` for a receivable, `out` for a payable) is created with it", body = SettlementBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The title or the account doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The title changed since `version`, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "More than the installment still owes (`settlement_exceeds_installment`), a date before the account's opening, or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiJson(body): ApiJson<RegisterSettlementBody>,
+) -> Result<(StatusCode, Json<SettlementBody>), UseCaseError> {
+    let response =
+        RegisterSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                RegisterSettlementRequest {
+                    title_id: body.title_id,
+                    version: body.version,
+                    installment_number: body.installment_number,
+                    account_id: body.account_id,
+                    amount: body.amount,
+                    interest: body.interest,
+                    discount: body.discount,
+                    settled_on: body.settled_on,
+                },
+            )
+            .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(SettlementBody {
+            data: SettlementData::new(&response.data, &response.labels),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/settlements",
+    operation_id = "finance_settlement_list",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(SettlementListQuery),
+    responses(
+        (status = 200, description = "The company's settlements not removed, latest first (`settled_on`, `created_at`, then `id`); `from` and `to` are dates on `settled_on`, both included", body = SettlementListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page or period (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<SettlementListQuery>,
+) -> Result<Json<SettlementListBody>, UseCaseError> {
+    let response = ListSettlementsUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(
+            &actor,
+            ListSettlementsRequest {
+                page: query.page,
+                per_page: query.per_page,
+                title_id: query.title_id,
+                account_id: query.account_id,
+                from: query.from,
+                to: query.to,
+            },
+        )
+        .await?;
+    Ok(Json(SettlementListBody {
+        data: response
+            .data
+            .iter()
+            .map(|settlement| SettlementData::new(settlement, &response.labels))
+            .collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/settlements/{id}",
+    operation_id = "finance_settlement_get",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The settlement's id")),
+    responses(
+        (status = 200, description = "The settlement", body = SettlementBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such settlement in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<SettlementBody>, UseCaseError> {
+    let response = GetSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(&actor, GetSettlementRequest { id })
+        .await?;
+    Ok(Json(SettlementBody {
+        data: SettlementData::new(&response.data, &response.labels),
+    }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/settlements/{id}",
+    operation_id = "finance_settlement_remove",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The settlement's id")),
+    responses(
+        (status = 200, description = "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed", body = SettlementBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:delete` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such settlement in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The title changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn remove(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<SettlementBody>, UseCaseError> {
+    let response = RemoveSettlementUseCase::new(finance.repositories.clone())
+        .handle(&actor, RemoveSettlementRequest { id })
+        .await?;
+    Ok(Json(SettlementBody {
+        data: SettlementData::new(&response.data, &Labels::default()),
+    }))
+}

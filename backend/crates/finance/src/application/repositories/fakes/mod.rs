@@ -1,0 +1,141 @@
+pub mod account_repository;
+pub mod board_price_repository;
+pub mod category_repository;
+pub mod company_data_repository;
+pub mod contract_link_repository;
+pub mod contract_repository;
+pub mod fixation_repository;
+pub mod freight_repository;
+pub mod input_purchase_repository;
+pub mod purchase_repository;
+pub mod sale_repository;
+pub mod settings_repository;
+pub mod settlement_repository;
+pub mod title_repository;
+pub mod transaction_repository;
+pub mod unit_of_work;
+pub mod withdrawal_repository;
+
+use std::collections::HashSet;
+use std::sync::{Mutex, MutexGuard};
+
+use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::{Page, PageRequest};
+use uuid::Uuid;
+
+use crate::enterprise::entities::account::Account;
+use crate::enterprise::entities::board_price::BoardPrice;
+use crate::enterprise::entities::category::Category;
+use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::contract_link::ContractLink;
+use crate::enterprise::entities::fixation::Fixation;
+use crate::enterprise::entities::freight::Freight;
+use crate::enterprise::entities::input_purchase::InputPurchase;
+use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::entities::settings::Settings;
+use crate::enterprise::entities::settlement::Settlement;
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::transaction::Transaction;
+use crate::enterprise::entities::withdrawal::Withdrawal;
+
+#[derive(Default)]
+pub struct State {
+    pub accounts: Vec<Account>,
+    pub transactions: Vec<Transaction>,
+    pub categories: Vec<Category>,
+    pub titles: Vec<Title>,
+    pub settlements: Vec<Settlement>,
+    pub board_prices: Vec<BoardPrice>,
+    pub settings: Vec<Settings>,
+    pub contracts: Vec<Contract>,
+    pub fixations: Vec<Fixation>,
+    pub links: Vec<ContractLink>,
+    pub purchases: Vec<Purchase>,
+    pub sales: Vec<Sale>,
+    pub withdrawals: Vec<Withdrawal>,
+    pub input_purchases: Vec<InputPurchase>,
+    pub freights: Vec<Freight>,
+    pub inbox: HashSet<(Uuid, String)>,
+    pub actions: Vec<ActionPerformed>,
+    pub events: Vec<EventEnvelope>,
+    pub commits: usize,
+}
+
+#[derive(Default)]
+pub struct FakeFinance {
+    state: Mutex<State>,
+}
+
+impl FakeFinance {
+    pub fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap()
+    }
+
+    pub fn seed(&self, apply: impl FnOnce(&mut State)) {
+        apply(&mut self.state());
+    }
+
+    pub fn actions(&self) -> Vec<ActionPerformed> {
+        self.state().actions.clone()
+    }
+
+    pub fn action_names(&self) -> Vec<String> {
+        self.state()
+            .actions
+            .iter()
+            .map(|action| action.action.clone())
+            .collect()
+    }
+
+    pub fn events(&self) -> Vec<EventEnvelope> {
+        self.state().events.clone()
+    }
+
+    pub fn commits(&self) -> usize {
+        self.state().commits
+    }
+
+    pub fn titles(&self) -> Vec<Title> {
+        self.state().titles.clone()
+    }
+
+    pub fn live_titles(&self) -> Vec<Title> {
+        self.titles()
+            .into_iter()
+            .filter(|title| !title.is_removed())
+            .collect()
+    }
+}
+
+pub fn paginate<T>(items: Vec<T>, page: &PageRequest) -> Page<T> {
+    let total = items.len() as i64;
+    let offset = usize::try_from(page.offset()).unwrap();
+    let limit = usize::try_from(page.limit()).unwrap();
+
+    Page {
+        items: items.into_iter().skip(offset).take(limit).collect(),
+        total,
+    }
+}
+
+pub fn average(pairs: impl Iterator<Item = (i64, i64)>) -> (i64, Option<i64>) {
+    let (quantity, amount) = pairs.fold((0_i128, 0_i128), |(quantity, amount), (q, p)| {
+        (
+            quantity + i128::from(q),
+            amount + i128::from(q) * i128::from(p),
+        )
+    });
+    if quantity == 0 {
+        return (0, None);
+    }
+    (
+        i64::try_from(quantity).unwrap(),
+        Some(
+            i64::try_from(crate::enterprise::value_objects::money::round_div(
+                amount, quantity,
+            ))
+            .unwrap(),
+        ),
+    )
+}

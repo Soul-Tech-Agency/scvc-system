@@ -1,0 +1,7 @@
+#[cfg(test)]
+pub(crate) mod fakes;
+pub mod harvest_catalog;
+pub mod partner_directory;
+pub mod product_catalog;
+pub mod stock_directory;
+pub mod ticket_directory;

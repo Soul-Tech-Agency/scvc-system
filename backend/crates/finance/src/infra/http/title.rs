@@ -1,0 +1,473 @@
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::common::FinanceState;
+use super::settlement::SettlementData;
+use crate::application::usecases::Labels;
+use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase};
+use crate::application::usecases::title::list::{ListTitlesRequest, ListTitlesUseCase};
+use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
+use crate::application::usecases::title::register::{RegisterTitleRequest, RegisterTitleUseCase};
+use crate::application::usecases::title::remove::{RemoveTitleRequest, RemoveTitleUseCase};
+use crate::application::usecases::title::update::{UpdateTitleRequest, UpdateTitleUseCase};
+use crate::application::usecases::title::{InstallmentInput, TitleView};
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::calendar::today;
+
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+pub struct InstallmentBody {
+    #[schema(example = "2026-04-10")]
+    pub due_on: NaiveDate,
+    #[schema(example = 1_098_000)]
+    pub amount: i64,
+}
+
+impl InstallmentBody {
+    pub fn input(self) -> InstallmentInput {
+        InstallmentInput {
+            due_on: self.due_on,
+            amount: self.amount,
+        }
+    }
+}
+
+pub fn inputs(installments: Vec<InstallmentBody>) -> Vec<InstallmentInput> {
+    installments
+        .into_iter()
+        .map(InstallmentBody::input)
+        .collect()
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RegisterTitleBody {
+    #[schema(example = "payable")]
+    kind: String,
+    partner_id: Uuid,
+    #[schema(example = "Energia de março")]
+    description: String,
+    category_id: Uuid,
+    installments: Vec<InstallmentBody>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateTitleBody {
+    #[schema(example = 0)]
+    version: Option<i64>,
+    description: Option<String>,
+    category_id: Option<Uuid>,
+    installments: Option<Vec<InstallmentBody>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InstallmentData {
+    number: i16,
+    due_on: NaiveDate,
+    amount: i64,
+    settled: i64,
+    open: i64,
+    #[schema(example = "open")]
+    status: String,
+    overdue: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleData {
+    id: Uuid,
+    #[schema(example = "payable")]
+    kind: String,
+    partner_id: Uuid,
+    #[schema(required = true, example = "Posto Estrada")]
+    partner_name: Option<String>,
+    description: String,
+    category_id: Uuid,
+    #[schema(required = true, example = "Energia")]
+    category_name: Option<String>,
+    #[schema(required = true)]
+    category_system_key: Option<String>,
+    #[schema(example = "manual")]
+    origin: String,
+    #[schema(required = true)]
+    origin_id: Option<Uuid>,
+    #[schema(required = true, example = "priced")]
+    origin_status: Option<String>,
+    amount: i64,
+    settled_amount: i64,
+    open_amount: i64,
+    #[schema(example = "partial")]
+    status: String,
+    overdue: bool,
+    has_settlements: bool,
+    #[schema(required = true)]
+    next_due_on: Option<NaiveDate>,
+    version: i64,
+    installments: Vec<InstallmentData>,
+    created_at: DateTime<Utc>,
+    #[schema(required = true)]
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+impl TitleData {
+    pub fn new(title: &Title, labels: &Labels) -> Self {
+        let today = today();
+        let category = labels.category(title.category_id());
+        Self {
+            id: title.id(),
+            kind: title.kind().as_str().to_string(),
+            partner_id: title.partner_id(),
+            partner_name: labels.partner(title.partner_id()).map(str::to_string),
+            description: title.description().to_string(),
+            category_id: title.category_id(),
+            category_name: category.map(|category| category.name().to_string()),
+            category_system_key: category
+                .and_then(|category| category.system_key())
+                .map(|key| key.as_str().to_string()),
+            origin: title.origin().kind().as_str().to_string(),
+            origin_id: title.origin().id(),
+            origin_status: title
+                .origin()
+                .id()
+                .and_then(|id| labels.origin_status(id))
+                .map(str::to_string),
+            amount: title.amount(),
+            settled_amount: title.settled(),
+            open_amount: title.open_amount(),
+            status: title.status().as_str().to_string(),
+            overdue: title.is_overdue(today),
+            has_settlements: title.has_settlements(),
+            next_due_on: title.next_due_on(),
+            version: title.version(),
+            installments: title
+                .installments()
+                .iter()
+                .map(|installment| InstallmentData {
+                    number: installment.number(),
+                    due_on: installment.due_on(),
+                    amount: installment.amount(),
+                    settled: installment.settled(),
+                    open: installment.open(),
+                    status: installment.status().as_str().to_string(),
+                    overdue: installment.is_overdue(today),
+                })
+                .collect(),
+            created_at: title.created_at(),
+            deleted_at: title.deleted_at(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleDetailData {
+    #[serde(flatten)]
+    title: TitleData,
+    settlements: Vec<SettlementData>,
+}
+
+impl TitleDetailData {
+    fn new(view: &TitleView, labels: &Labels) -> Self {
+        Self {
+            title: TitleData::new(&view.title, labels),
+            settlements: view
+                .settlements
+                .iter()
+                .map(|settlement| SettlementData::new(settlement, labels))
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleBody {
+    data: TitleDetailData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleTotalsData {
+    #[schema(example = 2_500_000)]
+    open_amount: i64,
+    #[schema(example = 1_000_000)]
+    overdue_amount: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleListMeta {
+    page: u32,
+    per_page: u32,
+    total: i64,
+    totals: TitleTotalsData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleListBody {
+    data: Vec<TitleData>,
+    meta: TitleListMeta,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RemovedTitleBody {
+    data: TitleData,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct TitleListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+    #[param(example = "payable")]
+    kind: Option<String>,
+    partner_id: Option<Uuid>,
+    category_id: Option<Uuid>,
+    #[param(example = "open")]
+    status: Option<String>,
+    #[param(example = "2026-03-01")]
+    from: Option<NaiveDate>,
+    #[param(example = "2026-03-31")]
+    to: Option<NaiveDate>,
+    #[param(example = "purchase")]
+    origin: Option<String>,
+    origin_id: Option<Uuid>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/titles",
+    operation_id = "finance_title_register",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    request_body = RegisterTitleBody,
+    responses(
+        (status = 201, description = "The manual title, its installments numbered by due date", body = TitleBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `title:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The partner or the category doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The category was removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiJson(body): ApiJson<RegisterTitleBody>,
+) -> Result<(StatusCode, Json<TitleBody>), UseCaseError> {
+    let response = RegisterTitleUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(
+            &actor,
+            RegisterTitleRequest {
+                kind: body.kind,
+                partner_id: body.partner_id,
+                description: body.description,
+                category_id: body.category_id,
+                installments: inputs(body.installments),
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(TitleBody {
+            data: TitleDetailData::new(&response.data, &response.labels),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/titles",
+    operation_id = "finance_title_list",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(TitleListQuery),
+    responses(
+        (status = 200, description = "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), or `settled`; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, or `input_purchase`. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it", body = TitleListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page, kind, status, origin, or period (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<TitleListQuery>,
+) -> Result<Json<TitleListBody>, UseCaseError> {
+    let response = ListTitlesUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(
+            &actor,
+            ListTitlesRequest {
+                page: query.page,
+                per_page: query.per_page,
+                kind: query.kind,
+                partner_id: query.partner_id,
+                category_id: query.category_id,
+                status: query.status,
+                from: query.from,
+                to: query.to,
+                origin: query.origin,
+                origin_id: query.origin_id,
+            },
+        )
+        .await?;
+    Ok(Json(TitleListBody {
+        data: response
+            .data
+            .iter()
+            .map(|title| TitleData::new(title, &response.labels))
+            .collect(),
+        meta: TitleListMeta {
+            page: response.meta.page,
+            per_page: response.meta.per_page,
+            total: response.meta.total,
+            totals: TitleTotalsData {
+                open_amount: response.totals.open_amount,
+                overdue_amount: response.totals.overdue_amount,
+            },
+        },
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/titles/{id}",
+    operation_id = "finance_title_get",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The title's id")),
+    responses(
+        (status = 200, description = "The title, with its installments and its settlements not removed", body = TitleBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such title in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<TitleBody>, UseCaseError> {
+    let response = GetTitleUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(&actor, GetTitleRequest { id })
+        .await?;
+    Ok(Json(TitleBody {
+        data: TitleDetailData::new(&response.data, &response.labels),
+    }))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/titles/{id}",
+    operation_id = "finance_title_update",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The title's id")),
+    request_body(
+        content = UpdateTitleBody,
+        description = "Only the fields that change: the description, the category, and the whole list of installments (only while none has a settlement; a generated title keeps its total). `version`, when sent, must be the title's current one"
+    ),
+    responses(
+        (status = 200, description = "The title with the changes", body = TitleBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `title:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such title or category in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The title changed since `version`, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn update(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdateTitleBody>,
+) -> Result<Json<TitleBody>, UseCaseError> {
+    let response = UpdateTitleUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(
+            &actor,
+            UpdateTitleRequest {
+                id,
+                version: body.version,
+                description: body.description,
+                category_id: body.category_id,
+                installments: body.installments.map(inputs),
+            },
+        )
+        .await?;
+    Ok(Json(TitleBody {
+        data: TitleDetailData::new(&response.data, &response.labels),
+    }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/titles/{id}",
+    operation_id = "finance_title_remove",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The title's id")),
+    responses(
+        (status = 200, description = "The title, removed; the names are null", body = RemovedTitleBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `title:delete` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such title in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "It was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A title generated by an operation (`title_generated`), or one with settlements (`title_has_settlements`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn remove(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<RemovedTitleBody>, UseCaseError> {
+    let response = RemoveTitleUseCase::new(finance.repositories.clone())
+        .handle(&actor, RemoveTitleRequest { id })
+        .await?;
+    Ok(Json(RemovedTitleBody {
+        data: TitleData::new(&response.data, &Labels::default()),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/titles/{id}/purge",
+    operation_id = "finance_title_purge",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The title's id, removed or not")),
+    responses(
+        (status = 200, description = "The title as it was before it was erased; the names are null", body = RemovedTitleBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only the owner purges (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such title in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "A settlement was registered at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A generated title (`title_generated`), or one with settlements (`title_has_settlements`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn purge(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<RemovedTitleBody>, UseCaseError> {
+    let response = PurgeTitleUseCase::new(finance.repositories.clone())
+        .handle(&actor, PurgeTitleRequest { id })
+        .await?;
+    Ok(Json(RemovedTitleBody {
+        data: TitleData::new(&response.data, &Labels::default()),
+    }))
+}

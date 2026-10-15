@@ -1,0 +1,121 @@
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use super::{FakeFinance, State, paginate};
+use crate::application::repositories::traits::account_repository::{
+    AccountRepository, AccountView,
+};
+use crate::enterprise::entities::account::Account;
+
+fn view(state: &State, account: &Account) -> AccountView {
+    let transactions = state
+        .transactions
+        .iter()
+        .filter(|transaction| transaction.account_id() == account.id());
+    AccountView {
+        account: account.clone(),
+        balance: account.opening_balance()
+            + transactions
+                .clone()
+                .filter(|transaction| !transaction.is_removed())
+                .map(|transaction| transaction.signed_amount())
+                .sum::<i64>(),
+        has_transactions: transactions.count() > 0,
+    }
+}
+
+#[async_trait]
+impl AccountRepository for FakeFinance {
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Account>, RepositoryError> {
+        Ok(self
+            .find_any(company_id, id)
+            .await?
+            .filter(|account| !account.is_removed()))
+    }
+
+    async fn find_any(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Account>, RepositoryError> {
+        Ok(self
+            .state()
+            .accounts
+            .iter()
+            .find(|account| account.company_id() == company_id && account.id() == id)
+            .cloned())
+    }
+
+    async fn view(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<AccountView>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .accounts
+            .iter()
+            .find(|account| {
+                account.company_id() == company_id && account.id() == id && !account.is_removed()
+            })
+            .map(|account| view(&state, account)))
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<AccountView>, RepositoryError> {
+        let state = self.state();
+        let mut accounts: Vec<&Account> = state
+            .accounts
+            .iter()
+            .filter(|account| account.company_id() == company_id && !account.is_removed())
+            .collect();
+        accounts.sort_by(|a, b| (a.name(), a.id()).cmp(&(b.name(), b.id())));
+        Ok(paginate(
+            accounts
+                .into_iter()
+                .map(|account| view(&state, account))
+                .collect(),
+            page,
+        ))
+    }
+
+    async fn names(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, RepositoryError> {
+        Ok(self
+            .state()
+            .accounts
+            .iter()
+            .filter(|account| account.company_id() == company_id && ids.contains(&account.id()))
+            .map(|account| (account.id(), account.name().to_string()))
+            .collect())
+    }
+
+    async fn has_transactions(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
+        Ok(self.state().transactions.iter().any(|transaction| {
+            transaction.company_id() == company_id && transaction.account_id() == id
+        }))
+    }
+
+    async fn name_taken(
+        &self,
+        company_id: Uuid,
+        name: &str,
+        except: Option<Uuid>,
+    ) -> Result<bool, RepositoryError> {
+        Ok(self.state().accounts.iter().any(|account| {
+            account.company_id() == company_id
+                && !account.is_removed()
+                && account.name() == name
+                && Some(account.id()) != except
+        }))
+    }
+}

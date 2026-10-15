@@ -1,0 +1,158 @@
+use serde_json::json;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::withdrawal_json;
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::Repositories;
+use crate::application::usecases::commercial::title_of;
+use crate::enterprise::entities::title::title_has_settlements;
+use crate::enterprise::entities::withdrawal::Withdrawal;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+pub struct CancelWithdrawalRequest {
+    pub id: Uuid,
+}
+
+pub struct CancelWithdrawalResponse {
+    pub data: Withdrawal,
+}
+
+pub struct CancelWithdrawalUseCase {
+    repositories: Repositories,
+}
+
+impl CancelWithdrawalUseCase {
+    pub fn new(repositories: Repositories) -> Self {
+        Self { repositories }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: CancelWithdrawalRequest,
+    ) -> Result<CancelWithdrawalResponse, UseCaseError> {
+        actor.require("withdrawal:update")?;
+
+        let stored = self
+            .repositories
+            .withdrawals
+            .find(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("withdrawal"))?;
+        stored.check_chargeable()?;
+        let title = title_of(
+            &self.repositories,
+            actor.company_id(),
+            TitleOrigin::Withdrawal(stored.id()),
+        )
+        .await?;
+        if title.as_ref().is_some_and(|title| title.has_settlements()) {
+            return Err(title_has_settlements().into());
+        }
+        let mut withdrawal = stored.clone();
+        withdrawal.undo(false);
+
+        let mut changes = Changes::audited(
+            ActionPerformed::new(
+                actor,
+                "finance.withdrawal.cancel",
+                "withdrawal",
+                withdrawal.id(),
+            )
+            .before(withdrawal_json(&stored))
+            .after(json!({
+                "withdrawal": withdrawal_json(&withdrawal),
+                "removed_title_id": title.as_ref().map(|title| title.id()),
+            }))
+            .subject_ids([withdrawal.producer_id()]),
+        );
+        if let Some(mut title) = title {
+            title.remove();
+            changes.titles.push(Stored::Changed(title));
+        }
+        changes
+            .withdrawals
+            .push(Stored::Changed(withdrawal.clone()));
+        self.repositories.unit_of_work.commit(changes).await?;
+
+        Ok(CancelWithdrawalResponse { data: withdrawal })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::withdrawal::update::{
+        UpdateWithdrawalRequest, UpdateWithdrawalUseCase,
+    };
+    use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+
+    #[tokio::test]
+    async fn a_withdrawal_not_charged_is_canceled_with_its_receivable() {
+        let kit = Kit::new();
+        let withdrawal = kit.withdrawal(300, "2026-03-10T15:00:00Z");
+        UpdateWithdrawalUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateWithdrawalRequest {
+                    id: withdrawal.id(),
+                    fee_per_sack: Some(350),
+                },
+            )
+            .await
+            .unwrap();
+
+        let canceled = CancelWithdrawalUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.member(&["withdrawal:update"]),
+                CancelWithdrawalRequest {
+                    id: withdrawal.id(),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(canceled.status(), CommercialStatus::Canceled);
+        assert!(kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_canceled_withdrawal_is_not_canceled_again() {
+        let kit = Kit::new();
+        let withdrawal = kit.withdrawal(300, "2026-03-10T15:00:00Z");
+        let usecase = CancelWithdrawalUseCase::new(kit.repositories.clone());
+        let request = || CancelWithdrawalRequest {
+            id: withdrawal.id(),
+        };
+        usecase.handle(&kit.owner(), request()).await.unwrap();
+
+        assert!(matches!(
+            usecase.handle(&kit.owner(), request()).await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "withdrawal_undone",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn requires_withdrawal_update() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            CancelWithdrawalUseCase::new(kit.repositories.clone())
+                .handle(
+                    &kit.member(&["withdrawal:read"]),
+                    CancelWithdrawalRequest { id: Uuid::now_v7() }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("withdrawal:update"))
+        ));
+    }
+}

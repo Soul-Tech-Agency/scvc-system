@@ -1,0 +1,228 @@
+use chrono::NaiveDate;
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use uuid::Uuid;
+
+use super::label_ids;
+use crate::application::repositories::traits::title_repository::TitleFilter;
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::period::DatePeriod;
+
+pub struct ListTitlesRequest {
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+    pub kind: Option<String>,
+    pub partner_id: Option<Uuid>,
+    pub category_id: Option<Uuid>,
+    pub status: Option<String>,
+    pub from: Option<NaiveDate>,
+    pub to: Option<NaiveDate>,
+    pub origin: Option<String>,
+    pub origin_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TitleTotals {
+    pub open_amount: i64,
+    pub overdue_amount: i64,
+}
+
+pub struct ListTitlesResponse {
+    pub data: Vec<Title>,
+    pub meta: PageMeta,
+    pub totals: TitleTotals,
+    pub labels: Labels,
+}
+
+pub struct ListTitlesUseCase {
+    repositories: Repositories,
+    ports: Ports,
+}
+
+impl ListTitlesUseCase {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: ListTitlesRequest,
+    ) -> Result<ListTitlesResponse, UseCaseError> {
+        actor.require("title:read")?;
+        let page = page(request.page, request.per_page)?;
+        let filter = TitleFilter {
+            kind: parse(request.kind.as_deref())?,
+            partner_id: request.partner_id,
+            category_id: request.category_id,
+            status: parse(request.status.as_deref())?,
+            due: DatePeriod::new(request.from, request.to)?,
+            origin: parse(request.origin.as_deref())?,
+            origin_id: request.origin_id,
+        };
+
+        let titles = self
+            .repositories
+            .titles
+            .list(actor.company_id(), &filter, today(), &page)
+            .await?;
+        let labels = load_labels(
+            &self.repositories,
+            &self.ports,
+            actor.company_id(),
+            label_ids(titles.items.iter(), &[]),
+        )
+        .await?;
+
+        Ok(ListTitlesResponse {
+            meta: PageMeta::new(&page, titles.total),
+            totals: TitleTotals {
+                open_amount: titles.open_amount,
+                overdue_amount: titles.overdue_amount,
+            },
+            data: titles.items,
+            labels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
+    use crate::enterprise::value_objects::title_kind::TitleKind;
+    use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+    fn request() -> ListTitlesRequest {
+        ListTitlesRequest {
+            page: None,
+            per_page: None,
+            kind: None,
+            partner_id: None,
+            category_id: None,
+            status: None,
+            from: None,
+            to: None,
+            origin: None,
+            origin_id: None,
+        }
+    }
+
+    fn seed(kit: &Kit, kind: TitleKind, due_on: &str, amount: i64, settled: i64) -> Title {
+        let category = match kind {
+            TitleKind::Payable => kit.expense(),
+            TitleKind::Receivable => kit.income(),
+        };
+        let mut title = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind,
+            partner_id: kit.supplier,
+            description: "Conta",
+            category_id: category.id(),
+            origin: TitleOrigin::Manual,
+            installments: vec![InstallmentDraft {
+                due_on: date(due_on),
+                amount,
+            }],
+        })
+        .unwrap();
+        if settled > 0 {
+            title.settle(1, settled).unwrap();
+        }
+        kit.store.seed(|state| state.titles.push(title.clone()));
+        title
+    }
+
+    #[tokio::test]
+    async fn open_includes_partial_and_overdue_and_the_totals_cover_the_filtered_set() {
+        let kit = Kit::new();
+        let overdue = seed(&kit, TitleKind::Payable, "2020-01-10", 1_000, 0);
+        let partial = seed(&kit, TitleKind::Payable, "2999-01-10", 2_000, 500);
+        seed(&kit, TitleKind::Payable, "2999-02-10", 300, 300);
+        seed(&kit, TitleKind::Receivable, "2999-01-10", 9_000, 0);
+
+        let response = ListTitlesUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(&["title:read"]),
+                ListTitlesRequest {
+                    kind: Some("payable".to_string()),
+                    status: Some("open".to_string()),
+                    per_page: Some(1),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.meta.total, 2);
+        assert_eq!(response.data, std::slice::from_ref(&overdue));
+        assert_eq!(response.totals.open_amount, 2_500);
+        assert_eq!(response.totals.overdue_amount, 1_000);
+        assert!(partial.next_due_on().is_some());
+    }
+
+    #[tokio::test]
+    async fn filters_overdue_and_settled() {
+        let kit = Kit::new();
+        let overdue = seed(&kit, TitleKind::Payable, "2020-01-10", 1_000, 0);
+        let settled = seed(&kit, TitleKind::Payable, "2020-01-10", 300, 300);
+        let usecase = ListTitlesUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let late = usecase
+            .handle(
+                &kit.owner(),
+                ListTitlesRequest {
+                    status: Some("overdue".to_string()),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+        let done = usecase
+            .handle(
+                &kit.owner(),
+                ListTitlesRequest {
+                    status: Some("settled".to_string()),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(late.data, [overdue]);
+        assert_eq!(done.data, [settled]);
+    }
+
+    #[tokio::test]
+    async fn rejects_an_unknown_status_and_needs_permission() {
+        let kit = Kit::new();
+        let usecase = ListTitlesUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    ListTitlesRequest {
+                        status: Some("late".to_string()),
+                        ..request()
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "status",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            usecase.handle(&kit.member(&[]), request()).await,
+            Err(UseCaseError::Forbidden("title:read"))
+        ));
+    }
+}

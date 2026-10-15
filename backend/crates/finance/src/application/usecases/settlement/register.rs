@@ -1,0 +1,303 @@
+use chrono::NaiveDate;
+use serde_json::json;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{label_ids, settlement_json};
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::title::check_version;
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
+use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+
+pub struct RegisterSettlementRequest {
+    pub title_id: Uuid,
+    pub version: Option<i64>,
+    pub installment_number: i16,
+    pub account_id: Uuid,
+    pub amount: i64,
+    pub interest: i64,
+    pub discount: i64,
+    pub settled_on: NaiveDate,
+}
+
+pub struct RegisterSettlementResponse {
+    pub data: Settlement,
+    pub labels: Labels,
+}
+
+pub struct RegisterSettlementUseCase {
+    repositories: Repositories,
+    ports: Ports,
+}
+
+impl RegisterSettlementUseCase {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RegisterSettlementRequest,
+    ) -> Result<RegisterSettlementResponse, UseCaseError> {
+        actor.require("settlement:create")?;
+
+        let mut title = self
+            .repositories
+            .titles
+            .find(actor.company_id(), request.title_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("title"))?;
+        check_version(&title, request.version)?;
+        let account = self
+            .repositories
+            .accounts
+            .find(actor.company_id(), request.account_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("account"))?;
+        let settlement = Settlement::new(SettlementDraft {
+            company_id: actor.company_id(),
+            title_id: title.id(),
+            installment_number: request.installment_number,
+            account_id: account.id(),
+            amount: request.amount,
+            interest: request.interest,
+            discount: request.discount,
+            settled_on: request.settled_on,
+        })?;
+        account.check_date(request.settled_on, "settled_on")?;
+        title.settle(request.installment_number, request.amount)?;
+        let transaction = Transaction::new(TransactionDraft {
+            company_id: actor.company_id(),
+            account_id: account.id(),
+            direction: title.kind().direction(),
+            amount: settlement.net(),
+            occurred_on: settlement.settled_on(),
+            description: title.description(),
+            origin: TransactionOrigin::Settlement(settlement.id()),
+        })?;
+
+        let action = ActionPerformed::new(
+            actor,
+            "finance.settlement.register",
+            "settlement",
+            settlement.id(),
+        )
+        .after(json!({
+            "settlement": settlement_json(&settlement),
+            "transaction_id": transaction.id(),
+        }))
+        .subject_ids([title.partner_id()]);
+        let mut changes = Changes::audited(action);
+        changes.titles.push(Stored::Changed(title));
+        changes.settlements.push(Stored::New(settlement.clone()));
+        changes.transactions.push(Stored::New(transaction));
+        self.repositories.unit_of_work.commit(changes).await?;
+
+        let labels = load_labels(
+            &self.repositories,
+            &self.ports,
+            actor.company_id(),
+            label_ids(std::iter::once(&settlement)),
+        )
+        .await?;
+        Ok(RegisterSettlementResponse {
+            data: settlement,
+            labels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::{DomainError, RepositoryError};
+
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::enterprise::value_objects::cash_direction::CashDirection;
+    use crate::enterprise::value_objects::installment_status::InstallmentStatus;
+    use crate::enterprise::value_objects::title_kind::TitleKind;
+
+    fn request(title_id: Uuid, account_id: Uuid, amount: i64) -> RegisterSettlementRequest {
+        RegisterSettlementRequest {
+            title_id,
+            version: None,
+            installment_number: 1,
+            account_id,
+            amount,
+            interest: 50,
+            discount: 20,
+            settled_on: date("2026-04-12"),
+        }
+    }
+
+    #[tokio::test]
+    async fn settles_a_payable_and_takes_the_money_out_of_the_account() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+
+        let settlement =
+            RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.member(&["settlement:create"]),
+                    RegisterSettlementRequest {
+                        version: Some(0),
+                        ..request(title.id(), account.id(), 400)
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+
+        let state = kit.store.state();
+        assert_eq!(state.titles[0].status(), InstallmentStatus::Partial);
+        assert_eq!(state.titles[0].settled(), 400);
+        let transaction = &state.transactions[0];
+        assert_eq!(transaction.direction(), CashDirection::Out);
+        assert_eq!(transaction.amount(), 430);
+        assert_eq!(
+            transaction.origin(),
+            TransactionOrigin::Settlement(settlement.id())
+        );
+        assert_eq!(state.actions[0].action, "finance.settlement.register");
+    }
+
+    #[tokio::test]
+    async fn a_receivable_brings_the_money_in() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let title = kit.manual_title(TitleKind::Receivable, "2026-04-10", 1_000);
+
+        RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request(title.id(), account.id(), 1_000))
+            .await
+            .unwrap();
+
+        let state = kit.store.state();
+        assert_eq!(state.transactions[0].direction(), CashDirection::In);
+        assert_eq!(state.titles[0].status(), InstallmentStatus::Settled);
+    }
+
+    #[tokio::test]
+    async fn never_more_than_the_installment_owes() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+
+        assert!(matches!(
+            RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), request(title.id(), account.id(), 1_001))
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "settlement_exceeds_installment",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.commits(), 0);
+    }
+
+    #[tokio::test]
+    async fn checks_the_version_the_installment_and_the_opening_of_the_account() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        let usecase = RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    RegisterSettlementRequest {
+                        version: Some(3),
+                        ..request(title.id(), account.id(), 1)
+                    }
+                )
+                .await,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ));
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    RegisterSettlementRequest {
+                        installment_number: 2,
+                        ..request(title.id(), account.id(), 1)
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "installment_number",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    RegisterSettlementRequest {
+                        settled_on: date("2025-12-31"),
+                        ..request(title.id(), account.id(), 1)
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "settled_on",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_title_and_the_account_belong_to_the_company() {
+        let kit = Kit::new();
+        let other = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        let usecase = RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    request(
+                        other.manual_title(TitleKind::Payable, "2026-04-10", 1).id(),
+                        account.id(),
+                        1
+                    )
+                )
+                .await,
+            Err(UseCaseError::NotFound("title"))
+        ));
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    request(title.id(), other.account("Outra", 0).id(), 1)
+                )
+                .await,
+            Err(UseCaseError::NotFound("account"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn requires_settlement_create() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.member(&["title:update"]),
+                    request(Uuid::now_v7(), Uuid::now_v7(), 1)
+                )
+                .await,
+            Err(UseCaseError::Forbidden("settlement:create"))
+        ));
+    }
+}

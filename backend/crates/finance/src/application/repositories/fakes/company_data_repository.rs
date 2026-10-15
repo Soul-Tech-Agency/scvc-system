@@ -1,0 +1,97 @@
+use async_trait::async_trait;
+use shared_kernel::RepositoryError;
+use shared_kernel::events::{ActionPerformed, InboxEntry};
+use uuid::Uuid;
+
+use super::FakeFinance;
+use crate::application::repositories::traits::company_data_repository::{
+    CompanyDataRepository, CompanyFinanceCounts,
+};
+
+macro_rules! count {
+    ($items:expr, $company_id:expr) => {
+        $items
+            .iter()
+            .filter(|item| item.company_id() == $company_id)
+            .count() as i64
+    };
+}
+
+#[async_trait]
+impl CompanyDataRepository for FakeFinance {
+    async fn count(&self, company_id: Uuid) -> Result<CompanyFinanceCounts, RepositoryError> {
+        let state = self.state();
+        Ok(CompanyFinanceCounts {
+            accounts: count!(state.accounts, company_id),
+            transactions: count!(state.transactions, company_id),
+            categories: count!(state.categories, company_id),
+            titles: count!(state.titles, company_id),
+            settlements: count!(state.settlements, company_id),
+            contracts: count!(state.contracts, company_id),
+            fixations: count!(state.fixations, company_id),
+            contract_links: count!(state.links, company_id),
+            purchases: count!(state.purchases, company_id),
+            sales: count!(state.sales, company_id),
+            withdrawals: count!(state.withdrawals, company_id),
+            input_purchases: count!(state.input_purchases, company_id),
+            board_prices: count!(state.board_prices, company_id),
+            freights: count!(state.freights, company_id),
+            settings: count!(state.settings, company_id),
+        })
+    }
+
+    async fn purge(
+        &self,
+        company_id: Uuid,
+        action: &ActionPerformed,
+        inbox: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        let mut state = self.state();
+        let key = (inbox.event_id, inbox.subscriber.to_string());
+        if state.inbox.contains(&key) {
+            return Ok(false);
+        }
+        state
+            .accounts
+            .retain(|item| item.company_id() != company_id);
+        state
+            .transactions
+            .retain(|item| item.company_id() != company_id);
+        state
+            .categories
+            .retain(|item| item.company_id() != company_id);
+        state.titles.retain(|item| item.company_id() != company_id);
+        state
+            .settlements
+            .retain(|item| item.company_id() != company_id);
+        state
+            .contracts
+            .retain(|item| item.company_id() != company_id);
+        state
+            .fixations
+            .retain(|item| item.company_id() != company_id);
+        state.links.retain(|item| item.company_id() != company_id);
+        state
+            .purchases
+            .retain(|item| item.company_id() != company_id);
+        state.sales.retain(|item| item.company_id() != company_id);
+        state
+            .withdrawals
+            .retain(|item| item.company_id() != company_id);
+        state
+            .input_purchases
+            .retain(|item| item.company_id() != company_id);
+        state
+            .board_prices
+            .retain(|item| item.company_id() != company_id);
+        state
+            .freights
+            .retain(|item| item.company_id() != company_id);
+        state
+            .settings
+            .retain(|item| item.company_id() != company_id);
+        state.actions.push(action.clone());
+        state.inbox.insert(key);
+        Ok(true)
+    }
+}

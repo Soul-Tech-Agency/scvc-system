@@ -1,0 +1,51 @@
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::period::DatePeriod;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SaleFilter {
+    pub buyer_id: Option<Uuid>,
+    pub product_id: Option<Uuid>,
+    pub harvest_id: Option<Uuid>,
+    pub status: Option<CommercialStatus>,
+    pub period: DatePeriod,
+    pub contract_id: Option<Uuid>,
+    pub ticket_id: Option<Uuid>,
+    pub movement_id: Option<Uuid>,
+}
+
+#[async_trait]
+pub trait SaleRepository: Send + Sync {
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Sale>, RepositoryError>;
+
+    async fn by_movement(
+        &self,
+        company_id: Uuid,
+        movement_id: Uuid,
+    ) -> Result<Option<Sale>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &SaleFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Sale>, RepositoryError>;
+
+    async fn awaiting_fixation(
+        &self,
+        company_id: Uuid,
+        contract_id: Uuid,
+    ) -> Result<Vec<Sale>, RepositoryError>;
+
+    async fn awaiting_board_price(
+        &self,
+        company_id: Uuid,
+        product_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<Sale>, RepositoryError>;
+}

@@ -1,0 +1,110 @@
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use super::{FakeFinance, paginate};
+use crate::application::repositories::traits::sale_repository::{SaleFilter, SaleRepository};
+use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+
+#[async_trait]
+impl SaleRepository for FakeFinance {
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Sale>, RepositoryError> {
+        Ok(self
+            .state()
+            .sales
+            .iter()
+            .find(|sale| sale.company_id() == company_id && sale.id() == id)
+            .cloned())
+    }
+
+    async fn by_movement(
+        &self,
+        company_id: Uuid,
+        movement_id: Uuid,
+    ) -> Result<Option<Sale>, RepositoryError> {
+        Ok(self
+            .state()
+            .sales
+            .iter()
+            .find(|sale| sale.company_id() == company_id && sale.movement_id() == movement_id)
+            .cloned())
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &SaleFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Sale>, RepositoryError> {
+        let mut sales: Vec<Sale> = self
+            .state()
+            .sales
+            .iter()
+            .filter(|sale| sale.company_id() == company_id)
+            .filter(|sale| {
+                filter.buyer_id.is_none_or(|id| sale.buyer_id() == Some(id))
+                    && filter.product_id.is_none_or(|id| sale.product_id() == id)
+                    && filter
+                        .harvest_id
+                        .is_none_or(|id| sale.harvest_id() == Some(id))
+                    && filter.status.is_none_or(|status| sale.status() == status)
+                    && filter.period.contains(sale.sold_on())
+                    && filter
+                        .contract_id
+                        .is_none_or(|id| sale.contract_id() == Some(id))
+                    && filter
+                        .ticket_id
+                        .is_none_or(|id| sale.ticket_id() == Some(id))
+                    && filter.movement_id.is_none_or(|id| sale.movement_id() == id)
+            })
+            .cloned()
+            .collect();
+        sales.sort_by_key(|sale| std::cmp::Reverse((sale.sold_on(), sale.created_at(), sale.id())));
+        Ok(paginate(sales, page))
+    }
+
+    async fn awaiting_fixation(
+        &self,
+        company_id: Uuid,
+        contract_id: Uuid,
+    ) -> Result<Vec<Sale>, RepositoryError> {
+        let mut sales: Vec<Sale> = self
+            .state()
+            .sales
+            .iter()
+            .filter(|sale| {
+                sale.company_id() == company_id
+                    && sale.contract_id() == Some(contract_id)
+                    && sale.status() == CommercialStatus::Pending
+                    && sale.unpriced_quantity() > 0
+            })
+            .cloned()
+            .collect();
+        sales.sort_by_key(|sale| (sale.sold_on(), sale.created_at(), sale.id()));
+        Ok(sales)
+    }
+
+    async fn awaiting_board_price(
+        &self,
+        company_id: Uuid,
+        product_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<Sale>, RepositoryError> {
+        let mut sales: Vec<Sale> = self
+            .state()
+            .sales
+            .iter()
+            .filter(|sale| {
+                sale.company_id() == company_id
+                    && sale.product_id() == product_id
+                    && sale.is_waiting_for_board_price()
+                    && sale.occurred_at() >= since
+            })
+            .cloned()
+            .collect();
+        sales.sort_by_key(|sale| (sale.occurred_at(), sale.id()));
+        Ok(sales)
+    }
+}

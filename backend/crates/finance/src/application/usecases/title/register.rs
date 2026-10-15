@@ -1,0 +1,190 @@
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{InstallmentInput, TitleView, drafts, label_ids, title_json};
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels, require_partner};
+use crate::enterprise::entities::title::{Title, TitleDraft};
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+pub struct RegisterTitleRequest {
+    pub kind: String,
+    pub partner_id: Uuid,
+    pub description: String,
+    pub category_id: Uuid,
+    pub installments: Vec<InstallmentInput>,
+}
+
+pub struct RegisterTitleResponse {
+    pub data: TitleView,
+    pub labels: Labels,
+}
+
+pub struct RegisterTitleUseCase {
+    repositories: Repositories,
+    ports: Ports,
+}
+
+impl RegisterTitleUseCase {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RegisterTitleRequest,
+    ) -> Result<RegisterTitleResponse, UseCaseError> {
+        actor.require("title:create")?;
+
+        let kind = request.kind.parse::<TitleKind>()?;
+        let title = Title::new(TitleDraft {
+            company_id: actor.company_id(),
+            kind,
+            partner_id: request.partner_id,
+            description: &request.description,
+            category_id: request.category_id,
+            origin: TitleOrigin::Manual,
+            installments: drafts(&request.installments),
+        })?;
+        require_partner(&self.ports, actor.company_id(), request.partner_id).await?;
+        let category = self
+            .repositories
+            .categories
+            .find(actor.company_id(), request.category_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("category"))?;
+        kind.check_category(category.kind())?;
+
+        let action = ActionPerformed::new(actor, "finance.title.register", "title", title.id())
+            .after(title_json(&title))
+            .subject_ids([title.partner_id()]);
+        let mut changes = Changes::audited(action);
+        changes.titles.push(Stored::New(title.clone()));
+        self.repositories.unit_of_work.commit(changes).await?;
+
+        let labels = load_labels(
+            &self.repositories,
+            &self.ports,
+            actor.company_id(),
+            label_ids(std::iter::once(&title), &[]),
+        )
+        .await?;
+        Ok(RegisterTitleResponse {
+            data: TitleView {
+                title,
+                settlements: Vec::new(),
+            },
+            labels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, date};
+
+    fn request(kind: &str, partner_id: Uuid, category_id: Uuid) -> RegisterTitleRequest {
+        RegisterTitleRequest {
+            kind: kind.to_string(),
+            partner_id,
+            description: "Energia de março".to_string(),
+            category_id,
+            installments: vec![
+                InstallmentInput {
+                    due_on: date("2026-05-10"),
+                    amount: 30_000,
+                },
+                InstallmentInput {
+                    due_on: date("2026-04-10"),
+                    amount: 20_000,
+                },
+            ],
+        }
+    }
+
+    #[tokio::test]
+    async fn registers_a_manual_payable_with_its_installments() {
+        let kit = Kit::new();
+
+        let response = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(&["title:create"]),
+                request("payable", kit.supplier, kit.expense().id()),
+            )
+            .await
+            .unwrap();
+
+        let title = &response.data.title;
+        assert_eq!(title.amount(), 50_000);
+        assert_eq!(title.installments()[0].due_on(), date("2026-04-10"));
+        assert_eq!(response.labels.partner(kit.supplier), Some("Posto Estrada"));
+        assert_eq!(kit.store.action_names(), ["finance.title.register"]);
+    }
+
+    #[tokio::test]
+    async fn a_receivable_needs_an_income_category() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    request("receivable", kit.buyer, kit.expense().id())
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "category_kind_mismatch",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_partner_and_the_category_belong_to_the_company() {
+        let kit = Kit::new();
+        let usecase = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    request("payable", Uuid::now_v7(), kit.expense().id())
+                )
+                .await,
+            Err(UseCaseError::NotFound("partner"))
+        ));
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    request("payable", kit.supplier, Kit::new().expense().id())
+                )
+                .await,
+            Err(UseCaseError::NotFound("category"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn requires_title_create() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.member(&["title:read"]),
+                    request("payable", kit.supplier, Uuid::now_v7())
+                )
+                .await,
+            Err(UseCaseError::Forbidden("title:create"))
+        ));
+    }
+}

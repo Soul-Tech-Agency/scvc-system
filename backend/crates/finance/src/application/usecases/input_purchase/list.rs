@@ -1,0 +1,145 @@
+use chrono::NaiveDate;
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use uuid::Uuid;
+
+use super::label_ids;
+use crate::application::repositories::traits::input_purchase_repository::InputPurchaseFilter;
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
+use crate::enterprise::entities::input_purchase::InputPurchase;
+use crate::enterprise::value_objects::period::DatePeriod;
+
+pub struct ListInputPurchasesRequest {
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+    pub supplier_id: Option<Uuid>,
+    pub product_id: Option<Uuid>,
+    pub status: Option<String>,
+    pub from: Option<NaiveDate>,
+    pub to: Option<NaiveDate>,
+}
+
+pub struct ListInputPurchasesResponse {
+    pub data: Vec<InputPurchase>,
+    pub meta: PageMeta,
+    pub labels: Labels,
+}
+
+pub struct ListInputPurchasesUseCase {
+    repositories: Repositories,
+    ports: Ports,
+}
+
+impl ListInputPurchasesUseCase {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: ListInputPurchasesRequest,
+    ) -> Result<ListInputPurchasesResponse, UseCaseError> {
+        actor.require("input_purchase:read")?;
+        let page = page(request.page, request.per_page)?;
+        let filter = InputPurchaseFilter {
+            supplier_id: request.supplier_id,
+            product_id: request.product_id,
+            status: parse(request.status.as_deref())?,
+            period: DatePeriod::new(request.from, request.to)?,
+        };
+
+        let purchases = self
+            .repositories
+            .input_purchases
+            .list(actor.company_id(), &filter, &page)
+            .await?;
+        let labels = load_labels(
+            &self.repositories,
+            &self.ports,
+            actor.company_id(),
+            label_ids(purchases.items.iter()),
+        )
+        .await?;
+
+        Ok(ListInputPurchasesResponse {
+            meta: PageMeta::new(&page, purchases.total),
+            data: purchases.items,
+            labels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::enterprise::entities::input_purchase::{InputPurchaseDraft, InputPurchaseItem};
+
+    fn request() -> ListInputPurchasesRequest {
+        ListInputPurchasesRequest {
+            page: None,
+            per_page: None,
+            supplier_id: None,
+            product_id: None,
+            status: None,
+            from: None,
+            to: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn filters_by_product_of_any_item() {
+        let kit = Kit::new();
+        let purchase = InputPurchase::new(InputPurchaseDraft {
+            company_id: kit.company_id,
+            supplier_id: kit.supplier,
+            invoice_number: None,
+            purchased_on: date("2026-03-10"),
+            category_id: kit.category("Combustível").id(),
+            items: vec![InputPurchaseItem::new(kit.diesel.id, 1, 100).unwrap()],
+        })
+        .unwrap();
+        kit.store
+            .seed(|state| state.input_purchases.push(purchase.clone()));
+        let usecase = ListInputPurchasesUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let diesel = usecase
+            .handle(
+                &kit.member(&["input_purchase:read"]),
+                ListInputPurchasesRequest {
+                    product_id: Some(kit.diesel.id),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+        let other = usecase
+            .handle(
+                &kit.owner(),
+                ListInputPurchasesRequest {
+                    product_id: Some(kit.corn.id),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(diesel.data, [purchase]);
+        assert!(other.data.is_empty());
+    }
+
+    #[tokio::test]
+    async fn requires_input_purchase_read() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            ListInputPurchasesUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.member(&[]), request())
+                .await,
+            Err(UseCaseError::Forbidden("input_purchase:read"))
+        ));
+    }
+}

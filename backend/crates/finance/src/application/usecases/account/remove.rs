@@ -1,0 +1,121 @@
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::account_json;
+use crate::application::repositories::traits::account_repository::AccountView;
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::{Repositories, rule};
+
+pub struct RemoveAccountRequest {
+    pub id: Uuid,
+}
+
+pub struct RemoveAccountResponse {
+    pub data: AccountView,
+}
+
+pub struct RemoveAccountUseCase {
+    repositories: Repositories,
+}
+
+impl RemoveAccountUseCase {
+    pub fn new(repositories: Repositories) -> Self {
+        Self { repositories }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RemoveAccountRequest,
+    ) -> Result<RemoveAccountResponse, UseCaseError> {
+        actor.require("account:delete")?;
+
+        let view = self
+            .repositories
+            .accounts
+            .view(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("account"))?;
+        if view.balance != 0 {
+            return Err(rule(
+                "account_has_balance",
+                "A conta ainda tem saldo. Zere o saldo antes de remover.",
+            ));
+        }
+        let mut account = view.account.clone();
+        account.remove();
+
+        let action = ActionPerformed::new(actor, "finance.account.remove", "account", account.id())
+            .before(account_json(&view.account))
+            .after(account_json(&account));
+        let mut changes = Changes::audited(action);
+        changes.accounts.push(Stored::Changed(account.clone()));
+        self.repositories.unit_of_work.commit(changes).await?;
+
+        Ok(RemoveAccountResponse {
+            data: AccountView { account, ..view },
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::fixtures::Kit;
+    use crate::enterprise::value_objects::cash_direction::CashDirection;
+
+    #[tokio::test]
+    async fn removes_an_account_with_a_zero_balance() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        kit.manual_transaction(&account, CashDirection::In, 100, "2026-02-01");
+        kit.manual_transaction(&account, CashDirection::Out, 100, "2026-02-02");
+
+        let view = RemoveAccountUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.member(&["account:delete"]),
+                RemoveAccountRequest { id: account.id() },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(view.account.is_removed());
+        assert!(kit.store.state().accounts[0].is_removed());
+    }
+
+    #[tokio::test]
+    async fn rejects_an_account_with_a_balance() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 1);
+
+        assert!(matches!(
+            RemoveAccountUseCase::new(kit.repositories.clone())
+                .handle(&kit.owner(), RemoveAccountRequest { id: account.id() })
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "account_has_balance",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn requires_account_delete() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+
+        assert!(matches!(
+            RemoveAccountUseCase::new(kit.repositories.clone())
+                .handle(
+                    &kit.member(&["account:update"]),
+                    RemoveAccountRequest { id: account.id() }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("account:delete"))
+        ));
+    }
+}

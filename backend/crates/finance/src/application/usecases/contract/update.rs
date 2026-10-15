@@ -1,0 +1,533 @@
+use chrono::NaiveDate;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::figures::{ContractView, view};
+use super::register::check_harvest;
+use super::{IN_USE, contract_json, label_ids};
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::{Labels, Ports, Repositories, find_product, load_labels, rule};
+use crate::enterprise::value_objects::payment_modality::PaymentModality;
+use crate::enterprise::value_objects::pricing::Pricing;
+
+pub struct UpdateContractRequest {
+    pub id: Uuid,
+    pub notes: Option<Option<String>>,
+    pub delivery_from: Option<NaiveDate>,
+    pub delivery_until: Option<NaiveDate>,
+    pub payment_term_days: Option<Option<i32>>,
+    pub payment_due_on: Option<Option<NaiveDate>>,
+    pub quantity: Option<i64>,
+    pub pricing: Option<String>,
+    pub price_per_sack: Option<Option<i64>>,
+    pub premium: Option<Option<i64>>,
+    pub payment_modality: Option<String>,
+    pub harvest_id: Option<Uuid>,
+}
+
+pub struct UpdateContractResponse {
+    pub data: ContractView,
+    pub labels: Labels,
+}
+
+pub struct UpdateContractUseCase {
+    repositories: Repositories,
+    ports: Ports,
+}
+
+impl UpdateContractUseCase {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: UpdateContractRequest,
+    ) -> Result<UpdateContractResponse, UseCaseError> {
+        actor.require("contract:update")?;
+
+        let stored = self
+            .repositories
+            .contracts
+            .find(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("contract"))?;
+        let current = view(&self.repositories, actor.company_id(), stored.clone()).await?;
+        let mut contract = stored.clone();
+
+        if let Some(notes) = &request.notes {
+            contract.set_notes(notes.as_deref())?;
+        }
+        if request.delivery_from.is_some() || request.delivery_until.is_some() {
+            contract.set_delivery(
+                request.delivery_from.unwrap_or(contract.delivery_from()),
+                request.delivery_until.unwrap_or(contract.delivery_until()),
+            )?;
+        }
+        if let Some(quantity) = request.quantity {
+            let used = current
+                .figures
+                .delivered
+                .max(current.figures.fixed)
+                .max(current.figures.covered);
+            if quantity < used {
+                return Err(rule(
+                    "contract_quantity_below_used",
+                    "A quantidade não pode ficar abaixo do que já foi entregue, fixado ou ligado.",
+                ));
+            }
+            contract.set_quantity(quantity)?;
+        }
+
+        let pricing = match (&request.pricing, request.price_per_sack) {
+            (None, None) => contract.pricing(),
+            (Some(kind), price) => Pricing::new(kind, price.flatten())?,
+            (None, Some(price)) => Pricing::new(contract.pricing().as_str(), price)?,
+        };
+        let modality = match &request.payment_modality {
+            Some(modality) => modality.parse::<PaymentModality>()?,
+            None => contract.payment().modality(),
+        };
+        contract.set_terms(
+            pricing,
+            request.premium.unwrap_or(contract.premium()),
+            modality,
+            request
+                .payment_term_days
+                .unwrap_or(contract.payment().term_days()),
+            request
+                .payment_due_on
+                .unwrap_or(contract.payment().due_on()),
+        )?;
+        if let Some(harvest_id) = request.harvest_id
+            && harvest_id != contract.harvest_id()
+        {
+            if current.figures.covered > 0 {
+                return Err(rule(
+                    "contract_linked",
+                    "A safra não pode mudar enquanto o contrato tem ligações com outros contratos.",
+                ));
+            }
+            let product =
+                find_product(&self.ports, actor.company_id(), contract.product_id()).await?;
+            check_harvest(
+                &self.ports,
+                actor.company_id(),
+                harvest_id,
+                product.subcategory.as_deref(),
+            )
+            .await?;
+            contract.set_harvest(harvest_id);
+        }
+        let commercial_change = contract.pricing() != stored.pricing()
+            || contract.premium() != stored.premium()
+            || contract.payment().modality() != stored.payment().modality()
+            || contract.harvest_id() != stored.harvest_id();
+        if commercial_change
+            && self
+                .repositories
+                .contracts
+                .in_use(actor.company_id(), contract.id())
+                .await?
+        {
+            return Err(rule("contract_in_use", IN_USE));
+        }
+
+        let data = if contract == stored {
+            current
+        } else {
+            let action =
+                ActionPerformed::new(actor, "finance.contract.update", "contract", contract.id())
+                    .before(contract_json(&stored))
+                    .after(contract_json(&contract))
+                    .subject_ids([contract.partner_id()]);
+            let mut changes = Changes::audited(action);
+            changes.contracts.push(Stored::Changed(contract.clone()));
+            self.repositories.unit_of_work.commit(changes).await?;
+            let saved = self
+                .repositories
+                .contracts
+                .find(actor.company_id(), contract.id())
+                .await?
+                .ok_or(UseCaseError::NotFound("contract"))?;
+            view(&self.repositories, actor.company_id(), saved).await?
+        };
+        let labels = load_labels(
+            &self.repositories,
+            &self.ports,
+            actor.company_id(),
+            label_ids(std::iter::once(&data.contract)),
+        )
+        .await?;
+        Ok(UpdateContractResponse { data, labels })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, date, sacks};
+    use crate::enterprise::entities::contract_link::ContractLink;
+    use crate::enterprise::entities::fixation::Fixation;
+    use crate::enterprise::value_objects::contract_kind::ContractKind;
+
+    fn request(id: Uuid) -> UpdateContractRequest {
+        UpdateContractRequest {
+            id,
+            notes: None,
+            delivery_from: None,
+            delivery_until: None,
+            payment_term_days: None,
+            payment_due_on: None,
+            quantity: None,
+            pricing: None,
+            price_per_sack: None,
+            premium: None,
+            payment_modality: None,
+            harvest_id: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn switches_a_term_contract_from_days_to_a_fixed_date() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::Term,
+            Some(30),
+            None,
+        );
+
+        let updated = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(&["contract:update"]),
+                UpdateContractRequest {
+                    payment_term_days: Some(None),
+                    payment_due_on: Some(Some(date("2026-04-30"))),
+                    notes: Some(Some("Nº 123".to_string())),
+                    ..request(contract.id())
+                },
+            )
+            .await
+            .unwrap()
+            .data
+            .contract;
+
+        assert_eq!(updated.payment().due_on(), Some(date("2026-04-30")));
+        assert_eq!(updated.payment().term_days(), None);
+        assert_eq!(updated.notes(), Some("Nº 123"));
+        assert_eq!(kit.store.action_names(), ["finance.contract.update"]);
+    }
+
+    #[tokio::test]
+    async fn the_pricing_and_the_harvest_lock_after_a_fixation() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        let fixation = Fixation::new(
+            kit.company_id,
+            contract.id(),
+            sacks(100),
+            13_000,
+            date("2026-03-10"),
+        )
+        .unwrap();
+        kit.store.seed(|state| state.fixations.push(fixation));
+        let usecase = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    UpdateContractRequest {
+                        pricing: Some("fixed".to_string()),
+                        price_per_sack: Some(Some(6_500)),
+                        payment_modality: Some("on_delivery".to_string()),
+                        payment_term_days: Some(None),
+                        ..request(contract.id())
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "contract_in_use",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    UpdateContractRequest {
+                        quantity: Some(sacks(99)),
+                        ..request(contract.id())
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "contract_quantity_below_used",
+                ..
+            }))
+        ));
+        assert!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    UpdateContractRequest {
+                        quantity: Some(sacks(100)),
+                        ..request(contract.id())
+                    }
+                )
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn the_harvest_changes_only_to_one_of_the_crop_and_not_while_linked() {
+        let kit = Kit::new();
+        let sale = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let purchase = kit.contract(
+            ContractKind::Purchase,
+            500,
+            Pricing::Fixed(6_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let usecase = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    UpdateContractRequest {
+                        harvest_id: Some(kit.corn_harvest.id),
+                        ..request(sale.id())
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "harvest_crop_mismatch",
+                ..
+            }))
+        ));
+        let moved = usecase
+            .handle(
+                &kit.owner(),
+                UpdateContractRequest {
+                    harvest_id: Some(kit.old_harvest.id),
+                    ..request(sale.id())
+                },
+            )
+            .await
+            .unwrap()
+            .data
+            .contract;
+        assert_eq!(moved.harvest_id(), kit.old_harvest.id);
+        let link = ContractLink::new(kit.company_id, sale.id(), purchase.id(), sacks(10)).unwrap();
+        kit.store.seed(|state| state.links.push(link));
+        assert!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    UpdateContractRequest {
+                        harvest_id: Some(kit.harvest.id),
+                        ..request(purchase.id())
+                    }
+                )
+                .await
+                .is_ok()
+        );
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    UpdateContractRequest {
+                        harvest_id: Some(kit.harvest.id),
+                        ..request(sale.id())
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "contract_linked",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_quantity_cannot_go_below_what_is_delivered_fixed_or_linked() {
+        let kit = Kit::new();
+        let delivered = kit.contract(
+            ContractKind::Purchase,
+            500,
+            Pricing::Fixed(6_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let linked = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let mut purchase = crate::enterprise::entities::purchase::Purchase::new(
+            crate::enterprise::entities::purchase::PurchaseDraft {
+                company_id: kit.company_id,
+                producer_id: kit.producer,
+                product_id: kit.soybean.id,
+                quantity: sacks(200),
+                purchased_on: date("2026-03-10"),
+                harvest_id: Some(kit.harvest.id),
+            },
+        )
+        .unwrap();
+        purchase
+            .price_by_contract(delivered.id(), 6_000, None)
+            .unwrap();
+        let link =
+            ContractLink::new(kit.company_id, linked.id(), delivered.id(), sacks(300)).unwrap();
+        kit.store.seed(|state| {
+            state.purchases.push(purchase);
+            state.links.push(link);
+        });
+        let usecase = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for (id, below, exactly) in [
+            (delivered.id(), sacks(299), sacks(300)),
+            (linked.id(), sacks(299), sacks(300)),
+        ] {
+            assert!(
+                matches!(
+                    usecase
+                        .handle(
+                            &kit.owner(),
+                            UpdateContractRequest {
+                                quantity: Some(below),
+                                ..request(id)
+                            }
+                        )
+                        .await,
+                    Err(UseCaseError::Domain(DomainError::Rule {
+                        code: "contract_quantity_below_used",
+                        ..
+                    }))
+                ),
+                "{id}"
+            );
+            let updated = usecase
+                .handle(
+                    &kit.owner(),
+                    UpdateContractRequest {
+                        quantity: Some(exactly),
+                        ..request(id)
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+            assert_eq!(updated.contract.quantity(), exactly);
+            assert_eq!(updated.figures.uncovered, 0);
+        }
+        let fresh = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    UpdateContractRequest {
+                        quantity: Some(0),
+                        ..request(fresh.id())
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "quantity",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_contract_of_another_company_is_not_found_and_an_update_without_change_writes_nothing()
+     {
+        let kit = Kit::new();
+        let other = Kit::new();
+        let foreign = other.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let own = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let usecase = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let missing = usecase.handle(&kit.owner(), request(foreign.id())).await;
+        let unchanged = usecase
+            .handle(
+                &kit.owner(),
+                UpdateContractRequest {
+                    quantity: Some(sacks(500)),
+                    ..request(own.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(matches!(missing, Err(UseCaseError::NotFound("contract"))));
+        assert_eq!(unchanged.data.contract.quantity(), sacks(500));
+        assert_eq!(kit.store.commits(), 0);
+    }
+
+    #[tokio::test]
+    async fn requires_contract_update() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.member(&["contract:read"]), request(Uuid::now_v7()))
+                .await,
+            Err(UseCaseError::Forbidden("contract:update"))
+        ));
+    }
+}
