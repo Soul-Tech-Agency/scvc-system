@@ -51,10 +51,21 @@ From the inside out, finishing one entity before starting the next:
 
 Declare every new file or folder in the `mod.rs` one level up.
 
+## Parallel work
+
+Other agents may be working on other modules in this same folder at the same time.
+
+- When the task says `Owns: <module>`, edit only `backend/crates/<module>/`. Never edit `crates/shared_kernel/`, `app/`, `Cargo.toml`, `Cargo.lock`, `openapi.json`, or another module's folder, even to fix a build error there: list what you need from them under **Shared changes needed** in your report, with the exact item (the event and its payload, the port and its signature, the wiring, the dependency).
+- When the task says `Integration`, you are the only agent editing the shared files: apply the shared changes the task lists, then run the full validation below.
+- Compile errors or failing tests in a module you don't own are another agent's work in progress: don't touch them; mention them in the report.
+
 ## Feedback
 
 - While working: `cargo check -p <crate>` and `cargo test -p <crate>`.
-- At the end, once, from `backend/`: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`. Fix everything; never finish with warnings or failing tests.
+- At the end, once, from `backend/`:
+  - with `Owns: <module>`: `cargo fmt -p <crate>`, `cargo clippy -p <crate> --all-targets -- -D warnings`, and `cargo test -p <crate>`;
+  - otherwise (`Integration`, or a task with no owner): `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `cargo run -p app -- export-openapi`.
+- Fix everything in what you own; never finish with warnings or failing tests there.
 
 ## Checklist
 
@@ -68,7 +79,7 @@ Declare every new file or folder in the `mod.rs` one level up.
 - [ ] Errors only from `shared_kernel`; no `unwrap()`/`expect()` outside tests; no inline comments
 - [ ] Tests for every new usecase and invariant
 - [ ] Texts users read are in pt-BR
-- [ ] Every route documented with `utoipa` (all its responses), and `backend/openapi.json` regenerated
+- [ ] Every route documented with `utoipa` (all its responses), and `backend/openapi.json` regenerated (in an `Integration` task or a task with no owner)
 - [ ] Migrations additive, guarded, and tested (see Changing what is already in production); event payloads only gained optional fields
 
 ## Report
@@ -78,4 +89,5 @@ Short, in this format:
 **Changed:** files, by layer
 **Events and migrations:** created or changed, or "none"
 **Validation:** fmt, clippy, and test results
+**Shared changes needed:** the exact changes to shared files, or "none"
 **Questions:** undefined rules, contradictions, or what was left out

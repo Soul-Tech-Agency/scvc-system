@@ -34,7 +34,7 @@ You are a senior frontend engineer: Next.js App Router, React, TypeScript, Tailw
 
 1. In `features/<module>/api/`: the fetch functions over the typed client, the query keys, and the query and mutation hooks.
 2. The form schemas, in `features/<module>/schemas/`.
-3. Components: shared ones in `components/shared/` when another module will reuse them; the module's in `features/<module>/components/`.
+3. Components: shared ones in `components/shared/` when another module will reuse them (with `Owns: <module>`, ask for them under **Shared changes needed** instead); the module's in `features/<module>/components/`.
 4. The route in `app/`.
 5. Tests next to each file (Vitest, Testing Library, MSW).
 
@@ -51,9 +51,22 @@ You are a senior frontend engineer: Next.js App Router, React, TypeScript, Tailw
 - [ ] No `any`, no `dangerouslySetInnerHTML`, nothing secret in `NEXT_PUBLIC_*`
 - [ ] Tests for each hook, form (validation and API errors), and component state
 
+## Parallel work
+
+Other agents may be working on other modules in this same folder at the same time.
+
+- When the task says `Owns: <module>`, edit only `src/features/<module>/` and the module's routes in `src/app/` named in the task. Never edit `src/lib/` (including `schema.ts`), `src/components/`, the layouts, shell, or navigation in `src/app/`, `package.json`, `pnpm-lock.yaml`, or another module's folder: list what you need from them under **Shared changes needed** in your report, with the exact change (the shared component and its props, the menu entry, the dependency, the regenerated types).
+- When the task says `Integration`, you are the only agent editing the shared files: apply the shared changes the task lists (including `pnpm api:types`), then run the full validation below.
+- Lint, type, or test errors in a module you don't own are another agent's work in progress: don't touch them; mention them in the report.
+
 ## Validation
 
-While working, run the tests of what you change. Before finishing, once, from `frontend/`: `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build`. Fix everything; never finish with errors or failing tests.
+While working, run the tests of what you change. Before finishing, once, from `frontend/`:
+
+- with `Owns: <module>`: `pnpm lint src/features/<module>` plus the module's routes, `pnpm typecheck` (fix only the errors in what you own), and `pnpm test src/features/<module>` plus the module's routes;
+- otherwise (`Integration`, or a task with no owner): `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build`.
+
+Fix everything in what you own; never finish with errors or failing tests there.
 
 ## Report
 
@@ -62,4 +75,5 @@ Short, in this format:
 **Changed:** files, by area (api, schemas, components, routes, tests)
 **Screens:** the routes added or changed
 **Validation:** lint, typecheck, test, and build results
+**Shared changes needed:** the exact changes to shared files, or "none"
 **Questions:** missing texts or rules, contradictions, or what was left out

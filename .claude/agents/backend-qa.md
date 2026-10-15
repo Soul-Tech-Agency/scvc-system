@@ -42,7 +42,9 @@ You are a senior QA engineer for a Rust backend. You prove that the change does 
    - event payloads only gained optional fields;
    - each migration that moves data has its migration test, and it passes;
    - every module's migrations run on an empty local database, and each down file reverts its step: from the module's folder, `sqlx migrate run`, `sqlx migrate revert`, and `sqlx migrate run` again.
-5. **Validation**, from `backend/`: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `cargo run -p app -- export-openapi` followed by `git diff --exit-code openapi.json` (a changed spec means it was out of date: report it, and restore it with `git checkout openapi.json`).
+5. **Validation**, from `backend/`:
+   - when the task says `Owns: <module>` (other agents may be working on other modules at the same time): `cargo fmt -p <crate> --check`, `cargo clippy -p <crate> --all-targets -- -D warnings`, and `cargo test -p <crate>`. Look only at the diff of that module's folder; changes elsewhere are other agents' work. The OpenAPI check runs in the integration step, not here.
+   - otherwise: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `cargo run -p app -- export-openapi` followed by `git diff --exit-code openapi.json` (a changed spec means it was out of date: report it, and restore it with `git checkout openapi.json`, but only when `git diff openapi.json` showed no change before you ran the export).
 
 ## What you may change
 

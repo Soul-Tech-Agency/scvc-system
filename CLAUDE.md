@@ -3,7 +3,7 @@
 System for managing grain storage and trading (armazenagem e comercialização de grãos), for farms and grain merchants.
 
 - `backend/`: API in Rust, a modular monolith. Its rules start in `backend/CLAUDE.md`.
-- `frontend/`: Next.js with TypeScript. Its rules start in `frontend/CLAUDE.md`. Not started yet.
+- `frontend/`: Next.js with TypeScript. Its rules start in `frontend/CLAUDE.md`.
 - `docs/product/`: the backlog and the feature specs, with user stories and acceptance criteria.
 
 ## How to work here
@@ -37,3 +37,17 @@ A feature goes in this order, each step starting only when the previous one is d
 5. `security-qa` on the whole change. Findings go back to the dev agent of their area.
 
 A bug or a small change skips the steps it doesn't need, but code always goes through its QA agent. Two agents never edit the same files at the same time.
+
+### Parallel work
+
+The order above is per module, not for the whole project. Different modules run at the same time: while `backend-qa` checks module A, a `backend-dev` builds module B, and a `frontend-dev` builds the screens of a module whose backend was approved. Several instances of the same agent can run at once, one per module.
+
+- **One owner per module.** Each dev or QA instance gets one module, named in its task as `Owns: <module>`. It edits only that module's folder: `backend/crates/<module>/` or `frontend/src/features/<module>/` and the module's routes in `frontend/src/app/`. Never two instances on the same module.
+- **Shared files.** Only one integration task at a time edits them, and only when no other instance of that area needs them:
+  - backend: `crates/shared_kernel/`, `app/`, `Cargo.toml`, `Cargo.lock`, and `openapi.json`;
+  - frontend: `src/lib/`, `src/components/`, `src/app/` outside the module's routes (layouts, shell, navigation), `src/lib/api/schema.ts`, `package.json`, and `pnpm-lock.yaml`.
+
+  A module instance that needs one of them doesn't edit it: it lists the exact change under **Shared changes needed** in its report. You then send those changes to one integration task (`backend-dev` or `frontend-dev` with `Integration` in its task), which applies them, regenerates `openapi.json` and `schema.ts`, and runs the full validation of its area. Plan the shared changes first when a module clearly needs them (a new event in `shared_kernel`, a new menu entry), so the module work isn't blocked.
+- **Validation per module.** Module instances validate only their package; the whole-area validation (workspace tests, `pnpm build`, OpenAPI up to date) runs in the integration task, after every module of the batch is approved by its QA. Then a `backend-qa` or `frontend-qa` with no owner runs the full checks once, including `pnpm e2e`, which can't run in parallel because it builds into the shared `.next` folder.
+- **Limits.** At most 3 `backend-dev` and 3 `frontend-dev` at once, plus their QA. Each `backend-dev` building a module uses its own `CARGO_TARGET_DIR`, so builds don't wait for each other. Each instance costs a full context: when the usage limit is close, or the machine's load makes tests flaky, run fewer.
+- Commit each module when its QA approves, staging only its folders, so one module's half-done work never goes into another's commit.

@@ -106,6 +106,8 @@ pnpm test
 pnpm build
 ```
 
+When other agents work on other modules at the same time, a task that owns one module validates only that module, and the full run happens in the integration step (see Parallel work in the root `CLAUDE.md`).
+
 ## Pending (do not implement until defined)
 
 Nothing for now.
