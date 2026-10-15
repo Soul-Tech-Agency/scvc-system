@@ -23,7 +23,7 @@ use super::unique;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
-use crate::application::ports::product_catalog::ProductCatalog;
+use crate::application::ports::product_catalog::{CatalogProduct, ProductCatalog};
 use crate::application::repositories::traits::discount_alias_repository::DiscountAliasRepository;
 use crate::application::repositories::traits::participant_alias_repository::ParticipantAliasRepository;
 use crate::application::repositories::traits::product_alias_repository::ProductAliasRepository;
@@ -187,7 +187,7 @@ impl TicketAliasMap {
 pub struct TicketLabels {
     aliases: TicketAliasMap,
     scales: HashMap<Uuid, Scale>,
-    products: HashMap<Uuid, String>,
+    products: HashMap<Uuid, CatalogProduct>,
     partners: HashMap<Uuid, String>,
     harvests: HashMap<Uuid, String>,
     users: HashMap<Uuid, String>,
@@ -251,7 +251,7 @@ impl TicketLabels {
                 .find(company_id, &product_ids)
                 .await?
                 .into_iter()
-                .map(|product| (product.id, product.name))
+                .map(|product| (product.id, product))
                 .collect();
         }
         if !partner_ids.is_empty() {
@@ -274,8 +274,12 @@ impl TicketLabels {
         self.scales.get(&id)
     }
 
+    pub fn product(&self, id: Uuid) -> Option<&CatalogProduct> {
+        self.products.get(&id)
+    }
+
     pub fn product_name(&self, id: Uuid) -> Option<&str> {
-        self.products.get(&id).map(String::as_str)
+        self.product(id).map(|product| product.name.as_str())
     }
 
     pub fn partner_name(&self, id: Uuid) -> Option<&str> {

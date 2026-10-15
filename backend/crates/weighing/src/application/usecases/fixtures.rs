@@ -13,6 +13,7 @@ use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+use crate::application::ports::product_catalog::CatalogProduct;
 use crate::application::repositories::fakes::store::FakeStore;
 use crate::application::usecases::ticket::register::{
     ImportedCodeRequest, ImportedDiscountRequest, ImportedParticipantRequest,
@@ -181,8 +182,28 @@ impl World {
 
     pub fn products(&self) -> FakeProductCatalog {
         FakeProductCatalog::default()
-            .with(self.company_id, self.soybean, "Soja", true)
-            .with(self.company_id, self.diesel, "Diesel S10", false)
+            .with(
+                self.company_id,
+                CatalogProduct {
+                    id: self.soybean,
+                    name: "Soja".to_string(),
+                    measured_in_kilograms: true,
+                    category: "grain".to_string(),
+                    subcategory: Some("soybean".to_string()),
+                    unit: "kilogram".to_string(),
+                },
+            )
+            .with(
+                self.company_id,
+                CatalogProduct {
+                    id: self.diesel,
+                    name: "Diesel S10".to_string(),
+                    measured_in_kilograms: false,
+                    category: "fuel".to_string(),
+                    subcategory: None,
+                    unit: "liter".to_string(),
+                },
+            )
     }
 
     pub fn harvests(&self) -> FakeHarvestCatalog {

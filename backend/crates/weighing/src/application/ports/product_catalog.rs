@@ -7,6 +7,9 @@ pub struct CatalogProduct {
     pub id: Uuid,
     pub name: String,
     pub measured_in_kilograms: bool,
+    pub category: String,
+    pub subcategory: Option<String>,
+    pub unit: String,
 }
 
 #[async_trait]

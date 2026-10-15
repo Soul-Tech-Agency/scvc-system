@@ -156,6 +156,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_answer_carries_the_product_details_after_linking_and_none_after_unlinking() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let alias = world.product_alias_of("3");
+
+        let linked = relink(&world, &alias, Some(Some(world.soybean)))
+            .await
+            .unwrap();
+        let unlinked = relink(&world, &alias, Some(None)).await.unwrap();
+
+        let product = linked.labels.product(world.soybean).unwrap();
+        assert_eq!(product.category, "grain");
+        assert_eq!(product.subcategory.as_deref(), Some("soybean"));
+        assert_eq!(product.unit, "kilogram");
+        assert_eq!(unlinked.data.product_id(), None);
+        assert_eq!(unlinked.labels.product(world.soybean), None);
+    }
+
+    #[tokio::test]
     async fn a_product_not_in_kilograms_is_refused_and_an_unknown_one_is_not_found() {
         let world = World::new();
         world.import(&owner(world.company_id)).await;

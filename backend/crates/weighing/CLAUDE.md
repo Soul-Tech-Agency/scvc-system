@@ -322,7 +322,7 @@ discount_alias:read
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| get / list | owner or `participant_alias:read` | `list` filters: `scale_id`, `partner_type`, linked or unlinked (`own_stock` counts as linked), `partner_id`, and a search by name |
+| get / list | owner or `participant_alias:read` | `list` filters: `scale_id`, `partner_type`, linked or unlinked (`own_stock` counts as linked), `partner_id`, and a search by name or code |
 | update | owner or `participant_alias:update` | links the alias to a partner (sets `partner_id`; the partner must exist in the company, checked with `PartnerDirectory`), or a `Producer` alias to the company's own stock (sets `own_stock`), or unlinks it; nothing else changes |
 | register / remove / purge | — | not exposed: aliases are created by ticket `register` and deleted only with their scale or company |
 
@@ -330,7 +330,7 @@ discount_alias:read
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| get / list | owner or `product_alias:read` | `list` filters: `scale_id`, linked or unlinked, `product_id`, and a search by name |
+| get / list | owner or `product_alias:read` | `list` filters: `scale_id`, linked or unlinked, `product_id`, and a search by name or code |
 | update | owner or `product_alias:update` | links the alias to an `inventory` product (sets `product_id`) or unlinks it (sets `None`); nothing else changes. The product is checked with `ProductCatalog`: it must exist in the company (`NotFound`) and be measured in kilograms (`DomainError::Rule` with code `product_not_in_kilograms`), because tickets weigh in kilograms |
 | register / remove / purge | — | not exposed: aliases are created by ticket `register` and deleted only with their scale or company |
 
@@ -338,7 +338,7 @@ discount_alias:read
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| get / list | owner or `discount_alias:read` | `list` filters: `scale_id` and a search by name |
+| get / list | owner or `discount_alias:read` | `list` filters: `scale_id` and a search by name or code |
 | register / update / remove / purge | — | not exposed: aliases are created by ticket `register` and deleted only with their scale or company |
 
 ## Linking scale codes to the system
@@ -351,7 +351,7 @@ Each scale identifies participants, products, and discounts by its own code (`ex
 4. Participant aliases are also per partner type, because a scale's codes can repeat between its registries (code 15 can be a customer and also a different driver). If the same person appears under two types, both aliases are linked to the same partner.
 5. Linking or unlinking takes effect immediately in every search and filter, for past and future tickets (for the stock, see Stock). Linking never changes a ticket: it keeps the names as they came (only a correction changes a ticket; see Correcting a ticket).
 6. Discount aliases have nothing to link to. They exist so that every discount kind the scale uses is known to the system, and so that discounts can be totaled by kind.
-7. `normalized_name` exists only for searching, so that "marco antonio" finds "MARCO ANTÔNIO": lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation removed, spaces trimmed and collapsed.
+7. `normalized_name` exists only for searching, so that "marco antonio" finds "MARCO ANTÔNIO": lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation removed, spaces trimmed and collapsed. An alias list's search also matches the code (`external_id`), normalized the same way, so a code the scale sent without a name is found by typing it ("prd087" finds "PRD-087").
 8. `weighing` stores only the `partner_id` and the `product_id`, and never reads `party`'s or `inventory`'s tables. It checks them through its ports (see Ports); the frontend gets names and lists from `party`'s and `inventory`'s APIs.
 
 ## Routes
@@ -359,13 +359,13 @@ Each scale identifies participants, products, and discounts by its own code (`ex
 The standard routes (`/scales`, `/tickets`, `/participant-aliases`, `/product-aliases`, `/discount-aliases`), plus `POST /tickets/{id}/repost` and `POST /tickets/{id}/revert`. Participant and product aliases have only `GET` (list and one) and `PATCH`; discount aliases only `GET`.
 
 - `POST /tickets` is the import (see Import): it answers 201 with the new ticket, or 200 with the existing one when the resend is identical. `third_party`, the plates, the product, the participants (`partner_type`, `external_id`, `name`), and the discounts (`external_id`, `name`, `measured_value`, `discount_percentage`, `weight_kg`) may be absent or `null`, and so may each entry's `external_id` and `name` (see Import for blank codes, names, and plates); a product, participant, or discount without a name is answered with `name` `null`. `measured_value` and `discount_percentage` come as numbers or strings.
-- Responses embed the names the screens show as flat fields. A ticket carries `scale_name`, `scale_responsible_user_id`, and `scale_responsible_name`; its product, the alias's code (`external_id`) and the linked `product_id` and `product_name`; each participant, the alias's `external_id`, `partner_id`, `partner_name`, and `own_stock`; each discount, the alias's `external_id`; `harvest_name`; `corrected`; and each correction's `user_name`. A scale carries `responsible_name` and `last_ticket_at` (when its latest ticket arrived, removed or not). Aliases carry `scale_name`, and `partner_name` or `product_name`. Names come through the ports, only for the active company: a partner, product, or harvest no longer found, or a user who is no longer a member, gives `null`.
+- Responses embed the names the screens show as flat fields. A ticket carries `scale_name`, `scale_responsible_user_id`, and `scale_responsible_name`; its product, the alias's code (`external_id`) and the linked `product_id`, `product_name`, `product_category`, `product_subcategory`, and `product_unit` (so a member with only `ticket:read` sees them); each participant, the alias's `external_id`, `partner_id`, `partner_name`, and `own_stock`; each discount, the alias's `external_id`; `harvest_name`; `corrected`; and each correction's `user_name`. A scale carries `responsible_name` and `last_ticket_at` (when its latest ticket arrived, removed or not). Aliases carry `scale_name`, and `partner_name` or `product_name`; a product alias also carries `product_category`, `product_subcategory`, and `product_unit`. Names come through the ports, only for the active company: a partner, product, or harvest no longer found, or a user who is no longer a member, gives `null` (and so do the product's category, subcategory, and unit).
 - Weights are whole kilograms; `net_weight_kg`, `discount_weight_kg`, and `final_weight_kg` are computed. `measured_value` and `discount_percentage` are answered as decimal strings without trailing zeros (`"18"`, `"3.125"`).
 - `GET /tickets` takes the filters of the Usecases table, plus `from` and `to` (ISO 8601 with an offset, on `second_weighing_at`, both included) and `search`: part of the ticket code, of the scale's ticket id, of a plate (letters and digits), or of a participant's or the product's name, as it came on the ticket or as its code is named now (without accents or capitals). `scale_code` matches the whole code; `partner_type` needs `partner_id`. `GET /tickets/{id}` and the list return the same ticket, with its corrections oldest first.
 - `PATCH /tickets/{id}` takes `reason` and only the fields that change: `scale_code`, `direction`, the weights, the weighing times, `tractor_plate` (`null` or blank clears it), `trailer_plates` (the whole list), `product` (an alias id, or `null`), `participants` (an object keyed by role, `producer`, `customer`, `carrier`, `driver`, `grain_merchant`, each an alias id or `null`), `discounts` (the whole list, each `alias_id`, `measured_value`, `discount_percentage`, `weight_kg`), and `third_party`. A discount kept from the ticket keeps its name; a new one takes its alias's name.
 - `POST /tickets/{id}/repost` takes `{ harvest_id }`: a harvest of the company, `null` to let `inventory` pick it, or absent (`{}`) to keep the ticket's choice. `POST /tickets/{id}/revert` has no body.
 - `PATCH /participant-aliases/{id}` takes `{ partner_id }` (a partner), `{ own_stock: true }` (a producer to the company's own stock), or `{ partner_id: null, own_stock: false }` (unlink); a field left out keeps its side of the link. `PATCH /product-aliases/{id}` takes `{ product_id }` or `{ product_id: null }`.
-- Scales are listed by `name, id`; aliases newest first (`created_at DESC, id DESC`), with `linked` (`own_stock` counts as linked) and a `search` by name without accents or capitals.
+- Scales are listed by `name, id`; aliases newest first (`created_at DESC, id DESC`), with `linked` (`own_stock` counts as linked) and a `search` by part of the name or of the code (`external_id`), without accents, capitals, or punctuation (see Linking).
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. An update of a scale or an alias that changes nothing writes nothing.
 - Scale names, codes, names, and searches are trimmed, and `invalid` when they hold a control character or exceed 200 characters. A plate keeps only its letters and digits, uppercase, and is `invalid` only above 200 of them; in a correction too, a plate left empty is absent (a blank `tractor_plate` clears it, a blank entry of `trailer_plates` is dropped). The correction's `reason` may have line breaks.
 - `RequestTicketStockUseCase` and `AlertAwaitingTicketsUseCase` run through `request_ticket_stock(pool, request_id)` and `alert_awaiting_tickets(pool, request_id)`, which `app` schedules every minute and every hour.
@@ -398,7 +398,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Port | Methods | `app` implements it with |
 |---|---|---|
 | `PartnerDirectory` | `exists(company_id, partner_id)`, `names(company_id, ids)` | `party::find_partners` |
-| `ProductCatalog` | `find(company_id, ids)`: the `id`, `name`, and `measured_in_kilograms` of the products that exist and aren't removed | `inventory::find_products` |
+| `ProductCatalog` | `find(company_id, ids)`: the `id`, `name`, `measured_in_kilograms`, `category`, `subcategory` (`None` when the product has none), and `unit` of the products that exist and aren't removed | `inventory::find_products` |
 | `MembershipDirectory` | `allows(company_id, user_id, permission)`: whether the user is the owner of that company, or a member with that permission; `names(company_id, user_ids)`: the names of those users who are members of that company | `party::find_membership`, `party::find_member_contacts` |
 | `HarvestCatalog` | `exists(company_id, harvest_id)`: whether the harvest exists in the company and isn't removed; `names(company_id, ids)`: the names of those that do | `inventory::find_harvests` |
 

@@ -19,9 +19,14 @@ macro_rules! select_aliases {
 
 macro_rules! filter_aliases {
     () => {
-        " WHERE company_id = $1
+        concat!(
+            " WHERE company_id = $1
             AND ($2::uuid IS NULL OR scale_id = $2)
-            AND ($3::text IS NULL OR normalized_name LIKE '%' || $3 || '%')"
+            AND ($3::text IS NULL OR normalized_name LIKE '%' || $3 || '%'
+                 OR ",
+            normalized_code!(),
+            " LIKE '%' || $3 || '%')"
+        )
     };
 }
 

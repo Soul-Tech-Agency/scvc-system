@@ -68,6 +68,8 @@ impl GetProductAliasUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+    use crate::application::ports::product_catalog::CatalogProduct;
     use crate::application::usecases::fixtures::{World, member, owner};
 
     fn usecase(world: &World) -> GetProductAliasUseCase {
@@ -97,6 +99,79 @@ mod tests {
             response.labels.scale_name(world.scale.id()),
             Some("Balança da matriz")
         );
+    }
+
+    #[tokio::test]
+    async fn returns_the_category_subcategory_and_unit_of_the_linked_product() {
+        let world = World::new().linked();
+        let alias = world.product_alias_of("3");
+
+        let response = usecase(&world)
+            .handle(
+                &member(world.company_id, &["product_alias:read"]),
+                GetProductAliasRequest { id: alias.id() },
+            )
+            .await
+            .unwrap();
+
+        let product = response.labels.product(world.soybean).unwrap();
+        assert_eq!(product.category, "grain");
+        assert_eq!(product.subcategory.as_deref(), Some("soybean"));
+        assert_eq!(product.unit, "kilogram");
+    }
+
+    #[tokio::test]
+    async fn a_linked_product_gone_from_the_catalog_has_no_name_category_subcategory_or_unit() {
+        let world = World::new().linked();
+        let alias = world.product_alias_of("3");
+
+        let response = GetProductAliasUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(FakeProductCatalog::default()),
+        )
+        .handle(
+            &member(world.company_id, &["product_alias:read"]),
+            GetProductAliasRequest { id: alias.id() },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(response.data.product_id(), Some(world.soybean));
+        assert_eq!(response.labels.link_name(world.soybean), None);
+        assert_eq!(response.labels.product(world.soybean), None);
+    }
+
+    #[tokio::test]
+    async fn a_product_of_another_company_has_no_category_subcategory_or_unit() {
+        let world = World::new().linked();
+        let alias = world.product_alias_of("3");
+        let elsewhere = FakeProductCatalog::default().with(
+            Uuid::now_v7(),
+            CatalogProduct {
+                id: world.soybean,
+                name: "Soja".to_string(),
+                measured_in_kilograms: true,
+                category: "grain".to_string(),
+                subcategory: Some("soybean".to_string()),
+                unit: "kilogram".to_string(),
+            },
+        );
+
+        let response = GetProductAliasUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(elsewhere),
+        )
+        .handle(
+            &member(world.company_id, &["product_alias:read"]),
+            GetProductAliasRequest { id: alias.id() },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(response.labels.link_name(world.soybean), None);
+        assert_eq!(response.labels.product(world.soybean), None);
     }
 
     #[tokio::test]

@@ -36,11 +36,18 @@ pub struct ProductAliasData {
     product_id: Option<Uuid>,
     #[schema(required = true, example = "Milho")]
     product_name: Option<String>,
+    #[schema(required = true, example = "grain")]
+    product_category: Option<String>,
+    #[schema(required = true, example = "corn")]
+    product_subcategory: Option<String>,
+    #[schema(required = true, example = "kilogram")]
+    product_unit: Option<String>,
     created_at: DateTime<Utc>,
 }
 
 impl ProductAliasData {
     fn new(alias: &ProductAlias, labels: &AliasLabels) -> Self {
+        let linked = alias.product_id().and_then(|id| labels.product(id));
         Self {
             id: alias.id(),
             scale_id: alias.scale_id(),
@@ -52,6 +59,9 @@ impl ProductAliasData {
                 .product_id()
                 .and_then(|id| labels.link_name(id))
                 .map(str::to_string),
+            product_category: linked.map(|linked| linked.category.clone()),
+            product_subcategory: linked.and_then(|linked| linked.subcategory.clone()),
+            product_unit: linked.map(|linked| linked.unit.clone()),
             created_at: alias.created_at(),
         }
     }
@@ -90,7 +100,7 @@ pub struct ProductAliasListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(ProductAliasListQuery),
     responses(
-        (status = 200, description = "The company's product codes, newest first (`created_at`, then `id`), with the linked product's name (`null` when it no longer exists); `search` matches the name without accents or capitals", body = ProductAliasListBody),
+        (status = 200, description = "The company's product codes, newest first (`created_at`, then `id`), with the linked product's name, category, subcategory, and unit (`null` when it no longer exists); `search` matches part of the name or of the scale code (`external_id`), without accents, capitals, or punctuation", body = ProductAliasListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `product_alias:read` (`forbidden`)", body = ErrorBody),

@@ -8,6 +8,7 @@ use crate::application::repositories::traits::discount_alias_repository::{
     DiscountAliasFilter, DiscountAliasRepository,
 };
 use crate::enterprise::entities::discount_alias::DiscountAlias;
+use crate::enterprise::value_objects::normalized_name::NormalizedName;
 
 #[async_trait]
 impl DiscountAliasRepository for FakeStore {
@@ -40,17 +41,20 @@ impl DiscountAliasRepository for FakeStore {
         filter: &DiscountAliasFilter,
         page: &PageRequest,
     ) -> Result<Page<DiscountAlias>, RepositoryError> {
-        let mut aliases: Vec<DiscountAlias> =
-            self.discount_aliases()
-                .into_iter()
-                .filter(|alias| alias.company_id() == company_id)
-                .filter(|alias| filter.scale_id.is_none_or(|id| alias.scale_id() == id))
-                .filter(|alias| {
-                    filter.search.as_ref().is_none_or(|search| {
-                        alias.normalized_name().as_str().contains(search.as_str())
-                    })
+        let mut aliases: Vec<DiscountAlias> = self
+            .discount_aliases()
+            .into_iter()
+            .filter(|alias| alias.company_id() == company_id)
+            .filter(|alias| filter.scale_id.is_none_or(|id| alias.scale_id() == id))
+            .filter(|alias| {
+                filter.search.as_ref().is_none_or(|search| {
+                    alias.normalized_name().as_str().contains(search.as_str())
+                        || NormalizedName::new(alias.external_id())
+                            .as_str()
+                            .contains(search.as_str())
                 })
-                .collect();
+            })
+            .collect();
         aliases.sort_by_key(|alias| std::cmp::Reverse((alias.created_at(), alias.id())));
         Ok(paginate(aliases, page))
     }

@@ -131,6 +131,83 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_search_also_matches_the_code_without_capitals_or_punctuation() {
+        let world = World::new();
+        let mut request = world.request();
+        request.discounts.push(ImportedDiscountRequest {
+            external_id: "UMD.2".to_string(),
+            name: String::new(),
+            measured_value: None,
+            discount_percentage: None,
+            weight_kg: 100,
+        });
+        world.import_request(request).await;
+
+        for (search, expected) in [("umd2", "UMD.2"), ("Umd-", "UMD.2"), ("1", "1")] {
+            let found = usecase(&world)
+                .handle(
+                    &member(world.company_id, &["discount_alias:read"]),
+                    ListDiscountAliasesRequest {
+                        search: Some(search.to_string()),
+                        ..ListDiscountAliasesRequest::default()
+                    },
+                )
+                .await
+                .unwrap();
+            let codes: Vec<&str> = found.data.iter().map(|alias| alias.external_id()).collect();
+            assert_eq!(codes, [expected], "{search}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_code_search_matches_inside_the_code_and_keeps_the_scale_filter_and_the_company() {
+        let world = World::new();
+        let mut request = world.request();
+        request.discounts.push(ImportedDiscountRequest {
+            external_id: "UMD.2".to_string(),
+            name: "Ardidos 1".to_string(),
+            measured_value: None,
+            discount_percentage: None,
+            weight_kg: 100,
+        });
+        world.import_request(request).await;
+        let search = |text: &str, scale_id: Option<Uuid>| ListDiscountAliasesRequest {
+            search: Some(text.to_string()),
+            scale_id,
+            ..ListDiscountAliasesRequest::default()
+        };
+        let list = |request: ListDiscountAliasesRequest| async {
+            let mut codes: Vec<String> = usecase(&world)
+                .handle(&member(world.company_id, &["discount_alias:read"]), request)
+                .await
+                .unwrap()
+                .data
+                .iter()
+                .map(|alias| alias.external_id().to_string())
+                .collect();
+            codes.sort();
+            codes
+        };
+
+        assert_eq!(list(search("md2", None)).await, ["UMD.2"]);
+        assert_eq!(
+            list(search("1", None)).await,
+            ["1", "UMD.2"],
+            "the code of one and the name of the other"
+        );
+        assert_eq!(list(search("md2", Some(world.scale.id()))).await, ["UMD.2"]);
+        assert!(list(search("md2", Some(Uuid::now_v7()))).await.is_empty());
+        assert!(
+            usecase(&world)
+                .handle(&owner(Uuid::now_v7()), search("md2", None))
+                .await
+                .unwrap()
+                .data
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
     async fn requires_discount_alias_read() {
         let world = World::new();
 

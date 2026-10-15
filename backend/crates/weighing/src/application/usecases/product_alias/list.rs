@@ -85,7 +85,7 @@ impl ListProductAliasesUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::{World, member};
+    use crate::application::usecases::fixtures::{World, member, owner};
 
     fn usecase(world: &World) -> ListProductAliasesUseCase {
         ListProductAliasesUseCase::new(
@@ -153,6 +153,145 @@ mod tests {
             .await,
             ["4"]
         );
+    }
+
+    #[tokio::test]
+    async fn the_search_also_matches_the_code_without_accents_capitals_or_punctuation() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let mut request = world.request();
+        request.external_id = "9002".to_string();
+        request.product = Some(
+            crate::application::usecases::ticket::register::ImportedCodeRequest {
+                external_id: "GRÃO-01".to_string(),
+                name: String::new(),
+            },
+        );
+        world.import_request(request).await;
+
+        for (search, expected) in [("grao01", "GRÃO-01"), ("Grao-0", "GRÃO-01"), ("3", "3")] {
+            assert_eq!(
+                codes(
+                    &world,
+                    ListProductAliasesRequest {
+                        search: Some(search.to_string()),
+                        ..ListProductAliasesRequest::default()
+                    }
+                )
+                .await,
+                [expected],
+                "{search}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_code_search_keeps_the_other_filters_and_stays_inside_the_company() {
+        let world = World::new().linked();
+        world.import(&owner(world.company_id)).await;
+        let mut request = world.request();
+        request.external_id = "9002".to_string();
+        request.product = Some(
+            crate::application::usecases::ticket::register::ImportedCodeRequest {
+                external_id: "GRÃO-01".to_string(),
+                name: String::new(),
+            },
+        );
+        world.import_request(request).await;
+        let search = |text: &str| ListProductAliasesRequest {
+            search: Some(text.to_string()),
+            ..ListProductAliasesRequest::default()
+        };
+
+        assert_eq!(codes(&world, search("o01")).await, ["GRÃO-01"]);
+        assert_eq!(
+            codes(
+                &world,
+                ListProductAliasesRequest {
+                    linked: Some(true),
+                    ..search("grao01")
+                }
+            )
+            .await,
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            codes(
+                &world,
+                ListProductAliasesRequest {
+                    linked: Some(false),
+                    ..search("grao01")
+                }
+            )
+            .await,
+            ["GRÃO-01"]
+        );
+        assert_eq!(
+            codes(
+                &world,
+                ListProductAliasesRequest {
+                    scale_id: Some(Uuid::now_v7()),
+                    ..search("grao01")
+                }
+            )
+            .await,
+            Vec::<String>::new()
+        );
+        assert!(
+            usecase(&world)
+                .handle(&owner(Uuid::now_v7()), search("grao01"))
+                .await
+                .unwrap()
+                .data
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn the_product_details_come_only_for_the_linked_codes() {
+        let world = World::new().linked();
+        let mut request = world.request();
+        request.external_id = "9002".to_string();
+        request.product = Some(
+            crate::application::usecases::ticket::register::ImportedCodeRequest {
+                external_id: "4".to_string(),
+                name: "MILHO".to_string(),
+            },
+        );
+        world.import_request(request).await;
+
+        let response = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                ListProductAliasesRequest::default(),
+            )
+            .await
+            .unwrap();
+
+        let linked: Vec<_> = response
+            .data
+            .iter()
+            .map(|alias| {
+                (
+                    alias.external_id(),
+                    alias
+                        .product_id()
+                        .and_then(|id| response.labels.product(id)),
+                )
+            })
+            .collect();
+        assert_eq!(linked.len(), 2);
+        for (code, product) in linked {
+            match code {
+                "3" => {
+                    let product = product.unwrap();
+                    assert_eq!(product.category, "grain");
+                    assert_eq!(product.subcategory.as_deref(), Some("soybean"));
+                    assert_eq!(product.unit, "kilogram");
+                }
+                _ => assert_eq!(product, None, "{code}"),
+            }
+        }
     }
 
     #[tokio::test]

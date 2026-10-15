@@ -10,7 +10,7 @@ use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
 use super::{AliasLabels, unique};
-use crate::application::ports::product_catalog::ProductCatalog;
+use crate::application::ports::product_catalog::{CatalogProduct, ProductCatalog};
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::enterprise::entities::product_alias::ProductAlias;
 
@@ -33,21 +33,26 @@ async fn labels(
     aliases: &[&ProductAlias],
 ) -> Result<AliasLabels, UseCaseError> {
     let product_ids = unique(aliases.iter().filter_map(|alias| alias.product_id()));
-    let names: HashMap<Uuid, String> = if product_ids.is_empty() {
+    let found: HashMap<Uuid, CatalogProduct> = if product_ids.is_empty() {
         HashMap::new()
     } else {
         products
             .find(company_id, &product_ids)
             .await?
             .into_iter()
-            .map(|product| (product.id, product.name))
+            .map(|product| (product.id, product))
             .collect()
     };
-    AliasLabels::load(
+    let names = found
+        .values()
+        .map(|product| (product.id, product.name.clone()))
+        .collect();
+    Ok(AliasLabels::load(
         scales,
         company_id,
         aliases.iter().map(|alias| alias.scale_id()).collect(),
         names,
     )
-    .await
+    .await?
+    .with_products(found))
 }

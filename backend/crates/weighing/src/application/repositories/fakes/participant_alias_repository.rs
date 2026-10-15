@@ -9,6 +9,7 @@ use crate::application::repositories::traits::participant_alias_repository::{
     ParticipantAliasFilter, ParticipantAliasRepository,
 };
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
+use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 
 #[async_trait]
@@ -41,32 +42,35 @@ impl ParticipantAliasRepository for FakeStore {
         filter: &ParticipantAliasFilter,
         page: &PageRequest,
     ) -> Result<Page<ParticipantAlias>, RepositoryError> {
-        let mut aliases: Vec<ParticipantAlias> =
-            self.participant_aliases()
-                .into_iter()
-                .filter(|alias| alias.company_id() == company_id)
-                .filter(|alias| filter.scale_id.is_none_or(|id| alias.scale_id() == id))
-                .filter(|alias| {
-                    filter
-                        .partner_type
-                        .is_none_or(|partner_type| alias.partner_type() == partner_type)
+        let mut aliases: Vec<ParticipantAlias> = self
+            .participant_aliases()
+            .into_iter()
+            .filter(|alias| alias.company_id() == company_id)
+            .filter(|alias| filter.scale_id.is_none_or(|id| alias.scale_id() == id))
+            .filter(|alias| {
+                filter
+                    .partner_type
+                    .is_none_or(|partner_type| alias.partner_type() == partner_type)
+            })
+            .filter(|alias| {
+                filter
+                    .linked
+                    .is_none_or(|linked| alias.link().is_linked() == linked)
+            })
+            .filter(|alias| {
+                filter
+                    .partner_id
+                    .is_none_or(|id| alias.partner_id() == Some(id))
+            })
+            .filter(|alias| {
+                filter.search.as_ref().is_none_or(|search| {
+                    alias.normalized_name().as_str().contains(search.as_str())
+                        || NormalizedName::new(alias.external_id())
+                            .as_str()
+                            .contains(search.as_str())
                 })
-                .filter(|alias| {
-                    filter
-                        .linked
-                        .is_none_or(|linked| alias.link().is_linked() == linked)
-                })
-                .filter(|alias| {
-                    filter
-                        .partner_id
-                        .is_none_or(|id| alias.partner_id() == Some(id))
-                })
-                .filter(|alias| {
-                    filter.search.as_ref().is_none_or(|search| {
-                        alias.normalized_name().as_str().contains(search.as_str())
-                    })
-                })
-                .collect();
+            })
+            .collect();
         aliases.sort_by_key(|alias| std::cmp::Reverse((alias.created_at(), alias.id())));
         Ok(paginate(aliases, page))
     }

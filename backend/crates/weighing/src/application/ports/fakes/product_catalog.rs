@@ -10,15 +10,8 @@ pub struct FakeProductCatalog {
 }
 
 impl FakeProductCatalog {
-    pub fn with(mut self, company_id: Uuid, product_id: Uuid, name: &str, kilograms: bool) -> Self {
-        self.products.push((
-            company_id,
-            CatalogProduct {
-                id: product_id,
-                name: name.to_string(),
-                measured_in_kilograms: kilograms,
-            },
-        ));
+    pub fn with(mut self, company_id: Uuid, product: CatalogProduct) -> Self {
+        self.products.push((company_id, product));
         self
     }
 }

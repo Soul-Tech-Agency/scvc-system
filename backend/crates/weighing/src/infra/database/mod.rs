@@ -1,3 +1,10 @@
+macro_rules! normalized_code {
+    () => {
+        "btrim(regexp_replace(regexp_replace(lower(normalize(external_id, NFD)),
+                '[^[:alnum:][:space:]]', '', 'g'), '[[:space:]]+', ' ', 'g'))"
+    };
+}
+
 pub mod company_data_repository;
 pub mod discount_alias_repository;
 pub mod participant_alias_repository;
@@ -315,10 +322,68 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
+    use sqlx::PgPool;
+
     use super::*;
+    use crate::enterprise::value_objects::normalized_name::NormalizedName;
 
     #[test]
     fn a_like_pattern_escapes_its_wildcards() {
         assert_eq!(like_pattern("48%_1\\"), "%48\\%\\_1\\\\%");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_sql_normalization_of_a_code_equals_the_normalized_name(pool: PgPool) {
+        let codes = [
+            "PRD-087",
+            "GRÃO-01",
+            "  Marco   ANTÔNIO, Jr. ",
+            "ÀÁÂÃÄÅÈÉÊËÌÍÎÏÒÓÔÕÖÙÚÛÜÝ",
+            "àáâãäåèéêëìíîïòóôõöùúûüýÿ",
+            "ÇçÑñ",
+            "e\u{0301}",
+            "José D'Ávila",
+            "SOJA/GM",
+            "MILHO EM GRÃO",
+            "UMD.2",
+            "a_b%c",
+            "12.345,67",
+            "Nº 5",
+            "1ª",
+            "A\tB",
+            "A\nB",
+            "A \t\n B",
+            "R$ 10,00",
+            "A+B=C",
+            "(X)",
+            "[Y]",
+            "x\\y",
+            "a|b",
+            "a~b",
+            "#1",
+            "@z",
+            "A–B",
+            "A—B",
+            "“A”",
+            "A…B",
+            "!",
+            "--",
+            "   ",
+            "",
+        ];
+
+        for code in codes {
+            let normalized: String = sqlx::query_scalar(concat!(
+                "SELECT ",
+                normalized_code!(),
+                " FROM (SELECT $1::text AS external_id) AS codes"
+            ))
+            .bind(code)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+            assert_eq!(normalized, NormalizedName::new(code).as_str(), "{code:?}");
+        }
     }
 }

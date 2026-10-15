@@ -196,6 +196,116 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_search_also_matches_the_code_without_capitals_or_punctuation() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let mut request = world.request();
+        request.external_id = "9002".to_string();
+        request.participants[0].external_id = "PRD-087".to_string();
+        request.participants[0].name = String::new();
+        world.import_request(request).await;
+
+        for (search, expected) in [("prd087", "PRD-087"), ("Prd-08", "PRD-087"), ("15", "15")] {
+            assert_eq!(
+                codes(
+                    &world,
+                    ListParticipantAliasesRequest {
+                        search: Some(search.to_string()),
+                        ..ListParticipantAliasesRequest::default()
+                    }
+                )
+                .await,
+                [expected],
+                "{search}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_code_search_matches_inside_the_code_and_keeps_the_other_filters() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let mut request = world.request();
+        request.external_id = "9002".to_string();
+        request.participants[0].external_id = "PRD-087".to_string();
+        request.participants[0].name = "Silo 15".to_string();
+        request.participants[1].external_id = "PRD-087".to_string();
+        request.participants[1].name = String::new();
+        world.import_request(request).await;
+        world.store.update_participant_alias(
+            world.alias_of(PartnerType::Driver, "PRD-087").id(),
+            |alias| alias.relink(ParticipantLink::Partner(world.joao)).unwrap(),
+        );
+        let list = |request: ListParticipantAliasesRequest| {
+            let usecase = usecase(&world);
+            let actor = member(world.company_id, &["participant_alias:read"]);
+            async move {
+                let mut found: Vec<(PartnerType, String)> = usecase
+                    .handle(&actor, request)
+                    .await
+                    .unwrap()
+                    .data
+                    .iter()
+                    .map(|alias| (alias.partner_type(), alias.external_id().to_string()))
+                    .collect();
+                found.sort_by_key(|(partner_type, code)| (partner_type.as_str(), code.clone()));
+                found
+            }
+        };
+        let search = |text: &str| ListParticipantAliasesRequest {
+            search: Some(text.to_string()),
+            ..ListParticipantAliasesRequest::default()
+        };
+
+        assert_eq!(
+            list(search("087")).await,
+            [
+                (PartnerType::Driver, "PRD-087".to_string()),
+                (PartnerType::Producer, "PRD-087".to_string())
+            ]
+        );
+        assert_eq!(
+            list(ListParticipantAliasesRequest {
+                partner_type: Some("driver".to_string()),
+                ..search("prd087")
+            })
+            .await,
+            [(PartnerType::Driver, "PRD-087".to_string())]
+        );
+        assert_eq!(
+            list(ListParticipantAliasesRequest {
+                linked: Some(false),
+                ..search("prd087")
+            })
+            .await,
+            [(PartnerType::Producer, "PRD-087".to_string())]
+        );
+        assert_eq!(
+            list(ListParticipantAliasesRequest {
+                partner_id: Some(world.joao),
+                ..search("prd087")
+            })
+            .await,
+            [(PartnerType::Driver, "PRD-087".to_string())]
+        );
+        assert_eq!(
+            list(search("15")).await,
+            [
+                (PartnerType::Producer, "15".to_string()),
+                (PartnerType::Producer, "PRD-087".to_string())
+            ]
+        );
+        assert!(
+            usecase(&world)
+                .handle(&owner(Uuid::now_v7()), search("prd087"))
+                .await
+                .unwrap()
+                .data
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
     async fn requires_participant_alias_read() {
         let world = World::new();
 

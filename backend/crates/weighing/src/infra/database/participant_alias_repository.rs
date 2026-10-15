@@ -22,12 +22,17 @@ macro_rules! select_aliases {
 
 macro_rules! filter_aliases {
     () => {
-        " WHERE company_id = $1
+        concat!(
+            " WHERE company_id = $1
             AND ($2::uuid IS NULL OR scale_id = $2)
             AND ($3::text IS NULL OR partner_type = $3)
             AND ($4::boolean IS NULL OR (partner_id IS NOT NULL OR own_stock) = $4)
             AND ($5::uuid IS NULL OR partner_id = $5)
-            AND ($6::text IS NULL OR normalized_name LIKE '%' || $6 || '%')"
+            AND ($6::text IS NULL OR normalized_name LIKE '%' || $6 || '%'
+                 OR ",
+            normalized_code!(),
+            " LIKE '%' || $6 || '%')"
+        )
     };
 }
 
@@ -422,5 +427,352 @@ mod tests {
         ] {
             assert_eq!(page, 0);
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_code_lists_search_also_matches_the_code_normalized_like_a_name(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        pg.import(pg.request()).await;
+        let mut request = pg.request();
+        request.external_id = "9002".to_string();
+        request.product = Some(ImportedCodeRequest {
+            external_id: "GRÃO-01".to_string(),
+            name: String::new(),
+        });
+        request.participants = vec![ImportedParticipantRequest {
+            partner_type: "producer".to_string(),
+            external_id: "PRD-087".to_string(),
+            name: String::new(),
+        }];
+        request.discounts = vec![ImportedDiscountRequest {
+            external_id: "UMD.2".to_string(),
+            name: String::new(),
+            measured_value: None,
+            discount_percentage: None,
+            weight_kg: 10,
+        }];
+        pg.import(request).await;
+        let participants = PgParticipantAliasRepository::new(pool.clone());
+        let products = PgProductAliasRepository::new(pool.clone());
+        let discounts = PgDiscountAliasRepository::new(pool.clone());
+        let company_id = pg.company_id();
+
+        for (search, expected) in [("prd087", "PRD-087"), ("Prd-08", "PRD-087"), ("15", "15")] {
+            let page = participants
+                .list(
+                    company_id,
+                    &ParticipantAliasFilter {
+                        search: Some(NormalizedName::new(search)),
+                        ..ParticipantAliasFilter::default()
+                    },
+                    &first_page(),
+                )
+                .await
+                .unwrap();
+            let codes: Vec<&str> = page.items.iter().map(|alias| alias.external_id()).collect();
+            assert_eq!((codes, page.total), (vec![expected], 1), "{search}");
+        }
+        for (search, expected) in [("grao01", "GRÃO-01"), ("Grao-0", "GRÃO-01"), ("3", "3")] {
+            let page = products
+                .list(
+                    company_id,
+                    &ProductAliasFilter {
+                        search: Some(NormalizedName::new(search)),
+                        ..ProductAliasFilter::default()
+                    },
+                    &first_page(),
+                )
+                .await
+                .unwrap();
+            let codes: Vec<&str> = page.items.iter().map(|alias| alias.external_id()).collect();
+            assert_eq!((codes, page.total), (vec![expected], 1), "{search}");
+        }
+        for (search, expected) in [("umd2", "UMD.2"), ("Umd-", "UMD.2"), ("1", "1")] {
+            let page = discounts
+                .list(
+                    company_id,
+                    &DiscountAliasFilter {
+                        search: Some(NormalizedName::new(search)),
+                        ..DiscountAliasFilter::default()
+                    },
+                    &first_page(),
+                )
+                .await
+                .unwrap();
+            let codes: Vec<&str> = page.items.iter().map(|alias| alias.external_id()).collect();
+            assert_eq!((codes, page.total), (vec![expected], 1), "{search}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_code_search_keeps_the_other_filters_counts_its_total_and_stays_inside_one_company(
+        pool: PgPool,
+    ) {
+        let pg = PgWorld::new(pool.clone()).await;
+        pg.import(pg.request()).await;
+        let mut request = pg.request();
+        request.external_id = "9002".to_string();
+        request.product = Some(ImportedCodeRequest {
+            external_id: "GRÃO-01".to_string(),
+            name: String::new(),
+        });
+        request.participants = vec![
+            ImportedParticipantRequest {
+                partner_type: "producer".to_string(),
+                external_id: "PRD-087".to_string(),
+                name: "Silo 15".to_string(),
+            },
+            ImportedParticipantRequest {
+                partner_type: "driver".to_string(),
+                external_id: "PRD-087".to_string(),
+                name: String::new(),
+            },
+        ];
+        request.discounts = vec![ImportedDiscountRequest {
+            external_id: "UMD.2".to_string(),
+            name: "Ardidos 1".to_string(),
+            measured_value: None,
+            discount_percentage: None,
+            weight_kg: 10,
+        }];
+        pg.import(request).await;
+        pg.link().await;
+        let participants = PgParticipantAliasRepository::new(pool.clone());
+        let products = PgProductAliasRepository::new(pool.clone());
+        let discounts = PgDiscountAliasRepository::new(pool.clone());
+        let company_id = pg.company_id();
+        let search = |text: &str| Some(NormalizedName::new(text));
+        let participant_codes = |filter: ParticipantAliasFilter| {
+            let participants = &participants;
+            async move {
+                let page = participants
+                    .list(company_id, &filter, &first_page())
+                    .await
+                    .unwrap();
+                let mut found: Vec<String> = page
+                    .items
+                    .iter()
+                    .map(|alias| {
+                        format!("{}:{}", alias.partner_type().as_str(), alias.external_id())
+                    })
+                    .collect();
+                found.sort();
+                (found, page.total)
+            }
+        };
+        let product_codes = |filter: ProductAliasFilter| {
+            let products = &products;
+            async move {
+                let page = products
+                    .list(company_id, &filter, &first_page())
+                    .await
+                    .unwrap();
+                let mut found: Vec<String> = page
+                    .items
+                    .iter()
+                    .map(|alias| alias.external_id().to_string())
+                    .collect();
+                found.sort();
+                (found, page.total)
+            }
+        };
+        let discount_codes = |filter: DiscountAliasFilter| {
+            let discounts = &discounts;
+            async move {
+                let page = discounts
+                    .list(company_id, &filter, &first_page())
+                    .await
+                    .unwrap();
+                let mut found: Vec<String> = page
+                    .items
+                    .iter()
+                    .map(|alias| alias.external_id().to_string())
+                    .collect();
+                found.sort();
+                (found, page.total)
+            }
+        };
+
+        assert_eq!(
+            participant_codes(ParticipantAliasFilter {
+                search: search("087"),
+                ..ParticipantAliasFilter::default()
+            })
+            .await,
+            (
+                vec!["driver:PRD-087".to_string(), "producer:PRD-087".to_string()],
+                2
+            )
+        );
+        assert_eq!(
+            participant_codes(ParticipantAliasFilter {
+                search: search("prd087"),
+                partner_type: Some(PartnerType::Driver),
+                ..ParticipantAliasFilter::default()
+            })
+            .await,
+            (vec!["driver:PRD-087".to_string()], 1)
+        );
+        assert_eq!(
+            participant_codes(ParticipantAliasFilter {
+                search: search("prd087"),
+                linked: Some(true),
+                ..ParticipantAliasFilter::default()
+            })
+            .await,
+            (Vec::new(), 0)
+        );
+        assert_eq!(
+            participant_codes(ParticipantAliasFilter {
+                search: search("15"),
+                partner_id: Some(pg.world.marco),
+                ..ParticipantAliasFilter::default()
+            })
+            .await,
+            (vec!["producer:15".to_string()], 1)
+        );
+        assert_eq!(
+            participant_codes(ParticipantAliasFilter {
+                search: search("15"),
+                ..ParticipantAliasFilter::default()
+            })
+            .await,
+            (
+                vec!["producer:15".to_string(), "producer:PRD-087".to_string()],
+                2
+            ),
+            "the code of one and the name of the other"
+        );
+        assert_eq!(
+            participant_codes(ParticipantAliasFilter {
+                search: search("prd087"),
+                scale_id: Some(Uuid::now_v7()),
+                ..ParticipantAliasFilter::default()
+            })
+            .await,
+            (Vec::new(), 0)
+        );
+        let one_per_page = participants
+            .list(
+                company_id,
+                &ParticipantAliasFilter {
+                    search: search("087"),
+                    ..ParticipantAliasFilter::default()
+                },
+                &PageRequest::new(Some(2), Some(1)).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!((one_per_page.items.len(), one_per_page.total), (1, 2));
+
+        assert_eq!(
+            product_codes(ProductAliasFilter {
+                search: search("grao01"),
+                linked: Some(false),
+                ..ProductAliasFilter::default()
+            })
+            .await,
+            (vec!["GRÃO-01".to_string()], 1)
+        );
+        assert_eq!(
+            product_codes(ProductAliasFilter {
+                search: search("grao01"),
+                linked: Some(true),
+                ..ProductAliasFilter::default()
+            })
+            .await,
+            (Vec::new(), 0)
+        );
+        assert_eq!(
+            product_codes(ProductAliasFilter {
+                search: search("3"),
+                product_id: Some(pg.world.soybean),
+                ..ProductAliasFilter::default()
+            })
+            .await,
+            (vec!["3".to_string()], 1)
+        );
+        assert_eq!(
+            product_codes(ProductAliasFilter {
+                search: search("grao01"),
+                scale_id: Some(Uuid::now_v7()),
+                ..ProductAliasFilter::default()
+            })
+            .await,
+            (Vec::new(), 0)
+        );
+
+        assert_eq!(
+            discount_codes(DiscountAliasFilter {
+                search: search("md2"),
+                ..DiscountAliasFilter::default()
+            })
+            .await,
+            (vec!["UMD.2".to_string()], 1)
+        );
+        assert_eq!(
+            discount_codes(DiscountAliasFilter {
+                search: search("1"),
+                ..DiscountAliasFilter::default()
+            })
+            .await,
+            (vec!["1".to_string(), "UMD.2".to_string()], 2),
+            "the code of one and the name of the other"
+        );
+        assert_eq!(
+            discount_codes(DiscountAliasFilter {
+                search: search("md2"),
+                scale_id: Some(Uuid::now_v7()),
+            })
+            .await,
+            (Vec::new(), 0)
+        );
+
+        let elsewhere = Uuid::now_v7();
+        assert_eq!(
+            participants
+                .list(
+                    elsewhere,
+                    &ParticipantAliasFilter {
+                        search: search("prd087"),
+                        ..ParticipantAliasFilter::default()
+                    },
+                    &first_page(),
+                )
+                .await
+                .unwrap()
+                .total,
+            0
+        );
+        assert_eq!(
+            products
+                .list(
+                    elsewhere,
+                    &ProductAliasFilter {
+                        search: search("grao01"),
+                        ..ProductAliasFilter::default()
+                    },
+                    &first_page(),
+                )
+                .await
+                .unwrap()
+                .total,
+            0
+        );
+        assert_eq!(
+            discounts
+                .list(
+                    elsewhere,
+                    &DiscountAliasFilter {
+                        search: search("md2"),
+                        ..DiscountAliasFilter::default()
+                    },
+                    &first_page(),
+                )
+                .await
+                .unwrap()
+                .total,
+            0
+        );
     }
 }

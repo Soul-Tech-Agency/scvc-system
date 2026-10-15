@@ -297,6 +297,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+    use crate::application::ports::product_catalog::CatalogProduct;
     use crate::application::usecases::fixtures::World;
     use crate::infra::database::testing::{migrate, published};
 
@@ -327,6 +329,35 @@ mod tests {
             user_id: Uuid::now_v7(),
             world,
         }
+    }
+
+    async fn api_with_products(
+        pool: &PgPool,
+        products: impl FnOnce(&World) -> FakeProductCatalog,
+    ) -> Api {
+        migrate(pool).await;
+        let world = World::new();
+        Api {
+            router: router(
+                pool.clone(),
+                Arc::new(world.partners()),
+                Arc::new(products(&world)),
+                Arc::new(world.harvests()),
+                Arc::new(world.memberships()),
+            ),
+            user_id: Uuid::now_v7(),
+            world,
+        }
+    }
+
+    fn product_details(product: &Value) -> Value {
+        let fields = product.as_object().unwrap();
+        json!({
+            "name": fields["product_name"],
+            "category": fields["product_category"],
+            "subcategory": fields["product_subcategory"],
+            "unit": fields["product_unit"],
+        })
     }
 
     impl Api {
@@ -812,6 +843,293 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_ticket_reader_sees_the_linked_product_category_subcategory_and_unit(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, created) = api.send(&scale["id"], api.ticket()).await;
+        let id = created["data"]["id"].as_str().unwrap();
+        let path = format!("/tickets/{id}");
+        let (_, unlinked) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, &path, None)
+            .await;
+        api.link(&created).await;
+
+        let (status, ticket) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, &path, None)
+            .await;
+        let (_, tickets) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, "/tickets", None)
+            .await;
+        let (_, aliases) = api
+            .call(
+                As::Member(&["product_alias:read"]),
+                Method::GET,
+                "/product-aliases?search=3",
+                None,
+            )
+            .await;
+
+        for field in ["product_category", "product_subcategory", "product_unit"] {
+            assert!(
+                unlinked["data"]["product"]
+                    .as_object()
+                    .unwrap()
+                    .get(field)
+                    .is_some_and(Value::is_null),
+                "{field}"
+            );
+        }
+        assert_eq!(status, StatusCode::OK, "{ticket}");
+        assert_eq!(aliases["meta"]["total"], 1);
+        for product in [
+            &ticket["data"]["product"],
+            &tickets["data"][0]["product"],
+            &aliases["data"][0],
+        ] {
+            assert_eq!(product["product_name"], "Soja");
+            assert_eq!(product["product_category"], "grain");
+            assert_eq!(product["product_subcategory"], "soybean");
+            assert_eq!(product["product_unit"], "kilogram");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_product_details_follow_the_link_on_every_answer(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, created) = api.send(&scale["id"], api.ticket()).await;
+        let alias = created["data"]["product"]["alias_id"].as_str().unwrap();
+        let alias_uri = format!("/product-aliases/{alias}");
+        let ticket_uri = format!("/tickets/{}", created["data"]["id"].as_str().unwrap());
+        let soybean = json!({
+            "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram"
+        });
+        let nothing = json!({
+            "name": null, "category": null, "subcategory": null, "unit": null
+        });
+
+        let (_, linked) = api
+            .owner(
+                Method::PATCH,
+                &alias_uri,
+                Some(json!({ "product_id": api.world.soybean })),
+            )
+            .await;
+        let (resent_status, resent) = api.send(&scale["id"], api.ticket()).await;
+        let (_, corrected) = api
+            .call(
+                As::Member(&["ticket:update"]),
+                Method::PATCH,
+                &ticket_uri,
+                Some(json!({ "reason": "Placa digitada errada", "tractor_plate": "XYZ9A87" })),
+            )
+            .await;
+        let (_, fetched) = api
+            .call(
+                As::Member(&["product_alias:read"]),
+                Method::GET,
+                &alias_uri,
+                None,
+            )
+            .await;
+        let (_, unlinked) = api
+            .owner(
+                Method::PATCH,
+                &alias_uri,
+                Some(json!({ "product_id": null })),
+            )
+            .await;
+        let (_, ticket_after) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, &ticket_uri, None)
+            .await;
+
+        assert_eq!(product_details(&created["data"]["product"]), nothing);
+        assert_eq!(product_details(&linked["data"]), soybean);
+        assert_eq!(resent_status, StatusCode::OK, "{resent}");
+        assert_eq!(product_details(&resent["data"]["product"]), soybean);
+        assert_eq!(product_details(&corrected["data"]["product"]), soybean);
+        assert_eq!(product_details(&fetched["data"]), soybean);
+        assert_eq!(product_details(&unlinked["data"]), nothing);
+        assert_eq!(product_details(&ticket_after["data"]["product"]), nothing);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_product_without_subcategory_answers_it_null_next_to_its_category_and_unit(
+        pool: PgPool,
+    ) {
+        let api = api_with_products(&pool, |world| {
+            FakeProductCatalog::default().with(
+                world.company_id,
+                CatalogProduct {
+                    id: world.soybean,
+                    name: "Grão misto".to_string(),
+                    measured_in_kilograms: true,
+                    category: "grain".to_string(),
+                    subcategory: None,
+                    unit: "kilogram".to_string(),
+                },
+            )
+        })
+        .await;
+        let scale = api.scale().await;
+        let (_, created) = api.send(&scale["id"], api.ticket()).await;
+        let path = format!("/tickets/{}", created["data"]["id"].as_str().unwrap());
+        let alias = created["data"]["product"]["alias_id"].as_str().unwrap();
+        let (status, linked) = api
+            .owner(
+                Method::PATCH,
+                &format!("/product-aliases/{alias}"),
+                Some(json!({ "product_id": api.world.soybean })),
+            )
+            .await;
+
+        let (_, ticket) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, &path, None)
+            .await;
+        let (_, tickets) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, "/tickets", None)
+            .await;
+        let (_, aliases) = api
+            .call(
+                As::Member(&["product_alias:read"]),
+                Method::GET,
+                "/product-aliases",
+                None,
+            )
+            .await;
+
+        let expected = json!({
+            "name": "Grão misto", "category": "grain", "subcategory": null, "unit": "kilogram"
+        });
+        assert_eq!(status, StatusCode::OK, "{linked}");
+        for product in [
+            &linked["data"],
+            &ticket["data"]["product"],
+            &tickets["data"][0]["product"],
+            &aliases["data"][0],
+        ] {
+            assert_eq!(product_details(product), expected);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_linked_product_gone_from_the_catalog_answers_every_detail_null_and_keeps_the_link(
+        pool: PgPool,
+    ) {
+        let api = api_with_products(&pool, |_| FakeProductCatalog::default()).await;
+        let scale = api.scale().await;
+        let (_, created) = api.send(&scale["id"], api.ticket()).await;
+        let path = format!("/tickets/{}", created["data"]["id"].as_str().unwrap());
+        let alias = created["data"]["product"]["alias_id"].as_str().unwrap();
+        sqlx::query("UPDATE weighing.product_aliases SET product_id = $2 WHERE id = $1::uuid")
+            .bind(alias)
+            .bind(api.world.soybean)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let (_, ticket) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, &path, None)
+            .await;
+        let (_, tickets) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, "/tickets", None)
+            .await;
+        let (_, one) = api
+            .call(
+                As::Member(&["product_alias:read"]),
+                Method::GET,
+                &format!("/product-aliases/{alias}"),
+                None,
+            )
+            .await;
+        let (_, aliases) = api
+            .call(
+                As::Member(&["product_alias:read"]),
+                Method::GET,
+                "/product-aliases",
+                None,
+            )
+            .await;
+
+        let nothing = json!({
+            "name": null, "category": null, "subcategory": null, "unit": null
+        });
+        for product in [
+            &ticket["data"]["product"],
+            &tickets["data"][0]["product"],
+            &one["data"],
+            &aliases["data"][0],
+        ] {
+            assert_eq!(product["product_id"], json!(api.world.soybean));
+            assert_eq!(product_details(product), nothing);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_alias_lists_search_the_scale_code_for_members_with_only_their_read_permission(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut ticket = api.ticket();
+        ticket["product"] = json!({ "external_id": "GRÃO-01" });
+        ticket["participants"] = json!([{ "partner_type": "producer", "external_id": "PRD-087" }]);
+        ticket["discounts"] = json!([{ "external_id": "UMD.2", "weight_kg": 10 }]);
+        let (status, created) = api.send(&scale["id"], ticket).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+
+        let search = |who: As, resource: &'static str, text: &'static str| {
+            let api = &api;
+            async move {
+                api.call(
+                    who,
+                    Method::GET,
+                    &format!("/{resource}?search={text}"),
+                    None,
+                )
+                .await
+            }
+        };
+        let (_, participants) = search(
+            As::Member(&["participant_alias:read"]),
+            "participant-aliases",
+            "prd087",
+        )
+        .await;
+        let (_, products) = search(
+            As::Member(&["product_alias:read"]),
+            "product-aliases",
+            "Gr%C3%83O-01",
+        )
+        .await;
+        let (_, discounts) = search(
+            As::Member(&["discount_alias:read"]),
+            "discount-aliases",
+            "umd.2",
+        )
+        .await;
+        let (_, elsewhere_participants) =
+            search(As::Stranger, "participant-aliases", "prd087").await;
+        let (_, elsewhere_products) = search(As::Stranger, "product-aliases", "grao01").await;
+        let (_, elsewhere_discounts) = search(As::Stranger, "discount-aliases", "umd2").await;
+
+        assert_eq!(participants["meta"]["total"], 1);
+        assert_eq!(participants["data"][0]["external_id"], "PRD-087");
+        assert_eq!(participants["data"][0]["name"], Value::Null);
+        assert_eq!(products["meta"]["total"], 1);
+        assert_eq!(products["data"][0]["external_id"], "GRÃO-01");
+        assert_eq!(discounts["meta"]["total"], 1);
+        assert_eq!(discounts["data"][0]["external_id"], "UMD.2");
+        for elsewhere in [
+            &elsewhere_participants,
+            &elsewhere_products,
+            &elsewhere_discounts,
+        ] {
+            assert_eq!(elsewhere["meta"]["total"], 0);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_scale_is_renamed_removed_and_purged_only_without_tickets(pool: PgPool) {
         let api = api(&pool).await;
         let scale = api.scale().await;
@@ -884,7 +1202,7 @@ mod tests {
     #[test]
     fn always_present_nullable_fields_are_required_and_nullable() {
         let spec = spec();
-        let expected: [(&str, &[&str]); 4] = [
+        let expected: [(&str, &[&str]); 5] = [
             (
                 "ScaleData",
                 &["responsible_name", "last_ticket_at", "deleted_at"],
@@ -907,7 +1225,27 @@ mod tests {
                 "TicketParticipantData",
                 &["name", "external_id", "partner_id", "partner_name"],
             ),
-            ("ProductAliasData", &["name", "product_id", "product_name"]),
+            (
+                "TicketProductData",
+                &[
+                    "product_id",
+                    "product_name",
+                    "product_category",
+                    "product_subcategory",
+                    "product_unit",
+                ],
+            ),
+            (
+                "ProductAliasData",
+                &[
+                    "name",
+                    "product_id",
+                    "product_name",
+                    "product_category",
+                    "product_subcategory",
+                    "product_unit",
+                ],
+            ),
         ];
 
         for (name, fields) in expected {

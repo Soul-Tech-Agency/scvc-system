@@ -70,7 +70,7 @@ pub struct DiscountAliasListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(DiscountAliasListQuery),
     responses(
-        (status = 200, description = "The discount kinds the company's scales sent, newest first (`created_at`, then `id`); `search` matches the name without accents or capitals", body = DiscountAliasListBody),
+        (status = 200, description = "The discount kinds the company's scales sent, newest first (`created_at`, then `id`); `search` matches part of the name or of the scale code (`external_id`), without accents, capitals, or punctuation", body = DiscountAliasListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `discount_alias:read` (`forbidden`)", body = ErrorBody),

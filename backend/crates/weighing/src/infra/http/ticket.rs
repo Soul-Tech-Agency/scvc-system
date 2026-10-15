@@ -244,6 +244,12 @@ pub struct TicketProductData {
     product_id: Option<Uuid>,
     #[schema(required = true, example = "Soja")]
     product_name: Option<String>,
+    #[schema(required = true, example = "grain")]
+    product_category: Option<String>,
+    #[schema(required = true, example = "soybean")]
+    product_subcategory: Option<String>,
+    #[schema(required = true, example = "kilogram")]
+    product_unit: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -375,6 +381,7 @@ impl TicketData {
             product: ticket.product().map(|product| {
                 let alias = aliases.product(product.alias_id());
                 let product_id = alias.and_then(ProductAlias::product_id);
+                let linked = product_id.and_then(|id| labels.product(id));
                 TicketProductData {
                     name: product.name().map(str::to_string),
                     alias_id: product.alias_id(),
@@ -383,6 +390,9 @@ impl TicketData {
                     product_name: product_id
                         .and_then(|id| labels.product_name(id))
                         .map(str::to_string),
+                    product_category: linked.map(|linked| linked.category.clone()),
+                    product_subcategory: linked.and_then(|linked| linked.subcategory.clone()),
+                    product_unit: linked.map(|linked| linked.unit.clone()),
                 }
             }),
             participants: ticket

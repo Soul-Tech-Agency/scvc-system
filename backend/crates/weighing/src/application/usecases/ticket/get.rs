@@ -53,6 +53,8 @@ impl GetTicketUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+    use crate::application::ports::product_catalog::CatalogProduct;
     use crate::application::usecases::fixtures::{World, member, owner};
     use crate::application::usecases::ticket::update::{UpdateTicketRequest, UpdateTicketUseCase};
     use crate::enterprise::value_objects::stock_status::StockStatus;
@@ -92,6 +94,97 @@ mod tests {
             response.labels.user_name(world.scale.responsible_user_id()),
             Some("Ana Souza")
         );
+    }
+
+    #[tokio::test]
+    async fn a_ticket_reader_gets_the_category_subcategory_and_unit_of_the_linked_product() {
+        let world = World::new().linked();
+        let ticket = world.import(&owner(world.company_id)).await;
+
+        let response = usecase(&world)
+            .handle(
+                &member(world.company_id, &["ticket:read"]),
+                GetTicketRequest { id: ticket.id() },
+            )
+            .await
+            .unwrap();
+
+        let product_id = response
+            .labels
+            .aliases()
+            .product(response.data.product().unwrap().alias_id())
+            .unwrap()
+            .product_id()
+            .unwrap();
+        let product = response.labels.product(product_id).unwrap();
+        assert_eq!(product.name, "Soja");
+        assert_eq!(product.category, "grain");
+        assert_eq!(product.subcategory.as_deref(), Some("soybean"));
+        assert_eq!(product.unit, "kilogram");
+    }
+
+    fn soybean(world: &World, subcategory: Option<&str>) -> CatalogProduct {
+        CatalogProduct {
+            id: world.soybean,
+            name: "Soja".to_string(),
+            measured_in_kilograms: true,
+            category: "grain".to_string(),
+            subcategory: subcategory.map(str::to_string),
+            unit: "kilogram".to_string(),
+        }
+    }
+
+    async fn linked_product(world: &World, products: FakeProductCatalog) -> Option<CatalogProduct> {
+        let ticket = world.import(&owner(world.company_id)).await;
+        let sources = TicketSources {
+            products: Arc::new(products),
+            ..world.sources()
+        };
+        let response = GetTicketUseCase::new(world.store.clone(), sources)
+            .handle(
+                &member(world.company_id, &["ticket:read"]),
+                GetTicketRequest { id: ticket.id() },
+            )
+            .await
+            .unwrap();
+        let alias = response
+            .labels
+            .aliases()
+            .product(response.data.product().unwrap().alias_id())
+            .unwrap();
+        assert_eq!(alias.product_id(), Some(world.soybean));
+        response.labels.product(world.soybean).cloned()
+    }
+
+    #[tokio::test]
+    async fn a_linked_product_gone_from_the_catalog_has_no_category_subcategory_or_unit() {
+        let world = World::new().linked();
+
+        let product = linked_product(&world, FakeProductCatalog::default()).await;
+
+        assert_eq!(product, None);
+    }
+
+    #[tokio::test]
+    async fn a_product_of_another_company_has_no_category_subcategory_or_unit() {
+        let world = World::new().linked();
+        let catalog = FakeProductCatalog::default().with(Uuid::now_v7(), soybean(&world, None));
+
+        let product = linked_product(&world, catalog).await;
+
+        assert_eq!(product, None);
+    }
+
+    #[tokio::test]
+    async fn a_product_without_subcategory_keeps_its_category_and_unit() {
+        let world = World::new().linked();
+        let catalog = FakeProductCatalog::default().with(world.company_id, soybean(&world, None));
+
+        let product = linked_product(&world, catalog).await.unwrap();
+
+        assert_eq!(product.category, "grain");
+        assert_eq!(product.subcategory, None);
+        assert_eq!(product.unit, "kilogram");
     }
 
     #[tokio::test]

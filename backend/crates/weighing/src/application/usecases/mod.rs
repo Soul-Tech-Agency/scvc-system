@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use shared_kernel::{Actor, Caller, CallerKind, DomainError, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::product_catalog::CatalogProduct;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
@@ -60,6 +61,7 @@ fn name_search(text: Option<&str>) -> Result<Option<NormalizedName>, DomainError
 pub struct AliasLabels {
     scales: HashMap<Uuid, String>,
     links: HashMap<Uuid, String>,
+    products: HashMap<Uuid, CatalogProduct>,
 }
 
 impl AliasLabels {
@@ -80,7 +82,15 @@ impl AliasLabels {
                 .map(|scale| (scale.id(), scale.name().to_string()))
                 .collect()
         };
-        Ok(Self { scales, links })
+        Ok(Self {
+            scales,
+            links,
+            products: HashMap::new(),
+        })
+    }
+
+    fn with_products(self, products: HashMap<Uuid, CatalogProduct>) -> Self {
+        Self { products, ..self }
     }
 
     pub fn scale_name(&self, scale_id: Uuid) -> Option<&str> {
@@ -89,6 +99,10 @@ impl AliasLabels {
 
     pub fn link_name(&self, id: Uuid) -> Option<&str> {
         self.links.get(&id).map(String::as_str)
+    }
+
+    pub fn product(&self, id: Uuid) -> Option<&CatalogProduct> {
+        self.products.get(&id)
     }
 }
 

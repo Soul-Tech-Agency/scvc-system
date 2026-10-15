@@ -98,7 +98,7 @@ pub struct ParticipantAliasListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(ParticipantAliasListQuery),
     responses(
-        (status = 200, description = "The company's participant codes, newest first (`created_at`, then `id`). `linked=true` keeps the codes linked to a partner or to the company's own stock; `search` matches the name without accents or capitals", body = ParticipantAliasListBody),
+        (status = 200, description = "The company's participant codes, newest first (`created_at`, then `id`). `linked=true` keeps the codes linked to a partner or to the company's own stock; `search` matches part of the name or of the scale code (`external_id`), without accents, capitals, or punctuation", body = ParticipantAliasListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `participant_alias:read` (`forbidden`)", body = ErrorBody),

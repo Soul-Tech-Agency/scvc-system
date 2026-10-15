@@ -20,11 +20,16 @@ macro_rules! select_aliases {
 
 macro_rules! filter_aliases {
     () => {
-        " WHERE company_id = $1
+        concat!(
+            " WHERE company_id = $1
             AND ($2::uuid IS NULL OR scale_id = $2)
             AND ($3::boolean IS NULL OR (product_id IS NOT NULL) = $3)
             AND ($4::uuid IS NULL OR product_id = $4)
-            AND ($5::text IS NULL OR normalized_name LIKE '%' || $5 || '%')"
+            AND ($5::text IS NULL OR normalized_name LIKE '%' || $5 || '%'
+                 OR ",
+            normalized_code!(),
+            " LIKE '%' || $5 || '%')"
+        )
     };
 }
 
