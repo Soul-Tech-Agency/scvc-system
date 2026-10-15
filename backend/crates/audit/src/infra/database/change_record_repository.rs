@@ -1,0 +1,490 @@
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use shared_kernel::events::InboxEntry;
+use shared_kernel::{Page, PageRequest, RepositoryError, inbox};
+use sqlx::{FromRow, PgPool, Postgres, QueryBuilder};
+use uuid::Uuid;
+
+use super::partitions::{self, Partitioned};
+use super::{INBOX, corrupt, purged_among, wait_for_purges};
+use crate::application::repositories::traits::change_record_repository::{
+    ChangeRecordFilter, ChangeRecordRepository,
+};
+use crate::enterprise::entities::change_record::{ChangeRecord, ChangeRecordFields};
+use crate::enterprise::value_objects::actor_kind::ActorKind;
+
+pub(super) const SELECT: &str =
+    "SELECT id, request_id, company_id, actor_kind, actor_id, action, entity, entity_id,
+       before, after, personal_fields, subject_ids, occurred_at, anonymized_at
+FROM audit.change_records";
+
+#[derive(FromRow)]
+pub(super) struct ChangeRecordRow {
+    id: Uuid,
+    request_id: Option<Uuid>,
+    company_id: Option<Uuid>,
+    actor_kind: String,
+    actor_id: Option<Uuid>,
+    action: String,
+    entity: String,
+    entity_id: Uuid,
+    before: Option<serde_json::Value>,
+    after: Option<serde_json::Value>,
+    personal_fields: Vec<String>,
+    subject_ids: Vec<Uuid>,
+    occurred_at: DateTime<Utc>,
+    anonymized_at: Option<DateTime<Utc>>,
+}
+
+impl ChangeRecordRow {
+    pub(super) fn into_record(self) -> Result<ChangeRecord, RepositoryError> {
+        let actor = self
+            .actor_kind
+            .parse::<ActorKind>()
+            .and_then(|kind| kind.with_id(self.actor_id))
+            .map_err(corrupt)?;
+        ChangeRecord::restore(
+            ChangeRecordFields {
+                id: self.id,
+                request_id: self.request_id,
+                company_id: self.company_id,
+                actor,
+                action: self.action,
+                entity: self.entity,
+                entity_id: self.entity_id,
+                before: self.before,
+                after: self.after,
+                personal_fields: self.personal_fields,
+                subject_ids: self.subject_ids,
+                occurred_at: self.occurred_at,
+            },
+            self.anonymized_at,
+        )
+        .map_err(corrupt)
+    }
+}
+
+fn push_filter(query: &mut QueryBuilder<Postgres>, company_id: Uuid, filter: &ChangeRecordFilter) {
+    query.push(" WHERE company_id = ").push_bind(company_id);
+    if let Some(from) = filter.period.from() {
+        query.push(" AND occurred_at >= ").push_bind(from);
+    }
+    if let Some(to) = filter.period.to() {
+        query.push(" AND occurred_at <= ").push_bind(to);
+    }
+    if let Some(actor_id) = filter.actor_id {
+        query.push(" AND actor_id = ").push_bind(actor_id);
+    }
+    if let Some(action) = &filter.action {
+        query.push(" AND action = ").push_bind(action.clone());
+    }
+    if let Some(entity) = &filter.entity {
+        query.push(" AND entity = ").push_bind(entity.clone());
+    }
+    if let Some(entity_id) = filter.entity_id {
+        query.push(" AND entity_id = ").push_bind(entity_id);
+    }
+    if let Some(request_id) = filter.request_id {
+        query.push(" AND request_id = ").push_bind(request_id);
+    }
+}
+
+pub struct PgChangeRecordRepository {
+    pool: PgPool,
+}
+
+impl PgChangeRecordRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl ChangeRecordRepository for PgChangeRecordRepository {
+    async fn register(
+        &self,
+        mut record: ChangeRecord,
+        at: DateTime<Utc>,
+        entry: &InboxEntry,
+    ) -> Result<Option<ChangeRecord>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        wait_for_purges(&mut tx).await?;
+        if !inbox::record(&mut tx, INBOX, entry).await? {
+            return Ok(None);
+        }
+        for subject in purged_among(&mut tx, &record.referenced_ids()).await? {
+            record.apply_purge(&subject, at);
+        }
+        partitions::ensure_for(&mut tx, Partitioned::ChangeRecords, record.occurred_at()).await?;
+
+        sqlx::query(
+            "INSERT INTO audit.change_records
+               (id, request_id, company_id, actor_kind, actor_id, action, entity, entity_id,
+                before, after, personal_fields, subject_ids, occurred_at, anonymized_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+        )
+        .bind(record.id())
+        .bind(record.request_id())
+        .bind(record.company_id())
+        .bind(record.actor_kind().as_str())
+        .bind(record.actor_id())
+        .bind(record.action())
+        .bind(record.entity())
+        .bind(record.entity_id())
+        .bind(record.before())
+        .bind(record.after())
+        .bind(record.personal_fields())
+        .bind(record.subject_ids())
+        .bind(record.occurred_at())
+        .bind(record.anonymized_at())
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        Ok(Some(record))
+    }
+
+    async fn find_by_id(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ChangeRecord>, RepositoryError> {
+        let mut query = QueryBuilder::<Postgres>::new(SELECT);
+        query
+            .push(" WHERE id = ")
+            .push_bind(id)
+            .push(" AND company_id = ")
+            .push_bind(company_id);
+
+        query
+            .build_query_as::<ChangeRecordRow>()
+            .fetch_optional(&self.pool)
+            .await?
+            .map(ChangeRecordRow::into_record)
+            .transpose()
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &ChangeRecordFilter,
+        page: &PageRequest,
+    ) -> Result<Page<ChangeRecord>, RepositoryError> {
+        let mut query = QueryBuilder::<Postgres>::new(SELECT);
+        push_filter(&mut query, company_id, filter);
+        query
+            .push(" ORDER BY occurred_at DESC, id DESC LIMIT ")
+            .push_bind(page.limit())
+            .push(" OFFSET ")
+            .push_bind(page.offset());
+        let items = query
+            .build_query_as::<ChangeRecordRow>()
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(ChangeRecordRow::into_record)
+            .collect::<Result<_, _>>()?;
+
+        let mut count = QueryBuilder::<Postgres>::new("SELECT count(*) FROM audit.change_records");
+        push_filter(&mut count, company_id, filter);
+        let total: i64 = count.build_query_scalar().fetch_one(&self.pool).await?;
+
+        Ok(Page { items, total })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use shared_kernel::CallerKind;
+    use shared_kernel::events::ActionPerformed;
+
+    use super::*;
+    use crate::application::repositories::traits::purged_subject_repository::PurgedSubjectRepository;
+    use crate::application::usecases::fixtures::{
+        change_record, change_record_fields, inbox, minutes_ago,
+    };
+    use crate::enterprise::entities::change_record::ANONYMIZED;
+    use crate::enterprise::value_objects::period::Period;
+    use crate::enterprise::value_objects::purged_subject::PurgedSubject;
+    use crate::infra::database::purged_subject_repository::PgPurgedSubjectRepository;
+    use crate::infra::database::testing::migrate;
+
+    async fn repository(pool: &PgPool) -> PgChangeRecordRepository {
+        migrate(pool).await;
+        PgChangeRecordRepository::new(pool.clone())
+    }
+
+    fn action() -> ActionPerformed {
+        ActionPerformed::new(
+            &shared_kernel::Caller::system(None),
+            "audit.records.anonymize",
+            "partner",
+            Uuid::now_v7(),
+        )
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn registers_and_reads_back_every_field(pool: PgPool) {
+        let repository = repository(&pool).await;
+        let (company_id, partner_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut fields = change_record_fields(
+            Some(company_id),
+            CallerKind::Integration(Uuid::now_v7()),
+            minutes_ago(1),
+        );
+        fields.subject_ids = vec![partner_id];
+        fields.after = Some(json!({ "name": "João", "participants": [{ "name": "Ana" }] }));
+        let record = ChangeRecord::new(fields).unwrap();
+
+        repository
+            .register(record.clone(), Utc::now(), &inbox())
+            .await
+            .unwrap();
+
+        let found = repository
+            .find_by_id(company_id, record.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.actor(), record.actor());
+        assert_eq!(found.request_id(), record.request_id());
+        assert_eq!(found.action(), record.action());
+        assert_eq!(found.entity(), record.entity());
+        assert_eq!(found.entity_id(), record.entity_id());
+        assert_eq!(found.before(), record.before());
+        assert_eq!(found.after(), record.after());
+        assert_eq!(found.personal_fields(), record.personal_fields());
+        assert_eq!(found.subject_ids(), [partner_id]);
+        assert_eq!(found.anonymized_at(), None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_change_by_the_system_without_states_is_stored_with_nulls(pool: PgPool) {
+        let repository = repository(&pool).await;
+        let company_id = Uuid::now_v7();
+        let mut fields = change_record_fields(Some(company_id), CallerKind::System, minutes_ago(1));
+        fields.request_id = None;
+        fields.before = None;
+        fields.after = None;
+        fields.personal_fields = Vec::new();
+        let record = ChangeRecord::new(fields).unwrap();
+
+        repository
+            .register(record.clone(), Utc::now(), &inbox())
+            .await
+            .unwrap();
+
+        let found = repository
+            .find_by_id(company_id, record.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.actor(), &CallerKind::System);
+        assert_eq!(found.request_id(), None);
+        assert_eq!(found.before(), None);
+        assert_eq!(found.after(), None);
+        assert!(found.personal_fields().is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_same_inbox_entry_registers_once(pool: PgPool) {
+        let repository = repository(&pool).await;
+        let entry = inbox();
+        let record = change_record(None, CallerKind::System, minutes_ago(1));
+
+        repository
+            .register(record.clone(), Utc::now(), &entry)
+            .await
+            .unwrap();
+        let again = repository
+            .register(record, Utc::now(), &entry)
+            .await
+            .unwrap();
+
+        assert!(again.is_none());
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM audit.change_records")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_change_about_a_partner_purged_before_it_arrived_is_stored_anonymized(pool: PgPool) {
+        let repository = repository(&pool).await;
+        let (company_id, partner_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let subject = PurgedSubject::partner(partner_id);
+        PgPurgedSubjectRepository::new(pool.clone())
+            .anonymize(&subject, Utc::now(), &|_, _| action(), &inbox())
+            .await
+            .unwrap();
+        let mut fields = change_record_fields(Some(company_id), CallerKind::System, minutes_ago(1));
+        fields.subject_ids = vec![partner_id];
+        let record = ChangeRecord::new(fields).unwrap();
+
+        repository
+            .register(record.clone(), Utc::now(), &inbox())
+            .await
+            .unwrap();
+
+        let stored = repository
+            .find_by_id(company_id, record.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.before().unwrap()["name"], ANONYMIZED);
+        assert_eq!(stored.after().unwrap()["name"], ANONYMIZED);
+        assert_eq!(stored.subject_ids(), [subject.replacement_id().unwrap()]);
+        assert!(stored.anonymized_at().is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn records_at_the_same_instant_are_ordered_by_id_descending(pool: PgPool) {
+        let repository = repository(&pool).await;
+        let company_id = Uuid::now_v7();
+        let at = minutes_ago(1);
+        let mut expected = Vec::new();
+        for _ in 0..4 {
+            let record = change_record(Some(company_id), CallerKind::System, at);
+            expected.push(record.id());
+            repository
+                .register(record, Utc::now(), &inbox())
+                .await
+                .unwrap();
+        }
+        expected.sort();
+        expected.reverse();
+
+        let listed = repository
+            .list(
+                company_id,
+                &ChangeRecordFilter::default(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            listed
+                .items
+                .iter()
+                .map(ChangeRecord::id)
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn text_filters_match_the_whole_value_and_never_a_pattern(pool: PgPool) {
+        let repository = repository(&pool).await;
+        let company_id = Uuid::now_v7();
+        let record = change_record(Some(company_id), CallerKind::System, minutes_ago(1));
+        repository
+            .register(record.clone(), Utc::now(), &inbox())
+            .await
+            .unwrap();
+        let page = PageRequest::new(None, None).unwrap();
+
+        for (action, entity) in [
+            ("party.partner", "partner"),
+            ("party.partner.updat_", "partner"),
+            ("%", "partner"),
+            ("party.partner.update", "partne"),
+            ("party.partner.update", "%"),
+            ("party.partner.update", "Partner"),
+        ] {
+            let listed = repository
+                .list(
+                    company_id,
+                    &ChangeRecordFilter {
+                        action: Some(action.to_string()),
+                        entity: Some(entity.to_string()),
+                        ..ChangeRecordFilter::default()
+                    },
+                    &page,
+                )
+                .await
+                .unwrap();
+            assert_eq!(listed.total, 0, "{action} / {entity}");
+        }
+        let exact = repository
+            .list(
+                company_id,
+                &ChangeRecordFilter {
+                    action: Some("party.partner.update".to_string()),
+                    entity: Some("partner".to_string()),
+                    ..ChangeRecordFilter::default()
+                },
+                &page,
+            )
+            .await
+            .unwrap();
+        assert_eq!(exact.total, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn lists_the_company_records_filtered_and_newest_first(pool: PgPool) {
+        let repository = repository(&pool).await;
+        let (company_id, ana) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut product =
+            change_record_fields(Some(company_id), CallerKind::User(ana), minutes_ago(2));
+        product.action = "inventory.product.register".to_string();
+        product.entity = "product".to_string();
+        let product = ChangeRecord::new(product).unwrap();
+        let partner = change_record(Some(company_id), CallerKind::User(ana), minutes_ago(3));
+        let by_system = change_record(Some(company_id), CallerKind::System, minutes_ago(1));
+        let elsewhere = change_record(Some(Uuid::now_v7()), CallerKind::User(ana), minutes_ago(1));
+        for record in [&product, &partner, &by_system, &elsewhere] {
+            repository
+                .register(record.clone(), Utc::now(), &inbox())
+                .await
+                .unwrap();
+        }
+        let page = PageRequest::new(None, None).unwrap();
+        let ids = |page: Page<ChangeRecord>| -> Vec<Uuid> {
+            page.items.iter().map(ChangeRecord::id).collect()
+        };
+
+        let all = repository
+            .list(company_id, &ChangeRecordFilter::default(), &page)
+            .await
+            .unwrap();
+        assert_eq!(all.total, 3);
+        assert_eq!(ids(all), [by_system.id(), product.id(), partner.id()]);
+
+        for filter in [
+            ChangeRecordFilter {
+                actor_id: Some(ana),
+                entity: Some("product".to_string()),
+                ..ChangeRecordFilter::default()
+            },
+            ChangeRecordFilter {
+                action: Some("inventory.product.register".to_string()),
+                ..ChangeRecordFilter::default()
+            },
+            ChangeRecordFilter {
+                entity_id: Some(product.entity_id()),
+                ..ChangeRecordFilter::default()
+            },
+            ChangeRecordFilter {
+                request_id: product.request_id(),
+                ..ChangeRecordFilter::default()
+            },
+            ChangeRecordFilter {
+                period: Period::new(
+                    Some(minutes_ago(2) - chrono::TimeDelta::seconds(5)),
+                    Some(minutes_ago(1) - chrono::TimeDelta::seconds(5)),
+                )
+                .unwrap(),
+                ..ChangeRecordFilter::default()
+            },
+        ] {
+            assert_eq!(
+                ids(repository.list(company_id, &filter, &page).await.unwrap()),
+                [product.id()],
+                "{filter:?}"
+            );
+        }
+    }
+}

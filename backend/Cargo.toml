@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["app", "crates/auth", "crates/notification", "crates/party", "crates/shared_kernel"]
+members = ["app", "crates/audit", "crates/auth", "crates/notification", "crates/party", "crates/shared_kernel"]
 
 [workspace.package]
 edition = "2024"
@@ -8,6 +8,7 @@ rust-version = "1.94"
 publish = false
 
 [workspace.dependencies]
+audit = { path = "crates/audit" }
 auth = { path = "crates/auth" }
 notification = { path = "crates/notification" }
 party = { path = "crates/party" }

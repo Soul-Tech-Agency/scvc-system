@@ -12,7 +12,7 @@ use sqlx::PgPool;
 use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
-use crate::adapters::PartyUserDirectory;
+use crate::adapters::{PartyAuthActorDirectory, PartyUserDirectory};
 use crate::config::{Config, Environment};
 use crate::middleware;
 use crate::middleware::company_kind;
@@ -98,6 +98,7 @@ fn permission_catalog() -> Arc<[&'static str]> {
         .iter()
         .chain(auth::PERMISSIONS)
         .chain(notification::PERMISSIONS)
+        .chain(audit::PERMISSIONS)
         .copied()
         .collect()
 }
@@ -105,6 +106,7 @@ fn permission_catalog() -> Arc<[&'static str]> {
 fn api_routes(pool: PgPool, config: &Config) -> Router {
     let catalog = permission_catalog();
     let users = Arc::new(PartyUserDirectory::new(pool.clone()));
+    let actors = Arc::new(PartyAuthActorDirectory::new(pool.clone()));
 
     Router::new()
         .route("/permissions", get(permissions))
@@ -114,8 +116,12 @@ fn api_routes(pool: PgPool, config: &Config) -> Router {
             party::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            auth::router(pool, catalog, config.auth.clone(), users),
+            auth::router(pool.clone(), catalog, config.auth.clone(), users),
             auth::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            audit::router(pool, actors),
+            audit::COMPANY_KINDS,
         ))
 }
 
@@ -504,10 +510,15 @@ mod tests {
 
         assert_eq!(
             catalog.len(),
-            party::PERMISSIONS.len() + auth::PERMISSIONS.len() + notification::PERMISSIONS.len()
+            party::PERMISSIONS.len()
+                + auth::PERMISSIONS.len()
+                + notification::PERMISSIONS.len()
+                + audit::PERMISSIONS.len()
         );
         assert!(catalog.contains(&"member:create"));
         assert!(catalog.contains(&"integration_key:create"));
+        assert!(catalog.contains(&"change_record:read"));
+        assert!(catalog.contains(&"request_record:read"));
     }
 
     #[test]
@@ -550,6 +561,7 @@ mod tests {
             party::migrate(&pool).await.unwrap();
             auth::migrate(&pool).await.unwrap();
             notification::migrate(&pool).await.unwrap();
+            audit::migrate(&pool).await.unwrap();
             let config = config(Environment::Production);
             let messages = Arc::new(SentMessages::default());
             let dispatcher = crate::dispatcher::Dispatcher::new(
@@ -783,6 +795,72 @@ mod tests {
         assert_eq!(records[1]["params"]["query"]["search"], "[anonymized]");
     }
 
+    #[sqlx::test]
+    async fn a_sign_up_and_a_partner_registration_end_up_in_the_audit(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let (status, _, partner) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&token),
+                Some(&company),
+                Some(json!({
+                    "name": "João da Silva",
+                    "phone": "(14) 98888-7777",
+                    "document": "529.982.247-25",
+                    "types": ["producer"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{partner}");
+        api.dispatcher.deliver_pending().await;
+
+        let (status, _, changes) = api
+            .call(
+                "GET",
+                "/change-records?entity=partner",
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        let (_, _, requests) = api
+            .call(
+                "GET",
+                "/request-records?route=/partners&method=post",
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{changes}");
+        assert_eq!(changes["meta"]["total"], 1);
+        let change = &changes["data"][0];
+        assert_eq!(change["action"], "party.partner.register");
+        assert_eq!(change["entity_id"], partner["data"]["id"]);
+        assert_eq!(change["actor_kind"], "user");
+        assert_eq!(change["actor_name"], "Dora");
+        assert_eq!(change["after"]["name"], "João da Silva");
+        assert_eq!(requests["meta"]["total"], 1, "{requests}");
+        assert_eq!(requests["data"][0]["status"], 201);
+        assert_eq!(requests["data"][0]["actor_name"], "Dora");
+        assert_eq!(requests["data"][0]["request_id"], change["request_id"]);
+        let sign_up: (i64, i64) = sqlx::query_as(
+            "SELECT
+               (SELECT count(*) FROM audit.change_records
+                WHERE action = 'party.user.register' AND company_id IS NULL),
+               (SELECT count(*) FROM audit.request_records
+                WHERE route = '/users' AND method = 'POST' AND company_id IS NULL)",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(sign_up, (1, 1));
+    }
+
     async fn confirmed_user_ana(api: &Running) -> Uuid {
         let (status, _, body) = api
             .call(
@@ -869,11 +947,15 @@ mod tests {
             ]
         );
         let audits: Vec<Value> = sqlx::query_scalar(
-            "SELECT payload->'payload' FROM outbox.events
-             WHERE event_type = 'ActionPerformed'
-               AND payload->'payload'->>'action' IN ('party.member.register', 'notification.delivery.register')
-               AND payload->'payload'->'after'->>'template' IS DISTINCT FROM 'sign_up_code'
-             ORDER BY id",
+            "SELECT jsonb_build_object(
+                      'action', action, 'entity', entity, 'company_id', company_id,
+                      'actor_kind', actor_kind, 'after', after,
+                      'personal_fields', to_jsonb(personal_fields),
+                      'subject_ids', to_jsonb(subject_ids))
+             FROM audit.change_records
+             WHERE action IN ('party.member.register', 'notification.delivery.register')
+               AND after->>'template' IS DISTINCT FROM 'sign_up_code'
+             ORDER BY occurred_at, id",
         )
         .fetch_all(&api.pool)
         .await
@@ -897,7 +979,7 @@ mod tests {
             assert_eq!(audit["subject_ids"], json!([ana]));
             assert_eq!(audit["personal_fields"], json!(["/destination"]));
             assert_eq!(audit["company_id"], company.as_str());
-            assert_eq!(audit["actor"], json!({ "kind": "system" }));
+            assert_eq!(audit["actor_kind"], "system");
             assert!(!audit.to_string().contains("Você foi adicionado"));
         }
         let pending: i64 = sqlx::query_scalar(
@@ -1004,9 +1086,8 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
         let record: Value = api
             .after_delivery(
-                "SELECT payload->'payload' FROM outbox.events
-                 WHERE event_type = 'RequestHandled'
-                   AND payload->'payload'->>'route' = '/partners/{id}'",
+                "SELECT jsonb_build_object('params', params, 'status', status)
+                 FROM audit.request_records WHERE route = '/partners/{id}'",
             )
             .await;
         assert_eq!(record["params"]["path"]["id"], missing.to_string());
@@ -1031,13 +1112,16 @@ mod tests {
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         let record: Value = api
             .after_delivery(
-                "SELECT payload->'payload' FROM outbox.events
-                 WHERE event_type = 'RequestHandled' AND (payload->'payload'->>'status')::int = 401",
+                "SELECT jsonb_build_object(
+                          'route', route, 'params', params,
+                          'actor_kind', actor_kind, 'actor_id', actor_id)
+                 FROM audit.request_records WHERE status = 401",
             )
             .await;
         assert_eq!(record["route"], "/partners/{id}");
         assert_eq!(record["params"]["path"]["id"], id.to_string());
-        assert_eq!(record["actor"], json!({ "kind": "anonymous" }));
+        assert_eq!(record["actor_kind"], "anonymous");
+        assert_eq!(record["actor_id"], Value::Null);
     }
 
     #[sqlx::test]
@@ -1267,6 +1351,478 @@ mod tests {
         );
         let (status, _, _) = api.call("GET", "/me", Some(&token), None, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    fn session_cookie(headers: &axum::http::HeaderMap) -> String {
+        headers["set-cookie"]
+            .to_str()
+            .unwrap()
+            .trim_start_matches("session=")
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string()
+    }
+
+    async fn register_joao(api: &Running, token: &str, company: &str) -> String {
+        let (status, _, partner) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(token),
+                Some(company),
+                Some(json!({
+                    "name": "João da Silva",
+                    "phone": "(14) 98888-7777",
+                    "document": "529.982.247-25",
+                    "types": ["producer"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{partner}");
+        partner["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    #[sqlx::test]
+    async fn a_company_never_sees_the_audit_records_of_another_company(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company_a = api.company_of(&token).await;
+        let (status, _, second) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(&token),
+                None,
+                Some(json!({
+                    "name": "Fazenda Santa Rita",
+                    "document": "11.444.777/0001-61",
+                    "kind": "farm"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{second}");
+        let company_b = second["data"]["id"].as_str().unwrap().to_string();
+        register_joao(&api, &token, &company_a).await;
+        api.dispatcher.deliver_pending().await;
+        let (_, _, in_a) = api
+            .call(
+                "GET",
+                "/change-records?entity=partner",
+                Some(&token),
+                Some(&company_a),
+                None,
+            )
+            .await;
+        let change_of_a = in_a["data"][0]["id"].as_str().unwrap().to_string();
+        let (_, _, requests_of_a) = api
+            .call(
+                "GET",
+                "/request-records?route=/partners",
+                Some(&token),
+                Some(&company_a),
+                None,
+            )
+            .await;
+        let request_of_a = requests_of_a["data"][0]["id"].as_str().unwrap().to_string();
+        assert_eq!(in_a["meta"]["total"], 1);
+        assert_eq!(requests_of_a["meta"]["total"], 1);
+
+        let (status, _, changes_in_b) = api
+            .call(
+                "GET",
+                "/change-records?entity=partner",
+                Some(&token),
+                Some(&company_b),
+                None,
+            )
+            .await;
+        let (_, _, requests_in_b) = api
+            .call(
+                "GET",
+                "/request-records?route=/partners",
+                Some(&token),
+                Some(&company_b),
+                None,
+            )
+            .await;
+        let (change_status, _, change_error) = api
+            .call(
+                "GET",
+                &format!("/change-records/{change_of_a}"),
+                Some(&token),
+                Some(&company_b),
+                None,
+            )
+            .await;
+        let (request_status, _, request_error) = api
+            .call(
+                "GET",
+                &format!("/request-records/{request_of_a}"),
+                Some(&token),
+                Some(&company_b),
+                None,
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(changes_in_b["meta"]["total"], 0, "{changes_in_b}");
+        assert_eq!(requests_in_b["meta"]["total"], 0, "{requests_in_b}");
+        assert_eq!(change_status, StatusCode::NOT_FOUND);
+        assert_eq!(change_error["error"]["code"], "not_found");
+        assert_eq!(request_status, StatusCode::NOT_FOUND);
+        assert_eq!(request_error["error"]["code"], "not_found");
+    }
+
+    #[sqlx::test]
+    async fn the_audit_reads_need_their_own_permissions_and_are_audited(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        register_joao(&api, &token, &company).await;
+        let mut keys = Vec::new();
+        for (name, permission) in [
+            ("Leitor de alterações", "change_record:read"),
+            ("Leitor de requisições", "request_record:read"),
+            ("Leitor de parceiros", "partner:read"),
+        ] {
+            let (status, _, created) = api
+                .call(
+                    "POST",
+                    "/integration-keys",
+                    Some(&token),
+                    Some(&company),
+                    Some(json!({ "name": name, "permissions": [permission] })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            keys.push(format!("Bearer {}", created["key"].as_str().unwrap()));
+        }
+        let (changes_key, requests_key, other_key) = (&keys[0], &keys[1], &keys[2]);
+        api.dispatcher.deliver_pending().await;
+
+        let (changes, _, changes_body) = api
+            .call("GET", "/change-records", Some(changes_key), None, None)
+            .await;
+        let (changes_by_request_key, _, _) = api
+            .call("GET", "/change-records", Some(requests_key), None, None)
+            .await;
+        let (requests_by_change_key, _, _) = api
+            .call("GET", "/request-records", Some(changes_key), None, None)
+            .await;
+        let (changes_by_other_key, _, _) = api
+            .call("GET", "/change-records", Some(other_key), None, None)
+            .await;
+        let (requests_by_other_key, _, _) = api
+            .call("GET", "/request-records", Some(other_key), None, None)
+            .await;
+        let change_id = changes_body["data"][0]["id"].as_str().unwrap().to_string();
+        let (one_by_request_key, _, _) = api
+            .call(
+                "GET",
+                &format!("/change-records/{change_id}"),
+                Some(requests_key),
+                None,
+                None,
+            )
+            .await;
+        let (one_by_change_key, _, _) = api
+            .call(
+                "GET",
+                &format!("/change-records/{change_id}"),
+                Some(changes_key),
+                None,
+                None,
+            )
+            .await;
+        api.dispatcher.deliver_pending().await;
+        let (requests, _, requests_body) = api
+            .call(
+                "GET",
+                "/request-records?route=/change-records&method=get",
+                Some(requests_key),
+                None,
+                None,
+            )
+            .await;
+
+        assert_eq!(changes, StatusCode::OK, "{changes_body}");
+        assert_eq!(changes_by_request_key, StatusCode::FORBIDDEN);
+        assert_eq!(requests_by_change_key, StatusCode::FORBIDDEN);
+        assert_eq!(changes_by_other_key, StatusCode::FORBIDDEN);
+        assert_eq!(requests_by_other_key, StatusCode::FORBIDDEN);
+        assert_eq!(one_by_request_key, StatusCode::FORBIDDEN);
+        assert_eq!(one_by_change_key, StatusCode::OK);
+        assert_eq!(requests, StatusCode::OK, "{requests_body}");
+        let reads: Vec<&Value> = requests_body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|record| record["actor_kind"] == "integration")
+            .collect();
+        assert!(reads.len() >= 3, "{requests_body}");
+        assert!(reads.iter().any(
+            |record| record["actor_name"] == "Leitor de alterações" && record["status"] == 200
+        ));
+        assert!(reads.iter().any(
+            |record| record["actor_name"] == "Leitor de requisições" && record["status"] == 403
+        ));
+    }
+
+    #[sqlx::test]
+    async fn a_purged_partner_is_anonymized_in_the_audit_through_the_whole_flow(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let partner_id = register_joao(&api, &token, &company).await;
+        let (status, _, updated) = api
+            .call(
+                "PATCH",
+                &format!("/partners/{partner_id}"),
+                Some(&token),
+                Some(&company),
+                Some(json!({ "name": "João Silva Júnior" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{updated}");
+        api.dispatcher.deliver_pending().await;
+        let uri = format!("/change-records?entity=partner&entity_id={partner_id}");
+        let (_, _, before_the_purge) = api
+            .call("GET", &uri, Some(&token), Some(&company), None)
+            .await;
+        assert_eq!(before_the_purge["meta"]["total"], 2, "{before_the_purge}");
+        assert!(before_the_purge.to_string().contains("João Silva Júnior"));
+
+        let (status, _, purged) = api
+            .call(
+                "POST",
+                &format!("/partners/{partner_id}/purge"),
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{purged}");
+        api.dispatcher.deliver_pending().await;
+
+        let (_, _, after_the_purge) = api
+            .call("GET", &uri, Some(&token), Some(&company), None)
+            .await;
+        assert_eq!(after_the_purge["meta"]["total"], 3, "{after_the_purge}");
+        let text = after_the_purge.to_string();
+        for personal in ["João", "Silva", "98888", "529.982", "52998224725"] {
+            assert!(!text.contains(personal), "{personal}: {text}");
+        }
+        for record in after_the_purge["data"].as_array().unwrap() {
+            assert!(record["anonymized_at"].is_string(), "{record}");
+            assert_eq!(record["actor_name"], "Dora");
+        }
+        let (still_there, in_plain_text): (i64, i64) = sqlx::query_as(
+            "SELECT
+               (SELECT count(*) FROM audit.change_records
+                WHERE subject_ids @> ARRAY[$1]::uuid[]),
+               (SELECT count(*) FROM audit.change_records
+                WHERE before::text ~ 'Silva|98888|52998224725'
+                   OR after::text ~ 'Silva|98888|52998224725')",
+        )
+        .bind(partner_id.parse::<Uuid>().unwrap())
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!((still_there, in_plain_text), (0, 0));
+        let (_, _, anonymizations) = api
+            .call(
+                "GET",
+                "/change-records?action=audit.records.anonymize",
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(anonymizations["meta"]["total"], 1, "{anonymizations}");
+        assert_eq!(anonymizations["data"][0]["actor_kind"], "system");
+        assert_eq!(anonymizations["data"][0]["entity"], "partner");
+        let counts = &anonymizations["data"][0]["after"];
+        assert_eq!(counts["request_records"], 0);
+        assert!(
+            [2, 3].contains(&counts["change_records"].as_i64().unwrap()),
+            "{counts}"
+        );
+        assert_eq!(counts.as_object().unwrap().len(), 2);
+        assert!(!anonymizations.to_string().contains(&partner_id));
+    }
+
+    #[sqlx::test]
+    async fn a_purged_user_is_replaced_in_the_audit_through_the_whole_flow(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let ana = confirmed_user_ana(&api).await;
+        add_ana(&api, &token, &company).await;
+        let (status, _, _) = api
+            .call(
+                "POST",
+                "/auth/codes",
+                None,
+                None,
+                Some(json!({ "contact": "ana@example.com" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let code = api.sent_code().await;
+        let (status, headers, body) = api
+            .call(
+                "POST",
+                "/auth/sessions",
+                None,
+                None,
+                Some(json!({ "contact": "ana@example.com", "code": code })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let ana_token = session_cookie(&headers);
+        let (status, _, _) = api
+            .call("GET", "/partners", Some(&ana_token), Some(&company), None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        api.dispatcher.deliver_pending().await;
+        sqlx::query(
+            "UPDATE audit.request_records
+             SET ip = '203.0.113.9', user_agent = 'Mozilla/5.0' WHERE actor_id = $1",
+        )
+        .bind(ana)
+        .execute(&api.pool)
+        .await
+        .unwrap();
+        let (_, _, by_ana) = api
+            .call(
+                "GET",
+                &format!("/request-records?actor_id={ana}"),
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert!(by_ana["meta"]["total"].as_i64().unwrap() >= 1, "{by_ana}");
+        assert_eq!(by_ana["data"][0]["actor_name"], "Ana");
+
+        let before_the_purge: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit.change_records
+             WHERE before::text ~ 'ana@example.com|99999-9999|5514999999999|52998224725|529\\.982|\"Ana\"'
+                OR after::text ~ 'ana@example.com|99999-9999|5514999999999|52998224725|529\\.982|\"Ana\"'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert!(before_the_purge >= 2, "{before_the_purge}");
+
+        let (status, _, purged) = api
+            .call("POST", "/me/purge", Some(&ana_token), None, None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{purged}");
+        api.dispatcher.deliver_pending().await;
+
+        let (_, _, after_the_purge) = api
+            .call(
+                "GET",
+                &format!("/request-records?actor_id={ana}"),
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(after_the_purge["meta"]["total"], 0, "{after_the_purge}");
+        let (as_actor_or_subject, with_ip, with_personal_data): (i64, i64, i64) = sqlx::query_as(
+            "SELECT
+               (SELECT count(*) FROM audit.request_records WHERE actor_id = $1)
+                 + (SELECT count(*) FROM audit.change_records
+                    WHERE actor_id = $1 OR subject_ids @> ARRAY[$1]::uuid[]),
+               (SELECT count(*) FROM audit.request_records
+                WHERE anonymized_at IS NOT NULL AND (ip IS NOT NULL OR user_agent IS NOT NULL)),
+               (SELECT count(*) FROM audit.change_records
+                WHERE before::text ~ 'ana@example.com|99999-9999|5514999999999|52998224725|529\\.982|\"Ana\"'
+                   OR after::text ~ 'ana@example.com|99999-9999|5514999999999|52998224725|529\\.982|\"Ana\"')",
+        )
+        .bind(ana)
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            (as_actor_or_subject, with_ip, with_personal_data),
+            (0, 0, 0)
+        );
+        let replaced: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit.request_records
+             WHERE anonymized_at IS NOT NULL AND actor_kind = 'user'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert!(replaced >= 1);
+        let (count, company_id, entity_id): (i64, Option<Uuid>, Uuid) = sqlx::query_as(
+            "SELECT count(*) OVER (), company_id, entity_id FROM audit.change_records
+             WHERE action = 'audit.records.anonymize' AND entity = 'user'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(company_id, None);
+        assert_ne!(entity_id, ana);
+    }
+
+    #[sqlx::test]
+    async fn a_company_purged_event_clears_the_states_and_keeps_who_did_what(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        register_joao(&api, &token, &company).await;
+        api.dispatcher.deliver_pending().await;
+        let company_id: Uuid = company.parse().unwrap();
+        let mut connection = api.pool.acquire().await.unwrap();
+        shared_kernel::outbox::enqueue_events(
+            &mut connection,
+            &[shared_kernel::events::EventEnvelope::new(
+                &shared_kernel::Caller::system(None),
+                &shared_kernel::events::CompanyPurged { company_id },
+            )],
+        )
+        .await
+        .unwrap();
+        drop(connection);
+
+        api.dispatcher.deliver_pending().await;
+
+        let (status, _, changes) = api
+            .call("GET", "/change-records", Some(&token), Some(&company), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{changes}");
+        let records = changes["data"].as_array().unwrap();
+        assert!(!records.is_empty());
+        for record in records {
+            if record["action"] == "audit.records.anonymize" {
+                continue;
+            }
+            assert_eq!(record["before"], Value::Null, "{record}");
+            assert_eq!(record["after"], Value::Null, "{record}");
+            assert!(record["action"].is_string());
+            assert!(record["occurred_at"].is_string());
+        }
+        assert!(
+            records
+                .iter()
+                .any(|record| record["action"] == "party.partner.register"
+                    && record["actor_name"] == "Dora")
+        );
+        let requests_with_ip_or_user: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit.request_records
+             WHERE company_id = $1 AND actor_kind = 'user' AND anonymized_at IS NOT NULL",
+        )
+        .bind(company_id)
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(requests_with_ip_or_user, 0);
     }
 
     #[sqlx::test]

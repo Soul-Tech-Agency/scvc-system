@@ -129,6 +129,7 @@ async fn migrate(pool: &PgPool) -> Result<(), BoxError> {
     party::migrate(pool).await?;
     auth::migrate(pool).await?;
     notification::migrate(pool).await?;
+    audit::migrate(pool).await?;
     Ok(())
 }
 
@@ -145,6 +146,7 @@ fn subscribers(
         messages,
         config.notification.clone(),
     ));
+    subscribers.extend(audit::subscribers(pool.clone()));
     subscribers
 }
 

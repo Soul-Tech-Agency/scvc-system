@@ -215,12 +215,13 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 ## Public queries
 
-Used by `app`'s middleware to authenticate every request.
+The first two are used by `app`'s middleware to authenticate every request.
 
 | Query | Returns |
 |---|---|
 | `authenticate_session(token)` | the session's id and `user_id`, if the session exists, hasn't ended, and hasn't expired |
 | `authenticate_key(key)` | the key's id, `company_id`, and permissions, if the key exists and isn't revoked |
+| `find_integration_keys(company_id, ids)` | `Vec<IntegrationKeySummary>` (`id`, `name`) of the company's keys, revoked ones included; used by `audit`, through its `ActorDirectory` port, to name who did each record |
 
 ## Events
 

@@ -124,6 +124,25 @@ Two more usecases, both `System` only:
 - `AnonymizeRecordsUseCase`: called by the `UserPurged`, `PartnerPurged`, and `CompanyPurged` subscribers (see Anonymization).
 - `EnsurePartitionsUseCase`: called by `app` at startup and daily; creates the missing partitions of the current month and the next two.
 
+## Routes
+
+| Usecases | Routes |
+|---|---|
+| request record list, get | `GET /request-records`, `GET /request-records/{id}` |
+| change record list, get | `GET /change-records`, `GET /change-records/{id}` |
+
+- The period is `from` and `to`, ISO 8601 times with an offset, both included and both optional. `to` before `from` answers 422 `invalid` on `to`. The text filters (`route`, `action`, `entity`) match the whole value, trimmed, up to 200 characters without control characters; `method` is letters only, in any case; `status` is a code from 100 to 599.
+- `get` and `list` embed `actor_name`, the name of the user or integration key who did it, through the `ActorDirectory` port; `null` for `System`, `Anonymous`, and an actor the port doesn't know (a purged user, whose `actor_id` is a random UUID).
+- The request record list leaves out the IP, the user agent, and the parameters; the record itself (`get`) has them.
+
+## Ports
+
+Reads this module needs from other modules (see Queries between modules in `backend/CLAUDE.md`).
+
+| Port | Methods | `app` implements it with |
+|---|---|---|
+| `ActorDirectory` | `user_names(ids)`: the names of the users that exist and aren't removed; `integration_key_names(company_id, ids)`: the names of the company's integration keys, revoked ones included | `party::find_user_contacts` and `auth::find_integration_keys` |
+
 ## Public queries
 
 | Query | Returns | Used by |

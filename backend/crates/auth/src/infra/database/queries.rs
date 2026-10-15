@@ -3,7 +3,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
-use crate::application::queries::integration_key::KeyIdentity;
+use crate::application::queries::integration_key::{IntegrationKeySummary, KeyIdentity};
 use crate::application::queries::session::SessionIdentity;
 use crate::enterprise::entities::integration_key::IntegrationKey;
 use crate::enterprise::value_objects::secret::{SecretHash, same};
@@ -53,6 +53,26 @@ pub async fn authenticate_key(
         company_id,
         permissions: permissions.into_iter().collect(),
     }))
+}
+
+pub async fn find_integration_keys(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<IntegrationKeySummary>, RepositoryError> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, name FROM auth.integration_keys
+         WHERE company_id = $1 AND id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(id, name)| IntegrationKeySummary { id, name })
+        .collect())
 }
 
 #[cfg(test)]
@@ -208,5 +228,61 @@ mod tests {
                 "{attempt}"
             );
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn finds_the_names_of_the_company_keys_revoked_ones_included(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgIntegrationKeyRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let permissions: BTreeSet<Permission> =
+            [Permission::new("ticket:read", &["ticket:read"]).unwrap()].into();
+        let key = |company_id: Uuid, name: &str| {
+            IntegrationKey::new(
+                company_id,
+                name,
+                permissions.clone(),
+                Uuid::now_v7(),
+                &secret(5),
+            )
+            .unwrap()
+        };
+        let scale = key(company_id, "Balança");
+        let mut revoked = key(company_id, "Antiga");
+        let elsewhere = key(Uuid::now_v7(), "De outra companhia");
+        let action = ActionPerformed::new(
+            &Caller::system(None),
+            "auth.integration_key.test",
+            "integration_key",
+            Uuid::now_v7(),
+        );
+        for key in [&scale, &revoked, &elsewhere] {
+            repository.register(key, &action).await.unwrap();
+        }
+        revoked.revoke(Utc::now());
+        repository.save(&revoked, &action).await.unwrap();
+
+        let mut found = find_integration_keys(
+            &pool,
+            company_id,
+            &[scale.id(), revoked.id(), elsewhere.id(), Uuid::now_v7()],
+        )
+        .await
+        .unwrap();
+        found.sort_by(|a, b| a.name.cmp(&b.name));
+
+        assert_eq!(
+            found,
+            [
+                IntegrationKeySummary {
+                    id: revoked.id(),
+                    name: "Antiga".to_string()
+                },
+                IntegrationKeySummary {
+                    id: scale.id(),
+                    name: "Balança".to_string()
+                },
+            ]
+        );
     }
 }

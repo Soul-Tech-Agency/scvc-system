@@ -523,6 +523,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_temporary_refusal_is_reported_as_transient_with_its_status_only() {
+        let address = rejecting_server("451 4.3.0 <ana@example.com>: try again later\r\n").await;
+        let gateway = SmtpGateway::build(
+            settings(address.port()),
+            Security::StartTls,
+            Duration::from_secs(5),
+        )
+        .unwrap();
+
+        let error = gateway.send(&message()).await.unwrap_err();
+
+        let chain = whole_chain(&error);
+        assert!(chain.contains("SMTP error: transient, status 451"));
+        assert!(!chain.contains("ana@example.com"));
+        assert!(!chain.contains("try again later"));
+    }
+
+    #[tokio::test]
+    async fn a_destination_that_is_not_an_email_address_never_appears_in_the_error() {
+        let gateway = SmtpGateway::new(settings(587)).unwrap();
+        let wrong = Message {
+            destination: "+5514999999999".to_string(),
+            ..message()
+        };
+
+        let error = gateway.send(&wrong).await.unwrap_err();
+
+        let chain = whole_chain(&error);
+        assert!(chain.contains("the recipient is not an e-mail address"));
+        assert!(!chain.contains("5514999999999"));
+    }
+
+    #[tokio::test]
     async fn a_server_without_starttls_gets_neither_the_message_nor_the_credentials() {
         let (address, received) = fake_server(true, "250-AUTH PLAIN LOGIN\r\n").await;
         let gateway = SmtpGateway::build(

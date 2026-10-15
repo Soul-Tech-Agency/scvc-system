@@ -62,6 +62,7 @@ pub fn spec() -> utoipa::openapi::OpenApi {
     let mut spec = ApiDoc::openapi();
     spec.merge(party::ApiDoc::openapi());
     spec.merge(auth::ApiDoc::openapi());
+    spec.merge(audit::ApiDoc::openapi());
     spec
 }
 
@@ -311,7 +312,7 @@ mod tests {
         }
         assert!(spec["paths"]["/health"]["get"].is_object());
         assert!(spec["paths"]["/permissions"]["get"].is_object());
-        assert_eq!(spec["tags"].as_array().unwrap().len(), 3);
+        assert_eq!(spec["tags"].as_array().unwrap().len(), 4);
     }
 
     #[test]

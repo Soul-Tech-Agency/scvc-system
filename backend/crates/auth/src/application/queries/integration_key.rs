@@ -8,3 +8,9 @@ pub struct KeyIdentity {
     pub company_id: Uuid,
     pub permissions: BTreeSet<String>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IntegrationKeySummary {
+    pub id: Uuid,
+    pub name: String,
+}

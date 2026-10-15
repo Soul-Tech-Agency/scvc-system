@@ -448,6 +448,17 @@ mod tests {
     }
 
     #[test]
+    fn production_accepts_an_https_evolution_api_url_with_surrounding_spaces() {
+        assert!(
+            load(variables(&[(
+                "EVOLUTION_API_URL",
+                "  https://evolution.example.com  "
+            )]))
+            .is_ok()
+        );
+    }
+
+    #[test]
     fn the_https_error_says_why_without_showing_the_url_or_the_token() {
         let error = load(variables(&[(
             "EVOLUTION_API_URL",

@@ -53,7 +53,18 @@ impl Dispatcher {
 
     #[cfg(test)]
     pub(crate) async fn deliver_pending(&self) {
-        while matches!(self.dispatch_batch().await, Ok(claimed) if claimed > 0) {}
+        loop {
+            let _ = sqlx::query(
+                "UPDATE outbox.events SET next_attempt_at = now() - interval '1 second'
+                 WHERE attempts = 0 AND failed_at IS NULL
+                   AND next_attempt_at > now() - interval '1 second'",
+            )
+            .execute(&self.pool)
+            .await;
+            if !matches!(self.dispatch_batch().await, Ok(claimed) if claimed > 0) {
+                break;
+            }
+        }
     }
 
     #[cfg(test)]
@@ -313,8 +324,16 @@ mod tests {
 
     async fn publish(pool: &PgPool, event: EventEnvelope) -> Uuid {
         let id = event.id;
-        let mut conn = pool.acquire().await.unwrap();
-        outbox::enqueue_events(&mut conn, &[event]).await.unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        outbox::enqueue_events(&mut tx, &[event]).await.unwrap();
+        sqlx::query(
+            "UPDATE outbox.events SET next_attempt_at = now() - interval '1 second' WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
         id
     }
 
@@ -484,6 +503,7 @@ mod tests {
         let events: Vec<EventEnvelope> = (0..45).map(|_| user_purged()).collect();
         let mut conn = pool.acquire().await.unwrap();
         outbox::enqueue_events(&mut conn, &events).await.unwrap();
+        make_retry_due(&pool).await;
 
         dispatcher(&pool, std::slice::from_ref(&auth))
             .drain(&CancellationToken::new())
@@ -650,6 +670,7 @@ mod tests {
         let events: Vec<EventEnvelope> = (0..45).map(|_| user_purged()).collect();
         let mut conn = pool.acquire().await.unwrap();
         outbox::enqueue_events(&mut conn, &events).await.unwrap();
+        make_retry_due(&pool).await;
         let shutdown = CancellationToken::new();
         shutdown.cancel();
 

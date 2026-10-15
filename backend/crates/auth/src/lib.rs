@@ -6,12 +6,12 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::user_directory::{DirectoryUser, UserDirectory};
-pub use application::queries::integration_key::KeyIdentity;
+pub use application::queries::integration_key::{IntegrationKeySummary, KeyIdentity};
 pub use application::queries::session::SessionIdentity;
 pub use enterprise::value_objects::contact::Contact;
 pub use enterprise::value_objects::login_code::code_secret::CodeSecret;
 pub use infra::Settings;
-pub use infra::database::queries::{authenticate_key, authenticate_session};
+pub use infra::database::queries::{authenticate_key, authenticate_session, find_integration_keys};
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, ClientIp, CurrentSession, router};
 pub use infra::jobs::clean_up;

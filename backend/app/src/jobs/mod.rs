@@ -1,3 +1,4 @@
+mod audit_partitions;
 mod auth_clean_up;
 mod unconfirmed_users;
 
@@ -51,7 +52,11 @@ const fn lock_key(name: &str) -> i64 {
 }
 
 pub fn all() -> Vec<Job> {
-    vec![unconfirmed_users::job(), auth_clean_up::job()]
+    vec![
+        audit_partitions::job(),
+        unconfirmed_users::job(),
+        auth_clean_up::job(),
+    ]
 }
 
 pub fn start(pool: PgPool, jobs: Vec<Job>, shutdown: CancellationToken) -> Vec<JoinHandle<()>> {
@@ -191,14 +196,22 @@ mod tests {
         let jobs = all();
         let names: Vec<&str> = jobs.iter().map(|job| job.name).collect();
 
-        assert_eq!(names, ["unconfirmed_users", "auth_clean_up"]);
+        assert_eq!(
+            names,
+            ["audit_partitions", "unconfirmed_users", "auth_clean_up"]
+        );
         assert!(jobs.iter().all(|job| job.every == DAY));
     }
 
     #[test]
-    fn the_daily_jobs_first_run_one_minute_after_startup() {
+    fn the_audit_partitions_run_at_startup_and_the_other_daily_jobs_one_minute_after() {
         for job in all() {
-            assert_eq!(job.first_run_after, Duration::from_secs(60), "{}", job.name);
+            let first_run_after = if job.name == "audit_partitions" {
+                Duration::ZERO
+            } else {
+                Duration::from_secs(60)
+            };
+            assert_eq!(job.first_run_after, first_run_after, "{}", job.name);
             assert_eq!(job.every, Duration::from_secs(24 * 60 * 60), "{}", job.name);
         }
     }
@@ -207,9 +220,15 @@ mod tests {
     async fn the_jobs_of_the_modules_run_their_usecases_as_the_system(pool: PgPool) {
         auth::migrate(&pool).await.unwrap();
         party::migrate(&pool).await.unwrap();
+        audit::migrate(&pool).await.unwrap();
 
         for job in all() {
-            assert_eq!(run_once(&pool, &job).await, Outcome::Ran(0), "{}", job.name);
+            let expected = if job.name == "audit_partitions" {
+                Outcome::Ran(6)
+            } else {
+                Outcome::Ran(0)
+            };
+            assert_eq!(run_once(&pool, &job).await, expected, "{}", job.name);
         }
     }
 
