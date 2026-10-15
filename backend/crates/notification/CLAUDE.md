@@ -30,6 +30,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
    - **Purge scheduled or canceled** (`CompanyPurgeScheduled`, `CompanyPurgeCanceled`): the company's owners (`members`), each one by e-mail and by WhatsApp; the names of who asked and who canceled come from the same list.
    - **Export ready** (`CompanyExportReady`): the company is already removed, so the contacts come from `RecipientDirectory.users`: the owner who asked (`requested_by`) gets `CompanyExportReady`, and every other owner in `owner_ids` gets `CompanyPurgedNotice`, each one by e-mail and by WhatsApp.
    - With nobody to send to (the company was removed, the user left or was removed), it records only the inbox entry.
+   - A name the template needs that can't be found (who asked or who canceled is no longer in `members`, or who asked no longer exists in `users` while other owners must get `CompanyPurgedNotice`) fails the event with `UseCaseError::NotFound("user")`, without sending anything: the outbox retries it and, after the 10th attempt, keeps it as failed. What to send instead is an open question (see Pending).
+   - Invalid event data is rejected with `DomainError::Invalid` (field `ticket_count` for a `ticket_count` below 1, field `days_left` for a `days_left` below 0), without sending anything, and the event ends failed in the outbox the same way. The publishers never send such data.
 3. For each recipient and channel without a delivery for this event yet, it renders the template, sends it through the `MessageGateway`, and saves the `Delivery`. The inbox entry is recorded once every recipient has a delivery.
 4. If a send fails, it returns the error, and the outbox tries again later; the retry skips the recipients that already have a delivery. For a code, step 2 ends the retries once it expires.
 
@@ -92,11 +94,11 @@ Implementations in `infra/gateways/`, built by `app`:
 | Implementation | What it does |
 |---|---|
 | `ChannelRouter` | the one the usecases get: holds one gateway per channel and forwards each message by `channel` |
-| `SmtpGateway` | e-mail through SMTP with `lettre`, always over TLS: implicit TLS on port 465 (`relay`), STARTTLS on any other port (`starttls_relay`); configured by `SMTP_*` |
-| `EvolutionGateway` | WhatsApp through the Evolution API, with the instance connected by Baileys (WhatsApp Web): `POST {EVOLUTION_API_URL}/message/sendText/{EVOLUTION_INSTANCE}`, with the header `apikey: {EVOLUTION_INSTANCE_TOKEN}` (the instance's own token, never the global key) and the body `{ "number": "<the phone's digits, without +>", "text": "<body>" }`; the provider's message id is the response's `key.id` |
+| `SmtpGateway` | e-mail through SMTP with `lettre`, always over TLS: implicit TLS on port 465 (`relay`), STARTTLS on any other port (`starttls_relay`); configured by `SMTP_*`. SMTP returns no message id, so its deliveries have no `provider_message_id` |
+| `EvolutionGateway` | WhatsApp through the Evolution API, with the instance connected by Baileys (WhatsApp Web): `POST {EVOLUTION_API_URL}/message/sendText/{EVOLUTION_INSTANCE}`, with the header `apikey: {EVOLUTION_INSTANCE_TOKEN}` (the instance's own token, never the global key) and the body `{ "number": "<the phone's digits, without +>", "text": "<body>" }`; the provider's message id is the response's `key.id`, and a success without it saves the delivery with no `provider_message_id`. In production `EVOLUTION_API_URL` must be `https://` (`app` refuses to start otherwise), so the token, the numbers, and the codes never travel in clear text; `http://` is accepted only outside production. Redirects are never followed, so the token never goes to another address |
 | `LogGateway` | writes the message to the log instead of sending it; used for every channel when `APP_ENV=development` |
 
-`SmtpGateway` and `EvolutionGateway` give up after 10 seconds: a timeout is a failed send (`UseCaseError::Gateway`), and the outbox tries again later.
+`SmtpGateway` and `EvolutionGateway` give up after 10 seconds: a timeout is a failed send (`UseCaseError::Gateway`), and the outbox tries again later. A failed send's error carries only fixed text (for SMTP: timeout, TLS, transient, or permanent, and the numeric status code), never the provider's reply, which can echo the recipient.
 
 ## Ports
 
@@ -157,3 +159,4 @@ All tables live in the `notification` schema (see Migrations in `backend/CLAUDE.
 ## Pending (do not implement until defined)
 
 1. **SMS:** not used for now. Adding it means a `Channel::Sms` variant, its templates, and a gateway.
+2. **A name that can't be found:** when who asked or who canceled a company purge is no longer in `members`, or who asked an export no longer exists while other owners must get `CompanyPurgedNotice`, the notice can't be rendered. Today the event fails (see How a message is sent); the user decides what to send instead (e.g., the notice without the name, or the name from `users`).

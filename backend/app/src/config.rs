@@ -145,7 +145,7 @@ fn messaging(
             from: required(lookup, "SMTP_FROM")?,
         },
         evolution: notification::EvolutionSettings {
-            api_url: required(lookup, "EVOLUTION_API_URL")?,
+            api_url: evolution_api_url(lookup)?,
             instance: required(lookup, "EVOLUTION_INSTANCE")?,
             instance_token: required(lookup, "EVOLUTION_INSTANCE_TOKEN")?,
         },
@@ -158,6 +158,21 @@ fn smtp_port(lookup: &impl Fn(&str) -> Option<String>) -> Result<u16, ConfigErro
         .ok()
         .filter(|port| *port > 0)
         .ok_or_else(|| invalid("SMTP_PORT", "expected a port such as 465 or 587"))
+}
+
+fn evolution_api_url(lookup: &impl Fn(&str) -> Option<String>) -> Result<String, ConfigError> {
+    let api_url = required(lookup, "EVOLUTION_API_URL")?;
+    if api_url
+        .get(.."https://".len())
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+    {
+        Ok(api_url)
+    } else {
+        Err(invalid(
+            "EVOLUTION_API_URL",
+            "expected an https:// URL in production, so the instance token, the phone numbers, and the codes never travel in clear text",
+        ))
+    }
 }
 
 fn client_ip_header(
@@ -403,6 +418,62 @@ mod tests {
         let error = load(variables(&[("SMTP_PORT", "smtp")])).err().unwrap();
 
         assert!(!error.to_string().contains("smtp-password"));
+    }
+
+    #[test]
+    fn production_rejects_an_evolution_api_url_that_is_not_https() {
+        for value in [
+            "http://evolution.example.com",
+            "evolution.example.com",
+            "ftp://evolution.example.com",
+            "https:/evolution.example.com",
+        ] {
+            assert_eq!(
+                invalid_variable(&[("EVOLUTION_API_URL", value)]),
+                Some("EVOLUTION_API_URL"),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn production_accepts_an_https_evolution_api_url_in_any_case() {
+        assert!(
+            load(variables(&[(
+                "EVOLUTION_API_URL",
+                "HTTPS://Evolution.example.com"
+            )]))
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn the_https_error_says_why_without_showing_the_url_or_the_token() {
+        let error = load(variables(&[(
+            "EVOLUTION_API_URL",
+            "http://internal-evolution:8080",
+        )]))
+        .err()
+        .unwrap()
+        .to_string();
+
+        assert!(error.contains("EVOLUTION_API_URL"));
+        assert!(error.contains("https://"));
+        assert!(!error.contains("internal-evolution"));
+        assert!(!error.contains("instance-token"));
+    }
+
+    #[test]
+    fn development_does_not_read_the_evolution_api_url() {
+        assert!(matches!(
+            load(variables(&[
+                ("APP_ENV", "development"),
+                ("EVOLUTION_API_URL", "http://localhost:8081"),
+            ]))
+            .unwrap()
+            .messaging,
+            Messaging::Log
+        ));
     }
 
     #[test]

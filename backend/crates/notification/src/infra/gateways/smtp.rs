@@ -81,7 +81,7 @@ impl SmtpGateway {
                 AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&settings.host)
             }
         }
-        .map_err(|error| failed(SERVICE, error))?;
+        .map_err(|error| failed(SERVICE, describe(&error)))?;
         let transport = builder
             .port(settings.port)
             .credentials(Credentials::new(settings.username, settings.password))
@@ -99,7 +99,7 @@ impl SmtpGateway {
         let to: Mailbox = message
             .destination
             .parse()
-            .map_err(|error| failed(SERVICE, error))?;
+            .map_err(|_| failed(SERVICE, "the recipient is not an e-mail address"))?;
 
         lettre::Message::builder()
             .from(self.from.clone())
@@ -107,8 +107,31 @@ impl SmtpGateway {
             .subject(message.subject.clone().unwrap_or_default())
             .header(ContentType::TEXT_PLAIN)
             .body(message.body.clone())
-            .map_err(|error| failed(SERVICE, error))
+            .map_err(|_| failed(SERVICE, "could not build the e-mail"))
     }
+}
+
+fn describe(error: &lettre::transport::smtp::Error) -> String {
+    let kinds: Vec<&str> = [
+        (error.is_timeout(), "timeout"),
+        (error.is_tls(), "tls"),
+        (error.is_transient(), "transient"),
+        (error.is_permanent(), "permanent"),
+    ]
+    .into_iter()
+    .filter_map(|(matches, kind)| matches.then_some(kind))
+    .collect();
+    let kinds = if kinds.is_empty() {
+        "other".to_string()
+    } else {
+        kinds.join(", ")
+    };
+    let status = error
+        .status()
+        .map(|code| format!(", status {code}"))
+        .unwrap_or_default();
+
+    format!("SMTP error: {kinds}{status}")
 }
 
 #[async_trait]
@@ -131,7 +154,7 @@ impl MessageGateway for SmtpGateway {
                     status = ?error.status().map(|code| code.to_string()),
                     "e-mail not sent"
                 );
-                Err(failed(SERVICE, error))
+                Err(failed(SERVICE, describe(&error)))
             }
             Err(_) => {
                 tracing::warn!(service = SERVICE, timeout = true, "e-mail not sent");
@@ -457,6 +480,46 @@ mod tests {
         let chain = whole_chain(&error);
         assert!(!chain.contains("ana@example.com"));
         assert!(!chain.contains("secret-password"));
+    }
+
+    async fn rejecting_server(reply: &'static str) -> SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let Ok((stream, _)) = listener.accept().await else {
+                return;
+            };
+            let (reader, mut writer) = stream.into_split();
+            let _ = writer.write_all(b"220 fake ESMTP\r\n").await;
+            let mut reader = BufReader::new(reader);
+            let mut line = String::new();
+            while let Ok(read) = reader.read_line(&mut line).await {
+                if read == 0 || writer.write_all(reply.as_bytes()).await.is_err() {
+                    break;
+                }
+                line.clear();
+            }
+        });
+        address
+    }
+
+    #[tokio::test]
+    async fn a_server_reply_that_echoes_the_recipient_stays_out_of_the_error() {
+        let address =
+            rejecting_server("554 5.7.1 <ana@example.com>: Recipient address rejected\r\n").await;
+        let gateway = SmtpGateway::build(
+            settings(address.port()),
+            Security::StartTls,
+            Duration::from_secs(5),
+        )
+        .unwrap();
+
+        let error = gateway.send(&message()).await.unwrap_err();
+
+        let chain = whole_chain(&error);
+        assert!(!chain.contains("ana@example.com"));
+        assert!(!chain.contains("Recipient address rejected"));
+        assert!(chain.contains("SMTP error: permanent, status 554"));
     }
 
     #[tokio::test]

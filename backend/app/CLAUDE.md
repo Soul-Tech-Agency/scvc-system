@@ -40,13 +40,13 @@ Logs use `tracing`. `GET /health` answers 200 when `SELECT 1` works; it sits out
 | `DATABASE_URL` | Postgres |
 | `BIND_ADDRESS` | where the API listens (e.g., `0.0.0.0:8080`) |
 | `APP_ENV` | `development` or `production`. In development, messages go to the log instead of being sent (`notification`), and `auth` also logs codes |
-| `APP_NAME` | the system's name in messages to users |
+| `APP_NAME` | the system's name in messages to users; required in every environment |
 | `ALLOWED_ORIGINS` | comma-separated origins of the frontend, for CORS and the CSRF check |
 | `CLIENT_IP_HEADER` | where the client's IP comes from: `x-forwarded-for` (the default, for EasyPanel's proxy) or `cf-connecting-ip` (behind Cloudflare) |
 | `RUST_LOG` | optional `tracing` filter (e.g., `info`, `app=debug`); `info` when unset. The `.env` is loaded before logging starts, so its value applies |
 | `AUTH_CODE_SECRET` | the HMAC secret of access codes: base64 of at least 32 random bytes (e.g., `openssl rand -base64 48`); anything else stops the startup |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | sending e-mail (`notification`) |
-| `EVOLUTION_API_URL`, `EVOLUTION_INSTANCE`, `EVOLUTION_INSTANCE_TOKEN` | sending WhatsApp through the Evolution API (`notification`); the token is the instance's own, never the global key |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | sending e-mail (`notification`); required only when `APP_ENV=production` (in development messages go to the log, and these aren't read). `SMTP_PORT` 465 uses implicit TLS; any other port uses STARTTLS |
+| `EVOLUTION_API_URL`, `EVOLUTION_INSTANCE`, `EVOLUTION_INSTANCE_TOKEN` | sending WhatsApp through the Evolution API (`notification`); required only when `APP_ENV=production`, where `EVOLUTION_API_URL` must be `https://` or the startup stops. The token is the instance's own, never the global key |
 | `CERTIFICATE_KEY` | the AES-256 key (32 random bytes, base64) that encrypts the companies' A1 certificates in `fiscal`; losing it means uploading every certificate again |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the private S3-compatible bucket where `data_export` keeps the companies' export files |
 
