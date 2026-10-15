@@ -3,6 +3,7 @@ pub mod register;
 pub mod send_contact_change_code;
 pub mod send_sign_up_code;
 
+use chrono::{DateTime, Utc};
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry, LoginCodeRequested};
 use shared_kernel::value_objects::{Channel, LoginCodePurpose};
@@ -44,6 +45,7 @@ struct CodeOrder<'a> {
     purpose: LoginCodePurpose,
     channel: Channel,
     destination: &'a str,
+    requested_at: Option<DateTime<Utc>>,
     inbox: Option<&'a InboxEntry>,
 }
 
@@ -62,6 +64,10 @@ async fn issue(
         order.destination,
         secret.hash(&code),
     )?;
+    let login_code = match order.requested_at {
+        Some(at) => login_code.requested_at(at),
+        None => login_code,
+    };
     let action = ActionPerformed::new(caller, order.action, "login_code", login_code.id())
         .after(login_code_json(&login_code))
         .personal_fields(PERSONAL_FIELDS)

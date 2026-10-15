@@ -79,7 +79,9 @@ impl RateLimit {
 }
 
 fn is_limited(method: &Method, path: &str) -> bool {
-    path == "/auth" || path.starts_with("/auth/") || (method == Method::POST && path == "/users")
+    path == "/auth"
+        || path.starts_with("/auth/")
+        || (method == Method::POST && (path == "/users" || path == "/me/contact-changes"))
 }
 
 pub async fn limit(State(rate_limit): State<RateLimit>, request: Request, next: Next) -> Response {
@@ -153,6 +155,31 @@ mod tests {
         }
 
         assert!(limiter.allow(ip("203.0.113.7"), start + Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn the_routes_that_send_a_code_share_the_budget_and_the_others_do_not() {
+        for (method, path) in [
+            (Method::POST, "/auth/codes"),
+            (Method::POST, "/auth/contact-changes"),
+            (Method::GET, "/auth/sessions"),
+            (Method::POST, "/auth"),
+            (Method::POST, "/users"),
+            (Method::POST, "/me/contact-changes"),
+        ] {
+            assert!(is_limited(&method, path), "{method} {path}");
+        }
+        for (method, path) in [
+            (Method::GET, "/users"),
+            (Method::GET, "/me"),
+            (Method::PATCH, "/me"),
+            (Method::GET, "/me/contact-changes"),
+            (Method::POST, "/me/purge"),
+            (Method::GET, "/authors"),
+            (Method::GET, "/partners"),
+        ] {
+            assert!(!is_limited(&method, path), "{method} {path}");
+        }
     }
 
     #[test]

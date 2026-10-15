@@ -46,6 +46,7 @@ impl EventSubscriber for ContactChangeRequestedSubscriber {
                     user_id: payload.user_id,
                     channel: payload.channel,
                     destination: payload.destination,
+                    requested_at: event.occurred_at,
                     inbox: InboxEntry {
                         event_id: event.id,
                         subscriber: self.name(),
@@ -113,6 +114,17 @@ mod tests {
             event_id: envelope.id,
             subscriber: "auth.ContactChangeRequested",
         }));
+    }
+
+    #[tokio::test]
+    async fn the_code_dates_from_when_the_change_was_asked() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let mut envelope = requested(Channel::Email, "nova@example.com");
+        envelope.occurred_at -= chrono::TimeDelta::seconds(30);
+
+        subscriber(&repository).handle(&envelope).await.unwrap();
+
+        assert_eq!(repository.all()[0].created_at(), envelope.occurred_at);
     }
 
     #[tokio::test]

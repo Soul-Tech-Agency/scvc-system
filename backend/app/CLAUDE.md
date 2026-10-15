@@ -59,7 +59,7 @@ From the outermost layer in:
 1. **Request id:** a new UUID per request, returned in `X-Request-Id`.
 2. **Audit:** produces `RequestHandled` (see below).
 3. **CORS:** only `ALLOWED_ORIGINS`, with credentials; methods `GET`, `POST`, `PATCH`, and `DELETE`; request headers `Content-Type`, `Authorization`, and `X-Company-Id`; exposes `X-Request-Id`. The frontend and the API must be on the same site (e.g., `app.example.com` and `api.example.com`), or the browser won't send the `SameSite=Lax` cookie.
-4. **Rate limit:** at most 20 requests per minute per IP on `/auth`, `/auth/*`, and the sign-up (`POST /users`, which sends a code), all sharing one budget per IP; above that, 429 `too_many_requests` ("Muitas tentativas. Aguarde um minuto.").
+4. **Rate limit:** at most 20 requests per minute per IP on `/auth`, `/auth/*`, the sign-up (`POST /users`), and the request for a contact change (`POST /me/contact-changes`), the last two because they send a code, all sharing one budget per IP; above that, 429 `too_many_requests` ("Muitas tentativas. Aguarde um minuto.").
 5. **Authentication:** the `session` cookie is checked with `auth::authenticate_session`, and `Authorization: Bearer <key>` with `auth::authenticate_key`. A cookie or key that doesn't authenticate gets 401 `unauthenticated`; for a cookie, the 401 also clears it (`Set-Cookie` with `Max-Age=0`), so a browser holding an ended session can log in again. A request with both uses the key. An `Authorization` header of another scheme (e.g., `Basic` from a proxy) is ignored, as if absent, so the cookie still counts. A request with neither is anonymous.
 6. **CSRF:** a request that changes data (any method but `GET`, `HEAD`, and `OPTIONS`) and carries the cookie must have an `Origin` in `ALLOWED_ORIGINS`, or it gets 403 `forbidden`.
 7. **Caller and Actor:** puts a `Caller` in the request extensions, with the request id and who is calling, and an `Actor` when there is an active company:
@@ -73,7 +73,7 @@ The handlers take the `Actor` or the `Caller` with the kernel's extractors (see 
 The IP of a request comes from the header named in `CLIENT_IP_HEADER`, or from the connection's address when the header is missing (no proxy, in development):
 
 - `x-forwarded-for`: its first address. This is safe only while the proxy in front of the API replaces any `X-Forwarded-For` the client sends; check it on every deploy change.
-- `cf-connecting-ip`: its value, set by Cloudflare. The server must then accept connections only from Cloudflare (a firewall with Cloudflare's IP ranges, or a Cloudflare Tunnel); otherwise anyone can forge the header and dodge the `/auth/*` rate limit.
+- `cf-connecting-ip`: its value, set by Cloudflare. The server must then accept connections only from Cloudflare (a firewall with Cloudflare's IP ranges, or a Cloudflare Tunnel); otherwise anyone can forge the header and dodge the rate limit.
 
 ### RequestHandled
 

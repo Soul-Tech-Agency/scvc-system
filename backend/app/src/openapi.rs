@@ -261,6 +261,7 @@ mod tests {
             }
         }
         assert!(has("/users", "post", "429"));
+        assert!(has("/me/contact-changes", "post", "429"));
         for path in ["/users", "/auth/codes", "/auth/sessions"] {
             assert!(has(path, "post", "401"), "POST {path} has no 401");
             assert!(has(path, "post", "403"), "POST {path} has no 403");

@@ -310,6 +310,42 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn asking_for_a_contact_change_shares_the_rate_limit_budget_of_the_auth_routes(
+        pool: PgPool,
+    ) {
+        let router = build(pool, &config(Environment::Production), openapi::spec());
+        let request = |path: &str| {
+            Request::post(path)
+                .header("x-forwarded-for", "203.0.113.8")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({ "email": "nova@example.com" }).to_string(),
+                ))
+                .unwrap()
+        };
+        for index in 0..20 {
+            let path = if index % 2 == 0 {
+                "/me/contact-changes"
+            } else {
+                "/auth/login"
+            };
+            let response = router.clone().oneshot(request(path)).await.unwrap();
+            assert_ne!(response.status(), StatusCode::TOO_MANY_REQUESTS, "{path}");
+        }
+
+        let response = router
+            .oneshot(request("/me/contact-changes"))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            body_of(response).await["error"]["code"],
+            "too_many_requests"
+        );
+    }
+
+    #[sqlx::test]
     async fn development_serves_the_spec_and_the_reference(pool: PgPool) {
         let router = build(pool, &config(Environment::Development), openapi::spec());
 
@@ -2104,6 +2140,46 @@ mod tests {
         assert_eq!(stale, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(error["error"]["code"], "invalid_code");
         assert_eq!(status, StatusCode::OK);
+        assert_eq!(email_of_me(&api, &token).await, "segunda@example.com");
+    }
+
+    #[sqlx::test]
+    async fn ac8_the_last_request_wins_even_when_its_event_is_handled_first(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        ask_contact_change(&api, &token, json!({ "email": "primeira@example.com" })).await;
+        ask_contact_change(&api, &token, json!({ "email": "segunda@example.com" })).await;
+        sqlx::query(
+            "UPDATE outbox.events SET created_at = created_at - interval '1 hour'
+             WHERE event_type = 'ContactChangeRequested'
+               AND payload->'payload'->>'destination' = 'segunda@example.com'",
+        )
+        .execute(&api.pool)
+        .await
+        .unwrap();
+
+        let sent = api.sent_with("contact_change_code").await;
+
+        let order: Vec<&str> = sent
+            .iter()
+            .map(|message| message.destination.as_str())
+            .collect();
+        assert_eq!(order, ["segunda@example.com", "primeira@example.com"]);
+        let (stale, error) = confirm_contact_change(
+            &api,
+            &token,
+            json!({ "email": "primeira@example.com", "code": code_in(&sent[1]) }),
+        )
+        .await;
+        let (status, body) = confirm_contact_change(
+            &api,
+            &token,
+            json!({ "email": "segunda@example.com", "code": code_in(&sent[0]) }),
+        )
+        .await;
+        assert_eq!(stale, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["error"]["code"], "invalid_code");
+        assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(email_of_me(&api, &token).await, "segunda@example.com");
     }
 

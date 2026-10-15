@@ -159,6 +159,13 @@ impl LoginCode {
         self.created_at
     }
 
+    pub fn requested_at(mut self, at: DateTime<Utc>) -> Self {
+        if at < self.created_at {
+            self.created_at = at;
+        }
+        self
+    }
+
     pub fn is_usable(&self, now: DateTime<Utc>) -> bool {
         self.used_at.is_none() && self.attempts < MAX_ATTEMPTS && now < self.expires_at
     }
@@ -256,6 +263,30 @@ mod tests {
         assert_eq!(code.attempts(), 0);
         assert_eq!(code.used_at(), None);
         assert!(code.is_usable(code.created_at()));
+    }
+
+    #[test]
+    fn a_code_asked_earlier_dates_from_the_request_and_still_lasts_ten_minutes_from_now() {
+        let code = login_code("123456");
+        let asked = code.created_at() - TimeDelta::minutes(3);
+
+        let requested = code.clone().requested_at(asked);
+
+        assert_eq!(requested.created_at(), asked);
+        assert_eq!(requested.expires_at(), code.expires_at());
+        assert!(requested.is_usable(code.created_at() + TimeDelta::minutes(9)));
+    }
+
+    #[test]
+    fn a_request_time_after_the_creation_never_moves_the_code_forward() {
+        let code = login_code("123456");
+
+        let requested = code
+            .clone()
+            .requested_at(code.created_at() + TimeDelta::seconds(1));
+
+        assert_eq!(requested.created_at(), code.created_at());
+        assert_eq!(requested.expires_at(), code.expires_at());
     }
 
     #[test]

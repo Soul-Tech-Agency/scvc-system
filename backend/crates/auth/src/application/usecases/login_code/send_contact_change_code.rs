@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use shared_kernel::events::InboxEntry;
 use shared_kernel::value_objects::{Channel, LoginCodePurpose};
 use shared_kernel::{Caller, UseCaseError};
@@ -14,6 +15,7 @@ pub struct SendContactChangeCodeRequest {
     pub user_id: Uuid,
     pub channel: Channel,
     pub destination: String,
+    pub requested_at: DateTime<Utc>,
     pub inbox: InboxEntry,
 }
 
@@ -54,6 +56,7 @@ impl SendContactChangeCodeUseCase {
                 purpose: LoginCodePurpose::ContactChange,
                 channel: request.channel,
                 destination: &request.destination,
+                requested_at: Some(request.requested_at),
                 inbox: Some(&request.inbox),
             },
         )
@@ -71,6 +74,7 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
+    use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
     use crate::application::usecases::fixtures::code_secret;
     use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
 
@@ -79,6 +83,7 @@ mod tests {
             user_id,
             channel,
             destination: destination.to_string(),
+            requested_at: Utc::now(),
             inbox: InboxEntry {
                 event_id: Uuid::now_v7(),
                 subscriber: "auth.ContactChangeRequested",
@@ -188,6 +193,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_code_of_the_last_request_is_the_newest_even_when_handled_first() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let user_id = Uuid::now_v7();
+        let asked = Utc::now() - TimeDelta::seconds(5);
+        let mut first = request(user_id, Channel::Email, "primeira@example.com");
+        first.requested_at = asked;
+        let mut second = request(user_id, Channel::Email, "segunda@example.com");
+        second.requested_at = asked + TimeDelta::seconds(2);
+
+        for request in [second, first] {
+            usecase(&repository)
+                .handle(&Caller::system(None), request)
+                .await
+                .unwrap();
+        }
+
+        let newest = repository
+            .latest(user_id, &[LoginCodePurpose::ContactChange])
+            .await
+            .unwrap();
+        assert_eq!(newest.len(), 1);
+        assert_eq!(newest[0].destination(), "segunda@example.com");
+        assert_eq!(newest[0].created_at(), asked + TimeDelta::seconds(2));
+        assert_eq!(repository.all().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_code_handled_late_still_lasts_ten_minutes_from_when_it_is_sent() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let mut late = request(Uuid::now_v7(), Channel::Email, "nova@example.com");
+        late.requested_at = Utc::now() - TimeDelta::minutes(4);
+        let before = Utc::now();
+
+        let issued = usecase(&repository)
+            .handle(&Caller::system(None), late)
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert!(issued.login_code.expires_at() >= before + TimeDelta::minutes(10));
+        let event: LoginCodeRequested = repository.events()[0].decode().unwrap();
+        assert_eq!(event.expires_at, issued.login_code.expires_at());
+    }
+
+    #[tokio::test]
     async fn an_event_delivered_twice_sends_one_code() {
         let repository = Arc::new(FakeLoginCodeRepository::default());
         let first = request(Uuid::now_v7(), Channel::Email, "nova@example.com");
@@ -195,6 +246,7 @@ mod tests {
             user_id: first.user_id,
             channel: first.channel,
             destination: first.destination.clone(),
+            requested_at: first.requested_at,
             inbox: first.inbox,
         };
         usecase(&repository)

@@ -284,7 +284,7 @@ pub async fn purge(
 #[utoipa::path(
     post,
     path = "/me/contact-changes",
-    operation_id = "party_contact_change_register",
+    operation_id = "party_user_request_contact_change",
     tag = "party",
     security(("session" = [])),
     request_body(
@@ -298,6 +298,7 @@ pub async fn purge(
         (status = 403, description = "The caller is not a user (`forbidden`), or the `Origin` is not allowed (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The user no longer exists (`not_found`)", body = ErrorBody),
         (status = 422, description = "Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current contact (`contact_unchanged`), or the contact of another user (`contact_in_use`)", body = ErrorBody),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*` and `POST /users`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

@@ -2214,7 +2214,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "party_contact_change_register",
+        "operationId": "party_user_request_contact_change",
         "requestBody": {
           "description": "Exactly one of `email` or `phone`: the new contact. The code goes to it, by e-mail to an e-mail and by WhatsApp to a phone",
           "content": {
@@ -2279,6 +2279,16 @@
           },
           "422": {
             "description": "Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current contact (`contact_unchanged`), or the contact of another user (`contact_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*` and `POST /users`",
             "content": {
               "application/json": {
                 "schema": {

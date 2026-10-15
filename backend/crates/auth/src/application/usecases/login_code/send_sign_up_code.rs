@@ -54,6 +54,7 @@ impl SendSignUpCodeUseCase {
                 purpose: LoginCodePurpose::SignUp,
                 channel: request.channel,
                 destination: &request.destination,
+                requested_at: None,
                 inbox: Some(&request.inbox),
             },
         )

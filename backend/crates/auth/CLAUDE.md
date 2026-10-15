@@ -47,8 +47,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 A user's new e-mail or phone takes effect only after the user confirms a code sent to it. `party` keeps the pending change (see Contact change in `crates/party/CLAUDE.md`); `auth` owns the code.
 
 1. `party` publishes `ContactChangeRequested`, with the new contact in `destination`.
-2. `SendContactChangeCodeUseCase` creates a `ContactChange` code for that destination and channel and publishes `LoginCodeRequested`; `notification` sends it. The Security rules apply: above the limits per destination, it sends nothing and records only the inbox entry.
-3. The logged-in user sends the new contact and the code (`ConfirmContactChangeUseCase`, with `&Caller`). It accepts only an unused, unexpired `ContactChange` code of that user for that destination; anything else gets `invalid_code`, and wrong attempts count as in a login. If it matches, in one transaction: it marks the code used, ends all of the user's other sessions (the current one stays), and publishes `ContactChangeConfirmed` (`user_id`, `channel`, `destination`). `party` then changes the contact.
+2. `SendContactChangeCodeUseCase` creates a `ContactChange` code for that destination and channel and publishes `LoginCodeRequested`; `notification` sends it. The Security rules apply: above the limits per destination, it sends nothing and records only the inbox entry. The code's `created_at` is the event's `occurred_at` (when the user asked), so the newest code is the one of the last request even when two requests are handled in swapped order; it still expires 10 minutes after it is generated.
+3. The logged-in user sends the new contact and the code (`ConfirmContactChangeUseCase`, with `&Caller`). Only the user's newest `ContactChange` code is checked, and only if it is unused, unexpired, and went to that contact. A contact other than the one that code went to answers `invalid_code` without counting an attempt; a wrong code on the right contact counts the attempt as in a login. If it matches, in one transaction: it marks the code used, ends all of the user's other sessions (the current one stays), and publishes `ContactChangeConfirmed` (`user_id`, `channel`, `destination`). `party` then changes the contact.
 4. A `ContactChange` code never opens a session: `POST /auth/sessions` answers it with `invalid_code`. `POST /auth/codes` never creates one.
 
 - The confirmation records one `ActionPerformed` (`auth.login_code.confirm_contact_change`), with `/destination` as a personal field and the user in `subject_ids`; the code never goes there.
@@ -78,9 +78,9 @@ An owner's request to purge a company takes effect only after the owner confirms
 | destination | `String` | the e-mail or phone it was sent to (for `ContactChange`, the new one); personal data |
 | code_hash | `String` | HMAC-SHA256 of the code with the secret `AUTH_CODE_SECRET`; the code itself is never stored |
 | attempts | `i16` | tries, each counted before the code is compared; at 5 the code stops working, so five wrong tries invalidate it (a right try uses the code) |
-| expires_at | `DateTime<Utc>` | 10 minutes after creation |
+| expires_at | `DateTime<Utc>` | 10 minutes after the code is generated |
 | used_at | `Option<DateTime<Utc>>` | set when the code is confirmed; a code works only once |
-| created_at | `DateTime<Utc>` | set in `new` |
+| created_at | `DateTime<Utc>` | set in `new`; for a `ContactChange` code, the `occurred_at` of its `ContactChangeRequested` (never later than when the code is generated), which decides which code is the newest (see Contact change) |
 
 ### Session
 

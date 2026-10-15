@@ -61,6 +61,7 @@ impl RegisterLoginCodeUseCase {
                 purpose,
                 channel: contact.channel(),
                 destination: contact.as_str(),
+                requested_at: None,
                 inbox: None,
             },
         )
