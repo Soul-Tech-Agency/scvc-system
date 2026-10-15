@@ -1,0 +1,159 @@
+mod application;
+mod enterprise;
+mod infra;
+
+use shared_kernel::value_objects::CompanyKind;
+use sqlx::{Acquire, Postgres};
+
+pub use infra::events::subscribers;
+pub use infra::http::{ApiDoc, router};
+
+pub const PERMISSIONS: &[&str] = &[
+    "account:create",
+    "account:read",
+    "account:update",
+    "account:delete",
+    "transaction:create",
+    "transaction:read",
+    "transaction:delete",
+    "title:create",
+    "title:read",
+    "title:update",
+    "title:delete",
+    "settlement:create",
+    "settlement:read",
+    "settlement:delete",
+    "contract:create",
+    "contract:read",
+    "contract:update",
+    "contract:delete",
+    "fixation:create",
+    "fixation:read",
+    "fixation:delete",
+    "contract_link:create",
+    "contract_link:read",
+    "contract_link:update",
+    "contract_link:delete",
+    "purchase:create",
+    "purchase:read",
+    "purchase:update",
+    "sale:read",
+    "sale:update",
+    "board_price:create",
+    "board_price:read",
+    "board_price:delete",
+    "freight:create",
+    "freight:read",
+    "freight:update",
+    "freight:delete",
+    "withdrawal:read",
+    "withdrawal:update",
+    "input_purchase:create",
+    "input_purchase:read",
+    "category:create",
+    "category:read",
+    "category:update",
+    "category:delete",
+    "finance_report:read",
+];
+
+pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+
+pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
+    sqlx::migrate!().run(db).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::value_objects::Permission;
+    use sqlx::PgPool;
+
+    use super::*;
+
+    #[test]
+    fn exports_exactly_the_permissions_the_module_doc_lists() {
+        assert_eq!(
+            PERMISSIONS,
+            [
+                "account:create",
+                "account:read",
+                "account:update",
+                "account:delete",
+                "transaction:create",
+                "transaction:read",
+                "transaction:delete",
+                "title:create",
+                "title:read",
+                "title:update",
+                "title:delete",
+                "settlement:create",
+                "settlement:read",
+                "settlement:delete",
+                "contract:create",
+                "contract:read",
+                "contract:update",
+                "contract:delete",
+                "fixation:create",
+                "fixation:read",
+                "fixation:delete",
+                "contract_link:create",
+                "contract_link:read",
+                "contract_link:update",
+                "contract_link:delete",
+                "purchase:create",
+                "purchase:read",
+                "purchase:update",
+                "sale:read",
+                "sale:update",
+                "board_price:create",
+                "board_price:read",
+                "board_price:delete",
+                "freight:create",
+                "freight:read",
+                "freight:update",
+                "freight:delete",
+                "withdrawal:read",
+                "withdrawal:update",
+                "input_purchase:create",
+                "input_purchase:read",
+                "category:create",
+                "category:read",
+                "category:update",
+                "category:delete",
+                "finance_report:read",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_exported_permission_is_valid_in_its_own_catalog() {
+        for permission in PERMISSIONS {
+            assert!(
+                Permission::new(permission, PERMISSIONS).is_ok(),
+                "{permission}"
+            );
+        }
+    }
+
+    #[test]
+    fn serves_both_company_kinds() {
+        assert_eq!(
+            COMPANY_KINDS,
+            [CompanyKind::Farm, CompanyKind::GrainMerchant]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn migrate_keeps_its_history_in_the_finance_schema(pool: PgPool) {
+        migrate(&pool).await.unwrap();
+
+        let table: Option<String> =
+            sqlx::query_scalar("SELECT to_regclass('finance._sqlx_migrations')::text")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        assert_eq!(table.as_deref(), Some("finance._sqlx_migrations"));
+    }
+}
