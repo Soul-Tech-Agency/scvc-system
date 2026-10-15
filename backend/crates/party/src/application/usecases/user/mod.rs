@@ -1,17 +1,32 @@
+pub mod apply_contact_change;
 pub mod confirm;
 pub mod get;
 pub mod purge;
 pub mod purge_unconfirmed;
 pub mod register;
 pub mod remove;
+pub mod request_contact_change;
 pub mod update;
 
 use serde_json::json;
 use shared_kernel::{Caller, CallerKind, UseCaseError};
 
+use crate::enterprise::entities::contact_change::ContactChange;
 use crate::enterprise::entities::user::User;
 
 const PERSONAL_FIELDS: [&str; 4] = ["/name", "/email", "/phone", "/document"];
+
+const CONTACT_CHANGE_PERSONAL_FIELDS: [&str; 1] = ["/destination"];
+
+fn contact_change_json(change: &ContactChange) -> serde_json::Value {
+    json!({
+        "id": change.id(),
+        "user_id": change.user_id(),
+        "channel": change.channel().as_str(),
+        "destination": change.destination(),
+        "created_at": change.created_at(),
+    })
+}
 
 fn user_json(user: &User) -> serde_json::Value {
     json!({
@@ -48,6 +63,20 @@ mod tests {
                 "{pointer}"
             );
         }
+    }
+
+    #[test]
+    fn the_only_personal_field_of_a_contact_change_is_its_destination() {
+        let change = crate::enterprise::entities::contact_change::ContactChange::new(
+            uuid::Uuid::now_v7(),
+            crate::enterprise::value_objects::contact::Contact::parse("nova@example.com").unwrap(),
+        )
+        .unwrap();
+        let json = contact_change_json(&change);
+
+        assert_eq!(CONTACT_CHANGE_PERSONAL_FIELDS, ["/destination"]);
+        assert_eq!(json.pointer("/destination").unwrap(), "nova@example.com");
+        assert_eq!(json["channel"], "email");
     }
 
     #[test]

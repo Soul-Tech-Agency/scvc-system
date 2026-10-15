@@ -28,7 +28,9 @@ impl EventSubscriber for UserConfirmedSubscriber {
         &self,
         event: &EventEnvelope,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let payload: UserConfirmed = event.decode()?;
+        let payload: UserConfirmed = event
+            .decode()
+            .map_err(|_| "could not decode the UserConfirmed payload")?;
 
         let response = self
             .usecase
@@ -112,6 +114,24 @@ mod tests {
         event.payload = serde_json::json!({ "user": "not an id" });
 
         assert!(subscriber.handle(&event).await.is_err());
+        assert!(repository.inbox().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_payload_it_cannot_decode_fails_without_showing_its_values() {
+        let repository = Arc::new(FakeUserRepository::default());
+        let subscriber = UserConfirmedSubscriber::new(ConfirmUserUseCase::new(repository.clone()));
+        let mut event = EventEnvelope::new(
+            &Caller::system(None),
+            &UserConfirmed {
+                user_id: Uuid::now_v7(),
+            },
+        );
+        event.payload["user_id"] = serde_json::json!(52998224725_i64);
+
+        let error = subscriber.handle(&event).await.unwrap_err().to_string();
+
+        assert!(!error.contains("52998224725"), "{error}");
         assert!(repository.inbox().is_empty());
     }
 

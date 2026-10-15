@@ -1,12 +1,16 @@
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ErrorBody};
+use shared_kernel::value_objects::Channel;
 use shared_kernel::{Caller, UseCaseError};
 use utoipa::ToSchema;
 
-use super::AuthState;
+use super::{AuthState, CurrentSession};
+use crate::application::usecases::login_code::confirm_contact_change::{
+    ConfirmContactChangeRequest, NewContact,
+};
 use crate::application::usecases::login_code::register::RegisterLoginCodeRequest;
 use crate::infra::log_code;
 
@@ -27,9 +31,56 @@ pub struct CodeRequestedBody {
     data: CodeRequestedData,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConfirmEmailBody {
+    #[schema(example = "nova@example.com")]
+    email: String,
+    #[schema(example = "012345")]
+    code: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConfirmPhoneBody {
+    #[schema(example = "(14) 97777-6666")]
+    phone: String,
+    #[schema(example = "012345")]
+    code: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum ConfirmContactChangeBody {
+    Email(ConfirmEmailBody),
+    Phone(ConfirmPhoneBody),
+}
+
+impl ConfirmContactChangeBody {
+    fn into_parts(self) -> (NewContact, String) {
+        match self {
+            ConfirmContactChangeBody::Email(body) => (NewContact::Email(body.email), body.code),
+            ConfirmContactChangeBody::Phone(body) => (NewContact::Phone(body.phone), body.code),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ConfirmedContactChangeData {
+    channel: Channel,
+    #[schema(example = "nova@example.com")]
+    destination: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ConfirmedContactChangeBody {
+    data: ConfirmedContactChangeData,
+}
+
 #[utoipa::path(
     post,
     path = "/auth/codes",
+    operation_id = "auth_login_code_register",
     tag = "auth",
     request_body(
         content = RegisterLoginCodeBody,
@@ -69,4 +120,55 @@ pub async fn register(
             },
         }),
     ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/auth/contact-changes",
+    operation_id = "auth_login_code_confirm_contact_change",
+    tag = "auth",
+    security(("session" = [])),
+    request_body(
+        content = ConfirmContactChangeBody,
+        description = "The new contact, as `email` or `phone` (the one asked in `POST /me/contact-changes`), and the 6-digit code sent to it"
+    ),
+    responses(
+        (status = 200, description = "The code matched: every other session of the user ended, the one of this request stays, and the new contact replaces the old one in the profile (`GET /me`) a moment later. It doesn't when the contact was taken by another account meanwhile, or a newer request replaced this one", body = ConfirmedContactChangeBody),
+        (status = 400, description = "Malformed request, neither or both of `email` and `phone`, or an unknown field (`bad_request`)", body = ErrorBody),
+        (status = 401, description = "Not logged in with a session (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "The caller is not a user (`forbidden`), or the `Origin` is not allowed (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "A wrong, expired, used, or replaced code, or a contact the code was not sent to (`invalid_code`); five wrong tries invalidate the code. Or not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`)", body = ErrorBody),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn confirm_contact_change(
+    State(usecases): AuthState,
+    caller: Caller,
+    current: Option<Extension<CurrentSession>>,
+    ApiJson(body): ApiJson<ConfirmContactChangeBody>,
+) -> Result<Json<ConfirmedContactChangeBody>, UseCaseError> {
+    caller.require_user()?;
+    let Some(Extension(CurrentSession(current_session_id))) = current else {
+        return Err(UseCaseError::Unauthenticated);
+    };
+    let (contact, code) = body.into_parts();
+    let response = usecases
+        .confirm_contact_change
+        .handle(
+            &caller,
+            ConfirmContactChangeRequest {
+                contact,
+                code,
+                current_session_id,
+            },
+        )
+        .await?;
+
+    Ok(Json(ConfirmedContactChangeBody {
+        data: ConfirmedContactChangeData {
+            channel: response.data.channel(),
+            destination: response.data.destination().to_string(),
+        },
+    }))
 }

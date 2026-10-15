@@ -4,6 +4,7 @@ use shared_kernel::value_objects::{Document, Email, Phone};
 use uuid::Uuid;
 
 use super::required_name;
+use crate::enterprise::value_objects::contact::Contact;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct User {
@@ -101,6 +102,20 @@ impl User {
         Ok(())
     }
 
+    pub fn has_contact(&self, contact: &Contact) -> bool {
+        match contact {
+            Contact::Email(email) => &self.email == email,
+            Contact::Phone(phone) => &self.phone == phone,
+        }
+    }
+
+    pub fn change_contact(&mut self, contact: &Contact) {
+        match contact {
+            Contact::Email(email) => self.email = email.clone(),
+            Contact::Phone(phone) => self.phone = phone.clone(),
+        }
+    }
+
     pub fn confirm(&mut self, at: DateTime<Utc>) {
         if self.confirmed_at.is_none() {
             self.confirmed_at = Some(at);
@@ -166,6 +181,30 @@ mod tests {
         user.confirm(first + chrono::Duration::hours(1));
 
         assert_eq!(user.confirmed_at(), Some(first));
+    }
+
+    #[test]
+    fn has_contact_compares_the_contact_of_its_own_kind() {
+        let user = new_user("Ana").unwrap();
+
+        assert!(user.has_contact(&Contact::parse("ana@example.com").unwrap()));
+        assert!(user.has_contact(&Contact::parse("(14) 99999-9999").unwrap()));
+        assert!(!user.has_contact(&Contact::parse("nova@example.com").unwrap()));
+        assert!(!user.has_contact(&Contact::parse("(14) 97777-6666").unwrap()));
+    }
+
+    #[test]
+    fn change_contact_replaces_only_the_email_or_only_the_phone() {
+        let mut user = new_user("Ana").unwrap();
+
+        user.change_contact(&Contact::parse("nova@example.com").unwrap());
+        assert_eq!(user.email().as_str(), "nova@example.com");
+        assert_eq!(user.phone().as_str(), "+5514999999999");
+
+        user.change_contact(&Contact::parse("(14) 97777-6666").unwrap());
+        assert_eq!(user.email().as_str(), "nova@example.com");
+        assert_eq!(user.phone().as_str(), "+5514977776666");
+        assert_eq!(user.document().as_str(), "52998224725");
     }
 
     #[test]

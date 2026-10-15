@@ -109,7 +109,7 @@ mod tests {
             created += run.await.unwrap();
         }
 
-        assert!(created >= 6, "{created}");
+        assert_eq!(created, 6);
         for table in ["request_records", "change_records"] {
             assert_eq!(
                 partitions_of(&pool, table).await,

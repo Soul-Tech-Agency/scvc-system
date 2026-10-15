@@ -30,7 +30,9 @@ impl EventSubscriber for CompanyRemovedSubscriber {
         &self,
         event: &EventEnvelope,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let payload: CompanyRemoved = event.decode()?;
+        let payload: CompanyRemoved = event
+            .decode()
+            .map_err(|_| "could not decode the CompanyRemoved payload")?;
 
         let response = self
             .usecase
@@ -84,6 +86,28 @@ mod tests {
                 .is_some()
         );
         assert!(repository.inbox_contains(&InboxEntry {
+            event_id: event.id,
+            subscriber: "auth.CompanyRemoved",
+        }));
+    }
+
+    #[tokio::test]
+    async fn a_payload_it_cannot_decode_fails_without_showing_its_values() {
+        let repository = Arc::new(FakeIntegrationKeyRepository::default());
+        let subscriber =
+            CompanyRemovedSubscriber::new(RevokeCompanyKeysUseCase::new(repository.clone()));
+        let mut event = EventEnvelope::new(
+            &Caller::system(None),
+            &CompanyRemoved {
+                company_id: Uuid::now_v7(),
+            },
+        );
+        event.payload["company_id"] = serde_json::json!(11222333000181_i64);
+
+        let error = subscriber.handle(&event).await.unwrap_err().to_string();
+
+        assert!(!error.contains("11222333000181"), "{error}");
+        assert!(!repository.inbox_contains(&InboxEntry {
             event_id: event.id,
             subscriber: "auth.CompanyRemoved",
         }));

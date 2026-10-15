@@ -32,7 +32,9 @@ impl EventSubscriber for UserPurgedSubscriber {
         &self,
         event: &EventEnvelope,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let payload: UserPurged = event.decode()?;
+        let payload: UserPurged = event
+            .decode()
+            .map_err(|_| "could not decode the UserPurged payload")?;
 
         let response = self
             .usecase

@@ -165,6 +165,46 @@ mod tests {
             );
         }
     }
+
+    #[tokio::test]
+    async fn a_payload_no_subscriber_can_decode_fails_without_showing_its_values() {
+        let value = serde_json::json!(52998224725_i64);
+        let payload: serde_json::Map<String, serde_json::Value> = [
+            "company_id",
+            "company_name",
+            "destination",
+            "export_id",
+            "scale_name",
+            "user_id",
+        ]
+        .into_iter()
+        .map(|field| (field.to_string(), value.clone()))
+        .collect();
+
+        for subscriber in registered() {
+            let mut event = EventEnvelope::new(
+                &shared_kernel::Caller::system(None),
+                &shared_kernel::events::UserPurged {
+                    user_id: uuid::Uuid::now_v7(),
+                },
+            );
+            event.event_type = subscriber.event_type().to_string();
+            event.payload = serde_json::Value::Object(payload.clone());
+
+            let error = subscriber.handle(&event).await.unwrap_err().to_string();
+
+            assert!(
+                !error.contains("52998224725"),
+                "{}: {error}",
+                subscriber.name()
+            );
+            assert!(
+                error.contains("could not decode"),
+                "{}: {error}",
+                subscriber.name()
+            );
+        }
+    }
 }
 
 #[cfg(test)]

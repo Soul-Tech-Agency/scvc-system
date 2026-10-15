@@ -34,7 +34,9 @@ impl EventSubscriber for CompanyPurgeCanceledSubscriber {
         &self,
         event: &EventEnvelope,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let payload: CompanyPurgeCanceled = event.decode()?;
+        let payload: CompanyPurgeCanceled = event
+            .decode()
+            .map_err(|_| "could not decode the CompanyPurgeCanceled payload")?;
 
         let response = self
             .usecase

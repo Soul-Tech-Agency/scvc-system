@@ -37,6 +37,15 @@ pub trait SessionRepository: Send + Sync {
         events: &[EventEnvelope],
     ) -> Result<bool, RepositoryError>;
 
+    async fn confirm_contact_change(
+        &self,
+        used_code: &LoginCode,
+        kept: Uuid,
+        ended_at: DateTime<Utc>,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<bool, RepositoryError>;
+
     async fn save(
         &self,
         session: &Session,

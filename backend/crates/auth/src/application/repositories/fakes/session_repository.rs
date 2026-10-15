@@ -36,6 +36,14 @@ impl FakeSessionRepository {
         }
     }
 
+    pub fn with_codes(login_codes: Arc<FakeLoginCodeRepository>, sessions: Vec<Session>) -> Self {
+        Self {
+            sessions: Mutex::new(sessions),
+            login_codes,
+            ..Self::default()
+        }
+    }
+
     pub fn all(&self) -> Vec<Session> {
         self.sessions.lock().unwrap().clone()
     }
@@ -121,6 +129,28 @@ impl SessionRepository for FakeSessionRepository {
             return Ok(false);
         }
         self.sessions.lock().unwrap().push(session.clone());
+        self.record(action, events);
+        Ok(true)
+    }
+
+    async fn confirm_contact_change(
+        &self,
+        used_code: &LoginCode,
+        kept: Uuid,
+        ended_at: DateTime<Utc>,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<bool, RepositoryError> {
+        if !self.login_codes.consume(used_code, ended_at) {
+            return Ok(false);
+        }
+        for session in self.sessions.lock().unwrap().iter_mut().filter(|session| {
+            session.user_id() == used_code.user_id()
+                && session.id() != kept
+                && session.ended_at().is_none()
+        }) {
+            session.end(ended_at);
+        }
         self.record(action, events);
         Ok(true)
     }

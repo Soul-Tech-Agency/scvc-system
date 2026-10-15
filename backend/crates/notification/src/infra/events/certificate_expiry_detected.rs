@@ -34,7 +34,9 @@ impl EventSubscriber for CertificateExpiryDetectedSubscriber {
         &self,
         event: &EventEnvelope,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let payload: CertificateExpiryDetected = event.decode()?;
+        let payload: CertificateExpiryDetected = event
+            .decode()
+            .map_err(|_| "could not decode the CertificateExpiryDetected payload")?;
 
         let response = self
             .usecase

@@ -119,6 +119,7 @@ impl From<&MemberDetails> for MemberDetailsData {
 #[utoipa::path(
     post,
     path = "/members",
+    operation_id = "party_member_register",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     request_body = RegisterMemberBody,
@@ -156,6 +157,7 @@ pub async fn register(
 #[utoipa::path(
     get,
     path = "/members",
+    operation_id = "party_member_list",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
@@ -196,6 +198,7 @@ pub async fn list(
 #[utoipa::path(
     get,
     path = "/members/{id}",
+    operation_id = "party_member_get",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
@@ -227,6 +230,7 @@ pub async fn get(
 #[utoipa::path(
     patch,
     path = "/members/{id}",
+    operation_id = "party_member_update",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
@@ -267,6 +271,7 @@ pub async fn update(
 #[utoipa::path(
     delete,
     path = "/members/{id}",
+    operation_id = "party_member_remove",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
@@ -298,6 +303,7 @@ pub async fn remove(
 #[utoipa::path(
     post,
     path = "/members/{id}/purge",
+    operation_id = "party_member_purge",
     tag = "party",
     security(("session" = [])),
     params(

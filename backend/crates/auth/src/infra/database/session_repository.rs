@@ -171,6 +171,43 @@ impl SessionRepository for PgSessionRepository {
         Ok(true)
     }
 
+    async fn confirm_contact_change(
+        &self,
+        used_code: &LoginCode,
+        kept: Uuid,
+        ended_at: DateTime<Utc>,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<bool, RepositoryError> {
+        let used_at = used_code.used_at().unwrap_or(ended_at);
+        let mut tx = self.pool.begin().await?;
+        let used = sqlx::query(
+            "UPDATE auth.login_codes SET used_at = $2
+             WHERE id = $1 AND used_at IS NULL AND attempts <= $3 AND expires_at > $2",
+        )
+        .bind(used_code.id())
+        .bind(used_at)
+        .bind(MAX_ATTEMPTS)
+        .execute(&mut *tx)
+        .await?;
+        if used.rows_affected() != 1 {
+            return Ok(false);
+        }
+
+        sqlx::query(
+            "UPDATE auth.sessions SET ended_at = $3
+             WHERE user_id = $1 AND id <> $2 AND ended_at IS NULL",
+        )
+        .bind(used_code.user_id())
+        .bind(kept)
+        .bind(ended_at)
+        .execute(&mut *tx)
+        .await?;
+        outbox::enqueue(&mut tx, action, events).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
     async fn save(
         &self,
         session: &Session,
@@ -331,6 +368,199 @@ mod tests {
             outbox_types(&pool).await,
             ["ActionPerformed", "ActionPerformed", "UserConfirmed"]
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn confirming_a_contact_change_uses_the_code_and_ends_only_the_other_sessions(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgSessionRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        let kept = opened(&pool, user_id).await;
+        opened(&pool, user_id).await;
+        let stranger = opened(&pool, Uuid::now_v7()).await;
+        let mut code = issued_code(&pool, user_id).await;
+        accept(&mut code);
+        let confirmed = EventEnvelope::new(
+            &Caller::system(None),
+            &shared_kernel::events::ContactChangeConfirmed {
+                user_id,
+                channel: Channel::Email,
+                destination: code.destination().to_string(),
+            },
+        );
+        let before = outbox_types(&pool).await.len();
+
+        let done = repository
+            .confirm_contact_change(
+                &code,
+                kept.id(),
+                Utc::now(),
+                &action(code.id()),
+                &[confirmed],
+            )
+            .await
+            .unwrap();
+
+        assert!(done);
+        let active: Vec<Uuid> = repository
+            .all_active(user_id, Utc::now())
+            .await
+            .unwrap()
+            .iter()
+            .map(Session::id)
+            .collect();
+        assert_eq!(active, [kept.id()]);
+        assert!(
+            repository
+                .find_active(stranger.user_id(), stranger.id(), Utc::now())
+                .await
+                .unwrap()
+                .is_some()
+        );
+        let used_at: Option<DateTime<Utc>> =
+            sqlx::query_scalar("SELECT used_at FROM auth.login_codes WHERE id = $1")
+                .bind(code.id())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(used_at.is_some());
+        let types = outbox_types(&pool).await;
+        assert_eq!(types.len(), before + 2);
+        assert!(types.contains(&"ContactChangeConfirmed".to_string()));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_confirmations_at_once_use_the_code_and_publish_once(pool: PgPool) {
+        migrate(&pool).await;
+        let user_id = Uuid::now_v7();
+        let kept = opened(&pool, user_id).await;
+        let mut code = issued_code(&pool, user_id).await;
+        accept(&mut code);
+        let confirmed = EventEnvelope::new(
+            &Caller::system(None),
+            &shared_kernel::events::ContactChangeConfirmed {
+                user_id,
+                channel: Channel::Email,
+                destination: code.destination().to_string(),
+            },
+        );
+        let before = outbox_types(&pool).await.len();
+        let runs: Vec<_> = (0..2)
+            .map(|_| {
+                let repository = PgSessionRepository::new(pool.clone());
+                let (code, confirmed, kept) = (code.clone(), confirmed.clone(), kept.id());
+                tokio::spawn(async move {
+                    repository
+                        .confirm_contact_change(
+                            &code,
+                            kept,
+                            Utc::now(),
+                            &action(code.id()),
+                            &[confirmed],
+                        )
+                        .await
+                        .unwrap()
+                })
+            })
+            .collect();
+
+        let mut done = 0;
+        for run in runs {
+            if run.await.unwrap() {
+                done += 1;
+            }
+        }
+
+        assert_eq!(done, 1);
+        let types = outbox_types(&pool).await;
+        assert_eq!(types.len(), before + 2);
+        assert_eq!(
+            types
+                .iter()
+                .filter(|kind| kind.as_str() == "ContactChangeConfirmed")
+                .count(),
+            1
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn confirming_a_contact_change_keeps_the_end_time_of_sessions_already_ended(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgSessionRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        let kept = opened(&pool, user_id).await;
+        let earlier = opened(&pool, user_id).await;
+        let long_ago = Utc::now() - TimeDelta::days(3);
+        sqlx::query("UPDATE auth.sessions SET ended_at = $2 WHERE id = $1")
+            .bind(earlier.id())
+            .bind(long_ago)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut code = issued_code(&pool, user_id).await;
+        accept(&mut code);
+
+        assert!(
+            repository
+                .confirm_contact_change(&code, kept.id(), Utc::now(), &action(code.id()), &[])
+                .await
+                .unwrap()
+        );
+
+        let ended_at: Option<DateTime<Utc>> =
+            sqlx::query_scalar("SELECT ended_at FROM auth.sessions WHERE id = $1")
+                .bind(earlier.id())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            ended_at.map(|at| at.timestamp_micros()),
+            Some(long_ago.timestamp_micros())
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_used_code_confirms_no_contact_change_and_ends_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgSessionRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        let (kept, other) = (opened(&pool, user_id).await, opened(&pool, user_id).await);
+        let mut code = issued_code(&pool, user_id).await;
+        accept(&mut code);
+        assert!(
+            repository
+                .confirm_contact_change(&code, kept.id(), Utc::now(), &action(code.id()), &[])
+                .await
+                .unwrap()
+        );
+        let third = opened(&pool, user_id).await;
+        let before = outbox_types(&pool).await.len();
+
+        let again = repository
+            .confirm_contact_change(&code, kept.id(), Utc::now(), &action(code.id()), &[])
+            .await
+            .unwrap();
+
+        assert!(!again);
+        assert!(
+            repository
+                .find_active(user_id, third.id(), Utc::now())
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            repository
+                .find_active(user_id, other.id(), Utc::now())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(outbox_types(&pool).await.len(), before);
     }
 
     #[sqlx::test(migrations = false)]

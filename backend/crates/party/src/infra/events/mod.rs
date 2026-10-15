@@ -1,3 +1,4 @@
+mod contact_change_confirmed;
 mod user_confirmed;
 
 use std::sync::Arc;
@@ -5,15 +6,24 @@ use std::sync::Arc;
 use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
+use crate::application::usecases::user::apply_contact_change::ApplyContactChangeUseCase;
 use crate::application::usecases::user::confirm::ConfirmUserUseCase;
+use crate::infra::database::contact_change_repository::PgContactChangeRepository;
 use crate::infra::database::user_repository::PgUserRepository;
+use contact_change_confirmed::ContactChangeConfirmedSubscriber;
 use user_confirmed::UserConfirmedSubscriber;
 
 pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
-    let users = Arc::new(PgUserRepository::new(pool));
-    vec![Arc::new(UserConfirmedSubscriber::new(
-        ConfirmUserUseCase::new(users),
-    ))]
+    let users = Arc::new(PgUserRepository::new(pool.clone()));
+    let contact_changes = Arc::new(PgContactChangeRepository::new(pool));
+    vec![
+        Arc::new(UserConfirmedSubscriber::new(ConfirmUserUseCase::new(
+            users.clone(),
+        ))),
+        Arc::new(ContactChangeConfirmedSubscriber::new(
+            ApplyContactChangeUseCase::new(users, contact_changes),
+        )),
+    ]
 }
 
 #[cfg(test)]
@@ -31,7 +41,13 @@ mod tests {
             .map(|subscriber| (subscriber.name(), subscriber.event_type()))
             .collect();
 
-        assert_eq!(registered, [("party.UserConfirmed", "UserConfirmed")]);
+        assert_eq!(
+            registered,
+            [
+                ("party.UserConfirmed", "UserConfirmed"),
+                ("party.ContactChangeConfirmed", "ContactChangeConfirmed"),
+            ]
+        );
     }
 
     #[tokio::test]

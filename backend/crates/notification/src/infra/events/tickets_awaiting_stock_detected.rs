@@ -32,7 +32,9 @@ impl EventSubscriber for TicketsAwaitingStockDetectedSubscriber {
         &self,
         event: &EventEnvelope,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let payload: TicketsAwaitingStockDetected = event.decode()?;
+        let payload: TicketsAwaitingStockDetected = event
+            .decode()
+            .map_err(|_| "could not decode the TicketsAwaitingStockDetected payload")?;
 
         let response = self
             .usecase

@@ -188,6 +188,7 @@ pub struct PartnerListQuery {
 #[utoipa::path(
     post,
     path = "/partners",
+    operation_id = "party_partner_register",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     request_body = RegisterPartnerBody,
@@ -228,6 +229,7 @@ pub async fn register(
 #[utoipa::path(
     get,
     path = "/partners",
+    operation_id = "party_partner_list",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
@@ -270,6 +272,7 @@ pub async fn list(
 #[utoipa::path(
     get,
     path = "/partners/{id}",
+    operation_id = "party_partner_get",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
@@ -299,6 +302,7 @@ pub async fn get(
 #[utoipa::path(
     patch,
     path = "/partners/{id}",
+    operation_id = "party_partner_update",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
@@ -346,6 +350,7 @@ pub async fn update(
 #[utoipa::path(
     delete,
     path = "/partners/{id}",
+    operation_id = "party_partner_remove",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     params(
@@ -376,6 +381,7 @@ pub async fn remove(
 #[utoipa::path(
     post,
     path = "/partners/{id}/purge",
+    operation_id = "party_partner_purge",
     tag = "party",
     security(("session" = [])),
     params(

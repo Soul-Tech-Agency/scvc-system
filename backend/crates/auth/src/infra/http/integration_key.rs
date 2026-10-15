@@ -96,6 +96,7 @@ pub struct IntegrationKeyListBody {
 #[utoipa::path(
     post,
     path = "/integration-keys",
+    operation_id = "auth_integration_key_register",
     tag = "auth",
     security(("session" = [])),
     request_body = RegisterIntegrationKeyBody,
@@ -138,6 +139,7 @@ pub async fn register(
 #[utoipa::path(
     get,
     path = "/integration-keys",
+    operation_id = "auth_integration_key_list",
     tag = "auth",
     security(("session" = [])),
     params(PageQuery),
@@ -176,6 +178,7 @@ pub async fn list(
 #[utoipa::path(
     get,
     path = "/integration-keys/{id}",
+    operation_id = "auth_integration_key_get",
     tag = "auth",
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The key's id")),
@@ -203,6 +206,7 @@ pub async fn get(
 #[utoipa::path(
     patch,
     path = "/integration-keys/{id}",
+    operation_id = "auth_integration_key_update",
     tag = "auth",
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The key's id")),
@@ -244,6 +248,7 @@ pub async fn update(
 #[utoipa::path(
     delete,
     path = "/integration-keys/{id}",
+    operation_id = "auth_integration_key_remove",
     tag = "auth",
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The key's id")),

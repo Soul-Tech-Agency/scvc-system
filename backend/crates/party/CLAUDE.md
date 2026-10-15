@@ -221,6 +221,7 @@ Users and companies don't follow the standard routes, because they act on the lo
 - `GET /company` and each item of `GET /companies` carry `membership: { member_id, role, permissions }`, the calling user's membership (`null` for an integration key).
 - `GET /members` and `GET /members/{id}` embed each member's user `name`, `email`, and `phone`. The member writes answer the member without them.
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. In `PATCH /partners/{id}`, `address: null` and `state_registration: null` clear them.
+- `POST /me/contact-changes` takes `{ "email": ... }` or `{ "phone": ... }`; neither, both, or any other field answers 400 `bad_request`. It answers the pending change: `id`, `channel` (`email` or `whatsapp`), `destination` (normalized), and `created_at`. There is no route to read a pending change.
 - An update that changes nothing writes nothing and records no `ActionPerformed`.
 
 ## Errors
@@ -238,6 +239,8 @@ The codes this module answers besides the kernel's (see Errors in `backend/CLAUD
 | `user_not_found` | 422 | Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar primeiro. | member `register` with a contact of no confirmed user (see Member) |
 | `last_owner` | 422 | A companhia precisa ter pelo menos um dono. | a change that would leave a company without an owner: member `update`, `remove`, or `purge`, and user `remove` or `purge` |
 | `member_not_found` | 422 | Membro não encontrado. | the `Company` entity's guard for a member it doesn't hold; the usecases answer 404 `not_found` before reaching it |
+| `contact_unchanged` | 422 | Este já é o seu contato atual. | `request_contact_change` with the user's current e-mail or phone |
+| `contact_in_use` | 422 | Este e-mail ou telefone já está em uso por outra conta. | `request_contact_change` with the e-mail or phone of another user not removed (unconfirmed ones included) |
 
 The 409 answers carry no `field`. Two requests at the same time can still get the kernel's generic 409 `conflict` from the database's unique index.
 
@@ -327,7 +330,7 @@ All tables live in the `party` schema (see Migrations in `backend/CLAUDE.md`) an
 | Table | Description |
 |---|---|
 | `party.users` | users |
-| `party.contact_changes` | pending contact changes; unique `(user_id, channel)` |
+| `party.contact_changes` | pending contact changes; unique `(user_id, channel)`, so a new request replaces the pending one (an upsert); `user_id` references `party.users` with `ON DELETE CASCADE`, so purging a user deletes their pending changes |
 | `party.companies` | companies; `kind` restricted by a `CHECK` constraint to the `CompanyKind` values |
 | `party.company_purge_requests` | purge requests; a partial unique index on `company_id` among the requests `awaiting_code`, `scheduled`, or `exporting`; `CHECK` constraints tying `purge_at` and `canceled_by` to the status; an index on `purge_at` among the `scheduled` ones, for the job |
 | `party.members` | links between users and companies |

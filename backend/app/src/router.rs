@@ -31,6 +31,7 @@ pub struct HealthData {
 #[utoipa::path(
     get,
     path = "/health",
+    operation_id = "app_health_get",
     tag = "app",
     responses(
         (status = 200, description = "The API and its database answer", body = HealthBody),
@@ -59,6 +60,7 @@ pub struct PermissionsBody {
 #[utoipa::path(
     get,
     path = "/permissions",
+    operation_id = "app_permission_list",
     tag = "app",
     security(("session" = [])),
     responses(
@@ -1823,6 +1825,466 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(requests_with_ip_or_user, 0);
+    }
+
+    fn code_in(message: &notification::Message) -> String {
+        message
+            .body
+            .split_whitespace()
+            .find(|word| word.len() == 6 && word.bytes().all(|byte| byte.is_ascii_digit()))
+            .unwrap()
+            .to_string()
+    }
+
+    async fn log_in_by_phone(api: &Running) -> String {
+        let (status, _, _) = api
+            .call(
+                "POST",
+                "/auth/codes",
+                None,
+                None,
+                Some(json!({ "contact": "(14) 95555-5555" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let code = code_in(api.sent_with("login_code").await.last().unwrap());
+        let (status, headers, body) = api
+            .call(
+                "POST",
+                "/auth/sessions",
+                None,
+                None,
+                Some(json!({ "contact": "(14) 95555-5555", "code": code })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        session_cookie(&headers)
+    }
+
+    async fn ask_contact_change(api: &Running, token: &str, body: Value) -> Value {
+        let stale_company = Uuid::now_v7().to_string();
+        let (status, _, answer) = api
+            .call(
+                "POST",
+                "/me/contact-changes",
+                Some(token),
+                Some(&stale_company),
+                Some(body),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+        answer
+    }
+
+    async fn confirm_contact_change(
+        api: &Running,
+        token: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        let (status, _, answer) = api
+            .call(
+                "POST",
+                "/auth/contact-changes",
+                Some(token),
+                None,
+                Some(body),
+            )
+            .await;
+        (status, answer)
+    }
+
+    async fn email_of_me(api: &Running, token: &str) -> Value {
+        api.dispatcher.deliver_pending().await;
+        let (status, _, me) = api.call("GET", "/me", Some(token), None, None).await;
+        assert_eq!(status, StatusCode::OK, "{me}");
+        me["data"]["email"].clone()
+    }
+
+    #[sqlx::test]
+    async fn ac1_ac5_ac10_an_email_change_takes_effect_only_after_the_code_sent_to_it(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let other_device = log_in_by_phone(&api).await;
+
+        let pending =
+            ask_contact_change(&api, &token, json!({ "email": "nova@example.com" })).await;
+
+        assert_eq!(pending["data"]["channel"], "email");
+        assert_eq!(pending["data"]["destination"], "nova@example.com");
+        assert_eq!(email_of_me(&api, &token).await, "dora@example.com");
+        let sent = api.sent_with("contact_change_code").await;
+        assert_eq!(sent.len(), 1);
+        let code = code_in(&sent[0]);
+        assert_eq!(sent[0].channel.as_str(), "email");
+        assert_eq!(sent[0].destination, "nova@example.com");
+        assert_eq!(
+            sent[0].subject.as_deref(),
+            Some(format!("Confirme seu novo e-mail: {code}").as_str())
+        );
+
+        let (status, confirmed) = confirm_contact_change(
+            &api,
+            &token,
+            json!({ "email": "nova@example.com", "code": code }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK, "{confirmed}");
+        assert_eq!(email_of_me(&api, &token).await, "nova@example.com");
+        let (ended, _, _) = api
+            .call("GET", "/me", Some(&other_device), None, None)
+            .await;
+        assert_eq!(ended, StatusCode::UNAUTHORIZED);
+        let pending_changes: i64 = sqlx::query_scalar("SELECT count(*) FROM party.contact_changes")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(pending_changes, 0);
+
+        sqlx::query("UPDATE auth.login_codes SET created_at = created_at - interval '2 minutes'")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        let logins_before = api.sent_with("login_code").await.len();
+        for contact in ["nova@example.com", "dora@example.com"] {
+            let (status, _, body) = api
+                .call(
+                    "POST",
+                    "/auth/codes",
+                    None,
+                    None,
+                    Some(json!({ "contact": contact })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::ACCEPTED);
+            assert_eq!(body, json!({ "data": { "status": "accepted" } }));
+        }
+        let logins = api.sent_with("login_code").await;
+        assert_eq!(logins.len(), logins_before + 1);
+        assert_eq!(logins.last().unwrap().destination, "nova@example.com");
+    }
+
+    #[sqlx::test]
+    async fn ac11_the_request_the_confirmation_and_the_change_are_audited_without_the_code(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        ask_contact_change(&api, &token, json!({ "email": "nova@example.com" })).await;
+        let code = code_in(&api.sent_with("contact_change_code").await[0]);
+        let (status, _) = confirm_contact_change(
+            &api,
+            &token,
+            json!({ "email": "nova@example.com", "code": code }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        api.dispatcher.deliver_pending().await;
+        api.dispatcher.deliver_pending().await;
+
+        let records: Vec<Value> = sqlx::query_scalar(
+            "SELECT jsonb_build_object(
+                      'action', action, 'company_id', company_id, 'before', before,
+                      'after', after, 'personal_fields', to_jsonb(personal_fields),
+                      'subject_ids', to_jsonb(subject_ids))
+             FROM audit.change_records
+             WHERE action IN ('party.contact_change.register',
+                              'auth.login_code.confirm_contact_change',
+                              'party.user.change_contact')
+             ORDER BY occurred_at, id",
+        )
+        .fetch_all(&api.pool)
+        .await
+        .unwrap();
+        let actions: Vec<&str> = records
+            .iter()
+            .map(|record| record["action"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                "party.contact_change.register",
+                "auth.login_code.confirm_contact_change",
+                "party.user.change_contact",
+            ]
+        );
+        assert_eq!(records[0]["after"]["destination"], "nova@example.com");
+        assert_eq!(records[0]["personal_fields"], json!(["/destination"]));
+        assert_eq!(records[1]["after"]["destination"], "nova@example.com");
+        assert_eq!(records[1]["personal_fields"], json!(["/destination"]));
+        assert_eq!(records[2]["before"]["email"], "dora@example.com");
+        assert_eq!(records[2]["after"]["email"], "nova@example.com");
+        assert_eq!(
+            records[2]["personal_fields"],
+            json!(["/name", "/email", "/phone", "/document"])
+        );
+        let user_id = records[2]["subject_ids"][0].clone();
+        for record in &records {
+            assert_eq!(record["company_id"], Value::Null);
+            assert_eq!(record["subject_ids"], json!([user_id]));
+        }
+        let audited: Vec<String> = sqlx::query_scalar(
+            "SELECT row_to_json(r)::text FROM audit.change_records r
+             UNION ALL SELECT row_to_json(r)::text FROM audit.request_records r
+             UNION ALL SELECT row_to_json(d)::text FROM notification.deliveries d",
+        )
+        .fetch_all(&api.pool)
+        .await
+        .unwrap();
+        for text in audited {
+            assert!(!text.contains(&code), "{text}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn ac2_a_new_phone_gets_its_code_by_whatsapp(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+
+        let pending = ask_contact_change(&api, &token, json!({ "phone": "(14) 97777-6666" })).await;
+
+        assert_eq!(pending["data"]["channel"], "whatsapp");
+        assert_eq!(pending["data"]["destination"], "+5514977776666");
+        let sent = api.sent_with("contact_change_code").await;
+        assert_eq!(sent.len(), 1);
+        let code = code_in(&sent[0]);
+        assert_eq!(sent[0].channel.as_str(), "whatsapp");
+        assert_eq!(sent[0].destination, "+5514977776666");
+        assert_eq!(
+            sent[0].body,
+            format!(
+                "{code} é o seu código para confirmar este número na sua conta do Safra. Vale por 10 minutos. Não compartilhe este código."
+            )
+        );
+        let (status, _) = confirm_contact_change(
+            &api,
+            &token,
+            json!({ "phone": "(14) 97777-6666", "code": code }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        api.dispatcher.deliver_pending().await;
+        let (_, _, me) = api.call("GET", "/me", Some(&token), None, None).await;
+        assert_eq!(me["data"]["phone"], "+5514977776666");
+        assert_eq!(me["data"]["email"], "dora@example.com");
+    }
+
+    #[sqlx::test]
+    async fn ac8_only_the_code_of_the_last_request_works(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        ask_contact_change(&api, &token, json!({ "email": "primeira@example.com" })).await;
+        ask_contact_change(&api, &token, json!({ "email": "segunda@example.com" })).await;
+        let sent = api.sent_with("contact_change_code").await;
+        assert_eq!(sent.len(), 2);
+        let first = sent
+            .iter()
+            .find(|message| message.destination == "primeira@example.com")
+            .unwrap();
+        let second = sent
+            .iter()
+            .find(|message| message.destination == "segunda@example.com")
+            .unwrap();
+
+        let (stale, error) = confirm_contact_change(
+            &api,
+            &token,
+            json!({ "email": "primeira@example.com", "code": code_in(first) }),
+        )
+        .await;
+        let (status, _) = confirm_contact_change(
+            &api,
+            &token,
+            json!({ "email": "segunda@example.com", "code": code_in(second) }),
+        )
+        .await;
+
+        assert_eq!(stale, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["error"]["code"], "invalid_code");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(email_of_me(&api, &token).await, "segunda@example.com");
+    }
+
+    #[sqlx::test]
+    async fn ac9_a_contact_taken_before_the_confirmation_is_dropped(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        ask_contact_change(&api, &token, json!({ "email": "ana@example.com" })).await;
+        let code = code_in(&api.sent_with("contact_change_code").await[0]);
+        confirmed_user_ana(&api).await;
+
+        let (status, _) = confirm_contact_change(
+            &api,
+            &token,
+            json!({ "email": "ana@example.com", "code": code }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(email_of_me(&api, &token).await, "dora@example.com");
+        let (pending, dropped): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM party.contact_changes),
+                    (SELECT count(*) FROM outbox.events
+                     WHERE event_type = 'ActionPerformed'
+                       AND payload->'payload'->>'action' = 'party.contact_change.remove')
+                    + (SELECT count(*) FROM audit.change_records
+                       WHERE action = 'party.contact_change.remove')",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!((pending, dropped), (0, 1));
+    }
+
+    #[sqlx::test]
+    async fn ac12_a_second_request_within_a_minute_sends_no_second_code(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+
+        ask_contact_change(&api, &token, json!({ "email": "nova@example.com" })).await;
+        ask_contact_change(&api, &token, json!({ "email": "nova@example.com" })).await;
+
+        assert_eq!(api.sent_with("contact_change_code").await.len(), 1);
+    }
+
+    #[sqlx::test]
+    async fn ac12_a_sixth_code_within_an_hour_for_the_same_contact_is_not_sent(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+
+        for sent in 1..=5 {
+            ask_contact_change(&api, &token, json!({ "email": "nova@example.com" })).await;
+            assert_eq!(api.sent_with("contact_change_code").await.len(), sent);
+            sqlx::query(
+                "UPDATE auth.login_codes SET created_at = created_at - interval '2 minutes'",
+            )
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        }
+        let answer = ask_contact_change(&api, &token, json!({ "email": "nova@example.com" })).await;
+
+        assert_eq!(answer["data"]["destination"], "nova@example.com");
+        assert_eq!(api.sent_with("contact_change_code").await.len(), 5);
+        let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM party.contact_changes")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(pending, 1);
+    }
+
+    #[sqlx::test]
+    async fn the_contact_change_routes_need_an_allowed_origin_with_the_cookie(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let attempt = |uri: &'static str, origin: Option<&'static str>, body: Value| {
+            let mut builder = Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header("content-type", "application/json")
+                .header("cookie", format!("session={token}"));
+            if let Some(origin) = origin {
+                builder = builder.header("origin", origin);
+            }
+            builder.body(Body::from(body.to_string())).unwrap()
+        };
+
+        for (uri, body) in [
+            (
+                "/me/contact-changes",
+                json!({ "email": "nova@example.com" }),
+            ),
+            (
+                "/auth/contact-changes",
+                json!({ "email": "nova@example.com", "code": "123456" }),
+            ),
+        ] {
+            for origin in [None, Some("https://evil.example.com")] {
+                let response = api
+                    .router
+                    .clone()
+                    .oneshot(attempt(uri, origin, body.clone()))
+                    .await
+                    .unwrap();
+
+                assert_eq!(response.status(), StatusCode::FORBIDDEN, "{uri}");
+            }
+        }
+
+        let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM party.contact_changes")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(pending, 0);
+        let allowed = api
+            .router
+            .clone()
+            .oneshot(attempt(
+                "/me/contact-changes",
+                Some("https://app.example.com"),
+                json!({ "email": "nova@example.com" }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(allowed.status(), StatusCode::ACCEPTED);
+    }
+
+    #[sqlx::test]
+    async fn every_subscriber_fails_an_undecodable_payload_without_showing_its_values(
+        pool: PgPool,
+    ) {
+        let config = config(Environment::Production);
+        let subscribers = crate::subscribers(&pool, &config, Arc::new(SentMessages::default()));
+        let marker = "LEAK-5f3c9a1e-7b2d";
+        let keys = [
+            "id",
+            "user_id",
+            "company_id",
+            "partner_id",
+            "member_id",
+            "requested_by",
+            "purge_request_id",
+            "owner_ids",
+            "channel",
+            "purpose",
+            "destination",
+            "email",
+            "phone",
+            "name",
+            "code",
+            "expires_at",
+            "occurred_at",
+            "purge_at",
+            "confirmation_channel",
+        ];
+        let object: serde_json::Map<String, Value> = keys
+            .iter()
+            .map(|key| (key.to_string(), json!(marker)))
+            .collect();
+
+        assert!(subscribers.len() >= 20);
+        for subscriber in subscribers {
+            for payload in [json!(marker), Value::Object(object.clone())] {
+                let mut envelope = shared_kernel::events::EventEnvelope::new(
+                    &Caller::system(None),
+                    &shared_kernel::events::UserConfirmed {
+                        user_id: Uuid::now_v7(),
+                    },
+                );
+                envelope.event_type = subscriber.event_type().to_string();
+                envelope.payload = payload;
+
+                let error = subscriber
+                    .handle(&envelope)
+                    .await
+                    .expect_err(subscriber.name())
+                    .to_string();
+
+                assert!(!error.contains(marker), "{}: {error}", subscriber.name());
+            }
+        }
     }
 
     #[sqlx::test]

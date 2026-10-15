@@ -98,6 +98,7 @@ fn current_of(current: Option<Extension<CurrentSession>>) -> Option<Uuid> {
 #[utoipa::path(
     post,
     path = "/auth/sessions",
+    operation_id = "auth_session_register",
     tag = "auth",
     request_body(
         content = RegisterSessionBody,
@@ -151,6 +152,7 @@ pub async fn register(
 #[utoipa::path(
     get,
     path = "/auth/sessions",
+    operation_id = "auth_session_list",
     tag = "auth",
     security(("session" = [])),
     params(PageQuery),
@@ -195,6 +197,7 @@ pub async fn list(
 #[utoipa::path(
     delete,
     path = "/auth/sessions/current",
+    operation_id = "auth_session_remove_current",
     tag = "auth",
     security(("session" = [])),
     responses(
@@ -231,6 +234,7 @@ pub async fn remove_current(
 #[utoipa::path(
     delete,
     path = "/auth/sessions/{id}",
+    operation_id = "auth_session_remove",
     tag = "auth",
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The session's id")),
@@ -269,6 +273,7 @@ pub async fn remove(
 #[utoipa::path(
     delete,
     path = "/auth/sessions",
+    operation_id = "auth_session_remove_all",
     tag = "auth",
     security(("session" = [])),
     responses(

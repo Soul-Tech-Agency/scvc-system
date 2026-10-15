@@ -13,6 +13,7 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::repositories::traits::company_repository::CompanyRepository;
+use crate::application::repositories::traits::contact_change_repository::ContactChangeRepository;
 use crate::application::repositories::traits::member_repository::MemberRepository;
 use crate::application::repositories::traits::partner_repository::PartnerRepository;
 use crate::application::repositories::traits::user_repository::UserRepository;
@@ -37,8 +38,10 @@ use crate::application::usecases::user::get::GetUserUseCase;
 use crate::application::usecases::user::purge::PurgeUserUseCase;
 use crate::application::usecases::user::register::RegisterUserUseCase;
 use crate::application::usecases::user::remove::RemoveUserUseCase;
+use crate::application::usecases::user::request_contact_change::RequestContactChangeUseCase;
 use crate::application::usecases::user::update::UpdateUserUseCase;
 use crate::infra::database::company_repository::PgCompanyRepository;
+use crate::infra::database::contact_change_repository::PgContactChangeRepository;
 use crate::infra::database::member_repository::PgMemberRepository;
 use crate::infra::database::partner_repository::PgPartnerRepository;
 use crate::infra::database::user_repository::PgUserRepository;
@@ -49,6 +52,7 @@ struct UseCases {
     update_user: UpdateUserUseCase,
     remove_user: RemoveUserUseCase,
     purge_user: PurgeUserUseCase,
+    request_contact_change: RequestContactChangeUseCase,
     register_company: RegisterCompanyUseCase,
     list_companies: ListCompaniesUseCase,
     get_company: GetCompanyUseCase,
@@ -73,6 +77,8 @@ type PartyState = axum::extract::State<Arc<UseCases>>;
 pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
     let users: Arc<dyn UserRepository> = Arc::new(PgUserRepository::new(pool.clone()));
     let companies: Arc<dyn CompanyRepository> = Arc::new(PgCompanyRepository::new(pool.clone()));
+    let contact_changes: Arc<dyn ContactChangeRepository> =
+        Arc::new(PgContactChangeRepository::new(pool.clone()));
     let members: Arc<dyn MemberRepository> = Arc::new(PgMemberRepository::new(pool.clone()));
     let partners: Arc<dyn PartnerRepository> = Arc::new(PgPartnerRepository::new(pool));
 
@@ -82,6 +88,7 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         update_user: UpdateUserUseCase::new(users.clone()),
         remove_user: RemoveUserUseCase::new(users.clone(), companies.clone()),
         purge_user: PurgeUserUseCase::new(users.clone(), companies.clone()),
+        request_contact_change: RequestContactChangeUseCase::new(users.clone(), contact_changes),
         register_company: RegisterCompanyUseCase::new(users.clone(), companies.clone()),
         list_companies: ListCompaniesUseCase::new(companies.clone()),
         get_company: GetCompanyUseCase::new(companies.clone()),
@@ -112,6 +119,7 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
             get(user::get).patch(user::update).delete(user::remove),
         )
         .route("/me/purge", post(user::purge))
+        .route("/me/contact-changes", post(user::request_contact_change))
         .route("/companies", post(company::register).get(company::list))
         .route(
             "/company",
@@ -146,6 +154,7 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         user::update,
         user::remove,
         user::purge,
+        user::request_contact_change,
         company::register,
         company::list,
         company::get,
@@ -173,6 +182,11 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         user::UpdateUserBody,
         user::UserData,
         user::UserBody,
+        user::NewEmailBody,
+        user::NewPhoneBody,
+        user::RequestContactChangeBody,
+        user::ContactChangeData,
+        user::ContactChangeBody,
         company::RegisterCompanyBody,
         company::UpdateCompanyBody,
         company::MembershipData,
@@ -1858,7 +1872,7 @@ mod tests {
     async fn every_documented_operation_is_routed() {
         let operations = documented_operations();
 
-        assert_eq!(operations.len(), 22);
+        assert_eq!(operations.len(), 23);
         for (method, path) in operations {
             let status = status_without_credentials(&method, &path).await;
             assert!(
@@ -2066,6 +2080,168 @@ mod tests {
         assert_eq!(me["data"]["email"], "bruno@example.com");
         assert_eq!(current["data"]["name"], company.name());
         assert_eq!(stored["data"]["name"], "João");
+    }
+
+    async fn contact_change(pool: &PgPool, who: As, body: Value) -> (StatusCode, Value) {
+        send(pool, who, Method::POST, "/me/contact-changes", Some(body)).await
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac1_a_contact_change_answers_202_and_the_profile_keeps_the_old_email(pool: PgPool) {
+        migrate(&pool).await;
+        let (_, ana, _) = seed(&pool).await;
+
+        let (status, body) = contact_change(
+            &pool,
+            As::User(ana.id()),
+            json!({ "email": " Nova@Example.com " }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        assert_eq!(body["data"]["channel"], "email");
+        assert_eq!(body["data"]["destination"], "nova@example.com");
+        assert!(body["data"]["id"].is_string());
+        assert!(body["data"]["created_at"].is_string());
+        let (_, me) = send(&pool, As::User(ana.id()), Method::GET, "/me", None).await;
+        assert_eq!(me["data"]["email"], "ana@example.com");
+        let requested = outbox_payloads(&pool, "ContactChangeRequested").await;
+        assert_eq!(requested.len(), 1);
+        let payload = &requested[0]["payload"];
+        assert_eq!(payload["user_id"], ana.id().to_string());
+        assert_eq!(payload["channel"], "email");
+        assert_eq!(payload["destination"], "nova@example.com");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac2_a_phone_change_goes_by_whatsapp(pool: PgPool) {
+        migrate(&pool).await;
+        let (_, ana, _) = seed(&pool).await;
+
+        let (status, body) = contact_change(
+            &pool,
+            As::User(ana.id()),
+            json!({ "phone": "(14) 97777-6666" }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        assert_eq!(body["data"]["channel"], "whatsapp");
+        assert_eq!(body["data"]["destination"], "+5514977776666");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac3_the_contact_of_another_user_answers_422_and_publishes_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana, _) = seed(&pool).await;
+
+        let (status, body) = contact_change(
+            &pool,
+            As::User(ana.id()),
+            json!({ "email": owner.email().as_str() }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "contact_in_use");
+        assert_eq!(
+            body["error"]["message"],
+            "Este e-mail ou telefone já está em uso por outra conta."
+        );
+        assert!(body["error"]["field"].is_null());
+        assert!(
+            outbox_payloads(&pool, "ContactChangeRequested")
+                .await
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac4_the_current_contact_answers_422_contact_unchanged(pool: PgPool) {
+        migrate(&pool).await;
+        let (_, ana, _) = seed(&pool).await;
+
+        for body in [
+            json!({ "email": "ana@example.com" }),
+            json!({ "phone": "(14) 99999-9999" }),
+        ] {
+            let (status, error) = contact_change(&pool, As::User(ana.id()), body).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(error["error"]["code"], "contact_unchanged");
+            assert_eq!(error["error"]["message"], "Este já é o seu contato atual.");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_contact_change_takes_exactly_one_of_email_or_phone(pool: PgPool) {
+        migrate(&pool).await;
+        let (_, ana, _) = seed(&pool).await;
+
+        for body in [
+            json!({}),
+            json!({ "email": "nova@example.com", "phone": "(14) 97777-6666" }),
+            json!({ "email": "nova@example.com", "name": "Ana" }),
+            json!({ "contact": "nova@example.com" }),
+        ] {
+            let (status, error) = contact_change(&pool, As::User(ana.id()), body.clone()).await;
+
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(error["error"]["code"], "bad_request");
+        }
+        assert!(
+            outbox_payloads(&pool, "ContactChangeRequested")
+                .await
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_invalid_new_contact_answers_422_on_its_field(pool: PgPool) {
+        migrate(&pool).await;
+        let (_, ana, _) = seed(&pool).await;
+
+        assert_invalid_field(
+            contact_change(
+                &pool,
+                As::User(ana.id()),
+                json!({ "email": "nova\u{0}@example.com" }),
+            )
+            .await,
+            "email",
+        );
+        assert_invalid_field(
+            contact_change(
+                &pool,
+                As::User(ana.id()),
+                json!({ "email": format!("{}@example.com", "a".repeat(250)) }),
+            )
+            .await,
+            "email",
+        );
+        assert_invalid_field(
+            contact_change(
+                &pool,
+                As::User(ana.id()),
+                json!({ "phone": "(14) 9\n7777-6666" }),
+            )
+            .await,
+            "phone",
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_contact_change_is_only_for_a_logged_in_user(pool: PgPool) {
+        migrate(&pool).await;
+        let (_, _, company) = seed(&pool).await;
+        let body = json!({ "email": "nova@example.com" });
+
+        let (anonymous, _) = contact_change(&pool, As::Anonymous, body.clone()).await;
+        let (key, _) =
+            contact_change(&pool, As::Key(Uuid::now_v7(), company.id(), &[]), body).await;
+
+        assert_eq!(anonymous, StatusCode::UNAUTHORIZED);
+        assert_eq!(key, StatusCode::FORBIDDEN);
     }
 
     fn party_spec() -> Value {

@@ -23,6 +23,7 @@ use crate::application::usecases::integration_key::list::ListIntegrationKeysUseC
 use crate::application::usecases::integration_key::register::RegisterIntegrationKeyUseCase;
 use crate::application::usecases::integration_key::remove::RemoveIntegrationKeyUseCase;
 use crate::application::usecases::integration_key::update::UpdateIntegrationKeyUseCase;
+use crate::application::usecases::login_code::confirm_contact_change::ConfirmContactChangeUseCase;
 use crate::application::usecases::login_code::register::RegisterLoginCodeUseCase;
 use crate::application::usecases::session::list::ListSessionsUseCase;
 use crate::application::usecases::session::register::RegisterSessionUseCase;
@@ -50,6 +51,7 @@ pub struct PageQuery {
 struct UseCases {
     settings: Settings,
     register_login_code: RegisterLoginCodeUseCase,
+    confirm_contact_change: ConfirmContactChangeUseCase,
     register_session: RegisterSessionUseCase,
     list_sessions: ListSessionsUseCase,
     remove_session: RemoveSessionUseCase,
@@ -80,6 +82,11 @@ pub fn router(
             user_directory.clone(),
             settings.code_secret.clone(),
         ),
+        confirm_contact_change: ConfirmContactChangeUseCase::new(
+            login_codes.clone(),
+            sessions.clone(),
+            settings.code_secret.clone(),
+        ),
         register_session: RegisterSessionUseCase::new(
             login_codes,
             sessions.clone(),
@@ -102,6 +109,10 @@ pub fn router(
 
     Router::new()
         .route("/auth/codes", post(login_code::register))
+        .route(
+            "/auth/contact-changes",
+            post(login_code::confirm_contact_change),
+        )
         .route(
             "/auth/sessions",
             post(session::register)
@@ -127,6 +138,7 @@ pub fn router(
 #[openapi(
     paths(
         login_code::register,
+        login_code::confirm_contact_change,
         session::register,
         session::list,
         session::remove_current,
@@ -142,6 +154,12 @@ pub fn router(
         login_code::RegisterLoginCodeBody,
         login_code::CodeRequestedData,
         login_code::CodeRequestedBody,
+        login_code::ConfirmEmailBody,
+        login_code::ConfirmPhoneBody,
+        login_code::ConfirmContactChangeBody,
+        login_code::ConfirmedContactChangeData,
+        login_code::ConfirmedContactChangeBody,
+        shared_kernel::value_objects::Channel,
         session::RegisterSessionBody,
         session::SessionData,
         session::SessionBody,
@@ -1082,6 +1100,377 @@ mod tests {
             assert!(!text.contains("token"));
             assert!(!text.contains("hash"));
         }
+    }
+
+    async fn contact_change_code_sent(pool: &PgPool, user_id: Uuid, new_email: &str) -> String {
+        let settings = Settings {
+            code_secret: CodeSecret::new(&[7; 32]).unwrap(),
+            log_codes: false,
+        };
+        let subscriber = crate::infra::events::subscribers(pool.clone(), settings)
+            .into_iter()
+            .find(|subscriber| subscriber.name() == "auth.ContactChangeRequested")
+            .unwrap();
+        subscriber
+            .handle(&shared_kernel::events::EventEnvelope::new(
+                &Caller::system(None),
+                &shared_kernel::events::ContactChangeRequested {
+                    user_id,
+                    channel: shared_kernel::value_objects::Channel::Email,
+                    destination: new_email.to_string(),
+                },
+            ))
+            .await
+            .unwrap();
+        last_code(pool, new_email).await
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac5_the_right_code_answers_200_and_ends_only_the_other_sessions(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (current, _) = logged_in(&pool, &app, "ana@example.com").await;
+        let (other, _) = logged_in(&pool, &app, "+5514999999999").await;
+        let current_id = authenticate_session(&pool, &current)
+            .await
+            .unwrap()
+            .unwrap()
+            .session_id;
+        let code = contact_change_code_sent(&pool, user.id, "nova@example.com").await;
+
+        let reply = send(
+            &app,
+            As::User(user.id, Some(current_id)),
+            Method::POST,
+            "/auth/contact-changes",
+            Some(json!({ "email": "Nova@Example.com", "code": code })),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        assert_eq!(
+            reply.body,
+            json!({ "data": { "channel": "email", "destination": "nova@example.com" } })
+        );
+        assert!(reply.cookie.is_none());
+        assert!(
+            authenticate_session(&pool, &current)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(authenticate_session(&pool, &other).await.unwrap().is_none());
+        let confirmed: Value = sqlx::query_scalar(
+            "SELECT payload->'payload' FROM outbox.events WHERE event_type = 'ContactChangeConfirmed'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            confirmed,
+            json!({ "user_id": user.id, "channel": "email", "destination": "nova@example.com" })
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac6_a_wrong_code_answers_422_invalid_code_and_ends_no_session(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (current, _) = logged_in(&pool, &app, "ana@example.com").await;
+        let (other, _) = logged_in(&pool, &app, "+5514999999999").await;
+        let current_id = authenticate_session(&pool, &current)
+            .await
+            .unwrap()
+            .unwrap()
+            .session_id;
+        let code = contact_change_code_sent(&pool, user.id, "nova@example.com").await;
+        let wrong = if code == "000000" { "111111" } else { "000000" };
+
+        let reply = send(
+            &app,
+            As::User(user.id, Some(current_id)),
+            Method::POST,
+            "/auth/contact-changes",
+            Some(json!({ "email": "nova@example.com", "code": wrong })),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.body["error"]["code"], "invalid_code");
+        assert!(authenticate_session(&pool, &other).await.unwrap().is_some());
+        let confirmed: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'ContactChangeConfirmed'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(confirmed, 0);
+    }
+
+    async fn contact_change_session(pool: &PgPool, app: &Router) -> (Uuid, String) {
+        let (token, _) = logged_in(pool, app, "ana@example.com").await;
+        let (other, _) = logged_in(pool, app, "+5514999999999").await;
+        let current_id = authenticate_session(pool, &token)
+            .await
+            .unwrap()
+            .unwrap()
+            .session_id;
+        (current_id, other)
+    }
+
+    async fn confirmed_events(pool: &PgPool) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'ContactChangeConfirmed'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac6_after_five_wrong_tries_even_the_right_code_answers_invalid_code(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (current_id, other) = contact_change_session(&pool, &app).await;
+        let code = contact_change_code_sent(&pool, user.id, "nova@example.com").await;
+        let wrong = if code == "000000" { "111111" } else { "000000" };
+
+        for _ in 0..5 {
+            let reply = send(
+                &app,
+                As::User(user.id, Some(current_id)),
+                Method::POST,
+                "/auth/contact-changes",
+                Some(json!({ "email": "nova@example.com", "code": wrong })),
+            )
+            .await;
+            assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(reply.body["error"]["code"], "invalid_code");
+        }
+        let right = send(
+            &app,
+            As::User(user.id, Some(current_id)),
+            Method::POST,
+            "/auth/contact-changes",
+            Some(json!({ "email": "nova@example.com", "code": code })),
+        )
+        .await;
+
+        assert_eq!(right.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(right.body["error"]["code"], "invalid_code");
+        assert!(authenticate_session(&pool, &other).await.unwrap().is_some());
+        assert_eq!(confirmed_events(&pool).await, 0);
+        let attempts: i16 = sqlx::query_scalar(
+            "SELECT attempts FROM auth.login_codes WHERE purpose = 'contact_change'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(attempts, 5);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac6_an_expired_code_answers_invalid_code_and_ends_no_session(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (current_id, other) = contact_change_session(&pool, &app).await;
+        let code = contact_change_code_sent(&pool, user.id, "nova@example.com").await;
+        sqlx::query(
+            "UPDATE auth.login_codes
+             SET created_at = created_at - interval '11 minutes',
+                 expires_at = expires_at - interval '11 minutes'
+             WHERE purpose = 'contact_change'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let reply = send(
+            &app,
+            As::User(user.id, Some(current_id)),
+            Method::POST,
+            "/auth/contact-changes",
+            Some(json!({ "email": "nova@example.com", "code": code })),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.body["error"]["code"], "invalid_code");
+        assert!(authenticate_session(&pool, &other).await.unwrap().is_some());
+        assert_eq!(confirmed_events(&pool).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_confirmed_code_works_only_once(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (current_id, _) = contact_change_session(&pool, &app).await;
+        let code = contact_change_code_sent(&pool, user.id, "nova@example.com").await;
+        let body = || Some(json!({ "email": "nova@example.com", "code": code }));
+        let first = send(
+            &app,
+            As::User(user.id, Some(current_id)),
+            Method::POST,
+            "/auth/contact-changes",
+            body(),
+        )
+        .await;
+
+        let again = send(
+            &app,
+            As::User(user.id, Some(current_id)),
+            Method::POST,
+            "/auth/contact-changes",
+            body(),
+        )
+        .await;
+
+        assert_eq!(first.status, StatusCode::OK);
+        assert_eq!(again.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(again.body["error"]["code"], "invalid_code");
+        assert_eq!(confirmed_events(&pool).await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_code_of_another_user_does_not_confirm_my_contact_change(pool: PgPool) {
+        migrate(&pool).await;
+        let (user, stranger) = (
+            directory_user("ana@example.com", "+5514999999999", true),
+            directory_user("bruno@example.com", "+5514988888888", true),
+        );
+        let app = app(&pool, vec![user.clone(), stranger.clone()]);
+        let code = contact_change_code_sent(&pool, stranger.id, "nova@example.com").await;
+
+        let reply = send(
+            &app,
+            As::User(user.id, Some(Uuid::now_v7())),
+            Method::POST,
+            "/auth/contact-changes",
+            Some(json!({ "email": "nova@example.com", "code": code })),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.body["error"]["code"], "invalid_code");
+        assert_eq!(confirmed_events(&pool).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac7_a_contact_change_code_never_opens_a_session(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let code = contact_change_code_sent(&pool, user.id, "nova@example.com").await;
+
+        let reply = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/sessions",
+            Some(json!({ "contact": "ana@example.com", "code": code })),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.body["error"]["code"], "invalid_code");
+        assert!(reply.cookie.is_none());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_confirmation_takes_exactly_one_contact_and_the_code(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+
+        for body in [
+            json!({ "code": "123456" }),
+            json!({ "email": "nova@example.com" }),
+            json!({ "email": "nova@example.com", "phone": "(14) 97777-6666", "code": "123456" }),
+            json!({ "contact": "nova@example.com", "code": "123456" }),
+            json!({ "email": "nova@example.com", "code": "123456", "user_id": Uuid::now_v7() }),
+        ] {
+            let reply = send(
+                &app,
+                As::User(user.id, Some(Uuid::now_v7())),
+                Method::POST,
+                "/auth/contact-changes",
+                Some(body.clone()),
+            )
+            .await;
+
+            assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(reply.body["error"]["code"], "bad_request");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_invalid_new_contact_answers_422_on_its_field(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+
+        for (body, field) in [
+            (
+                json!({ "email": "nova\u{0}@example.com", "code": "123456" }),
+                "email",
+            ),
+            (json!({ "phone": "123", "code": "123456" }), "phone"),
+        ] {
+            let reply = send(
+                &app,
+                As::User(user.id, Some(Uuid::now_v7())),
+                Method::POST,
+                "/auth/contact-changes",
+                Some(body),
+            )
+            .await;
+
+            assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(reply.body["error"]["code"], "invalid");
+            assert_eq!(reply.body["error"]["field"], field);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_confirmation_needs_a_user_logged_in_with_a_session(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let body = || Some(json!({ "email": "nova@example.com", "code": "123456" }));
+
+        let anonymous = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/contact-changes",
+            body(),
+        )
+        .await;
+        let without_session = send(
+            &app,
+            As::User(user.id, None),
+            Method::POST,
+            "/auth/contact-changes",
+            body(),
+        )
+        .await;
+        let integration = send(
+            &app,
+            As::Integration(Uuid::now_v7(), Uuid::now_v7()),
+            Method::POST,
+            "/auth/contact-changes",
+            body(),
+        )
+        .await;
+
+        assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(without_session.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(integration.status, StatusCode::FORBIDDEN);
     }
 
     #[test]

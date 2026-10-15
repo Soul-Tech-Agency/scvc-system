@@ -274,6 +274,7 @@ mod tests {
             "/users",
             "/me",
             "/me/purge",
+            "/me/contact-changes",
             "/companies",
             "/company",
             "/members",
@@ -313,6 +314,68 @@ mod tests {
         assert!(spec["paths"]["/health"]["get"].is_object());
         assert!(spec["paths"]["/permissions"]["get"].is_object());
         assert_eq!(spec["tags"].as_array().unwrap().len(), 4);
+    }
+
+    fn shared_operation_ids(spec: &serde_json::Value) -> Vec<String> {
+        let mut seen = std::collections::BTreeMap::new();
+        let mut shared = Vec::new();
+        for (path, methods) in spec["paths"].as_object().into_iter().flatten() {
+            for (method, operation) in methods.as_object().into_iter().flatten() {
+                let id = operation["operationId"].as_str().unwrap_or_default();
+                if let Some(other) = seen.insert(id.to_string(), format!("{method} {path}")) {
+                    shared.push(format!("{id}: {other} and {method} {path}"));
+                }
+            }
+        }
+        shared
+    }
+
+    #[test]
+    fn no_two_operations_share_an_operation_id() {
+        let spec = serde_json::to_value(spec()).unwrap();
+
+        assert_eq!(shared_operation_ids(&spec), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_operation_id_check_catches_two_operations_with_the_same_id() {
+        let spec = serde_json::json!({
+            "paths": {
+                "/partners": { "get": { "operationId": "list" } },
+                "/members": { "get": { "operationId": "list" } },
+                "/companies": { "get": { "operationId": "party_company_list" } }
+            }
+        });
+
+        assert_eq!(
+            shared_operation_ids(&spec),
+            ["list: get /members and get /partners"]
+        );
+    }
+
+    #[test]
+    fn every_operation_id_is_snake_case_and_starts_with_its_module() {
+        let spec = serde_json::to_value(spec()).unwrap();
+
+        for (path, methods) in spec["paths"].as_object().unwrap() {
+            for (method, operation) in methods.as_object().unwrap() {
+                let id = operation["operationId"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("{method} {path} has no operationId"));
+                let module = operation["tags"][0].as_str().unwrap();
+
+                assert!(
+                    id.starts_with(&format!("{module}_")),
+                    "{method} {path}: {id} does not start with {module}_"
+                );
+                assert!(
+                    id.bytes().all(|byte| byte.is_ascii_lowercase()
+                        || byte.is_ascii_digit()
+                        || byte == b'_'),
+                    "{method} {path}: {id} is not snake_case"
+                );
+            }
+        }
     }
 
     #[test]

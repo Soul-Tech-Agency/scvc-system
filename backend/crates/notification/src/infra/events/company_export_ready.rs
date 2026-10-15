@@ -34,7 +34,9 @@ impl EventSubscriber for CompanyExportReadySubscriber {
         &self,
         event: &EventEnvelope,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let payload: CompanyExportReady = event.decode()?;
+        let payload: CompanyExportReady = event
+            .decode()
+            .map_err(|_| "could not decode the CompanyExportReady payload")?;
 
         let response = self
             .usecase

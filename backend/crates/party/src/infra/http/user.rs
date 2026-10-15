@@ -14,7 +14,11 @@ use crate::application::usecases::user::get::GetUserRequest;
 use crate::application::usecases::user::purge::PurgeUserRequest;
 use crate::application::usecases::user::register::RegisterUserRequest;
 use crate::application::usecases::user::remove::RemoveUserRequest;
+use crate::application::usecases::user::request_contact_change::{
+    NewContact, RequestContactChangeRequest,
+};
 use crate::application::usecases::user::update::UpdateUserRequest;
+use crate::enterprise::entities::contact_change::ContactChange;
 use crate::enterprise::entities::user::User;
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -75,9 +79,67 @@ impl From<&User> for UserBody {
     }
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewEmailBody {
+    #[schema(example = "nova@example.com")]
+    email: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewPhoneBody {
+    #[schema(example = "(14) 97777-6666")]
+    phone: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum RequestContactChangeBody {
+    Email(NewEmailBody),
+    Phone(NewPhoneBody),
+}
+
+impl From<RequestContactChangeBody> for NewContact {
+    fn from(body: RequestContactChangeBody) -> Self {
+        match body {
+            RequestContactChangeBody::Email(body) => NewContact::Email(body.email),
+            RequestContactChangeBody::Phone(body) => NewContact::Phone(body.phone),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContactChangeData {
+    id: Uuid,
+    channel: Channel,
+    #[schema(example = "nova@example.com")]
+    destination: String,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContactChangeBody {
+    data: ContactChangeData,
+}
+
+impl From<&ContactChange> for ContactChangeBody {
+    fn from(change: &ContactChange) -> Self {
+        Self {
+            data: ContactChangeData {
+                id: change.id(),
+                channel: change.channel(),
+                destination: change.destination().to_string(),
+                created_at: change.created_at(),
+            },
+        }
+    }
+}
+
 #[utoipa::path(
     post,
     path = "/users",
+    operation_id = "party_user_register",
     tag = "party",
     request_body = RegisterUserBody,
     responses(
@@ -116,6 +178,7 @@ pub async fn register(
 #[utoipa::path(
     get,
     path = "/me",
+    operation_id = "party_user_get",
     tag = "party",
     security(("session" = [])),
     responses(
@@ -137,6 +200,7 @@ pub async fn get(
 #[utoipa::path(
     patch,
     path = "/me",
+    operation_id = "party_user_update",
     tag = "party",
     security(("session" = [])),
     request_body = UpdateUserBody,
@@ -166,6 +230,7 @@ pub async fn update(
 #[utoipa::path(
     delete,
     path = "/me",
+    operation_id = "party_user_remove",
     tag = "party",
     security(("session" = [])),
     responses(
@@ -192,6 +257,7 @@ pub async fn remove(
 #[utoipa::path(
     post,
     path = "/me/purge",
+    operation_id = "party_user_purge",
     tag = "party",
     security(("session" = [])),
     responses(
@@ -213,4 +279,45 @@ pub async fn purge(
         .handle(&caller, PurgeUserRequest)
         .await?;
     Ok(Json(UserBody::from(&response.data)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/me/contact-changes",
+    operation_id = "party_contact_change_register",
+    tag = "party",
+    security(("session" = [])),
+    request_body(
+        content = RequestContactChangeBody,
+        description = "Exactly one of `email` or `phone`: the new contact. The code goes to it, by e-mail to an e-mail and by WhatsApp to a phone"
+    ),
+    responses(
+        (status = 202, description = "The pending change. The user's e-mail or phone changes only after the code sent to the new contact is confirmed (`POST /auth/contact-changes`); a new request replaces the pending one of the same channel and its code. Above 1 code per minute or 5 per hour for the same contact, the answer is the same but no code is sent", body = ContactChangeBody),
+        (status = 400, description = "Malformed request, neither or both of `email` and `phone`, or an unknown field (`bad_request`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "The caller is not a user (`forbidden`), or the `Origin` is not allowed (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The user no longer exists (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current contact (`contact_unchanged`), or the contact of another user (`contact_in_use`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn request_contact_change(
+    State(usecases): PartyState,
+    caller: Caller,
+    ApiJson(body): ApiJson<RequestContactChangeBody>,
+) -> Result<(StatusCode, Json<ContactChangeBody>), UseCaseError> {
+    let response = usecases
+        .request_contact_change
+        .handle(
+            &caller,
+            RequestContactChangeRequest {
+                contact: body.into(),
+            },
+        )
+        .await?;
+
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(ContactChangeBody::from(&response.data)),
+    ))
 }

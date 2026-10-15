@@ -69,8 +69,16 @@ pub async fn ensure(
 }
 
 async fn exists(conn: &mut PgConnection, partition: &str) -> Result<bool, RepositoryError> {
-    Ok(sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-        .bind(partition)
-        .fetch_one(&mut *conn)
-        .await?)
+    let (schema, name) = partition.split_once('.').unwrap_or(("public", partition));
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM pg_catalog.pg_class c
+           JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = $1 AND c.relname = $2
+         )",
+    )
+    .bind(schema)
+    .bind(name)
+    .fetch_one(&mut *conn)
+    .await?)
 }

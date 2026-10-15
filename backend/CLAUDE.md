@@ -211,6 +211,7 @@ Every `list` is paginated.
 The API's contract is an OpenAPI spec generated from the code with `utoipa`; the frontend generates its types from it.
 
 - Every handler has `#[utoipa::path]` with its method, path, parameters, request body, every response it can give (the success, and each error status with the kernel's `ErrorBody`), the security it needs, and a `tag` with the module's name.
+- Every operation has an explicit `operation_id`, unique across the whole API and stable: `<module>_<entity>_<usecase>` in snake_case (`party_user_register`, `party_partner_list`, `auth_session_remove`, `audit_change_record_list`; `app`'s own routes use `app_`). utoipa's default, the function's name, repeats across modules and breaks the frontend's generated types; `app` has a test that fails when two operations share an id.
 - Request and response types derive `ToSchema` (and `IntoParams` for query strings and paths) next to `Serialize`/`Deserialize`, in `infra/http`. Enums keep their snake_case values; money and quantities are integers, ids `uuid`, times `date-time`, and dates `date`.
 - Each module's `infra/http` has a `#[derive(OpenApi)] pub struct ApiDoc` listing its paths and schemas, exported in `lib.rs`; `app` merges them (see `app/CLAUDE.md`).
 - The spec is committed in `backend/openapi.json`. After changing a route or a request or response type, regenerate it with `cargo run -p app -- export-openapi`. A spec out of date is a defect.

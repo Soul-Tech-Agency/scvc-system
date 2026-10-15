@@ -11,7 +11,7 @@
         "tags": [
           "auth"
         ],
-        "operationId": "register",
+        "operationId": "auth_login_code_register",
         "requestBody": {
           "description": "The e-mail or the phone of the user; the code goes by e-mail to an e-mail and by WhatsApp to a phone",
           "content": {
@@ -97,12 +97,108 @@
         }
       }
     },
+    "/auth/contact-changes": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "auth_login_code_confirm_contact_change",
+        "requestBody": {
+          "description": "The new contact, as `email` or `phone` (the one asked in `POST /me/contact-changes`), and the 6-digit code sent to it",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmContactChangeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The code matched: every other session of the user ended, the one of this request stays, and the new contact replaces the old one in the profile (`GET /me`) a moment later. It doesn't when the contact was taken by another account meanwhile, or a newer request replaced this one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmedContactChangeBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, neither or both of `email` and `phone`, or an unknown field (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in with a session (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not a user (`forbidden`), or the `Origin` is not allowed (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A wrong, expired, used, or replaced code, or a contact the code was not sent to (`invalid_code`); five wrong tries invalidate the code. Or not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this IP (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/auth/sessions": {
       "get": {
         "tags": [
           "auth"
         ],
-        "operationId": "list",
+        "operationId": "auth_session_list",
         "parameters": [
           {
             "name": "page",
@@ -210,7 +306,7 @@
         "tags": [
           "auth"
         ],
-        "operationId": "register",
+        "operationId": "auth_session_register",
         "requestBody": {
           "description": "The contact the user typed to ask for the code, or the other one of the same user, and the 6-digit code",
           "content": {
@@ -307,7 +403,7 @@
         "tags": [
           "auth"
         ],
-        "operationId": "remove_all",
+        "operationId": "auth_session_remove_all",
         "responses": {
           "200": {
             "description": "Every session of the user that was active, ended, the one of this request included (\"sair de todos os dispositivos\"); the cookie is cleared",
@@ -380,7 +476,7 @@
         "tags": [
           "auth"
         ],
-        "operationId": "remove_current",
+        "operationId": "auth_session_remove_current",
         "responses": {
           "200": {
             "description": "The session of this request, ended (logout); the cookie is cleared",
@@ -463,7 +559,7 @@
         "tags": [
           "auth"
         ],
-        "operationId": "remove",
+        "operationId": "auth_session_remove",
         "parameters": [
           {
             "name": "id",
@@ -560,7 +656,7 @@
         "tags": [
           "audit"
         ],
-        "operationId": "list",
+        "operationId": "audit_change_record_list",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -731,7 +827,7 @@
         "tags": [
           "audit"
         ],
-        "operationId": "get",
+        "operationId": "audit_change_record_get",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -824,7 +920,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "list",
+        "operationId": "party_company_list",
         "parameters": [
           {
             "name": "page",
@@ -922,7 +1018,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "register",
+        "operationId": "party_company_register",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1027,7 +1123,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "get",
+        "operationId": "party_company_get",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -1108,7 +1204,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "remove",
+        "operationId": "party_company_remove",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -1196,7 +1292,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "update",
+        "operationId": "party_company_update",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -1309,7 +1405,7 @@
         "tags": [
           "app"
         ],
-        "operationId": "health",
+        "operationId": "app_health_get",
         "responses": {
           "200": {
             "description": "The API and its database answer",
@@ -1339,7 +1435,7 @@
         "tags": [
           "auth"
         ],
-        "operationId": "list",
+        "operationId": "auth_integration_key_list",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -1450,7 +1546,7 @@
         "tags": [
           "auth"
         ],
-        "operationId": "register",
+        "operationId": "auth_integration_key_register",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -1560,7 +1656,7 @@
         "tags": [
           "auth"
         ],
-        "operationId": "get",
+        "operationId": "auth_integration_key_get",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -1648,7 +1744,7 @@
         "tags": [
           "auth"
         ],
-        "operationId": "remove",
+        "operationId": "auth_integration_key_remove",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -1746,7 +1842,7 @@
         "tags": [
           "auth"
         ],
-        "operationId": "update",
+        "operationId": "auth_integration_key_update",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -1867,7 +1963,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "get",
+        "operationId": "party_user_get",
         "responses": {
           "200": {
             "description": "The logged-in user",
@@ -1930,7 +2026,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "remove",
+        "operationId": "party_user_remove",
         "responses": {
           "200": {
             "description": "The user, removed, with their memberships",
@@ -2013,7 +2109,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "update",
+        "operationId": "party_user_update",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2113,12 +2209,108 @@
         ]
       }
     },
+    "/me/contact-changes": {
+      "post": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_contact_change_register",
+        "requestBody": {
+          "description": "Exactly one of `email` or `phone`: the new contact. The code goes to it, by e-mail to an e-mail and by WhatsApp to a phone",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestContactChangeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "The pending change. The user's e-mail or phone changes only after the code sent to the new contact is confirmed (`POST /auth/contact-changes`); a new request replaces the pending one of the same channel and its code. Above 1 code per minute or 5 per hour for the same contact, the answer is the same but no code is sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactChangeBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, neither or both of `email` and `phone`, or an unknown field (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not a user (`forbidden`), or the `Origin` is not allowed (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The user no longer exists (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current contact (`contact_unchanged`), or the contact of another user (`contact_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/me/purge": {
       "post": {
         "tags": [
           "party"
         ],
-        "operationId": "purge",
+        "operationId": "party_user_purge",
         "responses": {
           "200": {
             "description": "The user as it was before being deleted with their memberships, for good",
@@ -2203,7 +2395,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "list",
+        "operationId": "party_member_list",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -2317,7 +2509,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "register",
+        "operationId": "party_member_register",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -2430,7 +2622,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "get",
+        "operationId": "party_member_get",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -2521,7 +2713,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "remove",
+        "operationId": "party_member_remove",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -2632,7 +2824,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "update",
+        "operationId": "party_member_update",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -2755,7 +2947,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "purge",
+        "operationId": "party_member_purge",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -2865,7 +3057,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "list",
+        "operationId": "party_partner_list",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -2996,7 +3188,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "register",
+        "operationId": "party_partner_register",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -3109,7 +3301,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "get",
+        "operationId": "party_partner_get",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -3200,7 +3392,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "remove",
+        "operationId": "party_partner_remove",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -3301,7 +3493,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "update",
+        "operationId": "party_partner_update",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -3425,7 +3617,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "purge",
+        "operationId": "party_partner_purge",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -3525,7 +3717,7 @@
         "tags": [
           "app"
         ],
-        "operationId": "permissions",
+        "operationId": "app_permission_list",
         "responses": {
           "200": {
             "description": "The permission catalog: every permission of every module, which members and integration keys can be given",
@@ -3580,7 +3772,7 @@
         "tags": [
           "audit"
         ],
-        "operationId": "list",
+        "operationId": "audit_request_record_list",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -3745,7 +3937,7 @@
         "tags": [
           "audit"
         ],
-        "operationId": "get",
+        "operationId": "audit_request_record_get",
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
@@ -3838,7 +4030,7 @@
         "tags": [
           "party"
         ],
-        "operationId": "register",
+        "operationId": "party_user_register",
         "requestBody": {
           "content": {
             "application/json": {
@@ -4171,6 +4363,116 @@
           }
         }
       },
+      "ConfirmContactChangeBody": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ConfirmEmailBody"
+          },
+          {
+            "$ref": "#/components/schemas/ConfirmPhoneBody"
+          }
+        ]
+      },
+      "ConfirmEmailBody": {
+        "type": "object",
+        "required": [
+          "email",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "012345"
+          },
+          "email": {
+            "type": "string",
+            "example": "nova@example.com"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConfirmPhoneBody": {
+        "type": "object",
+        "required": [
+          "phone",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "012345"
+          },
+          "phone": {
+            "type": "string",
+            "example": "(14) 97777-6666"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConfirmedContactChangeBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConfirmedContactChangeData"
+          }
+        }
+      },
+      "ConfirmedContactChangeData": {
+        "type": "object",
+        "required": [
+          "channel",
+          "destination"
+        ],
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "destination": {
+            "type": "string",
+            "example": "nova@example.com"
+          }
+        }
+      },
+      "ContactChangeBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ContactChangeData"
+          }
+        }
+      },
+      "ContactChangeData": {
+        "type": "object",
+        "required": [
+          "id",
+          "channel",
+          "destination",
+          "created_at"
+        ],
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "destination": {
+            "type": "string",
+            "example": "nova@example.com"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "EndedSessionsBody": {
         "type": "object",
         "required": [
@@ -4480,6 +4782,19 @@
           }
         }
       },
+      "NewEmailBody": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "nova@example.com"
+          }
+        },
+        "additionalProperties": false
+      },
       "NewIntegrationKeyBody": {
         "type": "object",
         "required": [
@@ -4495,6 +4810,19 @@
             "example": "01960000-0000-7000-8000-000000000000.c2VjcmV0LW9mLTMyLWJ5dGVzLWluLWJhc2U2NHVybA"
           }
         }
+      },
+      "NewPhoneBody": {
+        "type": "object",
+        "required": [
+          "phone"
+        ],
+        "properties": {
+          "phone": {
+            "type": "string",
+            "example": "(14) 97777-6666"
+          }
+        },
+        "additionalProperties": false
       },
       "PageMeta": {
         "type": "object",
@@ -4906,6 +5234,16 @@
             "example": "(14) 99999-9999"
           }
         }
+      },
+      "RequestContactChangeBody": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NewEmailBody"
+          },
+          {
+            "$ref": "#/components/schemas/NewPhoneBody"
+          }
+        ]
       },
       "RequestRecordBody": {
         "type": "object",

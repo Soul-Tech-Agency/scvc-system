@@ -33,7 +33,9 @@ impl EventSubscriber for UserRegisteredSubscriber {
         &self,
         event: &EventEnvelope,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let payload: UserRegistered = event.decode()?;
+        let payload: UserRegistered = event
+            .decode()
+            .map_err(|_| "could not decode the UserRegistered payload")?;
         let destination = match payload.confirmation_channel {
             Channel::Email => payload.email,
             Channel::WhatsApp => payload.phone,
@@ -138,6 +140,23 @@ mod tests {
         envelope.payload = serde_json::json!({ "user_id": "nope" });
 
         assert!(subscriber(&repository).handle(&envelope).await.is_err());
+        assert!(repository.all().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_payload_it_cannot_decode_fails_without_showing_its_values() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let mut envelope = registered(Channel::Email);
+        envelope.payload["phone"] = serde_json::json!(5514999999999_i64);
+
+        let error = subscriber(&repository)
+            .handle(&envelope)
+            .await
+            .unwrap_err()
+            .to_string();
+
+        assert!(!error.contains("5514999999999"), "{error}");
+        assert!(!error.contains("ana@example.com"), "{error}");
         assert!(repository.all().is_empty());
     }
 }

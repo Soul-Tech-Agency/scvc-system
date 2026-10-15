@@ -101,6 +101,7 @@ fn body(company: &Company, caller: &Caller) -> Json<CompanyBody> {
 #[utoipa::path(
     post,
     path = "/companies",
+    operation_id = "party_company_register",
     tag = "party",
     security(("session" = [])),
     request_body = RegisterCompanyBody,
@@ -138,6 +139,7 @@ pub async fn register(
 #[utoipa::path(
     get,
     path = "/companies",
+    operation_id = "party_company_list",
     tag = "party",
     security(("session" = [])),
     params(PageQuery),
@@ -179,6 +181,7 @@ pub async fn list(
 #[utoipa::path(
     get,
     path = "/company",
+    operation_id = "party_company_get",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     responses(
@@ -204,6 +207,7 @@ pub async fn get(
 #[utoipa::path(
     patch,
     path = "/company",
+    operation_id = "party_company_update",
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     request_body = UpdateCompanyBody,
@@ -233,6 +237,7 @@ pub async fn update(
 #[utoipa::path(
     delete,
     path = "/company",
+    operation_id = "party_company_remove",
     tag = "party",
     security(("session" = [])),
     responses(

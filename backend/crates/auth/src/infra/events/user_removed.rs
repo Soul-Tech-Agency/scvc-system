@@ -30,7 +30,9 @@ impl EventSubscriber for UserRemovedSubscriber {
         &self,
         event: &EventEnvelope,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let payload: UserRemoved = event.decode()?;
+        let payload: UserRemoved = event
+            .decode()
+            .map_err(|_| "could not decode the UserRemoved payload")?;
 
         let response = self
             .usecase
@@ -88,5 +90,24 @@ mod tests {
             event_id: event.id,
             subscriber: "auth.UserRemoved",
         }));
+    }
+
+    #[tokio::test]
+    async fn a_payload_it_cannot_decode_fails_without_showing_its_values() {
+        let repository = Arc::new(FakeSessionRepository::default());
+        let subscriber =
+            UserRemovedSubscriber::new(EndUserSessionsUseCase::new(repository.clone()));
+        let mut event = EventEnvelope::new(
+            &Caller::system(None),
+            &UserRemoved {
+                user_id: Uuid::now_v7(),
+            },
+        );
+        event.payload["user_id"] = serde_json::json!(52998224725_i64);
+
+        let error = subscriber.handle(&event).await.unwrap_err().to_string();
+
+        assert!(!error.contains("52998224725"), "{error}");
+        assert!(repository.actions().is_empty());
     }
 }

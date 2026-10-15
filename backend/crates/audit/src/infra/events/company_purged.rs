@@ -30,7 +30,9 @@ impl EventSubscriber for CompanyPurgedSubscriber {
         &self,
         event: &EventEnvelope,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let payload: CompanyPurged = event.decode()?;
+        let payload: CompanyPurged = event
+            .decode()
+            .map_err(|_| "could not decode the CompanyPurged payload")?;
 
         let response = self
             .usecase
@@ -144,6 +146,25 @@ mod tests {
 
         assert!(subscriber.handle(&event).await.is_err());
         assert!(subjects.subjects().is_empty());
+        assert!(subjects.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_payload_it_cannot_decode_fails_without_showing_its_values() {
+        let subjects = subjects();
+        let subscriber =
+            CompanyPurgedSubscriber::new(AnonymizeRecordsUseCase::new(subjects.clone()));
+        let mut event = EventEnvelope::new(
+            &Caller::system(None),
+            &CompanyPurged {
+                company_id: Uuid::now_v7(),
+            },
+        );
+        event.payload["company_id"] = serde_json::json!(11222333000181_i64);
+
+        let error = subscriber.handle(&event).await.unwrap_err().to_string();
+
+        assert!(!error.contains("11222333000181"), "{error}");
         assert!(subjects.actions().is_empty());
     }
 }

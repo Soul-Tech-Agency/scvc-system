@@ -30,7 +30,9 @@ impl EventSubscriber for RequestHandledSubscriber {
         &self,
         event: &EventEnvelope,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let handled: RequestHandled = event.decode()?;
+        let handled: RequestHandled = event
+            .decode()
+            .map_err(|_| "could not decode the RequestHandled payload")?;
 
         let response = self
             .usecase
@@ -116,6 +118,20 @@ mod tests {
         event.payload = json!({ "user_id": Uuid::now_v7() });
 
         assert!(subscriber.handle(&event).await.is_err());
+        assert!(repository.all().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_payload_it_cannot_decode_fails_without_showing_its_values() {
+        let repository = Arc::new(FakeRequestRecordRepository::default());
+        let subscriber =
+            RequestHandledSubscriber::new(RegisterRequestRecordUseCase::new(repository.clone()));
+        let mut event = envelope(CallerKind::Anonymous);
+        event.payload["ip"] = json!(203_000_113_007_i64);
+
+        let error = subscriber.handle(&event).await.unwrap_err().to_string();
+
+        assert!(!error.contains("203000113007"), "{error}");
         assert!(repository.all().is_empty());
     }
 }

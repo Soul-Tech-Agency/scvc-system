@@ -30,7 +30,9 @@ impl EventSubscriber for UserPurgedSubscriber {
         &self,
         event: &EventEnvelope,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let payload: UserPurged = event.decode()?;
+        let payload: UserPurged = event
+            .decode()
+            .map_err(|_| "could not decode the UserPurged payload")?;
 
         let response = self
             .usecase
@@ -87,6 +89,31 @@ mod tests {
 
         assert!(sessions.all().is_empty());
         assert!(credentials.inbox_contains(&InboxEntry {
+            event_id: event.id,
+            subscriber: "auth.UserPurged",
+        }));
+    }
+
+    #[tokio::test]
+    async fn a_payload_it_cannot_decode_fails_without_showing_its_values() {
+        let credentials = Arc::new(FakeCredentialRepository::new(
+            Arc::new(FakeSessionRepository::default()),
+            Arc::new(FakeLoginCodeRepository::default()),
+        ));
+        let subscriber =
+            UserPurgedSubscriber::new(PurgeUserCredentialsUseCase::new(credentials.clone()));
+        let mut event = EventEnvelope::new(
+            &Caller::system(None),
+            &UserPurged {
+                user_id: Uuid::now_v7(),
+            },
+        );
+        event.payload["user_id"] = serde_json::json!(52998224725_i64);
+
+        let error = subscriber.handle(&event).await.unwrap_err().to_string();
+
+        assert!(!error.contains("52998224725"), "{error}");
+        assert!(!credentials.inbox_contains(&InboxEntry {
             event_id: event.id,
             subscriber: "auth.UserPurged",
         }));

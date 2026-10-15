@@ -1,4 +1,5 @@
 mod company_removed;
+mod contact_change_requested;
 mod user_purged;
 mod user_registered;
 mod user_removed;
@@ -10,6 +11,7 @@ use sqlx::PgPool;
 
 use super::Settings;
 use crate::application::usecases::integration_key::revoke_of_company::RevokeCompanyKeysUseCase;
+use crate::application::usecases::login_code::send_contact_change_code::SendContactChangeCodeUseCase;
 use crate::application::usecases::login_code::send_sign_up_code::SendSignUpCodeUseCase;
 use crate::application::usecases::purge_user_credentials::PurgeUserCredentialsUseCase;
 use crate::application::usecases::session::end_of_user::EndUserSessionsUseCase;
@@ -18,6 +20,7 @@ use crate::infra::database::integration_key_repository::PgIntegrationKeyReposito
 use crate::infra::database::login_code_repository::PgLoginCodeRepository;
 use crate::infra::database::session_repository::PgSessionRepository;
 use company_removed::CompanyRemovedSubscriber;
+use contact_change_requested::ContactChangeRequestedSubscriber;
 use user_purged::UserPurgedSubscriber;
 use user_registered::UserRegisteredSubscriber;
 use user_removed::UserRemovedSubscriber;
@@ -30,7 +33,11 @@ pub fn subscribers(pool: PgPool, settings: Settings) -> Vec<Arc<dyn EventSubscri
 
     vec![
         Arc::new(UserRegisteredSubscriber::new(
-            SendSignUpCodeUseCase::new(login_codes, settings.code_secret.clone()),
+            SendSignUpCodeUseCase::new(login_codes.clone(), settings.code_secret.clone()),
+            settings.clone(),
+        )),
+        Arc::new(ContactChangeRequestedSubscriber::new(
+            SendContactChangeCodeUseCase::new(login_codes, settings.code_secret.clone()),
             settings,
         )),
         Arc::new(UserRemovedSubscriber::new(EndUserSessionsUseCase::new(
@@ -70,6 +77,7 @@ mod tests {
             registered,
             [
                 ("auth.UserRegistered", "UserRegistered"),
+                ("auth.ContactChangeRequested", "ContactChangeRequested"),
                 ("auth.UserRemoved", "UserRemoved"),
                 ("auth.UserPurged", "UserPurged"),
                 ("auth.CompanyRemoved", "CompanyRemoved"),

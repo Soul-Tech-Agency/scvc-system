@@ -54,6 +54,24 @@ impl FakeUserRepository {
         self.companies.lock().unwrap().clone()
     }
 
+    pub fn contact_taken_by_another(&self, user_id: Uuid, contact: &Contact) -> bool {
+        self.active()
+            .iter()
+            .any(|user| user.id() != user_id && user.has_contact(contact))
+    }
+
+    pub fn change_contact(&self, user_id: Uuid, contact: &Contact) -> bool {
+        let mut users = self.users.lock().unwrap();
+        let Some(user) = users
+            .iter_mut()
+            .find(|user| user.id() == user_id && user.deleted_at().is_none())
+        else {
+            return false;
+        };
+        user.change_contact(contact);
+        true
+    }
+
     fn active(&self) -> Vec<User> {
         self.users
             .lock()

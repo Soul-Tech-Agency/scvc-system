@@ -184,6 +184,7 @@ integration_key:create  integration_key:read  integration_key:update  integratio
 | Usecases | Routes |
 |---|---|
 | login code register | `POST /auth/codes` (202, always the same body) |
+| login code confirm_contact_change | `POST /auth/contact-changes` (200), with `{ "email", "code" }` or `{ "phone", "code" }`; answers `channel` and `destination` of the confirmed contact; needs the `session` cookie, whose session is the one kept |
 | session register (log in) | `POST /auth/sessions` (201, sets the `session` cookie) |
 | session list | `GET /auth/sessions`; each item has `current: true` when it is the session of the request |
 | session remove | `DELETE /auth/sessions/{id}`; `DELETE /auth/sessions/current` ends the session of the request (logout); both clear the cookie when they end the session of the request |
@@ -191,6 +192,7 @@ integration_key:create  integration_key:read  integration_key:update  integratio
 | integration key register, list, get, update, remove | `POST /integration-keys` (201, `data` and `key`), `GET /integration-keys`, `GET /integration-keys/{id}`, `PATCH /integration-keys/{id}`, `DELETE /integration-keys/{id}`; they act on the active company |
 
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. An update that changes nothing writes nothing and records no `ActionPerformed`.
+- `POST /auth/contact-changes` takes exactly one of `email` or `phone`, plus `code`; anything else (neither, both, or another field) answers 400 `bad_request`.
 - The `/auth/*` routes take only the `Caller`, so they ignore `X-Company-Id`.
 
 ## Errors
@@ -199,7 +201,7 @@ The codes this module answers besides the kernel's (see Errors in `backend/CLAUD
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `invalid_code` | 422 | Código incorreto ou vencido. Confira os números ou peça um novo código. | `POST /auth/sessions` with a wrong, expired, used, or replaced code, a code of another purpose, or a contact without an account (see Security rules) |
+| `invalid_code` | 422 | Código incorreto ou vencido. Confira os números ou peça um novo código. | `POST /auth/sessions` with a wrong, expired, used, or replaced code, a code of another purpose, or a contact without an account (see Security rules); `POST /auth/contact-changes` with a wrong, expired, used, or replaced `ContactChange` code, or a contact other than the one the user's newest `ContactChange` code went to |
 | `integration_key_name_in_use` | 409 | Já existe uma chave de integração com este nome nesta companhia. | integration key `register` or `update` with the name of another key of the company, not revoked |
 
 - The 409 answers carry no `field`. Two requests at the same time can still get the kernel's generic 409 `conflict` from the database's unique index.

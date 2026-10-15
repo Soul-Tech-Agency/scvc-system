@@ -30,7 +30,9 @@ impl EventSubscriber for UserPurgedSubscriber {
         &self,
         event: &EventEnvelope,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let payload: UserPurged = event.decode()?;
+        let payload: UserPurged = event
+            .decode()
+            .map_err(|_| "could not decode the UserPurged payload")?;
 
         let response = self
             .usecase
@@ -115,6 +117,27 @@ mod tests {
 
         assert!(subscriber.handle(&event).await.is_err());
         assert!(subjects.subjects().is_empty());
+        assert!(subjects.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_payload_it_cannot_decode_fails_without_showing_its_values() {
+        let subjects = Arc::new(FakePurgedSubjectRepository::new(
+            Arc::new(FakeRequestRecordRepository::default()),
+            Arc::new(FakeChangeRecordRepository::default()),
+        ));
+        let subscriber = UserPurgedSubscriber::new(AnonymizeRecordsUseCase::new(subjects.clone()));
+        let mut event = EventEnvelope::new(
+            &Caller::system(None),
+            &UserPurged {
+                user_id: Uuid::now_v7(),
+            },
+        );
+        event.payload["user_id"] = serde_json::json!(52998224725_i64);
+
+        let error = subscriber.handle(&event).await.unwrap_err().to_string();
+
+        assert!(!error.contains("52998224725"), "{error}");
         assert!(subjects.actions().is_empty());
     }
 }

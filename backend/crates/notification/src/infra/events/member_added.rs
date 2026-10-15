@@ -32,7 +32,9 @@ impl EventSubscriber for MemberAddedSubscriber {
         &self,
         event: &EventEnvelope,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let payload: MemberAdded = event.decode()?;
+        let payload: MemberAdded = event
+            .decode()
+            .map_err(|_| "could not decode the MemberAdded payload")?;
 
         let response = self
             .usecase

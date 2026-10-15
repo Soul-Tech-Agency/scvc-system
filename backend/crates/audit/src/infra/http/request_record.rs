@@ -139,6 +139,7 @@ pub struct RequestRecordListQuery {
 #[utoipa::path(
     get,
     path = "/request-records",
+    operation_id = "audit_request_record_list",
     tag = "audit",
     security(("session" = []), ("integration_key" = [])),
     params(
@@ -188,6 +189,7 @@ pub async fn list(
 #[utoipa::path(
     get,
     path = "/request-records/{id}",
+    operation_id = "audit_request_record_get",
     tag = "audit",
     security(("session" = []), ("integration_key" = [])),
     params(

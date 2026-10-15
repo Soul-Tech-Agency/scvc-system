@@ -1,4 +1,6 @@
+pub mod confirm_contact_change;
 pub mod register;
+pub mod send_contact_change_code;
 pub mod send_sign_up_code;
 
 use serde_json::json;

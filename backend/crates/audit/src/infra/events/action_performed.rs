@@ -30,7 +30,9 @@ impl EventSubscriber for ActionPerformedSubscriber {
         &self,
         event: &EventEnvelope,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let performed: ActionPerformed = event.decode()?;
+        let performed: ActionPerformed = event
+            .decode()
+            .map_err(|_| "could not decode the ActionPerformed payload")?;
 
         let response = self
             .usecase
@@ -144,5 +146,27 @@ mod tests {
         );
         assert!(records[0].personal_fields().is_empty());
         assert!(records[0].subject_ids().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_payload_it_cannot_decode_fails_without_showing_its_values() {
+        let repository = Arc::new(FakeChangeRecordRepository::default());
+        let subscriber =
+            ActionPerformedSubscriber::new(RegisterChangeRecordUseCase::new(repository.clone()));
+        let mut event = ActionPerformed::new(
+            &Caller::system(None),
+            "party.user.update",
+            "user",
+            Uuid::now_v7(),
+        )
+        .after(json!({ "name": "Ana Souza" }))
+        .personal_fields(["/name"])
+        .envelope();
+        event.payload["personal_fields"] = json!("Ana Souza");
+
+        let error = subscriber.handle(&event).await.unwrap_err().to_string();
+
+        assert!(!error.contains("Ana Souza"), "{error}");
+        assert!(repository.all().is_empty());
     }
 }

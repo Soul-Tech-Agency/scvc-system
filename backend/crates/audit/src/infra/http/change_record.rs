@@ -92,6 +92,7 @@ pub struct ChangeRecordListQuery {
 #[utoipa::path(
     get,
     path = "/change-records",
+    operation_id = "audit_change_record_list",
     tag = "audit",
     security(("session" = []), ("integration_key" = [])),
     params(
@@ -138,6 +139,7 @@ pub async fn list(
 #[utoipa::path(
     get,
     path = "/change-records/{id}",
+    operation_id = "audit_change_record_get",
     tag = "audit",
     security(("session" = []), ("integration_key" = [])),
     params(
