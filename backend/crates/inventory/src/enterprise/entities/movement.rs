@@ -1,0 +1,1133 @@
+use chrono::{DateTime, Utc};
+use shared_kernel::DomainError;
+use shared_kernel::value_objects::{MovementKind, TransferPurpose};
+use uuid::Uuid;
+
+use crate::enterprise::value_objects::movement::line_cost::LineCost;
+use crate::enterprise::value_objects::movement::origin::MovementOrigin;
+use crate::enterprise::value_objects::text::REASON;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovementLine {
+    company_id: Uuid,
+    product_id: Uuid,
+    owner_id: Option<Uuid>,
+    harvest_id: Option<Uuid>,
+    quantity: i64,
+    cost: LineCost,
+}
+
+impl MovementLine {
+    pub fn new(
+        company_id: Uuid,
+        product_id: Uuid,
+        owner_id: Option<Uuid>,
+        harvest_id: Option<Uuid>,
+        quantity: i64,
+        cost: LineCost,
+    ) -> Self {
+        Self {
+            company_id,
+            product_id,
+            owner_id,
+            harvest_id,
+            quantity,
+            cost,
+        }
+    }
+
+    pub fn company_id(&self) -> Uuid {
+        self.company_id
+    }
+
+    pub fn product_id(&self) -> Uuid {
+        self.product_id
+    }
+
+    pub fn owner_id(&self) -> Option<Uuid> {
+        self.owner_id
+    }
+
+    pub fn harvest_id(&self) -> Option<Uuid> {
+        self.harvest_id
+    }
+
+    pub fn quantity(&self) -> i64 {
+        self.quantity
+    }
+
+    pub fn cost(&self) -> LineCost {
+        self.cost
+    }
+
+    pub fn balance_key(&self) -> (Uuid, Uuid, Option<Uuid>, Option<Uuid>) {
+        (
+            self.company_id,
+            self.product_id,
+            self.owner_id,
+            self.harvest_id,
+        )
+    }
+
+    fn flipped(&self) -> Result<Self, DomainError> {
+        let cost = self.cost.known().ok_or_else(|| {
+            invalid(
+                "cost",
+                "O custo do movimento estornado ainda não foi calculado.",
+            )
+        })?;
+        Ok(Self {
+            quantity: -self.quantity,
+            cost: LineCost::Known(-cost),
+            ..self.clone()
+        })
+    }
+}
+
+pub struct MovementDraft {
+    pub company_id: Uuid,
+    pub kind: MovementKind,
+    pub origin: MovementOrigin,
+    pub transfer_purpose: Option<TransferPurpose>,
+    pub reason: Option<String>,
+    pub counterparty_id: Option<Uuid>,
+    pub used_in_harvest_id: Option<Uuid>,
+    pub occurred_at: DateTime<Utc>,
+    pub lines: Vec<MovementLine>,
+}
+
+pub struct MovementRecord {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub kind: MovementKind,
+    pub origin: MovementOrigin,
+    pub transfer_purpose: Option<TransferPurpose>,
+    pub reason: Option<String>,
+    pub counterparty_id: Option<Uuid>,
+    pub used_in_harvest_id: Option<Uuid>,
+    pub occurred_at: DateTime<Utc>,
+    pub created_at: DateTime<Utc>,
+    pub lines: Vec<MovementLine>,
+    pub reversed_by_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Movement {
+    id: Uuid,
+    company_id: Uuid,
+    kind: MovementKind,
+    origin: MovementOrigin,
+    transfer_purpose: Option<TransferPurpose>,
+    reason: Option<String>,
+    counterparty_id: Option<Uuid>,
+    used_in_harvest_id: Option<Uuid>,
+    occurred_at: DateTime<Utc>,
+    created_at: DateTime<Utc>,
+    lines: Vec<MovementLine>,
+    reversed_by_id: Option<Uuid>,
+}
+
+fn invalid(field: &'static str, message: &str) -> DomainError {
+    DomainError::Invalid {
+        field,
+        message: message.to_string(),
+    }
+}
+
+impl Movement {
+    pub fn new(draft: MovementDraft) -> Result<Self, DomainError> {
+        let movement = Self {
+            id: Uuid::now_v7(),
+            company_id: draft.company_id,
+            kind: draft.kind,
+            origin: draft.origin,
+            transfer_purpose: draft.transfer_purpose,
+            reason: REASON.optional(draft.reason.as_deref())?,
+            counterparty_id: draft.counterparty_id,
+            used_in_harvest_id: draft.used_in_harvest_id,
+            occurred_at: draft.occurred_at,
+            created_at: Utc::now(),
+            lines: draft.lines,
+            reversed_by_id: None,
+        };
+        movement.check()?;
+        if movement.occurred_at > movement.created_at {
+            return Err(invalid("occurred_at", "A data não pode ser no futuro."));
+        }
+        Ok(movement)
+    }
+
+    pub fn restore(record: MovementRecord) -> Result<Self, DomainError> {
+        let movement = Self {
+            id: record.id,
+            company_id: record.company_id,
+            kind: record.kind,
+            origin: record.origin,
+            transfer_purpose: record.transfer_purpose,
+            reason: REASON.optional(record.reason.as_deref())?,
+            counterparty_id: record.counterparty_id,
+            used_in_harvest_id: record.used_in_harvest_id,
+            occurred_at: record.occurred_at,
+            created_at: record.created_at,
+            lines: record.lines,
+            reversed_by_id: record.reversed_by_id,
+        };
+        movement.check()?;
+        if !movement.costs_are_known() {
+            return Err(invalid(
+                "cost",
+                "Um movimento registrado tem o custo de cada linha.",
+            ));
+        }
+        Ok(movement)
+    }
+
+    pub fn reversal(original: &Movement, occurred_at: DateTime<Utc>) -> Result<Self, DomainError> {
+        if original.kind == MovementKind::Reversal {
+            return Err(invalid("kind", "Um estorno não é estornado."));
+        }
+        let lines = original
+            .lines
+            .iter()
+            .map(MovementLine::flipped)
+            .collect::<Result<Vec<_>, _>>()?;
+
+        Self::new(MovementDraft {
+            company_id: original.company_id,
+            kind: MovementKind::Reversal,
+            origin: MovementOrigin::Reversal(original.id),
+            transfer_purpose: None,
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at,
+            lines,
+        })
+    }
+
+    pub fn settle(self, costs: &[i64]) -> Result<Self, DomainError> {
+        if costs.len() != self.lines.len() {
+            return Err(invalid("cost", "Informe o custo de cada linha."));
+        }
+        let lines = self
+            .lines
+            .iter()
+            .zip(costs)
+            .map(|(line, cost)| MovementLine {
+                cost: LineCost::Known(*cost),
+                ..line.clone()
+            })
+            .collect();
+        let settled = Self { lines, ..self };
+        settled.check()?;
+        Ok(settled)
+    }
+
+    pub fn mark_reversed_by(&mut self, reversal_id: Uuid) {
+        self.reversed_by_id = Some(reversal_id);
+    }
+
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub fn company_id(&self) -> Uuid {
+        self.company_id
+    }
+
+    pub fn kind(&self) -> MovementKind {
+        self.kind
+    }
+
+    pub fn origin(&self) -> MovementOrigin {
+        self.origin
+    }
+
+    pub fn transfer_purpose(&self) -> Option<TransferPurpose> {
+        self.transfer_purpose
+    }
+
+    pub fn reason(&self) -> Option<&str> {
+        self.reason.as_deref()
+    }
+
+    pub fn counterparty_id(&self) -> Option<Uuid> {
+        self.counterparty_id
+    }
+
+    pub fn used_in_harvest_id(&self) -> Option<Uuid> {
+        self.used_in_harvest_id
+    }
+
+    pub fn occurred_at(&self) -> DateTime<Utc> {
+        self.occurred_at
+    }
+
+    pub fn created_at(&self) -> DateTime<Utc> {
+        self.created_at
+    }
+
+    pub fn lines(&self) -> &[MovementLine] {
+        &self.lines
+    }
+
+    pub fn reversed_by_id(&self) -> Option<Uuid> {
+        self.reversed_by_id
+    }
+
+    pub fn first_line(&self) -> &MovementLine {
+        &self.lines[0]
+    }
+
+    #[cfg(test)]
+    pub fn is_between_companies(&self) -> bool {
+        self.lines
+            .iter()
+            .any(|line| line.company_id != self.company_id)
+    }
+
+    pub fn costs_are_known(&self) -> bool {
+        self.lines.iter().all(|line| line.cost.known().is_some())
+    }
+
+    pub fn is_reversible(&self) -> bool {
+        if self.reversed_by_id.is_some() {
+            return false;
+        }
+        match self.kind {
+            MovementKind::Transfer => matches!(
+                self.transfer_purpose,
+                Some(TransferPurpose::Purchase | TransferPurpose::Sale)
+            ),
+            MovementKind::Entry => matches!(self.origin, MovementOrigin::InputPurchase(_)),
+            _ => false,
+        }
+    }
+
+    pub fn partner_ids(&self) -> Vec<Uuid> {
+        let mut ids: Vec<Uuid> = self
+            .lines
+            .iter()
+            .filter_map(MovementLine::owner_id)
+            .chain(self.counterparty_id)
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
+    fn check(&self) -> Result<(), DomainError> {
+        self.check_lines()?;
+        self.check_origin()?;
+        self.check_transfer()?;
+        if matches!(self.kind, MovementKind::Adjustment | MovementKind::Loss)
+            && self.reason.is_none()
+        {
+            return Err(invalid("reason", "Informe o motivo."));
+        }
+        if self.counterparty_id.is_some() && self.kind != MovementKind::Exit {
+            return Err(invalid("counterparty_id", "Só uma saída tem comprador."));
+        }
+        if self.used_in_harvest_id.is_some()
+            && !matches!(self.kind, MovementKind::Exit | MovementKind::Loss)
+        {
+            return Err(invalid(
+                "used_in_harvest_id",
+                "Só uma saída ou uma perda diz em que safra o item foi usado.",
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_lines(&self) -> Result<(), DomainError> {
+        let count = self.lines.len();
+        let expected = match self.kind {
+            MovementKind::Transfer => count == 2,
+            MovementKind::Reversal => count == 1 || count == 2,
+            _ => count == 1,
+        };
+        if !expected {
+            return Err(invalid(
+                "lines",
+                if self.kind == MovementKind::Transfer {
+                    "Uma transferência tem duas linhas: a origem e o destino."
+                } else {
+                    "Este movimento tem uma linha."
+                },
+            ));
+        }
+        if self.lines[0].company_id != self.company_id {
+            return Err(invalid(
+                "lines",
+                "A origem do movimento é a companhia dele.",
+            ));
+        }
+        if self.kind != MovementKind::Transfer
+            && self
+                .lines
+                .iter()
+                .any(|line| line.company_id != self.company_id)
+        {
+            return Err(invalid(
+                "lines",
+                "Só uma transferência alcança outra companhia.",
+            ));
+        }
+
+        for (index, line) in self.lines.iter().enumerate() {
+            if line.quantity == 0 {
+                return Err(invalid("quantity", "A quantidade deve ser maior que zero."));
+            }
+            match line.cost {
+                LineCost::Known(cost) if cost != 0 && (cost > 0) != (line.quantity > 0) => {
+                    return Err(invalid("cost", "O custo acompanha o sinal da quantidade."));
+                }
+                LineCost::Average if line.quantity > 0 => {
+                    return Err(invalid(
+                        "cost",
+                        "Só uma saída de estoque usa o custo médio.",
+                    ));
+                }
+                LineCost::FromOrigin if self.kind != MovementKind::Transfer || index != 1 => {
+                    return Err(invalid(
+                        "cost",
+                        "Só o destino de uma transferência leva o custo da origem.",
+                    ));
+                }
+                _ => {}
+            }
+        }
+
+        let first = self.lines[0].quantity;
+        let signs_match = match self.kind {
+            MovementKind::Entry => first > 0,
+            MovementKind::Exit | MovementKind::Loss => first < 0,
+            MovementKind::Adjustment => true,
+            MovementKind::Transfer => first < 0 && self.lines[1].quantity == -first,
+            MovementKind::Reversal => count == 1 || self.lines[1].quantity == -first,
+        };
+        if !signs_match {
+            return Err(invalid(
+                "quantity",
+                "A quantidade não combina com o tipo do movimento.",
+            ));
+        }
+        if self.kind == MovementKind::Reversal && !self.costs_are_known() {
+            return Err(invalid(
+                "cost",
+                "Um estorno leva os custos do movimento estornado.",
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_origin(&self) -> Result<(), DomainError> {
+        let matches = match self.origin {
+            MovementOrigin::Manual => {
+                self.kind != MovementKind::Reversal
+                    && self.transfer_purpose != Some(TransferPurpose::Purchase)
+            }
+            MovementOrigin::Ticket(_) => {
+                matches!(self.kind, MovementKind::Entry | MovementKind::Exit)
+            }
+            MovementOrigin::Purchase(_) => {
+                self.kind == MovementKind::Transfer
+                    && self.transfer_purpose == Some(TransferPurpose::Purchase)
+            }
+            MovementOrigin::InputPurchase(_) => self.kind == MovementKind::Entry,
+            MovementOrigin::Reversal(_) => self.kind == MovementKind::Reversal,
+        };
+        if matches {
+            Ok(())
+        } else if self.kind == MovementKind::Reversal {
+            Err(invalid(
+                "kind",
+                "Um estorno só é registrado pelo estorno de um movimento.",
+            ))
+        } else if self.transfer_purpose == Some(TransferPurpose::Purchase) {
+            Err(invalid(
+                "transfer_purpose",
+                "Uma compra só vem do financeiro.",
+            ))
+        } else {
+            Err(invalid(
+                "origin",
+                "A origem não combina com o tipo do movimento.",
+            ))
+        }
+    }
+
+    fn check_transfer(&self) -> Result<(), DomainError> {
+        if self.kind != MovementKind::Transfer {
+            if self.transfer_purpose.is_some() {
+                return Err(invalid(
+                    "transfer_purpose",
+                    "Só uma transferência tem objetivo.",
+                ));
+            }
+            return Ok(());
+        }
+
+        let (from, to) = (&self.lines[0], &self.lines[1]);
+        if from.company_id != to.company_id {
+            if self.transfer_purpose.is_some() {
+                return Err(invalid(
+                    "transfer_purpose",
+                    "Uma transferência entre companhias não tem objetivo.",
+                ));
+            }
+            return Ok(());
+        }
+
+        if from.product_id != to.product_id {
+            return Err(invalid(
+                "lines",
+                "Uma transferência na companhia não muda o produto.",
+            ));
+        }
+        let same_harvest = from.harvest_id == to.harvest_id;
+        let (matches, message) = match self.transfer_purpose {
+            None => (false, "Informe o objetivo da transferência."),
+            Some(TransferPurpose::Purchase) => (
+                from.owner_id.is_some() && to.owner_id.is_none() && same_harvest,
+                "Uma compra leva o grão de um parceiro para o estoque da companhia, na mesma safra.",
+            ),
+            Some(TransferPurpose::Sale) => (
+                from.owner_id.is_none() && to.owner_id.is_some() && same_harvest,
+                "Uma venda leva o grão do estoque da companhia para um parceiro, na mesma safra.",
+            ),
+            Some(TransferPurpose::Correction) => (
+                from.owner_id != to.owner_id || !same_harvest,
+                "Uma correção muda o dono, a safra ou os dois.",
+            ),
+        };
+        if matches {
+            Ok(())
+        } else {
+            Err(invalid("transfer_purpose", message))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Duration;
+
+    use super::*;
+
+    fn line(
+        company_id: Uuid,
+        product_id: Uuid,
+        owner_id: Option<Uuid>,
+        quantity: i64,
+        cost: LineCost,
+    ) -> MovementLine {
+        MovementLine::new(company_id, product_id, owner_id, None, quantity, cost)
+    }
+
+    fn draft(kind: MovementKind, lines: Vec<MovementLine>) -> MovementDraft {
+        MovementDraft {
+            company_id: lines[0].company_id(),
+            kind,
+            origin: MovementOrigin::Manual,
+            transfer_purpose: None,
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines,
+        }
+    }
+
+    fn field_of(result: Result<Movement, DomainError>) -> &'static str {
+        match result {
+            Err(DomainError::Invalid { field, .. }) => field,
+            other => panic!("expected invalid, got {other:?}"),
+        }
+    }
+
+    fn entry(company_id: Uuid, product_id: Uuid, quantity: i64, cost: i64) -> Movement {
+        Movement::new(draft(
+            MovementKind::Entry,
+            vec![line(
+                company_id,
+                product_id,
+                None,
+                quantity,
+                LineCost::Known(cost),
+            )],
+        ))
+        .unwrap()
+    }
+
+    fn transfer(
+        purpose: Option<TransferPurpose>,
+        from: Option<Uuid>,
+        to: Option<Uuid>,
+    ) -> MovementDraft {
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+        MovementDraft {
+            transfer_purpose: purpose,
+            ..draft(
+                MovementKind::Transfer,
+                vec![
+                    line(company_id, product_id, from, -10, LineCost::Known(0)),
+                    line(company_id, product_id, to, 10, LineCost::Known(0)),
+                ],
+            )
+        }
+    }
+
+    #[test]
+    fn an_entry_adds_and_an_exit_takes_out() {
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+
+        assert!(
+            Movement::new(draft(
+                MovementKind::Entry,
+                vec![line(company_id, product_id, None, 10, LineCost::Known(5))]
+            ))
+            .is_ok()
+        );
+        assert_eq!(
+            field_of(Movement::new(draft(
+                MovementKind::Entry,
+                vec![line(company_id, product_id, None, -10, LineCost::Known(-5))]
+            ))),
+            "quantity"
+        );
+        assert!(
+            Movement::new(draft(
+                MovementKind::Exit,
+                vec![line(company_id, product_id, None, -10, LineCost::Average)]
+            ))
+            .is_ok()
+        );
+        assert_eq!(
+            field_of(Movement::new(draft(
+                MovementKind::Exit,
+                vec![line(company_id, product_id, None, 10, LineCost::Known(0))]
+            ))),
+            "quantity"
+        );
+    }
+
+    #[test]
+    fn a_line_never_moves_zero() {
+        assert_eq!(
+            field_of(Movement::new(draft(
+                MovementKind::Entry,
+                vec![line(
+                    Uuid::now_v7(),
+                    Uuid::now_v7(),
+                    None,
+                    0,
+                    LineCost::Known(0)
+                )]
+            ))),
+            "quantity"
+        );
+    }
+
+    #[test]
+    fn a_cost_has_the_sign_of_its_quantity() {
+        assert_eq!(
+            field_of(Movement::new(draft(
+                MovementKind::Entry,
+                vec![line(
+                    Uuid::now_v7(),
+                    Uuid::now_v7(),
+                    None,
+                    10,
+                    LineCost::Known(-1)
+                )]
+            ))),
+            "cost"
+        );
+    }
+
+    #[test]
+    fn only_a_line_that_takes_out_uses_the_average_cost() {
+        assert_eq!(
+            field_of(Movement::new(draft(
+                MovementKind::Entry,
+                vec![line(
+                    Uuid::now_v7(),
+                    Uuid::now_v7(),
+                    None,
+                    10,
+                    LineCost::Average
+                )]
+            ))),
+            "cost"
+        );
+    }
+
+    #[test]
+    fn a_movement_other_than_a_transfer_has_one_line() {
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+
+        assert_eq!(
+            field_of(Movement::new(draft(
+                MovementKind::Entry,
+                vec![
+                    line(company_id, product_id, None, 10, LineCost::Known(0)),
+                    line(company_id, product_id, None, 10, LineCost::Known(0)),
+                ]
+            ))),
+            "lines"
+        );
+    }
+
+    #[test]
+    fn a_transfer_has_two_opposite_lines() {
+        assert!(
+            Movement::new(transfer(
+                Some(TransferPurpose::Correction),
+                Some(Uuid::now_v7()),
+                None
+            ))
+            .is_ok()
+        );
+
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+        let mut uneven = draft(
+            MovementKind::Transfer,
+            vec![
+                line(
+                    company_id,
+                    product_id,
+                    Some(Uuid::now_v7()),
+                    -10,
+                    LineCost::Known(0),
+                ),
+                line(company_id, product_id, None, 9, LineCost::Known(0)),
+            ],
+        );
+        uneven.transfer_purpose = Some(TransferPurpose::Correction);
+        assert_eq!(field_of(Movement::new(uneven)), "quantity");
+    }
+
+    #[test]
+    fn a_transfer_inside_the_company_needs_a_purpose() {
+        assert_eq!(
+            field_of(Movement::new(transfer(None, Some(Uuid::now_v7()), None))),
+            "transfer_purpose"
+        );
+    }
+
+    #[test]
+    fn a_sale_goes_from_the_company_to_a_partner_in_the_same_harvest() {
+        let partner = Some(Uuid::now_v7());
+
+        assert!(Movement::new(transfer(Some(TransferPurpose::Sale), None, partner)).is_ok());
+        assert_eq!(
+            field_of(Movement::new(transfer(
+                Some(TransferPurpose::Sale),
+                partner,
+                None
+            ))),
+            "transfer_purpose"
+        );
+    }
+
+    #[test]
+    fn a_purchase_goes_from_a_partner_to_the_company_and_only_comes_from_finance() {
+        let partner = Some(Uuid::now_v7());
+        let mut purchase = transfer(Some(TransferPurpose::Purchase), partner, None);
+        purchase.origin = MovementOrigin::Purchase(Uuid::now_v7());
+
+        assert!(Movement::new(purchase).is_ok());
+        assert_eq!(
+            field_of(Movement::new(transfer(
+                Some(TransferPurpose::Purchase),
+                partner,
+                None
+            ))),
+            "transfer_purpose"
+        );
+        let mut backwards = transfer(Some(TransferPurpose::Purchase), None, partner);
+        backwards.origin = MovementOrigin::Purchase(Uuid::now_v7());
+        assert_eq!(field_of(Movement::new(backwards)), "transfer_purpose");
+    }
+
+    #[test]
+    fn a_correction_changes_the_owner_the_harvest_or_both() {
+        let owner = Some(Uuid::now_v7());
+
+        assert_eq!(
+            field_of(Movement::new(transfer(
+                Some(TransferPurpose::Correction),
+                owner,
+                owner
+            ))),
+            "transfer_purpose"
+        );
+
+        let mut other_harvest = transfer(Some(TransferPurpose::Correction), owner, owner);
+        other_harvest.lines[1] = MovementLine::new(
+            other_harvest.lines[1].company_id(),
+            other_harvest.lines[1].product_id(),
+            owner,
+            Some(Uuid::now_v7()),
+            10,
+            LineCost::Known(0),
+        );
+        assert!(Movement::new(other_harvest).is_ok());
+    }
+
+    #[test]
+    fn a_transfer_inside_the_company_keeps_the_product() {
+        let mut draft = transfer(
+            Some(TransferPurpose::Correction),
+            Some(Uuid::now_v7()),
+            None,
+        );
+        let to = &draft.lines[1];
+        draft.lines[1] = MovementLine::new(
+            to.company_id(),
+            Uuid::now_v7(),
+            None,
+            None,
+            10,
+            LineCost::Known(0),
+        );
+
+        assert_eq!(field_of(Movement::new(draft)), "lines");
+    }
+
+    #[test]
+    fn a_transfer_between_companies_has_no_purpose() {
+        let product_id = Uuid::now_v7();
+        let between = draft(
+            MovementKind::Transfer,
+            vec![
+                line(Uuid::now_v7(), product_id, None, -10, LineCost::Average),
+                line(
+                    Uuid::now_v7(),
+                    Uuid::now_v7(),
+                    None,
+                    10,
+                    LineCost::FromOrigin,
+                ),
+            ],
+        );
+        let movement = Movement::new(between).unwrap();
+        assert!(movement.is_between_companies());
+
+        let mut with_purpose = transfer(None, None, None);
+        with_purpose.lines[1] = MovementLine::new(
+            Uuid::now_v7(),
+            product_id,
+            None,
+            None,
+            10,
+            LineCost::Known(0),
+        );
+        with_purpose.transfer_purpose = Some(TransferPurpose::Sale);
+        assert_eq!(field_of(Movement::new(with_purpose)), "transfer_purpose");
+    }
+
+    #[test]
+    fn only_a_transfer_reaches_another_company() {
+        let mut exit = draft(
+            MovementKind::Exit,
+            vec![line(
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                None,
+                -10,
+                LineCost::Average,
+            )],
+        );
+        exit.company_id = Uuid::now_v7();
+
+        assert_eq!(field_of(Movement::new(exit)), "lines");
+    }
+
+    #[test]
+    fn adjustments_and_losses_need_a_reason() {
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+        let loss = || {
+            draft(
+                MovementKind::Loss,
+                vec![line(company_id, product_id, None, -10, LineCost::Average)],
+            )
+        };
+
+        assert_eq!(field_of(Movement::new(loss())), "reason");
+        assert_eq!(
+            field_of(Movement::new(MovementDraft {
+                reason: Some("  ".to_string()),
+                ..loss()
+            })),
+            "reason"
+        );
+        let movement = Movement::new(MovementDraft {
+            reason: Some(" Chuva ".to_string()),
+            ..loss()
+        })
+        .unwrap();
+        assert_eq!(movement.reason(), Some("Chuva"));
+    }
+
+    #[test]
+    fn only_an_exit_has_a_buyer() {
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+        let entry = MovementDraft {
+            counterparty_id: Some(Uuid::now_v7()),
+            ..draft(
+                MovementKind::Entry,
+                vec![line(company_id, product_id, None, 10, LineCost::Known(0))],
+            )
+        };
+
+        assert_eq!(field_of(Movement::new(entry)), "counterparty_id");
+    }
+
+    #[test]
+    fn only_an_exit_or_a_loss_is_used_in_a_harvest() {
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+        let entry = MovementDraft {
+            used_in_harvest_id: Some(Uuid::now_v7()),
+            ..draft(
+                MovementKind::Entry,
+                vec![line(company_id, product_id, None, 10, LineCost::Known(0))],
+            )
+        };
+        let exit = MovementDraft {
+            used_in_harvest_id: Some(Uuid::now_v7()),
+            ..draft(
+                MovementKind::Exit,
+                vec![line(company_id, product_id, None, -10, LineCost::Average)],
+            )
+        };
+
+        assert_eq!(field_of(Movement::new(entry)), "used_in_harvest_id");
+        assert!(Movement::new(exit).is_ok());
+    }
+
+    #[test]
+    fn a_movement_cannot_happen_in_the_future() {
+        let future = MovementDraft {
+            occurred_at: Utc::now() + Duration::minutes(5),
+            ..draft(
+                MovementKind::Entry,
+                vec![line(
+                    Uuid::now_v7(),
+                    Uuid::now_v7(),
+                    None,
+                    10,
+                    LineCost::Known(0),
+                )],
+            )
+        };
+
+        assert_eq!(field_of(Movement::new(future)), "occurred_at");
+    }
+
+    #[test]
+    fn a_manual_movement_is_never_a_reversal() {
+        assert_eq!(
+            field_of(Movement::new(draft(
+                MovementKind::Reversal,
+                vec![line(
+                    Uuid::now_v7(),
+                    Uuid::now_v7(),
+                    None,
+                    -10,
+                    LineCost::Known(0)
+                )]
+            ))),
+            "kind"
+        );
+    }
+
+    #[test]
+    fn a_ticket_moves_only_entries_and_exits() {
+        let adjustment = MovementDraft {
+            origin: MovementOrigin::Ticket(Uuid::now_v7()),
+            reason: Some("Contagem".to_string()),
+            ..draft(
+                MovementKind::Adjustment,
+                vec![line(
+                    Uuid::now_v7(),
+                    Uuid::now_v7(),
+                    None,
+                    10,
+                    LineCost::Known(0),
+                )],
+            )
+        };
+
+        assert_eq!(field_of(Movement::new(adjustment)), "origin");
+    }
+
+    #[test]
+    fn the_reversal_flips_the_lines_and_their_costs() {
+        let original = entry(Uuid::now_v7(), Uuid::now_v7(), 1_000, 6_000);
+
+        let reversal = Movement::reversal(&original, Utc::now()).unwrap();
+
+        assert_eq!(reversal.kind(), MovementKind::Reversal);
+        assert_eq!(reversal.origin(), MovementOrigin::Reversal(original.id()));
+        assert_eq!(reversal.lines()[0].quantity(), -1_000);
+        assert_eq!(reversal.lines()[0].cost(), LineCost::Known(-6_000));
+        assert_eq!(reversal.company_id(), original.company_id());
+    }
+
+    #[test]
+    fn a_reversal_needs_the_costs_of_the_movement_it_reverses() {
+        let company_id = Uuid::now_v7();
+        let exit = Movement::new(draft(
+            MovementKind::Exit,
+            vec![line(
+                company_id,
+                Uuid::now_v7(),
+                None,
+                -10,
+                LineCost::Average,
+            )],
+        ))
+        .unwrap();
+
+        assert!(Movement::reversal(&exit, Utc::now()).is_err());
+        let settled = exit.settle(&[-30]).unwrap();
+        assert_eq!(
+            Movement::reversal(&settled, Utc::now()).unwrap().lines()[0].cost(),
+            LineCost::Known(30)
+        );
+    }
+
+    #[test]
+    fn a_reversal_is_never_reversed() {
+        let original = entry(Uuid::now_v7(), Uuid::now_v7(), 10, 0);
+        let reversal = Movement::reversal(&original, Utc::now()).unwrap();
+
+        assert!(Movement::reversal(&reversal, Utc::now()).is_err());
+    }
+
+    #[test]
+    fn settle_fills_the_costs_with_their_signs() {
+        let exit = Movement::new(draft(
+            MovementKind::Exit,
+            vec![line(
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                None,
+                -10,
+                LineCost::Average,
+            )],
+        ))
+        .unwrap();
+
+        assert!(!exit.costs_are_known());
+        assert!(exit.clone().settle(&[5]).is_err());
+        assert!(exit.clone().settle(&[]).is_err());
+        assert_eq!(
+            exit.settle(&[-5]).unwrap().lines()[0].cost(),
+            LineCost::Known(-5)
+        );
+    }
+
+    #[test]
+    fn only_purchase_and_sale_transfers_and_input_purchase_entries_are_reversible() {
+        let partner = Some(Uuid::now_v7());
+        let sale = Movement::new(transfer(Some(TransferPurpose::Sale), None, partner)).unwrap();
+        let correction =
+            Movement::new(transfer(Some(TransferPurpose::Correction), partner, None)).unwrap();
+        let company_id = Uuid::now_v7();
+        let input = Movement::new(MovementDraft {
+            origin: MovementOrigin::InputPurchase(Uuid::now_v7()),
+            ..draft(
+                MovementKind::Entry,
+                vec![line(
+                    company_id,
+                    Uuid::now_v7(),
+                    None,
+                    10,
+                    LineCost::Known(5),
+                )],
+            )
+        })
+        .unwrap();
+        let manual = entry(company_id, Uuid::now_v7(), 10, 5);
+
+        assert!(sale.is_reversible());
+        assert!(input.is_reversible());
+        assert!(!correction.is_reversible());
+        assert!(!manual.is_reversible());
+
+        let mut reversed = sale.clone();
+        reversed.mark_reversed_by(Uuid::now_v7());
+        assert!(!reversed.is_reversible());
+    }
+
+    #[test]
+    fn the_partners_are_the_owners_and_the_buyer() {
+        let owner = Uuid::now_v7();
+        let buyer = Uuid::now_v7();
+        let exit = Movement::new(MovementDraft {
+            counterparty_id: Some(buyer),
+            ..draft(
+                MovementKind::Exit,
+                vec![line(
+                    Uuid::now_v7(),
+                    Uuid::now_v7(),
+                    Some(owner),
+                    -10,
+                    LineCost::Known(0),
+                )],
+            )
+        })
+        .unwrap();
+
+        let mut expected = vec![owner, buyer];
+        expected.sort();
+        assert_eq!(exit.partner_ids(), expected);
+    }
+
+    #[test]
+    fn restore_needs_every_cost() {
+        let exit = Movement::new(draft(
+            MovementKind::Exit,
+            vec![line(
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                None,
+                -10,
+                LineCost::Average,
+            )],
+        ))
+        .unwrap();
+
+        let record = |lines: Vec<MovementLine>| MovementRecord {
+            id: exit.id(),
+            company_id: exit.company_id(),
+            kind: exit.kind(),
+            origin: exit.origin(),
+            transfer_purpose: None,
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: exit.occurred_at(),
+            created_at: exit.created_at(),
+            lines,
+            reversed_by_id: None,
+        };
+
+        assert!(Movement::restore(record(exit.lines().to_vec())).is_err());
+        let settled = exit.clone().settle(&[-3]).unwrap();
+        assert_eq!(
+            Movement::restore(record(settled.lines().to_vec())).unwrap(),
+            settled
+        );
+    }
+}

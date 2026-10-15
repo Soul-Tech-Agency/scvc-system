@@ -1,0 +1,336 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Mutex;
+
+use async_trait::async_trait;
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::value_objects::MovementKind;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use super::paginate;
+use crate::application::repositories::traits::movement_repository::{
+    MovementFilter, MovementRepository, RecordMovements, Registration, UsedItem,
+};
+use crate::enterprise::entities::movement::Movement;
+use crate::enterprise::entities::product::Product;
+use crate::enterprise::value_objects::movement::line_cost::LineCost;
+use crate::enterprise::value_objects::movement::origin::MovementOrigin;
+
+pub type BalanceKey = (Uuid, Uuid, Option<Uuid>, Option<Uuid>);
+
+#[derive(Default)]
+pub struct FakeMovementRepository {
+    pub(super) movements: Mutex<Vec<Movement>>,
+    pub(super) balances: Mutex<HashMap<BalanceKey, (i64, i64)>>,
+    pub(super) products: Mutex<HashMap<Uuid, Product>>,
+    inbox: Mutex<HashSet<(Uuid, &'static str)>>,
+    actions: Mutex<Vec<ActionPerformed>>,
+    events: Mutex<Vec<EventEnvelope>>,
+}
+
+fn average_cost(value: i64, moved: i64, quantity: i64) -> i64 {
+    let numerator = i128::from(value) * i128::from(moved);
+    let denominator = i128::from(quantity);
+    i64::try_from((2 * numerator + denominator) / (2 * denominator)).unwrap()
+}
+
+impl FakeMovementRepository {
+    pub fn with_balance(self, key: BalanceKey, quantity: i64, value: i64) -> Self {
+        self.balances.lock().unwrap().insert(key, (quantity, value));
+        self
+    }
+
+    pub fn with_products(self, products: &[Product]) -> Self {
+        self.products.lock().unwrap().extend(
+            products
+                .iter()
+                .map(|product| (product.id(), product.clone())),
+        );
+        self
+    }
+
+    pub fn with_movement(self, movement: Movement) -> Self {
+        self.movements.lock().unwrap().push(movement);
+        self
+    }
+
+    pub fn balance(&self, key: BalanceKey) -> (i64, i64) {
+        self.balances
+            .lock()
+            .unwrap()
+            .get(&key)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub fn stored(&self) -> Vec<Movement> {
+        let movements = self.movements.lock().unwrap().clone();
+        movements
+            .iter()
+            .map(|movement| self.view(movement))
+            .collect()
+    }
+
+    pub fn actions(&self) -> Vec<ActionPerformed> {
+        self.actions.lock().unwrap().clone()
+    }
+
+    pub fn events(&self) -> Vec<EventEnvelope> {
+        self.events.lock().unwrap().clone()
+    }
+
+    pub fn recorded(&self, inbox: &InboxEntry) -> bool {
+        self.inbox
+            .lock()
+            .unwrap()
+            .contains(&(inbox.event_id, inbox.subscriber))
+    }
+
+    fn view(&self, movement: &Movement) -> Movement {
+        let mut view = movement.clone();
+        let reversal = self
+            .movements
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|stored| stored.origin() == MovementOrigin::Reversal(movement.id()))
+            .map(Movement::id);
+        if let Some(reversal) = reversal {
+            view.mark_reversed_by(reversal);
+        }
+        view
+    }
+
+    fn unique_origin(movement: &Movement) -> Option<MovementOrigin> {
+        match movement.origin() {
+            origin @ (MovementOrigin::Purchase(_) | MovementOrigin::Reversal(_)) => Some(origin),
+            _ => None,
+        }
+    }
+
+    fn apply(
+        balances: &mut HashMap<BalanceKey, (i64, i64)>,
+        movement: &Movement,
+    ) -> Option<Vec<i64>> {
+        let mut costs = Vec::new();
+        let mut origin_cost = 0;
+        for line in movement.lines() {
+            let balance = balances.entry(line.balance_key()).or_insert((0, 0));
+            if line.quantity() < 0 {
+                let moved = -line.quantity();
+                if balance.0 < moved {
+                    return None;
+                }
+                let taken = match line.cost() {
+                    LineCost::Known(cost) => -cost,
+                    LineCost::Average | LineCost::FromOrigin => {
+                        average_cost(balance.1, moved, balance.0)
+                    }
+                };
+                balance.1 = if balance.0 == moved {
+                    0
+                } else {
+                    (balance.1 - taken).max(0)
+                };
+                balance.0 -= moved;
+                origin_cost = taken;
+                costs.push(-taken);
+            } else {
+                let added = match line.cost() {
+                    LineCost::Known(cost) => cost,
+                    LineCost::FromOrigin => origin_cost,
+                    LineCost::Average => 0,
+                };
+                balance.0 += line.quantity();
+                balance.1 += added;
+                costs.push(added);
+            }
+        }
+        Some(costs)
+    }
+}
+
+#[async_trait]
+impl MovementRepository for FakeMovementRepository {
+    async fn find_by_id(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Movement>, RepositoryError> {
+        Ok(self.stored().into_iter().find(|movement| {
+            movement.id() == id
+                && movement
+                    .lines()
+                    .iter()
+                    .any(|line| line.company_id() == company_id)
+        }))
+    }
+
+    async fn find_by_origin(
+        &self,
+        company_id: Uuid,
+        origin: MovementOrigin,
+    ) -> Result<Vec<Movement>, RepositoryError> {
+        let mut movements: Vec<Movement> = self
+            .stored()
+            .into_iter()
+            .filter(|movement| movement.company_id() == company_id && movement.origin() == origin)
+            .collect();
+        movements.sort_by_key(|movement| (movement.created_at(), movement.id()));
+        Ok(movements)
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &MovementFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Movement>, RepositoryError> {
+        let mut movements: Vec<Movement> = self
+            .stored()
+            .into_iter()
+            .filter(|movement| {
+                movement.lines().iter().any(|line| {
+                    line.company_id() == company_id
+                        && filter
+                            .product_id
+                            .is_none_or(|product_id| line.product_id() == product_id)
+                        && filter.owner.matches(line.owner_id())
+                        && filter.harvest.matches(line.harvest_id())
+                })
+            })
+            .filter(|movement| filter.kind.is_none_or(|kind| movement.kind() == kind))
+            .filter(|movement| {
+                filter
+                    .used_in_harvest_id
+                    .is_none_or(|id| movement.used_in_harvest_id() == Some(id))
+            })
+            .filter(|movement| {
+                filter
+                    .origin
+                    .is_none_or(|origin| movement.origin().kind() == origin)
+            })
+            .filter(|movement| {
+                filter
+                    .origin_id
+                    .is_none_or(|id| movement.origin().id() == Some(id))
+            })
+            .filter(|movement| filter.period.contains(movement.occurred_at()))
+            .collect();
+        movements.sort_by_key(|movement| std::cmp::Reverse((movement.created_at(), movement.id())));
+        Ok(paginate(movements, page))
+    }
+
+    async fn used_in(
+        &self,
+        company_id: Uuid,
+        harvest_id: Uuid,
+    ) -> Result<Vec<UsedItem>, RepositoryError> {
+        let stored = self.stored();
+        let used_in = |movement: &Movement| match movement.origin() {
+            MovementOrigin::Reversal(original) => stored
+                .iter()
+                .find(|candidate| candidate.id() == original)
+                .and_then(Movement::used_in_harvest_id),
+            _ => movement.used_in_harvest_id(),
+        };
+        let mut totals: BTreeMap<Uuid, (i64, i64)> = BTreeMap::new();
+        for movement in stored.iter().filter(|movement| {
+            matches!(
+                movement.kind(),
+                MovementKind::Exit | MovementKind::Loss | MovementKind::Reversal
+            ) && used_in(movement) == Some(harvest_id)
+        }) {
+            for line in movement
+                .lines()
+                .iter()
+                .filter(|line| line.company_id() == company_id)
+            {
+                let total = totals.entry(line.product_id()).or_default();
+                total.0 -= line.quantity();
+                total.1 -= line.cost().known().unwrap_or_default();
+            }
+        }
+        Ok(totals
+            .into_iter()
+            .filter(|(_, (quantity, cost))| *quantity != 0 || *cost != 0)
+            .map(|(product_id, (quantity, cost))| UsedItem {
+                product_id,
+                quantity,
+                cost,
+            })
+            .collect())
+    }
+
+    async fn register(
+        &self,
+        movements: &[Movement],
+        inbox: Option<&InboxEntry>,
+        records: RecordMovements<'_>,
+    ) -> Result<Registration, RepositoryError> {
+        if let Some(entry) = inbox
+            && self.recorded(entry)
+        {
+            return Ok(Registration::AlreadyProcessed);
+        }
+
+        let stored = self.movements.lock().unwrap().clone();
+        let mut taken: Vec<MovementOrigin> =
+            stored.iter().filter_map(Self::unique_origin).collect();
+        for origin in movements.iter().filter_map(Self::unique_origin) {
+            if taken.contains(&origin) {
+                return Err(RepositoryError::Conflict(
+                    "movements_reversal_key".to_string(),
+                ));
+            }
+            taken.push(origin);
+        }
+
+        let mut balances = self.balances.lock().unwrap().clone();
+        let mut settled = Vec::new();
+        for movement in movements {
+            let Some(costs) = Self::apply(&mut balances, movement) else {
+                return Ok(Registration::InsufficientStock);
+            };
+            settled.push(
+                movement
+                    .clone()
+                    .settle(&costs)
+                    .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?,
+            );
+        }
+
+        let written = records(&settled);
+        *self.balances.lock().unwrap() = balances;
+        self.movements
+            .lock()
+            .unwrap()
+            .extend(settled.iter().cloned());
+        if let Some(entry) = inbox {
+            self.inbox
+                .lock()
+                .unwrap()
+                .insert((entry.event_id, entry.subscriber));
+        }
+        self.actions.lock().unwrap().extend(written.actions);
+        self.events.lock().unwrap().extend(written.events);
+        Ok(Registration::Registered(settled))
+    }
+
+    async fn answer(
+        &self,
+        inbox: &InboxEntry,
+        events: &[EventEnvelope],
+    ) -> Result<bool, RepositoryError> {
+        if !self
+            .inbox
+            .lock()
+            .unwrap()
+            .insert((inbox.event_id, inbox.subscriber))
+        {
+            return Ok(false);
+        }
+        self.events.lock().unwrap().extend_from_slice(events);
+        Ok(true)
+    }
+}

@@ -46,7 +46,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 - Stock is kept per company (the location), product, and owner, and grain also per harvest (see Harvests). A movement happens in the active company; only a transfer between companies also reaches another one (see Transfer between companies).
 - The owner is a `party` partner (`owner_id`). `None` means the company's own stock.
-- `inventory` stores only partner ids and never reads `party`'s tables. A movement checks its owners through the `PartnerDirectory` port (see Ports); the frontend gets partner names from `party`'s API.
+- `inventory` stores only partner ids and never reads `party`'s tables. A movement checks its owners through the `PartnerDirectory` port (see Ports), and the stock responses embed the partners' names through the same port (see Routes).
 - The balance of a product for an owner is never negative. A movement that would make it negative is rejected, and nothing is written.
 
 ## Entities
@@ -308,6 +308,40 @@ stock_balance:read
 |---|---|---|
 | list | owner or `stock_balance:read` | each balance with its `value` and average cost; filters: `product_id`, `owner_id`, `harvest_id`, and the product's `category` and `subcategory` |
 | get / register / update / remove / purge | — | not exposed |
+
+## Routes
+
+The standard routes (`/products`, `/harvests`, `/movements`, `/stock-balances`), plus `GET /harvests/{id}/costs` and `POST /movements/{id}/reverse`. Movements have no update, remove, or purge route, and balances only `GET /stock-balances`.
+
+- Stock responses embed what the screens show: each movement line and each balance carries its product's `product_name`, `category`, `subcategory`, and `unit`, the owner's `owner_name` (`PartnerDirectory.names`), and the `harvest_name`; a movement also carries `counterparty_name` and `used_in_harvest_name`. Names come only for the lines of the active company: a line in another company carries only its ids. A removed product or harvest keeps its name; a partner `party` no longer finds has `owner_name` `null`.
+- The categories, sub-items, and allowed units are bundled in the frontend; the API validates them (`invalid` on `category`, `subcategory`, or `unit`).
+- `GET /stock-balances` and `GET /movements` take `company_stock=true` (only the company's own stock) and `without_harvest=true` (only stock without harvest) besides `owner_id` and `harvest_id`; an `owner_id` with `company_stock`, or a `harvest_id` with `without_harvest`, is `invalid`. In movements, `product_id`, the owner, and the harvest match one same line of the active company; `from` and `to` are ISO 8601 times with an offset on `occurred_at`, both included; `origin_id` needs `origin`.
+- Balances at zero are hidden unless `include_zero=true`. Each balance has its `value` in cents and its `average_cost` in cents per kilogram, liter, or unit (rounded half up), `null` for grain and for an empty balance. They are ordered by product name, then product, owner, and harvest (`None` first).
+- Movements are ordered by `created_at DESC, id DESC`. A movement carries `reversed_by_id`, the reversal that undid it; a reversal's `origin_id` is the movement it undid.
+- `POST /movements` takes `kind`, `transfer_purpose`, `direction`, `reason`, `counterparty_id`, `used_in_harvest_id`, `occurred_at`, and `lines`: one line, or two for a transfer (the origin, then the destination), each with `company_id` (only on a destination in another company), `product_id`, `owner_id`, `harvest_id`, a positive `quantity`, and `cost` (only on an entry or an increase of a product outside `Grain`). The kind and `direction` give the signs. An `invalid` error on a line names its field as `lines.<index>.<field>` (`lines.1.quantity`).
+- `POST /movements/{id}/reverse` has no body and answers the reversed movement, with its `reversed_by_id`.
+- `GET /harvests/{id}/costs` answers `{ harvest_id, items, total }`, each item with the product's name, category, sub-item, and unit, ordered by product name.
+- `PATCH` bodies carry only the fields that change; an unknown field (such as `category`, `unit`, or `crop`) answers 400 `bad_request`. An update that changes nothing writes nothing.
+- Product and harvest names and the movements' `reason` are trimmed, and are `invalid` when they hold a control character or exceed 200 characters, the same technical guard as `party`'s text fields.
+
+## Errors
+
+The codes this module answers besides the kernel's (see Errors in `backend/CLAUDE.md`):
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `product_name_in_use` | 409 | Já existe um produto com este nome nesta companhia. | product `register` or `update` with the name of another product of the company, not removed |
+| `harvest_name_in_use` | 409 | Já existe uma safra com este nome nesta companhia. | harvest `register` or `update` with the name of another harvest of the company, not removed |
+| `harvest_overlap` | 422 | O período se sobrepõe ao da safra {nome}, da mesma cultura. | harvest `register` or `update` whose period crosses another harvest of the same crop |
+| `harvest_has_stock` | 422 | A safra ainda tem estoque. Zere os saldos dela antes de remover. | harvest `remove` while a balance of it is not zero |
+| `harvest_in_use` | 422 | A safra já foi usada em movimentos de estoque e não pode ser apagada. | harvest `purge` of a harvest a movement used |
+| `product_has_stock` | 422 | O produto ainda tem estoque. Zere os saldos dele antes de remover. | product `remove` while a balance of it is not zero |
+| `product_in_use` | 422 | O produto já está em movimentos de estoque e não pode ser apagado. | product `purge` of a product in a movement line |
+| `insufficient_stock` | 422 | Saldo insuficiente. | a movement that would make a balance negative |
+| `movement_not_reversible` | 422 | Este movimento não pode ser estornado. | `reverse` of a movement that isn't reversible or already was |
+| `companies_not_same_owner` | 422 | A companhia de destino não é do mesmo dono. Entre donos diferentes, o grão vai como venda. | a transfer to a company of another owner |
+
+A product, harvest, partner, or destination company that doesn't exist where the request says answers 404 `not_found`. Two requests at the same time can still get the kernel's generic 409 `conflict` from a unique index or the harvests' exclusion constraint.
 
 ## Concurrency
 

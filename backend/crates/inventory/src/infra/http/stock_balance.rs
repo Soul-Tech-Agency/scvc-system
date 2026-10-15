@@ -1,0 +1,143 @@
+use axum::Json;
+use axum::extract::State;
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiQuery, ErrorBody};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::InventoryState;
+use crate::application::usecases::Labels;
+use crate::application::usecases::stock_balance::list::ListStockBalancesRequest;
+use crate::enterprise::entities::stock_balance::StockBalance;
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StockBalanceData {
+    company_id: Uuid,
+    product_id: Uuid,
+    #[schema(required = true, example = "Diesel S10")]
+    product_name: Option<String>,
+    #[schema(required = true, example = "fuel")]
+    category: Option<String>,
+    #[schema(required = true, example = "diesel_s10")]
+    subcategory: Option<String>,
+    #[schema(required = true, example = "liter")]
+    unit: Option<String>,
+    #[schema(required = true)]
+    owner_id: Option<Uuid>,
+    #[schema(required = true)]
+    owner_name: Option<String>,
+    #[schema(required = true)]
+    harvest_id: Option<Uuid>,
+    #[schema(required = true)]
+    harvest_name: Option<String>,
+    #[schema(example = 3_000_000)]
+    quantity: i64,
+    #[schema(example = 1_830_000)]
+    value: i64,
+    #[schema(required = true, example = 610)]
+    average_cost: Option<i64>,
+}
+
+impl StockBalanceData {
+    fn new(balance: &StockBalance, labels: &Labels) -> Self {
+        let product = labels.product(balance.product_id());
+        Self {
+            company_id: balance.company_id(),
+            product_id: balance.product_id(),
+            product_name: product.map(|product| product.name().to_string()),
+            category: product.map(|product| product.category().category().to_string()),
+            subcategory: product
+                .and_then(|product| product.category().subcategory())
+                .map(str::to_string),
+            unit: product.map(|product| product.unit().as_str().to_string()),
+            owner_id: balance.owner_id(),
+            owner_name: balance
+                .owner_id()
+                .and_then(|id| labels.partner(id))
+                .map(str::to_string),
+            harvest_id: balance.harvest_id(),
+            harvest_name: balance
+                .harvest_id()
+                .and_then(|id| labels.harvest(id))
+                .map(|harvest| harvest.name().to_string()),
+            quantity: balance.quantity(),
+            value: balance.value(),
+            average_cost: product.and_then(|product| balance.average_cost(product)),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StockBalanceListBody {
+    data: Vec<StockBalanceData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct StockBalanceListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+    product_id: Option<Uuid>,
+    owner_id: Option<Uuid>,
+    company_stock: Option<bool>,
+    harvest_id: Option<Uuid>,
+    without_harvest: Option<bool>,
+    #[param(example = "grain")]
+    category: Option<String>,
+    #[param(example = "soybean")]
+    subcategory: Option<String>,
+    include_zero: Option<bool>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/stock-balances",
+    operation_id = "inventory_stock_balance_list",
+    tag = "inventory",
+    security(("session" = []), ("integration_key" = [])),
+    params(StockBalanceListQuery),
+    responses(
+        (status = 200, description = "The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest. `quantity` is in the product's smallest unit; `value` is in cents (0 for grain); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty balance", body = StockBalanceListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `stock_balance:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page, category, sub-item, or filters that exclude each other (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(usecases): InventoryState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<StockBalanceListQuery>,
+) -> Result<Json<StockBalanceListBody>, UseCaseError> {
+    let response = usecases
+        .list_stock_balances
+        .handle(
+            &actor,
+            ListStockBalancesRequest {
+                page: query.page,
+                per_page: query.per_page,
+                product_id: query.product_id,
+                owner_id: query.owner_id,
+                company_stock: query.company_stock.unwrap_or(false),
+                harvest_id: query.harvest_id,
+                without_harvest: query.without_harvest.unwrap_or(false),
+                category: query.category,
+                subcategory: query.subcategory,
+                include_zero: query.include_zero.unwrap_or(false),
+            },
+        )
+        .await?;
+    Ok(Json(StockBalanceListBody {
+        data: response
+            .data
+            .iter()
+            .map(|balance| StockBalanceData::new(balance, &response.labels))
+            .collect(),
+        meta: response.meta,
+    }))
+}

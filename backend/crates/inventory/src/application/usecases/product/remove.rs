@@ -1,0 +1,145 @@
+use std::sync::Arc;
+
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::product_json;
+use crate::application::repositories::traits::product_repository::ProductRepository;
+use crate::application::usecases::rule;
+use crate::enterprise::entities::product::Product;
+
+pub struct RemoveProductRequest {
+    pub id: Uuid,
+}
+
+pub struct RemoveProductResponse {
+    pub data: Product,
+}
+
+pub struct RemoveProductUseCase {
+    product_repository: Arc<dyn ProductRepository>,
+}
+
+impl RemoveProductUseCase {
+    pub fn new(product_repository: Arc<dyn ProductRepository>) -> Self {
+        Self { product_repository }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RemoveProductRequest,
+    ) -> Result<RemoveProductResponse, UseCaseError> {
+        actor.require("product:delete")?;
+
+        let mut product = self
+            .product_repository
+            .find_by_id(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("product"))?;
+        if self
+            .product_repository
+            .has_stock(actor.company_id(), product.id())
+            .await?
+        {
+            return Err(rule(
+                "product_has_stock",
+                "O produto ainda tem estoque. Zere os saldos dele antes de remover.",
+            ));
+        }
+
+        let before = product_json(&product);
+        product.remove();
+        let action =
+            ActionPerformed::new(actor, "inventory.product.remove", "product", product.id())
+                .before(before)
+                .after(product_json(&product));
+        self.product_repository.save(&product, &action).await?;
+
+        Ok(RemoveProductResponse { data: product })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::repositories::fakes::product_repository::FakeProductRepository;
+    use crate::application::usecases::fixtures::{diesel, member};
+
+    #[tokio::test]
+    async fn removes_a_product_without_stock() {
+        let company_id = Uuid::now_v7();
+        let product = diesel(company_id);
+        let repository = Arc::new(FakeProductRepository::with(vec![product.clone()]));
+
+        let removed = RemoveProductUseCase::new(repository.clone())
+            .handle(
+                &member(company_id, &["product:delete"]),
+                RemoveProductRequest { id: product.id() },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(removed.is_removed());
+        assert!(repository.stored(product.id()).unwrap().is_removed());
+        assert_eq!(repository.actions()[0].action, "inventory.product.remove");
+    }
+
+    #[tokio::test]
+    async fn is_blocked_while_a_balance_is_not_zero() {
+        let company_id = Uuid::now_v7();
+        let product = diesel(company_id);
+        let repository = Arc::new(
+            FakeProductRepository::with(vec![product.clone()]).holding_stock(product.id()),
+        );
+
+        assert!(matches!(
+            RemoveProductUseCase::new(repository.clone())
+                .handle(
+                    &member(company_id, &["product:delete"]),
+                    RemoveProductRequest { id: product.id() }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "product_has_stock",
+                ..
+            }))
+        ));
+        assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn requires_product_delete() {
+        let company_id = Uuid::now_v7();
+        let product = diesel(company_id);
+
+        assert!(matches!(
+            RemoveProductUseCase::new(Arc::new(FakeProductRepository::with(vec![product.clone()])))
+                .handle(
+                    &member(company_id, &["product:update"]),
+                    RemoveProductRequest { id: product.id() }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("product:delete"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_product_of_another_company_is_not_found() {
+        let product = diesel(Uuid::now_v7());
+
+        assert!(matches!(
+            RemoveProductUseCase::new(Arc::new(FakeProductRepository::with(vec![product.clone()])))
+                .handle(
+                    &member(Uuid::now_v7(), &["product:delete"]),
+                    RemoveProductRequest { id: product.id() }
+                )
+                .await,
+            Err(UseCaseError::NotFound("product"))
+        ));
+    }
+}

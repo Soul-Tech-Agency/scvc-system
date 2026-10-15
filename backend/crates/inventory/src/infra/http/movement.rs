@@ -1,0 +1,476 @@
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::value_objects::{MovementKind, TransferPurpose};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::InventoryState;
+use crate::application::usecases::Labels;
+use crate::application::usecases::movement::get::GetMovementRequest;
+use crate::application::usecases::movement::list::ListMovementsRequest;
+use crate::application::usecases::movement::register::{
+    MovementLineInput, RegisterMovementRequest,
+};
+use crate::application::usecases::movement::reverse::ReverseMovementRequest;
+use crate::enterprise::entities::movement::{Movement, MovementLine};
+use crate::enterprise::value_objects::movement::adjustment_direction::AdjustmentDirection;
+use crate::enterprise::value_objects::movement::origin::OriginKind;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MovementOriginData {
+    Manual,
+    Ticket,
+    Purchase,
+    InputPurchase,
+    Reversal,
+}
+
+impl From<OriginKind> for MovementOriginData {
+    fn from(kind: OriginKind) -> Self {
+        match kind {
+            OriginKind::Manual => MovementOriginData::Manual,
+            OriginKind::Ticket => MovementOriginData::Ticket,
+            OriginKind::Purchase => MovementOriginData::Purchase,
+            OriginKind::InputPurchase => MovementOriginData::InputPurchase,
+            OriginKind::Reversal => MovementOriginData::Reversal,
+        }
+    }
+}
+
+impl From<MovementOriginData> for OriginKind {
+    fn from(origin: MovementOriginData) -> Self {
+        match origin {
+            MovementOriginData::Manual => OriginKind::Manual,
+            MovementOriginData::Ticket => OriginKind::Ticket,
+            MovementOriginData::Purchase => OriginKind::Purchase,
+            MovementOriginData::InputPurchase => OriginKind::InputPurchase,
+            MovementOriginData::Reversal => OriginKind::Reversal,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AdjustmentDirectionData {
+    Increase,
+    Decrease,
+}
+
+impl From<AdjustmentDirectionData> for AdjustmentDirection {
+    fn from(direction: AdjustmentDirectionData) -> Self {
+        match direction {
+            AdjustmentDirectionData::Increase => AdjustmentDirection::Increase,
+            AdjustmentDirectionData::Decrease => AdjustmentDirection::Decrease,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct MovementLineBody {
+    #[serde(default)]
+    company_id: Option<Uuid>,
+    product_id: Uuid,
+    #[serde(default)]
+    owner_id: Option<Uuid>,
+    #[serde(default)]
+    harvest_id: Option<Uuid>,
+    #[schema(minimum = 1, example = 1_200_000)]
+    quantity: i64,
+    #[serde(default)]
+    #[schema(minimum = 0, example = 732_000)]
+    cost: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RegisterMovementBody {
+    kind: MovementKind,
+    #[serde(default)]
+    transfer_purpose: Option<TransferPurpose>,
+    #[serde(default)]
+    direction: Option<AdjustmentDirectionData>,
+    #[serde(default)]
+    #[schema(example = "Abastecimento da colheitadeira")]
+    reason: Option<String>,
+    #[serde(default)]
+    counterparty_id: Option<Uuid>,
+    #[serde(default)]
+    used_in_harvest_id: Option<Uuid>,
+    #[serde(default)]
+    occurred_at: Option<DateTime<Utc>>,
+    lines: Vec<MovementLineBody>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MovementLineData {
+    #[schema(example = 1)]
+    line: u8,
+    company_id: Uuid,
+    product_id: Uuid,
+    #[schema(required = true, example = "Diesel S10")]
+    product_name: Option<String>,
+    #[schema(required = true, example = "fuel")]
+    category: Option<String>,
+    #[schema(required = true, example = "diesel_s10")]
+    subcategory: Option<String>,
+    #[schema(required = true, example = "liter")]
+    unit: Option<String>,
+    #[schema(required = true)]
+    owner_id: Option<Uuid>,
+    #[schema(required = true)]
+    owner_name: Option<String>,
+    #[schema(required = true)]
+    harvest_id: Option<Uuid>,
+    #[schema(required = true)]
+    harvest_name: Option<String>,
+    #[schema(example = -1_200_000)]
+    quantity: i64,
+    #[schema(example = -732_000)]
+    cost: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MovementData {
+    id: Uuid,
+    company_id: Uuid,
+    kind: MovementKind,
+    origin: MovementOriginData,
+    #[schema(required = true)]
+    origin_id: Option<Uuid>,
+    #[schema(required = true)]
+    transfer_purpose: Option<TransferPurpose>,
+    #[schema(required = true)]
+    reason: Option<String>,
+    #[schema(required = true)]
+    counterparty_id: Option<Uuid>,
+    #[schema(required = true)]
+    counterparty_name: Option<String>,
+    #[schema(required = true)]
+    used_in_harvest_id: Option<Uuid>,
+    #[schema(required = true)]
+    used_in_harvest_name: Option<String>,
+    occurred_at: DateTime<Utc>,
+    created_at: DateTime<Utc>,
+    #[schema(required = true)]
+    reversed_by_id: Option<Uuid>,
+    lines: Vec<MovementLineData>,
+}
+
+fn line_data(number: u8, line: &MovementLine, labels: &Labels) -> MovementLineData {
+    let product = labels.product(line.product_id());
+    MovementLineData {
+        line: number,
+        company_id: line.company_id(),
+        product_id: line.product_id(),
+        product_name: product.map(|product| product.name().to_string()),
+        category: product.map(|product| product.category().category().to_string()),
+        subcategory: product
+            .and_then(|product| product.category().subcategory())
+            .map(str::to_string),
+        unit: product.map(|product| product.unit().as_str().to_string()),
+        owner_id: line.owner_id(),
+        owner_name: line
+            .owner_id()
+            .and_then(|id| labels.partner(id))
+            .map(str::to_string),
+        harvest_id: line.harvest_id(),
+        harvest_name: line
+            .harvest_id()
+            .and_then(|id| labels.harvest(id))
+            .map(|harvest| harvest.name().to_string()),
+        quantity: line.quantity(),
+        cost: line.cost().known().unwrap_or_default(),
+    }
+}
+
+impl MovementData {
+    fn new(movement: &Movement, labels: &Labels) -> Self {
+        Self {
+            id: movement.id(),
+            company_id: movement.company_id(),
+            kind: movement.kind(),
+            origin: movement.origin().kind().into(),
+            origin_id: movement.origin().id(),
+            transfer_purpose: movement.transfer_purpose(),
+            reason: movement.reason().map(str::to_string),
+            counterparty_id: movement.counterparty_id(),
+            counterparty_name: movement
+                .counterparty_id()
+                .and_then(|id| labels.partner(id))
+                .map(str::to_string),
+            used_in_harvest_id: movement.used_in_harvest_id(),
+            used_in_harvest_name: movement
+                .used_in_harvest_id()
+                .and_then(|id| labels.harvest(id))
+                .map(|harvest| harvest.name().to_string()),
+            occurred_at: movement.occurred_at(),
+            created_at: movement.created_at(),
+            reversed_by_id: movement.reversed_by_id(),
+            lines: (1..)
+                .zip(movement.lines())
+                .map(|(number, line)| line_data(number, line, labels))
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MovementBody {
+    data: MovementData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MovementListBody {
+    data: Vec<MovementData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct MovementListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+    product_id: Option<Uuid>,
+    owner_id: Option<Uuid>,
+    company_stock: Option<bool>,
+    harvest_id: Option<Uuid>,
+    without_harvest: Option<bool>,
+    kind: Option<MovementKind>,
+    used_in_harvest_id: Option<Uuid>,
+    origin: Option<MovementOriginData>,
+    origin_id: Option<Uuid>,
+    #[param(example = "2026-10-01T00:00:00-03:00")]
+    from: Option<DateTime<Utc>>,
+    #[param(example = "2026-10-31T23:59:59-03:00")]
+    to: Option<DateTime<Utc>>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/movements",
+    operation_id = "inventory_movement_register",
+    tag = "inventory",
+    security(("session" = []), ("integration_key" = [])),
+    request_body(
+        content = RegisterMovementBody,
+        description = "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future"
+    ),
+    responses(
+        (status = 201, description = "The movement with its lines, their costs, and the names of what they move", body = MovementBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `movement:create` here or in the destination company, or a transfer between companies by an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "A product, harvest, partner, or the destination company does not exist there (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The movement was registered at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A balance would go negative (`insufficient_stock`), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(usecases): InventoryState,
+    actor: Actor,
+    ApiJson(body): ApiJson<RegisterMovementBody>,
+) -> Result<(StatusCode, Json<MovementBody>), UseCaseError> {
+    let response = usecases
+        .register_movement
+        .handle(
+            &actor,
+            RegisterMovementRequest {
+                kind: body.kind,
+                transfer_purpose: body.transfer_purpose,
+                direction: body.direction.map(AdjustmentDirection::from),
+                reason: body.reason,
+                counterparty_id: body.counterparty_id,
+                used_in_harvest_id: body.used_in_harvest_id,
+                occurred_at: body.occurred_at,
+                lines: body
+                    .lines
+                    .into_iter()
+                    .map(|line| MovementLineInput {
+                        company_id: line.company_id,
+                        product_id: line.product_id,
+                        owner_id: line.owner_id,
+                        harvest_id: line.harvest_id,
+                        quantity: line.quantity,
+                        cost: line.cost,
+                    })
+                    .collect(),
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(MovementBody {
+            data: MovementData::new(&response.data, &response.labels),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/movements",
+    operation_id = "inventory_movement_list",
+    tag = "inventory",
+    security(("session" = []), ("integration_key" = [])),
+    params(MovementListQuery),
+    responses(
+        (status = 200, description = "The movements with a line in the active company (a transfer between companies shows in both), newest registered first (`created_at`, then `id`), with their lines. `product_id`, `owner_id` or `company_stock=true` (the company's own stock), and `harvest_id` or `without_harvest=true` match one same line of the active company. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`) on `occurred_at`, both included. `origin_id` needs `origin`. Names and units come only for lines of the active company", body = MovementListBody),
+        (status = 400, description = "Malformed query, such as a time without its offset or an unknown kind (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `movement:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page, period (`to` before `from`), or filters that exclude each other (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(usecases): InventoryState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<MovementListQuery>,
+) -> Result<Json<MovementListBody>, UseCaseError> {
+    let response = usecases
+        .list_movements
+        .handle(
+            &actor,
+            ListMovementsRequest {
+                page: query.page,
+                per_page: query.per_page,
+                product_id: query.product_id,
+                owner_id: query.owner_id,
+                company_stock: query.company_stock.unwrap_or(false),
+                harvest_id: query.harvest_id,
+                without_harvest: query.without_harvest.unwrap_or(false),
+                kind: query.kind,
+                used_in_harvest_id: query.used_in_harvest_id,
+                origin: query.origin.map(OriginKind::from),
+                origin_id: query.origin_id,
+                from: query.from,
+                to: query.to,
+            },
+        )
+        .await?;
+    Ok(Json(MovementListBody {
+        data: response
+            .data
+            .iter()
+            .map(|movement| MovementData::new(movement, &response.labels))
+            .collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/movements/{id}",
+    operation_id = "inventory_movement_get",
+    tag = "inventory",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The movement's id")),
+    responses(
+        (status = 200, description = "The movement with its lines; `reversed_by_id` is the reversal that undid it, and a reversal's `origin_id` is the movement it undid", body = MovementBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `movement:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No movement with a line in the company (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(usecases): InventoryState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<MovementBody>, UseCaseError> {
+    let response = usecases
+        .get_movement
+        .handle(&actor, GetMovementRequest { id })
+        .await?;
+    Ok(Json(MovementBody {
+        data: MovementData::new(&response.data, &response.labels),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/movements/{id}/reverse",
+    operation_id = "inventory_movement_reverse",
+    tag = "inventory",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The movement's id")),
+    responses(
+        (status = 200, description = "The movement, now with `reversed_by_id`. Only a `purchase` or `sale` transfer, or an entry of an input purchase, is reversible; for an input purchase, every entry of the purchase is reversed together. The request has no body", body = MovementBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `movement:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No movement with a line in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The movement was reversed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The movement cannot be reversed or already was (`movement_not_reversible`), or a balance no longer has the quantity (`insufficient_stock`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn reverse(
+    State(usecases): InventoryState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<MovementBody>, UseCaseError> {
+    let response = usecases
+        .reverse_movement
+        .handle(&actor, ReverseMovementRequest { id })
+        .await?;
+    Ok(Json(MovementBody {
+        data: MovementData::new(&response.data, &response.labels),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_register_body_reads_the_lines_and_the_optional_fields() {
+        let product_id = Uuid::now_v7();
+        let body: RegisterMovementBody = serde_json::from_value(serde_json::json!({
+            "kind": "adjustment",
+            "direction": "decrease",
+            "reason": "Contagem",
+            "lines": [{ "product_id": product_id, "quantity": 250 }]
+        }))
+        .unwrap();
+
+        assert_eq!(body.kind, MovementKind::Adjustment);
+        assert_eq!(body.direction, Some(AdjustmentDirectionData::Decrease));
+        assert_eq!(body.lines[0].product_id, product_id);
+        assert_eq!(body.lines[0].cost, None);
+        assert_eq!(body.occurred_at, None);
+    }
+
+    #[test]
+    fn the_list_query_reads_the_origin_and_the_company_stock() {
+        let query: MovementListQuery = serde_urlencoded_like(&[
+            ("origin", "input_purchase"),
+            ("company_stock", "true"),
+            ("kind", "exit"),
+        ]);
+
+        assert_eq!(query.origin, Some(MovementOriginData::InputPurchase));
+        assert_eq!(query.company_stock, Some(true));
+        assert_eq!(query.kind, Some(MovementKind::Exit));
+    }
+
+    fn serde_urlencoded_like(pairs: &[(&str, &str)]) -> MovementListQuery {
+        let query = pairs
+            .iter()
+            .map(|(key, value)| format!("{key}={value}"))
+            .collect::<Vec<_>>()
+            .join("&");
+        let uri: axum::http::Uri = format!("/movements?{query}").parse().unwrap();
+        axum::extract::Query::<MovementListQuery>::try_from_uri(&uri)
+            .unwrap()
+            .0
+    }
+}

@@ -1,0 +1,103 @@
+use std::collections::HashMap;
+
+use chrono::NaiveDate;
+use shared_kernel::RepositoryError;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::application::queries::balance::BalanceKey;
+use crate::application::queries::harvest::HarvestSummary;
+use crate::application::queries::product::ProductSummary;
+
+pub async fn find_products(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<ProductSummary>, RepositoryError> {
+    let rows: Vec<(Uuid, String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT id, name, category, subcategory, unit FROM inventory.products
+         WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, category, subcategory, unit)| ProductSummary {
+            id,
+            name,
+            category,
+            subcategory,
+            unit,
+        })
+        .collect())
+}
+
+pub async fn find_harvests(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<HarvestSummary>, RepositoryError> {
+    let rows: Vec<(Uuid, String, String, NaiveDate, NaiveDate)> = sqlx::query_as(
+        "SELECT id, name, crop, starts_on, ends_on FROM inventory.harvests
+         WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, crop, starts_on, ends_on)| HarvestSummary {
+            id,
+            name,
+            crop,
+            starts_on,
+            ends_on,
+        })
+        .collect())
+}
+
+pub async fn find_balances(
+    pool: &PgPool,
+    company_id: Uuid,
+    keys: &[BalanceKey],
+) -> Result<HashMap<BalanceKey, i64>, RepositoryError> {
+    if keys.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let products: Vec<Uuid> = keys.iter().map(|key| key.product_id).collect();
+    let owners: Vec<Option<Uuid>> = keys.iter().map(|key| key.owner_id).collect();
+    let harvests: Vec<Option<Uuid>> = keys.iter().map(|key| key.harvest_id).collect();
+    let rows: Vec<(Uuid, Option<Uuid>, Option<Uuid>, i64)> = sqlx::query_as(
+        "SELECT k.product_id, k.owner_id, k.harvest_id, COALESCE(b.quantity, 0)
+         FROM UNNEST($2::uuid[], $3::uuid[], $4::uuid[]) AS k (product_id, owner_id, harvest_id)
+         LEFT JOIN inventory.stock_balances b
+           ON b.company_id = $1 AND b.product_id = k.product_id
+          AND b.owner_id IS NOT DISTINCT FROM k.owner_id
+          AND b.harvest_id IS NOT DISTINCT FROM k.harvest_id",
+    )
+    .bind(company_id)
+    .bind(&products)
+    .bind(&owners)
+    .bind(&harvests)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(product_id, owner_id, harvest_id, quantity)| {
+            (
+                BalanceKey {
+                    product_id,
+                    owner_id,
+                    harvest_id,
+                },
+                quantity,
+            )
+        })
+        .collect())
+}

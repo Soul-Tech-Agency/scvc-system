@@ -1,0 +1,243 @@
+pub mod get;
+pub mod list;
+pub mod post_ticket_stock;
+pub mod register;
+pub mod register_input_purchase_entries;
+pub mod register_purchase_transfer;
+pub mod reverse;
+pub mod reverse_ticket_stock;
+
+use chrono::{DateTime, NaiveDate, Utc};
+use chrono_tz::America::Sao_Paulo;
+use serde_json::json;
+use shared_kernel::events::{ActionPerformed, BalanceChange, EventEnvelope, MovementRegistered};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::repositories::traits::harvest_repository::HarvestRepository;
+use crate::application::repositories::traits::movement_repository::Registration;
+use crate::application::repositories::traits::product_repository::ProductRepository;
+use crate::application::usecases::{LabelIds, Labels, load_labels, rule};
+use crate::enterprise::entities::movement::Movement;
+use crate::enterprise::value_objects::movement::origin::MovementOrigin;
+
+pub const PRODUCT_NOT_FOUND: &str = "product_not_found";
+pub const PRODUCT_UNIT_NOT_KILOGRAM: &str = "product_unit_not_kilogram";
+pub const OWNER_NOT_FOUND: &str = "owner_not_found";
+pub const HARVEST_NOT_FOUND: &str = "harvest_not_found";
+pub const MOVEMENT_NOT_FOUND: &str = "movement_not_found";
+pub const INSUFFICIENT_STOCK: &str = "insufficient_stock";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    Registered(Vec<Movement>),
+    Rejected(&'static str),
+    AlreadyReversed(Uuid),
+    Duplicate,
+}
+
+fn movement_json(movement: &Movement) -> serde_json::Value {
+    json!({
+        "id": movement.id(),
+        "company_id": movement.company_id(),
+        "kind": movement.kind().as_str(),
+        "origin": movement.origin().kind().as_str(),
+        "origin_id": movement.origin().id(),
+        "transfer_purpose": movement.transfer_purpose().map(|purpose| purpose.as_str()),
+        "reason": movement.reason(),
+        "counterparty_id": movement.counterparty_id(),
+        "used_in_harvest_id": movement.used_in_harvest_id(),
+        "occurred_at": movement.occurred_at(),
+        "created_at": movement.created_at(),
+        "lines": movement.lines().iter().map(|line| json!({
+            "company_id": line.company_id(),
+            "product_id": line.product_id(),
+            "owner_id": line.owner_id(),
+            "harvest_id": line.harvest_id(),
+            "quantity": line.quantity(),
+            "cost": line.cost().known(),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn movement_action(actor: &Actor, usecase: &str, movement: &Movement) -> ActionPerformed {
+    ActionPerformed::new(
+        actor,
+        &format!("inventory.movement.{usecase}"),
+        "movement",
+        movement.id(),
+    )
+    .after(movement_json(movement))
+    .subject_ids(movement.partner_ids())
+}
+
+fn movement_registered(
+    actor: &Actor,
+    movement: &Movement,
+    category: &str,
+    reversed: Option<&Movement>,
+) -> EventEnvelope {
+    let source = reversed.map_or(movement.origin(), Movement::origin);
+    let (source_ticket_id, input_purchase_id, purchase_id) = match source {
+        MovementOrigin::Ticket(id) => (Some(id), None, None),
+        MovementOrigin::InputPurchase(id) => (None, Some(id), None),
+        MovementOrigin::Purchase(id) => (None, None, Some(id)),
+        MovementOrigin::Manual | MovementOrigin::Reversal(_) => (None, None, None),
+    };
+    let reverses_id = match movement.origin() {
+        MovementOrigin::Reversal(id) => Some(id),
+        _ => None,
+    };
+
+    EventEnvelope::new(
+        actor,
+        &MovementRegistered {
+            movement_id: movement.id(),
+            company_id: movement.company_id(),
+            product_id: movement.first_line().product_id(),
+            category: category.to_string(),
+            kind: movement.kind(),
+            transfer_purpose: movement.transfer_purpose(),
+            counterparty_id: movement.counterparty_id(),
+            source_ticket_id,
+            input_purchase_id,
+            purchase_id,
+            reverses_id,
+            occurred_at: movement.occurred_at(),
+            changes: movement
+                .lines()
+                .iter()
+                .map(|line| BalanceChange {
+                    company_id: line.company_id(),
+                    product_id: line.product_id(),
+                    owner_id: line.owner_id(),
+                    harvest_id: line.harvest_id(),
+                    delta: line.quantity(),
+                })
+                .collect(),
+        },
+    )
+}
+
+fn insufficient_stock() -> UseCaseError {
+    rule(INSUFFICIENT_STOCK, "Saldo insuficiente.")
+}
+
+fn unexpected(message: &str) -> UseCaseError {
+    UseCaseError::Repository(RepositoryError::Unexpected(message.to_string().into()))
+}
+
+fn registered(registration: Registration) -> Result<Vec<Movement>, UseCaseError> {
+    match registration {
+        Registration::Registered(movements) => Ok(movements),
+        Registration::InsufficientStock => Err(insufficient_stock()),
+        Registration::AlreadyProcessed => Err(unexpected(
+            "a movement without an inbox entry was reported as already processed",
+        )),
+    }
+}
+
+fn single(movements: Vec<Movement>) -> Result<Movement, UseCaseError> {
+    movements
+        .into_iter()
+        .next()
+        .ok_or_else(|| unexpected("the repository registered no movement"))
+}
+
+fn brasilia_date(moment: DateTime<Utc>) -> NaiveDate {
+    moment.with_timezone(&Sao_Paulo).date_naive()
+}
+
+fn not_after_now(moment: DateTime<Utc>) -> DateTime<Utc> {
+    moment.min(Utc::now())
+}
+
+async fn movement_labels(
+    products: &dyn ProductRepository,
+    harvests: &dyn HarvestRepository,
+    partners: &dyn PartnerDirectory,
+    company_id: Uuid,
+    movements: &[Movement],
+) -> Result<Labels, UseCaseError> {
+    let mut ids = LabelIds {
+        products: Vec::new(),
+        harvests: Vec::new(),
+        partners: Vec::new(),
+    };
+    for movement in movements {
+        for line in movement
+            .lines()
+            .iter()
+            .filter(|line| line.company_id() == company_id)
+        {
+            ids.products.push(line.product_id());
+            ids.harvests.extend(line.harvest_id());
+            ids.partners.extend(line.owner_id());
+        }
+        if movement.company_id() == company_id {
+            ids.harvests.extend(movement.used_in_harvest_id());
+            ids.partners.extend(movement.counterparty_id());
+        }
+    }
+    load_labels(products, harvests, Some(partners), company_id, ids).await
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeZone;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{decode, diesel, entry, member};
+
+    #[test]
+    fn the_business_date_is_in_brasilia_time() {
+        let late_night = Utc.with_ymd_and_hms(2026, 5, 1, 1, 30, 0).unwrap();
+
+        assert_eq!(
+            brasilia_date(late_night),
+            "2026-04-30".parse::<NaiveDate>().unwrap()
+        );
+    }
+
+    #[test]
+    fn a_future_time_becomes_now() {
+        let future = Utc::now() + chrono::Duration::hours(1);
+
+        assert!(not_after_now(future) <= Utc::now());
+    }
+
+    #[test]
+    fn the_audited_movement_has_its_lines_with_their_costs() {
+        let product = diesel(Uuid::now_v7());
+        let movement = entry(&product, None, None, 2_000_000, 1_200_000);
+
+        let json = movement_json(&movement);
+
+        assert_eq!(json["kind"], "entry");
+        assert_eq!(json["origin"], "manual");
+        assert!(json["origin_id"].is_null());
+        assert_eq!(json["lines"][0]["quantity"], 2_000_000);
+        assert_eq!(json["lines"][0]["cost"], 1_200_000);
+    }
+
+    #[test]
+    fn movement_registered_carries_the_ids_of_the_reversed_movement() {
+        let product = diesel(Uuid::now_v7());
+        let original = entry(&product, None, None, 10, 5);
+        let reversal = Movement::reversal(&original, Utc::now()).unwrap();
+        let actor = member(product.company_id(), &[]);
+
+        let event: MovementRegistered = decode(&movement_registered(
+            &actor,
+            &reversal,
+            "fuel",
+            Some(&original),
+        ));
+
+        assert_eq!(event.reverses_id, Some(original.id()));
+        assert_eq!(event.category, "fuel");
+        assert_eq!(event.changes[0].delta, -10);
+        assert_eq!(event.source_ticket_id, None);
+    }
+}

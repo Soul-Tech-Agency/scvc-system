@@ -1,0 +1,759 @@
+use std::sync::Arc;
+
+use chrono::{DateTime, Utc};
+use shared_kernel::events::{EventEnvelope, InboxEntry, TicketStockPosted, TicketStockRejected};
+use shared_kernel::value_objects::{MovementKind, TicketStockKind};
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{
+    HARVEST_NOT_FOUND, INSUFFICIENT_STOCK, OWNER_NOT_FOUND, Outcome, PRODUCT_NOT_FOUND,
+    PRODUCT_UNIT_NOT_KILOGRAM, brasilia_date, movement_action, movement_registered, not_after_now,
+};
+use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::repositories::traits::harvest_repository::HarvestRepository;
+use crate::application::repositories::traits::movement_repository::{
+    MovementRecords, MovementRepository, Registration,
+};
+use crate::application::repositories::traits::product_repository::ProductRepository;
+use crate::application::repositories::traits::stock_balance_repository::StockBalanceRepository;
+use crate::application::usecases::require_system;
+use crate::enterprise::entities::movement::{Movement, MovementDraft, MovementLine};
+use crate::enterprise::entities::product::Product;
+use crate::enterprise::value_objects::movement::line_cost::LineCost;
+use crate::enterprise::value_objects::movement::origin::MovementOrigin;
+use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
+
+pub struct PostTicketStockRequest {
+    pub ticket_id: Uuid,
+    pub kind: TicketStockKind,
+    pub product_id: Uuid,
+    pub owner_id: Option<Uuid>,
+    pub counterparty_id: Option<Uuid>,
+    pub harvest_id: Option<Uuid>,
+    pub quantity_grams: i64,
+    pub occurred_at: DateTime<Utc>,
+    pub inbox: InboxEntry,
+}
+
+pub struct PostTicketStockResponse {
+    pub data: Outcome,
+}
+
+pub struct PostTicketStockUseCase {
+    movement_repository: Arc<dyn MovementRepository>,
+    product_repository: Arc<dyn ProductRepository>,
+    harvest_repository: Arc<dyn HarvestRepository>,
+    stock_balance_repository: Arc<dyn StockBalanceRepository>,
+    partner_directory: Arc<dyn PartnerDirectory>,
+}
+
+enum Harvest {
+    Chosen(Option<Uuid>),
+    NotFound,
+    InsufficientStock,
+}
+
+impl PostTicketStockUseCase {
+    pub fn new(
+        movement_repository: Arc<dyn MovementRepository>,
+        product_repository: Arc<dyn ProductRepository>,
+        harvest_repository: Arc<dyn HarvestRepository>,
+        stock_balance_repository: Arc<dyn StockBalanceRepository>,
+        partner_directory: Arc<dyn PartnerDirectory>,
+    ) -> Self {
+        Self {
+            movement_repository,
+            product_repository,
+            harvest_repository,
+            stock_balance_repository,
+            partner_directory,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: PostTicketStockRequest,
+    ) -> Result<PostTicketStockResponse, UseCaseError> {
+        require_system(actor)?;
+        let company_id = actor.company_id();
+
+        let Some(product) = self
+            .product_repository
+            .find_by_id(company_id, request.product_id)
+            .await?
+        else {
+            return self.reject(actor, &request, PRODUCT_NOT_FOUND).await;
+        };
+        if product.unit() != MeasurementUnit::Kilogram {
+            return self
+                .reject(actor, &request, PRODUCT_UNIT_NOT_KILOGRAM)
+                .await;
+        }
+        if let Some(owner_id) = request.owner_id
+            && !self.partner_directory.exists(company_id, owner_id).await?
+        {
+            return self.reject(actor, &request, OWNER_NOT_FOUND).await;
+        }
+        let occurred_at = not_after_now(request.occurred_at);
+        let harvest_id = match self.harvest(actor, &product, &request, occurred_at).await? {
+            Harvest::Chosen(harvest_id) => harvest_id,
+            Harvest::NotFound => return self.reject(actor, &request, HARVEST_NOT_FOUND).await,
+            Harvest::InsufficientStock => {
+                return self.reject(actor, &request, INSUFFICIENT_STOCK).await;
+            }
+        };
+
+        let (kind, sign, counterparty_id) = match request.kind {
+            TicketStockKind::Entry => (MovementKind::Entry, 1, None),
+            TicketStockKind::Exit => (MovementKind::Exit, -1, request.counterparty_id),
+        };
+        let cost = if product.is_grain() || sign > 0 {
+            LineCost::Known(0)
+        } else {
+            LineCost::Average
+        };
+        let movement = Movement::new(MovementDraft {
+            company_id,
+            kind,
+            origin: MovementOrigin::Ticket(request.ticket_id),
+            transfer_purpose: None,
+            reason: None,
+            counterparty_id,
+            used_in_harvest_id: None,
+            occurred_at,
+            lines: vec![MovementLine::new(
+                company_id,
+                product.id(),
+                request.owner_id,
+                harvest_id,
+                sign * request.quantity_grams,
+                cost,
+            )],
+        })?;
+
+        let category = product.category().category();
+        let records = |saved: &[Movement]| MovementRecords {
+            actions: saved
+                .iter()
+                .map(|movement| movement_action(actor, "post_ticket_stock", movement))
+                .collect(),
+            events: saved
+                .iter()
+                .flat_map(|movement| {
+                    [
+                        movement_registered(actor, movement, category, None),
+                        EventEnvelope::new(
+                            actor,
+                            &TicketStockPosted {
+                                ticket_id: request.ticket_id,
+                                company_id,
+                                movement_id: movement.id(),
+                            },
+                        ),
+                    ]
+                })
+                .collect(),
+        };
+        match self
+            .movement_repository
+            .register(
+                std::slice::from_ref(&movement),
+                Some(&request.inbox),
+                &records,
+            )
+            .await?
+        {
+            Registration::Registered(saved) => Ok(PostTicketStockResponse {
+                data: Outcome::Registered(saved),
+            }),
+            Registration::InsufficientStock => {
+                self.reject(actor, &request, INSUFFICIENT_STOCK).await
+            }
+            Registration::AlreadyProcessed => Ok(PostTicketStockResponse {
+                data: Outcome::Duplicate,
+            }),
+        }
+    }
+
+    async fn harvest(
+        &self,
+        actor: &Actor,
+        product: &Product,
+        request: &PostTicketStockRequest,
+        occurred_at: DateTime<Utc>,
+    ) -> Result<Harvest, UseCaseError> {
+        let Some(crop) = product.category().grain_crop() else {
+            return Ok(Harvest::Chosen(None));
+        };
+        let company_id = actor.company_id();
+        if let Some(harvest_id) = request.harvest_id {
+            let found = self
+                .harvest_repository
+                .find_by_id(company_id, harvest_id)
+                .await?
+                .filter(|harvest| harvest.crop() == crop);
+            return Ok(match found {
+                Some(harvest) => Harvest::Chosen(Some(harvest.id())),
+                None => Harvest::NotFound,
+            });
+        }
+
+        let date = brasilia_date(occurred_at);
+        let harvests = self.harvest_repository.of_crop(company_id, crop).await?;
+        if request.kind == TicketStockKind::Entry {
+            return Ok(Harvest::Chosen(
+                harvests
+                    .iter()
+                    .find(|harvest| harvest.contains(date))
+                    .map(|harvest| harvest.id()),
+            ));
+        }
+
+        let balances = self
+            .stock_balance_repository
+            .quantities_by_harvest(company_id, product.id(), request.owner_id)
+            .await?;
+        let has_enough = |harvest_id: Option<Uuid>| {
+            balances.get(&harvest_id).copied().unwrap_or_default() >= request.quantity_grams
+        };
+        let mut started: Vec<_> = harvests
+            .iter()
+            .filter(|harvest| harvest.starts_on() <= date)
+            .collect();
+        started.sort_by_key(|harvest| std::cmp::Reverse((harvest.starts_on(), harvest.id())));
+        if let Some(harvest) = started
+            .iter()
+            .find(|harvest| has_enough(Some(harvest.id())))
+        {
+            return Ok(Harvest::Chosen(Some(harvest.id())));
+        }
+        Ok(if has_enough(None) {
+            Harvest::Chosen(None)
+        } else {
+            Harvest::InsufficientStock
+        })
+    }
+
+    async fn reject(
+        &self,
+        actor: &Actor,
+        request: &PostTicketStockRequest,
+        code: &'static str,
+    ) -> Result<PostTicketStockResponse, UseCaseError> {
+        let event = EventEnvelope::new(
+            actor,
+            &TicketStockRejected {
+                ticket_id: request.ticket_id,
+                company_id: actor.company_id(),
+                code: code.to_string(),
+            },
+        );
+        let answered = self
+            .movement_repository
+            .answer(&request.inbox, &[event])
+            .await?;
+        Ok(PostTicketStockResponse {
+            data: if answered {
+                Outcome::Rejected(code)
+            } else {
+                Outcome::Duplicate
+            },
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{Duration, TimeZone};
+    use shared_kernel::events::MovementRegistered;
+
+    use super::*;
+    use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
+    use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
+    use crate::application::repositories::fakes::product_repository::FakeProductRepository;
+    use crate::application::usecases::fixtures::{
+        decode, diesel, harvest, inbox, member, soybean, system, urea,
+    };
+    use crate::enterprise::entities::harvest::Harvest as HarvestEntity;
+    use crate::enterprise::value_objects::crop::Crop;
+
+    struct Scale {
+        company_id: Uuid,
+        soybean: Product,
+        urea: Product,
+        diesel: Product,
+        old: HarvestEntity,
+        current: HarvestEntity,
+        corn: HarvestEntity,
+        joao: Uuid,
+        movements: Arc<FakeMovementRepository>,
+        usecase: PostTicketStockUseCase,
+    }
+
+    fn scale(balances: &[(Option<&str>, i64)]) -> Scale {
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        let urea = urea(company_id);
+        let diesel = diesel(company_id);
+        let old = harvest(
+            company_id,
+            "Soja 2024/25",
+            Crop::Soybean,
+            "2024-09-01",
+            "2025-04-30",
+        );
+        let current = harvest(
+            company_id,
+            "Soja 2025/26",
+            Crop::Soybean,
+            "2025-09-01",
+            "2026-04-30",
+        );
+        let corn = harvest(
+            company_id,
+            "Milho 2026",
+            Crop::Corn,
+            "2026-01-01",
+            "2026-07-31",
+        );
+        let joao = Uuid::now_v7();
+        let mut movements = FakeMovementRepository::default();
+        for (name, quantity) in balances {
+            let harvest_id = match name {
+                Some("old") => Some(old.id()),
+                Some("current") => Some(current.id()),
+                _ => None,
+            };
+            movements = movements.with_balance(
+                (company_id, soybean.id(), Some(joao), harvest_id),
+                *quantity,
+                0,
+            );
+        }
+        let movements = Arc::new(movements);
+        let usecase = PostTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![
+                soybean.clone(),
+                urea.clone(),
+                diesel.clone(),
+            ])),
+            Arc::new(FakeHarvestRepository::with(vec![
+                old.clone(),
+                current.clone(),
+                corn.clone(),
+            ])),
+            movements.clone(),
+            Arc::new(FakePartnerDirectory::default().with(company_id, joao, "João")),
+        );
+        Scale {
+            company_id,
+            soybean,
+            urea,
+            diesel,
+            old,
+            current,
+            corn,
+            joao,
+            movements,
+            usecase,
+        }
+    }
+
+    fn at(text: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(text)
+            .unwrap()
+            .with_timezone(&Utc)
+    }
+
+    fn request(
+        scale: &Scale,
+        kind: TicketStockKind,
+        quantity: i64,
+        occurred_at: DateTime<Utc>,
+    ) -> PostTicketStockRequest {
+        PostTicketStockRequest {
+            ticket_id: Uuid::now_v7(),
+            kind,
+            product_id: scale.soybean.id(),
+            owner_id: Some(scale.joao),
+            counterparty_id: None,
+            harvest_id: None,
+            quantity_grams: quantity,
+            occurred_at,
+            inbox: inbox("inventory.TicketStockRequested"),
+        }
+    }
+
+    async fn post(scale: &Scale, request: PostTicketStockRequest) -> Outcome {
+        scale
+            .usecase
+            .handle(&system(scale.company_id), request)
+            .await
+            .unwrap()
+            .data
+    }
+
+    fn harvest_of(outcome: &Outcome) -> Option<Uuid> {
+        match outcome {
+            Outcome::Registered(movements) => movements[0].lines()[0].harvest_id(),
+            other => panic!("expected a movement, got {other:?}"),
+        }
+    }
+
+    fn rejected_code(scale: &Scale) -> String {
+        let event: TicketStockRejected = decode(scale.movements.events().last().unwrap());
+        event.code
+    }
+
+    #[tokio::test]
+    async fn an_inbound_ticket_goes_to_the_harvest_whose_period_contains_its_brasilia_date() {
+        let scale = scale(&[]);
+        let request = request(
+            &scale,
+            TicketStockKind::Entry,
+            32_450_000,
+            at("2025-05-01T02:00:00Z"),
+        );
+        let ticket_id = request.ticket_id;
+
+        let outcome = post(&scale, request).await;
+
+        assert_eq!(harvest_of(&outcome), Some(scale.old.id()));
+        let Outcome::Registered(movements) = &outcome else {
+            unreachable!()
+        };
+        let movement = &movements[0];
+        assert_eq!(movement.origin(), MovementOrigin::Ticket(ticket_id));
+        assert_eq!(movement.lines()[0].quantity(), 32_450_000);
+        let events = scale.movements.events();
+        let registered: MovementRegistered = decode(&events[0]);
+        assert_eq!(registered.source_ticket_id, Some(ticket_id));
+        let posted: TicketStockPosted = decode(&events[1]);
+        assert_eq!(posted.movement_id, movement.id());
+        assert_eq!(posted.ticket_id, ticket_id);
+        assert_eq!(
+            scale.movements.actions()[0].action,
+            "inventory.movement.post_ticket_stock"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_inbound_ticket_outside_every_harvest_goes_in_without_one() {
+        let scale = scale(&[]);
+
+        let outcome = post(
+            &scale,
+            request(
+                &scale,
+                TicketStockKind::Entry,
+                1_000,
+                at("2025-06-15T12:00:00Z"),
+            ),
+        )
+        .await;
+
+        assert_eq!(harvest_of(&outcome), None);
+    }
+
+    #[tokio::test]
+    async fn an_outbound_ticket_comes_out_of_the_latest_started_harvest_with_enough() {
+        let scale = scale(&[
+            (Some("old"), 5_000),
+            (Some("current"), 2_000),
+            (None, 9_000),
+        ]);
+
+        let latest = post(
+            &scale,
+            request(
+                &scale,
+                TicketStockKind::Exit,
+                2_000,
+                at("2026-03-01T12:00:00Z"),
+            ),
+        )
+        .await;
+        let earlier = post(
+            &scale,
+            request(
+                &scale,
+                TicketStockKind::Exit,
+                3_000,
+                at("2026-03-01T12:00:00Z"),
+            ),
+        )
+        .await;
+        let without = post(
+            &scale,
+            request(
+                &scale,
+                TicketStockKind::Exit,
+                8_000,
+                at("2026-03-01T12:00:00Z"),
+            ),
+        )
+        .await;
+
+        assert_eq!(harvest_of(&latest), Some(scale.current.id()));
+        assert_eq!(harvest_of(&earlier), Some(scale.old.id()));
+        assert_eq!(harvest_of(&without), None);
+    }
+
+    #[tokio::test]
+    async fn an_outbound_ticket_ignores_harvests_that_start_after_its_date() {
+        let scale = scale(&[(Some("current"), 5_000), (Some("old"), 5_000)]);
+
+        let outcome = post(
+            &scale,
+            request(
+                &scale,
+                TicketStockKind::Exit,
+                1_000,
+                at("2025-08-01T12:00:00Z"),
+            ),
+        )
+        .await;
+
+        assert_eq!(harvest_of(&outcome), Some(scale.old.id()));
+    }
+
+    #[tokio::test]
+    async fn an_outbound_ticket_without_enough_anywhere_is_rejected_with_insufficient_stock() {
+        let scale = scale(&[(Some("current"), 500), (None, 500)]);
+
+        let outcome = post(
+            &scale,
+            request(
+                &scale,
+                TicketStockKind::Exit,
+                1_000,
+                at("2026-03-01T12:00:00Z"),
+            ),
+        )
+        .await;
+
+        assert_eq!(outcome, Outcome::Rejected("insufficient_stock"));
+        assert_eq!(rejected_code(&scale), "insufficient_stock");
+        assert!(scale.movements.stored().is_empty());
+        assert!(scale.movements.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_harvest_a_user_chose_wins_and_an_exit_carries_the_buyer() {
+        let scale = scale(&[(Some("old"), 5_000)]);
+        let buyer = Uuid::now_v7();
+
+        let outcome = post(
+            &scale,
+            PostTicketStockRequest {
+                harvest_id: Some(scale.old.id()),
+                counterparty_id: Some(buyer),
+                ..request(
+                    &scale,
+                    TicketStockKind::Exit,
+                    1_000,
+                    at("2026-03-01T12:00:00Z"),
+                )
+            },
+        )
+        .await;
+
+        assert_eq!(harvest_of(&outcome), Some(scale.old.id()));
+        let Outcome::Registered(movements) = outcome else {
+            unreachable!()
+        };
+        assert_eq!(movements[0].counterparty_id(), Some(buyer));
+    }
+
+    #[tokio::test]
+    async fn a_chosen_exit_without_enough_stock_is_rejected() {
+        let scale = scale(&[(Some("old"), 500)]);
+
+        let outcome = post(
+            &scale,
+            PostTicketStockRequest {
+                harvest_id: Some(scale.old.id()),
+                ..request(
+                    &scale,
+                    TicketStockKind::Exit,
+                    1_000,
+                    at("2026-03-01T12:00:00Z"),
+                )
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, Outcome::Rejected("insufficient_stock"));
+    }
+
+    #[tokio::test]
+    async fn checks_the_product_its_unit_the_owner_and_the_harvest_in_this_order() {
+        let scale = scale(&[]);
+        let base = || {
+            request(
+                &scale,
+                TicketStockKind::Entry,
+                1_000,
+                at("2026-03-01T12:00:00Z"),
+            )
+        };
+        let cases = [
+            (
+                PostTicketStockRequest {
+                    product_id: Uuid::now_v7(),
+                    owner_id: Some(Uuid::now_v7()),
+                    ..base()
+                },
+                "product_not_found",
+            ),
+            (
+                PostTicketStockRequest {
+                    product_id: scale.diesel.id(),
+                    owner_id: Some(Uuid::now_v7()),
+                    ..base()
+                },
+                "product_unit_not_kilogram",
+            ),
+            (
+                PostTicketStockRequest {
+                    owner_id: Some(Uuid::now_v7()),
+                    harvest_id: Some(Uuid::now_v7()),
+                    ..base()
+                },
+                "owner_not_found",
+            ),
+            (
+                PostTicketStockRequest {
+                    harvest_id: Some(scale.corn.id()),
+                    ..base()
+                },
+                "harvest_not_found",
+            ),
+            (
+                PostTicketStockRequest {
+                    harvest_id: Some(Uuid::now_v7()),
+                    ..base()
+                },
+                "harvest_not_found",
+            ),
+        ];
+
+        for (request, code) in cases {
+            assert_eq!(post(&scale, request).await, Outcome::Rejected(code));
+            assert_eq!(rejected_code(&scale), code);
+        }
+        assert!(scale.movements.stored().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_product_that_is_not_grain_is_kept_without_harvest() {
+        let scale = scale(&[]);
+
+        let outcome = post(
+            &scale,
+            PostTicketStockRequest {
+                product_id: scale.urea.id(),
+                owner_id: None,
+                harvest_id: Some(scale.current.id()),
+                ..request(
+                    &scale,
+                    TicketStockKind::Entry,
+                    1_000,
+                    at("2026-03-01T12:00:00Z"),
+                )
+            },
+        )
+        .await;
+
+        assert_eq!(harvest_of(&outcome), None);
+    }
+
+    #[tokio::test]
+    async fn a_future_time_is_recorded_as_now() {
+        let scale = scale(&[]);
+
+        let outcome = post(
+            &scale,
+            request(
+                &scale,
+                TicketStockKind::Entry,
+                1_000,
+                Utc::now() + Duration::hours(2),
+            ),
+        )
+        .await;
+
+        let Outcome::Registered(movements) = outcome else {
+            panic!("expected a movement")
+        };
+        assert!(movements[0].occurred_at() <= Utc::now());
+    }
+
+    #[tokio::test]
+    async fn the_same_event_twice_writes_once() {
+        let scale = scale(&[]);
+        let request = request(
+            &scale,
+            TicketStockKind::Entry,
+            1_000,
+            Utc.with_ymd_and_hms(2026, 3, 1, 12, 0, 0).unwrap(),
+        );
+        let again = PostTicketStockRequest {
+            ..request_clone(&request)
+        };
+
+        post(&scale, request).await;
+        assert_eq!(post(&scale, again).await, Outcome::Duplicate);
+        assert_eq!(scale.movements.stored().len(), 1);
+        assert_eq!(scale.movements.events().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_rejection_is_answered_only_once() {
+        let scale = scale(&[]);
+        let request = PostTicketStockRequest {
+            product_id: Uuid::now_v7(),
+            ..request(&scale, TicketStockKind::Entry, 1, Utc::now())
+        };
+        let again = request_clone(&request);
+
+        post(&scale, request).await;
+
+        assert_eq!(post(&scale, again).await, Outcome::Duplicate);
+        assert_eq!(scale.movements.events().len(), 1);
+    }
+
+    fn request_clone(request: &PostTicketStockRequest) -> PostTicketStockRequest {
+        PostTicketStockRequest {
+            ticket_id: request.ticket_id,
+            kind: request.kind,
+            product_id: request.product_id,
+            owner_id: request.owner_id,
+            counterparty_id: request.counterparty_id,
+            harvest_id: request.harvest_id,
+            quantity_grams: request.quantity_grams,
+            occurred_at: request.occurred_at,
+            inbox: request.inbox,
+        }
+    }
+
+    #[tokio::test]
+    async fn only_the_system_posts_a_ticket() {
+        let scale = scale(&[]);
+
+        assert!(matches!(
+            scale
+                .usecase
+                .handle(
+                    &member(scale.company_id, &["movement:create"]),
+                    request(&scale, TicketStockKind::Entry, 1_000, Utc::now())
+                )
+                .await,
+            Err(UseCaseError::Forbidden("system"))
+        ));
+    }
+}

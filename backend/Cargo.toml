@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["app", "crates/audit", "crates/auth", "crates/notification", "crates/party", "crates/shared_kernel"]
+members = ["app", "crates/audit", "crates/auth", "crates/inventory", "crates/notification", "crates/party", "crates/shared_kernel"]
 
 [workspace.package]
 edition = "2024"
@@ -10,6 +10,7 @@ publish = false
 [workspace.dependencies]
 audit = { path = "crates/audit" }
 auth = { path = "crates/auth" }
+inventory = { path = "crates/inventory" }
 notification = { path = "crates/notification" }
 party = { path = "crates/party" }
 shared_kernel = { path = "crates/shared_kernel" }

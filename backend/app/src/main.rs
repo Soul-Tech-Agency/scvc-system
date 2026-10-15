@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
-use crate::adapters::PartyRecipientDirectory;
+use crate::adapters::{PartyPartnerDirectory, PartyRecipientDirectory};
 use crate::config::{Config, Messaging};
 use crate::dispatcher::Dispatcher;
 
@@ -130,6 +130,7 @@ async fn migrate(pool: &PgPool) -> Result<(), BoxError> {
     auth::migrate(pool).await?;
     notification::migrate(pool).await?;
     audit::migrate(pool).await?;
+    inventory::migrate(pool).await?;
     Ok(())
 }
 
@@ -147,6 +148,10 @@ fn subscribers(
         config.notification.clone(),
     ));
     subscribers.extend(audit::subscribers(pool.clone()));
+    subscribers.extend(inventory::subscribers(
+        pool.clone(),
+        Arc::new(PartyPartnerDirectory::new(pool.clone())),
+    ));
     subscribers
 }
 

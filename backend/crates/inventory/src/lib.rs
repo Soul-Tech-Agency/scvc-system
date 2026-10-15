@@ -1,0 +1,82 @@
+mod application;
+mod enterprise;
+mod infra;
+
+use shared_kernel::value_objects::CompanyKind;
+use sqlx::{Acquire, Postgres};
+
+pub use application::ports::company_directory::CompanyDirectory;
+pub use application::ports::membership_directory::MembershipDirectory;
+pub use application::ports::partner_directory::PartnerDirectory;
+pub use application::queries::balance::BalanceKey;
+pub use application::queries::harvest::HarvestSummary;
+pub use application::queries::product::ProductSummary;
+pub use infra::database::queries::{find_balances, find_harvests, find_products};
+pub use infra::events::subscribers;
+pub use infra::http::{ApiDoc, router};
+
+pub const PERMISSIONS: &[&str] = &[
+    "product:create",
+    "product:read",
+    "product:update",
+    "product:delete",
+    "harvest:create",
+    "harvest:read",
+    "harvest:update",
+    "harvest:delete",
+    "movement:create",
+    "movement:read",
+    "stock_balance:read",
+];
+
+pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+
+pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
+    sqlx::migrate!().run(db).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::value_objects::Permission;
+
+    use super::*;
+
+    #[test]
+    fn exports_exactly_the_permissions_the_module_doc_lists() {
+        assert_eq!(
+            PERMISSIONS,
+            [
+                "product:create",
+                "product:read",
+                "product:update",
+                "product:delete",
+                "harvest:create",
+                "harvest:read",
+                "harvest:update",
+                "harvest:delete",
+                "movement:create",
+                "movement:read",
+                "stock_balance:read",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_exported_permission_is_valid_in_its_own_catalog() {
+        for permission in PERMISSIONS {
+            assert!(
+                Permission::new(permission, PERMISSIONS).is_ok(),
+                "{permission}"
+            );
+        }
+    }
+
+    #[test]
+    fn serves_both_company_kinds() {
+        assert_eq!(
+            COMPANY_KINDS,
+            [CompanyKind::Farm, CompanyKind::GrainMerchant]
+        );
+    }
+}

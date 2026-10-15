@@ -1,0 +1,160 @@
+SET LOCAL lock_timeout = '5s';
+
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+
+CREATE TABLE inventory.products (
+  id              UUID PRIMARY KEY,
+  company_id      UUID NOT NULL,
+  name            TEXT NOT NULL,
+  normalized_name TEXT NOT NULL,
+  category        TEXT NOT NULL,
+  subcategory     TEXT,
+  unit            TEXT NOT NULL CHECK (unit IN ('kilogram', 'liter', 'unit')),
+  created_at      TIMESTAMPTZ NOT NULL,
+  deleted_at      TIMESTAMPTZ,
+  CONSTRAINT products_category_check CHECK (
+    (category IN ('grain', 'seed') AND subcategory IS NOT NULL AND subcategory IN (
+      'corn', 'popcorn', 'wheat', 'rice', 'sorghum', 'white_oat', 'black_oat', 'barley', 'rye',
+      'triticale', 'pearl_millet', 'buckwheat', 'canary_seed', 'quinoa', 'soybean', 'sunflower',
+      'canola', 'peanut', 'sesame', 'flaxseed', 'cottonseed', 'castor_bean', 'crambe', 'chia',
+      'bean', 'cowpea', 'mung_bean', 'pea', 'lentil', 'chickpea', 'coffee', 'cocoa', 'brachiaria',
+      'panicum', 'forage_radish', 'crotalaria', 'ryegrass', 'vetch', 'lupin', 'pigeon_pea',
+      'jack_bean', 'velvet_bean'))
+    OR (category = 'fertilizer' AND subcategory IS NOT NULL AND subcategory IN (
+      'urea', 'ammonium_sulfate', 'ammonium_nitrate', 'calcium_ammonium_nitrate', 'calcium_nitrate',
+      'uan', 'map', 'dap', 'single_superphosphate', 'triple_superphosphate',
+      'reactive_phosphate_rock', 'thermophosphate', 'potassium_chloride', 'potassium_sulfate',
+      'potassium_nitrate', 'npk_formulated', 'organomineral', 'organic', 'foliar', 'micronutrients',
+      'elemental_sulfur', 'biofertilizer', 'remineralizer', 'other'))
+    OR (category = 'soil_amendment' AND subcategory IS NOT NULL AND subcategory IN (
+      'dolomitic_limestone', 'calcitic_limestone', 'magnesian_limestone', 'calcined_limestone',
+      'agricultural_gypsum', 'quicklime', 'hydrated_lime', 'calcium_magnesium_silicate', 'other'))
+    OR (category = 'agrochemical' AND subcategory IS NOT NULL AND subcategory IN (
+      'herbicide', 'insecticide', 'fungicide', 'acaricide', 'nematicide', 'bactericide', 'formicide',
+      'termiticide', 'molluscicide', 'rodenticide', 'fumigant', 'desiccant', 'defoliant',
+      'growth_regulator', 'seed_treatment', 'adjuvant', 'pheromone', 'other'))
+    OR (category = 'biological' AND subcategory IS NOT NULL AND subcategory IN (
+      'inoculant', 'biological_control', 'macrobiological', 'biostimulant', 'other'))
+    OR (category = 'animal_feed' AND subcategory IS NOT NULL AND subcategory IN (
+      'feed', 'concentrate', 'premix', 'mineral_salt', 'protein_supplement', 'energy_supplement',
+      'feed_additive', 'silage', 'hay', 'soybean_meal', 'wheat_bran', 'soybean_hulls', 'ddg',
+      'cottonseed_cake', 'corn_gluten', 'cracked_corn', 'other'))
+    OR (category = 'veterinary' AND subcategory IS NOT NULL AND subcategory IN (
+      'vaccine', 'dewormer', 'antibiotic', 'ectoparasiticide', 'anti_inflammatory', 'hormone',
+      'vitamin', 'veterinary_supplies', 'other'))
+    OR (category = 'fuel' AND subcategory IS NOT NULL AND subcategory IN (
+      'diesel_s10', 'diesel_s500', 'gasoline', 'additized_gasoline', 'ethanol', 'aviation_gasoline',
+      'arla32', 'lpg', 'firewood', 'wood_chips', 'wood_pellets', 'rice_husk', 'other'))
+    OR (category = 'lubricant' AND subcategory IS NOT NULL AND subcategory IN (
+      'engine_oil', 'hydraulic_oil', 'transmission_oil', 'two_stroke_oil', 'grease', 'coolant',
+      'brake_fluid', 'other'))
+    OR (category = 'packaging' AND subcategory IS NOT NULL AND subcategory IN (
+      'bag', 'big_bag', 'silo_bag', 'tarp', 'stretch_film', 'twine', 'pallet', 'drum', 'label',
+      'other'))
+    OR (category = 'parts' AND subcategory IS NOT NULL AND subcategory IN (
+      'filter', 'tire', 'belt', 'bearing', 'chain', 'elevator_bucket', 'fastener', 'hose', 'battery',
+      'blade', 'seal', 'electric_motor', 'electrical_material', 'sensor', 'tool', 'other'))
+    OR (category = 'ppe' AND subcategory IS NOT NULL AND subcategory IN (
+      'gloves', 'respirator', 'goggles', 'boots', 'helmet', 'protective_clothing',
+      'hearing_protection', 'safety_harness', 'other'))
+    OR (category = 'other' AND subcategory IS NULL)
+  )
+);
+
+CREATE UNIQUE INDEX products_company_name_key ON inventory.products (company_id, name) WHERE deleted_at IS NULL;
+CREATE INDEX products_company_idx ON inventory.products (company_id, created_at DESC, id DESC) WHERE deleted_at IS NULL;
+
+CREATE TABLE inventory.harvests (
+  id         UUID PRIMARY KEY,
+  company_id UUID NOT NULL,
+  name       TEXT NOT NULL,
+  crop       TEXT NOT NULL CHECK (crop IN (
+               'corn', 'popcorn', 'wheat', 'rice', 'sorghum', 'white_oat', 'black_oat', 'barley',
+               'rye', 'triticale', 'pearl_millet', 'buckwheat', 'canary_seed', 'quinoa', 'soybean',
+               'sunflower', 'canola', 'peanut', 'sesame', 'flaxseed', 'cottonseed', 'castor_bean',
+               'crambe', 'chia', 'bean', 'cowpea', 'mung_bean', 'pea', 'lentil', 'chickpea', 'coffee',
+               'cocoa', 'brachiaria', 'panicum', 'forage_radish', 'crotalaria', 'ryegrass', 'vetch',
+               'lupin', 'pigeon_pea', 'jack_bean', 'velvet_bean')),
+  starts_on  DATE NOT NULL,
+  ends_on    DATE NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  deleted_at TIMESTAMPTZ,
+  CONSTRAINT harvests_period_check CHECK (ends_on >= starts_on),
+  CONSTRAINT harvests_no_overlap EXCLUDE USING gist (
+    company_id WITH =,
+    crop WITH =,
+    daterange(starts_on, ends_on, '[]') WITH &&
+  ) WHERE (deleted_at IS NULL)
+);
+
+CREATE UNIQUE INDEX harvests_company_name_key ON inventory.harvests (company_id, name) WHERE deleted_at IS NULL;
+CREATE INDEX harvests_company_idx ON inventory.harvests (company_id, starts_on DESC, id DESC) WHERE deleted_at IS NULL;
+
+CREATE TABLE inventory.movements (
+  id                 UUID PRIMARY KEY,
+  company_id         UUID NOT NULL,
+  kind               TEXT NOT NULL CHECK (kind IN ('entry', 'exit', 'transfer', 'adjustment', 'loss', 'reversal')),
+  origin             TEXT NOT NULL CHECK (origin IN ('manual', 'ticket', 'purchase', 'input_purchase', 'reversal')),
+  origin_id          UUID,
+  transfer_purpose   TEXT CHECK (transfer_purpose IN ('purchase', 'sale', 'correction')),
+  reason             TEXT,
+  counterparty_id    UUID,
+  used_in_harvest_id UUID,
+  occurred_at        TIMESTAMPTZ NOT NULL,
+  created_at         TIMESTAMPTZ NOT NULL,
+  CONSTRAINT movements_origin_id_check CHECK ((origin = 'manual') = (origin_id IS NULL)),
+  CONSTRAINT movements_origin_kind_check CHECK (
+    (origin = 'manual' AND kind <> 'reversal')
+    OR (origin = 'ticket' AND kind IN ('entry', 'exit'))
+    OR (origin = 'purchase' AND kind = 'transfer' AND transfer_purpose = 'purchase')
+    OR (origin = 'input_purchase' AND kind = 'entry')
+    OR (origin = 'reversal' AND kind = 'reversal')
+  ),
+  CONSTRAINT movements_purpose_kind_check CHECK (transfer_purpose IS NULL OR kind = 'transfer'),
+  CONSTRAINT movements_reason_check CHECK (kind NOT IN ('adjustment', 'loss') OR reason IS NOT NULL),
+  CONSTRAINT movements_counterparty_check CHECK (counterparty_id IS NULL OR kind = 'exit'),
+  CONSTRAINT movements_used_in_harvest_check CHECK (used_in_harvest_id IS NULL OR kind IN ('exit', 'loss'))
+);
+
+CREATE UNIQUE INDEX movements_purchase_key ON inventory.movements (origin_id) WHERE origin = 'purchase';
+CREATE UNIQUE INDEX movements_reversal_key ON inventory.movements (origin_id) WHERE origin = 'reversal';
+CREATE INDEX movements_company_occurred_idx ON inventory.movements (company_id, occurred_at);
+CREATE INDEX movements_company_created_idx ON inventory.movements (company_id, created_at DESC, id DESC);
+CREATE INDEX movements_origin_idx ON inventory.movements (origin, origin_id);
+CREATE INDEX movements_used_in_harvest_idx ON inventory.movements (used_in_harvest_id) WHERE used_in_harvest_id IS NOT NULL;
+
+CREATE TABLE inventory.movement_lines (
+  movement_id UUID NOT NULL REFERENCES inventory.movements (id) ON DELETE CASCADE,
+  line        SMALLINT NOT NULL CHECK (line IN (1, 2)),
+  company_id  UUID NOT NULL,
+  product_id  UUID NOT NULL,
+  owner_id    UUID,
+  harvest_id  UUID,
+  quantity    BIGINT NOT NULL CHECK (quantity <> 0),
+  cost        BIGINT NOT NULL,
+  PRIMARY KEY (movement_id, line),
+  CONSTRAINT movement_lines_cost_sign_check CHECK (cost = 0 OR (cost > 0) = (quantity > 0))
+);
+
+CREATE INDEX movement_lines_company_product_idx ON inventory.movement_lines (company_id, product_id);
+CREATE INDEX movement_lines_owner_idx ON inventory.movement_lines (owner_id) WHERE owner_id IS NOT NULL;
+CREATE INDEX movement_lines_harvest_idx ON inventory.movement_lines (harvest_id) WHERE harvest_id IS NOT NULL;
+
+CREATE TABLE inventory.stock_balances (
+  company_id UUID NOT NULL,
+  product_id UUID NOT NULL,
+  owner_id   UUID,
+  harvest_id UUID,
+  quantity   BIGINT NOT NULL CHECK (quantity >= 0),
+  value      BIGINT NOT NULL CHECK (value >= 0),
+  CONSTRAINT stock_balances_key UNIQUE NULLS NOT DISTINCT (company_id, product_id, owner_id, harvest_id)
+);
+
+CREATE INDEX stock_balances_harvest_idx ON inventory.stock_balances (harvest_id) WHERE harvest_id IS NOT NULL;
+
+CREATE TABLE inventory.inbox (
+  event_id     UUID NOT NULL,
+  subscriber   TEXT NOT NULL,
+  processed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (event_id, subscriber)
+);

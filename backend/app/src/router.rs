@@ -12,7 +12,10 @@ use sqlx::PgPool;
 use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
-use crate::adapters::{PartyAuthActorDirectory, PartyUserDirectory};
+use crate::adapters::{
+    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMembershipDirectory,
+    PartyPartnerDirectory, PartyUserDirectory,
+};
 use crate::config::{Config, Environment};
 use crate::middleware;
 use crate::middleware::company_kind;
@@ -101,6 +104,7 @@ fn permission_catalog() -> Arc<[&'static str]> {
         .chain(auth::PERMISSIONS)
         .chain(notification::PERMISSIONS)
         .chain(audit::PERMISSIONS)
+        .chain(inventory::PERMISSIONS)
         .copied()
         .collect()
 }
@@ -122,8 +126,17 @@ fn api_routes(pool: PgPool, config: &Config) -> Router {
             auth::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            audit::router(pool, actors),
+            audit::router(pool.clone(), actors),
             audit::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            inventory::router(
+                pool.clone(),
+                Arc::new(PartyPartnerDirectory::new(pool.clone())),
+                Arc::new(PartyMembershipDirectory::new(pool.clone())),
+                Arc::new(PartyCompanyDirectory::new(pool)),
+            ),
+            inventory::COMPANY_KINDS,
         ))
 }
 
@@ -552,11 +565,13 @@ mod tests {
                 + auth::PERMISSIONS.len()
                 + notification::PERMISSIONS.len()
                 + audit::PERMISSIONS.len()
+                + inventory::PERMISSIONS.len()
         );
         assert!(catalog.contains(&"member:create"));
         assert!(catalog.contains(&"integration_key:create"));
         assert!(catalog.contains(&"change_record:read"));
         assert!(catalog.contains(&"request_record:read"));
+        assert!(catalog.contains(&"stock_balance:read"));
     }
 
     #[test]
@@ -600,6 +615,7 @@ mod tests {
             auth::migrate(&pool).await.unwrap();
             notification::migrate(&pool).await.unwrap();
             audit::migrate(&pool).await.unwrap();
+            inventory::migrate(&pool).await.unwrap();
             let config = config(Environment::Production);
             let messages = Arc::new(SentMessages::default());
             let dispatcher = crate::dispatcher::Dispatcher::new(

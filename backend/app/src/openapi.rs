@@ -63,6 +63,7 @@ pub fn spec() -> utoipa::openapi::OpenApi {
     spec.merge(party::ApiDoc::openapi());
     spec.merge(auth::ApiDoc::openapi());
     spec.merge(audit::ApiDoc::openapi());
+    spec.merge(inventory::ApiDoc::openapi());
     spec
 }
 
@@ -295,6 +296,28 @@ mod tests {
                 );
             }
         }
+        let inventory_paths = [
+            "/products",
+            "/products/{id}",
+            "/products/{id}/purge",
+            "/harvests",
+            "/harvests/{id}",
+            "/harvests/{id}/purge",
+            "/harvests/{id}/costs",
+            "/movements",
+            "/movements/{id}",
+            "/movements/{id}/reverse",
+            "/stock-balances",
+        ];
+        for path in inventory_paths {
+            for (method, operation) in spec["paths"][path].as_object().unwrap() {
+                assert_eq!(
+                    operation["tags"],
+                    serde_json::json!(["inventory"]),
+                    "{method} {path}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -314,7 +337,7 @@ mod tests {
         }
         assert!(spec["paths"]["/health"]["get"].is_object());
         assert!(spec["paths"]["/permissions"]["get"].is_object());
-        assert_eq!(spec["tags"].as_array().unwrap().len(), 4);
+        assert_eq!(spec["tags"].as_array().unwrap().len(), 5);
     }
 
     fn shared_operation_ids(spec: &serde_json::Value) -> Vec<String> {

@@ -87,6 +87,7 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "dotenvy",
+ "inventory",
  "notification",
  "party",
  "serde",
@@ -1050,6 +1051,26 @@ dependencies = [
  "hashbrown 0.17.1",
  "serde",
  "serde_core",
+]
+
+[[package]]
+name = "inventory"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "chrono",
+ "chrono-tz",
+ "serde",
+ "serde_json",
+ "shared_kernel",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
+ "unicode-normalization",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

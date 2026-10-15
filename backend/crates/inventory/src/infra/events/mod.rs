@@ -1,0 +1,540 @@
+mod company_purged;
+mod input_purchase_registered;
+mod purchase_registered;
+mod ticket_stock_requested;
+mod ticket_stock_reversal_requested;
+
+use std::sync::Arc;
+
+use shared_kernel::events::EventSubscriber;
+use sqlx::PgPool;
+
+use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::usecases::company_stock::purge::PurgeCompanyStockUseCase;
+use crate::application::usecases::movement::Outcome;
+use crate::application::usecases::movement::post_ticket_stock::PostTicketStockUseCase;
+use crate::application::usecases::movement::register_input_purchase_entries::RegisterInputPurchaseEntriesUseCase;
+use crate::application::usecases::movement::register_purchase_transfer::RegisterPurchaseTransferUseCase;
+use crate::application::usecases::movement::reverse_ticket_stock::ReverseTicketStockUseCase;
+use crate::infra::database::company_stock_repository::PgCompanyStockRepository;
+use crate::infra::database::harvest_repository::PgHarvestRepository;
+use crate::infra::database::movement_repository::PgMovementRepository;
+use crate::infra::database::product_repository::PgProductRepository;
+use crate::infra::database::stock_balance_repository::PgStockBalanceRepository;
+use company_purged::CompanyPurgedSubscriber;
+use input_purchase_registered::InputPurchaseRegisteredSubscriber;
+use purchase_registered::PurchaseRegisteredSubscriber;
+use ticket_stock_requested::TicketStockRequestedSubscriber;
+use ticket_stock_reversal_requested::TicketStockReversalRequestedSubscriber;
+
+fn outcome_name(outcome: &Outcome) -> &'static str {
+    match outcome {
+        Outcome::Registered(_) => "registered",
+        Outcome::Rejected(code) => code,
+        Outcome::AlreadyReversed(_) => "already_reversed",
+        Outcome::Duplicate => "duplicate",
+    }
+}
+
+pub fn subscribers(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+) -> Vec<Arc<dyn EventSubscriber>> {
+    let movements = Arc::new(PgMovementRepository::new(pool.clone()));
+    let products = Arc::new(PgProductRepository::new(pool.clone()));
+    let harvests = Arc::new(PgHarvestRepository::new(pool.clone()));
+    let balances = Arc::new(PgStockBalanceRepository::new(pool.clone()));
+    let company_stock = Arc::new(PgCompanyStockRepository::new(pool));
+
+    vec![
+        Arc::new(TicketStockRequestedSubscriber::new(
+            PostTicketStockUseCase::new(
+                movements.clone(),
+                products.clone(),
+                harvests.clone(),
+                balances,
+                partners.clone(),
+            ),
+        )),
+        Arc::new(TicketStockReversalRequestedSubscriber::new(
+            ReverseTicketStockUseCase::new(movements.clone(), products.clone()),
+        )),
+        Arc::new(InputPurchaseRegisteredSubscriber::new(
+            RegisterInputPurchaseEntriesUseCase::new(movements.clone(), products.clone()),
+        )),
+        Arc::new(PurchaseRegisteredSubscriber::new(
+            RegisterPurchaseTransferUseCase::new(movements, products, harvests, partners),
+        )),
+        Arc::new(CompanyPurgedSubscriber::new(PurgeCompanyStockUseCase::new(
+            company_stock,
+        ))),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+
+    fn registered() -> Vec<Arc<dyn EventSubscriber>> {
+        let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
+        subscribers(pool, Arc::new(FakePartnerDirectory::default()))
+    }
+
+    #[tokio::test]
+    async fn registers_one_subscriber_per_event_inventory_consumes() {
+        let registered: Vec<(&str, &str)> = registered()
+            .iter()
+            .map(|subscriber| (subscriber.name(), subscriber.event_type()))
+            .collect();
+
+        assert_eq!(
+            registered,
+            [
+                ("inventory.TicketStockRequested", "TicketStockRequested"),
+                (
+                    "inventory.TicketStockReversalRequested",
+                    "TicketStockReversalRequested"
+                ),
+                (
+                    "inventory.InputPurchaseRegistered",
+                    "InputPurchaseRegistered"
+                ),
+                ("inventory.PurchaseRegistered", "PurchaseRegistered"),
+                ("inventory.CompanyPurged", "CompanyPurged"),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn every_subscriber_is_named_after_the_module_and_its_event() {
+        for subscriber in registered() {
+            assert_eq!(
+                subscriber.name(),
+                format!("inventory.{}", subscriber.event_type())
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_payload_that_does_not_decode_fails_with_a_fixed_text() {
+        use shared_kernel::events::{EventEnvelope, UserPurged};
+
+        for subscriber in registered() {
+            let envelope = EventEnvelope {
+                event_type: subscriber.event_type().to_string(),
+                ..EventEnvelope::new(
+                    &shared_kernel::Caller::system(None),
+                    &UserPurged {
+                        user_id: uuid::Uuid::now_v7(),
+                    },
+                )
+            };
+
+            let error = subscriber.handle(&envelope).await.unwrap_err().to_string();
+
+            assert_eq!(
+                error,
+                format!("could not decode the {} payload", subscriber.event_type())
+            );
+        }
+    }
+
+    mod delivered {
+        use chrono::Utc;
+        use shared_kernel::events::{
+            EventEnvelope, InputPurchaseItem, InputPurchaseRegistered, MovementRegistered,
+            PurchaseRegistered, PurchaseRejected, TicketStockPosted, TicketStockRejected,
+            TicketStockRequested, TicketStockReversalRejected, TicketStockReversalRequested,
+            TicketStockReversed,
+        };
+        use shared_kernel::value_objects::TicketStockKind;
+        use shared_kernel::{Caller, Page, PageRequest};
+        use uuid::Uuid;
+
+        use super::*;
+        use crate::application::repositories::traits::movement_repository::{
+            MovementFilter, MovementRepository,
+        };
+        use crate::application::repositories::traits::product_repository::ProductRepository;
+        use crate::application::usecases::fixtures::{diesel, soybean};
+        use crate::enterprise::entities::movement::Movement;
+        use crate::enterprise::entities::product::Product;
+        use crate::infra::database::testing::{action, migrate};
+
+        struct World {
+            pool: PgPool,
+            company_id: Uuid,
+            joao: Uuid,
+            soybean: Product,
+            diesel: Product,
+            subscribers: Vec<Arc<dyn EventSubscriber>>,
+        }
+
+        async fn world(pool: PgPool) -> World {
+            migrate(&pool).await;
+            let company_id = Uuid::now_v7();
+            let joao = Uuid::now_v7();
+            let (soybean, diesel) = (soybean(company_id), diesel(company_id));
+            let products = PgProductRepository::new(pool.clone());
+            for product in [&soybean, &diesel] {
+                products
+                    .register(product, &action(product.id()))
+                    .await
+                    .unwrap();
+            }
+            let partners = FakePartnerDirectory::default().with(company_id, joao, "João da Silva");
+            World {
+                subscribers: subscribers(pool.clone(), Arc::new(partners)),
+                pool,
+                company_id,
+                joao,
+                soybean,
+                diesel,
+            }
+        }
+
+        impl World {
+            async fn deliver<E: shared_kernel::events::Event>(&self, event: &E) {
+                let envelope = EventEnvelope::new(&Caller::system(None), event);
+                self.deliver_envelope(&envelope).await;
+                self.deliver_envelope(&envelope).await;
+            }
+
+            async fn deliver_envelope(&self, envelope: &EventEnvelope) {
+                let subscriber = self
+                    .subscribers
+                    .iter()
+                    .find(|subscriber| subscriber.event_type() == envelope.event_type)
+                    .unwrap();
+                subscriber.handle(envelope).await.unwrap();
+            }
+
+            async fn published<E: shared_kernel::events::Event>(&self) -> Vec<E> {
+                let rows: Vec<serde_json::Value> = sqlx::query_scalar(
+                    "SELECT payload FROM outbox.events WHERE event_type = $1 ORDER BY created_at, id",
+                )
+                .bind(E::TYPE)
+                .fetch_all(&self.pool)
+                .await
+                .unwrap();
+                rows.into_iter()
+                    .map(|row| {
+                        serde_json::from_value::<EventEnvelope>(row)
+                            .unwrap()
+                            .decode()
+                            .unwrap()
+                    })
+                    .collect()
+            }
+
+            async fn balance(&self, product: &Product, owner_id: Option<Uuid>) -> (i64, i64) {
+                sqlx::query_as(
+                    "SELECT quantity, value FROM inventory.stock_balances
+                     WHERE company_id = $1 AND product_id = $2
+                       AND owner_id IS NOT DISTINCT FROM $3 AND harvest_id IS NULL",
+                )
+                .bind(self.company_id)
+                .bind(product.id())
+                .bind(owner_id)
+                .fetch_optional(&self.pool)
+                .await
+                .unwrap()
+                .unwrap_or_default()
+            }
+
+            async fn movements(&self) -> Page<Movement> {
+                PgMovementRepository::new(self.pool.clone())
+                    .list(
+                        self.company_id,
+                        &MovementFilter::default(),
+                        &PageRequest::new(None, Some(100)).unwrap(),
+                    )
+                    .await
+                    .unwrap()
+            }
+
+            fn ticket(&self, kind: TicketStockKind, grams: i64) -> TicketStockRequested {
+                TicketStockRequested {
+                    ticket_id: Uuid::now_v7(),
+                    company_id: self.company_id,
+                    kind,
+                    product_id: self.soybean.id(),
+                    owner_id: Some(self.joao),
+                    counterparty_id: None,
+                    harvest_id: None,
+                    quantity_grams: grams,
+                    occurred_at: Utc::now(),
+                }
+            }
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_ticket_event_delivered_twice_posts_the_stock_and_answers_once(pool: PgPool) {
+            let world = world(pool).await;
+            let entry = world.ticket(TicketStockKind::Entry, 5_000);
+
+            world.deliver(&entry).await;
+
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (5_000, 0)
+            );
+            assert_eq!(world.movements().await.total, 1);
+            let posted = world.published::<TicketStockPosted>().await;
+            let registered = world.published::<MovementRegistered>().await;
+            assert_eq!(posted.len(), 1);
+            assert_eq!(posted[0].ticket_id, entry.ticket_id);
+            assert_eq!(posted[0].company_id, world.company_id);
+            assert_eq!(registered.len(), 1);
+            assert_eq!(registered[0].movement_id, posted[0].movement_id);
+            assert_eq!(registered[0].source_ticket_id, Some(entry.ticket_id));
+            assert_eq!(registered[0].changes[0].delta, 5_000);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_refused_ticket_is_answered_once_and_writes_no_movement(pool: PgPool) {
+            let world = world(pool).await;
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, 1_000))
+                .await;
+            let too_much = world.ticket(TicketStockKind::Exit, 1_001);
+            let unknown = TicketStockRequested {
+                product_id: Uuid::now_v7(),
+                ..world.ticket(TicketStockKind::Entry, 10)
+            };
+            let stranger = TicketStockRequested {
+                owner_id: Some(Uuid::now_v7()),
+                ..world.ticket(TicketStockKind::Entry, 10)
+            };
+
+            for refused in [&too_much, &unknown, &stranger] {
+                world.deliver(refused).await;
+            }
+
+            let rejected = world.published::<TicketStockRejected>().await;
+            let codes: Vec<&str> = rejected.iter().map(|event| event.code.as_str()).collect();
+            assert_eq!(
+                codes,
+                ["insufficient_stock", "product_not_found", "owner_not_found"]
+            );
+            assert_eq!(rejected[0].ticket_id, too_much.ticket_id);
+            assert_eq!(world.movements().await.total, 1);
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (1_000, 0)
+            );
+            let actions: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM outbox.events WHERE event_type = 'ActionPerformed'
+                   AND payload->'payload'->>'action' LIKE 'inventory.movement.%'",
+            )
+            .fetch_one(&world.pool)
+            .await
+            .unwrap();
+            assert_eq!(actions, 1);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_ticket_reversal_delivered_twice_reverses_once_and_a_second_request_finds_it_reversed(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            let entry = world.ticket(TicketStockKind::Entry, 5_000);
+            world.deliver(&entry).await;
+            let posted = world.published::<TicketStockPosted>().await.remove(0);
+            let reverse = TicketStockReversalRequested {
+                ticket_id: entry.ticket_id,
+                company_id: world.company_id,
+                movement_id: posted.movement_id,
+            };
+
+            world.deliver(&reverse).await;
+            world.deliver(&reverse).await;
+
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (0, 0)
+            );
+            assert_eq!(world.movements().await.total, 2);
+            let reversed = world.published::<TicketStockReversed>().await;
+            assert_eq!(reversed.len(), 2);
+            assert_eq!(reversed[0].movement_id, reversed[1].movement_id);
+            assert_eq!(reversed[0].ticket_id, entry.ticket_id);
+            let registered = world.published::<MovementRegistered>().await;
+            assert_eq!(registered.len(), 2);
+            assert_eq!(registered[1].reverses_id, Some(posted.movement_id));
+            assert_eq!(registered[1].source_ticket_id, Some(entry.ticket_id));
+            assert_eq!(registered[1].changes[0].delta, -5_000);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_ticket_reversal_without_the_stock_is_refused_and_changes_nothing(pool: PgPool) {
+            let world = world(pool).await;
+            let entry = world.ticket(TicketStockKind::Entry, 5_000);
+            world.deliver(&entry).await;
+            let posted = world.published::<TicketStockPosted>().await.remove(0);
+            world
+                .deliver(&world.ticket(TicketStockKind::Exit, 4_000))
+                .await;
+
+            world
+                .deliver(&TicketStockReversalRequested {
+                    ticket_id: entry.ticket_id,
+                    company_id: world.company_id,
+                    movement_id: posted.movement_id,
+                })
+                .await;
+
+            let rejected = world.published::<TicketStockReversalRejected>().await;
+            assert_eq!(rejected.len(), 1);
+            assert_eq!(rejected[0].code, "insufficient_stock");
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (1_000, 0)
+            );
+            assert_eq!(world.movements().await.total, 2);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn an_input_purchase_delivered_twice_enters_each_item_once_with_its_cost(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            let purchase = InputPurchaseRegistered {
+                input_purchase_id: Uuid::now_v7(),
+                company_id: world.company_id,
+                occurred_at: Utc::now(),
+                items: vec![
+                    InputPurchaseItem {
+                        product_id: world.diesel.id(),
+                        quantity: 2_000_000,
+                        cost: 1_200_000,
+                    },
+                    InputPurchaseItem {
+                        product_id: world.diesel.id(),
+                        quantity: 1_000_000,
+                        cost: 630_000,
+                    },
+                ],
+            };
+
+            world.deliver(&purchase).await;
+
+            assert_eq!(
+                world.balance(&world.diesel, None).await,
+                (3_000_000, 1_830_000)
+            );
+            let movements = world.movements().await;
+            assert_eq!(movements.total, 2);
+            let registered = world.published::<MovementRegistered>().await;
+            assert_eq!(registered.len(), 2);
+            assert!(
+                registered
+                    .iter()
+                    .all(|event| event.input_purchase_id == Some(purchase.input_purchase_id))
+            );
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_purchase_delivered_twice_moves_the_grain_once_and_a_refused_one_answers_once(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, 5_000))
+                .await;
+            let purchase = |producer_id: Uuid, quantity: i64| PurchaseRegistered {
+                purchase_id: Uuid::now_v7(),
+                company_id: world.company_id,
+                producer_id,
+                product_id: world.soybean.id(),
+                harvest_id: None,
+                quantity,
+                occurred_at: Utc::now(),
+            };
+            let bought = purchase(world.joao, 3_000);
+            let too_much = purchase(world.joao, 3_000);
+            let stranger = purchase(Uuid::now_v7(), 1);
+
+            world.deliver(&bought).await;
+            world.deliver(&too_much).await;
+            world.deliver(&stranger).await;
+
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (2_000, 0)
+            );
+            assert_eq!(world.balance(&world.soybean, None).await, (3_000, 0));
+            let rejected = world.published::<PurchaseRejected>().await;
+            let answers: Vec<(Uuid, &str)> = rejected
+                .iter()
+                .map(|event| (event.purchase_id, event.code.as_str()))
+                .collect();
+            assert_eq!(
+                answers,
+                [
+                    (too_much.purchase_id, "insufficient_stock"),
+                    (stranger.purchase_id, "owner_not_found")
+                ]
+            );
+            let registered = world.published::<MovementRegistered>().await;
+            assert_eq!(
+                registered
+                    .iter()
+                    .filter(|event| event.purchase_id == Some(bought.purchase_id))
+                    .count(),
+                1
+            );
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_company_purge_delivered_twice_erases_the_company_once(pool: PgPool) {
+            let world = world(pool).await;
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, 5_000))
+                .await;
+            let other = soybean(Uuid::now_v7());
+            PgProductRepository::new(world.pool.clone())
+                .register(&other, &action(other.id()))
+                .await
+                .unwrap();
+
+            world
+                .deliver(&shared_kernel::events::CompanyPurged {
+                    company_id: world.company_id,
+                })
+                .await;
+
+            let remaining = |table: &'static str| {
+                let pool = world.pool.clone();
+                async move {
+                    sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
+                        "SELECT count(*) FROM inventory.{table} WHERE company_id = $1"
+                    )))
+                    .bind(world.company_id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap()
+                }
+            };
+            assert_eq!(remaining("products").await, 0);
+            assert_eq!(remaining("stock_balances").await, 0);
+            assert_eq!(remaining("movements").await, 0);
+            let others: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.products")
+                .fetch_one(&world.pool)
+                .await
+                .unwrap();
+            assert_eq!(others, 1);
+            let purges: Vec<serde_json::Value> = sqlx::query_scalar(
+                "SELECT payload FROM outbox.events WHERE event_type = 'ActionPerformed'
+                   AND payload->'payload'->>'action' = 'inventory.company_purged'",
+            )
+            .fetch_all(&world.pool)
+            .await
+            .unwrap();
+            assert_eq!(purges.len(), 1);
+            assert_eq!(purges[0]["payload"]["after"]["movements"], 1);
+            assert_eq!(purges[0]["payload"]["after"]["products"], 2);
+        }
+    }
+}

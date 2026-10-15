@@ -1,0 +1,918 @@
+mod harvest;
+mod movement;
+mod product;
+mod stock_balance;
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::routing::{get, post};
+use sqlx::PgPool;
+use utoipa::openapi::{Ref, RefOr};
+use utoipa::{Modify, OpenApi};
+
+use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::membership_directory::MembershipDirectory;
+use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::repositories::traits::harvest_repository::HarvestRepository;
+use crate::application::repositories::traits::movement_repository::MovementRepository;
+use crate::application::repositories::traits::product_repository::ProductRepository;
+use crate::application::repositories::traits::stock_balance_repository::StockBalanceRepository;
+use crate::application::usecases::harvest::costs::HarvestCostsUseCase;
+use crate::application::usecases::harvest::get::GetHarvestUseCase;
+use crate::application::usecases::harvest::list::ListHarvestsUseCase;
+use crate::application::usecases::harvest::purge::PurgeHarvestUseCase;
+use crate::application::usecases::harvest::register::RegisterHarvestUseCase;
+use crate::application::usecases::harvest::remove::RemoveHarvestUseCase;
+use crate::application::usecases::harvest::update::UpdateHarvestUseCase;
+use crate::application::usecases::movement::get::GetMovementUseCase;
+use crate::application::usecases::movement::list::ListMovementsUseCase;
+use crate::application::usecases::movement::register::RegisterMovementUseCase;
+use crate::application::usecases::movement::reverse::ReverseMovementUseCase;
+use crate::application::usecases::product::get::GetProductUseCase;
+use crate::application::usecases::product::list::ListProductsUseCase;
+use crate::application::usecases::product::purge::PurgeProductUseCase;
+use crate::application::usecases::product::register::RegisterProductUseCase;
+use crate::application::usecases::product::remove::RemoveProductUseCase;
+use crate::application::usecases::product::update::UpdateProductUseCase;
+use crate::application::usecases::stock_balance::list::ListStockBalancesUseCase;
+use crate::infra::database::harvest_repository::PgHarvestRepository;
+use crate::infra::database::movement_repository::PgMovementRepository;
+use crate::infra::database::product_repository::PgProductRepository;
+use crate::infra::database::stock_balance_repository::PgStockBalanceRepository;
+
+struct UseCases {
+    register_product: RegisterProductUseCase,
+    list_products: ListProductsUseCase,
+    get_product: GetProductUseCase,
+    update_product: UpdateProductUseCase,
+    remove_product: RemoveProductUseCase,
+    purge_product: PurgeProductUseCase,
+    register_harvest: RegisterHarvestUseCase,
+    list_harvests: ListHarvestsUseCase,
+    get_harvest: GetHarvestUseCase,
+    update_harvest: UpdateHarvestUseCase,
+    remove_harvest: RemoveHarvestUseCase,
+    purge_harvest: PurgeHarvestUseCase,
+    harvest_costs: HarvestCostsUseCase,
+    register_movement: RegisterMovementUseCase,
+    list_movements: ListMovementsUseCase,
+    get_movement: GetMovementUseCase,
+    reverse_movement: ReverseMovementUseCase,
+    list_stock_balances: ListStockBalancesUseCase,
+}
+
+type InventoryState = axum::extract::State<Arc<UseCases>>;
+
+pub fn router(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    memberships: Arc<dyn MembershipDirectory>,
+    companies: Arc<dyn CompanyDirectory>,
+) -> Router {
+    let products: Arc<dyn ProductRepository> = Arc::new(PgProductRepository::new(pool.clone()));
+    let harvests: Arc<dyn HarvestRepository> = Arc::new(PgHarvestRepository::new(pool.clone()));
+    let movements: Arc<dyn MovementRepository> = Arc::new(PgMovementRepository::new(pool.clone()));
+    let balances: Arc<dyn StockBalanceRepository> = Arc::new(PgStockBalanceRepository::new(pool));
+
+    let usecases = UseCases {
+        register_product: RegisterProductUseCase::new(products.clone()),
+        list_products: ListProductsUseCase::new(products.clone()),
+        get_product: GetProductUseCase::new(products.clone()),
+        update_product: UpdateProductUseCase::new(products.clone()),
+        remove_product: RemoveProductUseCase::new(products.clone()),
+        purge_product: PurgeProductUseCase::new(products.clone()),
+        register_harvest: RegisterHarvestUseCase::new(harvests.clone()),
+        list_harvests: ListHarvestsUseCase::new(harvests.clone()),
+        get_harvest: GetHarvestUseCase::new(harvests.clone()),
+        update_harvest: UpdateHarvestUseCase::new(harvests.clone()),
+        remove_harvest: RemoveHarvestUseCase::new(harvests.clone()),
+        purge_harvest: PurgeHarvestUseCase::new(harvests.clone()),
+        harvest_costs: HarvestCostsUseCase::new(
+            harvests.clone(),
+            movements.clone(),
+            products.clone(),
+        ),
+        register_movement: RegisterMovementUseCase::new(
+            movements.clone(),
+            products.clone(),
+            harvests.clone(),
+            partners.clone(),
+            memberships,
+            companies,
+        ),
+        list_movements: ListMovementsUseCase::new(
+            movements.clone(),
+            products.clone(),
+            harvests.clone(),
+            partners.clone(),
+        ),
+        get_movement: GetMovementUseCase::new(
+            movements.clone(),
+            products.clone(),
+            harvests.clone(),
+            partners.clone(),
+        ),
+        reverse_movement: ReverseMovementUseCase::new(
+            movements,
+            products.clone(),
+            harvests.clone(),
+            partners.clone(),
+        ),
+        list_stock_balances: ListStockBalancesUseCase::new(balances, products, harvests, partners),
+    };
+
+    Router::new()
+        .route("/products", post(product::register).get(product::list))
+        .route(
+            "/products/{id}",
+            get(product::get)
+                .patch(product::update)
+                .delete(product::remove),
+        )
+        .route("/products/{id}/purge", post(product::purge))
+        .route("/harvests", post(harvest::register).get(harvest::list))
+        .route(
+            "/harvests/{id}",
+            get(harvest::get)
+                .patch(harvest::update)
+                .delete(harvest::remove),
+        )
+        .route("/harvests/{id}/purge", post(harvest::purge))
+        .route("/harvests/{id}/costs", get(harvest::costs))
+        .route("/movements", post(movement::register).get(movement::list))
+        .route("/movements/{id}", get(movement::get))
+        .route("/movements/{id}/reverse", post(movement::reverse))
+        .route("/stock-balances", get(stock_balance::list))
+        .with_state(Arc::new(usecases))
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(
+        product::register,
+        product::list,
+        product::get,
+        product::update,
+        product::remove,
+        product::purge,
+        harvest::register,
+        harvest::list,
+        harvest::get,
+        harvest::update,
+        harvest::remove,
+        harvest::purge,
+        harvest::costs,
+        movement::register,
+        movement::list,
+        movement::get,
+        movement::reverse,
+        stock_balance::list,
+    ),
+    components(schemas(
+        shared_kernel::value_objects::MovementKind,
+        shared_kernel::value_objects::TransferPurpose,
+        product::RegisterProductBody,
+        product::UpdateProductBody,
+        product::ProductData,
+        product::ProductBody,
+        product::ProductListBody,
+        harvest::RegisterHarvestBody,
+        harvest::UpdateHarvestBody,
+        harvest::HarvestData,
+        harvest::HarvestBody,
+        harvest::HarvestListBody,
+        harvest::HarvestCostItemData,
+        harvest::HarvestCostsData,
+        harvest::HarvestCostsBody,
+        movement::MovementOriginData,
+        movement::AdjustmentDirectionData,
+        movement::MovementLineBody,
+        movement::RegisterMovementBody,
+        movement::MovementLineData,
+        movement::MovementData,
+        movement::MovementBody,
+        movement::MovementListBody,
+        stock_balance::StockBalanceData,
+        stock_balance::StockBalanceListBody,
+    )),
+    modifiers(&ActiveCompanyHeader),
+    tags((name = "inventory", description = "Products, harvests, stock movements, and balances"))
+)]
+pub struct ApiDoc;
+
+const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
+
+struct ActiveCompanyHeader;
+
+impl Modify for ActiveCompanyHeader {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        for item in openapi.paths.paths.values_mut() {
+            let operations = [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.patch,
+                &mut item.delete,
+            ];
+            for operation in operations.into_iter().flatten() {
+                operation
+                    .parameters
+                    .get_or_insert_with(Vec::new)
+                    .insert(0, RefOr::Ref(Ref::new(COMPANY_HEADER)));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Method, Request, StatusCode};
+    use serde_json::{Value, json};
+    use shared_kernel::{Actor, Caller, CallerKind};
+    use tower::ServiceExt;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
+    use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::infra::database::testing::{migrate, outbox_types};
+
+    struct Api {
+        router: Router,
+        company_id: Uuid,
+        user_id: Uuid,
+        joao: Uuid,
+    }
+
+    async fn api(pool: &PgPool) -> Api {
+        migrate(pool).await;
+        let company_id = Uuid::now_v7();
+        let joao = Uuid::now_v7();
+        Api {
+            router: router(
+                pool.clone(),
+                Arc::new(FakePartnerDirectory::default().with(company_id, joao, "João da Silva")),
+                Arc::new(FakeMembershipDirectory::default()),
+                Arc::new(FakeCompanyDirectory::default()),
+            ),
+            company_id,
+            user_id: Uuid::now_v7(),
+            joao,
+        }
+    }
+
+    impl Api {
+        async fn call(
+            &self,
+            granted: Option<&[&str]>,
+            method: Method,
+            uri: &str,
+            body: Option<Value>,
+        ) -> (StatusCode, Value) {
+            let mut request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("content-type", "application/json")
+                .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+                .unwrap();
+            let extensions = request.extensions_mut();
+            extensions.insert(Caller::new(None, CallerKind::User(self.user_id)));
+            extensions.insert(Actor::user(
+                None,
+                self.user_id,
+                self.company_id,
+                granted.is_none(),
+                granted
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|permission| permission.to_string())
+                    .collect::<BTreeSet<_>>(),
+            ));
+            let response = self.router.clone().oneshot(request).await.unwrap();
+            let status = response.status();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (
+                status,
+                serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            )
+        }
+
+        async fn owner(
+            &self,
+            method: Method,
+            uri: &str,
+            body: Option<Value>,
+        ) -> (StatusCode, Value) {
+            self.call(None, method, uri, body).await
+        }
+
+        async fn created(&self, uri: &str, body: Value) -> Value {
+            let (status, body) = self.owner(Method::POST, uri, Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+            body["data"].clone()
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_main_flow_keeps_the_balance_the_average_cost_and_the_harvest_costs(pool: PgPool) {
+        let api = api(&pool).await;
+        let diesel = api
+            .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
+            .await;
+        let harvest = api
+            .created("/harvests", json!({ "name": "Soja 2025/26", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-04-30" }))
+            .await;
+        for (quantity, cost) in [(2_000_000, 1_200_000), (1_000_000, 630_000)] {
+            api.created(
+                "/movements",
+                json!({ "kind": "entry", "lines": [{ "product_id": diesel["id"], "quantity": quantity, "cost": cost }] }),
+            )
+            .await;
+        }
+
+        let exit = api
+            .created(
+                "/movements",
+                json!({
+                    "kind": "exit",
+                    "used_in_harvest_id": harvest["id"],
+                    "lines": [{ "product_id": diesel["id"], "quantity": 1_200_000 }]
+                }),
+            )
+            .await;
+        let (status, balances) = api.owner(Method::GET, "/stock-balances", None).await;
+        let (_, costs) = api
+            .owner(
+                Method::GET,
+                &format!("/harvests/{}/costs", harvest["id"].as_str().unwrap()),
+                None,
+            )
+            .await;
+
+        assert_eq!(exit["lines"][0]["cost"], -732_000);
+        assert_eq!(exit["lines"][0]["product_name"], "Diesel S10");
+        assert_eq!(exit["used_in_harvest_name"], "Soja 2025/26");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(balances["meta"]["total"], 1);
+        assert_eq!(balances["data"][0]["quantity"], 1_800_000);
+        assert_eq!(balances["data"][0]["value"], 1_098_000);
+        assert_eq!(balances["data"][0]["average_cost"], 610);
+        assert_eq!(balances["data"][0]["unit"], "liter");
+        assert!(balances["data"][0]["owner_name"].is_null());
+        assert_eq!(costs["data"]["total"], 732_000);
+        assert_eq!(costs["data"]["items"][0]["product_name"], "Diesel S10");
+        assert!(
+            outbox_types(&pool)
+                .await
+                .contains(&"MovementRegistered".to_string())
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_sale_is_reversed_and_both_movements_tell_it(pool: PgPool) {
+        let api = api(&pool).await;
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        api.created(
+            "/movements",
+            json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "quantity": 1_000 }] }),
+        )
+        .await;
+        let sale = api
+            .created(
+                "/movements",
+                json!({
+                    "kind": "transfer",
+                    "transfer_purpose": "sale",
+                    "lines": [
+                        { "product_id": soybean["id"], "quantity": 600 },
+                        { "product_id": soybean["id"], "owner_id": api.joao, "quantity": 600 }
+                    ]
+                }),
+            )
+            .await;
+        let id = sale["id"].as_str().unwrap();
+
+        let (status, reversed) = api
+            .owner(Method::POST, &format!("/movements/{id}/reverse"), None)
+            .await;
+        let reversal_id = reversed["data"]["reversed_by_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let (_, reversal) = api
+            .owner(Method::GET, &format!("/movements/{reversal_id}"), None)
+            .await;
+        let (again, error) = api
+            .owner(Method::POST, &format!("/movements/{id}/reverse"), None)
+            .await;
+        let (_, joao) = api
+            .owner(
+                Method::GET,
+                &format!("/stock-balances?owner_id={}&include_zero=true", api.joao),
+                None,
+            )
+            .await;
+
+        assert_eq!(sale["lines"][1]["owner_name"], "João da Silva");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reversal["data"]["kind"], "reversal");
+        assert_eq!(reversal["data"]["origin"], "reversal");
+        assert_eq!(reversal["data"]["origin_id"], id);
+        assert_eq!(again, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["error"]["code"], "movement_not_reversible");
+        assert_eq!(joao["data"][0]["quantity"], 0);
+        assert!(joao["data"][0]["average_cost"].is_null());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_exit_above_the_balance_answers_insufficient_stock(pool: PgPool) {
+        let api = api(&pool).await;
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+
+        let (status, body) = api
+            .owner(
+                Method::POST,
+                "/movements",
+                Some(json!({ "kind": "exit", "lines": [{ "product_id": soybean["id"], "quantity": 1 }] })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "insufficient_stock");
+        assert_eq!(body["error"]["message"], "Saldo insuficiente.");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_patch_bodies_refuse_unknown_fields(pool: PgPool) {
+        let api = api(&pool).await;
+        let product = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+
+        let (status, body) = api
+            .owner(
+                Method::PATCH,
+                &format!("/products/{}", product["id"].as_str().unwrap()),
+                Some(json!({ "unit": "unit" })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"]["code"], "bad_request");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_member_without_the_permission_is_forbidden(pool: PgPool) {
+        let api = api(&pool).await;
+
+        let (status, body) = api
+            .call(
+                Some(&["product:read"]),
+                Method::GET,
+                "/stock-balances",
+                None,
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"]["code"], "forbidden");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn filters_that_exclude_each_other_answer_422_with_the_field(pool: PgPool) {
+        let api = api(&pool).await;
+
+        let (status, body) = api
+            .owner(
+                Method::GET,
+                &format!("/movements?company_stock=true&owner_id={}", api.joao),
+                None,
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["field"], "company_stock");
+    }
+
+    #[test]
+    fn every_operation_needs_the_active_company_and_has_an_inventory_id() {
+        let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
+
+        for (path, methods) in spec["paths"].as_object().unwrap() {
+            for (method, operation) in methods.as_object().unwrap() {
+                assert_eq!(
+                    operation["parameters"][0]["$ref"], COMPANY_HEADER,
+                    "{method} {path}"
+                );
+                assert!(
+                    operation["operationId"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("inventory_"),
+                    "{method} {path}"
+                );
+            }
+        }
+    }
+
+    impl Api {
+        fn company(&self, company_id: Uuid) -> Api {
+            Api {
+                router: self.router.clone(),
+                company_id,
+                user_id: self.user_id,
+                joao: self.joao,
+            }
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_list_refuses_a_page_or_a_page_size_out_of_bounds(pool: PgPool) {
+        let api = api(&pool).await;
+
+        for path in ["/products", "/harvests", "/movements", "/stock-balances"] {
+            for query in ["page=0", "per_page=0", "per_page=101"] {
+                let (status, body) = api
+                    .owner(Method::GET, &format!("{path}?{query}"), None)
+                    .await;
+                assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{path}?{query}");
+                assert_eq!(body["error"]["code"], "invalid", "{path}?{query}");
+            }
+            let (status, body) = api
+                .owner(Method::GET, &format!("{path}?page=1&per_page=100"), None)
+                .await;
+            assert_eq!(status, StatusCode::OK, "{path}");
+            assert_eq!(body["meta"]["per_page"], 100, "{path}");
+            assert_eq!(body["meta"]["total"], 0, "{path}");
+            let (status, body) = api
+                .owner(Method::GET, &format!("{path}?per_page=many"), None)
+                .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+            assert_eq!(body["error"]["code"], "bad_request", "{path}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_record_of_another_company_is_not_found_on_every_route(pool: PgPool) {
+        let api = api(&pool).await;
+        let other = api.company(Uuid::now_v7());
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        let harvest = api
+            .created("/harvests", json!({ "name": "Soja 2025/26", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-04-30" }))
+            .await;
+        api.created(
+            "/movements",
+            json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "quantity": 1_000 }] }),
+        )
+        .await;
+        let sale = api
+            .created(
+                "/movements",
+                json!({
+                    "kind": "transfer",
+                    "transfer_purpose": "sale",
+                    "lines": [
+                        { "product_id": soybean["id"], "quantity": 600 },
+                        { "product_id": soybean["id"], "owner_id": api.joao, "quantity": 600 }
+                    ]
+                }),
+            )
+            .await;
+        let (product, harvest, movement) = (
+            soybean["id"].as_str().unwrap(),
+            harvest["id"].as_str().unwrap(),
+            sale["id"].as_str().unwrap(),
+        );
+
+        let routes = [
+            (Method::GET, format!("/products/{product}"), None),
+            (
+                Method::PATCH,
+                format!("/products/{product}"),
+                Some(json!({ "name": "Outro" })),
+            ),
+            (Method::DELETE, format!("/products/{product}"), None),
+            (Method::POST, format!("/products/{product}/purge"), None),
+            (Method::GET, format!("/harvests/{harvest}"), None),
+            (
+                Method::PATCH,
+                format!("/harvests/{harvest}"),
+                Some(json!({ "name": "Outra" })),
+            ),
+            (Method::DELETE, format!("/harvests/{harvest}"), None),
+            (Method::POST, format!("/harvests/{harvest}/purge"), None),
+            (Method::GET, format!("/harvests/{harvest}/costs"), None),
+            (Method::GET, format!("/movements/{movement}"), None),
+            (Method::POST, format!("/movements/{movement}/reverse"), None),
+        ];
+        for (method, uri, body) in routes {
+            let (status, answer) = other.owner(method.clone(), &uri, body).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
+            assert_eq!(answer["error"]["code"], "not_found", "{method} {uri}");
+        }
+        for path in ["/products", "/harvests", "/movements", "/stock-balances"] {
+            let (_, answer) = other.owner(Method::GET, path, None).await;
+            assert_eq!(answer["meta"]["total"], 0, "{path}");
+        }
+        let (status, _) = other
+            .owner(
+                Method::POST,
+                "/movements",
+                Some(json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "quantity": 1 }] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (_, mine) = api
+            .owner(Method::GET, &format!("/movements/{movement}"), None)
+            .await;
+        assert!(mine["data"]["reversed_by_id"].is_null());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn each_route_asks_for_its_own_permission_and_a_purge_only_for_the_owner(pool: PgPool) {
+        let api = api(&pool).await;
+        let id = Uuid::now_v7();
+        let product = json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" });
+        let harvest = json!({ "name": "Soja", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-04-30" });
+        let movement = json!({ "kind": "entry", "lines": [{ "product_id": id, "quantity": 1 }] });
+        let routes = [
+            (
+                Method::POST,
+                "/products".to_string(),
+                Some(product),
+                "product:create",
+            ),
+            (Method::GET, "/products".to_string(), None, "product:read"),
+            (Method::GET, format!("/products/{id}"), None, "product:read"),
+            (
+                Method::PATCH,
+                format!("/products/{id}"),
+                Some(json!({ "name": "Outro" })),
+                "product:update",
+            ),
+            (
+                Method::DELETE,
+                format!("/products/{id}"),
+                None,
+                "product:delete",
+            ),
+            (
+                Method::POST,
+                "/harvests".to_string(),
+                Some(harvest),
+                "harvest:create",
+            ),
+            (Method::GET, "/harvests".to_string(), None, "harvest:read"),
+            (Method::GET, format!("/harvests/{id}"), None, "harvest:read"),
+            (
+                Method::PATCH,
+                format!("/harvests/{id}"),
+                Some(json!({ "name": "Outra" })),
+                "harvest:update",
+            ),
+            (
+                Method::DELETE,
+                format!("/harvests/{id}"),
+                None,
+                "harvest:delete",
+            ),
+            (
+                Method::GET,
+                format!("/harvests/{id}/costs"),
+                None,
+                "harvest:read",
+            ),
+            (
+                Method::POST,
+                "/movements".to_string(),
+                Some(movement),
+                "movement:create",
+            ),
+            (Method::GET, "/movements".to_string(), None, "movement:read"),
+            (
+                Method::GET,
+                format!("/movements/{id}"),
+                None,
+                "movement:read",
+            ),
+            (
+                Method::POST,
+                format!("/movements/{id}/reverse"),
+                None,
+                "movement:create",
+            ),
+            (
+                Method::GET,
+                "/stock-balances".to_string(),
+                None,
+                "stock_balance:read",
+            ),
+        ];
+        for (method, uri, body, permission) in routes {
+            let (without, _) = api
+                .call(Some(&[]), method.clone(), &uri, body.clone())
+                .await;
+            let others: Vec<&str> = crate::PERMISSIONS
+                .iter()
+                .copied()
+                .filter(|other| *other != permission)
+                .collect();
+            let (wrong, _) = api
+                .call(Some(&others), method.clone(), &uri, body.clone())
+                .await;
+            let (exact, _) = api
+                .call(Some(&[permission]), method.clone(), &uri, body.clone())
+                .await;
+            assert_eq!(without, StatusCode::FORBIDDEN, "{method} {uri} without");
+            assert_eq!(
+                wrong,
+                StatusCode::FORBIDDEN,
+                "{method} {uri} with the others"
+            );
+            assert_ne!(
+                exact,
+                StatusCode::FORBIDDEN,
+                "{method} {uri} with {permission}"
+            );
+        }
+
+        for uri in [
+            format!("/products/{id}/purge"),
+            format!("/harvests/{id}/purge"),
+        ] {
+            let (member, _) = api
+                .call(Some(crate::PERMISSIONS), Method::POST, &uri, None)
+                .await;
+            let (owner, _) = api.owner(Method::POST, &uri, None).await;
+            assert_eq!(member, StatusCode::FORBIDDEN, "{uri}");
+            assert_eq!(owner, StatusCode::NOT_FOUND, "{uri}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_transfer_between_companies_of_one_owner_moves_the_stock_and_shows_in_both(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (matriz, filial, stranger) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let user_id = Uuid::now_v7();
+        let router = router(
+            pool.clone(),
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(
+                FakeMembershipDirectory::default()
+                    .allowing(filial, user_id, "movement:create")
+                    .allowing(stranger, user_id, "movement:create"),
+            ),
+            Arc::new(
+                FakeCompanyDirectory::default()
+                    .with(matriz, "11222333000181")
+                    .with(filial, "11222333000262")
+                    .with(stranger, "52998224725"),
+            ),
+        );
+        let api = |company_id| Api {
+            router: router.clone(),
+            company_id,
+            user_id,
+            joao: Uuid::now_v7(),
+        };
+        let diesel = json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" });
+        let here = api(matriz).created("/products", diesel.clone()).await;
+        let there = api(filial).created("/products", diesel.clone()).await;
+        let far = api(stranger).created("/products", diesel).await;
+        api(matriz)
+            .created(
+                "/movements",
+                json!({ "kind": "entry", "lines": [{ "product_id": here["id"], "quantity": 1_000, "cost": 600 }] }),
+            )
+            .await;
+
+        let moved = api(matriz)
+            .created(
+                "/movements",
+                json!({
+                    "kind": "transfer",
+                    "lines": [
+                        { "product_id": here["id"], "quantity": 400 },
+                        { "company_id": filial, "product_id": there["id"], "quantity": 400 }
+                    ]
+                }),
+            )
+            .await;
+        let (refused, refusal) = api(matriz)
+            .owner(
+                Method::POST,
+                "/movements",
+                Some(json!({
+                    "kind": "transfer",
+                    "lines": [
+                        { "product_id": here["id"], "quantity": 100 },
+                        { "company_id": stranger, "product_id": far["id"], "quantity": 100 }
+                    ]
+                })),
+            )
+            .await;
+        let (_, from_filial) = api(filial)
+            .owner(
+                Method::GET,
+                &format!("/movements/{}", moved["id"].as_str().unwrap()),
+                None,
+            )
+            .await;
+        let (_, balances_here) = api(matriz)
+            .owner(Method::GET, "/stock-balances", None)
+            .await;
+        let (_, balances_there) = api(filial)
+            .owner(Method::GET, "/stock-balances", None)
+            .await;
+
+        assert_eq!(moved["lines"][0]["cost"], -240);
+        assert_eq!(moved["lines"][1]["cost"], 240);
+        assert_eq!(moved["lines"][1]["company_id"], filial.to_string());
+        assert_eq!(balances_here["data"][0]["quantity"], 600);
+        assert_eq!(balances_here["data"][0]["value"], 360);
+        assert_eq!(balances_there["data"][0]["quantity"], 400);
+        assert_eq!(balances_there["data"][0]["value"], 240);
+        assert!(from_filial["data"]["lines"][0]["product_name"].is_null());
+        assert_eq!(
+            from_filial["data"]["lines"][1]["product_name"],
+            "Diesel S10"
+        );
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refusal["error"]["code"], "companies_not_same_owner");
+        let (forbidden, _) = api(filial)
+            .owner(
+                Method::POST,
+                "/movements",
+                Some(json!({
+                    "kind": "transfer",
+                    "lines": [
+                        { "product_id": there["id"], "quantity": 100 },
+                        { "company_id": matriz, "product_id": here["id"], "quantity": 100 }
+                    ]
+                })),
+            )
+            .await;
+        assert_eq!(forbidden, StatusCode::FORBIDDEN);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn missing_references_and_invalid_lines_answer_with_their_status_and_field(pool: PgPool) {
+        let api = api(&pool).await;
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        let stranger = Uuid::now_v7();
+        let post = |body: Value| api.owner(Method::POST, "/movements", Some(body));
+
+        let (unknown_product, _) =
+            post(json!({ "kind": "entry", "lines": [{ "product_id": stranger, "quantity": 1 }] }))
+                .await;
+        let (unknown_partner, _) = post(json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "owner_id": stranger, "quantity": 1 }] })).await;
+        let (unknown_harvest, _) = post(json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "harvest_id": stranger, "quantity": 1 }] })).await;
+        let (zero, zero_body) = post(
+            json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "quantity": 0 }] }),
+        )
+        .await;
+        let (second, second_body) = post(json!({
+            "kind": "transfer",
+            "transfer_purpose": "correction",
+            "lines": [
+                { "product_id": soybean["id"], "quantity": 10 },
+                { "product_id": soybean["id"], "owner_id": api.joao, "quantity": 9 }
+            ]
+        }))
+        .await;
+        let (loss, loss_body) = post(
+            json!({ "kind": "loss", "lines": [{ "product_id": soybean["id"], "quantity": 1 }] }),
+        )
+        .await;
+        let (reversal, reversal_body) = post(json!({ "kind": "reversal", "lines": [{ "product_id": soybean["id"], "quantity": 1 }] })).await;
+
+        assert_eq!(unknown_product, StatusCode::NOT_FOUND);
+        assert_eq!(unknown_partner, StatusCode::NOT_FOUND);
+        assert_eq!(unknown_harvest, StatusCode::NOT_FOUND);
+        assert_eq!(zero, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(zero_body["error"]["field"], "lines.0.quantity");
+        assert_eq!(second, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(second_body["error"]["field"], "lines.1.quantity");
+        assert_eq!(loss, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(loss_body["error"]["field"], "reason");
+        assert_eq!(reversal, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reversal_body["error"]["field"], "kind");
+        let (_, movements) = api.owner(Method::GET, "/movements", None).await;
+        assert_eq!(movements["meta"]["total"], 0);
+    }
+}
