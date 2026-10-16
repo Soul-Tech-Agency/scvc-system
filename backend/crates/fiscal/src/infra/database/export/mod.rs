@@ -1,0 +1,2323 @@
+mod labels;
+
+use std::collections::{HashMap, HashSet};
+
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::export::{CsvField, CsvWriter, ExportEntry};
+use shared_kernel::{DomainError, RepositoryError};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
+use uuid::Uuid;
+
+use super::corrupt;
+use crate::enterprise::value_objects::destination::Destination;
+use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
+use crate::enterprise::value_objects::invoice::{
+    FileKind, InvoiceDirection, InvoiceKind, IssueStatus, OperationKind, SefazStep,
+};
+use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::system_tax_profile::SystemTaxProfile;
+use crate::enterprise::value_objects::tax_regime::TaxRegime;
+use crate::infra::gateways::danfe;
+
+const PROFILE: &str = "fiscal/perfil_fiscal.csv";
+const TAX_PROFILES: &str = "fiscal/perfis_fiscais_de_clientes.csv";
+const PARTNER_TAX_PROFILES: &str = "fiscal/perfis_fiscais_dos_parceiros.csv";
+const TAX_RULES: &str = "fiscal/regras_fiscais.csv";
+const PRODUCT_TAXES: &str = "fiscal/dados_fiscais_dos_produtos.csv";
+const INVOICES: &str = "fiscal/notas.csv";
+const ANSWERS: &str = "fiscal/respostas_da_sefaz.csv";
+const ISSUED_FOLDER: &str = "fiscal/notas/emitidas";
+const RECEIVED_FOLDER: &str = "fiscal/notas/recebidas";
+
+const ROWS_PER_QUERY: i64 = 1_000;
+const TABLES_PAGE: u32 = 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct NotePages {
+    notes: i64,
+    bytes: i64,
+}
+
+impl NotePages {
+    fn least_weight(self) -> i64 {
+        (self.bytes + self.notes - 1) / self.notes
+    }
+}
+
+const NOTE_PAGES: NotePages = NotePages {
+    notes: 50,
+    bytes: 20_000_000,
+};
+
+pub async fn export_company_page(
+    pool: &PgPool,
+    company_id: Uuid,
+    page: u32,
+) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
+    match page.checked_sub(TABLES_PAGE + 1) {
+        Some(index) => note_files(pool, company_id, index, NOTE_PAGES).await,
+        None if page == TABLES_PAGE => tables(pool, company_id).await,
+        None => Err(corrupt(DomainError::Invalid {
+            field: "page",
+            message: "A página da exportação é inválida.".to_string(),
+        })),
+    }
+}
+
+async fn snapshot(pool: &PgPool) -> Result<Transaction<'static, Postgres>, RepositoryError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+async fn tables(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
+    let mut tx = snapshot(pool).await?;
+    let files = vec![
+        profile(&mut tx, company_id).await?,
+        tax_profiles(&mut tx, company_id).await?,
+        partner_tax_profiles(&mut tx, company_id).await?,
+        tax_rules(&mut tx, company_id).await?,
+        product_taxes(&mut tx, company_id).await?,
+        invoices(&mut tx, company_id).await?,
+        answers(&mut tx, company_id).await?,
+    ];
+    let has_notes: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM fiscal.invoices WHERE company_id = $1)")
+            .bind(company_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    tx.commit().await?;
+    Ok((files, has_notes))
+}
+
+#[derive(sqlx::FromRow)]
+struct ProfileRow {
+    company_id: Uuid,
+    legal_name: String,
+    trade_name: Option<String>,
+    state_registration: String,
+    tax_regime: String,
+    street: String,
+    number: String,
+    complement: Option<String>,
+    district: String,
+    city: String,
+    city_code: String,
+    state: String,
+    zip: String,
+    environment: String,
+    series: i32,
+    next_number: i64,
+    updated_at: DateTime<Utc>,
+    certificate_owner: Option<String>,
+    certificate_expires_at: Option<DateTime<Utc>>,
+}
+
+async fn profile(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let row: Option<ProfileRow> = sqlx::query_as(
+        "SELECT p.company_id, p.legal_name, p.trade_name, p.state_registration, p.tax_regime,
+                p.street, p.number, p.complement, p.district, p.city, p.city_code, p.state, p.zip,
+                p.environment, p.series, p.next_number, p.updated_at,
+                c.owner AS certificate_owner, c.expires_at AS certificate_expires_at
+         FROM fiscal.profiles p
+         LEFT JOIN fiscal.certificates c ON c.company_id = p.company_id
+         WHERE p.company_id = $1",
+    )
+    .bind(company_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id da companhia",
+        "Razão social",
+        "Nome fantasia",
+        "Inscrição estadual",
+        "Regime tributário",
+        "Rua",
+        "Número",
+        "Complemento",
+        "Bairro",
+        "Cidade",
+        "Código IBGE da cidade",
+        "UF",
+        "CEP",
+        "Ambiente",
+        "Série",
+        "Próximo número",
+        "Atualizado em",
+        "Titular do certificado",
+        "Certificado vence em",
+    ]);
+    if let Some(row) = row {
+        let regime: TaxRegime = row.tax_regime.parse().map_err(corrupt)?;
+        let environment: NfeEnvironment = row.environment.parse().map_err(corrupt)?;
+        csv.row([
+            CsvField::uuid(row.company_id),
+            CsvField::text(row.legal_name),
+            row.trade_name.map(CsvField::text).unwrap_or_default(),
+            CsvField::text(row.state_registration),
+            CsvField::text(labels::tax_regime(regime)),
+            CsvField::text(row.street),
+            CsvField::text(row.number),
+            row.complement.map(CsvField::text).unwrap_or_default(),
+            CsvField::text(row.district),
+            CsvField::text(row.city),
+            CsvField::text(row.city_code),
+            CsvField::text(row.state),
+            CsvField::text(row.zip),
+            CsvField::text(labels::environment(environment)),
+            CsvField::integer(i64::from(row.series)),
+            CsvField::integer(row.next_number),
+            CsvField::date_time(row.updated_at),
+            row.certificate_owner
+                .map(CsvField::text)
+                .unwrap_or_default(),
+            row.certificate_expires_at
+                .map(CsvField::date_time)
+                .unwrap_or_default(),
+        ]);
+    }
+    csv.finish(PROFILE).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct TaxProfileRow {
+    id: Uuid,
+    name: String,
+    system_key: Option<String>,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+async fn tax_profiles(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<TaxProfileRow> = sqlx::query_as(
+        "SELECT id, name, system_key, created_at, deleted_at
+         FROM fiscal.customer_tax_profiles
+         WHERE company_id = $1
+         ORDER BY created_at, id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Nome",
+        "Perfil do sistema",
+        "Criado em",
+        "Removido em",
+    ]);
+    for row in rows {
+        let key = row
+            .system_key
+            .as_deref()
+            .map(str::parse::<SystemTaxProfile>)
+            .transpose()
+            .map_err(corrupt)?;
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::text(row.name),
+            key.map(|key| CsvField::text(labels::system_profile(key)))
+                .unwrap_or_default(),
+            CsvField::date_time(row.created_at),
+            row.deleted_at.map(CsvField::date_time).unwrap_or_default(),
+        ]);
+    }
+    csv.finish(TAX_PROFILES).map_err(corrupt)
+}
+
+async fn partner_tax_profiles(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT partner_id, profile_id
+         FROM fiscal.partner_tax_profiles
+         WHERE company_id = $1
+         ORDER BY partner_id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new(["Id do parceiro", "Id do perfil fiscal"]);
+    for (partner_id, profile_id) in rows {
+        csv.row([CsvField::uuid(partner_id), CsvField::uuid(profile_id)]);
+    }
+    csv.finish(PARTNER_TAX_PROFILES).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct TaxRuleRow {
+    id: Uuid,
+    name: String,
+    operation: String,
+    profile_id: Uuid,
+    destination: String,
+    ncm: Option<String>,
+    nature: String,
+    cfop: String,
+    taxes: String,
+    additional_info: Option<String>,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+async fn tax_rules(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<TaxRuleRow> = sqlx::query_as(
+        "SELECT id, name, operation, profile_id, destination, ncm, nature, cfop,
+                taxes::text AS taxes, additional_info, created_at, deleted_at
+         FROM fiscal.tax_rules
+         WHERE company_id = $1
+         ORDER BY created_at, id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Nome",
+        "Operação",
+        "Id do perfil fiscal",
+        "Destino",
+        "NCM",
+        "Natureza da operação",
+        "CFOP",
+        "Impostos",
+        "Informações complementares",
+        "Criada em",
+        "Removida em",
+    ]);
+    for row in rows {
+        let operation: FiscalOperation = row.operation.parse().map_err(corrupt)?;
+        let destination: Destination = row.destination.parse().map_err(corrupt)?;
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::text(row.name),
+            CsvField::text(labels::fiscal_operation(operation)),
+            CsvField::uuid(row.profile_id),
+            CsvField::text(labels::destination(destination)),
+            row.ncm.map(CsvField::text).unwrap_or_default(),
+            CsvField::text(row.nature),
+            CsvField::text(row.cfop),
+            CsvField::text(row.taxes),
+            row.additional_info.map(CsvField::text).unwrap_or_default(),
+            CsvField::date_time(row.created_at),
+            row.deleted_at.map(CsvField::date_time).unwrap_or_default(),
+        ]);
+    }
+    csv.finish(TAX_RULES).map_err(corrupt)
+}
+
+async fn product_taxes(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT product_id, ncm, unit
+         FROM fiscal.product_taxes
+         WHERE company_id = $1
+         ORDER BY product_id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new(["Id do produto", "NCM", "Unidade"]);
+    for (product_id, ncm, unit) in rows {
+        csv.row([
+            CsvField::uuid(product_id),
+            CsvField::text(ncm),
+            CsvField::text(unit),
+        ]);
+    }
+    csv.finish(PRODUCT_TAXES).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct InvoiceRow {
+    id: Uuid,
+    direction: String,
+    kind: String,
+    access_key: Option<String>,
+    number: String,
+    series: Option<String>,
+    issuer_document: String,
+    issuer_name: String,
+    recipient_document: Option<String>,
+    issued_on: NaiveDate,
+    total: i64,
+    operation: Option<String>,
+    operation_id: Option<Uuid>,
+    status: Option<String>,
+    environment: Option<String>,
+    tax_rule_id: Option<Uuid>,
+    additional_info: Option<String>,
+    reason: Option<String>,
+    protocol: Option<String>,
+    canceled_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+async fn invoices(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Direção",
+        "Espécie",
+        "Chave de acesso",
+        "Número",
+        "Série",
+        "Documento do emitente",
+        "Nome do emitente",
+        "Documento do destinatário",
+        "Data de emissão",
+        "Valor total",
+        "Operação",
+        "Id da operação",
+        "Situação",
+        "Ambiente",
+        "Id da regra fiscal",
+        "Informações complementares",
+        "Motivo do cancelamento",
+        "Protocolo do cancelamento",
+        "Cancelada em",
+        "Criada em",
+        "Removida em",
+    ]);
+    let mut after: Option<(DateTime<Utc>, Uuid)> = None;
+    loop {
+        let rows: Vec<InvoiceRow> = sqlx::query_as(
+            "SELECT i.id, i.direction, i.kind, i.access_key, i.number, i.series,
+                    i.issuer_document, i.issuer_name, i.recipient_document, i.issued_on, i.total,
+                    o.operation, o.operation_id, s.status, s.environment, s.tax_rule_id,
+                    s.additional_info, c.reason, c.protocol, c.canceled_at, i.created_at,
+                    i.deleted_at
+             FROM fiscal.invoices i
+             LEFT JOIN fiscal.invoice_operations o ON o.invoice_id = i.id
+             LEFT JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+             LEFT JOIN fiscal.invoice_cancellations c ON c.invoice_id = i.id
+             WHERE i.company_id = $1
+               AND ($2::timestamptz IS NULL OR (i.created_at, i.id) > ($2, $3::uuid))
+             ORDER BY i.created_at, i.id
+             LIMIT $4",
+        )
+        .bind(company_id)
+        .bind(after.map(|(created_at, _)| created_at))
+        .bind(after.map(|(_, id)| id))
+        .bind(ROWS_PER_QUERY)
+        .fetch_all(&mut *conn)
+        .await?;
+        let last_query = rows.len() < ROWS_PER_QUERY as usize;
+        after = rows.last().map(|row| (row.created_at, row.id));
+        for row in rows {
+            invoice_row(&mut csv, row)?;
+        }
+        if last_query {
+            break;
+        }
+    }
+    csv.finish(INVOICES).map_err(corrupt)
+}
+
+fn invoice_row(csv: &mut CsvWriter<22>, row: InvoiceRow) -> Result<(), RepositoryError> {
+    let direction: InvoiceDirection = row.direction.parse().map_err(corrupt)?;
+    let kind: InvoiceKind = row.kind.parse().map_err(corrupt)?;
+    let operation = row
+        .operation
+        .as_deref()
+        .map(str::parse::<OperationKind>)
+        .transpose()
+        .map_err(corrupt)?;
+    let status = row
+        .status
+        .as_deref()
+        .map(str::parse::<IssueStatus>)
+        .transpose()
+        .map_err(corrupt)?;
+    let environment = row
+        .environment
+        .as_deref()
+        .map(str::parse::<NfeEnvironment>)
+        .transpose()
+        .map_err(corrupt)?;
+    csv.row([
+        CsvField::uuid(row.id),
+        CsvField::text(labels::direction(direction)),
+        CsvField::text(labels::kind(kind)),
+        row.access_key.map(CsvField::text).unwrap_or_default(),
+        CsvField::text(row.number),
+        row.series.map(CsvField::text).unwrap_or_default(),
+        CsvField::text(row.issuer_document),
+        CsvField::text(row.issuer_name),
+        row.recipient_document
+            .map(CsvField::text)
+            .unwrap_or_default(),
+        CsvField::date(row.issued_on),
+        CsvField::money(row.total),
+        operation
+            .map(|operation| CsvField::text(labels::operation(operation)))
+            .unwrap_or_default(),
+        row.operation_id.map(CsvField::uuid).unwrap_or_default(),
+        status
+            .map(|status| CsvField::text(labels::status(status)))
+            .unwrap_or_default(),
+        environment
+            .map(|environment| CsvField::text(labels::environment(environment)))
+            .unwrap_or_default(),
+        row.tax_rule_id.map(CsvField::uuid).unwrap_or_default(),
+        row.additional_info.map(CsvField::text).unwrap_or_default(),
+        row.reason.map(CsvField::text).unwrap_or_default(),
+        row.protocol.map(CsvField::text).unwrap_or_default(),
+        row.canceled_at.map(CsvField::date_time).unwrap_or_default(),
+        CsvField::date_time(row.created_at),
+        row.deleted_at.map(CsvField::date_time).unwrap_or_default(),
+    ]);
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct AnswerRow {
+    invoice_id: Uuid,
+    answered_at: DateTime<Utc>,
+    step: String,
+    result: String,
+    code: String,
+    message: String,
+    reference: Option<String>,
+}
+
+async fn answers(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id da nota",
+        "Respondida em",
+        "Etapa",
+        "Resultado",
+        "Código",
+        "Mensagem",
+        "Referência",
+    ]);
+    let mut after: Option<(Uuid, DateTime<Utc>)> = None;
+    loop {
+        let rows: Vec<AnswerRow> = sqlx::query_as(
+            "SELECT a.invoice_id, a.answered_at, a.step, a.result, a.code, a.message, a.reference
+             FROM fiscal.sefaz_answers a
+             JOIN fiscal.invoices i ON i.id = a.invoice_id
+             WHERE i.company_id = $1
+               AND ($2::uuid IS NULL OR (a.invoice_id, a.answered_at) > ($2, $3::timestamptz))
+             ORDER BY a.invoice_id, a.answered_at
+             LIMIT $4",
+        )
+        .bind(company_id)
+        .bind(after.map(|(invoice_id, _)| invoice_id))
+        .bind(after.map(|(_, answered_at)| answered_at))
+        .bind(ROWS_PER_QUERY)
+        .fetch_all(&mut *conn)
+        .await?;
+        let last_query = rows.len() < ROWS_PER_QUERY as usize;
+        after = rows.last().map(|row| (row.invoice_id, row.answered_at));
+        for row in rows {
+            let step: SefazStep = row.step.parse().map_err(corrupt)?;
+            let result: IssueStatus = row.result.parse().map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.invoice_id),
+                CsvField::date_time_seconds(row.answered_at),
+                CsvField::text(labels::step(step)),
+                CsvField::text(labels::status(result)),
+                CsvField::text(row.code),
+                CsvField::text(row.message),
+                row.reference.map(CsvField::text).unwrap_or_default(),
+            ]);
+        }
+        if last_query {
+            break;
+        }
+    }
+    csv.finish(ANSWERS).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct PlacedNote {
+    id: Uuid,
+    direction: String,
+    access_key: Option<String>,
+    deleted_at: Option<DateTime<Utc>>,
+    page: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct FileRow {
+    invoice_id: Uuid,
+    kind: String,
+    content: Vec<u8>,
+}
+
+async fn note_files(
+    pool: &PgPool,
+    company_id: Uuid,
+    index: u32,
+    limits: NotePages,
+) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
+    let index = i64::from(index);
+    let mut tx = snapshot(pool).await?;
+    let placed: Vec<PlacedNote> = sqlx::query_as(
+        "SELECT id, direction, access_key, deleted_at, page
+         FROM (
+           SELECT i.id, i.direction, i.access_key, i.deleted_at, i.created_at,
+                  div(COALESCE(sum(w.weight) OVER (
+                        ORDER BY i.created_at, i.id
+                        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0),
+                      $2::bigint)::bigint AS page
+           FROM fiscal.invoices i
+           CROSS JOIN LATERAL (
+             SELECT GREATEST($3::bigint, CASE WHEN i.direction = 'received' THEN (
+                      SELECT COALESCE(sum(f.size), 0)
+                      FROM fiscal.invoice_files f
+                      WHERE f.invoice_id = i.id AND f.kind IN ('received_xml', 'received_pdf'))
+                    ELSE 0 END) AS weight
+           ) w
+           WHERE i.company_id = $1
+         ) placed
+         WHERE page >= $4
+         ORDER BY created_at, id
+         LIMIT $5",
+    )
+    .bind(company_id)
+    .bind(limits.bytes)
+    .bind(limits.least_weight())
+    .bind(index)
+    .bind(limits.notes + 1)
+    .fetch_all(&mut *tx)
+    .await?;
+    let has_more = placed.iter().any(|note| note.page > index);
+    let notes: Vec<PlacedNote> = placed
+        .into_iter()
+        .filter(|note| note.page == index)
+        .collect();
+    let ids: Vec<Uuid> = notes.iter().map(|note| note.id).collect();
+    let files: Vec<FileRow> = if ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_as(
+            "SELECT invoice_id, kind, content
+             FROM fiscal.invoice_files
+             WHERE invoice_id = ANY($1)
+               AND kind IN ('authorized_xml', 'danfe', 'cancellation_xml', 'received_xml',
+                            'received_pdf')
+             ORDER BY array_position($1, invoice_id), kind",
+        )
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await?
+    };
+    tx.commit().await?;
+
+    let notes: HashMap<Uuid, PlacedNote> = notes.into_iter().map(|note| (note.id, note)).collect();
+    let with_danfe: HashSet<Uuid> = files
+        .iter()
+        .filter(|file| file.kind == FileKind::Danfe.as_str())
+        .map(|file| file.invoice_id)
+        .collect();
+    let mut entries = Vec::with_capacity(files.len());
+    for file in files {
+        let kind: FileKind = file.kind.parse().map_err(corrupt)?;
+        let note = notes.get(&file.invoice_id).ok_or_else(|| {
+            RepositoryError::Unexpected("a file of a note not in the page".into())
+        })?;
+        let rendered = if kind == FileKind::AuthorizedXml && !with_danfe.contains(&note.id) {
+            rendered_danfe(note.id, &file.content).await
+        } else {
+            None
+        };
+        if let Some(path) = file_path(note, kind)? {
+            entries.push(ExportEntry::new(path, file.content).map_err(corrupt)?);
+        }
+        if let (Some(pdf), Some(path)) = (rendered, file_path(note, FileKind::Danfe)?) {
+            entries.push(ExportEntry::new(path, pdf).map_err(corrupt)?);
+        }
+    }
+    Ok((entries, has_more))
+}
+
+async fn rendered_danfe(invoice_id: Uuid, authorized_xml: &[u8]) -> Option<Vec<u8>> {
+    let xml = String::from_utf8_lossy(authorized_xml).into_owned();
+    match tokio::task::spawn_blocking(move || danfe::render(&xml)).await {
+        Ok(Ok(pdf)) => Some(pdf),
+        Ok(Err(_)) => {
+            tracing::warn!(invoice_id = %invoice_id, error = "danfe_render_failed", "the DANFE could not be rendered for the export");
+            None
+        }
+        Err(_) => {
+            tracing::warn!(invoice_id = %invoice_id, error = "danfe_render_stopped", "the DANFE rendering stopped during the export");
+            None
+        }
+    }
+}
+
+fn file_path(note: &PlacedNote, kind: FileKind) -> Result<Option<String>, RepositoryError> {
+    let direction: InvoiceDirection = note.direction.parse().map_err(corrupt)?;
+    let id = note.id.to_string();
+    let name = match (direction, note.access_key.as_deref(), note.deleted_at) {
+        (InvoiceDirection::Issued, Some(key), _)
+        | (InvoiceDirection::Received, Some(key), None) => key,
+        _ => id.as_str(),
+    };
+    Ok(match kind {
+        FileKind::AuthorizedXml => Some(format!("{ISSUED_FOLDER}/{name}.xml")),
+        FileKind::Danfe => Some(format!("{ISSUED_FOLDER}/{name}.pdf")),
+        FileKind::CancellationXml => Some(format!("{ISSUED_FOLDER}/{name}-cancelamento.xml")),
+        FileKind::ReceivedXml => Some(format!("{RECEIVED_FOLDER}/{name}.xml")),
+        FileKind::ReceivedPdf => Some(format!("{RECEIVED_FOLDER}/{name}.pdf")),
+        FileKind::SignedXml => None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::fmt::{Debug, Write};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use chrono::{DateTime, Utc};
+    use sha2::{Digest, Sha256};
+    use shared_kernel::RepositoryError;
+    use shared_kernel::export::ExportEntry;
+    use sqlx::PgPool;
+    use uuid::Uuid;
+
+    use super::{NotePages, export_company_page, note_files};
+    use crate::application::usecases::fixtures::access_key;
+    use crate::infra::database::testing::migrate;
+
+    const BOM: &str = "\u{feff}";
+    const TABLES: [&str; 7] = [
+        "fiscal/perfil_fiscal.csv",
+        "fiscal/perfis_fiscais_de_clientes.csv",
+        "fiscal/perfis_fiscais_dos_parceiros.csv",
+        "fiscal/regras_fiscais.csv",
+        "fiscal/dados_fiscais_dos_produtos.csv",
+        "fiscal/notas.csv",
+        "fiscal/respostas_da_sefaz.csv",
+    ];
+
+    fn at(text: &str) -> DateTime<Utc> {
+        text.parse().unwrap()
+    }
+
+    fn text(entries: &[ExportEntry], path: &str) -> String {
+        let entry = entries
+            .iter()
+            .find(|entry| entry.path() == path)
+            .unwrap_or_else(|| panic!("{path} is missing"));
+        String::from_utf8(entry.bytes().to_vec()).unwrap()
+    }
+
+    fn lines(entries: &[ExportEntry], path: &str) -> Vec<String> {
+        text(entries, path)
+            .trim_start_matches(BOM)
+            .split("\r\n")
+            .filter(|line| !line.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn paths(entries: &[ExportEntry]) -> Vec<String> {
+        entries
+            .iter()
+            .map(|entry| entry.path().to_string())
+            .collect()
+    }
+
+    async fn page(pool: &PgPool, company_id: Uuid, page: u32) -> (Vec<ExportEntry>, bool) {
+        export_company_page(pool, company_id, page).await.unwrap()
+    }
+
+    async fn every_page(pool: &PgPool, company_id: Uuid) -> Vec<ExportEntry> {
+        let mut entries = Vec::new();
+        let mut number = 1;
+        loop {
+            let (files, has_more) = page(pool, company_id, number).await;
+            entries.extend(files);
+            if !has_more {
+                return entries;
+            }
+            number += 1;
+        }
+    }
+
+    async fn small_pages(pool: &PgPool, company_id: Uuid, limits: NotePages) -> Vec<Vec<String>> {
+        let mut pages = Vec::new();
+        let mut index = 0;
+        loop {
+            let (files, has_more) = note_files(pool, company_id, index, limits).await.unwrap();
+            pages.push(paths(&files));
+            if !has_more {
+                return pages;
+            }
+            index += 1;
+        }
+    }
+
+    struct Seed<'a> {
+        pool: &'a PgPool,
+    }
+
+    struct Issued<'a> {
+        company_id: Uuid,
+        rule_id: Uuid,
+        number: &'a str,
+        key: Option<String>,
+        status: &'a str,
+        created_at: &'a str,
+        additional_info: Option<&'a str>,
+    }
+
+    struct Received<'a> {
+        company_id: Uuid,
+        kind: &'a str,
+        key: Option<String>,
+        issuer_name: &'a str,
+        created_at: &'a str,
+        deleted_at: Option<&'a str>,
+    }
+
+    impl Seed<'_> {
+        async fn profile(&self, company_id: Uuid) {
+            sqlx::query(
+                "INSERT INTO fiscal.profiles
+                   (company_id, legal_name, trade_name, state_registration, tax_regime, street,
+                    number, complement, district, city, city_code, state, zip, environment, series,
+                    next_number, updated_at)
+                 VALUES ($1, 'Cerealista Boa Safra Ltda', 'Boa Safra', '9012345678', 'normal',
+                         'Rua das Flores', '100', NULL, 'Centro', 'Curitiba', '4106902', 'PR',
+                         '80010000', 'homologation', 1, 2, $2)",
+            )
+            .bind(company_id)
+            .bind(at("2026-10-15T13:30:00Z"))
+            .execute(self.pool)
+            .await
+            .unwrap();
+        }
+
+        async fn certificate(&self, company_id: Uuid) {
+            sqlx::query(
+                "INSERT INTO fiscal.certificates (company_id, pfx, password, owner, expires_at)
+                 VALUES ($1, 'PFX-SELADO-SECRETO'::bytea, 'SENHA-SELADA-SECRETA'::bytea,
+                         'TITULAR DO CERTIFICADO', $2)",
+            )
+            .bind(company_id)
+            .bind(at("2027-10-15T13:30:00Z"))
+            .execute(self.pool)
+            .await
+            .unwrap();
+        }
+
+        async fn tax_profile(
+            &self,
+            company_id: Uuid,
+            name: &str,
+            system_key: Option<&str>,
+            deleted_at: Option<&str>,
+        ) -> Uuid {
+            let id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO fiscal.customer_tax_profiles
+                   (id, company_id, name, system_key, created_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6)",
+            )
+            .bind(id)
+            .bind(company_id)
+            .bind(name)
+            .bind(system_key)
+            .bind(at("2026-10-15T13:30:00Z"))
+            .bind(deleted_at.map(at))
+            .execute(self.pool)
+            .await
+            .unwrap();
+            id
+        }
+
+        async fn partner_tax_profile(&self, company_id: Uuid, partner_id: Uuid, profile_id: Uuid) {
+            sqlx::query(
+                "INSERT INTO fiscal.partner_tax_profiles (company_id, partner_id, profile_id)
+                 VALUES ($1, $2, $3)",
+            )
+            .bind(company_id)
+            .bind(partner_id)
+            .bind(profile_id)
+            .execute(self.pool)
+            .await
+            .unwrap();
+        }
+
+        async fn rule(
+            &self,
+            company_id: Uuid,
+            profile_id: Uuid,
+            nature: &str,
+            deleted_at: Option<&str>,
+        ) -> Uuid {
+            let id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO fiscal.tax_rules
+                   (id, company_id, name, operation, profile_id, destination, ncm, nature, cfop,
+                    taxes, additional_info, created_at, deleted_at)
+                 VALUES ($1, $2, $3, 'sale', $4, 'in_state', '10059010', $5, '5101',
+                         '{\"cst\": \"41\"}'::jsonb, 'Texto legal', $6, $7)",
+            )
+            .bind(id)
+            .bind(company_id)
+            .bind(format!("Venda {id}"))
+            .bind(profile_id)
+            .bind(nature)
+            .bind(at("2026-10-15T13:30:00Z"))
+            .bind(deleted_at.map(at))
+            .execute(self.pool)
+            .await
+            .unwrap();
+            id
+        }
+
+        async fn product_tax(&self, company_id: Uuid, product_id: Uuid) {
+            sqlx::query(
+                "INSERT INTO fiscal.product_taxes (company_id, product_id, ncm, unit)
+                 VALUES ($1, $2, '10059010', 'KG')",
+            )
+            .bind(company_id)
+            .bind(product_id)
+            .execute(self.pool)
+            .await
+            .unwrap();
+        }
+
+        async fn issued(&self, note: Issued<'_>) -> (Uuid, Uuid) {
+            let (id, sale_id) = (Uuid::now_v7(), Uuid::now_v7());
+            sqlx::query(
+                "INSERT INTO fiscal.invoices
+                   (id, company_id, direction, kind, access_key, number, series, issuer_document,
+                    issuer_name, recipient_document, issued_on, total, created_at, deleted_at)
+                 VALUES ($1, $2, 'issued', 'nfe', $3, $4, '1', '11222333000181',
+                         'Cerealista Boa Safra Ltda', '52998224725', '2026-10-15', 6500000, $5,
+                         NULL)",
+            )
+            .bind(id)
+            .bind(note.company_id)
+            .bind(note.key)
+            .bind(note.number)
+            .bind(at(note.created_at))
+            .execute(self.pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO fiscal.invoice_operations (invoice_id, operation, operation_id)
+                 VALUES ($1, 'sale', $2)",
+            )
+            .bind(id)
+            .bind(sale_id)
+            .execute(self.pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO fiscal.issued_invoices
+                   (invoice_id, sale_id, status, environment, tax_rule_id, processing_since,
+                    additional_info)
+                 VALUES ($1, $2, $3, 'homologation', $4, $5, $6)",
+            )
+            .bind(id)
+            .bind(sale_id)
+            .bind(note.status)
+            .bind(note.rule_id)
+            .bind(at(note.created_at))
+            .bind(note.additional_info)
+            .execute(self.pool)
+            .await
+            .unwrap();
+            (id, sale_id)
+        }
+
+        async fn received(&self, note: Received<'_>) -> Uuid {
+            let id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO fiscal.invoices
+                   (id, company_id, direction, kind, access_key, number, series, issuer_document,
+                    issuer_name, recipient_document, issued_on, total, created_at, deleted_at)
+                 VALUES ($1, $2, 'received', $3, $4, '77', NULL, '52998224725', $5, NULL,
+                         '2026-10-01', 2196050, $6, $7)",
+            )
+            .bind(id)
+            .bind(note.company_id)
+            .bind(note.kind)
+            .bind(note.key)
+            .bind(note.issuer_name)
+            .bind(at(note.created_at))
+            .bind(note.deleted_at.map(at))
+            .execute(self.pool)
+            .await
+            .unwrap();
+            id
+        }
+
+        async fn plain_received(&self, company_id: Uuid, created_at: &str, pdf: &[u8]) -> Uuid {
+            let id = self
+                .received(Received {
+                    company_id,
+                    kind: "other",
+                    key: None,
+                    issuer_name: "Produtor",
+                    created_at,
+                    deleted_at: None,
+                })
+                .await;
+            self.file(id, "received_pdf", pdf).await;
+            id
+        }
+
+        async fn file(&self, invoice_id: Uuid, kind: &str, content: &[u8]) {
+            let digest: String = Sha256::digest(content)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            sqlx::query(
+                "INSERT INTO fiscal.invoice_files
+                   (invoice_id, kind, content_type, size, sha256, content)
+                 VALUES ($1, $2, 'application/octet-stream', $3, $4, $5)",
+            )
+            .bind(invoice_id)
+            .bind(kind)
+            .bind(content.len() as i64)
+            .bind(digest)
+            .bind(content)
+            .execute(self.pool)
+            .await
+            .unwrap();
+        }
+
+        async fn answer(
+            &self,
+            invoice_id: Uuid,
+            step: &str,
+            result: &str,
+            message: &str,
+            when: &str,
+        ) {
+            sqlx::query(
+                "INSERT INTO fiscal.sefaz_answers
+                   (invoice_id, answered_at, step, result, code, message, reference)
+                 VALUES ($1, $2, $3, $4, '100', $5, '141260000000001')",
+            )
+            .bind(invoice_id)
+            .bind(at(when))
+            .bind(step)
+            .bind(result)
+            .bind(message)
+            .execute(self.pool)
+            .await
+            .unwrap();
+        }
+
+        async fn cancellation(&self, invoice_id: Uuid) {
+            sqlx::query(
+                "INSERT INTO fiscal.invoice_cancellations (invoice_id, reason, protocol, canceled_at)
+                 VALUES ($1, 'Venda desfeita a pedido do comprador', '141260000000002', $2)",
+            )
+            .bind(invoice_id)
+            .bind(at("2026-10-15T15:00:00Z"))
+            .execute(self.pool)
+            .await
+            .unwrap();
+        }
+    }
+
+    struct Company {
+        id: Uuid,
+        producer_id: Uuid,
+        partner_id: Uuid,
+        product_id: Uuid,
+        rule_id: Uuid,
+        issued_id: Uuid,
+        sale_id: Uuid,
+        issued_key: String,
+        received_id: Uuid,
+        received_key: String,
+        paper_id: Uuid,
+    }
+
+    async fn company(seed: &Seed<'_>, seed_number: u64) -> Company {
+        let id = Uuid::now_v7();
+        seed.profile(id).await;
+        seed.certificate(id).await;
+        let producer_id = seed
+            .tax_profile(id, "Produtor rural", Some("rural_producer"), None)
+            .await;
+        let partner_id = Uuid::now_v7();
+        seed.partner_tax_profile(id, partner_id, producer_id).await;
+        let rule_id = seed
+            .rule(
+                id,
+                producer_id,
+                "Venda de produção do estabelecimento",
+                None,
+            )
+            .await;
+        let product_id = Uuid::now_v7();
+        seed.product_tax(id, product_id).await;
+
+        let issued_key = access_key(seed_number).as_str().to_string();
+        let (issued_id, sale_id) = seed
+            .issued(Issued {
+                company_id: id,
+                rule_id,
+                number: "1",
+                key: Some(issued_key.clone()),
+                status: "canceled",
+                created_at: "2026-10-15T13:30:00Z",
+                additional_info: Some("Pedido 123"),
+            })
+            .await;
+        seed.answer(
+            issued_id,
+            "transmission",
+            "authorized",
+            "Autorizado o uso da NF-e",
+            "2026-10-15T13:31:05Z",
+        )
+        .await;
+        seed.answer(
+            issued_id,
+            "cancellation",
+            "canceled",
+            "Evento registrado",
+            "2026-10-15T15:00:00Z",
+        )
+        .await;
+        seed.cancellation(issued_id).await;
+        seed.file(issued_id, "signed_xml", b"<NFe>assinada</NFe>")
+            .await;
+        seed.file(
+            issued_id,
+            "authorized_xml",
+            b"<nfeProc>autorizada</nfeProc>",
+        )
+        .await;
+        seed.file(issued_id, "danfe", b"%PDF-danfe").await;
+        seed.file(issued_id, "cancellation_xml", b"<procEventoNFe/>")
+            .await;
+
+        let received_key = access_key(seed_number + 1).as_str().to_string();
+        let received_id = seed
+            .received(Received {
+                company_id: id,
+                kind: "nfe",
+                key: Some(received_key.clone()),
+                issuer_name: "João da Silva",
+                created_at: "2026-10-15T14:00:00Z",
+                deleted_at: None,
+            })
+            .await;
+        seed.file(received_id, "received_xml", b"<nfeProc>recebida</nfeProc>")
+            .await;
+        seed.file(received_id, "received_pdf", b"%PDF-recebida")
+            .await;
+        let paper_id = seed
+            .plain_received(id, "2026-10-15T14:30:00Z", b"%PDF-papel")
+            .await;
+
+        Company {
+            id,
+            producer_id,
+            partner_id,
+            product_id,
+            rule_id,
+            issued_id,
+            sale_id,
+            issued_key,
+            received_id,
+            received_key,
+            paper_id,
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_first_page_has_every_table_with_its_pt_br_header_and_says_note_files_follow(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company = company(&seed, 100).await;
+
+        let (files, has_more) = page(&pool, company.id, 1).await;
+
+        assert_eq!(paths(&files), TABLES);
+        assert!(has_more);
+        let headers: Vec<String> = TABLES
+            .iter()
+            .map(|path| lines(&files, path)[0].clone())
+            .collect();
+        assert_eq!(
+            headers,
+            [
+                "Id da companhia;Razão social;Nome fantasia;Inscrição estadual;Regime tributário;Rua;Número;Complemento;Bairro;Cidade;Código IBGE da cidade;UF;CEP;Ambiente;Série;Próximo número;Atualizado em;Titular do certificado;Certificado vence em",
+                "Id;Nome;Perfil do sistema;Criado em;Removido em",
+                "Id do parceiro;Id do perfil fiscal",
+                "Id;Nome;Operação;Id do perfil fiscal;Destino;NCM;Natureza da operação;CFOP;Impostos;Informações complementares;Criada em;Removida em",
+                "Id do produto;NCM;Unidade",
+                "Id;Direção;Espécie;Chave de acesso;Número;Série;Documento do emitente;Nome do emitente;Documento do destinatário;Data de emissão;Valor total;Operação;Id da operação;Situação;Ambiente;Id da regra fiscal;Informações complementares;Motivo do cancelamento;Protocolo do cancelamento;Cancelada em;Criada em;Removida em",
+                "Id da nota;Respondida em;Etapa;Resultado;Código;Mensagem;Referência",
+            ]
+        );
+        for path in TABLES {
+            assert!(text(&files, path).starts_with(BOM), "{path}");
+            assert!(text(&files, path).ends_with("\r\n"), "{path}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_tables_carry_each_value_with_the_labels_users_read(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company = company(&seed, 200).await;
+
+        let (files, _) = page(&pool, company.id, 1).await;
+
+        assert_eq!(
+            lines(&files, TABLES[0])[1],
+            format!(
+                "{};Cerealista Boa Safra Ltda;Boa Safra;9012345678;Regime normal;Rua das Flores;100;;Centro;Curitiba;4106902;PR;80010000;Homologação;1;2;15/10/2026 10:30;TITULAR DO CERTIFICADO;15/10/2027 10:30",
+                company.id
+            )
+        );
+        assert_eq!(
+            lines(&files, TABLES[1])[1],
+            format!(
+                "{};Produtor rural;Produtor rural;15/10/2026 10:30;",
+                company.producer_id
+            )
+        );
+        assert_eq!(
+            lines(&files, TABLES[2])[1],
+            format!("{};{}", company.partner_id, company.producer_id)
+        );
+        assert_eq!(
+            lines(&files, TABLES[3])[1],
+            format!(
+                "{rule};Venda {rule};Venda;{profile};Dentro do estado;10059010;Venda de produção do estabelecimento;5101;\"{{\"\"cst\"\": \"\"41\"\"}}\";Texto legal;15/10/2026 10:30;",
+                rule = company.rule_id,
+                profile = company.producer_id
+            )
+        );
+        assert_eq!(
+            lines(&files, TABLES[4])[1],
+            format!("{};10059010;KG", company.product_id)
+        );
+        let notes = lines(&files, TABLES[5]);
+        assert_eq!(notes.len(), 4);
+        assert_eq!(
+            notes[1],
+            format!(
+                "{};Emitida;NF-e (modelo 55);{};1;1;11222333000181;Cerealista Boa Safra Ltda;52998224725;15/10/2026;65000,00;Venda;{};Cancelada;Homologação;{};Pedido 123;Venda desfeita a pedido do comprador;141260000000002;15/10/2026 12:00;15/10/2026 10:30;",
+                company.issued_id, company.issued_key, company.sale_id, company.rule_id
+            )
+        );
+        assert_eq!(
+            notes[2],
+            format!(
+                "{};Recebida;NF-e (modelo 55);{};77;;52998224725;João da Silva;;01/10/2026;21960,50;;;;;;;;;;15/10/2026 11:00;",
+                company.received_id, company.received_key
+            )
+        );
+        assert!(notes[3].starts_with(&format!("{};Recebida;Outra;;77;", company.paper_id)));
+        assert_eq!(
+            lines(&files, TABLES[6])[1..],
+            [
+                format!(
+                    "{};15/10/2026 10:31:05;Envio;Autorizada;100;Autorizado o uso da NF-e;141260000000001",
+                    company.issued_id
+                ),
+                format!(
+                    "{};15/10/2026 12:00:00;Cancelamento;Cancelada;100;Evento registrado;141260000000001",
+                    company.issued_id
+                ),
+            ]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_note_files_go_as_stored_under_their_access_key_or_their_id_and_a_missing_danfe_is_rendered(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company = company(&seed, 300).await;
+        let without_danfe_key = access_key(310).as_str().to_string();
+        let (without_danfe, _) = seed
+            .issued(Issued {
+                company_id: company.id,
+                rule_id: company.rule_id,
+                number: "2",
+                key: Some(without_danfe_key.clone()),
+                status: "authorized",
+                created_at: "2026-10-15T16:00:00Z",
+                additional_info: None,
+            })
+            .await;
+        seed.file(
+            without_danfe,
+            "authorized_xml",
+            crate::infra::gateways::danfe::data::tests::authorized_xml().as_bytes(),
+        )
+        .await;
+        let unreadable_key = access_key(320).as_str().to_string();
+        let (unreadable, _) = seed
+            .issued(Issued {
+                company_id: company.id,
+                rule_id: company.rule_id,
+                number: "3",
+                key: Some(unreadable_key.clone()),
+                status: "authorized",
+                created_at: "2026-10-15T17:00:00Z",
+                additional_info: None,
+            })
+            .await;
+        seed.file(unreadable, "authorized_xml", b"<nfeProc>3</nfeProc>")
+            .await;
+
+        let (files, has_more) = page(&pool, company.id, 2).await;
+
+        assert!(!has_more);
+        let issued = format!("fiscal/notas/emitidas/{}", company.issued_key);
+        let received = format!("fiscal/notas/recebidas/{}", company.received_key);
+        assert_eq!(
+            paths(&files),
+            [
+                format!("{issued}.xml"),
+                format!("{issued}-cancelamento.xml"),
+                format!("{issued}.pdf"),
+                format!("{received}.pdf"),
+                format!("{received}.xml"),
+                format!("fiscal/notas/recebidas/{}.pdf", company.paper_id),
+                format!("fiscal/notas/emitidas/{without_danfe_key}.xml"),
+                format!("fiscal/notas/emitidas/{without_danfe_key}.pdf"),
+                format!("fiscal/notas/emitidas/{unreadable_key}.xml"),
+            ]
+        );
+        let rendered = format!("fiscal/notas/emitidas/{without_danfe_key}.pdf");
+        assert!(
+            files
+                .iter()
+                .find(|entry| entry.path() == rendered)
+                .is_some_and(|entry| entry.bytes().starts_with(b"%PDF-"))
+        );
+        assert_eq!(
+            text(&files, &format!("{issued}.xml")),
+            "<nfeProc>autorizada</nfeProc>"
+        );
+        assert_eq!(text(&files, &format!("{issued}.pdf")), "%PDF-danfe");
+        assert_eq!(text(&files, &format!("{received}.pdf")), "%PDF-recebida");
+        assert!(
+            files
+                .iter()
+                .all(|entry| entry.bytes() != b"<NFe>assinada</NFe>")
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_company_without_fiscal_data_has_its_headers_and_no_note_pages(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+
+        let (files, has_more) = page(&pool, company_id, 1).await;
+        let (notes, more_notes) = page(&pool, company_id, 2).await;
+
+        assert_eq!(paths(&files), TABLES);
+        for path in TABLES {
+            assert_eq!(lines(&files, path).len(), 1, "{path}");
+        }
+        assert!(!has_more);
+        assert!(notes.is_empty());
+        assert!(!more_notes);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn another_companys_data_and_files_never_appear(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let mine = company(&seed, 400).await;
+        let other = company(&seed, 500).await;
+
+        let exported = every_page(&pool, mine.id).await;
+
+        let everything: String = exported
+            .iter()
+            .map(|entry| String::from_utf8_lossy(entry.bytes()).to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for foreign in [
+            other.id,
+            other.producer_id,
+            other.partner_id,
+            other.product_id,
+            other.rule_id,
+            other.issued_id,
+            other.received_id,
+            other.paper_id,
+        ] {
+            assert!(!everything.contains(&foreign.to_string()), "{foreign}");
+        }
+        assert!(!everything.contains(&other.issued_key));
+        assert!(
+            paths(&exported).iter().all(
+                |path| !path.contains(&other.issued_key) && !path.contains(&other.received_key)
+            )
+        );
+        assert!(everything.contains(&mine.issued_id.to_string()));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removed_company_is_exported_with_its_removed_records_and_their_files(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company = company(&seed, 600).await;
+        let removed_profile = seed
+            .tax_profile(
+                company.id,
+                "Cooperativa",
+                None,
+                Some("2026-10-16T13:00:00Z"),
+            )
+            .await;
+        let removed_rule = seed
+            .rule(
+                company.id,
+                company.producer_id,
+                "Venda antiga",
+                Some("2026-10-16T13:00:00Z"),
+            )
+            .await;
+        let removed_note = seed
+            .received(Received {
+                company_id: company.id,
+                kind: "nfe",
+                key: Some(company.received_key.clone()),
+                issuer_name: "João da Silva",
+                created_at: "2026-10-01T14:00:00Z",
+                deleted_at: Some("2026-10-02T14:00:00Z"),
+            })
+            .await;
+        seed.file(removed_note, "received_xml", b"<nfeProc>removida</nfeProc>")
+            .await;
+
+        let exported = every_page(&pool, company.id).await;
+
+        assert!(
+            lines(&exported, TABLES[1])
+                .iter()
+                .any(|line| line.starts_with(&removed_profile.to_string())
+                    && line.ends_with("16/10/2026 10:00"))
+        );
+        assert!(
+            lines(&exported, TABLES[3])
+                .iter()
+                .any(|line| line.starts_with(&removed_rule.to_string())
+                    && line.ends_with("16/10/2026 10:00"))
+        );
+        assert!(
+            lines(&exported, TABLES[5])
+                .iter()
+                .any(|line| line.starts_with(&removed_note.to_string())
+                    && line.ends_with("02/10/2026 11:00"))
+        );
+        assert_eq!(
+            text(
+                &exported,
+                &format!("fiscal/notas/recebidas/{removed_note}.xml")
+            ),
+            "<nfeProc>removida</nfeProc>"
+        );
+        assert_eq!(
+            text(
+                &exported,
+                &format!("fiscal/notas/recebidas/{}.xml", company.received_key)
+            ),
+            "<nfeProc>recebida</nfeProc>"
+        );
+        let unique: BTreeSet<String> = paths(&exported).into_iter().collect();
+        assert_eq!(unique.len(), exported.len());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn of_the_certificate_only_its_owner_and_expiry_are_exported_never_the_file_or_password(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company = company(&seed, 700).await;
+
+        let exported = every_page(&pool, company.id).await;
+
+        for entry in &exported {
+            let content = String::from_utf8_lossy(entry.bytes());
+            for secret in ["PFX-SELADO-SECRETO", "SENHA-SELADA-SECRETA"] {
+                assert!(!content.contains(secret), "{} holds {secret}", entry.path());
+            }
+            assert!(!entry.path().contains("certificado"));
+        }
+        assert!(
+            lines(&exported, TABLES[0])[1].ends_with(";TITULAR DO CERTIFICADO;15/10/2027 10:30")
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn texts_that_look_like_formulas_are_guarded(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        let profile_id = seed
+            .tax_profile(company_id, "+Cooperativa", None, None)
+            .await;
+        seed.rule(company_id, profile_id, "-1+1", None).await;
+        let note = seed
+            .received(Received {
+                company_id,
+                kind: "other",
+                key: None,
+                issuer_name: "=HIPERLINK(\"http://x\")",
+                created_at: "2026-10-15T13:30:00Z",
+                deleted_at: None,
+            })
+            .await;
+
+        let (files, _) = page(&pool, company_id, 1).await;
+
+        assert!(lines(&files, TABLES[1])[1].contains(";'+Cooperativa;"));
+        assert!(lines(&files, TABLES[3])[1].contains(";'-1+1;"));
+        assert_eq!(
+            lines(&files, TABLES[5])[1],
+            format!(
+                "{note};Recebida;Outra;;77;;52998224725;\"'=HIPERLINK(\"\"http://x\"\")\";;01/10/2026;21960,50;;;;;;;;;;15/10/2026 10:30;"
+            )
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_page_holds_at_most_fifty_notes_and_says_when_more_follow(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        let mut ids = Vec::new();
+        for minute in 0..51 {
+            let created_at = format!("2026-10-15T13:{minute:02}:00Z");
+            ids.push(seed.plain_received(company_id, &created_at, b"%PDF").await);
+        }
+
+        let (first, more_after_first) = page(&pool, company_id, 2).await;
+        let (second, more_after_second) = page(&pool, company_id, 3).await;
+        let (beyond, more_beyond) = page(&pool, company_id, 4).await;
+
+        assert_eq!(first.len(), 50);
+        assert!(more_after_first);
+        assert_eq!(
+            paths(&second),
+            [format!("fiscal/notas/recebidas/{}.pdf", ids[50])]
+        );
+        assert!(!more_after_second);
+        assert!(beyond.is_empty());
+        assert!(!more_beyond);
+        let expected: Vec<String> = ids
+            .iter()
+            .map(|id| format!("fiscal/notas/recebidas/{id}.pdf"))
+            .collect();
+        assert_eq!([paths(&first), paths(&second)].concat(), expected);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_page_holds_its_byte_budget_plus_at_most_one_note(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        let mut sizes = Vec::new();
+        for (minute, size) in [400, 400, 400, 900, 50, 50, 700, 300]
+            .into_iter()
+            .enumerate()
+        {
+            let created_at = format!("2026-10-15T13:{minute:02}:00Z");
+            let id = seed
+                .plain_received(company_id, &created_at, &vec![b'x'; size])
+                .await;
+            sizes.push((format!("fiscal/notas/recebidas/{id}.pdf"), size));
+        }
+        let limits = NotePages {
+            notes: 10,
+            bytes: 1_000,
+        };
+
+        let pages = small_pages(&pool, company_id, limits).await;
+
+        let size_of = |path: &String| {
+            sizes
+                .iter()
+                .find(|(stored, _)| stored == path)
+                .map(|(_, size)| *size)
+                .unwrap()
+        };
+        for page in &pages {
+            let bytes: usize = page.iter().map(size_of).sum();
+            let largest = page.iter().map(size_of).max().unwrap_or_default();
+            assert!(bytes <= 1_000 + largest, "{bytes} in {page:?}");
+        }
+        assert!(pages.len() > 2);
+        let all: Vec<String> = pages.concat();
+        let expected: Vec<String> = sizes.iter().map(|(path, _)| path.clone()).collect();
+        assert_eq!(all, expected);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_count_bound_holds_for_notes_with_tiny_files(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        for minute in 0..7 {
+            let created_at = format!("2026-10-15T13:{minute:02}:00Z");
+            seed.plain_received(company_id, &created_at, b"x").await;
+        }
+
+        let pages = small_pages(
+            &pool,
+            company_id,
+            NotePages {
+                notes: 3,
+                bytes: 1_000,
+            },
+        )
+        .await;
+
+        assert_eq!(pages.iter().map(Vec::len).collect::<Vec<_>>(), [3, 3, 1]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_note_authorized_or_added_between_pages_moves_no_page_edge(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        let profile_id = seed
+            .tax_profile(company_id, "Produtor rural", Some("rural_producer"), None)
+            .await;
+        let rule_id = seed.rule(company_id, profile_id, "Venda", None).await;
+        let processing_key = access_key(800).as_str().to_string();
+        let (processing, _) = seed
+            .issued(Issued {
+                company_id,
+                rule_id,
+                number: "1",
+                key: Some(processing_key.clone()),
+                status: "processing",
+                created_at: "2026-10-15T13:00:00Z",
+                additional_info: None,
+            })
+            .await;
+        for minute in 1..8 {
+            let created_at = format!("2026-10-15T13:{minute:02}:00Z");
+            seed.plain_received(company_id, &created_at, &[b'x'; 300])
+                .await;
+        }
+        let limits = NotePages {
+            notes: 3,
+            bytes: 1_000,
+        };
+        let before = small_pages(&pool, company_id, limits).await;
+
+        seed.file(processing, "authorized_xml", &[b'x'; 900]).await;
+        seed.file(processing, "danfe", &[b'x'; 900]).await;
+        let added = seed
+            .plain_received(company_id, "2026-10-15T14:00:00Z", b"novo")
+            .await;
+        let after = small_pages(&pool, company_id, limits).await;
+
+        let authorized = [
+            format!("fiscal/notas/emitidas/{processing_key}.xml"),
+            format!("fiscal/notas/emitidas/{processing_key}.pdf"),
+            format!("fiscal/notas/recebidas/{added}.pdf"),
+        ];
+        for (index, page) in before.iter().enumerate() {
+            let kept: Vec<&String> = after[index]
+                .iter()
+                .filter(|path| !authorized.contains(path))
+                .collect();
+            assert_eq!(kept, page.iter().collect::<Vec<_>>(), "page {index}");
+        }
+        assert!(after[0].contains(&authorized[0]));
+        assert!(after.last().unwrap().contains(&authorized[2]));
+        assert_eq!(after.concat().len(), before.concat().len() + 3);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn page_zero_does_not_exist(pool: PgPool) {
+        migrate(&pool).await;
+
+        assert!(matches!(
+            export_company_page(&pool, Uuid::now_v7(), 0).await,
+            Err(RepositoryError::Unexpected(_))
+        ));
+    }
+
+    #[derive(Clone, Default)]
+    struct Logs(Arc<Mutex<Vec<String>>>);
+
+    struct Fields(String);
+
+    impl tracing::field::Visit for Fields {
+        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn Debug) {
+            let _ = write!(self.0, "{}={:?} ", field.name(), value);
+        }
+    }
+
+    impl tracing::Subscriber for Logs {
+        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+            tracing::span::Id::from_u64(1)
+        }
+
+        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+
+        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+        fn event(&self, event: &tracing::Event<'_>) {
+            let mut fields = Fields(String::new());
+            event.record(&mut fields);
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("{} {}", event.metadata().level(), fields.0));
+        }
+
+        fn enter(&self, _: &tracing::span::Id) {}
+
+        fn exit(&self, _: &tracing::span::Id) {}
+    }
+
+    async fn wait_until_a_query_waits_for_a_lock(pool: &PgPool) {
+        for _ in 0..2_000 {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                                WHERE datname = current_database() AND wait_event_type = 'Lock')",
+            )
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if waiting {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("no query ever waited for the lock");
+    }
+
+    async fn rule_for(seed: &Seed<'_>, company_id: Uuid) -> Uuid {
+        let profile_id = seed
+            .tax_profile(company_id, "Produtor rural", Some("rural_producer"), None)
+            .await;
+        seed.rule(company_id, profile_id, "Venda", None).await
+    }
+
+    fn every_byte(length: usize) -> Vec<u8> {
+        (0..=255u8).cycle().take(length).collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_first_page_reads_one_snapshot_whatever_is_saved_while_it_is_read(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        seed.profile(company_id).await;
+        let mut holder = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE fiscal.product_taxes IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        let reader = tokio::spawn({
+            let pool = pool.clone();
+            async move { export_company_page(&pool, company_id, 1).await }
+        });
+        wait_until_a_query_waits_for_a_lock(&pool).await;
+
+        seed.plain_received(company_id, "2026-10-15T13:30:00Z", b"%PDF")
+            .await;
+        holder.commit().await.unwrap();
+        let (files, has_more) = reader.await.unwrap().unwrap();
+
+        assert_eq!(lines(&files, TABLES[5]).len(), 1);
+        assert!(!has_more);
+        let (later, later_has_more) = page(&pool, company_id, 1).await;
+        assert_eq!(lines(&later, TABLES[5]).len(), 2);
+        assert!(later_has_more);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn without_a_certificate_its_owner_and_expiry_are_empty(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        seed.profile(company_id).await;
+
+        let (files, _) = page(&pool, company_id, 1).await;
+
+        assert_eq!(
+            lines(&files, TABLES[0])[1],
+            format!(
+                "{company_id};Cerealista Boa Safra Ltda;Boa Safra;9012345678;Regime normal;Rua das Flores;100;;Centro;Curitiba;4106902;PR;80010000;Homologação;1;2;15/10/2026 10:30;;"
+            )
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_label_reaches_the_csv_files_as_users_read_it(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        seed.profile(company_id).await;
+        sqlx::query(
+            "UPDATE fiscal.profiles
+             SET tax_regime = 'simples_excess', environment = 'production'
+             WHERE company_id = $1",
+        )
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let taxpayer = seed
+            .tax_profile(company_id, "Contribuinte", Some("taxpayer"), None)
+            .await;
+        seed.tax_profile(company_id, "Sem IE", Some("non_taxpayer"), None)
+            .await;
+        let rule_id = seed.rule(company_id, taxpayer, "Venda", None).await;
+        sqlx::query(
+            "INSERT INTO fiscal.tax_rules
+               (id, company_id, name, operation, profile_id, destination, ncm, nature, cfop,
+                taxes, additional_info, created_at)
+             VALUES ($1, $2, 'Fora do estado', 'sale', $3, 'out_of_state', NULL, 'Venda', '6101',
+                     '{}'::jsonb, NULL, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(taxpayer)
+        .bind(at("2026-10-15T13:30:00Z"))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut answers = Vec::new();
+        for (index, status) in ["processing", "rejected", "denied", "authorized"]
+            .into_iter()
+            .enumerate()
+        {
+            let number = (index + 1).to_string();
+            let (id, _) = seed
+                .issued(Issued {
+                    company_id,
+                    rule_id,
+                    number: &number,
+                    key: Some(access_key(1_000 + index as u64).as_str().to_string()),
+                    status,
+                    created_at: &format!("2026-10-15T13:0{index}:00Z"),
+                    additional_info: None,
+                })
+                .await;
+            answers.push(id);
+        }
+        sqlx::query("UPDATE fiscal.issued_invoices SET environment = 'production'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        seed.answer(
+            answers[0],
+            "query",
+            "processing",
+            "Em processamento",
+            "2026-10-15T13:10:00Z",
+        )
+        .await;
+        seed.answer(
+            answers[1],
+            "transmission",
+            "rejected",
+            "Rejeição",
+            "2026-10-15T13:11:00Z",
+        )
+        .await;
+        seed.answer(
+            answers[2],
+            "transmission",
+            "denied",
+            "Uso Denegado",
+            "2026-10-15T13:12:00Z",
+        )
+        .await;
+        seed.answer(
+            answers[3],
+            "cancellation",
+            "canceled",
+            "Cancelado",
+            "2026-10-15T13:13:00Z",
+        )
+        .await;
+        for (index, operation) in ["purchase", "freight", "input_purchase"]
+            .into_iter()
+            .enumerate()
+        {
+            let id = seed
+                .received(Received {
+                    company_id,
+                    kind: "cte",
+                    key: Some(access_key(2_000 + index as u64).as_str().to_string()),
+                    issuer_name: "Transportadora",
+                    created_at: &format!("2026-10-15T14:0{index}:00Z"),
+                    deleted_at: None,
+                })
+                .await;
+            sqlx::query(
+                "INSERT INTO fiscal.invoice_operations (invoice_id, operation, operation_id)
+                 VALUES ($1, $2, $3)",
+            )
+            .bind(id)
+            .bind(operation)
+            .bind(Uuid::now_v7())
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let (files, _) = page(&pool, company_id, 1).await;
+
+        let fields = |path: &str| -> Vec<String> {
+            lines(&files, path)
+                .iter()
+                .flat_map(|line| line.split(';').map(str::to_string).collect::<Vec<_>>())
+                .collect()
+        };
+        for (path, expected) in [
+            (
+                TABLES[0],
+                vec!["Simples Nacional, excesso de sublimite", "Produção"],
+            ),
+            (
+                TABLES[1],
+                vec!["Empresa contribuinte do ICMS", "Não contribuinte"],
+            ),
+            (
+                TABLES[3],
+                vec!["Venda", "Dentro do estado", "Fora do estado"],
+            ),
+            (
+                TABLES[5],
+                vec![
+                    "Emitida",
+                    "Recebida",
+                    "NF-e (modelo 55)",
+                    "CT-e",
+                    "Processando",
+                    "Rejeitada",
+                    "Denegada",
+                    "Autorizada",
+                    "Produção",
+                    "Venda",
+                    "Compra de grão",
+                    "Frete",
+                    "Compra de insumos",
+                ],
+            ),
+            (
+                TABLES[6],
+                vec![
+                    "Consulta",
+                    "Envio",
+                    "Cancelamento",
+                    "Processando",
+                    "Rejeitada",
+                    "Denegada",
+                    "Cancelada",
+                ],
+            ),
+        ] {
+            let found = fields(path);
+            for label in expected {
+                assert!(found.iter().any(|field| field == label), "{path}: {label}");
+            }
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_text_of_sefaz_and_of_the_user_is_guarded_against_formulas(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        seed.profile(company_id).await;
+        sqlx::query("UPDATE fiscal.profiles SET legal_name = '=1+1', trade_name = '@alvo'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let rule_id = rule_for(&seed, company_id).await;
+        let (id, _) = seed
+            .issued(Issued {
+                company_id,
+                rule_id,
+                number: "1",
+                key: Some(access_key(3_000).as_str().to_string()),
+                status: "canceled",
+                created_at: "2026-10-15T13:30:00Z",
+                additional_info: Some("+55 pedido"),
+            })
+            .await;
+        sqlx::query("UPDATE fiscal.invoices SET issuer_name = '-cmd'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.invoice_cancellations (invoice_id, reason, protocol, canceled_at)
+             VALUES ($1, '=Motivo do cancelamento', '141260000000002', $2)",
+        )
+        .bind(id)
+        .bind(at("2026-10-15T15:00:00Z"))
+        .execute(&pool)
+        .await
+        .unwrap();
+        seed.answer(
+            id,
+            "transmission",
+            "authorized",
+            "@mensagem da SEFAZ",
+            "2026-10-15T13:31:05Z",
+        )
+        .await;
+
+        let (files, _) = page(&pool, company_id, 1).await;
+
+        let profile = lines(&files, TABLES[0])[1].clone();
+        assert!(profile.contains(";'=1+1;'@alvo;"), "{profile}");
+        let note = lines(&files, TABLES[5])[1].clone();
+        assert!(note.contains(";'-cmd;"), "{note}");
+        assert!(note.contains(";'+55 pedido;"), "{note}");
+        assert!(note.contains(";'=Motivo do cancelamento;"), "{note}");
+        assert!(lines(&files, TABLES[6])[1].contains(";'@mensagem da SEFAZ;"));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_files_go_byte_for_byte_whatever_their_bytes(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        let rule_id = rule_for(&seed, company_id).await;
+        let xml = [b"\xef\xbb\xbf".to_vec(), every_byte(300_000)].concat();
+        let pdf: Vec<u8> = every_byte(70_000).into_iter().rev().collect();
+        let cancellation = b"\r\n\0<procEventoNFe/>\r\n".to_vec();
+        let key = access_key(4_000).as_str().to_string();
+        let (issued, _) = seed
+            .issued(Issued {
+                company_id,
+                rule_id,
+                number: "1",
+                key: Some(key.clone()),
+                status: "canceled",
+                created_at: "2026-10-15T13:30:00Z",
+                additional_info: None,
+            })
+            .await;
+        seed.file(issued, "authorized_xml", &xml).await;
+        seed.file(issued, "danfe", &pdf).await;
+        seed.file(issued, "cancellation_xml", &cancellation).await;
+        let received = seed
+            .received(Received {
+                company_id,
+                kind: "nfe",
+                key: Some(access_key(4_001).as_str().to_string()),
+                issuer_name: "João",
+                created_at: "2026-10-15T14:00:00Z",
+                deleted_at: None,
+            })
+            .await;
+        seed.file(received, "received_xml", &pdf).await;
+        seed.file(received, "received_pdf", &xml).await;
+
+        let exported = every_page(&pool, company_id).await;
+
+        let bytes = |path: String| -> Vec<u8> {
+            exported
+                .iter()
+                .find(|entry| entry.path() == path)
+                .unwrap_or_else(|| panic!("{path} is missing"))
+                .bytes()
+                .to_vec()
+        };
+        let issued_path = format!("fiscal/notas/emitidas/{key}");
+        assert_eq!(bytes(format!("{issued_path}.xml")), xml);
+        assert_eq!(bytes(format!("{issued_path}.pdf")), pdf);
+        assert_eq!(
+            bytes(format!("{issued_path}-cancelamento.xml")),
+            cancellation
+        );
+        let received_path = format!("fiscal/notas/recebidas/{}", access_key(4_001).as_str());
+        assert_eq!(bytes(format!("{received_path}.xml")), pdf);
+        assert_eq!(bytes(format!("{received_path}.pdf")), xml);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn another_companys_notes_never_count_toward_the_page_edges(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let (mine, other) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut mine_paths = Vec::new();
+        for index in 0..5 {
+            let id = seed
+                .plain_received(
+                    mine,
+                    &format!("2026-10-15T13:{:02}:00Z", index * 2),
+                    &[b'x'; 300],
+                )
+                .await;
+            mine_paths.push(format!("fiscal/notas/recebidas/{id}.pdf"));
+            seed.plain_received(
+                other,
+                &format!("2026-10-15T13:{:02}:00Z", index * 2 + 1),
+                &[b'y'; 900],
+            )
+            .await;
+        }
+
+        let pages = small_pages(
+            &pool,
+            mine,
+            NotePages {
+                notes: 3,
+                bytes: 1_000,
+            },
+        )
+        .await;
+
+        assert_eq!(pages, [mine_paths[..3].to_vec(), mine_paths[3..].to_vec()]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn notes_saved_at_the_same_instant_keep_one_order_and_each_appears_once(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        let mut ids = Vec::new();
+        for _ in 0..5 {
+            ids.push(
+                seed.plain_received(company_id, "2026-10-15T13:00:00Z", b"x")
+                    .await,
+            );
+        }
+        ids.sort();
+        let expected: Vec<String> = ids
+            .iter()
+            .map(|id| format!("fiscal/notas/recebidas/{id}.pdf"))
+            .collect();
+        let limits = NotePages {
+            notes: 2,
+            bytes: 1_000,
+        };
+
+        let first = small_pages(&pool, company_id, limits).await;
+        let second = small_pages(&pool, company_id, limits).await;
+
+        assert_eq!(first, second);
+        assert_eq!(first.iter().map(Vec::len).collect::<Vec<_>>(), [2, 2, 1]);
+        assert_eq!(first.concat(), expected);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_issued_note_weighs_the_least_whatever_its_files(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        let rule_id = rule_for(&seed, company_id).await;
+        for index in 0..4 {
+            let number = (index + 1).to_string();
+            let (id, _) = seed
+                .issued(Issued {
+                    company_id,
+                    rule_id,
+                    number: &number,
+                    key: Some(access_key(5_000 + index).as_str().to_string()),
+                    status: "authorized",
+                    created_at: &format!("2026-10-15T13:0{index}:00Z"),
+                    additional_info: None,
+                })
+                .await;
+            seed.file(id, "authorized_xml", &[b'x'; 5_000]).await;
+            seed.file(id, "danfe", &[b'p'; 5_000]).await;
+        }
+
+        let pages = small_pages(
+            &pool,
+            company_id,
+            NotePages {
+                notes: 3,
+                bytes: 1_000,
+            },
+        )
+        .await;
+
+        assert_eq!(pages.iter().map(Vec::len).collect::<Vec<_>>(), [6, 2]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_real_budget_is_twenty_megabytes_plus_at_most_one_note(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        for index in 0..5 {
+            let id = seed
+                .received(Received {
+                    company_id,
+                    kind: "other",
+                    key: None,
+                    issuer_name: "Produtor",
+                    created_at: &format!("2026-10-15T13:0{index}:00Z"),
+                    deleted_at: None,
+                })
+                .await;
+            seed.file(id, "received_xml", &vec![b'x'; 1_000_000]).await;
+            seed.file(id, "received_pdf", &vec![b'y'; 5_000_000]).await;
+        }
+
+        let (first, more_after_first) = page(&pool, company_id, 2).await;
+        let (second, more_after_second) = page(&pool, company_id, 3).await;
+
+        let bytes = |entries: &[ExportEntry]| -> usize {
+            entries.iter().map(|entry| entry.bytes().len()).sum()
+        };
+        assert_eq!(first.len(), 8);
+        assert_eq!(bytes(&first), 24_000_000);
+        assert!(bytes(&first) <= 20_000_000 + 6_000_000);
+        assert!(more_after_first);
+        assert_eq!(second.len(), 2);
+        assert!(!more_after_second);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_page_far_past_the_end_is_empty(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        seed.plain_received(company_id, "2026-10-15T13:00:00Z", b"x")
+            .await;
+
+        let (files, has_more) = page(&pool, company_id, u32::MAX).await;
+
+        assert!(files.is_empty());
+        assert!(!has_more);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_danfe_that_cannot_be_rendered_is_logged_by_id_only_and_the_export_goes_on(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        let rule_id = rule_for(&seed, company_id).await;
+        let personal =
+            "<dest><CPF>52998224725</CPF><xNome>Maria Aparecida dos Santos</xNome></dest>";
+        let broken = [
+            format!("<nfeProc><NFe><infNFe>{personal}"),
+            format!("<nfeProc><NFe><infNFe>{personal}</infNFe></NFe></nfeProc>"),
+            format!(
+                "<!DOCTYPE a [<!ENTITY n \"Maria Aparecida\">]><nfeProc>{personal}&n;</nfeProc>"
+            ),
+            format!("<nfeProc>{personal}</nfeProc><nfeProc>{personal}"),
+        ];
+        let mut notes = Vec::new();
+        for (index, xml) in broken.iter().enumerate() {
+            let number = (index + 1).to_string();
+            let key = access_key(6_000 + index as u64).as_str().to_string();
+            let (id, _) = seed
+                .issued(Issued {
+                    company_id,
+                    rule_id,
+                    number: &number,
+                    key: Some(key.clone()),
+                    status: "authorized",
+                    created_at: &format!("2026-10-15T13:0{index}:00Z"),
+                    additional_info: None,
+                })
+                .await;
+            seed.file(id, "authorized_xml", xml.as_bytes()).await;
+            notes.push((id, key));
+        }
+        let good_key = access_key(6_100).as_str().to_string();
+        let (good, _) = seed
+            .issued(Issued {
+                company_id,
+                rule_id,
+                number: "9",
+                key: Some(good_key.clone()),
+                status: "authorized",
+                created_at: "2026-10-15T14:00:00Z",
+                additional_info: None,
+            })
+            .await;
+        seed.file(
+            good,
+            "authorized_xml",
+            crate::infra::gateways::danfe::data::tests::authorized_xml().as_bytes(),
+        )
+        .await;
+        let logs = Logs::default();
+        let guard = tracing::subscriber::set_default(logs.clone());
+
+        let (files, has_more) = page(&pool, company_id, 2).await;
+
+        drop(guard);
+        assert!(!has_more);
+        for (_, key) in &notes {
+            let pdf = format!("fiscal/notas/emitidas/{key}.pdf");
+            assert!(files.iter().all(|entry| entry.path() != pdf), "{pdf}");
+            let xml = format!("fiscal/notas/emitidas/{key}.xml");
+            assert!(files.iter().any(|entry| entry.path() == xml), "{xml}");
+        }
+        let good_pdf = format!("fiscal/notas/emitidas/{good_key}.pdf");
+        assert!(files.iter().any(|entry| entry.path() == good_pdf));
+        let logged = logs.0.lock().unwrap().join("\n");
+        let warnings: Vec<&str> = logged
+            .lines()
+            .filter(|line| line.starts_with("WARN ") && line.contains("DANFE"))
+            .collect();
+        assert_eq!(warnings.len(), notes.len(), "{logged}");
+        for (id, _) in &notes {
+            let own = warnings
+                .iter()
+                .filter(|line| line.contains(&id.to_string()));
+            assert_eq!(own.count(), 1, "{id} is not logged once");
+        }
+        for personal_data in ["Maria", "Aparecida", "52998224725", "Santos"] {
+            assert!(
+                !logged.contains(personal_data),
+                "{personal_data} in the log: {logged}"
+            );
+        }
+    }
+}
