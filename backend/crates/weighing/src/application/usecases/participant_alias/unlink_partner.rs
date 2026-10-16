@@ -113,6 +113,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_record_names_the_purged_partner_and_holds_only_a_count() {
+        let world = World::new().linked();
+
+        usecase(&world)
+            .handle(
+                &system(world.company_id),
+                UnlinkPurgedPartnerRequest {
+                    partner_id: world.marco,
+                    inbox: inbox("weighing.PartnerPurged"),
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].entity, "partner");
+        assert_eq!(actions[0].entity_id, world.marco);
+        assert_eq!(actions[0].subject_ids, [world.marco]);
+        assert!(actions[0].before.is_none());
+        assert_eq!(
+            actions[0].after.as_ref().unwrap(),
+            &json!({ "participant_aliases": 1 })
+        );
+        assert!(actions[0].personal_fields.is_empty());
+    }
+
+    #[tokio::test]
     async fn a_partner_of_another_company_unlinks_nothing() {
         let world = World::new().linked();
 

@@ -266,7 +266,7 @@ A user corrects a ticket the scale sent wrong (a weight, a time, a plate, the pr
   - any other `Skipped` or `AwaitingLinks` ticket goes through `register`'s check again: `Skipped`, `Requested` (publishing `TicketStockRequested` in the same transaction), or `AwaitingLinks`. So unmarking `third_party` sends the ticket to the stock like a new one;
   - any other `Rejected` or `Reverted` ticket keeps its status, and the user sends it to the stock with `repost`.
 - So a posted ticket is fixed with `revert`, then `update` once it is `Reverted`, then `repost`; `finance` undoes what the old movement created and follows the new one.
-- One `ActionPerformed` (`weighing.ticket.update`), with the whole ticket before and after (the fields above, with its product, participants, and discounts), the participants' names and the plates in `personal_fields` (`/participants/0/name`, `/tractor_plate`, `/trailer_plates/0`...), and the partners linked to its participants' aliases, before and after, in `subject_ids`.
+- One `ActionPerformed` (`weighing.ticket.update`), with the whole ticket before and after (the fields above, with its product, participants, discounts, and corrections), the participants' names, the plates, and the corrections' reasons in `personal_fields` (`/participants/0/name`, `/tractor_plate`, `/trailer_plates/0`, `/corrections/0/reason`...), and the partners linked to its participants' aliases, before and after, in `subject_ids` (see Audit).
 
 ## Alerts
 
@@ -276,6 +276,13 @@ Every scale has a responsible member (`responsible_user_id`), who is told when t
 - So the responsible gets a message about 24 hours after a ticket gets stuck, and another one every 24 hours while it stays stuck.
 - `notification` sends the message by WhatsApp: to the responsible, if they are still a member of the company, or else to the company's owners.
 - This job and `RequestTicketStockUseCase` read tickets of every company, the only reads in this module not filtered by one company. They act on each ticket with `Actor::system(None, ticket_company_id)`.
+
+## Audit
+
+Personal data in this module's audit records (see Audit in `backend/CLAUDE.md`):
+
+- `personal_fields`: the plates (`/tractor_plate`, `/trailer_plates/0`...), the participants' names (`/participants/0/name`...), a participant alias's `/name`, and every free text a user writes (notes, descriptions, reasons). Today the only free text is each correction's `reason` (`/corrections/0/reason`...), in every record that carries the whole ticket (`register`, `update`, `remove`, `purge`); a free-text field added later to a ticket or a scale goes in `personal_fields` too.
+- `subject_ids`: every partner the record is about. A record that carries the whole ticket lists the partners linked to its participants' aliases, whatever their role (producer, customer, carrier, driver, grain merchant); `update` lists them before and after. A participant alias's `update` lists its partner before and after, and `weighing.partner_purged` the purged partner.
 
 ## This module's permissions
 

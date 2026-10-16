@@ -192,6 +192,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn relinking_lists_the_partner_before_and_after_as_subjects() {
+        let world = World::new().linked();
+        let alias = world.alias_of(PartnerType::Producer, "15");
+
+        relink(&world, &alias, Some(Some(world.joao)), None)
+            .await
+            .unwrap();
+        relink(&world, &alias, None, Some(true)).await.unwrap();
+
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 2);
+        assert_eq!(actions[0].subject_ids, unique([world.marco, world.joao]));
+        assert_eq!(actions[1].subject_ids, [world.joao]);
+        for action in &actions {
+            assert_eq!(action.action, "weighing.participant_alias.update");
+            assert_eq!(action.entity, "participant_alias");
+            assert_eq!(action.entity_id, alias.id());
+            assert_eq!(action.personal_fields, ["/name"]);
+            for state in [&action.before, &action.after] {
+                assert_eq!(state.as_ref().unwrap()["name"], "Marco");
+            }
+        }
+        assert_eq!(
+            actions[0].before.as_ref().unwrap()["partner_id"],
+            world.marco.to_string()
+        );
+        assert_eq!(
+            actions[0].after.as_ref().unwrap()["partner_id"],
+            world.joao.to_string()
+        );
+        assert!(actions[1].after.as_ref().unwrap()["partner_id"].is_null());
+    }
+
+    #[tokio::test]
     async fn linking_never_changes_a_ticket() {
         let world = World::new();
         let ticket = world.import(&owner(world.company_id)).await;

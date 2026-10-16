@@ -760,6 +760,7 @@ mod tests {
             "/trailer_plates/1",
             "/participants/0/name",
             "/participants/1/name",
+            "/corrections/0/reason",
         ] {
             assert!(
                 action.personal_fields.contains(&field.to_string()),

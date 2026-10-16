@@ -367,9 +367,15 @@ pub fn personal_fields(tickets: &[&Ticket]) -> Vec<String> {
         .map(|ticket| ticket.participants().len())
         .max()
         .unwrap_or_default();
+    let corrections = tickets
+        .iter()
+        .map(|ticket| ticket.corrections().len())
+        .max()
+        .unwrap_or_default();
     std::iter::once("/tractor_plate".to_string())
         .chain((0..plates).map(|index| format!("/trailer_plates/{index}")))
         .chain((0..participants).map(|index| format!("/participants/{index}/name")))
+        .chain((0..corrections).map(|index| format!("/corrections/{index}/reason")))
         .collect()
 }
 
@@ -477,7 +483,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_plate_and_participant_name_of_an_audited_ticket_is_declared_personal() {
+    async fn every_plate_participant_name_and_correction_reason_of_an_audited_ticket_is_declared_personal()
+     {
         use crate::application::usecases::fixtures::member;
         use crate::application::usecases::ticket::purge::{PurgeTicketRequest, PurgeTicketUseCase};
         use crate::application::usecases::ticket::remove::{
@@ -497,6 +504,7 @@ mod tests {
             "Marco",
             "José",
             "Transportes Alfa",
+            "Dados conferidos",
         ];
         let world = World::new().linked();
         let carrier = ParticipantAlias::new(
@@ -603,5 +611,658 @@ mod tests {
         assert!(actions[0].before.is_none());
         assert!(actions[3].after.is_none());
         assert!(actions[2].after.is_some() && actions[2].before.is_some());
+    }
+
+    #[tokio::test]
+    async fn the_reason_of_every_correction_is_declared_personal() {
+        use crate::application::usecases::fixtures::member;
+        use crate::application::usecases::ticket::update::{
+            UpdateTicketRequest, UpdateTicketUseCase,
+        };
+
+        let world = World::new().linked();
+        let ticket = world.import(&owner(world.company_id)).await;
+        let usecase = UpdateTicketUseCase::new(world.store.clone(), world.sources());
+        let actor = member(world.company_id, &["ticket:update"]);
+        usecase
+            .handle(
+                &actor,
+                UpdateTicketRequest {
+                    scale_code: Some("48214".to_string()),
+                    ..UpdateTicketRequest::new(ticket.id(), "Código digitado errado")
+                },
+            )
+            .await
+            .unwrap();
+        usecase
+            .handle(
+                &actor,
+                UpdateTicketRequest {
+                    tractor_plate: Some(None),
+                    ..UpdateTicketRequest::new(ticket.id(), "Placa não era desta carga")
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = world.store.actions();
+        let second = actions.last().unwrap();
+        assert_eq!(second.action, "weighing.ticket.update");
+        let after = second.after.as_ref().unwrap();
+        for (pointer, reason) in [
+            ("/corrections/0/reason", "Código digitado errado"),
+            ("/corrections/1/reason", "Placa não era desta carga"),
+        ] {
+            assert!(
+                second.personal_fields.contains(&pointer.to_string()),
+                "{pointer}"
+            );
+            assert_eq!(after.pointer(pointer), Some(&Value::from(reason)));
+        }
+    }
+
+    #[tokio::test]
+    async fn every_partner_linked_to_a_participant_is_a_subject_of_each_audited_ticket_record() {
+        use crate::application::usecases::fixtures::member;
+        use crate::application::usecases::ticket::purge::{PurgeTicketRequest, PurgeTicketUseCase};
+        use crate::application::usecases::ticket::register::ImportedParticipantRequest;
+        use crate::application::usecases::ticket::remove::{
+            RemoveTicketRequest, RemoveTicketUseCase,
+        };
+        use crate::application::usecases::ticket::update::{
+            ParticipantChoice, UpdateTicketRequest, UpdateTicketUseCase,
+        };
+        use crate::enterprise::entities::participant_alias::ParticipantAlias;
+
+        let world = World::new().linked();
+        let carrier = Uuid::now_v7();
+        for (partner_type, code, name, partner_id) in [
+            (PartnerType::Driver, "7", "José", world.joao),
+            (PartnerType::Carrier, "30", "Transportes Alfa", carrier),
+        ] {
+            let mut alias = ParticipantAlias::new(
+                world.company_id,
+                world.scale.id(),
+                partner_type,
+                code,
+                Some(name),
+            )
+            .unwrap();
+            alias.relink(ParticipantLink::Partner(partner_id)).unwrap();
+            world.store.add_participant_alias(alias);
+        }
+        let mut request = world.request();
+        request.participants.push(ImportedParticipantRequest {
+            partner_type: "carrier".to_string(),
+            external_id: "30".to_string(),
+            name: "Transportes Alfa".to_string(),
+        });
+        let ticket = world.import_request(request).await;
+        UpdateTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &member(world.company_id, &["ticket:update"]),
+                UpdateTicketRequest {
+                    participants: vec![ParticipantChoice {
+                        partner_type: PartnerType::Driver,
+                        alias_id: None,
+                    }],
+                    ..UpdateTicketRequest::new(ticket.id(), "Motorista era outro")
+                },
+            )
+            .await
+            .unwrap();
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.record_rejected("insufficient_stock");
+        });
+        RemoveTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &member(world.company_id, &["ticket:delete"]),
+                RemoveTicketRequest { id: ticket.id() },
+            )
+            .await
+            .unwrap();
+        PurgeTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &owner(world.company_id),
+                PurgeTicketRequest { id: ticket.id() },
+            )
+            .await
+            .unwrap();
+
+        let everyone = unique([world.marco, world.joao, carrier]);
+        let without_driver = unique([world.marco, carrier]);
+        let subjects: Vec<(String, Vec<Uuid>)> = world
+            .store
+            .actions()
+            .into_iter()
+            .map(|action| (action.action, action.subject_ids))
+            .collect();
+        assert_eq!(
+            subjects,
+            [
+                ("weighing.ticket.register".to_string(), everyone.clone()),
+                ("weighing.ticket.update".to_string(), everyone),
+                ("weighing.ticket.remove".to_string(), without_driver.clone()),
+                ("weighing.ticket.purge".to_string(), without_driver),
+            ]
+        );
+    }
+
+    fn linked_alias(
+        world: &World,
+        partner_type: PartnerType,
+        code: &str,
+        name: &str,
+        partner_id: Uuid,
+    ) -> ParticipantAlias {
+        let mut alias = ParticipantAlias::new(
+            world.company_id,
+            world.scale.id(),
+            partner_type,
+            code,
+            Some(name),
+        )
+        .unwrap();
+        alias.relink(ParticipantLink::Partner(partner_id)).unwrap();
+        world.store.add_participant_alias(alias.clone());
+        alias
+    }
+
+    fn participant_request(
+        partner_type: &str,
+        code: &str,
+        name: &str,
+    ) -> register::ImportedParticipantRequest {
+        register::ImportedParticipantRequest {
+            partner_type: partner_type.to_string(),
+            external_id: code.to_string(),
+            name: name.to_string(),
+        }
+    }
+
+    fn clerk(world: &World) -> Actor {
+        crate::application::usecases::fixtures::member(world.company_id, &["ticket:update"])
+    }
+
+    async fn correct_plate(world: &World, id: Uuid, plate: &str, reason: &str) -> Ticket {
+        update::UpdateTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &clerk(world),
+                update::UpdateTicketRequest {
+                    tractor_plate: Some(Some(plate.to_string())),
+                    ..update::UpdateTicketRequest::new(id, reason)
+                },
+            )
+            .await
+            .unwrap();
+        world.store.ticket(id).unwrap()
+    }
+
+    async fn remove_and_purge(world: &World, id: Uuid) {
+        world.store.update_ticket(id, |ticket| {
+            ticket.record_rejected("insufficient_stock");
+        });
+        remove::RemoveTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &crate::application::usecases::fixtures::member(
+                    world.company_id,
+                    &["ticket:delete"],
+                ),
+                remove::RemoveTicketRequest { id },
+            )
+            .await
+            .unwrap();
+        purge::PurgeTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(&owner(world.company_id), purge::PurgeTicketRequest { id })
+            .await
+            .unwrap();
+    }
+
+    fn string_leaves(value: &Value, pointer: &str, found: &mut Vec<String>) {
+        match value {
+            Value::String(_) => found.push(pointer.to_string()),
+            Value::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    string_leaves(item, &format!("{pointer}/{index}"), found);
+                }
+            }
+            Value::Object(fields) => {
+                for (key, item) in fields {
+                    string_leaves(item, &format!("{pointer}/{key}"), found);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn without_indexes(pointer: &str) -> String {
+        pointer
+            .split('/')
+            .map(|part| {
+                if !part.is_empty() && part.chars().all(|character| character.is_ascii_digit()) {
+                    "*"
+                } else {
+                    part
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+
+    #[tokio::test]
+    async fn the_personal_fields_follow_the_most_corrections_among_the_tickets_given() {
+        let world = World::new().linked();
+        let original = world.import(&owner(world.company_id)).await;
+        let once = correct_plate(&world, original.id(), "XYZ9A87", "Primeira correção").await;
+        correct_plate(&world, original.id(), "QWE1R23", "Segunda correção").await;
+        let thrice = correct_plate(&world, original.id(), "TYU4I56", "Terceira correção").await;
+        let with = |corrections: usize| -> Vec<String> {
+            [
+                "/tractor_plate",
+                "/trailer_plates/0",
+                "/participants/0/name",
+                "/participants/1/name",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .chain((0..corrections).map(|index| format!("/corrections/{index}/reason")))
+            .collect()
+        };
+
+        assert_eq!(personal_fields(&[&original]), with(0));
+        assert_eq!(personal_fields(&[&once]), with(1));
+        assert_eq!(personal_fields(&[&once, &thrice]), with(3));
+        assert_eq!(personal_fields(&[&thrice, &original]), with(3));
+    }
+
+    #[tokio::test]
+    async fn an_update_that_adds_a_correction_declares_its_reason_and_keeps_the_earlier_ones() {
+        let world = World::new().linked();
+        let ticket = world.import(&owner(world.company_id)).await;
+        let reasons = ["Primeira correção", "Segunda correção", "Terceira correção"];
+        for (plate, reason) in ["XYZ9A87", "QWE1R23", "TYU4I56"].into_iter().zip(reasons) {
+            correct_plate(&world, ticket.id(), plate, reason).await;
+        }
+
+        let actions = world.store.actions();
+        let action = actions.last().unwrap();
+        assert_eq!(action.action, "weighing.ticket.update");
+        let before = action.before.as_ref().unwrap();
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(before["corrections"].as_array().unwrap().len(), 2);
+        assert_eq!(after["corrections"].as_array().unwrap().len(), 3);
+        for (index, reason) in reasons.into_iter().enumerate() {
+            let pointer = format!("/corrections/{index}/reason");
+            assert!(action.personal_fields.contains(&pointer), "{pointer}");
+            assert_eq!(after.pointer(&pointer), Some(&Value::from(reason)));
+            if index < 2 {
+                assert_eq!(before.pointer(&pointer), Some(&Value::from(reason)));
+            } else {
+                assert_eq!(before.pointer(&pointer), None);
+            }
+        }
+        let mut found = Vec::new();
+        values_at(before, "", &reasons, &mut found);
+        values_at(after, "", &reasons, &mut found);
+        assert_eq!(found.len(), 5);
+        for pointer in &found {
+            assert!(action.personal_fields.contains(pointer), "{pointer}");
+        }
+        assert_eq!(
+            action
+                .personal_fields
+                .iter()
+                .filter(|pointer| pointer.starts_with("/corrections/"))
+                .count(),
+            3
+        );
+    }
+
+    #[tokio::test]
+    async fn removing_and_purging_a_corrected_ticket_declare_every_reason_where_it_is_kept() {
+        let world = World::new().linked();
+        let ticket = world.import(&owner(world.company_id)).await;
+        let reasons = ["Primeira correção", "Segunda correção"];
+        for (plate, reason) in ["XYZ9A87", "QWE1R23"].into_iter().zip(reasons) {
+            correct_plate(&world, ticket.id(), plate, reason).await;
+        }
+
+        remove_and_purge(&world, ticket.id()).await;
+
+        let actions = world.store.actions();
+        let removal = actions
+            .iter()
+            .find(|action| action.action == "weighing.ticket.remove")
+            .unwrap();
+        let purge = actions
+            .iter()
+            .find(|action| action.action == "weighing.ticket.purge")
+            .unwrap();
+        assert!(purge.after.is_none());
+        let states = [
+            (removal, removal.before.as_ref().unwrap()),
+            (removal, removal.after.as_ref().unwrap()),
+            (purge, purge.before.as_ref().unwrap()),
+        ];
+        for (action, state) in states {
+            for (index, reason) in reasons.into_iter().enumerate() {
+                let pointer = format!("/corrections/{index}/reason");
+                assert!(
+                    action.personal_fields.contains(&pointer),
+                    "{}: {pointer}",
+                    action.action
+                );
+                assert_eq!(
+                    state.pointer(&pointer),
+                    Some(&Value::from(reason)),
+                    "{}: {pointer}",
+                    action.action
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn only_labels_ids_codes_and_times_stay_unmarked_in_the_audited_ticket() {
+        use std::collections::BTreeSet;
+
+        let world = World::new().linked();
+        linked_alias(
+            &world,
+            PartnerType::Carrier,
+            "30",
+            "Transportes Alfa",
+            Uuid::now_v7(),
+        );
+        let mut request = world.request();
+        request
+            .participants
+            .push(participant_request("carrier", "30", "Transportes Alfa"));
+        let ticket = world.import_request(request).await;
+        correct_plate(&world, ticket.id(), "XYZ9A87", "Primeira correção").await;
+        correct_plate(&world, ticket.id(), "QWE1R23", "Segunda correção").await;
+        remove_and_purge(&world, ticket.id()).await;
+        let allowed: BTreeSet<&str> = [
+            "/id",
+            "/company_id",
+            "/scale_id",
+            "/external_id",
+            "/scale_code",
+            "/direction",
+            "/first_weighing_at",
+            "/second_weighing_at",
+            "/product/name",
+            "/product/alias_id",
+            "/participants/*/partner_type",
+            "/participants/*/alias_id",
+            "/discounts/*/name",
+            "/discounts/*/alias_id",
+            "/discounts/*/measured_value",
+            "/discounts/*/discount_percentage",
+            "/corrections/*/corrected_at",
+            "/corrections/*/user_id",
+            "/corrections/*/fields/*",
+            "/stock_status",
+            "/stock_movement_id",
+            "/stock_rejection",
+            "/harvest_id",
+            "/alerted_at",
+            "/created_at",
+            "/deleted_at",
+        ]
+        .into_iter()
+        .collect();
+
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 5);
+        let mut marked = BTreeSet::new();
+        let mut unmarked = BTreeSet::new();
+        for action in &actions {
+            for state in [&action.before, &action.after].into_iter().flatten() {
+                let mut leaves = Vec::new();
+                string_leaves(state, "", &mut leaves);
+                for leaf in leaves {
+                    let shape = without_indexes(&leaf);
+                    if action.personal_fields.contains(&leaf) {
+                        marked.insert(shape);
+                    } else {
+                        unmarked.insert(shape);
+                    }
+                }
+            }
+        }
+
+        let unexpected: Vec<&String> = unmarked
+            .iter()
+            .filter(|shape| !allowed.contains(shape.as_str()))
+            .collect();
+        assert!(
+            unexpected.is_empty(),
+            "text left unmarked without being a label, id, code, or time: {unexpected:?}"
+        );
+        assert_eq!(
+            marked.iter().map(String::as_str).collect::<Vec<_>>(),
+            [
+                "/corrections/*/reason",
+                "/participants/*/name",
+                "/tractor_plate",
+                "/trailer_plates/*"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn every_partner_role_of_a_ticket_is_a_subject_of_each_audited_record() {
+        let world = World::new().linked();
+        let [driver, carrier, customer, merchant] = std::array::from_fn(|_| Uuid::now_v7());
+        linked_alias(&world, PartnerType::Driver, "7", "José", driver);
+        linked_alias(
+            &world,
+            PartnerType::Carrier,
+            "30",
+            "Transportes Alfa",
+            carrier,
+        );
+        linked_alias(&world, PartnerType::Customer, "40", "Cooperativa", customer);
+        linked_alias(
+            &world,
+            PartnerType::GrainMerchant,
+            "50",
+            "Comercial de Grãos",
+            merchant,
+        );
+        let mut request = world.request();
+        request.participants.extend([
+            participant_request("carrier", "30", "Transportes Alfa"),
+            participant_request("customer", "40", "Cooperativa"),
+            participant_request("grain_merchant", "50", "Comercial de Grãos"),
+        ]);
+        let ticket = world.import_request(request).await;
+        correct_plate(&world, ticket.id(), "XYZ9A87", "Placa digitada errada").await;
+        remove_and_purge(&world, ticket.id()).await;
+
+        let everyone = unique([world.marco, driver, carrier, customer, merchant]);
+        let subjects: Vec<(String, Vec<Uuid>)> = world
+            .store
+            .actions()
+            .into_iter()
+            .map(|action| (action.action, action.subject_ids))
+            .collect();
+        assert_eq!(
+            subjects,
+            [
+                ("weighing.ticket.register".to_string(), everyone.clone()),
+                ("weighing.ticket.update".to_string(), everyone.clone()),
+                ("weighing.ticket.remove".to_string(), everyone.clone()),
+                ("weighing.ticket.purge".to_string(), everyone),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_update_lists_the_partners_before_and_after_the_change() {
+        let world = World::new().linked();
+        let [old_carrier, new_carrier, old_merchant, customer] =
+            std::array::from_fn(|_| Uuid::now_v7());
+        linked_alias(
+            &world,
+            PartnerType::Carrier,
+            "30",
+            "Transportes Alfa",
+            old_carrier,
+        );
+        let new = linked_alias(
+            &world,
+            PartnerType::Carrier,
+            "31",
+            "Transportes Beta",
+            new_carrier,
+        );
+        linked_alias(
+            &world,
+            PartnerType::GrainMerchant,
+            "50",
+            "Comercial de Grãos",
+            old_merchant,
+        );
+        let buyer = linked_alias(&world, PartnerType::Customer, "40", "Cooperativa", customer);
+        let mut request = world.request();
+        request.participants.extend([
+            participant_request("carrier", "30", "Transportes Alfa"),
+            participant_request("grain_merchant", "50", "Comercial de Grãos"),
+        ]);
+        let ticket = world.import_request(request).await;
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.record_rejected("insufficient_stock");
+        });
+        world.store.forget_writes();
+
+        update::UpdateTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &clerk(&world),
+                update::UpdateTicketRequest {
+                    participants: vec![
+                        update::ParticipantChoice {
+                            partner_type: PartnerType::Carrier,
+                            alias_id: Some(new.id()),
+                        },
+                        update::ParticipantChoice {
+                            partner_type: PartnerType::GrainMerchant,
+                            alias_id: None,
+                        },
+                        update::ParticipantChoice {
+                            partner_type: PartnerType::Customer,
+                            alias_id: Some(buyer.id()),
+                        },
+                    ],
+                    ..update::UpdateTicketRequest::new(ticket.id(), "Troca de participantes")
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(
+            actions[0].subject_ids,
+            unique([
+                world.marco,
+                old_carrier,
+                new_carrier,
+                old_merchant,
+                customer
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unlinked_or_own_stock_participant_adds_no_subject_and_a_partner_counts_once() {
+        let unlinked = World::new();
+        unlinked.import(&owner(unlinked.company_id)).await;
+        assert!(unlinked.store.actions()[0].subject_ids.is_empty());
+
+        let own_stock = World::new();
+        let mut producer = ParticipantAlias::new(
+            own_stock.company_id,
+            own_stock.scale.id(),
+            PartnerType::Producer,
+            "15",
+            Some("Marco"),
+        )
+        .unwrap();
+        producer.relink(ParticipantLink::OwnStock).unwrap();
+        own_stock.store.add_participant_alias(producer);
+        own_stock.import(&owner(own_stock.company_id)).await;
+        assert!(own_stock.store.actions()[0].subject_ids.is_empty());
+
+        let twice = World::new().linked();
+        linked_alias(&twice, PartnerType::Driver, "7", "José", twice.marco);
+        twice.import(&owner(twice.company_id)).await;
+        assert_eq!(twice.store.actions()[0].subject_ids, [twice.marco]);
+    }
+
+    #[tokio::test]
+    async fn the_stock_records_hold_only_the_stock_state_and_name_no_one() {
+        use std::collections::BTreeSet;
+
+        use crate::enterprise::value_objects::stock_status::StockStatus;
+
+        let rejected = World::new().linked();
+        let ticket = rejected.ticket_in(StockStatus::Rejected).await;
+        repost::RepostTicketUseCase::new(rejected.store.clone(), rejected.sources())
+            .handle(
+                &clerk(&rejected),
+                repost::RepostTicketRequest {
+                    id: ticket.id(),
+                    harvest_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        let posted = World::new().linked();
+        let ticket = posted.ticket_in(StockStatus::Posted).await;
+        revert::RevertTicketUseCase::new(posted.store.clone(), posted.sources())
+            .handle(
+                &clerk(&posted),
+                revert::RevertTicketRequest { id: ticket.id() },
+            )
+            .await
+            .unwrap();
+
+        let stock_keys: BTreeSet<&str> = [
+            "alerted_at",
+            "harvest_id",
+            "stock_movement_id",
+            "stock_rejection",
+            "stock_status",
+        ]
+        .into_iter()
+        .collect();
+        let actions: Vec<_> = rejected
+            .store
+            .actions()
+            .into_iter()
+            .chain(posted.store.actions())
+            .collect();
+        assert_eq!(
+            actions
+                .iter()
+                .map(|action| action.action.as_str())
+                .collect::<Vec<_>>(),
+            ["weighing.ticket.repost", "weighing.ticket.revert"]
+        );
+        for action in &actions {
+            assert!(action.personal_fields.is_empty(), "{}", action.action);
+            assert!(action.subject_ids.is_empty(), "{}", action.action);
+            for state in [&action.before, &action.after].into_iter().flatten() {
+                let keys: BTreeSet<&str> = state
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .map(String::as_str)
+                    .collect();
+                assert_eq!(keys, stock_keys, "{}", action.action);
+            }
+        }
     }
 }
