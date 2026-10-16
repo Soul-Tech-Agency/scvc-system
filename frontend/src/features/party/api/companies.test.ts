@@ -26,13 +26,13 @@ describe("party companies api", () => {
     await expect(registerCompanyOnceConfirmed(body)).resolves.toMatchObject({ name: body.name });
   });
 
-  it("tries once more when the account was confirmed a moment after the 403", async () => {
+  it("retries about 200 ms apart while a just-confirmed account still gets a 403", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    let attempts = 0;
+    const times: number[] = [];
     server.use(
       http.post("/companies", ({ response }) => {
-        attempts += 1;
-        return attempts === 1
+        times.push(Date.now());
+        return times.length < 4
           ? response(403).json(errorBody("forbidden", "Você não tem permissão para esta ação."))
           : response(201).json({ data: aCompany() });
       }),
@@ -43,23 +43,43 @@ describe("party companies api", () => {
     await vi.advanceTimersByTimeAsync(1_000);
 
     await expect(created).resolves.toMatchObject({ name: "Cerealista Boa Safra" });
-    expect(attempts).toBe(2);
+    expect(times).toHaveLength(4);
+    for (let index = 1; index < times.length; index += 1) {
+      expect(times[index] - times[index - 1]).toBeGreaterThanOrEqual(200);
+    }
   });
 
-  it("keeps the 403 when the account is still not confirmed", async () => {
+  it("gives up with the 403 after 5 retries", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    let attempts = 0;
     server.use(
-      http.post("/companies", ({ response }) =>
-        response(403).json(errorBody("forbidden", "Você não tem permissão para esta ação.")),
-      ),
-      http.get("/me", ({ response }) => response(200).json({ data: aUser({ confirmed_at: null }) })),
+      http.post("/companies", ({ response }) => {
+        attempts += 1;
+        return response(403).json(errorBody("forbidden", "Você não tem permissão para esta ação."));
+      }),
+      http.get("/me", ({ response }) => response(200).json({ data: aUser() })),
     );
 
     const created = registerCompanyOnceConfirmed(body);
-    const outcome = expect(created).rejects.toMatchObject({ status: 403 });
-    await vi.advanceTimersByTimeAsync(1_000);
+    const outcome = expect(created).rejects.toMatchObject({ status: 403, code: "forbidden" });
+    await vi.advanceTimersByTimeAsync(1_200);
 
     await outcome;
+    expect(attempts).toBe(6);
+  });
+
+  it("keeps the 403 at once when the account is still not confirmed", async () => {
+    let attempts = 0;
+    server.use(
+      http.post("/companies", ({ response }) => {
+        attempts += 1;
+        return response(403).json(errorBody("forbidden", "Você não tem permissão para esta ação."));
+      }),
+      http.get("/me", ({ response }) => response(200).json({ data: aUser({ confirmed_at: null }) })),
+    );
+
+    await expect(registerCompanyOnceConfirmed(body)).rejects.toMatchObject({ status: 403 });
+    expect(attempts).toBe(1);
   });
 
   it("does not retry a duplicate document", async () => {

@@ -8,7 +8,8 @@ import type { components } from "@/lib/api/schema";
 
 export type RegisterCompanyBody = components["schemas"]["RegisterCompanyBody"];
 
-const CONFIRMATION_RETRY_MS = 1_000;
+const CONFIRMATION_RETRIES = 5;
+const CONFIRMATION_RETRY_MS = 200;
 
 function wait(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -18,15 +19,28 @@ export async function registerCompany(body: RegisterCompanyBody): Promise<Compan
   return dataOf(await api.POST("/companies", { body })).data;
 }
 
+function isNotConfirmedYet(error: unknown): boolean {
+  return isApiError(error) && error.status === 403 && error.code === "forbidden";
+}
+
 export async function registerCompanyOnceConfirmed(body: RegisterCompanyBody): Promise<Company> {
   try {
     return await registerCompany(body);
   } catch (error) {
-    if (!isApiError(error) || error.status !== 403) throw error;
-    await wait(CONFIRMATION_RETRY_MS);
+    if (!isNotConfirmedYet(error)) throw error;
     const me = await fetchMe();
     if (!me.confirmed_at) throw error;
-    return registerCompany(body);
+    let last: unknown = error;
+    for (let attempt = 0; attempt < CONFIRMATION_RETRIES; attempt += 1) {
+      await wait(CONFIRMATION_RETRY_MS);
+      try {
+        return await registerCompany(body);
+      } catch (retryError) {
+        if (!isNotConfirmedYet(retryError)) throw retryError;
+        last = retryError;
+      }
+    }
+    throw last;
   }
 }
 
@@ -84,6 +98,9 @@ export function useRemoveCompany(companyId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => removeCompany(companyId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: accountKeys.removedCompanies() });
+    },
     onError: (error) => {
       if (isForbidden(error)) {
         void queryClient.invalidateQueries({ queryKey: companyKeys.detail(companyId) });

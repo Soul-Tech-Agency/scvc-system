@@ -237,4 +237,71 @@ describe("CompanySettings", () => {
     expect(await screen.findByText("Erro interno. Tente novamente.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
   });
+  it("takes an owner to the purge page, explaining it apart from removing", async () => {
+    renderSettings();
+
+    expect(await screen.findByRole("heading", { level: 2, name: "Apagar a companhia" })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Os dados são reunidos num arquivo .zip para você e saem do sistema. Você tem 24 horas para desistir.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Apagar a companhia" })).toHaveAttribute(
+      "href",
+      "/companhia/apagar",
+    );
+  });
+
+  it("hides the purge from a member who is not an owner", async () => {
+    renderSettings(editor);
+
+    await screen.findByRole("textbox", { name: "Nome da companhia" });
+    expect(screen.queryByRole("heading", { name: "Apagar a companhia" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Apagar a companhia" })).not.toBeInTheDocument();
+  });
+
+  it("shows the scheduled purge in place of the button, and lets an owner cancel it", async () => {
+    const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
+    let company = aCompany({
+      purge: {
+        status: "scheduled",
+        purge_at: "2026-10-17T17:30:00Z",
+        requested_by: "u1",
+        requested_by_name: "Luan Dias",
+      },
+    });
+    renderSettings(company);
+    server.use(
+      http.get("/company", ({ response }) => response(200).json({ data: company })),
+      http.post("/company/purge/cancel", ({ response }) => {
+        company = { ...company, purge: null };
+        return response(200).json({
+          data: {
+            id: "p1",
+            company_id: company.id,
+            requested_by: "u1",
+            channel: "whatsapp",
+            status: "canceled",
+            purge_at: "2026-10-17T17:30:00Z",
+            canceled_by: "u1",
+            created_at: "2026-10-16T17:30:00Z",
+          },
+        });
+      }),
+    );
+
+    expect(await screen.findByText("A companhia será apagada em 17/10/2026 às 14:30.")).toBeInTheDocument();
+    expect(screen.getByText("Pedido por Luan Dias.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Apagar a companhia" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar o pedido" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Cancelar o pedido para apagar a companhia?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar pedido" }));
+
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Pedido cancelado."));
+    expect(await screen.findByRole("link", { name: "Apagar a companhia" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 1, name: "Dados da companhia" })).toHaveFocus(),
+    );
+  });
 });

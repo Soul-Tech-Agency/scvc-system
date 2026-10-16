@@ -97,4 +97,58 @@ describe("CompanyPickerPage", () => {
 
     expect(await screen.findByRole("button", { name: /Abrir Fazenda Santa Luzia/ })).toBeInTheDocument();
   });
+  it("offers the removed companies and the exported data only when there is something to show", async () => {
+    server.use(
+      http.get("/companies", ({ request, response }) =>
+        new URL(request.url).searchParams.get("removed") === "true"
+          ? response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 1 } })
+          : response(200).json(pageOf([merchant, farm])),
+      ),
+      http.get("/company-exports", ({ response }) =>
+        response(200).json({
+          data: [{ id: "e1", company_name: "Fazenda Antiga", status: "ready", size_bytes: 1_048_576 }],
+          meta: { page: 1, per_page: 100, total: 1 },
+        }),
+      ),
+    );
+    renderWithProviders(<CompanyPickerPage returnPath={null} />);
+
+    expect(await screen.findByRole("link", { name: "Companhias removidas" })).toHaveAttribute(
+      "href",
+      "/companhias/removidas",
+    );
+    expect(await screen.findByRole("link", { name: "Dados exportados" })).toHaveAttribute(
+      "href",
+      "/companhias/exportacoes",
+    );
+  });
+
+  it("offers the removed companies in the empty state too, and hides what has nothing to show", async () => {
+    server.use(
+      http.get("/companies", ({ request, response }) =>
+        new URL(request.url).searchParams.get("removed") === "true"
+          ? response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 2 } })
+          : response(200).json(pageOf([])),
+      ),
+    );
+    renderWithProviders(<CompanyPickerPage returnPath={null} />);
+
+    expect(await screen.findByRole("link", { name: "Companhias removidas" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Dados exportados" })).not.toBeInTheDocument();
+  });
+
+  it("hides both links when there is nothing to show", async () => {
+    server.use(
+      http.get("/companies", ({ request, response }) =>
+        new URL(request.url).searchParams.get("removed") === "true"
+          ? response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 0 } })
+          : response(200).json(pageOf([merchant, farm])),
+      ),
+    );
+    renderWithProviders(<CompanyPickerPage returnPath={null} />);
+
+    await screen.findByRole("button", { name: /Abrir Cerealista Boa Safra/ });
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Companhias removidas" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("link", { name: "Dados exportados" })).not.toBeInTheDocument();
+  });
 });

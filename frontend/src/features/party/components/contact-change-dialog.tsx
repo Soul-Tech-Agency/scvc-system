@@ -7,6 +7,7 @@ import { useForm, useFormState } from "react-hook-form";
 
 import {
   CODE_MESSAGES,
+  CODE_STEP_ALERTS,
   CodeField,
   ResendCode,
   resendAvailableAt,
@@ -104,13 +105,12 @@ const REQUEST_ERRORS: ApiErrorOptions<ContactRequestInput> = {
   codes: {
     contact_unchanged: "contact",
     contact_in_use: "contact",
-    too_many_requests: "alert",
-    network: "alert",
+    ...CODE_STEP_ALERTS,
   },
 };
 
 const CONFIRM_ERRORS: ApiErrorOptions<ContactConfirmInput> = {
-  codes: { invalid_code: "code", too_many_requests: "alert", network: "alert" },
+  codes: { invalid_code: "code", ...CODE_STEP_ALERTS },
 };
 
 const CONFIRM_WITH_CONTACT_ERRORS: ApiErrorOptions<ContactConfirmInput> = {

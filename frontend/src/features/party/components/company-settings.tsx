@@ -3,10 +3,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Info } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 
+import { CancelPurgeDialog } from "@/components/shared/cancel-purge-dialog";
 import { CompanyKindBadge, RoleBadge } from "@/components/shared/company-badges";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -14,6 +16,7 @@ import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { PageHeader } from "@/components/shared/page-header";
+import { scheduledPurgeAt } from "@/components/shared/purge-banner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,7 +30,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { documentTypeLabel, formatDocument } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { hasPermission } from "@/lib/permissions";
-import { PICKER_PATH } from "@/lib/routes";
+import { COMPANY_PURGE_PATH, PICKER_PATH } from "@/lib/routes";
 
 import { useLeaveCompany, useRemoveCompany, useUpdateCompany } from "../api/companies";
 import {
@@ -35,6 +38,13 @@ import {
   type CompanyRenameInput,
   type CompanyRenameValues,
 } from "../schemas/company-schema";
+import {
+  CANCEL_REQUEST_LABEL,
+  PURGE_SECTION_TEXT,
+  PURGE_SECTION_TITLE,
+  purgeDateText,
+  requestedByText,
+} from "./company-purge-labels";
 import { SaveButton } from "./save-button";
 
 const TITLE = "Dados da companhia";
@@ -142,6 +152,55 @@ function CompanyDataSection({ company, canRename }: { company: Company; canRenam
   );
 }
 
+function PurgeSection({ company }: { company: Company }) {
+  const [canceling, setCanceling] = useState(false);
+  const purgeAt = scheduledPurgeAt(company);
+  const requestedBy = company.purge?.requested_by_name ?? null;
+
+  return (
+    <section aria-labelledby="apagar" className="flex flex-col gap-4">
+      <h2 id="apagar" className="text-lg font-semibold">
+        {PURGE_SECTION_TITLE}
+      </h2>
+      <div className="flex flex-col gap-4 rounded-lg border border-destructive/40 p-4">
+        {purgeAt ? (
+          <>
+            <div className="flex flex-col gap-1 text-sm">
+              <p>{purgeDateText(purgeAt)}</p>
+              {requestedBy ? <p>{requestedByText(requestedBy)}</p> : null}
+            </div>
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                className="max-sm:h-11 max-sm:w-full"
+                onClick={() => setCanceling(true)}
+              >
+                {CANCEL_REQUEST_LABEL}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-sm">{PURGE_SECTION_TEXT}</p>
+            <div className="flex justify-end">
+              <Button asChild variant="destructive" className="max-sm:h-11 max-sm:w-full">
+                <Link href={COMPANY_PURGE_PATH}>{PURGE_SECTION_TITLE}</Link>
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+      <CancelPurgeDialog
+        open={canceling}
+        onOpenChange={setCanceling}
+        target={{ kind: "active", companyId: company.id }}
+        companyName={company.name}
+      />
+    </section>
+  );
+}
+
 export function useExitAfterLeaving(): (companyId: string) => void {
   const router = useRouter();
   const leaveActiveCompany = useLeaveActiveCompany();
@@ -227,6 +286,8 @@ function Settings({ active, company }: { active: ActiveCompany; company: Company
               </div>
             </div>
           </section>
+          <Separator />
+          <PurgeSection company={company} />
         </>
       ) : null}
       <ConfirmDialog

@@ -277,6 +277,29 @@ describe("ContactChangeDialog, step 2", { timeout: 30_000 }, () => {
     expect(screen.getByRole("dialog", { name: "Confirme o novo e-mail" })).toBeInTheDocument();
   });
 
+  it("keeps too many attempts (429) in the step's alert, not in a toast", async () => {
+    const toast = vi.spyOn(notify, "error").mockImplementation(() => 1);
+    serveRequest();
+    server.use(
+      http.post("/auth/contact-changes", ({ response }) =>
+        response(429).json(
+          errorBody("too_many_attempts", "Muitas tentativas. Tente de novo mais tarde."),
+        ),
+      ),
+    );
+    await openDialog();
+    await askEmailCode();
+
+    await userEvent.type(codeInput(), "012345");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Muitas tentativas. Tente de novo mais tarde.",
+    );
+    expect(screen.getByRole("dialog", { name: "Confirme o novo e-mail" })).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+    toast.mockRestore();
+  });
+
   it("shows a network failure while confirming and lets the person try again", async () => {
     serveRequest();
     let fail = true;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { EMPTY_ADDRESS } from "@/lib/form-schemas";
 
+import { purgeChannelSchema, purgeCodeSchema } from "./company-purge-schema";
 import {
   SAME_CONTACT_MESSAGE,
   contactConfirmSchema,
@@ -154,5 +155,19 @@ describe("contact change schemas", () => {
     expect(
       messages(contactConfirmSchema("email", "luan@fazenda.com.br", true).safeParse({ contact: "", code: "123456" })),
     ).toEqual(["Informe o novo e-mail."]);
+  });
+});
+
+describe("company purge schemas", () => {
+  it("takes only WhatsApp or e-mail as the code's channel", () => {
+    expect(purgeChannelSchema.parse({ channel: "whatsapp" })).toEqual({ channel: "whatsapp" });
+    expect(purgeChannelSchema.parse({ channel: "email" })).toEqual({ channel: "email" });
+    expect(purgeChannelSchema.safeParse({ channel: "sms" }).success).toBe(false);
+  });
+
+  it("asks for the six digits of the code, keeping leading zeros", () => {
+    expect(messages(purgeCodeSchema.safeParse({ code: "0123" }))).toEqual(["Digite os 6 números do código."]);
+    expect(messages(purgeCodeSchema.safeParse({ code: "01234a" }))).toEqual(["Digite os 6 números do código."]);
+    expect(purgeCodeSchema.parse({ code: "012345" })).toEqual({ code: "012345" });
   });
 });
