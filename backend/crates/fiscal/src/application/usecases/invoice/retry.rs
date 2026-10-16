@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::invoice_json;
 use super::issuing::{
     IssuingDeps, PrepareInput, already_invoiced, changed_action, prepare, priced_sale,
-    ready_profile, sale_conflict, sign_and_send, today,
+    ready_profile, sale_conflict, sign_and_send_detached, today,
 };
 use crate::application::usecases::rule;
 use crate::enterprise::entities::invoice::Invoice;
@@ -101,13 +101,13 @@ impl RetryInvoiceUseCase {
             .await
             .map_err(sale_conflict)?;
 
-        let data = sign_and_send(
-            deps,
+        let data = sign_and_send_detached(
+            &self.deps,
             actor,
             "fiscal.invoice.retry",
             invoice,
-            &prepared.profile,
-            &prepared.document,
+            prepared.profile,
+            prepared.document,
         )
         .await?;
         Ok(RetryInvoiceResponse { data })
@@ -125,9 +125,12 @@ mod tests {
     };
     use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
     use crate::application::usecases::fixtures::{certificate, member, owner, ready_profile};
-    use crate::application::usecases::invoice::issue::tests::{Options, World, ids, world};
+    use crate::application::usecases::invoice::issue::tests::{
+        Options, World, calls_of, dropped_after, ids, quiesce, settled, world,
+    };
     use crate::application::usecases::invoice::issue::{IssueInvoiceRequest, IssueInvoiceUseCase};
     use crate::enterprise::entities::fiscal_profile::FiscalProfile;
+    use crate::enterprise::value_objects::invoice::FileKind;
     use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 
     fn profile_in(company_id: Uuid, environment: NfeEnvironment) -> FiscalProfile {
@@ -190,6 +193,160 @@ mod tests {
             )
             .await
             .map(|response| response.data)
+    }
+
+    #[tokio::test]
+    async fn a_retry_whose_caller_went_away_still_saves_what_sefaz_answered() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default()
+                .transmitting(reply(IssueStatus::Rejected, "539", None))
+                .transmitting(authorized()),
+            ..Options::default()
+        });
+        let rejected = issue(&world).await;
+        let hold = world.gateway.hold_next_transmission();
+
+        tokio::select! {
+            _ = retry(&world, rejected.id()) => panic!("the retry ended before SEFAZ answered"),
+            () = hold.asked() => {}
+        }
+        hold.answer();
+
+        settled(&world, rejected.id(), IssueStatus::Authorized).await;
+        assert!(
+            world
+                .invoices
+                .file_kinds(rejected.id())
+                .contains(&FileKind::AuthorizedXml)
+        );
+        let actions = world.invoices.actions();
+        let action = actions.last().unwrap();
+        assert_eq!(action.action, "fiscal.invoice.retry");
+        assert_eq!(
+            action.after.as_ref().unwrap()["issue"]["status"],
+            "authorized"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_retry_dropped_at_any_step_leaves_the_note_rejected_or_whole_authorized() {
+        let mut resent = 0;
+        for steps in 1..=10 {
+            let world = world(ids(), |_| Options {
+                gateway: FakeNfeGateway::default()
+                    .yielding()
+                    .transmitting(reply(IssueStatus::Rejected, "539", None))
+                    .transmitting(authorized()),
+                ..Options::default()
+            });
+            let rejected = issue(&world).await;
+
+            dropped_after(steps, retry(&world, rejected.id())).await;
+            quiesce().await;
+
+            let stored = world.invoices.stored(rejected.id()).unwrap();
+            let transmissions = calls_of(&world, |call| matches!(call, Call::Transmit));
+            match stored.status() {
+                Some(IssueStatus::Rejected) => {
+                    assert_eq!(transmissions, 1, "dropped after {steps} steps");
+                    assert_eq!(stored.issue().unwrap().answers.len(), 1);
+                    assert_eq!(world.invoices.actions().len(), 3);
+                    assert_eq!(
+                        world.invoices.file_kinds(rejected.id()),
+                        [FileKind::SignedXml]
+                    );
+                }
+                Some(IssueStatus::Authorized) => {
+                    resent += 1;
+                    assert_eq!(transmissions, 2, "dropped after {steps} steps");
+                    assert_eq!(stored.issue().unwrap().answers.len(), 2);
+                    assert_eq!(world.invoices.actions().len(), 6);
+                    assert_eq!(
+                        world.invoices.file_kinds(rejected.id()),
+                        [
+                            FileKind::AuthorizedXml,
+                            FileKind::Danfe,
+                            FileKind::SignedXml
+                        ]
+                    );
+                    assert_eq!(stored.number(), rejected.number());
+                }
+                other => panic!("dropped after {steps} steps left the note {other:?}"),
+            }
+        }
+        assert!(resent > 0);
+    }
+
+    #[tokio::test]
+    async fn a_second_retry_while_the_first_is_with_sefaz_is_refused_and_sends_nothing() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default()
+                .transmitting(reply(IssueStatus::Rejected, "539", None))
+                .transmitting(authorized()),
+            ..Options::default()
+        });
+        let rejected = issue(&world).await;
+        let hold = world.gateway.hold_next_transmission();
+        tokio::select! {
+            _ = retry(&world, rejected.id()) => panic!("the retry ended before SEFAZ answered"),
+            () = hold.asked() => {}
+        }
+        let signed_before = calls_of(&world, |call| matches!(call, Call::Sign { .. }));
+
+        let second = retry(&world, rejected.id()).await;
+
+        assert!(matches!(
+            second,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "invoice_not_rejected",
+                ..
+            }))
+        ));
+        assert_eq!(
+            calls_of(&world, |call| matches!(call, Call::Sign { .. })),
+            signed_before
+        );
+        assert_eq!(calls_of(&world, |call| matches!(call, Call::Transmit)), 2);
+        hold.answer();
+        settled(&world, rejected.id(), IssueStatus::Authorized).await;
+        assert_eq!(calls_of(&world, |call| matches!(call, Call::Transmit)), 2);
+    }
+
+    #[tokio::test]
+    async fn the_sale_cannot_be_issued_again_while_a_retry_of_its_note_is_with_sefaz() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default()
+                .transmitting(reply(IssueStatus::Rejected, "539", None))
+                .transmitting(authorized()),
+            ..Options::default()
+        });
+        let rejected = issue(&world).await;
+        let hold = world.gateway.hold_next_transmission();
+        tokio::select! {
+            _ = retry(&world, rejected.id()) => panic!("the retry ended before SEFAZ answered"),
+            () = hold.asked() => {}
+        }
+
+        let again = IssueInvoiceUseCase::new(world.deps.clone())
+            .handle(
+                &member(world.company_id, &["invoice:create"]),
+                IssueInvoiceRequest {
+                    sale_id: world.sale_id,
+                    additional_info: None,
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            again,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "sale_already_invoiced",
+                ..
+            }))
+        ));
+        hold.answer();
+        settled(&world, rejected.id(), IssueStatus::Authorized).await;
+        assert_eq!(world.invoices.all().len(), 1);
     }
 
     #[tokio::test]

@@ -3,8 +3,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::{DomainError, UseCaseError};
-use tokio::sync::Semaphore;
-use tokio::time::Instant;
+use tokio::sync::{Semaphore, TryAcquireError};
 use x509_cert::Certificate;
 use x509_cert::der::DecodePem;
 use x509_cert::der::asn1::ObjectIdentifier;
@@ -124,8 +123,17 @@ pub fn read_pfx(pfx: &[u8], password: &str) -> Result<CertificateFacts, UseCaseE
     Ok(facts_of(&certificate))
 }
 
-#[derive(Default)]
-pub struct X509CertificateReader;
+pub struct X509CertificateReader {
+    uploads: &'static Semaphore,
+}
+
+impl Default for X509CertificateReader {
+    fn default() -> Self {
+        Self {
+            uploads: &pfx::UPLOADS,
+        }
+    }
+}
 
 fn stopped(source: impl std::error::Error + Send + Sync + 'static) -> UseCaseError {
     UseCaseError::Gateway {
@@ -135,22 +143,22 @@ fn stopped(source: impl std::error::Error + Send + Sync + 'static) -> UseCaseErr
 }
 
 async fn within<F>(
-    openings: &'static Semaphore,
+    uploads: &'static Semaphore,
     limit: Duration,
     opening: F,
 ) -> Result<CertificateFacts, UseCaseError>
 where
     F: FnOnce() -> Result<CertificateFacts, UseCaseError> + Send + 'static,
 {
-    let deadline = Instant::now() + limit;
-    let turn = match tokio::time::timeout_at(deadline, pfx::turn(openings)).await {
-        Ok(turn) => turn.map_err(stopped)?,
-        Err(_) => {
-            tracing::warn!("an uploaded certificate waited too long for its turn to open");
+    let turn = match pfx::free_turn(uploads) {
+        Ok(turn) => turn,
+        Err(TryAcquireError::NoPermits) => {
+            tracing::warn!("an uploaded certificate found another upload opening");
             return Err(unreadable("file", BUSY));
         }
+        Err(closed @ TryAcquireError::Closed) => return Err(stopped(closed)),
     };
-    match tokio::time::timeout_at(deadline, turn.run(opening)).await {
+    match tokio::time::timeout(limit, turn.run(opening)).await {
         Ok(opened) => opened.map_err(stopped)?,
         Err(_) => {
             tracing::warn!("an uploaded certificate did not open within the time limit");
@@ -164,10 +172,7 @@ impl CertificateReader for X509CertificateReader {
     async fn read(&self, pfx: &[u8], password: &str) -> Result<CertificateFacts, UseCaseError> {
         let pfx = Zeroizing::new(pfx.to_vec());
         let password = Zeroizing::new(password.to_string());
-        within(&pfx::OPENINGS, OPEN_LIMIT, move || {
-            read_pfx(&pfx, &password)
-        })
-        .await
+        within(self.uploads, OPEN_LIMIT, move || read_pfx(&pfx, &password)).await
     }
 }
 
@@ -191,6 +196,23 @@ pub(crate) mod tests {
     use super::*;
 
     const RSA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.11");
+
+    static PROCESS_TURNS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    fn reader() -> X509CertificateReader {
+        static READS: Semaphore = Semaphore::const_new(8);
+        X509CertificateReader { uploads: &READS }
+    }
+
+    async fn taken(turns: &'static Semaphore) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while turns.available_permits() > 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
 
     fn other(oid: ObjectIdentifier, content: &str) -> GeneralName {
         GeneralName::OtherName(OtherName {
@@ -340,7 +362,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn reads_a_certificate_within_the_iteration_limits() {
-        let facts = X509CertificateReader
+        let facts = reader()
             .read(
                 &crate::infra::gateways::pfx::tests::legacy_certificate(),
                 crate::infra::gateways::pfx::tests::PASSWORD,
@@ -356,7 +378,7 @@ pub(crate) mod tests {
     async fn a_file_that_asks_for_too_many_iterations_is_refused_fast_on_the_file() {
         let started = std::time::Instant::now();
 
-        let result = X509CertificateReader
+        let result = reader()
             .read(
                 &crate::infra::gateways::pfx::tests::costly_certificate(),
                 crate::infra::gateways::pfx::tests::PASSWORD,
@@ -428,59 +450,115 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn an_upload_dropped_while_waiting_for_its_turn_leaves_the_turns_free() {
-        static NONE: Semaphore = Semaphore::const_new(0);
-
-        let waiting = tokio::spawn(within(&NONE, Duration::from_secs(30), || {
+    async fn a_second_upload_during_one_in_progress_is_refused_at_once() {
+        static ONE: Semaphore = Semaphore::const_new(1);
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let first = tokio::spawn(within(&ONE, Duration::from_secs(10), move || {
+            let _ = held.recv();
             read_pfx(b"not a pfx", "senha")
         }));
-        tokio::task::yield_now().await;
-        waiting.abort();
-        let _ = waiting.await;
-        NONE.add_permits(1);
-        let result = within(&NONE, Duration::from_secs(5), || {
+        taken(&ONE).await;
+        let opened = Arc::new(AtomicBool::new(false));
+        let opening = opened.clone();
+        let asked = std::time::Instant::now();
+
+        let second = within(&ONE, Duration::from_secs(10), move || {
+            opening.store(true, Ordering::SeqCst);
             read_pfx(b"not a pfx", "senha")
         })
         .await;
 
+        let waited = asked.elapsed();
+        release.send(()).unwrap();
         assert!(matches!(
-            result,
+            first.await.unwrap(),
             Err(UseCaseError::Domain(DomainError::Invalid {
                 field: "password",
                 ..
             }))
         ));
-        assert_eq!(NONE.available_permits(), 1);
+        assert_eq!(invalid_file(second), BUSY);
+        assert!(waited < Duration::from_secs(1));
+        assert!(!opened.load(Ordering::SeqCst));
+        assert_eq!(ONE.available_permits(), 1);
     }
 
     #[tokio::test]
-    async fn the_wait_for_a_turn_and_the_opening_share_one_limit() {
+    async fn an_upload_dropped_while_opening_keeps_its_turn_until_the_opening_ends() {
         static ONE: Semaphore = Semaphore::const_new(1);
-        let holder = ONE.acquire().await.unwrap();
-        let release = tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            drop(holder);
-        });
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let upload = tokio::spawn(within(&ONE, Duration::from_secs(10), move || {
+            let _ = held.recv();
+            read_pfx(b"not a pfx", "senha")
+        }));
+        taken(&ONE).await;
 
-        let result = within(&ONE, Duration::from_millis(600), || {
-            std::thread::sleep(Duration::from_millis(400));
+        upload.abort();
+        let _ = upload.await;
+        let meanwhile = within(&ONE, Duration::from_secs(10), || {
             read_pfx(b"not a pfx", "senha")
         })
         .await;
+        let held_after_the_drop = ONE.available_permits();
+        release.send(()).unwrap();
+        let freed = tokio::time::timeout(Duration::from_secs(5), ONE.acquire()).await;
 
-        release.await.unwrap();
-        assert_eq!(invalid_file(result), TOO_SLOW);
+        assert_eq!(held_after_the_drop, 0);
+        assert_eq!(invalid_file(meanwhile), BUSY);
+        assert!(freed.is_ok());
     }
 
     #[tokio::test]
-    async fn uploads_never_open_more_at_once_than_there_are_turns() {
-        static TWO: Semaphore = Semaphore::const_new(2);
+    async fn an_upload_never_takes_a_signing_permit() {
+        let _turns = PROCESS_TURNS.lock().await;
+        let reader = X509CertificateReader::default();
+        let signing = pfx::OPENINGS
+            .acquire_many(u32::try_from(pfx::MAX_OPENINGS).unwrap())
+            .await
+            .unwrap();
+
+        let facts = reader
+            .read(
+                &crate::infra::gateways::pfx::tests::legacy_certificate(),
+                crate::infra::gateways::pfx::tests::PASSWORD,
+            )
+            .await;
+
+        drop(signing);
+        assert!(std::ptr::eq(reader.uploads, &pfx::UPLOADS));
+        assert_eq!(facts.unwrap().owner, "CEREALISTA BOA SAFRA LTDA");
+        assert_eq!(pfx::UPLOADS.available_permits(), pfx::MAX_UPLOADS);
+    }
+
+    #[tokio::test]
+    async fn signing_proceeds_while_an_upload_runs() {
+        let _turns = PROCESS_TURNS.lock().await;
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let upload = tokio::spawn(within(&pfx::UPLOADS, OPEN_LIMIT, move || {
+            let _ = held.recv();
+            read_pfx(b"not a pfx", "senha")
+        }));
+        taken(&pfx::UPLOADS).await;
+
+        let signed = pfx::off_runtime(&pfx::OPENINGS, Duration::from_secs(30), || "assinada").await;
+
+        let still_uploading = !upload.is_finished();
+        release.send(()).unwrap();
+        assert!(upload.await.unwrap().is_err());
+        assert_eq!(signed.unwrap(), "assinada");
+        assert!(still_uploading);
+        assert_eq!(pfx::UPLOADS.available_permits(), pfx::MAX_UPLOADS);
+    }
+
+    #[tokio::test]
+    async fn uploads_never_open_more_at_once_than_there_are_upload_turns() {
+        static UPLOAD_TURNS: Semaphore = Semaphore::const_new(pfx::MAX_UPLOADS);
         let running = Arc::new(AtomicUsize::new(0));
         let most = Arc::new(AtomicUsize::new(0));
         let mut uploads = tokio::task::JoinSet::new();
         for _ in 0..6 {
             let (running, most) = (running.clone(), most.clone());
-            uploads.spawn(within(&TWO, Duration::from_secs(10), move || {
+            uploads.spawn(within(&UPLOAD_TURNS, Duration::from_secs(10), move || {
                 let now = running.fetch_add(1, Ordering::SeqCst) + 1;
                 most.fetch_max(now, Ordering::SeqCst);
                 std::thread::sleep(Duration::from_millis(40));
@@ -489,27 +567,30 @@ pub(crate) mod tests {
             }));
         }
 
-        let mut answered = 0;
+        let (mut opened, mut busy) = (0, 0);
         while let Some(upload) = uploads.join_next().await {
-            assert!(matches!(
-                upload.unwrap(),
+            match upload.unwrap() {
                 Err(UseCaseError::Domain(DomainError::Invalid {
-                    field: "password",
-                    ..
-                }))
-            ));
-            answered += 1;
+                    field: "password", ..
+                })) => opened += 1,
+                other => {
+                    assert_eq!(invalid_file(other), BUSY);
+                    busy += 1;
+                }
+            }
         }
 
-        assert_eq!(answered, 6);
-        assert!(most.load(Ordering::SeqCst) <= 2);
-        assert_eq!(TWO.available_permits(), 2);
+        assert!(opened >= 1);
+        assert_eq!(opened + busy, 6);
+        assert!(most.load(Ordering::SeqCst) <= pfx::MAX_UPLOADS);
+        assert_eq!(pfx::MAX_UPLOADS, 1);
+        assert_eq!(UPLOAD_TURNS.available_permits(), pfx::MAX_UPLOADS);
     }
 
     #[tokio::test]
     async fn the_real_reader_reads_files_protected_in_the_ways_a_certificate_comes() {
         for file in crate::infra::gateways::pfx::tests::real_file_bytes() {
-            let facts = X509CertificateReader
+            let facts = reader()
                 .read(&file, crate::infra::gateways::pfx::tests::PASSWORD)
                 .await
                 .unwrap();
@@ -522,7 +603,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn the_real_reader_asks_for_the_password_again_when_it_is_wrong() {
         for file in crate::infra::gateways::pfx::tests::real_file_bytes() {
-            let result = X509CertificateReader.read(&file, "errada").await;
+            let result = reader().read(&file, "errada").await;
 
             assert!(matches!(
                 result,
@@ -536,7 +617,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_file_that_panics_fiscal_crypto_is_refused_on_the_password_beside_good_ones() {
-        static TWO: Semaphore = Semaphore::const_new(2);
+        static SIX: Semaphore = Semaphore::const_new(6);
         let hostile = crate::infra::gateways::pfx::tests::panicking_certificate();
         let good = crate::infra::gateways::pfx::tests::legacy_certificate();
         let password = crate::infra::gateways::pfx::tests::PASSWORD;
@@ -548,7 +629,7 @@ pub(crate) mod tests {
                 good.clone()
             };
             uploads.spawn(async move {
-                let result = within(&TWO, Duration::from_secs(10), move || {
+                let result = within(&SIX, Duration::from_secs(10), move || {
                     read_pfx(&file, password)
                 })
                 .await;
@@ -566,7 +647,7 @@ pub(crate) mod tests {
             }
         }
 
-        assert_eq!(TWO.available_permits(), 2);
+        assert_eq!(SIX.available_permits(), 6);
     }
 
     #[test]

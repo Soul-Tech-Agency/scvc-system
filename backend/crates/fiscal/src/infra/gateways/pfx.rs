@@ -7,7 +7,7 @@ use fiscal_crypto::certificate::load_certificate;
 use pkcs12::kdf::{Pkcs12KeyType, derive_key_utf8};
 use pkcs12::pfx::Pfx;
 use pkcs12::safe_bag::SafeContents;
-use tokio::sync::{AcquireError, Semaphore, SemaphorePermit};
+use tokio::sync::{AcquireError, Semaphore, SemaphorePermit, TryAcquireError};
 use tokio::task::JoinError;
 use x509_cert::der::Decode;
 use zeroize::Zeroizing;
@@ -15,8 +15,10 @@ use zeroize::Zeroizing;
 pub const MAX_ITERATIONS: u64 = 1_000_000;
 pub const MAX_TOTAL_ITERATIONS: u64 = 3 * MAX_ITERATIONS;
 pub const MAX_OPENINGS: usize = 2;
+pub const MAX_UPLOADS: usize = 1;
 
 pub static OPENINGS: Semaphore = Semaphore::const_new(MAX_OPENINGS);
+pub static UPLOADS: Semaphore = Semaphore::const_new(MAX_UPLOADS);
 
 const ID_DATA: &str = "1.2.840.113549.1.7.1";
 const ID_ENCRYPTED_DATA: &str = "1.2.840.113549.1.7.6";
@@ -67,6 +69,10 @@ pub struct Turn(SemaphorePermit<'static>);
 
 pub async fn turn(openings: &'static Semaphore) -> Result<Turn, AcquireError> {
     openings.acquire().await.map(Turn)
+}
+
+pub fn free_turn(openings: &'static Semaphore) -> Result<Turn, TryAcquireError> {
+    openings.try_acquire().map(Turn)
 }
 
 impl Turn {

@@ -1,9 +1,10 @@
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use chrono::Utc;
 use shared_kernel::UseCaseError;
+use tokio::sync::Notify;
 
 use crate::application::gateways::nfe_gateway::{
     CancelReply, CancelRequest, NfeDocument, NfeGateway, QueryReply, SefazReply, SignedNfe,
@@ -57,6 +58,27 @@ pub enum Call {
 }
 
 #[derive(Default)]
+pub struct Hold {
+    asked: Notify,
+    answer: Notify,
+}
+
+impl Hold {
+    pub async fn asked(&self) {
+        self.asked.notified().await;
+    }
+
+    pub fn answer(&self) {
+        self.answer.notify_one();
+    }
+
+    async fn keep(&self) {
+        self.asked.notify_one();
+        self.answer.notified().await;
+    }
+}
+
+#[derive(Default)]
 pub struct FakeNfeGateway {
     calls: Mutex<Vec<Call>>,
     documents: Mutex<Vec<NfeDocument>>,
@@ -66,10 +88,37 @@ pub struct FakeNfeGateway {
     transmissions: Mutex<VecDeque<Result<SefazReply, String>>>,
     queries: Mutex<VecDeque<QueryReply>>,
     cancellation: Option<CancelReply>,
+    cancellations: Mutex<VecDeque<CancelReply>>,
     danfe_fails: bool,
+    held_transmission: Mutex<Option<Arc<Hold>>>,
+    held_cancellation: Mutex<Option<Arc<Hold>>>,
+    yields: bool,
 }
 
 impl FakeNfeGateway {
+    pub fn hold_next_transmission(&self) -> Arc<Hold> {
+        let hold = Arc::new(Hold::default());
+        *self.held_transmission.lock().unwrap() = Some(hold.clone());
+        hold
+    }
+
+    pub fn hold_next_cancellation(&self) -> Arc<Hold> {
+        let hold = Arc::new(Hold::default());
+        *self.held_cancellation.lock().unwrap() = Some(hold.clone());
+        hold
+    }
+
+    pub fn yielding(mut self) -> Self {
+        self.yields = true;
+        self
+    }
+
+    async fn pause(&self) {
+        if self.yields {
+            tokio::task::yield_now().await;
+        }
+    }
+
     pub fn authorizing() -> Self {
         Self::default().transmitting(authorized())
     }
@@ -112,6 +161,11 @@ impl FakeNfeGateway {
         self
     }
 
+    pub fn canceling_in_turn(self, reply: CancelReply) -> Self {
+        self.cancellations.lock().unwrap().push_back(reply);
+        self
+    }
+
     pub fn calls(&self) -> Vec<Call> {
         self.calls.lock().unwrap().clone()
     }
@@ -132,6 +186,7 @@ impl FakeNfeGateway {
 #[async_trait]
 impl NfeGateway for FakeNfeGateway {
     async fn validate(&self, document: &NfeDocument) -> Result<(), UseCaseError> {
+        self.pause().await;
         self.record(Call::Validate);
         self.documents.lock().unwrap().push(document.clone());
         match &self.invalid {
@@ -149,6 +204,7 @@ impl NfeGateway for FakeNfeGateway {
         _environment: NfeEnvironment,
         document: &NfeDocument,
     ) -> Result<SignedNfe, UseCaseError> {
+        self.pause().await;
         self.record(Call::Sign {
             number: document.number,
             recipient: document.recipient.party.name.clone(),
@@ -169,7 +225,12 @@ impl NfeGateway for FakeNfeGateway {
         _environment: NfeEnvironment,
         _signed_xml: &str,
     ) -> Result<SefazReply, UseCaseError> {
+        self.pause().await;
         self.record(Call::Transmit);
+        let held = self.held_transmission.lock().unwrap().take();
+        if let Some(hold) = held {
+            hold.keep().await;
+        }
         match self.transmissions.lock().unwrap().pop_front() {
             Some(Ok(reply)) => Ok(reply),
             Some(Err(message)) => Err(gateway_error(message)),
@@ -184,6 +245,7 @@ impl NfeGateway for FakeNfeGateway {
         _access_key: &AccessKey,
         _signed_xml: &str,
     ) -> Result<QueryReply, UseCaseError> {
+        self.pause().await;
         self.record(Call::Query);
         Ok(self
             .queries
@@ -199,20 +261,29 @@ impl NfeGateway for FakeNfeGateway {
         _environment: NfeEnvironment,
         request: CancelRequest<'_>,
     ) -> Result<CancelReply, UseCaseError> {
+        self.pause().await;
         self.record(Call::Cancel {
             reason: request.reason.to_string(),
         });
-        Ok(self.cancellation.clone().unwrap_or_else(|| CancelReply {
-            accepted: true,
-            code: "135".to_string(),
-            message: "Evento registrado e vinculado a NF-e".to_string(),
-            protocol: Some("135260000000009".to_string()),
-            answered_at: Utc::now(),
-            event_xml: Some("<procEventoNFe/>".to_string()),
-        }))
+        let queued = self.cancellations.lock().unwrap().pop_front();
+        let held = self.held_cancellation.lock().unwrap().take();
+        if let Some(hold) = held {
+            hold.keep().await;
+        }
+        Ok(queued
+            .or_else(|| self.cancellation.clone())
+            .unwrap_or_else(|| CancelReply {
+                accepted: true,
+                code: "135".to_string(),
+                message: "Evento registrado e vinculado a NF-e".to_string(),
+                protocol: Some("135260000000009".to_string()),
+                answered_at: Utc::now(),
+                event_xml: Some("<procEventoNFe/>".to_string()),
+            }))
     }
 
     async fn danfe(&self, _authorized_xml: &str) -> Result<Vec<u8>, UseCaseError> {
+        self.pause().await;
         self.record(Call::Danfe);
         if self.danfe_fails {
             return Err(gateway_error("falha no DANFE"));

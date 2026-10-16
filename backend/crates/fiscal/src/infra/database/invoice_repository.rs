@@ -658,19 +658,26 @@ impl InvoiceRepository for PgInvoiceRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let stored: Option<Option<String>> = sqlx::query_scalar(
-            "SELECT s.status FROM fiscal.invoices i
-             LEFT JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
-             WHERE i.id = $1 AND i.company_id = $2
-             FOR UPDATE OF i",
+        let locked: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM fiscal.invoices
+             WHERE id = $1 AND company_id = $2
+             FOR UPDATE",
         )
         .bind(invoice.id())
         .bind(invoice.company_id())
         .fetch_optional(&mut *tx)
         .await?;
-        let Some(stored) = stored else {
+        if locked.is_none() {
             return Err(conflict(TABLE));
-        };
+        }
+        let stored: Option<String> = sqlx::query_scalar(
+            "SELECT status FROM fiscal.issued_invoices
+             WHERE invoice_id = $1
+             FOR UPDATE",
+        )
+        .bind(invoice.id())
+        .fetch_optional(&mut *tx)
+        .await?;
         if stored.as_deref() != previous.map(|status| status.as_str()) {
             return Err(conflict(TABLE));
         }
@@ -802,6 +809,95 @@ mod tests {
             reference: Some(reference.to_string()),
             answered_at: Utc::now(),
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_save_that_waited_for_the_lock_of_another_save_sees_the_status_it_left(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let mut invoice = issued(&setup, 1, Uuid::now_v7());
+        setup
+            .repository
+            .register_issued(&invoice, 1, &action(invoice.id()))
+            .await
+            .unwrap();
+        invoice.sign(access_key(11)).unwrap();
+        setup
+            .repository
+            .save(
+                &invoice,
+                Some(IssueStatus::Processing),
+                &[],
+                &action(invoice.id()),
+            )
+            .await
+            .unwrap();
+        invoice
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Rejected,
+                "1412600",
+            ))
+            .unwrap();
+        setup
+            .repository
+            .save(
+                &invoice,
+                Some(IssueStatus::Processing),
+                &[],
+                &action(invoice.id()),
+            )
+            .await
+            .unwrap();
+        let mut second = invoice.clone();
+        second
+            .retry(setup.rule_id, date("2026-10-16"), Utc::now(), None)
+            .unwrap();
+
+        let mut first = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM fiscal.invoices WHERE id = $1 FOR UPDATE")
+            .bind(invoice.id())
+            .fetch_one(&mut *first)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE fiscal.issued_invoices SET status = 'processing' WHERE invoice_id = $1",
+        )
+        .bind(invoice.id())
+        .execute(&mut *first)
+        .await
+        .unwrap();
+        let repository = PgInvoiceRepository::new(pool.clone());
+        let waiting = tokio::spawn(async move {
+            repository
+                .save(
+                    &second,
+                    Some(IssueStatus::Rejected),
+                    &[],
+                    &action(second.id()),
+                )
+                .await
+        });
+        for _ in 0..2_000 {
+            let blocked: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if blocked > 0 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        first.commit().await.unwrap();
+
+        let result = waiting.await.unwrap();
+
+        assert!(
+            matches!(result, Err(RepositoryError::Conflict(_))),
+            "the second save passed over a note another save had moved to processing: {result:?}"
+        );
     }
 
     #[sqlx::test(migrations = false)]

@@ -391,7 +391,10 @@ mod tests {
     use crate::application::gateways::certificate_reader::CertificateFacts;
     use crate::application::gateways::fakes::certificate_cipher::FakeCertificateCipher;
     use crate::application::gateways::fakes::certificate_reader::FakeCertificateReader;
-    use crate::application::gateways::fakes::nfe_gateway::FakeNfeGateway;
+    use crate::application::gateways::fakes::nfe_gateway::{
+        Call, FakeNfeGateway, authorized, reply,
+    };
+    use crate::application::gateways::nfe_gateway::CancelReply;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
@@ -400,7 +403,8 @@ mod tests {
     use crate::application::usecases::fixtures::{
         COMPANY_CNPJ, FARMER_CPF, PFX_PASSWORD, access_key, partner, sale,
     };
-    use crate::infra::database::testing::migrate;
+    use crate::enterprise::value_objects::invoice::IssueStatus;
+    use crate::infra::database::testing::{migrate, outbox_types};
 
     const BOUNDARY: &str = "fiscal-boundary";
 
@@ -414,6 +418,10 @@ mod tests {
     }
 
     async fn api(pool: &PgPool) -> Api {
+        api_with(pool, Arc::new(FakeNfeGateway::authorizing())).await
+    }
+
+    async fn api_with(pool: &PgPool, gateway: Arc<FakeNfeGateway>) -> Api {
         migrate(pool).await;
         let (company_id, sale_id, buyer_id, product_id) = (
             Uuid::now_v7(),
@@ -441,7 +449,7 @@ mod tests {
             tickets: Arc::new(FakeTicketDirectory::default()),
         };
         let engines = Engines {
-            nfe: Arc::new(FakeNfeGateway::authorizing()),
+            nfe: gateway,
             cipher: Arc::new(FakeCertificateCipher),
             reader: Arc::new(FakeCertificateReader::new(
                 CertificateFacts {
@@ -1173,6 +1181,338 @@ mod tests {
         assert_eq!(listed["meta"]["total"], 1);
         let (_, profile) = api.owner(Method::GET, "/fiscal-profile", None).await;
         assert_eq!(profile["data"]["next_number"], 2);
+    }
+
+    const CANCEL_REASON: &str = "Venda desfeita a pedido do comprador";
+
+    async fn ready_to_issue(api: &Api) {
+        api.ready().await;
+        api.producer_rule().await;
+        let (status, _) = api
+            .owner(
+                Method::PATCH,
+                &format!("/product-taxes/{}", api.product_id),
+                Some(json!({ "ncm": "10059010" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    async fn issued_id(api: &Api) -> String {
+        let (status, issued) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({ "sale_id": api.sale_id })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{issued}");
+        issued["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    async fn reaches(pool: &PgPool, id: &str, wanted: &str) {
+        let id = Uuid::parse_str(id).unwrap();
+        for _ in 0..2_000 {
+            let status: String = sqlx::query_scalar(
+                "SELECT status FROM fiscal.issued_invoices WHERE invoice_id = $1",
+            )
+            .bind(id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if status == wanted {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+        panic!("the note never reached {wanted}");
+    }
+
+    async fn files_of(pool: &PgPool, id: &str) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT kind FROM fiscal.invoice_files WHERE invoice_id = $1 ORDER BY kind",
+        )
+        .bind(Uuid::parse_str(id).unwrap())
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    async fn events(pool: &PgPool) -> usize {
+        outbox_types(pool).await.len()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_issue_that_ends_before_sefaz_answers_is_still_saved_with_its_files_and_audit(
+        pool: PgPool,
+    ) {
+        let gateway = Arc::new(FakeNfeGateway::authorizing());
+        let api = api_with(&pool, gateway.clone()).await;
+        ready_to_issue(&api).await;
+        let before = events(&pool).await;
+        let hold = gateway.hold_next_transmission();
+
+        tokio::select! {
+            _ = api.owner(
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({ "sale_id": api.sale_id })),
+            ) => panic!("the issue ended before SEFAZ answered"),
+            () = hold.asked() => {}
+        }
+        let (_, waiting) = api
+            .owner(
+                Method::GET,
+                &format!("/invoices?operation=sale&operation_id={}", api.sale_id),
+                None,
+            )
+            .await;
+        let id = waiting["data"][0]["id"].as_str().unwrap().to_string();
+        assert_eq!(waiting["data"][0]["issue"]["status"], "processing");
+        hold.answer();
+        reaches(&pool, &id, "authorized").await;
+
+        assert_eq!(
+            files_of(&pool, &id).await,
+            ["authorized_xml", "danfe", "signed_xml"]
+        );
+        let (_, found) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert_eq!(found["data"]["issue"]["answers"][0]["code"], "100");
+        assert_eq!(events(&pool).await - before, 3);
+        let (_, profile) = api.owner(Method::GET, "/fiscal-profile", None).await;
+        assert_eq!(profile["data"]["next_number"], 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_cancellation_that_ends_before_sefaz_answers_is_still_saved_with_its_event_and_audit(
+        pool: PgPool,
+    ) {
+        let gateway = Arc::new(FakeNfeGateway::authorizing());
+        let api = api_with(&pool, gateway.clone()).await;
+        ready_to_issue(&api).await;
+        let id = issued_id(&api).await;
+        let before = events(&pool).await;
+        let hold = gateway.hold_next_cancellation();
+        let uri = format!("/invoices/{id}/cancel");
+
+        tokio::select! {
+            _ = api.owner(
+                Method::POST,
+                &uri,
+                Some(json!({ "reason": CANCEL_REASON })),
+            ) => panic!("the cancellation ended before SEFAZ answered"),
+            () = hold.asked() => {}
+        }
+        let (_, waiting) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert_eq!(waiting["data"]["issue"]["status"], "authorized");
+        hold.answer();
+        reaches(&pool, &id, "canceled").await;
+
+        assert_eq!(
+            files_of(&pool, &id).await,
+            ["authorized_xml", "cancellation_xml", "danfe", "signed_xml"]
+        );
+        let (_, found) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert_eq!(
+            found["data"]["issue"]["cancellation"]["reason"],
+            CANCEL_REASON
+        );
+        assert_eq!(events(&pool).await - before, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_cancellations_at_once_cancel_the_note_once(pool: PgPool) {
+        const SECOND: &str = "Outro motivo informado depois";
+        let gateway = Arc::new(FakeNfeGateway::authorizing());
+        let api = api_with(&pool, gateway.clone()).await;
+        ready_to_issue(&api).await;
+        let id = issued_id(&api).await;
+        let before = events(&pool).await;
+        let hold = gateway.hold_next_cancellation();
+        let uri = format!("/invoices/{id}/cancel");
+
+        let (first, second) = tokio::join!(
+            api.owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON }))),
+            async {
+                hold.asked().await;
+                let second = api
+                    .owner(Method::POST, &uri, Some(json!({ "reason": SECOND })))
+                    .await;
+                hold.answer();
+                second
+            },
+        );
+
+        assert_eq!(second.0, StatusCode::OK, "{}", second.1);
+        assert_eq!(first.0, StatusCode::CONFLICT, "{}", first.1);
+        assert_eq!(first.1["error"]["code"], "conflict");
+        let (_, found) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert_eq!(found["data"]["issue"]["status"], "canceled");
+        assert_eq!(found["data"]["issue"]["cancellation"]["reason"], SECOND);
+        assert_eq!(events(&pool).await - before, 1);
+        let rows: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM fiscal.invoice_cancellations WHERE invoice_id = $1",
+        )
+        .bind(Uuid::parse_str(&id).unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(rows, 1);
+    }
+
+    fn cancel_answer(accepted: bool) -> CancelReply {
+        CancelReply {
+            accepted,
+            code: if accepted { "135" } else { "573" }.to_string(),
+            message: if accepted {
+                "Evento registrado e vinculado a NF-e"
+            } else {
+                "Rejeição: Duplicidade de evento"
+            }
+            .to_string(),
+            protocol: accepted.then(|| "135260000000009".to_string()),
+            answered_at: Utc::now() + TimeDelta::seconds(if accepted { 2 } else { 1 }),
+            event_xml: accepted.then(|| "<procEventoNFe/>".to_string()),
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_refusal_saved_after_the_cancellation_never_writes_authorized_over_canceled(
+        pool: PgPool,
+    ) {
+        let gateway = Arc::new(
+            FakeNfeGateway::authorizing()
+                .canceling_in_turn(cancel_answer(false))
+                .canceling_in_turn(cancel_answer(true)),
+        );
+        let api = api_with(&pool, gateway.clone()).await;
+        ready_to_issue(&api).await;
+        let id = issued_id(&api).await;
+        let before = events(&pool).await;
+        let hold = gateway.hold_next_cancellation();
+        let uri = format!("/invoices/{id}/cancel");
+
+        let (refused, accepted) = tokio::join!(
+            api.owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON }))),
+            async {
+                hold.asked().await;
+                let accepted = api
+                    .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
+                    .await;
+                hold.answer();
+                accepted
+            },
+        );
+
+        assert_eq!(accepted.0, StatusCode::OK, "{}", accepted.1);
+        assert_eq!(refused.0, StatusCode::CONFLICT, "{}", refused.1);
+        let (_, found) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert_eq!(found["data"]["issue"]["status"], "canceled");
+        assert_eq!(
+            found["data"]["issue"]["answers"].as_array().unwrap().len(),
+            2
+        );
+        assert_eq!(events(&pool).await - before, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_refusal_saved_before_the_cancellation_keeps_its_answer_and_the_note_ends_canceled(
+        pool: PgPool,
+    ) {
+        let gateway = Arc::new(
+            FakeNfeGateway::authorizing()
+                .canceling_in_turn(cancel_answer(true))
+                .canceling_in_turn(cancel_answer(false)),
+        );
+        let api = api_with(&pool, gateway.clone()).await;
+        ready_to_issue(&api).await;
+        let id = issued_id(&api).await;
+        let before = events(&pool).await;
+        let hold = gateway.hold_next_cancellation();
+        let uri = format!("/invoices/{id}/cancel");
+
+        let (accepted, refused) = tokio::join!(
+            api.owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON }))),
+            async {
+                hold.asked().await;
+                let refused = api
+                    .owner(Method::POST, &uri, Some(json!({ "reason": CANCEL_REASON })))
+                    .await;
+                hold.answer();
+                refused
+            },
+        );
+
+        assert_eq!(refused.0, StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.1);
+        assert_eq!(refused.1["error"]["code"], "cancel_rejected");
+        assert_eq!(accepted.0, StatusCode::OK, "{}", accepted.1);
+        let (_, found) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert_eq!(found["data"]["issue"]["status"], "canceled");
+        assert_eq!(
+            found["data"]["issue"]["answers"].as_array().unwrap().len(),
+            3
+        );
+        assert_eq!(events(&pool).await - before, 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_retries_at_once_send_the_rejected_note_once(pool: PgPool) {
+        let gateway = Arc::new(
+            FakeNfeGateway::default()
+                .transmitting(reply(IssueStatus::Rejected, "539", None))
+                .transmitting(authorized()),
+        );
+        let api = api_with(&pool, gateway.clone()).await;
+        ready_to_issue(&api).await;
+        let id = issued_id(&api).await;
+        reaches(&pool, &id, "rejected").await;
+        let before = events(&pool).await;
+        let uri = format!("/invoices/{id}/retry");
+
+        let (first, second) = tokio::join!(
+            api.owner(Method::POST, &uri, None),
+            api.owner(Method::POST, &uri, None),
+        );
+
+        let mut statuses = [first.0, second.0];
+        statuses.sort();
+        assert_eq!(statuses[0], StatusCode::OK, "{} {}", first.1, second.1);
+        assert!(
+            matches!(
+                statuses[1],
+                StatusCode::CONFLICT | StatusCode::UNPROCESSABLE_ENTITY
+            ),
+            "{} {}",
+            first.1,
+            second.1
+        );
+        reaches(&pool, &id, "authorized").await;
+        let transmissions = gateway
+            .calls()
+            .iter()
+            .filter(|call| matches!(call, Call::Transmit))
+            .count();
+        assert_eq!(transmissions, 2);
+        assert_eq!(events(&pool).await - before, 3);
+        let (_, found) = api
+            .owner(Method::GET, &format!("/invoices/{id}"), None)
+            .await;
+        assert_eq!(
+            found["data"]["issue"]["answers"].as_array().unwrap().len(),
+            2
+        );
     }
 
     #[sqlx::test(migrations = false)]

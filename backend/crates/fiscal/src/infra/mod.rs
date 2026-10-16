@@ -43,7 +43,7 @@ impl FiscalGateways {
         Engines {
             nfe: self.nfe.clone(),
             cipher: self.cipher.clone(),
-            reader: Arc::new(X509CertificateReader),
+            reader: Arc::new(X509CertificateReader::default()),
         }
     }
 }

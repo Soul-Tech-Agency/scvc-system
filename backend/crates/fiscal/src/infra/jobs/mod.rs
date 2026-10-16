@@ -16,7 +16,7 @@ use crate::infra::database::fiscal_profile_repository::PgFiscalProfileRepository
 use crate::infra::http::{Engines, issuing_deps};
 use crate::infra::{FiscalGateways, FiscalPorts};
 
-const PROCESSING_WAIT: TimeDelta = TimeDelta::minutes(2);
+const PROCESSING_WAIT: TimeDelta = TimeDelta::minutes(3);
 
 pub async fn companies_with_processing_notes(pool: &PgPool) -> Result<Vec<Uuid>, UseCaseError> {
     Ok(sqlx::query_scalar(

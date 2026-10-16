@@ -16,7 +16,7 @@ use crate::enterprise::value_objects::invoice::{
 };
 
 const ACTION: &str = "fiscal.invoice.check_processing";
-const WAIT: TimeDelta = TimeDelta::minutes(2);
+const WAIT: TimeDelta = TimeDelta::minutes(3);
 
 pub struct CheckProcessingInvoicesRequest {
     pub now: DateTime<Utc>,
@@ -193,7 +193,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_note_sefaz_did_not_answer_is_queried_after_two_minutes() {
+    async fn a_note_sefaz_did_not_answer_is_queried_after_three_minutes() {
         let world = world(ids(), |_| Options {
             gateway: FakeNfeGateway::default()
                 .failing_transmission()
@@ -202,8 +202,8 @@ mod tests {
         });
         let note = issue(&world).await;
 
-        assert!(check(&world, 1).await.data.is_empty());
-        let resolved = check(&world, 3).await.data;
+        assert!(check(&world, 2).await.data.is_empty());
+        let resolved = check(&world, 4).await.data;
 
         assert_eq!(resolved[0].id(), note.id());
         assert_eq!(resolved[0].status(), Some(IssueStatus::Authorized));
@@ -240,7 +240,7 @@ mod tests {
         });
         issue(&world).await;
 
-        let resolved = check(&world, 3).await.data;
+        let resolved = check(&world, 4).await.data;
 
         assert_eq!(resolved[0].status(), Some(IssueStatus::Rejected));
         let transmissions = world
@@ -274,7 +274,7 @@ mod tests {
         assert_eq!(stored[0].status(), Some(IssueStatus::Processing));
         assert!(stored[0].access_key().is_none());
 
-        let response = check(&world, 3).await;
+        let response = check(&world, 4).await;
 
         assert_eq!(response.failed, 1);
         let signs = world
@@ -301,7 +301,7 @@ mod tests {
         issue(&world).await;
         let actions = world.invoices.actions().len();
 
-        let response = check(&world, 3).await;
+        let response = check(&world, 4).await;
 
         assert_eq!(response.data[0].status(), Some(IssueStatus::Processing));
         assert_eq!(world.invoices.actions().len(), actions);
@@ -384,7 +384,7 @@ mod tests {
         .await
         .unwrap();
 
-        check(&world, 3).await;
+        check(&world, 4).await;
 
         let recipients: Vec<String> = world
             .gateway
@@ -417,7 +417,7 @@ mod tests {
                 .is_err()
         );
 
-        check(&world, 3).await;
+        check(&world, 4).await;
 
         let texts: Vec<Option<String>> = world
             .gateway

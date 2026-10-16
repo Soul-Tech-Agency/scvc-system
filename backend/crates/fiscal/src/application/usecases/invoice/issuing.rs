@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::Document;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use tracing::Instrument;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -526,6 +527,32 @@ pub async fn sign_and_send(
     transmit(deps, actor, action_name, invoice, &certificate, &signed.xml).await
 }
 
+pub async fn detached<T>(
+    work: impl Future<Output = Result<T, UseCaseError>> + Send + 'static,
+) -> Result<T, UseCaseError>
+where
+    T: Send + 'static,
+{
+    tokio::spawn(work.in_current_span())
+        .await
+        .map_err(|error| UseCaseError::Repository(RepositoryError::Unexpected(Box::new(error))))?
+}
+
+pub async fn sign_and_send_detached(
+    deps: &Arc<IssuingDeps>,
+    actor: &Actor,
+    action_name: &'static str,
+    invoice: Invoice,
+    profile: FiscalProfile,
+    document: NfeDocument,
+) -> Result<Invoice, UseCaseError> {
+    let (deps, actor) = (Arc::clone(deps), actor.clone());
+    detached(async move {
+        sign_and_send(&deps, &actor, action_name, invoice, &profile, &document).await
+    })
+    .await
+}
+
 pub fn registered_action(actor: &Actor, name: &str, invoice: &Invoice) -> ActionPerformed {
     action(actor, name, None, invoice)
 }
@@ -537,4 +564,60 @@ pub fn changed_action(
     invoice: &Invoice,
 ) -> ActionPerformed {
     action(actor, name, Some(before), invoice)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use tokio::sync::Notify;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn the_detached_work_hands_back_its_value_and_its_error_unchanged() {
+        let value = detached(async { Ok(7) }).await;
+        let error = detached::<()>(async { Err(UseCaseError::NotFound("invoice")) }).await;
+
+        assert_eq!(value.unwrap(), 7);
+        assert!(matches!(error, Err(UseCaseError::NotFound("invoice"))));
+    }
+
+    #[tokio::test]
+    async fn a_panic_in_the_detached_work_is_an_unexpected_error_and_not_a_crash() {
+        let result = detached::<()>(async {
+            if std::hint::black_box(true) {
+                panic!("the work stopped");
+            }
+            Ok(())
+        })
+        .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(RepositoryError::Unexpected(_)))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_detached_work_finishes_after_the_side_waiting_for_it_is_dropped() {
+        let gate = Arc::new(Notify::new());
+        let finished = Arc::new(AtomicBool::new(false));
+        let (opened, done) = (gate.clone(), finished.clone());
+        let waiting = tokio::spawn(detached(async move {
+            opened.notified().await;
+            done.store(true, Ordering::SeqCst);
+            Ok(())
+        }));
+        tokio::task::yield_now().await;
+        waiting.abort();
+        assert!(waiting.await.unwrap_err().is_cancelled());
+
+        gate.notify_one();
+        for _ in 0..100 {
+            tokio::task::yield_now().await;
+        }
+
+        assert!(finished.load(Ordering::SeqCst));
+    }
 }

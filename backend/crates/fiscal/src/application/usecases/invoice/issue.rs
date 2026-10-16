@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::issuing::{
     IssuingDeps, PrepareInput, already_invoiced, prepare, priced_sale, ready_profile,
-    registered_action, sale_conflict, sign_and_send, today,
+    registered_action, sale_conflict, sign_and_send_detached, today,
 };
 use crate::application::repositories::traits::invoice_repository::ACTIVE_SALE_CONFLICT;
 use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
@@ -88,13 +88,13 @@ impl IssueInvoiceUseCase {
                 .await
             {
                 Ok(()) => {
-                    let data = sign_and_send(
-                        deps,
+                    let data = sign_and_send_detached(
+                        &self.deps,
                         actor,
                         "fiscal.invoice.issue",
                         invoice,
-                        &prepared.profile,
-                        &prepared.document,
+                        prepared.profile,
+                        prepared.document,
                     )
                     .await?;
                     return Ok(IssueInvoiceResponse { data });
@@ -296,6 +296,192 @@ pub(crate) mod tests {
                 .await
                 .map(|response| response.data)
         }
+    }
+
+    pub async fn settled(world: &World, id: Uuid, status: IssueStatus) -> Invoice {
+        for _ in 0..1_000 {
+            match world.invoices.stored(id) {
+                Some(stored) if stored.status() == Some(status) => return stored,
+                _ => tokio::task::yield_now().await,
+            }
+        }
+        panic!("the note never reached {status:?}")
+    }
+
+    pub async fn dropped_after<F, T>(steps: usize, work: F)
+    where
+        F: std::future::Future<Output = T>,
+    {
+        let mut work = std::pin::pin!(work);
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        for _ in 0..steps {
+            if work.as_mut().poll(&mut context).is_ready() {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    }
+
+    pub fn calls_of(world: &World, wanted: impl Fn(&Call) -> bool) -> usize {
+        world
+            .gateway
+            .calls()
+            .iter()
+            .filter(|call| wanted(call))
+            .count()
+    }
+
+    pub async fn quiesce() {
+        for _ in 0..100 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn an_issue_whose_caller_went_away_still_saves_what_sefaz_answered() {
+        let world = world(ids(), |_| Options::default());
+        let hold = world.gateway.hold_next_transmission();
+
+        tokio::select! {
+            _ = world.issue() => panic!("the issue ended before SEFAZ answered"),
+            () = hold.asked() => {}
+        }
+        hold.answer();
+
+        let id = world.invoices.all()[0].id();
+        settled(&world, id, IssueStatus::Authorized).await;
+        let kinds = world.invoices.file_kinds(id);
+        assert!(kinds.contains(&FileKind::AuthorizedXml));
+        assert!(kinds.contains(&FileKind::Danfe));
+        let actions = world.invoices.actions();
+        let action = actions.last().unwrap();
+        assert_eq!(action.action, "fiscal.invoice.issue");
+        assert_eq!(
+            action.after.as_ref().unwrap()["issue"]["status"],
+            "authorized"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_issue_dropped_at_any_step_leaves_nothing_or_a_whole_authorized_note() {
+        let mut registered = 0;
+        for steps in 1..=10 {
+            let world = world(ids(), |_| Options {
+                gateway: FakeNfeGateway::authorizing().yielding(),
+                ..Options::default()
+            });
+
+            dropped_after(steps, world.issue()).await;
+            quiesce().await;
+
+            let next_number = world
+                .profiles
+                .stored(world.company_id)
+                .unwrap()
+                .next_number();
+            match world.invoices.all().first() {
+                None => {
+                    assert_eq!(next_number, 1, "dropped after {steps} steps");
+                    assert!(world.invoices.actions().is_empty());
+                    assert_eq!(
+                        calls_of(&world, |call| matches!(call, Call::Sign { .. })),
+                        0
+                    );
+                }
+                Some(note) => {
+                    registered += 1;
+                    assert_eq!(
+                        note.status(),
+                        Some(IssueStatus::Authorized),
+                        "dropped after {steps} steps"
+                    );
+                    assert_eq!(next_number, 2);
+                    assert_eq!(
+                        world.invoices.file_kinds(note.id()),
+                        [
+                            FileKind::AuthorizedXml,
+                            FileKind::Danfe,
+                            FileKind::SignedXml
+                        ]
+                    );
+                    assert_eq!(world.invoices.actions().len(), 3);
+                    assert_eq!(
+                        calls_of(&world, |call| matches!(call, Call::Sign { .. })),
+                        1
+                    );
+                    assert_eq!(calls_of(&world, |call| matches!(call, Call::Transmit)), 1);
+                }
+            }
+        }
+        assert!(registered > 0);
+    }
+
+    #[tokio::test]
+    async fn while_a_dropped_issue_is_still_with_sefaz_the_sale_is_not_issued_again() {
+        let world = world(ids(), |_| Options::default());
+        let hold = world.gateway.hold_next_transmission();
+        tokio::select! {
+            _ = world.issue() => panic!("the issue ended before SEFAZ answered"),
+            () = hold.asked() => {}
+        }
+        let taken = world
+            .profiles
+            .stored(world.company_id)
+            .unwrap()
+            .next_number();
+
+        let again = world.issue().await;
+
+        assert_eq!(rule_code(again), "sale_already_invoiced");
+        assert_eq!(taken, 2);
+        hold.answer();
+        let id = world.invoices.all()[0].id();
+        settled(&world, id, IssueStatus::Authorized).await;
+        assert_eq!(world.invoices.all().len(), 1);
+        assert_eq!(
+            world
+                .profiles
+                .stored(world.company_id)
+                .unwrap()
+                .next_number(),
+            2
+        );
+        assert_eq!(
+            calls_of(&world, |call| matches!(call, Call::Sign { .. })),
+            1
+        );
+        assert_eq!(calls_of(&world, |call| matches!(call, Call::Transmit)), 1);
+    }
+
+    #[tokio::test]
+    async fn a_dropped_issue_whose_sefaz_answer_is_a_rejection_saves_the_rejection() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default().transmitting(reply(
+                IssueStatus::Rejected,
+                "539",
+                None,
+            )),
+            ..Options::default()
+        });
+        let hold = world.gateway.hold_next_transmission();
+        tokio::select! {
+            _ = world.issue() => panic!("the issue ended before SEFAZ answered"),
+            () = hold.asked() => {}
+        }
+        hold.answer();
+
+        let id = world.invoices.all()[0].id();
+        let rejected = settled(&world, id, IssueStatus::Rejected).await;
+
+        let answers = &rejected.issue().unwrap().answers;
+        assert_eq!(answers.len(), 1);
+        assert_eq!(answers[0].code, "539");
+        assert_eq!(world.invoices.file_kinds(id), [FileKind::SignedXml]);
+        let actions = world.invoices.actions();
+        assert_eq!(
+            actions.last().unwrap().after.as_ref().unwrap()["issue"]["status"],
+            "rejected"
+        );
     }
 
     fn rule_code(result: Result<Invoice, UseCaseError>) -> &'static str {
