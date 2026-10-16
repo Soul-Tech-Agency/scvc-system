@@ -2,32 +2,32 @@
 
 Features in priority order. Business rules live in each module's `CLAUDE.md` (`backend/crates/<module>/CLAUDE.md`); a feature's spec links to them.
 
-**Status:** idea (not specified) · specified (written, with open questions or an approval pending) · ready (rules decided, can be built) · postponed (the user chose to do it later) · in progress · done.
+**Status:** idea (not specified) · specified (written, with open questions or an approval pending) · ready (rules decided, can be built) · postponed (the user chose to do it later) · in progress · built (backend and frontend implemented and approved by their QA; what production still needs is in the row) · done.
 
 ## Base work (first)
 
 | # | Feature | Status | Modules | Depends on / blocked by | Spec |
 |---|---|---|---|---|---|
-| 0 | Backend foundation: the kernel, the binary's wiring, users, companies, members, partners, login, sessions, integration keys | ready | `shared_kernel`, `app`, `party`, `auth` | company purge comes with #14 | [shared_kernel](../../backend/crates/shared_kernel/CLAUDE.md), [app](../../backend/app/CLAUDE.md), [party](../../backend/crates/party/CLAUDE.md), [auth](../../backend/crates/auth/CLAUDE.md) |
+| 0 | Backend foundation: the kernel, the binary's wiring, users, companies, members, partners, login, sessions, integration keys | built | `shared_kernel`, `app`, `party`, `auth` | company purge comes with #14 | [shared_kernel](../../backend/crates/shared_kernel/CLAUDE.md), [app](../../backend/app/CLAUDE.md), [party](../../backend/crates/party/CLAUDE.md), [auth](../../backend/crates/auth/CLAUDE.md) |
 
 ## Features
 
 | # | Feature | Status | Modules | Depends on / blocked by | Spec |
 |---|---|---|---|---|---|
-| 1 | Add a member by an existing account, and tell the person | ready | `party`, `notification`, `shared_kernel` | #0; the message needs #3 | [add-member](features/add-member.md) |
-| 2 | Change e-mail or phone with a code | ready | `party`, `auth`, `notification`, `shared_kernel` | #0; real delivery needs #3 (in development, codes go to the log) | [contact-change](features/contact-change.md) |
-| 3 | Notifications: codes, alerts, and notices by e-mail and WhatsApp | ready | `notification` | #0 | [notification](../../backend/crates/notification/CLAUDE.md) |
-| 4 | Audit of requests and changes, kept forever for now | ready | `audit` | #0 | [audit](../../backend/crates/audit/CLAUDE.md) |
-| 5 | Stock: products, harvests, movements, balances, average cost | ready | `inventory` | #0 | [inventory](../../backend/crates/inventory/CLAUDE.md) |
-| 6 | Scale tickets: import, linking, stock, alerts | ready | `weighing` | #5, #3 for alerts | [weighing](../../backend/crates/weighing/CLAUDE.md) |
-| 7 | Correct a scale ticket, with a reason and the "Corrigido" mark | ready | `weighing` | #6 | [ticket-correction](features/ticket-correction.md) |
-| 8 | Third-party weighing (pesagem avulsa), flagged by the scale and editable, never in the stock, never charged | ready | `weighing`, the scale automation | #6; the manual change is a correction (#7) | [third-party-weighing](features/third-party-weighing.md) |
-| 9 | Finance: accounts, titles, settlements, categories, purchases, sales, withdrawals, input purchases, freight, the lousa's history | ready | `finance` | #5 | [finance](../../backend/crates/finance/CLAUDE.md) |
-| 10 | Contracts: pricing, payment modalities, harvest, fixations, links between purchase and sale contracts, margin | ready | `finance` | #9 | [contract-payment-modalities](features/contract-payment-modalities.md) |
-| 11 | Fiscal: profile, certificate (CNPJ or CPF), received notes, NF-e for a sale (one engine) | ready for homologation | `fiscal` | #9; production needs the accountant's tax data | [fiscal](../../backend/crates/fiscal/CLAUDE.md) |
-| 12 | Tax rules per kind of customer: profiles registry, automatic choice | ready; values from the accountant | `fiscal` | #11 | [tax-rules](features/tax-rules.md) |
-| 13 | Warn before the A1 certificate expires | ready | `fiscal`, `notification`, `shared_kernel`, `app` | #3, #11 | [certificate-expiry-warning](features/certificate-expiry-warning.md) |
-| 14 | Company purge with a code, 24 hours to cancel, and the data export (.zip) | ready | new `data_export`; `party`, `auth`, `notification`, `audit`, and every module's `export_company` | #3; each module's export query, built with the module or here | [company-data-export](features/company-data-export.md) |
+| 1 | Add a member by an existing account, and tell the person | built | `party`, `notification`, `shared_kernel` | #0; the message needs #3 | [add-member](features/add-member.md) |
+| 2 | Change e-mail or phone with a code | built | `party`, `auth`, `notification`, `shared_kernel` | #0; real delivery needs #3 (in development, codes go to the log) | [contact-change](features/contact-change.md) |
+| 3 | Notifications: codes, alerts, and notices by e-mail and WhatsApp | built | `notification` | #0 | [notification](../../backend/crates/notification/CLAUDE.md) |
+| 4 | Audit of requests and changes, kept forever for now | built | `audit` | #0 | [audit](../../backend/crates/audit/CLAUDE.md) |
+| 5 | Stock: products, harvests, movements, balances, average cost | built | `inventory` | #0 | [inventory](../../backend/crates/inventory/CLAUDE.md) |
+| 6 | Scale tickets: import, linking, stock, alerts | built | `weighing` | #5, #3 for alerts | [weighing](../../backend/crates/weighing/CLAUDE.md) |
+| 7 | Correct a scale ticket, with a reason and the "Corrigido" mark | built | `weighing` | #6 | [ticket-correction](features/ticket-correction.md) |
+| 8 | Third-party weighing (pesagem avulsa), flagged by the scale and editable, never in the stock, never charged | built | `weighing`, the scale automation | #6; the manual change is a correction (#7) | [third-party-weighing](features/third-party-weighing.md) |
+| 9 | Finance: accounts, titles, settlements, categories, purchases, sales, withdrawals, input purchases, freight, the lousa's history | built | `finance` | #5 | [finance](../../backend/crates/finance/CLAUDE.md) |
+| 10 | Contracts: pricing, payment modalities, harvest, fixations, links between purchase and sale contracts, margin | built | `finance` | #9 | [contract-payment-modalities](features/contract-payment-modalities.md) |
+| 11 | Fiscal: profile, certificate (CNPJ or CPF), received notes, NF-e for a sale (one engine) | built | `fiscal` | #9; production needs the accountant's tax data ([fiscal, Pending 1](../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined)) and the ICP-Brasil root certificates bundled in `backend/crates/fiscal/certs/icp-brasil` | [fiscal](../../backend/crates/fiscal/CLAUDE.md) |
+| 12 | Tax rules per kind of customer: profiles registry, automatic choice | built; values from the accountant | `fiscal` | #11; creating a tax rule stays disabled until the accountant's tax data comes ([fiscal, Pending 1](../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined)) | [tax-rules](features/tax-rules.md) |
+| 13 | Warn before the A1 certificate expires | built | `fiscal`, `notification`, `shared_kernel`, `app` | #3, #11 | [certificate-expiry-warning](features/certificate-expiry-warning.md) |
+| 14 | Company purge with a code, 24 hours to cancel, and the data export (.zip) | built | new `data_export`; `party`, `auth`, `notification`, `audit`, and every module's `export_company` | #3; each module's export query, built with the module or here | [company-data-export](features/company-data-export.md) |
 | 15 | Note of a sale a fixar (estimated price, complementary note?) | idea | `fiscal`, `finance` | #10, #11; the accountant | [fiscal, Pending 3](../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined) |
 | 16 | Correction letter (CC-e) | idea | `fiscal` | #11 | — |
 | 17 | Voiding unused numbers (inutilização) | idea | `fiscal` | #11 | — |
@@ -35,7 +35,7 @@ Features in priority order. Business rules live in each module's `CLAUDE.md` (`b
 | 19 | Note for the return of stored grain on a withdrawal | idea | `fiscal`, `finance` | #11, #12; the accountant (CFOP and taxes) | — |
 | 20 | Note for a transfer to a company of another owner (a sale, with freight) | idea | `fiscal`, `inventory`, `finance` | #11, #12; the accountant (CFOP and taxes) | — |
 | 21 | Position per harvest: bought, sold, uncovered, in stock | idea | `finance`, `inventory` | #10 | — |
-| 22 | Purging a company that was removed, asked by its owners from the list of removed companies | ready | `party` | #14 | [party, Purging a company](../../backend/crates/party/CLAUDE.md#purging-a-company) |
+| 22 | Purging a company that was removed, asked by its owners from the list of removed companies | built | `party` | #14 | [party, Purging a company](../../backend/crates/party/CLAUDE.md#purging-a-company) |
 | 23 | Platform admin: account recovery, records without a company, document dispute | postponed (near future) | `party`, `auth`, `audit`, `shared_kernel`, `app` | the user's go-ahead, then approval of the proposal | [platform-admin](features/platform-admin.md) |
 | 24 | Storage fee (taxa de armazenagem) | idea, planned, not now | `inventory`, `finance`, `shared_kernel` | the user's go-ahead | [inventory, Pending 1](../../backend/crates/inventory/CLAUDE.md#pending-do-not-implement-until-defined) |
 | 25 | SMS as a channel | idea, parked | `notification`, `shared_kernel` | the user's go-ahead | [notification, Pending 1](../../backend/crates/notification/CLAUDE.md#pending-do-not-implement-until-defined) |
