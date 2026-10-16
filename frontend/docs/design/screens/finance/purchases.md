@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/compras` · **Layout:** App · **Users:** the grain buyer and the office clerk (registers and checks purchases, prices the ones that wait), the owner or manager (what was bought, at what price); read-only for anyone with only `purchase:read` · **Permission to open:** owner or `purchase:read`; the actions need `purchase:create`, `purchase:update`, and `movement:create` (estorno) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Purchase, BoardPrice, Purchase and Sale usecases), `backend/crates/finance/docs/stock-and-pricing.md` (A producer's grain is one balance, Registering a purchase, Pricing, Titles). Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 6.16 (attention strip), 7.1, 7.2, 7.4, 8.
+Rules: `backend/crates/finance/CLAUDE.md` (Purchase, BoardPrice, Purchase and Sale usecases), `backend/crates/finance/docs/stock-and-pricing.md` (A producer's grain is one balance, Registering a purchase, Pricing, Titles). Contract: `src/infra/http/purchase.rs` (`finance_purchase_*`). Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 6.16 (attention strip), 7.1, 7.2, 7.4, 8.
 
 ## Purpose
 
@@ -71,16 +71,16 @@ The count is `GET /purchases?status=pending&per_page=1` (reads `meta.total`).
 
 ## Filters
 
-The default view is the last 30 days, newest `purchased_on` first, 20 per page (the API's order is not given for purchases; assumed `purchased_on DESC, id DESC`).
+The default view is the last 30 days, newest `purchased_on` first, 20 per page (the API's order: `purchased_on`, `created_at DESC`, then `id DESC`).
 
 | Control | Label (the closed control says it) | Options | URL | API parameter |
 |---|---|---|---|---|
-| Período | "Período: Últimos 30 dias" | the presets of 6.2 plus "Todo o período"; default Últimos 30 dias; on `purchased_on` | `periodo`, `de`, `ate` | `from`, `to` (assumed) |
+| Período | "Período: Últimos 30 dias" | the presets of 6.2 plus "Todo o período"; default Últimos 30 dias; on `purchased_on` | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`, both included), not times |
 | Produtor | "Produtor: Todos" | `PartnerCombobox`, first option "Todos os produtores" | `produtor` (the id) | `producer_id` |
 | Produto | "Produto: Todos" | `ProductCombobox` limited to grain, first option "Todos os produtos" | `produto` (the id) | `product_id` |
-| Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" first and "Sem safra" last | `safra` (an id, or `sem-safra`) | `harvest_id`; "Sem safra" needs Q17 |
+| Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" first. There is **no "Sem safra" option**: this list takes `harvest_id` only (unlike the stock lists, Q17), so a purchase without a harvest is found by clearing the filter; Q76 asks for `without_harvest` | `safra` (an id) | `harvest_id` |
 | Situação | "Situação: Todas" | Todas; Sem preço (`pending`); Precificadas (`priced`); Canceladas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
-| (chip) Um contrato | "Só deste contrato: {parceiro}" with an `X`, when opened from a contract | none | `contrato` (the id) | `contract_id` (Q36) |
+| (chip) Um contrato | "Só deste contrato: {parceiro}" with an `X`, when opened from a contract | none | `contrato` (the id) | `contract_id` |
 
 A change in any filter goes back to page 1. "Limpar filtros" clears them and the chip and puts the period back to Últimos 30 dias. A page opened with `contrato` has no period.
 
@@ -88,11 +88,11 @@ A change in any filter goes back to page 1. "Limpar filtros" clears them and the
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Compra | the producer's name as a link to `/comercial/compras/{id}`; below it `purchased_on` | left | `producer.name`, `purchased_on` |
-| Produto · Safra | the product's name, then the harvest's name or "Sem safra" | left | `product.name`, `harvest.name` |
+| Compra | the producer's name as a link to `/comercial/compras/{id}` ("Produtor removido" when `producer_name` is `null`); below it `purchased_on` | left | `producer_name`, `purchased_on` |
+| Produto · Safra | the product's name, then the harvest's name or "Sem safra" (`harvest_id` is `null`) | left | `product_name`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos under it | right, `tabular-nums` | `quantity` |
-| Preço | `Money` with `per="sc"`; below it the source in `text-muted-foreground`; "—" without a price | right, `tabular-nums` | the item's `price_per_sack`, `spot_price`, `contract` |
-| Valor | `Money` | right, `tabular-nums` | the item's `value` |
+| Preço | `Money` with `per="sc"`; below it the source in `text-muted-foreground`; "—" without a price. The source is read from the response: a spot price (`spot_price` present) is "Lousa {spot_price.board_price} + {spot_price.premium}"; a contract with a fixed price (`contract_pricing` is `fixed`) is "Contrato de {contract_partner_name}"; a contract a fixar is "Lousa {items[0].board_price} + {contract_premium} (contrato)" | right, `tabular-nums` | `items[0].price_per_sack`, `spot_price`, `contract_*` |
+| Valor | `Money` | right, `tabular-nums` | `value` |
 | Situação | the badge of 6.9 (Sem preço, Precificada, Cancelada, Desfeita) | left | `status` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
@@ -104,19 +104,17 @@ The menu button is named "Ações da compra de {produtor}".
 |---|---|---|
 | Ver compra | always | goes to `/comercial/compras/{id}` |
 | Definir preço | owner or `purchase:update`, and the status is Sem preço | opens the dialog of `purchase.md` |
-| Ver conta a pagar | owner or `title:read`, and the purchase has one | goes to `/financeiro/contas-a-pagar/{title id}` |
-| Ver movimento | owner or `movement:read`, and the purchase has a movement | goes to `/estoque/movimentos/{stock_movement_id}` |
+| Ver conta a pagar | owner or `title:read`, and the purchase has one (`title_id` is not `null`) | goes to `/financeiro/contas-a-pagar/{title_id}` |
+| Ver movimento | owner or `movement:read`, and the purchase has a movement (`stock_movement_id` is not `null`) | goes to `/estoque/movimentos/{stock_movement_id}` |
 | Estornar compra | owner or `movement:create`, and the status is Precificada or Sem preço and the purchase has a movement | opens the `ReverseMovementDialog` (kind "purchase") of the purchase's movement |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=purchase&registro={id}` |
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
 | Registrar compra (`purchase:create`) | goes to `/comercial/compras/nova` | none |
-| Open the list; filter; page | changes the URL, then the query | `GET /purchases?page=&per_page=&producer_id=&product_id=&harvest_id=&status=&from=&to=&contract_id=` (finance, purchase list) |
+| Open the list; filter; page | changes the URL, then the query | `GET /purchases?page=&per_page=&producer_id=&product_id=&harvest_id=&status=&from=&to=&contract_id=` (`finance_purchase_list`) |
 | The attention strip | one count | `GET /purchases?status=pending&per_page=1` |
 | Estornar compra | the stock's estorno | `POST /movements/{id}/reverse` (inventory, reverse movement; `movement.md`) |
 | Limpar filtros | as above | same list call |
@@ -153,5 +151,6 @@ None directly (the list). The ACs about purchases are in `purchase-form.md` and 
 
 ## Open points
 
-- Names, the contract summary, the conta, and the movement with each purchase (Q34, Q37), the `contract_id` filter (Q36), and the totals of the page (Q35) are in `design-system.md`, 14.2.
-- A purchase with a canceled status can have been refused by the stock; the cause is shown on its page (`purchase.md`, Q37).
+- Answered by the API as built: names, the contract summary, the conta, and the movement are flat fields of each purchase (Q34), `stock_movement_id` and `rejection_code` exist (Q37), and `contract_id` is a filter (Q36). The list gives **no total** (no `meta.totals`): a sum of `value` for the filter is not shown (Q35).
+- A purchase with a canceled status can have been refused by the stock; the cause is shown on its page (`purchase.md`).
+- The "Sem safra" filter is not offered by the API (Q76).

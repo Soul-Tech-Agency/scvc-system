@@ -2,7 +2,7 @@
 
 **Route:** none of its own: the block "Notas fiscais" (`OperationInvoices`) on the pages of a sale, a purchase of grain, a purchase of supplies, and a freight, and the dialog `IssueInvoiceDialog` it opens from a sale · **Layout:** App · **Users:** the office clerk (issues the note of a sale, attaches a received one), the owner or manager · **Permission:** the block needs owner or `invoice:read`; "Emitir nota fiscal" and "Anexar nota" need owner or `invoice:create`; the page that hosts it needs the permission of its own record · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (Choosing a note's tax rule, Issuing a note for a sale, Homologation first, Usecases: invoice issue / retry / list). Feature: `docs/product/features/tax-rules.md` (AC-5, AC-7: the user never picks the rule). Patterns: `design-system.md` 6.4, 6.9 (fiscal), 6.13, 8, 9.
+Rules: `backend/crates/fiscal/CLAUDE.md` (Choosing a note's tax rule, Issuing a note for a sale, Homologation first, Usecases: invoice issue / retry / list, Routes, Errors). Contract: `src/infra/http/invoice.rs` (`fiscal_invoice_issue`, `fiscal_invoice_list`). Feature: `docs/product/features/tax-rules.md` (AC-5, AC-7: the user never picks the rule). Patterns: `design-system.md` 6.4, 6.9 (fiscal), 6.13, 8, 9.
 
 ## Purpose
 
@@ -112,19 +112,19 @@ The **result** of a note that SEFAZ rejected or denied replaces the dialog's con
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Informações adicionais (opcional) | `Textarea`, 3 rows, `autocomplete="off"` | no | empty | the API's message when it refuses the text | `additional_info` |
+| Informações adicionais (opcional) | `Textarea`, 3 rows, `autocomplete="off"`, max 5.000 characters (the NF-e's limit, which the rule's own legal text shares: the API refuses a total over it with `nfe_not_buildable`, naming the text and the limit) | no | empty | the API's message when it refuses the text | `additional_info` |
 
 The dialog has no other field: the sale is the one the dialog was opened from (`sale_id` or the sale in the route).
 
-## Actions
+**What the note does not carry yet.** When the sale came from a ticket (`ticket_id` is set), a plain line under the field says "A placa do caminhão ainda não vai na nota." The module reads the ticket's plates and leaves them out of the XML until the source of the vehicle's UF is defined (its Pending 4); the line says only that, and does not suggest a workaround (see the report's questions).
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
+## Actions
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the block | lists the notes of the operation | `GET /invoices?operation=&operation_id=&direction=` (fiscal, invoice list) |
+| Open the block | lists the notes of the operation | `GET /invoices?operation=&operation_id=&direction=` (`fiscal_invoice_list`; `operation_id` without `operation` is a 422) |
 | Emitir nota fiscal | opens the dialog | none |
-| Emitir nota (submit; Enter in the text is a new line, the button submits) | the module builds the note, takes the next number, signs it, and sends it to SEFAZ in the same request, so it can take several seconds: the button shows "Enviando para a SEFAZ…" with `Spinner`, and the dialog cannot be closed (no `X`, no Esc, the buttons disabled) while it runs. On the answer: see below | `POST /invoices/issue` `{ sale_id, additional_info }` (fiscal, invoice issue; assumed route and body: `POST /invoices` is the attach of a received note) |
+| Emitir nota (submit; Enter in the text is a new line, the button submits) | the module builds the note, takes the next number, signs it, and sends it to SEFAZ in the same request, so it can take several seconds: the button shows "Enviando para a SEFAZ…" with `Spinner`, and the dialog cannot be closed (no `X`, no Esc, the buttons disabled) while it runs. On the answer: see below | `POST /invoices/issue` `{ sale_id, additional_info }` (`fiscal_invoice_issue`; `POST /invoices` is the attach of a received note). The answer is 201 with the note whatever SEFAZ said: its `issue.status` is `authorized`, `rejected`, `denied`, or `processing` |
 | Abrir a nota | goes to the rejected note | none |
 | Anexar nota | goes to the attach form with the link set | none |
 
@@ -139,15 +139,21 @@ Routes follow the API's standard and are assumed until `openapi.json` has them.
 
 ## Refusals before a number is taken
 
-The module checks, in order, and the first failure answers 422 with a code and a message in pt-BR. The dialog stays open, shows the message in an `Alert` (destructive, `role="alert"`) at the top, and offers the place where the cause is fixed, only to a member who may open it. No number was taken, and nothing needs to be undone.
+The module checks, in order, and the first failure answers 422 with a code and a message in pt-BR. The dialog stays open, shows the message in an `Alert` (destructive, `role="alert"`) at the top, and offers the place where the cause is fixed, only to a member who may open it. No number was taken, and nothing needs to be undone. The messages are the API's, shown as they come; the table gives their wording so the specs and the tests know them.
 
-| Code | Message (the API's; the fixed one is in the module) | What the dialog offers |
+| Code | Message | What the dialog offers |
 |---|---|---|
-| `fiscal_profile_incomplete` | the API's message | for an owner, the link "Abrir o perfil fiscal" (`/fiscal/perfil`); for anyone else, the line "Peça a um dono da companhia para completar o perfil fiscal ou enviar um novo certificado." |
-| `sale_already_invoiced` | the API's message | the link "Ver a nota" (the block refreshes and shows it) |
-| `recipient_incomplete` | the API's message | the link "Completar o cadastro de {comprador}" (`/parceiros/{id}`, with `partner:update`); without the permission, the line "Peça a quem cadastra parceiros para completar o nome, o documento e o endereço do comprador." |
-| `product_without_ncm` | the API's message | the link "Informar o NCM do produto" (`/fiscal/produtos`, with `product_tax:update`); without it, "Peça a quem cuida dos dados fiscais para informar o NCM do produto." |
-| `tax_rule_missing` | "Não há regra fiscal para {operação} a {perfil} {dentro do estado / fora do estado}. Cadastre-a com o seu contador." (the module's text) | the link "Abrir as regras fiscais" (`/fiscal/regras`, with `tax_rule:read`); the empty cell in the grid shows the missing rule |
+| `fiscal_profile_incomplete` | "Para emitir notas, complete o perfil fiscal e envie um certificado digital válido." | for an owner, the link "Abrir o perfil fiscal" (`/fiscal/perfil`); for anyone else, the line "Peça a um dono da companhia para completar o perfil fiscal ou enviar um novo certificado." |
+| `sale_not_priced` | "A nota só é emitida para uma venda com todo o preço definido. Esta venda está {sem preço / cancelada / estornada / com preço parcial}." | no link: the block lives on the sale's own page, whose status block already says what is missing (`sale.md`). The dialog closes with the button "Atualizar a venda", which reads the sale again so the page shows its real situation |
+| `sale_already_invoiced` | "Esta venda já tem uma nota emitida em processamento ou autorizada." | the link "Ver a nota" (the block refreshes and shows it) |
+| `recipient_incomplete` | "O cadastro do cliente está incompleto: {o que falta}. Complete-o antes de emitir a nota." | the link "Completar o cadastro de {comprador}" (`/parceiros/{id}`, with `partner:update`); without the permission, the line "Peça a quem cadastra parceiros para completar o nome, o documento e o endereço do comprador." |
+| `product_without_ncm` | "O produto da venda não tem NCM. Informe os dados fiscais do produto." | the link "Informar o NCM do produto" (`/fiscal/produtos`, with `product_tax:update`); without it, "Peça a quem cuida dos dados fiscais para informar o NCM do produto." |
+| `tax_rule_missing` | "Não há regra fiscal para {operação} a {perfil} {dentro do estado / fora do estado}. Cadastre-a com o seu contador." | the link "Abrir as regras fiscais" (`/fiscal/regras`, with `tax_rule:read`); the empty cell in the grid shows the missing rule |
+| `nfe_data_pending` | "Os impostos da regra fiscal (CST ou CSOSN, alíquotas de ICMS, PIS, COFINS, IBS e CBS) e o meio de pagamento das parcelas ainda não foram definidos com o contador. A nota não pode ser montada." | no link: it is not something the person can fix here. The line under it says "Enquanto os impostos não forem definidos com o contador, nenhuma nota pode ser emitida." The same refusal answers every sale while the module's Pending 1 is open (the accountant's tax data), and it comes **before** a number is taken, so no number is lost |
+| `nfe_not_buildable` | one of: "O {texto} passa de {n} caracteres, o limite da NF-e. Corrija antes de emitir a nota." (the API names the text and its limit: the client's name or address, the product's name or unit, the natureza da operação, the additional information); "O motor de NF-e ainda não emite pelo regime MEI (CRT 4)."; "Não foi possível montar a nota com estes dados." | for the first, the link to where the text lives (the buyer's cadastro, the product, the rule, or the field of this dialog, by what the message names; without the permission, "Peça a quem cuida desse cadastro para corrigir."); for the MEI sentence and the generic one, no link ("Fale com o seu contador" for the MEI one) |
+| `series_exhausted` | "A série chegou ao último número. Mude a série no perfil fiscal." | for an owner, the link "Abrir o perfil fiscal"; for anyone else, "Peça a um dono da companhia para mudar a série no perfil fiscal." |
+
+Other answers: 404 `not_found` (the sale, the product, or the profile was not found) is an `Alert` with the API's message and the button "Conferir as notas"; 409 `conflict` (another note took the number three times in a row) is an `Alert` with "Tente de novo", and the button stays enabled; 502 `gateway_error` (finance, party, inventory, or weighing could not be read, or the note could not be signed) is the same case as a network failure below, because a note already numbered stays Processando and is signed again by the module's 5-minute check.
 
 The dialog does not guess which rule would have been chosen, and it does not offer a way around a refusal.
 
@@ -162,7 +168,7 @@ The dialog does not guess which rule would have been chosen, and it does not off
 | Dialog, sending | "Enviando para a SEFAZ…"; nothing can be closed |
 | Dialog, refusal | the `Alert` above and the fix link; the button "Emitir nota" stays enabled to try again |
 | Dialog, 403 | toast with the API's message; the dialog closes |
-| Dialog, network failure or timeout | `Alert` (destructive): "Não sabemos se a nota foi enviada. Confira as notas desta venda antes de tentar de novo." and the button "Conferir as notas" (refreshes the block and closes the dialog). The module never issues a second note for a sale with one Processando or Autorizada, but a Rejeitada one may exist |
+| Dialog, network failure, timeout, or 502 | `Alert` (destructive): "Não sabemos se a nota foi enviada. Confira as notas desta venda antes de tentar de novo." and the button "Conferir as notas" (refreshes the block and closes the dialog). The module never issues a second note for a sale with one Processando or Autorizada, but a Rejeitada one may exist; after a 502 the note may exist as Processando and the 5-minute check will finish it |
 | Result | `Authorized` and `Processing` as above; `Rejected` and `Denied` in the result view |
 
 ## Responsive
@@ -191,6 +197,7 @@ Derived from the module: the sale must exist and be Priced; no issued note Proce
 ## Open points
 
 - The environment and the certificate's validity are not visible to a member who is not an owner (Q53).
-- The route and body of the issue (`POST /invoices/issue` with `sale_id`, `additional_info`) and the filters `operation` and `operation_id` are assumed. A freight has no detail page of its own: its block is in the freight form (edit mode).
-- The code for "the sale is not Precificada" is not in the module's docs; the dialog is not offered then, and the API's message would show if the screen were opened anyway.
+- The route and body of the issue (`POST /invoices/issue` with `sale_id`, `additional_info`) and the filters `operation` and `operation_id` are the API's as built. A freight has no detail page of its own: its block is in the freight form (edit mode).
+- "The sale is not Precificada" is the code `sale_not_priced` (with the state in its message); the block already keeps the button disabled then, so the refusal only shows for a page that was out of date.
+- The plates: the note does not carry the ticket's plates yet (the module's Pending 4). The line under "Informações adicionais" says only that; whether it should also tell the clerk to write the plate in the additional information is the product owner's call (it is the accountant's field, and the screen does not advise on tax content).
 - The block steers away from a second note while one is Rejeitada, though the API only refuses a second one while another is Processando or Autorizada (Q50).

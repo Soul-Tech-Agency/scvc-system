@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/lancamentos` · **Layout:** App · **Users:** the financial clerk (what went in and out of each account, typed entries), the owner or manager (the extrato); read-only for anyone with only `transaction:read` · **Permission to open:** owner or `transaction:read`; the actions need `transaction:create` and `transaction:delete`; the account filter needs `account:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Account, Transaction, Settlement, Transaction usecases, Account usecases: transfer). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.12 (finance pickers), 7.1, 7.4, 8.
+Rules: `backend/crates/finance/CLAUDE.md` (Account, Transaction, Settlement, Transaction usecases, Account usecases: transfer, Routes). Contract: `src/infra/http/transaction.rs` (`finance_transaction_*`) and `account.rs` (`finance_account_transfer`). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.12 (finance pickers), 7.1, 7.4, 8.
 
 ## Purpose
 
@@ -28,7 +28,7 @@ With the filter "Conta" set, the page is the extrato of that account, and its he
 | | Data         Descrição                          Conta        Entrada       Saída   [..]| |
 | |--------------------------------------------------------------------------------------| |
 | | 13/11/2026   Pagamento Compra de Soja…          Sicredi             —   R$ 10.980,00 | |
-| |              Baixa da conta Compra de Soja…                                          | |
+| |              Baixa de conta a pagar                                                  | |
 | | 10/11/2026   Transferência para o caixa         Sicredi             —    R$ 5.000,00 | |
 | |              Transferência para Caixa da balança                                     | |
 | | 09/11/2026   Tarifa bancária                    Sicredi             —       R$ 38,00 | |
@@ -40,7 +40,9 @@ With the filter "Conta" set, the page is the extrato of that account, and its he
 +------------------------------------------------------------------------------------------+
 ```
 
-The first column of the table is the date; the description is plain text because a lançamento has no page of its own. Under the description, in `text-muted-foreground`, the origin: "Baixa da conta {descrição}" (a link to the conta), "Transferência para {conta}" or "Transferência de {conta}" (a link to the extrato of that account), or "Manual · {categoria}". "Entrada" and "Saída" are two columns, so the extrato reads as a bank's does; the amount sits in one of them and the other has "—" with the hidden text "não se aplica". Neither is red or green: the column carries the meaning (the stock screens do the same, 6.9).
+The first column of the table is the date; the description is plain text because a lançamento has no page of its own. Under the description, in `text-muted-foreground`, the origin: "Baixa de conta a pagar" or "Baixa de conta a receber" (a link to the conta, `/financeiro/contas-a-pagar/{title_id}` for a saída and `/financeiro/contas-a-receber/{title_id}` for an entrada; the API gives the conta's id, not its description), "Transferência para {conta}" or "Transferência de {conta}" (a link to the extrato of that account), or "Manual · {categoria}".
+
+**The extrato.** With the filter "Conta" set, a column "Saldo" (the account's balance after each lançamento, `balance_after`) is drawn at the right of "Saída", `Money`, `tabular-nums`, negative with the minus sign and `text-destructive`; on phones it is the last line of the item ("Saldo R$ 120.000,00"). Without a chosen account the column is not drawn: `balance_after` is the balance of the row's own account, and a column of balances of different accounts would be read as one. Rows come newest first, so the balance of a row is the balance after that row and before the one above it. The balance is the account's real one, counted over all its lançamentos: a period, a direction, or a category that hides rows does not change it, so the numbers may jump between two visible rows. "Entrada" and "Saída" are two columns, so the extrato reads as a bank's does; the amount sits in one of them and the other has "—" with the hidden text "não se aplica". Neither is red or green: the column carries the meaning (the stock screens do the same, 6.9).
 
 Phone (360 px): the period and the account inline; the other two filters inside a "Filtros" sheet. Each lançamento is a list item: the description on the first line with the signed amount at the right ("+R$ 2.300,00", "−R$ 38,00"), the date and the account below, the origin on the last line.
 
@@ -55,7 +57,7 @@ The default view is the current month, all accounts, newest first (the API's ord
 | Control | Label (the closed control says it) | Options | URL | API parameter |
 |---|---|---|---|---|
 | Conta | "Conta: Todas" | `AccountSelect`, first option "Todas as contas" | `conta` (the id) | `account_id` |
-| Período | "Período: Este mês" | the presets of 6.2 plus "Todo o período"; default Este mês; on `occurred_on` | `periodo`, `de`, `ate` | `from`, `to` (assumed) |
+| Período | "Período: Este mês" | the presets of 6.2 plus "Todo o período"; default Este mês; on `occurred_on` | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`, both included), not times |
 | Sentido | "Sentido: Todos" | Todos; Entradas (`in`); Saídas (`out`) | `sentido` | `direction` |
 | Categoria | "Categoria: Todas" | `CategorySelect` with both kinds, grouped as Despesas and Receitas, first option "Todas as categorias" | `categoria` (the id) | `category_id` |
 
@@ -66,13 +68,14 @@ A change in any filter goes back to page 1. "Limpar filtros" clears them and put
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Data | `occurred_on` | left, `tabular-nums` | `occurred_on` |
-| Descrição | the text; below it the origin line described above | left | `description`, `origin`, `category`, the counterpart account, the conta of a baixa |
-| Conta | the account's name | left | `account` |
+| Descrição | the text; below it the origin line described above | left | `description`, `origin` (`manual`, `settlement`, `transfer`), `category_name`, `counterpart_account_name`, `title_id` |
+| Conta | the account's name | left | `account_name` |
 | Entrada | `Money` when `direction` is `in` | right, `tabular-nums` | `amount` |
 | Saída | `Money` when `direction` is `out` | right, `tabular-nums` | `amount` |
+| Saldo | only with an account chosen: the balance of that account after the lançamento | right, `tabular-nums` | `balance_after` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
-There is no running balance column, because the API gives none (Q35).
+The API gives no total of the period (no `meta.totals` on this list): the header shows the count and, with an account chosen, its balance now. A sum of entradas and saídas of the period is not shown (Q35).
 
 ## Row actions
 
@@ -93,15 +96,13 @@ The menu button is named "Ações do lançamento {descrição}".
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
 | Novo lançamento (`transaction:create`) | goes to `/financeiro/lancamentos/novo` (with `conta` when one is chosen) | none |
 | Transferir (`transaction:create`, two or more accounts) | goes to `/financeiro/lancamentos/novo?tipo=transferencia` | none |
-| Open the list; filter; page | changes the URL, then the query | `GET /transactions?page=&per_page=&account_id=&from=&to=&direction=&category_id=` (finance, transaction list) |
-| The account's header line | the name and the balance of the chosen account | `GET /accounts/{id}` |
-| Remover | the confirmation above | `DELETE /transactions/{id}` (finance, transaction remove) |
+| Open the list; filter; page | changes the URL, then the query | `GET /transactions?page=&per_page=&account_id=&from=&to=&direction=&category_id=` (`finance_transaction_list`) |
+| The account's header line | the name and the balance of the chosen account | `GET /accounts/{id}` (`finance_account_get`) |
+| Remover | the confirmation above; a transfer's side removes both sides | `DELETE /transactions/{id}` (`finance_transaction_remove`; 422 `transaction_from_settlement` for a baixa's lançamento) |
 | Limpar filtros | as above | same list call |
 
 ## States and texts
@@ -134,5 +135,5 @@ None (no feature spec). Derived from Transaction: `list` is ordered by `occurred
 
 ## Open points
 
-- The running balance, the totals of the period (Q35), and the embedded names of the account, the category, and the origin (Q34) are in `design-system.md`, 14.2.
-- Whether the category filter also finds a baixa's lançamento (whose category is the conta's) or only manual ones is the API's rule (the entity keeps `category_id` only for manual); the screen shows what the API returns.
+- Answered by the API as built: `balance_after` (the running balance, Q35), flat names (`account_name`, `category_name`, `counterpart_account_name`; Q34), and the category filter finds a baixa's lançamento too (a settlement's transaction carries its conta's category). The totals of the period (entradas and saídas) are not offered; Q35 stays open for them.
+- A lançamento removed does not come back in the list; `deleted_at` is always `null` in the list.

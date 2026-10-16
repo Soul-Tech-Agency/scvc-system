@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/regras` · **Layout:** App · **Users:** the owner (sets the rules up with the accountant and sees at once what is missing), the clerk who issues notes (reads); read-only for anyone with only `tax_rule:read` · **Permission to open:** owner or `tax_rule:read`; the actions need `tax_rule:create`, `tax_rule:update`, and `tax_rule:delete`; the rows of the grid need `tax_profile:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (TaxRule, CustomerTaxProfile, Choosing a note's tax rule, Usecases: tax rule register / update / get / list / remove). Feature: `docs/product/features/tax-rules.md` (#12). Patterns: `design-system.md` 6.1, 6.5, 6.6, 6.9 (fiscal), 8.
+Rules: `backend/crates/fiscal/CLAUDE.md` (TaxRule, CustomerTaxProfile, Choosing a note's tax rule, Usecases: tax rule register / update / get / list / remove, Routes). Contract: `src/infra/http/tax_rule.rs` (`fiscal_tax_rule_*`). Feature: `docs/product/features/tax-rules.md` (#12). Patterns: `design-system.md` 6.1, 6.5, 6.6, 6.9 (fiscal), 8.
 
 ## Purpose
 
@@ -86,7 +86,7 @@ Without `tax_profile:read` the rows cannot be drawn: the page lists the rules in
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Nome | the name as a link to `/fiscal/regras/{id}` | left | `name` |
-| Tipo de cliente | the profile's name | left | `profile` (Q49) |
+| Tipo de cliente | the profile's name ("Perfil removido" when `profile_name` is `null`) | left | `profile_id`, `profile_name` |
 | Destino | "Dentro do estado" or "Fora do estado" | left | `destination` |
 | NCM | `Ncm` display (7.11), "1005.90.10" | left, `tabular-nums` | `ncm` |
 | CFOP | the code | left, `tabular-nums` | `cfop` |
@@ -104,18 +104,16 @@ A rule in a cell has the same menu on the cell's top right; the NCM table has it
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=tax_rule&registro={id}` |
 | Remover | owner or `tax_rule:delete`; after a `Separator`, `text-destructive` | the confirmation below |
 
-**Remover confirmation (`simple`):** title "Remover a regra {nome}?"; text "As próximas notas não usam mais esta regra, e as vendas para este tipo de cliente ficam sem regra até você cadastrar outra. As notas já emitidas não mudam."; buttons "Cancelar" and "Remover". Pending "Removendo…". Success: toast "Regra removida." and the grid updates, showing the empty cell. Errors: the module names no code for the removal of a rule, so the API's message is a toast and the dialog stays open (section 9).
+**Remover confirmation (`simple`):** title "Remover a regra {nome}?"; text "As próximas notas não usam mais esta regra, e as vendas para este tipo de cliente ficam sem regra até você cadastrar outra. As notas já emitidas não mudam."; buttons "Cancelar" and "Remover". Pending "Removendo…". Success: toast "Regra removida." and the grid updates, showing the empty cell. Errors: the module names no code for the removal of a rule (it answers 404 `not_found` when someone removed it first, 409 `conflict` when it changed at the same time), so the API's message is a toast and the dialog stays open (section 9); after a 404 the grid is read again.
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the profiles and the rules | `GET /tax-profiles?per_page=100` (fiscal, tax profile list) and `GET /tax-rules?operation=sale&per_page=100` (fiscal, tax rule list) |
+| Open the page | loads the profiles and the rules (newest first; the rule list takes `operation`, `profile_id`, `destination`, and `ncm`) | `GET /tax-profiles?per_page=100` (`fiscal_tax_profile_list`) and `GET /tax-rules?operation=sale&per_page=100` (`fiscal_tax_rule_list`) |
 | Nova regra | goes to `/fiscal/regras/nova` | none |
 | Cadastrar regra (a cell) | goes to `/fiscal/regras/nova` with the combination in the URL | none |
-| Remover | the confirmation above | `DELETE /tax-rules/{id}` (fiscal, tax rule remove) |
+| Remover | the confirmation above | `DELETE /tax-rules/{id}` (`fiscal_tax_rule_remove`) |
 | Gerenciar perfis de cliente | goes to `/fiscal/perfis` (with `tax_profile:read`) | none |
 
 ## States and texts
@@ -153,6 +151,6 @@ From `docs/product/features/tax-rules.md`:
 
 ## Open points
 
-- The profile of each rule and the embedded names (Q49).
+- The profile of each rule comes as `profile_id` and `profile_name` (Q49 answered).
 - The exact values of a rule are the accountant's and are not on this page (Q51).
 - The grid assumes the rows are the profiles not removed and the columns are the two destinations; a future operation reuses the same grid with its own `Select` option.

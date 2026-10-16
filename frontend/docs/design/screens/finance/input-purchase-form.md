@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/compras-de-insumos/nova` · **Layout:** App · **Users:** the office clerk, typing the supplier's nota fiscal; the owner · **Permission to open:** owner or `input_purchase:create`; the pickers need `partner:read`, `product:read`, `category:read`, and, for a purchase already paid, `account:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Input purchases, InputPurchase, Category, InputPurchase usecases: register), `backend/crates/inventory/CLAUDE.md` (Input purchases, Average cost). Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 6.14, 7.1, 7.2, 7.5, 8, 9.
+Rules: `backend/crates/finance/CLAUDE.md` (Input purchases, InputPurchase, Category, InputPurchase usecases: register), `backend/crates/inventory/CLAUDE.md` (Input purchases, Average cost). Contract: `src/infra/http/input_purchase.rs` (`finance_input_purchase_register`). Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 6.14, 7.1, 7.2, 7.5, 8, 9.
 
 ## Purpose
 
@@ -63,7 +63,7 @@ A clerk types many notas a day, so the form is a short header and a table of ite
 |---|---|---|---|---|---|
 | Fornecedor | `PartnerCombobox` (every partner, Q31) | yes | empty; autofocus | "Escolha o fornecedor." | `supplier_id` |
 | Data da compra | `DateInput` | yes | today | "Informe a data da compra." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser no futuro." | `purchased_on` |
-| Nota (opcional) | `Input`, text (a nota number can carry letters or a series) | no | empty | — | `invoice_number` |
+| Nota (opcional) | `Input`, text (a nota number can carry letters or a series), max 200 characters (the API's limit; trimmed, no control characters) | no | empty | — | `invoice_number` |
 | Categoria | `CategorySelect` of despesas | yes | empty | "Escolha a categoria." · from the API: `category_kind_mismatch` | `category_id` |
 | Produto (each item) | `ProductCombobox`; a grain product is shown disabled with "É grão: use a compra de grão." | yes | empty | "Escolha o produto." · from the API: `product_is_grain` | `items[].product_id` |
 | Quantidade (each item) | `QuantityInput` in the product's own unit (kg, L, or un; 7.2); the suffix appears when the product is chosen | yes | empty | "Informe a quantidade." · "A quantidade deve ser maior que zero." · "Use até 3 casas decimais." · "Use um número inteiro." (un) | `items[].quantity` (smallest unit) |
@@ -84,15 +84,13 @@ A clerk types many notas a day, so the form is a short header and a table of ite
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Registrar compra de insumos (submit; Enter) | on 201: toast "Compra de insumos registrada.", goes to the purchase's page, where the page waits for the entries in the stock (6.13) | `POST /input-purchases` (finance, input purchase register) |
+| Registrar compra de insumos (submit; Enter) | on 201: toast "Compra de insumos registrada.", goes to the purchase's page, where the page waits for the entries in the stock (6.13) | `POST /input-purchases` (`finance_input_purchase_register`) |
 | Registrar e adicionar outra | registers, shows the toast, keeps the date and the category, clears the supplier, the nota, the items, and the payment; focus on "Fornecedor" | `POST /input-purchases` |
 | Cancelar | back to `/financeiro/compras-de-insumos`; with unsaved changes, asks "Descartar as alterações?" | none |
 
-The body is assumed: `supplier_id`, `invoice_number`, `purchased_on`, `category_id`, `items` (`product_id`, `quantity`, `cost`), and either `installments` or `paid_from` (`account_id`, `settled_on`).
+The body is `supplier_id`, `invoice_number` (optional), `purchased_on` (`yyyy-MM-dd`), `category_id`, `items` (`product_id`, `quantity` in the smallest unit, `cost` in cents), and either `installments` (`[{ due_on, amount }]`, adding up to the items' total) or `paid_from` (`account_id`, `settled_on`). The answer (201) is the purchase with its conta.
 
 ## States and texts
 
@@ -100,10 +98,11 @@ The body is assumed: `supplier_id`, `invoice_number`, `purchased_on`, `category_
 |---|---|
 | Submitting | "Registrando…" with `Spinner` on the button; the form disabled |
 | 422 `product_is_grain` | under that item's product: the API's message and "Use a compra de grão."; the picker is refreshed |
-| 422 `installments_total_mismatch` | under the sum line: the API's message |
+| 422 `installments_total_mismatch` ("O total das parcelas deve ser igual ao total dos itens.") | under the sum line: the API's message |
 | 422 `category_kind_mismatch` | under "Categoria": the API's message and "Escolha uma categoria de despesa." |
 | 422 `invalid` | the API's message under the field in `field` (an item's field under its row); a field not in the form goes to an `Alert` at the top, and a form with more than 8 fields also shows "Corrija os campos marcados para continuar." |
-| 404 `not_found` (supplier, product, category, or account removed) | under the field concerned: the API's message; the picker is refreshed |
+| 404 `not_found` (supplier, product, category, or account removed) | the API answers with no `field`, so the screen does not guess: an `Alert` at the top with the API's message, and the pickers are refreshed (section 9) |
+| 409 `conflict` (the category or the account was removed at the same time) | toast with the API's message; the pickers are refreshed |
 | 403 `forbidden` | `Alert` destructive at the top with the API's message |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or "os produtos", "as categorias", "as contas"); a required one keeps the button disabled, with an `Alert` info at the top |
@@ -126,5 +125,5 @@ None (no feature spec). Derived from `InputPurchase`: at least one item of a pro
 
 ## Open points
 
-- The body of the request and the quantity unit of each product (Q15, Q34) are in `design-system.md`, 14.2.
+- The quantity unit of each product comes from the product picker (Q15); the purchase's own response carries each item's `product_unit`.
 - Attaching the nota's XML or PDF belongs to `fiscal` (#11) and is not in this form: it is done from the purchase's page, in the block "Notas fiscais" (`input-purchase.md`), or from the notes list.

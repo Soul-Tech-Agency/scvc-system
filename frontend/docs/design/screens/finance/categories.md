@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/categorias` · **Layout:** App · **Users:** the owner or manager (decides the sectors the money is told by), the financial clerk; read-only for anyone with only `category:read` · **Permission to open:** owner or `category:read`; the actions need `category:create`, `category:update`, `category:delete` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Category, Category and report usecases). Patterns: `design-system.md` 6.1, 6.4, 6.5, 6.6, 6.9 (categories), 8.
+Rules: `backend/crates/finance/CLAUDE.md` (Category, Category and report usecases, Errors). Contract: `src/infra/http/category.rs` (`finance_category_*`). Patterns: `design-system.md` 6.1, 6.4, 6.5, 6.6, 6.9 (categories), 8.
 
 ## Purpose
 
@@ -90,21 +90,19 @@ When renaming, the title is "Renomear a categoria {nome}", the description "Só 
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Nome | `Input`, text, autofocus | yes | empty; the current name when renaming | "Informe o nome da categoria." · from the API when it is taken: "Já existe uma categoria com este nome." | `name` |
+| Nome | `Input`, text, autofocus, max 200 characters (the API's limit) | yes | empty; the current name when renaming | "Informe o nome da categoria." · from the API (`category_name_in_use`, 409, no `field`) when it is taken: "Já existe uma categoria com este nome nesta companhia." | `name` |
 | Tipo | `RadioGroup`: Despesa (`expense`), Receita (`income`) | yes (new only) | the filter's value when the list is filtered to one kind, else none | "Escolha se é despesa ou receita." | `kind` |
 
 `sm:max-w-md`. The footer follows 6.4. Esc and the close button close it with no question.
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Nova categoria (`category:create`) | opens the dialog; on 201 it closes, toast "Categoria cadastrada.", the list reloads | `POST /categories` with `name`, `kind` (finance, category register) |
-| Renomear | opens the dialog; on 200 it closes, toast "Alterações salvas." | `PATCH /categories/{id}` with `name` (finance, category update) |
-| Open the list; filter | changes the URL, then the query | `GET /categories?page=1&per_page=100&kind=` (finance, category list) |
-| Remover | the confirmation above | `DELETE /categories/{id}` (finance, category remove) |
+| Nova categoria (`category:create`) | opens the dialog; on 201 it closes, toast "Categoria cadastrada.", the list reloads | `POST /categories` with `name`, `kind` (`expense` or `income`) (`finance_category_register`) |
+| Renomear | opens the dialog; on 200 it closes, toast "Alterações salvas." | `PATCH /categories/{id}` with `name` only; any other field is a 400 (`finance_category_update`) |
+| Open the list; filter | changes the URL, then the query | `GET /categories?page=1&per_page=100&kind=` (`finance_category_list`; the first read creates the system categories and the suggestions) |
+| Remover | the confirmation above | `DELETE /categories/{id}` (`finance_category_remove`; 422 `system_category` or `category_in_use`) |
 
 ## States and texts
 
@@ -114,7 +112,7 @@ Routes follow the API's standard and are assumed until `openapi.json` has them.
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhuma categoria corresponde ao tipo escolhido.", button "Limpar filtros" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
-| 409 `conflict` on the name | under "Nome": the API's message when specific; with the generic one, "Já existe uma categoria com este nome." |
+| 409 `category_name_in_use` | under "Nome": the API's message, with the focus on the field. The generic 409 `conflict` (two registrations at the same time) is a toast and the person tries again |
 | Saving, removing | "Salvando…", "Cadastrando…", "Removendo…" on the buttons; the dialogs do not close until the API answers |
 | Success | the toasts above |
 
@@ -134,4 +132,4 @@ None (no feature spec). Derived from Category: a name is unique among the catego
 
 ## Open points
 
-- None beyond the assumed routes. The generated contas' categories (the four system ones) are chosen by the system; the only way to change a generated conta's category is its edit form (`title-form.md`).
+- None. The generated contas' categories (the four system ones) are chosen by the system; the only way to change a generated conta's category is its edit form (`title-form.md`).

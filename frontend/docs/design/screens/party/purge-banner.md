@@ -32,7 +32,7 @@ An `Alert` (`warning`, `role="status"`, icon `TriangleAlert`) with one sentence 
 
 ## Where the data comes from
 
-`GET /company` returns the scheduled request: `purge_at` and who asked (`requested_by`). The party module's docs name both fields, but `openapi.json` does not have them yet and the shape of the object is assumed (Q55). The shell already asks for the company; the banner reads it from the same query and adds no request of its own. The company is refreshed when the window regains focus and after any cancel, so a cancel by another owner makes the banner disappear on the next focus.
+`GET /company` (`party_company_get`) returns the scheduled request as `purge: { status: "scheduled", purge_at, requested_by, requested_by_name }`, and `purge: null` when there is none, or it is awaiting its code or canceled (an active company never shows `exporting`: the company is removed when the purge starts). The banner needs only `purge.status` and `purge.purge_at`. The shape is the API's as built (Q55 answered); `openapi.json` does not have it yet. The shell already asks for the company; the banner reads it from the same query and adds no request of its own. The company is refreshed when the window regains focus and after any cancel, so a cancel by another owner makes the banner disappear on the next focus.
 
 ## Cancelar o pedido (`ConfirmDialog`, `simple`)
 
@@ -48,8 +48,8 @@ An `Alert` (`warning`, `role="status"`, icon `TriangleAlert`) with one sentence 
 
 - Because the action is named "Cancelar pedido", the dismiss button is "Voltar" (6.5). The confirm is `default` (it undoes the destructive request; it is not destructive itself); pending "Cancelando…", both buttons disabled.
 - **Success:** toast "Pedido cancelado."; the company is read again, and the banner and the "Apagar a companhia" block of `/companhia` go away.
-- **Error:** the dialog stays open and the API's message is a toast (section 9; the module names no code for a cancel that came too late). If the 24 hours passed in the meantime, the request can no longer be canceled and the API refuses; after the toast the company is read again, so the banner or the dialog "A companhia saiu do ar" takes over.
-- Call: `POST /company/purge/cancel` (party, cancel purge; any owner, not only the one who asked). The route is in the module's docs (Routes, `POST /company/purge/cancel`, which also cancels a request still awaiting its code) and not in `openapi.json` yet (Q55).
+- **Error:** the dialog stays open and the API's message is a toast (section 9). If the 24 hours passed in the meantime, the company is already removed and the cancel is refused (403 or 404, since the active company is gone; `purge_not_cancelable` is the code of the removed-company route, `removed-companies.md`); after the toast the company is read again, so the banner or the dialog "A companhia saiu do ar" takes over. A 404 because another owner canceled first is an info toast, "Esse pedido já tinha sido cancelado.", and the banner goes away.
+- Call: `POST /company/purge/cancel` (`party_company_cancel_purge`; any owner, not only the one who asked; it also cancels a request still awaiting its code). The answer is the request, `canceled`, with `canceled_by`. The route is the module's and not in `openapi.json` yet.
 
 ## When the 24 hours end
 
@@ -108,6 +108,6 @@ From `docs/product/features/company-data-export.md`:
 
 ## Open points
 
-- The names of `purge_at` and of who asked in `GET /company` are assumed (Q55).
+- The names `purge.purge_at`, `purge.requested_by`, and `purge.requested_by_name` in `GET /company` are the API's as built (Q55 answered).
 - The banner counts the time with the device's clock; a wrong clock moves the moment the shell starts asking. The server decides when the company goes away, and the polling covers the difference.
 - The banner does not say who asked (one sentence, as the module words it). The page `company-purge.md` shows it to the owners.

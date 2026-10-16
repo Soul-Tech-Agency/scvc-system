@@ -2,7 +2,7 @@
 
 **Route:** none of its own: a `Dialog` opened from the contract's page (`contract.md`, header, "Ligações", and the row menu of a link) and from the contracts list (`contracts.md`, row menu), to create a link or to change the quantity of one · **Layout:** App · **Users:** the grain buyer, the owner or manager · **Permission:** owner or `contract_link:create` (create), `contract_link:update` (change the quantity); choosing the other contract needs `contract:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (ContractLink, Contract, Fixation, and ContractLink usecases), `docs/product/features/contract-payment-modalities.md` (AC-12 to AC-16). Patterns: `design-system.md` 6.4, 6.5, 6.12 (`ContractSelect`), 7.1, 7.2, 9.
+Rules: `backend/crates/finance/CLAUDE.md` (ContractLink, Contract, Fixation, and ContractLink usecases), `docs/product/features/contract-payment-modalities.md` (AC-12 to AC-16). Contract: `src/infra/http/contract_link.rs` (`finance_contract_link_register`, `finance_contract_link_update`, `finance_contract_link_remove`). Patterns: `design-system.md` 6.4, 6.5, 6.12 (`ContractSelect`), 7.1, 7.2, 9.
 
 ## Purpose
 
@@ -43,7 +43,7 @@ Change the quantity (opened from a link's menu): the title is "Alterar a quantid
 
 `Dialog`, `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `ContractSelect`, `QuantityInput`, `LabeledValue`, `Button` (`link`: "Usar o máximo"), `Alert`, `Spinner`.
 
-The dialog takes the contract it was opened from (its id, kind, partner, product, harvest, quantity, `uncovered`, and price) and, in edit mode, the link (its id, quantity, and the other contract).
+The dialog takes the contract it was opened from (its id, `kind`, `partner_name`, `product_name`, `harvest_name`, `quantity`, `uncovered`, `pricing`, and `price_per_sack`) and, in edit mode, the link (its id, `quantity`, and the other contract's `partner_name`, `uncovered`, and `price_per_sack`, all in the link's response). The candidates come from `GET /contracts?kind=&product_id=&harvest_id=&status=open`, whose items carry `uncovered`, `pricing`, and `price_per_sack`.
 
 ## Fields
 
@@ -61,14 +61,12 @@ The dialog takes the contract it was opened from (its id, kind, partner, product
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Ligar contratos (submit) | on 201 the dialog closes, a toast says "Contratos ligados.", and the contract's figures (covered, uncovered, margin) and its links are read again | `POST /contract-links` with `sale_contract_id`, `purchase_contract_id`, `quantity` (finance, contract link register) |
-| Salvar (edit) | on 200 the dialog closes, toast "Alterações salvas.", the figures are read again | `PATCH /contract-links/{id}` with `quantity` (finance, contract link update) |
+| Ligar contratos (submit) | on 201 the dialog closes, a toast says "Contratos ligados.", and the contract's figures (covered, uncovered, margin) and its links are read again | `POST /contract-links` with `sale_contract_id`, `purchase_contract_id`, `quantity` (grams) (`finance_contract_link_register`) |
+| Salvar (edit) | on 200 the dialog closes, toast "Alterações salvas.", the figures are read again | `PATCH /contract-links/{id}` with `quantity` only; any other field is a 400 (`finance_contract_link_update`) |
 | Cancelar, `X`, Esc | closes with no question | none |
-| Remover a ligação | the confirmation in `contract.md` | `DELETE /contract-links/{id}` |
+| Remover a ligação | the confirmation in `contract.md` | `DELETE /contract-links/{id}` (`finance_contract_link_remove`; the answer is the link without names) |
 
 ## States and texts
 
@@ -79,7 +77,8 @@ Routes follow the API's standard and are assumed until `openapi.json` has them.
 | Submitting | "Ligando…" (or "Salvando…") with `Spinner`; the fields and both buttons disabled; the dialog does not close until the API answers |
 | 422 `link_exceeds_contract` | under "Quantidade ligada": the API's message and "Livre: {x} sc."; the candidates are fetched again |
 | 422 `contracts_not_linkable` | `Alert` destructive in the dialog: the API's message ("Só é possível ligar contratos abertos do mesmo produto e da mesma safra.") and the button "Atualizar", which fetches the candidates again |
-| 409 `conflict` (the pair is already linked) | `Alert` destructive: "Estes contratos já estão ligados. Altere a quantidade da ligação que existe." with the button "Ver ligações", which closes the dialog and scrolls to the table |
+| 409 `contract_link_exists` (the pair is already linked) | `Alert` destructive: the API's message ("Esses contratos já estão ligados. Altere a quantidade da ligação.") with the button "Ver ligações", which closes the dialog and scrolls to the table |
+| 409 `conflict` (a contract changed at the same time) | `Alert` destructive: the API's message and "Atualizar", which fetches the candidates again; the typed values stay |
 | 422 `invalid` | the API's message under the field in `field` |
 | 404 `not_found` | the contract was removed: `Alert` destructive with the API's message and "Atualizar" |
 | A picker without permission | the field says "Você não tem permissão para ver os contratos."; the button stays disabled |
@@ -112,5 +111,5 @@ Story: "As an owner, I want to link purchase contracts to sale contracts, so tha
 
 ## Open points
 
-- The candidates' free quantity is the contract's `uncovered` (Q34); the preview for a price a fixar would need `effective_price` (Q42) and is not shown.
-- The body is assumed. A closed contract takes no new link (the module refuses it), so the dialog is never offered on one.
+- The candidates' free quantity is the contract's `uncovered`. `effective_price` (Q42) is now in the response, but the preview still shows a margin only when both prices are fixed: the API's margin has partial-price rules the screen does not repeat, and the contract's page shows the API's figure.
+- A closed contract takes no new link (`contract_closed`, 422), so the dialog is never offered on one.

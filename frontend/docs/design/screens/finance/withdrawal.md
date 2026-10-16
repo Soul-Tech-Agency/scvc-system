@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/retiradas/{id}` · **Layout:** App · **Users:** the office clerk and the grain buyer (set the fee, say a retirada is not charged), the owner or manager · **Permission to open:** owner or `withdrawal:read`; the actions need `withdrawal:update` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Withdrawal, Settings, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement step 4 and 5, Titles), `backend/crates/inventory/CLAUDE.md` (Reversing a movement). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
+Rules: `backend/crates/finance/CLAUDE.md` (Withdrawal, Settings, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement step 4 and 5, Titles), `backend/crates/inventory/CLAUDE.md` (Reversing a movement). Contract: `src/infra/http/withdrawal.rs` (`finance_withdrawal_get`, `finance_withdrawal_update`, `finance_withdrawal_cancel`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
 
 ## Purpose
 
@@ -85,22 +85,22 @@ One block, always first; its title is the situation's word with the hidden prefi
 
 | Label | Content | API field |
 |---|---|---|
-| Produtor | the name as a link to `/parceiros/{id}` (with `partner:read`) | `producer` |
-| Produto | the name as a link to `/estoque/produtos/{id}` (with `product:read`) | `product` |
-| Safra | the name as a link to `/estoque/safras/{id}` (with `harvest:read`), or "Sem safra" | `harvest` |
+| Produtor | the name as a link to `/parceiros/{producer_id}` (with `partner:read`); "Produtor removido" when `producer_name` is `null` | `producer_id`, `producer_name` |
+| Produto | the name as a link to `/estoque/produtos/{product_id}` (with `product:read`) | `product_id`, `product_name` |
+| Safra | the name as a link to `/estoque/safras/{harvest_id}` (with `harvest:read`), or "Sem safra" | `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos beside it | `quantity` |
 | Data | `withdrawn_on` | `withdrawn_on` |
 | Taxa | `Money` with `per="sc"`; "—" while Sem taxa | `charge.fee_per_sack` |
 | Valor | `Money` | `charge.value` |
-| Origem | "Ticket {código}" (a link with `ticket:read`) or "Saída manual" | `ticket`, `movement` |
+| Origem | "Ticket {ticket_scale_code}" (a link with `ticket:read`) or "Saída manual" (no `ticket_id`) | `ticket_id`, `ticket_scale_code` |
 
 ### No financeiro e no estoque
 
 | Label | Content | API field |
 |---|---|---|
-| Conta a receber | the description as a link to `/financeiro/contas-a-receber/{id}`, "vence em {data}", and the situation badge. "Ainda não há: ela nasce quando a taxa for definida." while Sem taxa; "Não há: a taxa é R$ 0,00." for a zero fee; "Removida." when Não cobrada | `title` |
-| Movimento | "Ver o movimento" (a link with `movement:read`) | `movement` |
-| Ticket | "Ver o ticket {código}" (a link with `ticket:read`; a grain merchant only) | `ticket` |
+| Conta a receber | the description as a link to `/financeiro/contas-a-receber/{title_id}`, "vence em {title_next_due_on}", and the situation badge. "Ainda não há: ela nasce quando a taxa for definida." while Sem taxa; "Não há: a taxa é R$ 0,00." for a zero fee; "Removida." when Não cobrada | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_has_settlements` |
+| Movimento | "Ver o movimento" (a link to `/estoque/movimentos/{movement_id}` with `movement:read`) | `movement_id` |
+| Ticket | "Ver o ticket {ticket_scale_code}" (a link to `/balanca/tickets/{ticket_id}` with `ticket:read`; a grain merchant only) | `ticket_id`, `ticket_scale_code` |
 
 ### Como corrigir
 
@@ -146,10 +146,10 @@ One block, always first; its title is the situation's word with the hidden prefi
 
 | Action | What it does | Call |
 |---|---|---|
-| Definir taxa (submit) | on 200 the dialog closes, toast "Taxa definida.", the page asks for the retirada again; the conta is made or updated by the API | `PATCH /withdrawals/{id}` with `fee_per_sack` (finance, withdrawal update; assumed body) |
+| Definir taxa (submit) | on 200 the dialog closes, toast "Taxa definida.", the page asks for the retirada again; the conta is made or updated by the API, and removed when the fee is 0 | `PATCH /withdrawals/{id}` with `fee_per_sack` (cents, 0 or more; the only field, any other is a 400) (`finance_withdrawal_update`) |
 | Cancelar, `X`, Esc | closes with no question | none |
 
-Errors: `title_has_settlements` as an `Alert` destructive inside the dialog: the API's message and the line "Estorne a baixa da conta a receber antes de mudar a taxa." with the link "Ver a conta a receber"; the rest as in section 9.
+Errors: `title_has_settlements` ("A conta já tem baixas. Estorne as baixas antes.") as an `Alert` destructive inside the dialog: the API's message and the line "Estorne a baixa da conta a receber antes de mudar a taxa." with the link "Ver a conta a receber"; `withdrawal_undone` ("Esta retirada foi cancelada ou desfeita.") as an `Alert` with "Atualizar", which reads the retirada again; 409 `conflict` as an `Alert` with "Atualizar"; the rest as in section 9.
 
 ## Não cobrar (`ConfirmDialog`, `simple`)
 
@@ -165,28 +165,26 @@ Errors: `title_has_settlements` as an `Alert` destructive inside the dialog: the
 ```
 
 - The confirm is `destructive`: "Não cobrar"; pending "Salvando…", both buttons disabled.
-- **Success:** toast "Retirada não cobrada."; the badge becomes Não cobrada. **Error:** `title_has_settlements` as an `Alert` inside the dialog, as above; the rest as in section 9.
-- Call: `POST /withdrawals/{id}/cancel` (finance, cancel withdrawal; assumed route).
+- **Success:** toast "Retirada não cobrada."; the badge becomes Não cobrada. The answer of a cancel carries every name as `null`, so the page reads the retirada again. **Error:** `title_has_settlements` and `withdrawal_undone` as an `Alert` inside the dialog, as above; the rest as in section 9.
+- Call: `POST /withdrawals/{id}/cancel` (`finance_withdrawal_cancel`; needs `withdrawal:update`).
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the retirada with its charge, conta, and movement | `GET /withdrawals/{id}` (finance, withdrawal get) |
+| Open the page | loads the retirada with its charge, conta, and movement | `GET /withdrawals/{id}` (`finance_withdrawal_get`) |
 | Definir taxa | the dialog above | `PATCH /withdrawals/{id}` |
 | Não cobrar | the confirmation above | `POST /withdrawals/{id}/cancel` |
 | Ver o ticket; Ver o movimento; Ver a conta; Ver histórico | navigate | none |
 
-## What the response must carry
+## What the response carries
 
-Designed with the recommended option of Q34.
+As built (flat names; Q34 answered):
 
-| Part | Needed |
+| Part | Fields |
 |---|---|
-| Retirada | `producer: { id, name }`, `product`, `harvest`, `quantity`, `withdrawn_on`, `status`, `ticket: { id, scale_code }` or null, `movement: { id, kind, origin }`, `charge: { fee_per_sack, value }` or null |
-| Conta | `title: { id, description, status, next_due_on, has_settlements }` or null |
+| Retirada | `id`, `movement_id`, `ticket_id`, `ticket_scale_code`, `producer_id`, `producer_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name`, `quantity`, `withdrawn_on`, `status`, `charge: { fee_per_sack, value }` or `null`, `created_at` |
+| Conta | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without one) |
 
 ## States and texts
 
@@ -216,5 +214,4 @@ None (no feature spec). Derived from `Withdrawal`: `charge` starts as the defaul
 
 ## Open points
 
-- Names, the charge, and the conta (Q34), and a conta kept by an undone retirada (Q38) are in `design-system.md`, 14.2.
-- The body of `PATCH /withdrawals/{id}` and the route of the cancel are assumed.
+- Names, the charge, and the conta (Q34) are answered by the API as built. A conta kept by an undone retirada (Q38) is open in `design-system.md`, 14.2.

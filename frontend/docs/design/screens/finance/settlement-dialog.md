@@ -2,7 +2,7 @@
 
 **Route:** none of its own: a `Dialog` opened from the lists of contas (`titles.md`, row menu) and from the conta's page (`title.md`, header and parcelas table), and a `ConfirmDialog` for the estorno, opened from the baixas table of the conta · **Layout:** App · **Users:** the financial clerk, the owner · **Permission:** owner or `settlement:create` (dar baixa), owner or `settlement:delete` (estornar); choosing the account also needs `account:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Settlement, Transaction, Installment, Settlement usecases, Concurrency in `backend/CLAUDE.md`). Patterns: `design-system.md` 6.4, 6.5, 6.12 (finance pickers), 7.1, 7.5, 9.
+Rules: `backend/crates/finance/CLAUDE.md` (Settlement, Transaction, Installment, Settlement usecases, Errors, Concurrency in `backend/CLAUDE.md`). Contract: `src/infra/http/settlement.rs` (`finance_settlement_register`, `finance_settlement_remove`). Patterns: `design-system.md` 6.4, 6.5, 6.12 (finance pickers), 7.1, 7.5, 9.
 
 ## Purpose
 
@@ -72,7 +72,7 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 |---|---|---|---|---|---|
 | Parcela | `Select` of the parcelas not settled: "{n} · vence {data} · falta {valor}" | yes | the parcela the button came from, else the next one open | "Escolha a parcela." | `installment_number` |
 | Pagar com a conta (a receber: Receber na conta) | `AccountSelect` | yes | the only account, when there is one; else empty | "Escolha a conta." · from the API when the account was removed: its message | `account_id` |
-| Valor pago (a receber: Valor recebido) | `MoneyInput` | yes | what the chosen parcela still owes | "Informe o valor." · "Informe um valor maior que zero." · "O valor não pode passar do que falta: R$ 10.980,00." | `amount` |
+| Valor pago (a receber: Valor recebido) | `MoneyInput` | yes | what the chosen parcela still owes | "Informe o valor." · "Informe um valor maior que zero." · "O valor não pode passar do que falta: R$ 10.980,00." (the screen's own check; the API's `settlement_exceeds_installment`, "O valor passa do que falta pagar desta parcela.", lands under the same field when the parcela changed meanwhile) | `amount` |
 | Data da baixa | `DateInput` | yes | today | "Informe a data da baixa." · "Data inválida. Use dd/mm/aaaa." · from the API: a date before the account's opening is refused ("A data não pode ser antes da abertura da conta.") | `settled_on` |
 | Juros e multa | `MoneyInput`, zero allowed | no | R$ 0,00 | — | `interest` |
 | Desconto | `MoneyInput`, zero allowed | no | R$ 0,00 | — | `discount` |
@@ -86,13 +86,11 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Dar baixa (submit) | on 201 the dialog closes, a toast says "Baixa registrada.", and the conta and the lists are read again. If this was the last parcela, the conta becomes Paga or Recebida (and leaves the default list "Em aberto") | `POST /settlements` with `title_id`, `installment_number`, `account_id`, `amount`, `interest`, `discount`, `settled_on`, and the conta's `version` (finance, settlement register) |
+| Dar baixa (submit) | on 201 the dialog closes, a toast says "Baixa registrada.", and the conta and the lists are read again. If this was the last parcela, the conta becomes Paga or Recebida (and leaves the default list "Em aberto") | `POST /settlements` with `title_id`, `installment_number`, `account_id`, `amount`, `interest` and `discount` (both default to 0 when left out; the screen sends them), `settled_on` (`yyyy-MM-dd`), and the conta's `version` (optional in the API; the screen always sends it). The answer is the baixa (`net` is what moved in the account) (`finance_settlement_register`) |
 | Cancelar, `X`, Esc | closes with no question (the values can be typed again) | none |
-| Estornar (in the baixas table) | opens the confirmation below | `DELETE /settlements/{id}` (finance, settlement remove) |
+| Estornar (in the baixas table) | opens the confirmation below | `DELETE /settlements/{id}` (`finance_settlement_remove`; 200 with the baixa removed; 404 when it is already gone; 409 `conflict` when the conta changed at the same time) |
 
 ### Estornar a baixa (`ConfirmDialog`, `simple`)
 
@@ -110,7 +108,7 @@ Routes follow the API's standard and are assumed until `openapi.json` has them.
 - The body names the account and the parcela and, when the conta came from an operation that was undone (Desfeita), adds: "Depois do estorno, a conta fica em aberto." (nothing more is promised, Q38).
 - The confirm is `destructive`: "Estornar baixa"; pending "Estornando…", both buttons disabled. The dialog does not close until the API answers.
 - **Success:** toast "Baixa estornada."; the conta page reloads; the parcela shows its new situation. Focus goes to the "Baixas" heading.
-- **Error:** a 404 (someone estornou first) closes the dialog with the toast "Essa baixa não existe mais." and reloads the conta; any other error is a toast with the API's message, and the dialog stays open (section 9).
+- **Error:** a 404 (someone estornou first) closes the dialog with the toast "Essa baixa não existe mais." and reloads the conta; a 409 `conflict` (the conta changed at the same time) is an `Alert` inside the dialog with the API's message and "Atualizar"; any other error is a toast with the API's message, and the dialog stays open (section 9). A baixa that came from a conta can be estornada only from the conta: the lançamento it made cannot be removed on its own (`transaction_from_settlement`, `transactions.md`).
 - A reason is not asked, because the API takes none (Q39).
 
 ## States and texts
@@ -120,8 +118,8 @@ Routes follow the API's standard and are assumed until `openapi.json` has them.
 | Ready | as in the layout, with the focus as said above |
 | Submitting | "Dando baixa…" with `Spinner` on the button; the fields and both buttons disabled; the dialog does not close until the API answers |
 | 422 `invalid` | the API's message under the field in `field` (`amount` under the value, `settled_on` under the date, `interest` or `discount` under theirs, which opens the block); a field not in the form goes to an `Alert` at the top of the dialog |
-| 422 `installment_settled` or the like (the parcela was settled by someone else) | `Alert` destructive: the API's message and the button "Atualizar", which reloads the conta; the confirm stays disabled |
-| 409 `conflict` | `Alert` destructive: "Esta conta foi alterada por outra pessoa. Atualize e tente de novo." with "Atualizar" |
+| 422 `settlement_exceeds_installment` ("O valor passa do que falta pagar desta parcela.") | under "Valor pago" (it has no `field`), and the conta is read again so "falta" is right; the person fixes the value |
+| 409 `conflict` (the conta changed since `version`, or at the same time) | `Alert` destructive: "Esta conta foi alterada por outra pessoa. Atualize e tente de novo." with "Atualizar", which reloads the conta |
 | 404 `not_found` | the conta or the account was removed: the dialog closes; on the conta's page the not-found state of 6.7 applies |
 | 403 `forbidden` | `Alert` destructive with the API's message; the member's permissions are refreshed (section 8) |
 | Network failure | `Alert` destructive "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
@@ -143,6 +141,5 @@ None (no feature spec). Derived from Settlement: a baixa belongs to one parcela 
 
 ## Open points
 
-- The body of `POST /settlements` and the `version` are assumed (Q36 lists the assumed names); confirm in `openapi.json`.
-- The code of the error "the parcela is already settled" is not in the docs; the dialog treats any 422 that names no field of the form as an `Alert` with "Atualizar".
+- The module has no code for "the parcela is already settled": a baixa on a parcela that someone else settled meanwhile comes back as `settlement_exceeds_installment` (nothing is left to owe), which the dialog handles as above.
 - A reason for the estorno (Q39) and the effect on a conta kept by an undone operation (Q38) are in `design-system.md`, 14.2.

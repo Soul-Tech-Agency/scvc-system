@@ -2,7 +2,7 @@
 
 **Route:** none of its own: a `Dialog` opened from the contract's page (`contract.md`, header and "Fixações") and from the contracts list (`contracts.md`, row menu), only for a **sale contract a fixar** that is open · **Layout:** App · **Users:** the grain buyer and the office clerk · **Permission:** owner or `fixation:create` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Contract, Fixation, Contract, Fixation, and ContractLink usecases), `docs/product/features/contract-payment-modalities.md` (AC-9, AC-10), `backend/crates/finance/docs/stock-and-pricing.md` (Items, Later, Titles). Patterns: `design-system.md` 6.4, 7.1, 7.2, 7.5, 9.
+Rules: `backend/crates/finance/CLAUDE.md` (Contract, Fixation, Contract, Fixation, and ContractLink usecases), `docs/product/features/contract-payment-modalities.md` (AC-9, AC-10), `backend/crates/finance/docs/stock-and-pricing.md` (Items, Later, Titles). Contract: `src/infra/http/fixation.rs` (`finance_fixation_register`). Patterns: `design-system.md` 6.4, 7.1, 7.2, 7.5, 9.
 
 ## Purpose
 
@@ -55,7 +55,7 @@ sequenceDiagram
 
 `Dialog`, `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `QuantityInput`, `MoneyInput`, `DateInput`, `Button` (`link`: "Usar o que falta"), `Alert`, `Spinner`.
 
-The dialog takes the contract (its id, partner, product, harvest, quantity, `fixed`, `unpriced_delivered` when the API has it, and the payment).
+The dialog takes the contract (its id, `partner_name`, `product_name`, `harvest_name`, `quantity`, `fixed`, `unpriced_delivered`, and the payment fields), all from the contract's own response.
 
 ## Fields
 
@@ -68,7 +68,7 @@ The dialog takes the contract (its id, partner, product, harvest, quantity, `fix
 **The info line** (an `Alert`, info, `role="status"`, updated politely at most once per second) is worked out on the screen from what it knows; the API does the pricing and the receivable and has the last word.
 
 - **Valor da fixação:** `valueOf(quantity, price)` (7.1), "R$ 130.000,00".
-- **What it prices now:** with `unpriced_delivered` in the response (Q42): "Hoje há {x} sc entregues sem preço: {valor} viram uma conta a receber…", where the value is the smaller of the fixation's quantity and `unpriced_delivered`, at the typed price. Without it the line says "As entregas já feitas e ainda sem preço, da mais antiga à mais nova, recebem este preço e viram uma conta a receber."
+- **What it prices now:** with `unpriced_delivered` (the contract's response, Q42): "Hoje há {x} sc entregues sem preço: {valor} viram uma conta a receber…", where the value is the smaller of the fixation's quantity and `unpriced_delivered`, at the typed price. When `unpriced_delivered` is `null` (it is only given for a sale contract a fixar, which is the only contract this dialog opens on, so this is a defect) the line says "As entregas já feitas e ainda sem preço, da mais antiga à mais nova, recebem este preço e viram uma conta a receber."
 - **When it falls due,** from the contract's payment (the table in `contract-form.md`): por fixação, the date of the fixation plus the contract's days; sobre rodas, the date of the fixation; a prazo, the date plus the days, or the contract's fixed date and never before the fixation (Q40). The line gives the date: "…que vence 10 dias depois da fixação (20/03/2026)."
 - **What is left over:** "As próximas entregas usam o que sobrar desta fixação." It is always said, because the second half of the story (AC-9: "a later delivery of 400 sacas raises that receivable") is the one nobody expects.
 - If nothing was delivered yet, the line says "Ainda não há entregas sem preço. A conta a receber nasce quando as próximas entregas usarem esta fixação."
@@ -77,11 +77,9 @@ The dialog takes the contract (its id, partner, product, harvest, quantity, `fix
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Registrar fixação (submit) | on 201 the dialog closes, a toast says "Fixação registrada.", and the contract, its fixations, and its deliveries are read again | `POST /fixations` with `contract_id`, `quantity`, `price_per_sack`, `fixed_on` (finance, fixation register) |
+| Registrar fixação (submit) | on 201 the dialog closes, a toast says "Fixação registrada.", and the contract, its fixations, and its deliveries are read again. The answer is the fixation with `used_quantity`, `free_quantity`, and its receivable (`receivable_id`, `receivable_amount`, `receivable_status`, `null` when no sale was waiting) | `POST /fixations` with `contract_id`, `quantity` (grams), `price_per_sack` (cents), `fixed_on` (`yyyy-MM-dd`) (`finance_fixation_register`) |
 | Cancelar, `X`, Esc | closes with no question (the values can be typed again) | none |
 
 ## States and texts
@@ -92,8 +90,9 @@ Routes follow the API's standard and are assumed until `openapi.json` has them.
 | Submitting | "Registrando…" with `Spinner`; the fields and both buttons disabled; the dialog does not close until the API answers |
 | 422 `fixation_exceeds_contract` | under "Quantidade fixada": the API's message and "Falta fixar {x} sc." |
 | 422 `invalid` | the API's message under the field in `field`; a field not in the form goes to an `Alert` at the top of the dialog |
-| 422 because the contract is closed, or 404 because it was removed | `Alert` destructive: the API's message and the button "Atualizar", which reloads the contract; the confirm stays disabled |
-| 422 `fixation_not_allowed` | not expected (the dialog is never offered on a purchase contract); if it appears, `Alert` destructive with the API's message |
+| 422 `contract_closed` ("O contrato está encerrado e não recebe novas entregas, fixações ou ligações."), or 404 `not_found` because the contract was removed | `Alert` destructive: the API's message and the button "Atualizar", which reloads the contract; the confirm stays disabled |
+| 422 `fixation_not_allowed` | not expected (the dialog is never offered on a purchase contract or a fixed one); if it appears, `Alert` destructive with the API's message |
+| 409 `conflict` (the contract or a sale changed at the same time) | `Alert` destructive: the API's message and "Atualizar"; the typed values stay |
 | 403 `forbidden` | `Alert` destructive with the API's message; the member's permissions are refreshed (section 8) |
 | Network failure | `Alert` destructive "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | Success | the dialog closes and the toast "Fixação registrada." |
@@ -122,5 +121,5 @@ Fixation rules: the sum of a contract's fixations never exceeds its quantity (`f
 
 ## Open points
 
-- `unpriced_delivered` (Q42) makes the line exact; the due date when a fixed date has passed (Q40) is previewed as the default of that question.
-- The body is assumed. A fixation removed later (`contract.md`) takes its receivable with it, and only while no sale uses it.
+- `unpriced_delivered` (Q42, answered) makes the line exact; the due date when a fixed date has passed (Q40) is previewed as the default of that question.
+- A fixation removed later (`contract.md`) takes its receivable with it, and only while no sale uses it.

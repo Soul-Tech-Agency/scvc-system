@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/contratos` · **Layout:** App · **Users:** the grain buyer and the office clerk (what was agreed, what is missing), the owner or manager (what is covered and what the margin is); read-only for anyone with only `contract:read` · **Permission to open:** owner or `contract:read`; the actions need `contract:create`, `contract:update`, `contract:delete`, `fixation:create`, `purchase:create`, `contract_link:create` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Contract, Fixation, ContractLink, Contract, Fixation, and ContractLink usecases), `docs/product/features/contract-payment-modalities.md`, `backend/crates/finance/docs/stock-and-pricing.md` (Pricing, Titles). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.9 (contracts), 6.12, 7.1, 7.2, 8.
+Rules: `backend/crates/finance/CLAUDE.md` (Contract, Fixation, ContractLink, Contract, Fixation, and ContractLink usecases), `docs/product/features/contract-payment-modalities.md`, `backend/crates/finance/docs/stock-and-pricing.md` (Pricing, Titles). Contract: `src/infra/http/contract.rs` (`finance_contract_*`). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.9 (contracts), 6.12, 7.1, 7.2, 7.12, 8.
 
 ## Purpose
 
@@ -39,7 +39,7 @@ Desktop:
 
 The first column has two lines: the partner's name as the link to the contract, and below it the kind badge (Compra or Venda) with "{produto} · {safra}" in `text-muted-foreground`. "Preço" has the price per saca ("R$ 65,00 / sc") or the badge "A fixar" (with, for a purchase contract, "Lousa + R$ 1,00 / sc" under it); below it the payment in short form (told in `contract-form.md`, "How the payment is told"). "Entregue" is "{entregue} de {quantidade} sc" with a `Progress` bar under it (decoration; the numbers are the information); for a contract a fixar it adds the line "Fixado {x} sc". "Cobertura" is, for a sale contract, "Coberto {x} sc de {quantidade} sc"; for a purchase contract, "Com destino {x} sc de {quantidade} sc" (the module's word for a purchase contract is "sem destino" for what is not linked). "Margem" is the margin per saca with the total under it, and a mark when it is partial or there is none (below).
 
-**The margin cell** by case (`ContractLink`): nothing linked: "—". Linked and priced on both sides: "R$ 5,00 / sc" over "R$ 2.500,00 no total". A side only partly priced: the same figures with the badge **Parcial** (`warning`), whose `title` says "A margem usa só a parte que já tem preço." A side with nothing priced: the badge **Preço a fixar** (`info`) and no number.
+**The margin cell** by case (`ContractLink`), decided from the figures of the response: nothing linked (`covered` is 0): "—". Linked and priced on both sides (`margin_per_sack` has a value, `margin_partial` is false): "R$ 5,00 / sc" over "R$ 2.500,00 no total". A side only partly priced (`margin_partial` is true): the same figures with the badge **Parcial** (`warning`), whose `title` says "A margem usa só a parte que já tem preço." Something linked and `margin_per_sack` is `null` (a side with nothing priced): the badge **Preço a fixar** (`info`) and no number. When `margin_total` is `null` and `margin_per_sack` has a value, the quantities are too large for the total to be computed: the per-saca figure shows as usual and the total line reads **Valor muito grande** (7.12), whose tooltip says "O total passa do que o sistema consegue calcular. A margem por saca está certa."
 
 Phone (360 px): the six filters are in a "Filtros" sheet except "Situação", which stays inline; each contract is a list item:
 
@@ -65,7 +65,7 @@ The default view is the **open contracts**, newest first, 20 per page. Closed co
 
 | Control | Label (the closed control says it) | Options | URL | API parameter |
 |---|---|---|---|---|
-| Situação | "Situação: Abertos" | Abertos (`open`, default); Encerrados (`closed`); Todos | `situacao` (`open`, `closed`, `todos`) | `status` (assumed, Q36) |
+| Situação | "Situação: Abertos" | Abertos (`open`, default); Encerrados (`closed`); Todos | `situacao` (`open`, `closed`, `todos`; "Todos" sends no `status`) | `status` (`open` or `closed`) |
 | Tipo | "Tipo: Todos" | Todos; Compra (`purchase`); Venda (`sale`) | `tipo` | `kind` |
 | Safra | "Safra: Todas" | `HarvestSelect` of any crop, first option "Todas as safras" | `safra` (the id) | `harvest_id` |
 | Produto | "Produto: Todos" | `ProductCombobox` limited to grain, first option "Todos os produtos" | `produto` (the id) | `product_id` |
@@ -78,15 +78,15 @@ A change in any filter goes back to page 1. "Limpar filtros" puts the situation 
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Contrato | the partner's name as a link to `/comercial/contratos/{id}`; below it the kind badge and "{produto} · {safra}" | left | `partner.name`, `kind`, `product.name`, `harvest.name` |
+| Contrato | the partner's name as a link to `/comercial/contratos/{id}` ("Parceiro removido" when `partner_name` is `null`); below it the kind badge and "{produto} · {safra}" | left | `partner_name`, `kind`, `product_name`, `harvest_name` |
 | Preço | "R$ 65,00 / sc", or the badge "A fixar" with "Lousa + R$ 1,00 / sc" for a purchase; below it the payment in short form | left | `pricing`, `price_per_sack`, `premium`, `payment_modality`, `payment_term_days`, `payment_due_on` |
 | Entregue | `Quantity` in sacas over the contract's quantity, a `Progress` bar, and "Fixado {x} sc" for a contract a fixar | right, `tabular-nums` | `delivered`, `quantity`, `fixed` |
 | Cobertura | "Coberto" or "Com destino" in sacas, over the quantity | right, `tabular-nums` | `covered`, `quantity` |
 | Margem | as described above | right, `tabular-nums` | `margin_per_sack`, `margin_total`, `margin_partial` |
-| Situação | the badge Aberto or Encerrado | left | `closed_at` |
+| Situação | the badge Aberto or Encerrado | left | `status` (`open`, `closed`) |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
-Quantities are in sacas with the kilos in the `title` of the cell (7.2, finance). The order is the API's; it is not given in the docs and is assumed to be `created_at DESC, id DESC`.
+Quantities are in sacas with the kilos in the `title` of the cell (7.2, finance). The order is the API's: latest first (`created_at DESC, id DESC`).
 
 ## Row actions
 
@@ -105,28 +105,28 @@ Each item shows only when the member may do it and the contract allows it. The m
 
 **Encerrar confirmation (`simple`):** title "Encerrar o contrato de {compra|venda} com {parceiro}?"; text "Ele não recebe mais entregas, fixações nem ligações. O que já foi feito e as ligações continuam no histórico. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Encerrar contrato". Success: toast "Contrato encerrado." and the list reloads.
 
-**Remover confirmation (`simple`):** title "Remover o contrato de {compra|venda} com {parceiro}?"; text "Ele sai da lista de contratos, e as ligações dele também. Só é possível sem entregas nem fixações. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Contrato removido." If the API refuses (a contract with entregas or fixações; the module names no code for it), its message shows in a toast and the dialog stays open (section 9).
+**Remover confirmation (`simple`):** title "Remover o contrato de {compra|venda} com {parceiro}?"; text "Ele sai da lista de contratos, e as ligações dele também. Só é possível sem entregas nem fixações. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Contrato removido." If the API refuses with `contract_in_use` ("O contrato já tem compras, vendas ou fixações e não pode ser removido."), its message shows in an `Alert` inside the dialog and the dialog stays open; any other error is a toast (section 9).
 
 ## Actions
-
-Routes follow the API's standard and are assumed until `openapi.json` has them.
 
 | Action | What it does | Call |
 |---|---|---|
 | Novo contrato (`contract:create`) | goes to `/comercial/contratos/novo` | none |
-| Open the list; filter; page | changes the URL, then the query | `GET /contracts?page=&per_page=&kind=&partner_id=&product_id=&harvest_id=&payment_modality=&status=` (finance, contract list) |
-| Encerrar contrato | the confirmation above | `POST /contracts/{id}/close` (finance, close contract) |
-| Remover | the confirmation above | `DELETE /contracts/{id}` (finance, contract remove) |
+| Open the list; filter; page | changes the URL, then the query | `GET /contracts?page=&per_page=&kind=&partner_id=&product_id=&harvest_id=&payment_modality=&status=` (`finance_contract_list`) |
+| Encerrar contrato | the confirmation above | `POST /contracts/{id}/close` (`finance_contract_close`; closing a closed contract changes nothing) |
+| Remover | the confirmation above | `DELETE /contracts/{id}` (`finance_contract_remove`; the contract's links go with it) |
 | Limpar filtros | as above | same list call |
 
-## What the response must carry
+## What the response carries
 
-Designed with the recommended option of Q34 and Q42.
+As built (Q34 and Q42 answered, flat names):
 
-| Part | Needed |
+| Part | Fields |
 |---|---|
-| Contract | `kind`, `partner: { id, name }`, `product: { id, name, category, subcategory, unit }`, `harvest: { id, name }`, `quantity`, `pricing`, `price_per_sack`, `premium`, `payment_modality`, `payment_term_days`, `payment_due_on`, `delivery_from`, `delivery_until`, `notes`, `closed_at` |
-| Computed | `delivered`, `fixed`, `covered`, `uncovered`, `average_linked_price`, `margin_per_sack`, `margin_total`, `margin_partial`; with Q42, `effective_price` and `unpriced_delivered` |
+| Contract | `id`, `kind`, `partner_id`, `partner_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name`, `quantity`, `pricing`, `price_per_sack`, `premium`, `payment_modality`, `payment_term_days`, `payment_due_on`, `delivery_from`, `delivery_until`, `notes`, `status`, `closed_at`, `created_at`, `deleted_at` |
+| Computed | `delivered`, `fixed`, `covered`, `uncovered`, `effective_price`, `unpriced_delivered`, `average_linked_price`, `margin_per_sack`, `margin_total`, `margin_partial` |
+
+The product's category, sub-item, and unit are not in the response (`product_name` only). A contract is always for a grain, so the screens write its quantities in sacas and kilos and need nothing more.
 
 ## States and texts
 
@@ -165,6 +165,6 @@ The rest of the contract ACs are in `contract.md`, `contract-form.md`, `fixation
 
 ## Open points
 
-- Names and the computed figures (Q34, Q42), the list's order, and the `status` parameter (Q36) are in `design-system.md`, 14.2.
+- Names, the computed figures, the order, and the `status` parameter are answered by the API as built (`design-system.md`, 14.1: Q34, Q36, Q42).
 - A contract number (Q43) would be the natural first column's second line; not designed.
 - A position per harvest (bought, sold, uncovered, in stock) is backlog #21 and is not designed.

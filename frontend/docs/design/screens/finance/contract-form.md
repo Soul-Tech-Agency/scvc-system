@@ -2,7 +2,7 @@
 
 **Routes:** `/comercial/contratos/novo` (register; optional `tipo`, `parceiro`, `produto`, `safra` in the URL) and `/comercial/contratos/{id}/editar` (edit) · **Layout:** App · **Users:** the grain buyer and the office clerk, the owner · **Permission to open:** owner or `contract:create` (new), `contract:update` (edit); choosing partners, products, and harvests needs `partner:read`, `product:read`, and `harvest:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Contract, Value objects: Pricing and PaymentModality, Contract usecases), `docs/product/features/contract-payment-modalities.md` (How each combination works; AC-1 to AC-3, AC-11), `backend/crates/finance/docs/stock-and-pricing.md` (Titles). Patterns: `design-system.md` 6.3, 6.12, 7.1, 7.2, 7.5, 8, 9.
+Rules: `backend/crates/finance/CLAUDE.md` (Contract, Value objects: Pricing and PaymentModality, Contract usecases), `docs/product/features/contract-payment-modalities.md` (How each combination works; AC-1 to AC-3, AC-11), `backend/crates/finance/docs/stock-and-pricing.md` (Titles). Contract: `src/infra/http/contract.rs` (`finance_contract_register`, `finance_contract_update`). Patterns: `design-system.md` 6.3, 6.12, 7.1, 7.2, 7.5, 8, 9.
 
 ## Purpose
 
@@ -146,8 +146,9 @@ The API lets some things change only while nothing happened to the contract. The
 | Part | Editable when | Locked text |
 |---|---|---|
 | Tipo, parceiro, produto | never | "Não podem mudar depois do cadastro." |
-| Safra, preço, adicional, modalidade | no delivery, no fixation, and no link yet (`delivered`, `fixed`, and `covered` are zero) | "Já há entregas, fixações ou ligações neste contrato." (the link case is a precaution of the screen, see Open points) |
-| Quantidade | always, not below the largest of delivered, fixed, and covered | the helper under the field: "Pelo menos {x} sc." |
+| Preço, adicional, modalidade | no delivery and no fixation yet (`delivered` and `fixed` are zero); the API refuses otherwise with `contract_in_use` | "Já há entregas ou fixações neste contrato." |
+| Safra | no delivery and no fixation (as above) **and no link** (`covered` is zero); the API refuses a link with `contract_linked` ("A safra não pode mudar enquanto o contrato tem ligações com outros contratos.") | "Já há entregas, fixações ou ligações neste contrato." |
+| Quantidade | always, not below the largest of delivered, fixed, and covered (the API: `contract_quantity_below_used`) | the helper under the field: "Pelo menos {x} sc." |
 | Prazo (dias ou data) | always; it applies to the compras and vendas from then on | the helper: "Vale para as compras e vendas daqui em diante. As que já existem mantêm o vencimento." |
 | Entrega, observações | always | — |
 
@@ -155,15 +156,13 @@ A closed contract opens read-only with an `Alert` (info): "Este contrato foi enc
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Cadastrar contrato (submit; Enter) | on 201: toast "Contrato cadastrado.", goes to the contract's page | `POST /contracts` (finance, contract register) |
-| Salvar (edit) | sends only what changed; toast "Alterações salvas."; back to the contract's page | `PATCH /contracts/{id}` (finance, contract update) |
+| Cadastrar contrato (submit; Enter) | on 201: toast "Contrato cadastrado.", goes to the contract's page | `POST /contracts` (`finance_contract_register`) |
+| Salvar (edit) | sends only what changed; toast "Alterações salvas."; back to the contract's page | `PATCH /contracts/{id}` (`finance_contract_update`) |
 | Cancelar | back to `/comercial/contratos` (new) or to the contract (edit); with unsaved changes, asks "Descartar as alterações?" | none |
 
-The body is assumed: `kind`, `partner_id`, `product_id`, `harvest_id`, `quantity`, `pricing`, `price_per_sack` (only for `fixed`), `premium` (only for a compra a fixar), `payment_modality`, `payment_term_days` or `payment_due_on`, `delivery_from`, `delivery_until`, `notes`.
+The register body is `kind` (`purchase`, `sale`), `partner_id`, `product_id`, `harvest_id` (optional in the schema, required by the rules: a missing one is a 422 `invalid`), `quantity` (grams), `pricing` (`fixed`, `to_be_fixed`), `price_per_sack` (only for `fixed`), `premium` (only for a compra a fixar), `payment_modality`, `payment_term_days` or `payment_due_on` (exactly one for `term`; `payment_term_days` alone for `on_fixation`; neither for `on_delivery`), `delivery_from` and `delivery_until` (`yyyy-MM-dd`), and `notes`. The update body carries only what changes, and `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`; the form sends `null` for the days when the person switches "A prazo" from days to a date (and the other way), and for the notes when the field is emptied. An unknown field is a 400.
 
 ## States and texts
 
@@ -173,8 +172,9 @@ The body is assumed: `kind`, `partner_id`, `product_id`, `harvest_id`, `quantity
 | Submitting | "Cadastrando…" or "Salvando…" on the button; the form disabled |
 | 422 `invalid` | the API's message under the field in `field` (`payment_modality` under the modality; a combination the form lets through goes there); a field not in the form goes to an `Alert` at the top (the form has more than 8 fields, so the top summary of 6.3 also shows: "Corrija os campos marcados para continuar.") |
 | 422 `harvest_crop_mismatch`, `product_not_grain` | under "Safra" and "Produto": the API's message with the line given above; the pickers are refreshed |
-| 404 `not_found` (partner, product, or harvest removed) | under the field concerned: the API's message; the picker is refreshed |
-| 422 on a locked part (the contract got an entrega meanwhile) | `Alert` destructive at the top with the API's message and "Atualizar", which reloads the contract |
+| 404 `not_found` (partner, product, or harvest removed) | the API answers with no `field`, so the screen does not guess: an `Alert` at the top with the API's message, and the pickers are refreshed (section 9) |
+| 422 `contract_in_use`, `contract_linked`, `contract_quantity_below_used` (the contract got an entrega, a fixação, or a link meanwhile) | `Alert` destructive at the top with the API's message and "Atualizar", which reloads the contract; `contract_quantity_below_used` goes under "Quantidade" |
+| 409 `conflict` (the contract changed or got an allocation at the same time) | the same `Alert` with "Atualizar" |
 | Not found (edit) | the not-found state (6.7), "Voltar para contratos" |
 | Read-only (edit without `contract:update`, or a closed contract) | the fields as `LabeledValue`s, no buttons except "Voltar", and the `Alert` above |
 | A picker without permission | "Você não tem permissão para ver os produtos." (or "os parceiros", "as safras"); a required one keeps the button disabled with an `Alert` info at the top |
@@ -208,6 +208,5 @@ Stories: "As a grain buyer, I want to register a purchase or sale contract with 
 ## Open points
 
 - A contract number or reference (Q43), the due date when a fixed date has passed (Q40), and a quantity above the contract (Q45) are in `design-system.md`, 14.2.
-- The harvest is also locked while the contract has links (`covered` above zero). The docs lock it only for allocations and fixations; but a link needs both contracts in the same harvest, so changing it would break the link. This is a precaution, not a rule: confirm with the backend.
+- The harvest is locked while the contract has links: the API's rule (`contract_linked`), no longer a precaution of the screen. The price, the adicional, and the modality are **not** locked by a link, only by a delivery or a fixation.
 - Whether a closed contract can have its notes edited is not in the docs; the form opens it read-only.
-- The body of the request is assumed.

@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/regras/nova` (with `operacao`, `perfil`, and `destino` to start from a cell of the grid) and `/fiscal/regras/{id}` · **Layout:** App · **Users:** the owner, with the accountant at his side · **Permission to open:** owner or `tax_rule:create` (new) and `tax_rule:update` (edit); with only `tax_rule:read` the same page is read-only; the profile field needs `tax_profile:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (TaxRule, CustomerTaxProfile, Choosing a note's tax rule, Usecases: tax rule register / update / get; Pending 1). Feature: `docs/product/features/tax-rules.md` (AC-5 to AC-8). Patterns: `design-system.md` 3.5 (Form), 6.3, 6.5, 6.12 (fiscal pickers), 7.11, 9.
+Rules: `backend/crates/fiscal/CLAUDE.md` (TaxRule, CustomerTaxProfile, Choosing a note's tax rule, Usecases: tax rule register / update / get; Routes; Errors; Pending 1). Contract: `src/infra/http/tax_rule.rs` (`fiscal_tax_rule_register`, `fiscal_tax_rule_update`, `fiscal_tax_rule_get`). Feature: `docs/product/features/tax-rules.md` (AC-5 to AC-8). Patterns: `design-system.md` 3.5 (Form), 6.3, 6.5, 6.12 (fiscal pickers), 7.11, 9.
 
 ## Purpose
 
@@ -64,11 +64,11 @@ The form is short on purpose: the scope first, then what the accountant dictates
 | Tipo de cliente | `TaxProfileSelect`: the company's profiles by name, with "Do sistema" beside the three the system derives | yes | `perfil` of the URL; none otherwise | "Escolha o tipo de cliente." | `profile_id` |
 | Destino | `RadioGroup`: Dentro do estado (`in_state`), Fora do estado (`out_of_state`) | yes | `destino` of the URL; none otherwise | "Escolha o destino." | `destination` |
 | NCM (opcional) | `NcmInput` (7.11): 8 digits shown as `0000.00.00` | no | empty | "NCM inválido. Use 8 números." | `ncm` |
-| Nome da regra | text | yes | filled by the scope while the person has not typed in it: "{Operação} a {tipo de cliente em minúsculas} {dentro do estado / fora do estado}", with "de {NCM}" before "a" when there is an NCM ("Venda a produtor rural dentro do estado") | "Informe o nome da regra." · when taken: "Já existe uma regra com este nome." | `name` |
-| Natureza da operação | text | yes | empty | "Informe a natureza da operação." | `nature` |
+| Nome da regra | text, max 200 characters (the API's limit) | yes | filled by the scope while the person has not typed in it: "{Operação} a {tipo de cliente em minúsculas} {dentro do estado / fora do estado}", with "de {NCM}" before "a" when there is an NCM ("Venda a produtor rural dentro do estado") | "Informe o nome da regra." · when taken (`tax_rule_name_in_use`, 409): "Já existe uma regra fiscal com este nome nesta companhia." | `name` |
+| Natureza da operação | text, max 60 characters (the NF-e's limit, which the API enforces) | yes | empty | "Informe a natureza da operação." | `nature` |
 | CFOP | text, `inputMode="numeric"`, 4 digits, `max-w-32` | yes | empty | "Informe o CFOP com 4 números." | `cfop` |
-| Texto legal da nota (opcional) | `Textarea`, 3 rows | no | empty | — | `additional_info` |
-| Tributos | `TaxRuleTaxesFields`: one `FieldSet` each for ICMS (with the deferral), PIS, COFINS, and IBS and CBS (with their classification); the CST or CSOSN, the rates | as the accountant says | — | to be specified | `taxes` (JSON; its shape is Pending 1) |
+| Texto legal da nota (opcional) | `Textarea`, 3 rows, max 5.000 characters (the NF-e's limit for the additional information); emptying it on an edit sends `null`, which clears it | no | empty | — | `additional_info` |
+| Tributos | `TaxRuleTaxesFields`: one `FieldSet` each for ICMS (with the deferral), PIS, COFINS, and IBS and CBS (with their classification); the CST or CSOSN, the rates | as the accountant says | — | to be specified | `taxes`: a JSON **object**, required in the register body, kept as given (up to 16 KB); its fields are Pending 1 |
 
 - **Starting from a cell** of the grid fills the operation, the profile, and the destination, and takes focus to "Natureza da operação"; the scope shows as `LabeledValue` text with "Trocar" so a click on the wrong cell is easy to correct.
 - **The name** follows the scope until the person edits it; after that it stays. It is only a label for lists and for the `Alert` of a conflict.
@@ -77,16 +77,14 @@ The form is short on purpose: the scope first, then what the accountant dictates
 
 ## One rule per scope (AC-8)
 
-A second rule for the same operation, profile, destination, and NCM is a conflict (409). The screen finds the rule that already holds the scope in the list it loaded and says so under the form's top: an `Alert` (destructive) "Já existe uma regra para {tipo de cliente}, {destino}{ e o NCM …}: {nome da regra}." with the link "Abrir a regra". When it is not in the list, the API's message alone shows ("Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente.") with "Atualizar". The same 409 can come from the name; the API's message decides which one it was, and a specific code goes under "Nome da regra".
+A second rule for the same operation, profile, destination, and NCM is a 409 `tax_rule_scope_in_use` ("Já existe uma regra fiscal para esta operação, perfil, destino e NCM. Altere a que existe."). The code is specific, so the screen no longer guesses: it finds the rule that already holds the scope in the list it loaded and says so under the form's top, in an `Alert` (destructive) "Já existe uma regra para {tipo de cliente}, {destino}{ e o NCM …}: {nome da regra}." with the link "Abrir a regra"; when the rule is not in the list, the API's message alone shows, with "Atualizar". A repeated name is a different code, `tax_rule_name_in_use`, and goes under "Nome da regra". The generic 409 `conflict` (the rule changed at the same time, or two registered at once) is an `Alert` with the API's message and "Atualizar".
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Cadastrar regra (submit; Enter outside the text areas) | on 201: toast "Regra cadastrada.", back to `/fiscal/regras` | `POST /tax-rules` (fiscal, tax rule register) |
-| Salvar (edit) | sends only what changed; toast "Alterações salvas."; back to the grid | `PATCH /tax-rules/{id}` (fiscal, tax rule update) |
+| Cadastrar regra (submit; Enter outside the text areas) | on 201: toast "Regra cadastrada.", back to `/fiscal/regras` | `POST /tax-rules` with `name`, `operation`, `profile_id`, `destination`, `ncm` (optional), `nature`, `cfop`, `taxes`, `additional_info` (optional) (`fiscal_tax_rule_register`) |
+| Salvar (edit) | sends only what changed (`ncm: null` makes it a rule for every product, `additional_info: null` clears the text); toast "Alterações salvas."; back to the grid | `PATCH /tax-rules/{id}` (`fiscal_tax_rule_update`); any other field is a 400 |
 | Remover regra (edit) | the confirmation of `tax-rules.md`; success: toast "Regra removida." and back to the grid | `DELETE /tax-rules/{id}` |
 | Trocar (the scope from a cell) | turns the text back into the fields | none |
 | Cancelar | back to the grid; a dirty form asks "Descartar as alterações?" (6.3) | none |
@@ -98,8 +96,8 @@ Routes follow the API's standard and are assumed until `openapi.json` has them.
 | Loading (edit) | the real title area, then skeleton blocks |
 | Submitting | "Cadastrando…" or "Salvando…" on the button; the form disabled |
 | 422 `invalid` | the API's message under the field in `field`; a field not in the form goes to an `Alert` at the top |
-| 409 | as in "One rule per scope" |
-| 404 `not_found` (the profile was removed meanwhile) | under "Tipo de cliente": the API's message; the picker is refreshed |
+| 409 `tax_rule_scope_in_use`, `tax_rule_name_in_use`, `conflict` | as in "One rule per scope" |
+| 404 `not_found` (the profile was removed meanwhile) | the API answers with no `field`; the only other record the form names is the profile, so the message goes under "Tipo de cliente" and the picker is refreshed (on an edit, a 404 can also mean the rule itself is gone: the not-found state below) |
 | Not found (edit) | `Not found` state (6.7): "Voltar para regras fiscais" |
 | Read-only (without `tax_rule:update`) | the fields as `LabeledValue`s and the `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
 | Picker without permission | "Você não tem permissão para ver os perfis de cliente." and, as the field is required, the button stays disabled with an `Alert` (info) |
@@ -131,5 +129,5 @@ From `docs/product/features/tax-rules.md`:
 ## Open points
 
 - The shape of `taxes` and the fields of "Tributos" (Pending 1, Q51); until then the form is not released.
-- The profile's name on a rule and the embedded names (Q49).
+- The profile's name on a rule comes as `profile_name` (Q49 answered).
 - Whether the scope can change when the rule has already been used is not in the docs: the module says "a rule used by a note keeps its id, and a note keeps what was issued", so the form lets the scope change.

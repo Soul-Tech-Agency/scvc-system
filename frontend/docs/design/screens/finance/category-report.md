@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/resumo-por-categoria` · **Layout:** App · **Users:** the owner or manager (how much goes to each sector, how much comes from each), the financial clerk · **Permission to open:** owner or `finance_report:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Category, Category and report usecases: report). Patterns: `design-system.md` 6.2, 6.6, 7.1, 8.
+Rules: `backend/crates/finance/CLAUDE.md` (Category, Category and report usecases: report). Contract: `src/infra/http/category.rs`. Patterns: `design-system.md` 6.2, 6.6, 7.1, 8.
 
 ## Purpose
 
@@ -57,22 +57,22 @@ Phone (360 px): the period button full width; each table becomes list rows: the 
 
 | Control | Label | Options | URL | API parameter |
 |---|---|---|---|---|
-| Período | "Período: Este mês" | the presets of 6.2 (Hoje, Ontem, Últimos 7 dias, Últimos 30 dias, Este mês, Personalizado); default Este mês | `periodo`, `de`, `ate` | `from`, `to` |
+| Período | "Período: Este mês" | the presets of 6.2 (Hoje, Ontem, Últimos 7 dias, Últimos 30 dias, Este mês, Personalizado); default Este mês | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`), both **required** by the API, so the screen always sends them (there is no "Todo o período" here) |
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Categoria | the name; "Do sistema" is not repeated here | left | `category` |
+| Categoria | the name; "Do sistema" is not repeated here | left | `category_name` (and `category_id`) |
 | Vence no período | `Money` | right, `tabular-nums` | `due` |
 | Pago no período (receitas: Recebido no período) | `Money` | right, `tabular-nums` | `done` |
 | Total (last row) | sums of the rows above, computed on the screen (the report returns every category, so the sum is the whole) | right | derived |
 
-Categories with both numbers at zero stay in the list in `text-muted-foreground`, so the person sees that the category exists and had no movement. The order is the API's. If the response has no `kind` per row, the screen splits by the kind of the category (Q34).
+Categories with both numbers at zero stay in the list in `text-muted-foreground`, so the person sees that the category exists and had no movement. The order is the API's. Each row carries its `kind` (`expense` or `income`, and `system_key`), so the screen splits the rows into Despesas and Receitas by it.
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page; change the period | changes the URL, then the query | `GET /finance/reports/categories?from=&to=` (finance, category report; the route and the parameters are the module's own) |
+| Open the page; change the period | changes the URL, then the query. The answer is `{ data: [{ category_id, category_name, kind, system_key, due, done }] }`, not paginated | `GET /finance/reports/categories?from=&to=` (`finance_category_report`; both dates required; a missing one is a 400) |
 
 ## States and texts
 
@@ -101,5 +101,5 @@ None (no feature spec). Derived from `CategoryReportUseCase`: for each category,
 
 ## Open points
 
-- Whether the report returns one row per category with its kind, and whether a category with no number is returned (Q34); the screen works with both.
+- The report row has the kind. The docs do not say whether a category with no number is returned; the screen works with both (it lists what comes back and shows the Empty state when every `due` and `done` is zero or the list is empty).
 - A report by harvest or by partner is not in the module and is not designed.

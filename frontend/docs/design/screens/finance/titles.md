@@ -2,7 +2,7 @@
 
 **Routes:** `/financeiro/contas-a-pagar` and `/financeiro/contas-a-receber` (one screen, two routes; `{tipo}` below) · **Layout:** App · **Users:** the financial clerk (what falls due, gives the baixa), the owner or manager (what is overdue, what comes in and goes out); read-only for anyone with only `title:read` · **Permission to open:** owner or `title:read`; the actions need `title:create`, `title:update`, `title:delete`, and `settlement:create` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Title, Installment, Settlement, Category, Title usecases, Settlement usecases), `backend/crates/finance/docs/stock-and-pricing.md` (Titles). Patterns: `design-system.md` 6.1, 6.2 (due-date presets), 6.6, 6.9 (finance situations), 6.16 (attention strip), 7.1, 7.4, 8.
+Rules: `backend/crates/finance/CLAUDE.md` (Title, Installment, Settlement, Category, Title usecases, Settlement usecases, Routes), `backend/crates/finance/docs/stock-and-pricing.md` (Titles). Contract: the module as built (`backend/crates/finance/src/infra/http/title.rs`, operation ids `finance_title_*`); `openapi.json` does not carry finance yet, and `frontend-dev` confirms the names when it does. Patterns: `design-system.md` 6.1, 6.2 (due-date presets), 6.6, 6.9 (finance situations), 6.16 (attention strip), 7.1, 7.4, 8.
 
 ## Purpose
 
@@ -28,6 +28,7 @@ Desktop, contas a pagar:
 |                                                                                                      |
 | [ Vencimento: Todo o período v ] [ Situação: Em aberto v ] [ Parceiro: Todos v ]                     |
 | [ Categoria: Todas v ] [ Origem: Todas v ]                                          Limpar filtros   |
+| Em aberto R$ 52.300,00 · Vencido R$ 4.200,00 (nas 38 contas do filtro)                               |
 | +--------------------------------------------------------------------------------------------------+ |
 | | Conta                            Vencimento      Total          Em aberto   Situação        [..] | |
 | |--------------------------------------------------------------------------------------------------| |
@@ -43,6 +44,8 @@ Desktop, contas a pagar:
 ```
 
 The first column carries two lines: the description as the link to the conta, and below it, in `text-muted-foreground`, "{Parceiro} · {Categoria}". "Vencimento" is the date of the next parcela still open and, below it, "Parcela {n} de {total}". A settled conta shows "—" in "Vencimento" and "Em aberto" as "R$ 0,00". "Origem" (Manual, Compra, Venda…) is a column from 1280 px; below that it is the third line of the first column.
+
+**The totals line** (under the filters, `text-sm`, `tabular-nums`, `Money`): "Em aberto {open_amount} · Vencido {overdue_amount} (nas {total} contas do filtro)", read from `meta.totals` of the list call, which sums the **whole filtered set**, not the page. It is hidden when `Situação` is Pagas or Recebidas (nothing is left to settle there), shows "Em aberto R$ 0,00" with no "Vencido" when the second is zero, and keeps the numbers from the previous filter at `opacity-60` while a new one loads. It is text, not a card, so the table stays the home of the screen.
 
 Phone (360 px): the period and the situation inline; the other three filters inside a "Filtros" sheet (five in all). Each conta is a list item:
 
@@ -69,9 +72,9 @@ Between the header and the filters (6.16), title "Contas que precisam de você",
 
 | Line | Shown when | Text | Button |
 |---|---|---|---|
-| Overdue | the count is above 0 and the list is not already filtered to Vencidas | "{n} contas a pagar estão vencidas." ("1 conta a pagar está vencida."; "{n} contas a receber estão vencidas.") | "Ver vencidas" (sets `situacao=overdue` and `periodo=todos`) |
+| Overdue | the count is above 0 and the list is not already filtered to Vencidas | "{n} contas a pagar estão vencidas, num total de {R$}." ("1 conta a pagar está vencida, num total de R$ 1.840,00."; "{n} contas a receber estão vencidas, num total de {R$}.") | "Ver vencidas" (sets `situacao=overdue` and `periodo=todos`) |
 
-The count is `GET /titles?kind=&status=overdue&per_page=1` (reads `meta.total`). The strip counts contas, not money: the sum of what is overdue needs a total from the API (Q35) and is not shown until the API offers it.
+The count and the money are one call, `GET /titles?kind=&status=overdue&per_page=1`: `meta.total` is the number of contas and `meta.totals.overdue_amount` is the sum of their overdue parcelas (answered in Q35).
 
 ## Filters
 
@@ -79,26 +82,28 @@ The default view is **everything not yet settled** ("Em aberto"), with no period
 
 | Control | Label (the closed control says it) | Options | URL | API parameter |
 |---|---|---|---|---|
-| Vencimento | "Vencimento: Todo o período" | the due-date presets (6.2); default Todo o período | `periodo`, `de`, `ate` | `from`, `to` on the due date of the parcelas (assumed) |
-| Situação | "Situação: Em aberto" | Em aberto (`open`, default; includes Parcial and Vencida); Vencidas (`overdue`); Pagas or Recebidas (`settled`); Todas | `situacao` (the API's value; "Todas" is `todas` and sends no `status`) | `status` (what `open` includes: Q36) |
+| Vencimento | "Vencimento: Todo o período" | the due-date presets (6.2); default Todo o período | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`), not times; they keep the contas that have a parcela due in the period |
+| Situação | "Situação: Em aberto" | Em aberto (`open`, default; the API includes Parcial and Vencida in it); Vencidas (`overdue`: a parcela open and past its due date); Pagas or Recebidas (`settled`); Todas | `situacao` (the API's value; "Todas" is `todas` and sends no `status`) | `status` |
 | Parceiro | "Parceiro: Todos" | `PartnerCombobox`, first option "Todos os parceiros" | `parceiro` (the id) | `partner_id` |
 | Categoria | "Categoria: Todas" | `CategorySelect` of the kind (despesa for a pagar, receita for a receber), first option "Todas as categorias" | `categoria` (the id) | `category_id` |
-| Origem | "Origem: Todas" | for a pagar: Todas, Manual (`manual`), Compra de grão (`purchase`), Frete (`freight`), Compra de insumos (`input_purchase`); for a receber: Todas, Manual, Venda (`sale`), Fixação (`fixation`), Retirada (`withdrawal`) | `origem` (the API's value) | `origin` (assumed) |
+| Origem | "Origem: Todas" | for a pagar: Todas, Manual (`manual`), Compra de grão (`purchase`), Frete (`freight`), Compra de insumos (`input_purchase`); for a receber: Todas, Manual, Venda (`sale`), Fixação (`fixation`), Retirada (`withdrawal`) | `origem` (the API's value) | `origin` |
 | (chip) Uma origem | "Só esta origem: {nome}" with an `X`, when the page is opened from a purchase, a sale, or another operation | none | `origem`, `origem_id` | `origin`, `origin_id` |
 
-A change in any filter goes back to page 1. "Limpar filtros" puts the situation back to Em aberto and the period to Todo o período. A page opened with `origem_id` has no period and the situation Todas, so the conta shows even when it is settled.
+A change in any filter goes back to page 1. "Limpar filtros" puts the situation back to Em aberto and the period to Todo o período. A page opened with `origem_id` has no period and the situation Todas, so the conta shows even when it is settled. The `kind` is fixed by the route (`payable` or `receivable`) and is always sent. A period matches the contas that have **any** parcela due in it, so the "Vencimento" column (the next open parcela) can show a date outside the period; the filter's helper under the popover says "Mostra as contas com alguma parcela que vence no período."
 
 ## Columns
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Conta | the `description` as a link to `/financeiro/{tipo}/{id}`; below it "{parceiro} · {categoria}" | left | `description`, `partner.name`, `category.name` |
-| Vencimento | the next open parcela's date; below it "Parcela {n} de {total}"; "—" when settled. In `text-destructive` with the word "Vencida" in the badge when overdue | right, `tabular-nums` | `next_due_on`, `next_installment_number`, `installments_count` |
+| Conta | the `description` as a link to `/financeiro/{tipo}/{id}`; below it "{parceiro} · {categoria}" | left | `description`, `partner_name`, `category_name` |
+| Vencimento | the next open parcela's date; below it "Parcela {n} de {total}"; "—" when settled. In `text-destructive` with the word "Vencida" in the badge when overdue | right, `tabular-nums` | `next_due_on`; the parcela is the first of `installments` with `open` above 0 (`number`), and the total is the length of `installments` (the list items carry them) |
 | Total | `Money` | right, `tabular-nums` | `amount` |
 | Em aberto | `Money`: what is left to pay or receive | right, `tabular-nums` | `open_amount` |
-| Situação | the situation badge (6.9: Em aberto, Parcial, Paga or Recebida) and, beside it, the mark Vencida | left | `status`, `overdue` |
-| Origem | plain text, as a link to the origin when the member may read it (`/comercial/compras/{id}`, `/comercial/vendas/{id}`, `/comercial/retiradas/{id}`, `/financeiro/compras-de-insumos/{id}`, the freight form; a fixação links to its contract) | left | `origin.kind`, `origin.id`, `origin.label` |
+| Situação | the situation badge (6.9: Em aberto, Parcial, Paga or Recebida) and, beside it, the mark Vencida | left | `status` (`open`, `partial`, `settled`), `overdue` |
+| Origem | plain text for the kind of origin, as a link to the origin when the member may read it (`/comercial/compras/{origin_id}`, `/comercial/vendas/{origin_id}`, `/comercial/retiradas/{origin_id}`, `/financeiro/compras-de-insumos/{origin_id}`, `/financeiro/fretes/{origin_id}`). The API gives the kind and the id, not a label, so the cell reads "Compra de grão", "Venda", "Fixação", "Retirada", "Frete", "Compra de insumos", or "Manual". A **fixação** is plain text here (its id is not a contract's: the link to the contract is found on the conta's page, `title.md`) | left | `origin`, `origin_id` |
 | (Ações) | `MoreHorizontal` menu | right | — |
+
+A conta whose operation was undone but whose baixa kept it (`origin_status` is `reverted`) carries the badge **Desfeita** (`secondary`, `Undo2`) beside the situation, so the list says why it is still there.
 
 ## Row actions
 
@@ -117,17 +122,15 @@ Each item shows only when the member may do it and the conta allows it. The menu
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
 | Nova conta a pagar, Nova conta a receber (`title:create`) | goes to `/financeiro/{tipo}/nova` | none |
-| Open the list; filter; page | changes the URL, then the query | `GET /titles?page=&per_page=&kind=&partner_id=&category_id=&status=&from=&to=&origin=&origin_id=` (finance, title list) |
-| The attention strip | one count | `GET /titles?kind=&status=overdue&per_page=1` |
+| Open the list; filter; page | changes the URL, then the query | `GET /titles?page=&per_page=&kind=&partner_id=&category_id=&status=&from=&to=&origin=&origin_id=` (`finance_title_list`); the answer is `{ data, meta: { page, per_page, total, totals: { open_amount, overdue_amount } } }` |
+| The attention strip | one count and one sum | `GET /titles?kind=&status=overdue&per_page=1` |
 | Dar baixa, Remover | as above | `POST /settlements`, `DELETE /titles/{id}` |
 | Limpar filtros | as above | same list call |
 
-After a baixa or a removal the list and the count are fetched again.
+After a baixa or a removal the list, the totals, and the count are fetched again. An unknown `kind`, `status`, or `origin` is a 422 `invalid` with `field`; the screen only sends the values of its own controls, so it is a defect and shows as a toast.
 
 ## States and texts
 
@@ -161,5 +164,6 @@ None (no feature spec). Derived from the finance rules: `list` is ordered by the
 
 ## Open points
 
-- Names, statuses, and the next parcela with each conta (Q34), the totals the strip and the footer would need (Q35), and what `open` includes and the origin filter's names (Q36) are in `design-system.md`, 14.2.
-- A conta kept by an operation that was undone (Desfeita) shows in this list like any other; the conta's page explains it (`title.md`, Q38).
+- Answered by the API as built: the names are flat (`partner_name`, `category_name`), the totals are in `meta.totals`, `status=open` includes the partial and the overdue ones, and the origin filter is `origin` and `origin_id` (`design-system.md`, 14.1: Q34, Q35, Q36).
+- A conta kept by an operation that was undone (Desfeita) shows in this list with the badge Desfeita; the conta's page explains it (`title.md`, Q38).
+- The list has no `search`: a conta is found by partner, category, origin, and period.

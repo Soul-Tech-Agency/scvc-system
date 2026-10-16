@@ -2,7 +2,7 @@
 
 **Route:** `/companhias/exportacoes` · **Layout:** Bare (always, see `design-system.md` 3.7) · **Users:** the owner who asked for a company to be erased: the only person who can list and download its export · **Permission to open:** any logged-in person (the list is the user's own exports; there is no company and no permission) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/data_export/CLAUDE.md` (How an export works, Contents, Format, CompanyExport, Usecases: list and download), `backend/crates/notification/CLAUDE.md` (Templates `CompanyExportReady`). Feature: `docs/product/features/company-data-export.md` (AC-10, AC-12 to AC-14, AC-16). Patterns: `design-system.md` 3.7, 6.1, 6.6, 6.9 (purge and export), 6.13, 6.18, 7.4, 7.11, 9.
+Rules: `backend/crates/data_export/CLAUDE.md` (How an export works, Contents, Format, CompanyExport, Usecases: list and download, Errors). Contract: `src/infra/http/company_export.rs` (`data_export_company_export_list`, `data_export_company_export_download`). `backend/crates/notification/CLAUDE.md` (Templates `CompanyExportReady`). Feature: `docs/product/features/company-data-export.md` (AC-10, AC-12 to AC-14, AC-16). Patterns: `design-system.md` 3.7, 6.1, 6.6, 6.9 (purge and export), 6.13, 6.18, 7.4, 7.11, 9.
 
 ## Purpose
 
@@ -68,14 +68,14 @@ Phone (360 px): list rows, no table:
 | Disponível até | `dd/MM/yyyy`; for an expired row, the date it expired | right, `tabular-nums` | `expires_at` |
 | (Download) | the button "Baixar .zip" for a `Ready` row | right | — |
 
-The order is the API's: newest first. The list is small: `per_page=100`, with the pager only past 100. The API never returns the storage key.
+The order is the API's: newest first (the exports the user asked for). The list is small: `per_page=100`, with the pager only past 100 (`page` and `per_page` are its only parameters). The API never returns the storage key nor the file name. An `expired` row stays in the list without its file: `size_bytes` is `null`, `ready_at` and `expires_at` are kept. A row `building` has `size_bytes`, `ready_at`, and `expires_at` all `null`.
 
 ## Downloading (6.18)
 
-"Baixar .zip" is a **plain link** to the API (`GET /company-exports/{id}/download`, `NEXT_PUBLIC_API_URL`), styled as a `Button` with `Download`, accessible name "Baixar o arquivo de {companhia}, 48,3 MB". The file is large, so it is not read into the page's memory; the browser downloads it with the session cookie, and the API answers with `Content-Disposition: attachment` and the name `<companhia>-<documento>-<aaaa-mm-dd>.zip`, so the page does not navigate away. This route needs no `X-Company-Id` (the company no longer exists), which is why a plain link works here and not for a note's XML.
+"Baixar .zip" is a **plain link** to the API (`GET /company-exports/{id}/download`, `NEXT_PUBLIC_API_URL`), styled as a `Button` with `Download`, accessible name "Baixar o arquivo de {companhia}, 48,3 MB". The file is large, so it is not read into the page's memory; the browser downloads it with the session cookie, and the API answers `200` with `Content-Type: application/zip`, `Content-Disposition: attachment; filename="<name>.zip"` (the file name is built by the API: `<nome da companhia>-<documento>-<aaaa-mm-dd>.zip`, with accents removed and every run of other characters turned into one hyphen, the date being the day the file was ready, in Brasília time; the screen does not build it and the list does not carry it), `Content-Length` when the storage gives it, and `Cache-Control: no-store`, so the page does not navigate away and no cache keeps the file. Only the user who asked for the purge can download: for anyone else, an export that is not ready, one past its 30 days, one whose requester was removed, or one whose file is gone, the answer is 404 `not_found`; a storage failure is 502 `gateway_error`. This route needs no `X-Company-Id` (the company no longer exists), only a logged-in user (an integration key gets 403), which is why a plain link works here and not for a note's XML.
 
 - The button is drawn only for a `Ready` row whose `expires_at` has not passed on the page's clock; the list is refreshed when the window regains focus, so a stale button disappears soon.
-- If the link answers 404 (the 30 days passed between the list and the click, or someone else's export), the browser shows the API's error; the screen cannot catch it. The case is rare, and the row says "Expirado" after the next refresh (Q60).
+- If the link answers 404 or 502 (the 30 days passed between the list and the click, someone else's export, or the storage failed), the browser shows the API's error; the screen cannot catch it. The case is rare, and the row says "Expirado" after the next refresh (Q60).
 - A click does not make a toast. The browser shows the download.
 - Downloading can be repeated while the file exists; the page does not claim otherwise.
 
@@ -89,13 +89,13 @@ If the build fails, the module retries on the next run and the row stays `Buildi
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | lists the user's exports | `GET /company-exports?page=1&per_page=100` (data_export, list; assumed route, from the module doc) |
-| Baixar .zip | the browser downloads the file | `GET /company-exports/{id}/download` (data_export, download) |
+| Open the page | lists the user's exports | `GET /company-exports?page=1&per_page=100` (`data_export_company_export_list`; the module's route, not yet in `openapi.json`) |
+| Baixar .zip | the browser downloads the file | `GET /company-exports/{id}/download` (`data_export_company_export_download`) |
 | Atualizar | asks the list again | `GET /company-exports` |
 
 ## What the response must carry
 
-The module lists "company name, status, size, `ready_at`, `expires_at`; never the storage key": `id`, `company_name`, `status`, `size_bytes` (null while building), `ready_at`, `expires_at`. Nothing else is needed.
+As built: `id`, `company_name`, `status` (`building`, `ready`, `expired`), `size_bytes`, `ready_at`, `expires_at` (the last three `null` while building; `size_bytes` also `null` once expired). Nothing else is needed, and nothing else is sent: not the storage key, not the file name, not `attempts` (Q57 stays open).
 
 ## States and texts
 

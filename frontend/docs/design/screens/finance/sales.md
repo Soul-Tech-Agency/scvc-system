@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/vendas` · **Layout:** App · **Users:** the grain buyer and the office clerk (price the sales that wait, check what was sold), the owner or manager (what was sold, to whom, at what price); read-only for anyone with only `sale:read` · **Permission to open:** owner or `sale:read`; the actions need `sale:update` and `movement:create` (estorno) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Sale, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement, Pricing, Items, Later, Titles). Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 6.16 (attention strip), 7.1, 7.2, 7.4, 8.
+Rules: `backend/crates/finance/CLAUDE.md` (Sale, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement, Pricing, Items, Later, Titles). Contract: `src/infra/http/sale.rs` (`finance_sale_*`). Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 6.16 (attention strip), 7.1, 7.2, 7.4, 8.
 
 ## Purpose
 
@@ -60,30 +60,31 @@ The count is `GET /sales?status=pending&per_page=1` (reads `meta.total`).
 
 ## Filters
 
-The default view is the last 30 days, newest `sold_on` first (assumed order `sold_on DESC, id DESC`), 20 per page.
+The default view is the last 30 days, newest `sold_on` first (the API's order: `sold_on`, `created_at DESC`, then `id DESC`), 20 per page.
 
 | Control | Label (the closed control says it) | Options | URL | API parameter |
 |---|---|---|---|---|
-| Período | "Período: Últimos 30 dias" | the presets of 6.2 plus "Todo o período"; default Últimos 30 dias; on `sold_on` | `periodo`, `de`, `ate` | `from`, `to` (assumed) |
+| Período | "Período: Últimos 30 dias" | the presets of 6.2 plus "Todo o período"; default Últimos 30 dias; on `sold_on` | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`, both included), not times |
 | Comprador | "Comprador: Todos" | `PartnerCombobox`, first option "Todos os compradores" | `comprador` (the id) | `buyer_id` |
 | Produto | "Produto: Todos" | `ProductCombobox` limited to grain, first option "Todos os produtos" | `produto` (the id) | `product_id` |
-| Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" first and "Sem safra" last | `safra` (an id, or `sem-safra`) | `harvest_id`; "Sem safra" needs Q17 |
+| Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" first. No "Sem safra" option: the list takes `harvest_id` only (Q76) | `safra` (an id) | `harvest_id` |
 | Situação | "Situação: Todas" | Todas; Pendentes (`pending`); Precificadas (`priced`); Canceladas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
-| (chip) Um contrato | "Só deste contrato: {parceiro}" with an `X`, when opened from a contract | none | `contrato` (the id) | `contract_id` (Q36) |
-| (chip) Um ticket | "Só deste ticket: {código}" with an `X`, when opened from a ticket | none | `ticket` (the id) | `ticket_id` (Q36) |
+| (chip) Um contrato | "Só deste contrato: {parceiro}" with an `X`, when opened from a contract | none | `contrato` (the id) | `contract_id` |
+| (chip) Um ticket | "Só deste ticket: {código}" with an `X`, when opened from a ticket | none | `ticket` (the id) | `ticket_id` |
+| (chip) Um movimento | "Só deste movimento" with an `X`, when opened from a stock movement | none | `movimento` (the id) | `movement_id` |
 
-A change in any filter goes back to page 1. "Limpar filtros" clears them and the chips and puts the period back to Últimos 30 dias. A page opened with `contrato` or `ticket` has no period.
+A change in any filter goes back to page 1. "Limpar filtros" clears them and the chips and puts the period back to Últimos 30 dias. A page opened with `contrato`, `ticket`, or `movimento` has no period.
 
 ## Columns
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Venda | the buyer's name as a link to `/comercial/vendas/{id}`, or "Sem comprador"; below it `sold_on` | left | `buyer.name`, `sold_on` |
-| Produto · Safra | the product's name, then the harvest's name or "Sem safra" | left | `product.name`, `harvest.name` |
+| Venda | the buyer's name as a link to `/comercial/vendas/{id}`, or "Sem comprador" (`buyer_id` is `null`); a buyer the registry no longer finds (`buyer_id` set, `buyer_name` `null`) reads "Parceiro removido"; below it `sold_on` | left | `buyer_id`, `buyer_name`, `sold_on` |
+| Produto · Safra | the product's name, then the harvest's name or "Sem safra" (`harvest_id` is `null`) | left | `product_name`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos under it | right, `tabular-nums` | `quantity` |
-| Preço | as described above | right, `tabular-nums` | `items[].price_per_sack` |
-| Valor | `Money` of the priced part; under it "{x} sc sem preço" when part waits | right, `tabular-nums` | `value`, `items[]` |
-| Origem | "Ticket {código}" (a link), "Transferência", or "Saída manual" | left | `ticket`, `movement` |
+| Preço | as described above: the price when every item has the same one; "Vários preços" when they differ; "Por fixação" with "{x} sc sem preço" under it while part waits; "—" when nothing is priced | right, `tabular-nums` | `price_per_sack`, `items[].price_per_sack`, `unpriced_quantity` |
+| Valor | `Money` of the priced part; under it "{x} sc sem preço" when part waits (`unpriced_quantity` above 0) | right, `tabular-nums` | `value`, `unpriced_quantity` |
+| Origem | "Ticket {ticket_scale_code}" (a link, when `ticket_id` is set), "Transferência" (`movement_kind` is `transfer`), or "Saída manual" (`movement_kind` is `exit`, no ticket) | left | `ticket_id`, `ticket_scale_code`, `movement_kind` |
 | Situação | the badge of 6.9 (Pendente, Precificada, Cancelada, Desfeita) | left | `status` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
@@ -96,19 +97,17 @@ The menu button is named "Ações da venda de {data} para {comprador}".
 | Ver venda | always | goes to `/comercial/vendas/{id}` |
 | Definir comprador e preço | owner or `sale:update`, and the status is Pendente | opens the dialog of `sale.md` |
 | Cancelar venda | owner or `sale:update`, and the status is Pendente; separated by a `Separator` | the confirmation of `sale.md` |
-| Ver conta a receber | owner or `title:read`, and the sale has one (a sale priced by fixations opens its page, where the contas are listed) | goes to `/financeiro/contas-a-receber/{id}` or to the sale |
+| Ver conta a receber | owner or `title:read`, and the sale has one (`title_id` is not `null`); a sale of a contract a fixar has none of its own (its value is in the fixations' contas), so it opens the sale's page, where they are listed | goes to `/financeiro/contas-a-receber/{title_id}` or to the sale |
 | Ver ticket | owner or `ticket:read`, and the sale came from a ticket | goes to `/balanca/tickets/{id}` |
 | Ver movimento | owner or `movement:read` | goes to `/estoque/movimentos/{movement_id}` |
-| Estornar venda | owner or `movement:create`, and the sale came from a sale transfer and is Precificada | opens the `ReverseMovementDialog` (kind "sale") |
+| Estornar venda | owner or `movement:create`, and the sale came from a sale transfer (`movement_kind` is `transfer`) and is Precificada | opens the `ReverseMovementDialog` (kind "sale") |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=sale&registro={id}` |
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Open the list; filter; page | changes the URL, then the query | `GET /sales?page=&per_page=&buyer_id=&product_id=&harvest_id=&status=&from=&to=&contract_id=&ticket_id=` (finance, sale list) |
+| Open the list; filter; page | changes the URL, then the query | `GET /sales?page=&per_page=&buyer_id=&product_id=&harvest_id=&status=&from=&to=&contract_id=&ticket_id=&movement_id=` (`finance_sale_list`) |
 | The attention strip | one count | `GET /sales?status=pending&per_page=1` |
 | Definir comprador e preço, Cancelar venda | as in `sale.md` | `PATCH /sales/{id}`, `POST /sales/{id}/cancel` |
 | Estornar venda | the stock's estorno | `POST /movements/{id}/reverse` |
@@ -146,5 +145,5 @@ None directly (the list). Derived from `Sale`: a sale follows the stock's exit, 
 
 ## Open points
 
-- Names, the origin, and the items with each sale (Q34), the filters `contract_id` and `ticket_id` (Q36), and the totals of the page (Q35) are in `design-system.md`, 14.2.
-- The link back from a ticket's page to its sale needs the `ticket_id` filter (Q36); until then `weighing`'s ticket page does not link to the sale.
+- Answered by the API as built: flat names, the origin, and the items with each sale (Q34), and the filters `contract_id`, `ticket_id`, and `movement_id` (Q36). The list gives **no total** (no `meta.totals`): a sum of `value` is not shown (Q35). The "Sem safra" filter is not offered (Q76).
+- The link back from a ticket's page (and from a stock movement's page) to its sale is now possible with `GET /sales?ticket_id=` and `?movement_id=`; adding it to `screens/weighing/ticket.md` and `screens/inventory/movement.md` is a change for those specs' owners, listed in the report of this pass.

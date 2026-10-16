@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/fretes` · **Layout:** App · **Users:** the office clerk (registers the freight of each trip), the owner or manager (what freight costs); read-only for anyone with only `freight:read` · **Permission to open:** owner or `freight:read`; the actions need `freight:create`, `freight:update`, `freight:delete` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Freight, Value objects: FreightTerms and FreightMethod, Freight usecases). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.9 (finance), 7.1, 7.4, 8.
+Rules: `backend/crates/finance/CLAUDE.md` (Freight, Value objects: FreightTerms and FreightMethod, Freight usecases, Routes). Contract: `src/infra/http/freight.rs` (`finance_freight_*`). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.9 (finance), 7.1, 7.4, 8.
 
 ## Purpose
 
@@ -43,11 +43,11 @@ Phone (360 px): the period and "Quem paga" inline; the carrier filter inside a "
 
 ## Filters
 
-The default view is the last 30 days, newest first (the API's order is not given for freights; assumed `created_at DESC, id DESC`), 20 per page.
+The default view is the last 30 days, newest first (the API's order: latest registered first, `created_at DESC, id DESC`), 20 per page.
 
 | Control | Label (the closed control says it) | Options | URL | API parameter |
 |---|---|---|---|---|
-| Período | "Período: Últimos 30 dias" | the presets of 6.2 plus "Todo o período"; default Últimos 30 dias; on the registration date (Q41) | `periodo`, `de`, `ate` | `from`, `to` (assumed) |
+| Período | "Período: Últimos 30 dias" | the presets of 6.2 plus "Todo o período"; default Últimos 30 dias; on the registration date (Q41) | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`), taken on the registration in Brasília time |
 | Transportadora | "Transportadora: Todas" | `PartnerCombobox`, first option "Todas as transportadoras" | `transportadora` (the id) | `carrier_id` |
 | Quem paga | "Quem paga: Todos" | Todos; A companhia paga (`true`); O outro lado paga (`false`) | `paga` | `company_pays` |
 | (chip) Um ticket | "Só deste ticket: {código}" with an `X`, when opened from a ticket | none | `ticket` (the id) | `ticket_id` |
@@ -58,12 +58,12 @@ A change in any filter goes back to page 1. "Limpar filtros" clears them and the
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Frete | the carrier's name as a link to `/financeiro/fretes/{id}`; below it "Registrado em {data}" | left | `carrier.name`, `created_at` |
-| Ticket | "Ticket {código}" as a link to `/balanca/tickets/{id}` (with `ticket:read`); "—" without a ticket | left | `ticket.scale_code` |
-| Condição | the badge CIF or FOB (6.9) | left | `terms` |
+| Frete | the carrier's name as a link to `/financeiro/fretes/{id}` ("Transportadora removida" when `carrier_name` is `null`); below it "Registrado em {data}" | left | `carrier_name`, `created_at` |
+| Ticket | "Ticket {código}" as a link to `/balanca/tickets/{ticket_id}` (with `ticket:read`); "—" without a ticket | left | `ticket_id`, `ticket_scale_code` |
+| Condição | the badge CIF or FOB (6.9) | left | `terms` (`cif`, `fob`) |
 | Quem paga | "A companhia paga" or "O outro lado paga" | left | `company_pays` |
 | Valor | `Money`: `payment.value` when the company pays; the informed value, muted, with "informado:" when it does not; "—" when none | right, `tabular-nums` | `payment.value`, `informed_value` |
-| Vencimento | the date of the conta; "—" when the company does not pay | right, `tabular-nums` | `payment.due_on` |
+| Vencimento | the date of the conta; "—" when the company does not pay | right, `tabular-nums` | `payment.due_on` (and `title_next_due_on`) |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 ## Row actions
@@ -74,7 +74,7 @@ The menu button is named "Ações do frete de {transportadora}".
 |---|---|---|
 | Editar (or "Ver" without `freight:update`) | always | goes to `/financeiro/fretes/{id}` |
 | Ver ticket | owner or `ticket:read`, and the freight has one | goes to `/balanca/tickets/{id}` |
-| Ver conta a pagar | owner or `title:read`, and the company pays | goes to `/financeiro/contas-a-pagar/{title id}` |
+| Ver conta a pagar | owner or `title:read`, and the company pays (`title_id` is not `null`) | goes to `/financeiro/contas-a-pagar/{title_id}` |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=freight&registro={id}` |
 | Remover | owner or `freight:delete`; separated by a `Separator`, `text-destructive`. Disabled with "A conta a pagar já tem baixa." when it has one | the confirmation below |
 
@@ -82,13 +82,11 @@ The menu button is named "Ações do frete de {transportadora}".
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
 | Registrar frete (`freight:create`) | goes to `/financeiro/fretes/novo` | none |
-| Open the list; filter; page | changes the URL, then the query | `GET /freights?page=&per_page=&ticket_id=&carrier_id=&company_pays=&from=&to=` (finance, freight list) |
-| Remover | the confirmation above | `DELETE /freights/{id}` (finance, freight remove) |
+| Open the list; filter; page | changes the URL, then the query | `GET /freights?page=&per_page=&ticket_id=&carrier_id=&company_pays=&from=&to=` (`finance_freight_list`) |
+| Remover | the confirmation above | `DELETE /freights/{id}` (`finance_freight_remove`; 422 `title_has_settlements`) |
 | Limpar filtros | as above | same list call |
 
 ## States and texts
@@ -120,5 +118,5 @@ None (no feature spec). Derived from `Freight`: `list` filters by `ticket_id`, `
 
 ## Open points
 
-- The freight's date (Q41) and the embedded names, the ticket, and the conta (Q34) are in `design-system.md`, 14.2.
+- The freight's date (Q41) is open in `design-system.md`, 14.2: the API filters by the registration date and the freight has no date of its own. The embedded names, the ticket, and the conta (Q34) are answered by the API as built.
 - Freight in the margin of a contract is out of scope (the feature leaves it out).

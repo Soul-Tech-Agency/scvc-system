@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/notas` · **Layout:** App · **Users:** the office clerk (finds a note, sees which ones were rejected, attaches the ones received), the owner or manager (what was issued, to whom); read-only for anyone with only `invoice:read` · **Permission to open:** owner or `invoice:read`; the actions need `invoice:create` (attach a received note, send a rejected one again), `invoice:update` (cancel, edit a received note), and `invoice:delete` (remove a received note) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (Invoice, IssueData, Keeping a note issued elsewhere, Issuing a note for a sale, Usecases: invoice get / list / download). Patterns: `design-system.md` 6.1, 6.2 (period, with "Todo o período"), 6.6, 6.9 (fiscal), 6.13, 6.16 (attention strip), 6.18, 7.1, 7.4, 7.11, 8.
+Rules: `backend/crates/fiscal/CLAUDE.md` (Invoice, IssueData, Keeping a note issued elsewhere, Issuing a note for a sale, Usecases: invoice get / list / download, Routes, Errors). Contract: `src/infra/http/invoice.rs` (`fiscal_invoice_list`, `fiscal_invoice_remove`, `fiscal_invoice_download`, `fiscal_invoice_download_pdf`). Patterns: `design-system.md` 6.1, 6.2 (period, with "Todo o período"), 6.6, 6.9 (fiscal), 6.13, 6.16 (attention strip), 6.18, 7.1, 7.4, 7.11, 8.
 
 ## Purpose
 
@@ -79,27 +79,27 @@ The default view is the last 30 days by the note's date, 20 per page, newest fir
 
 | Control | Label | Options | URL | API parameter |
 |---|---|---|---|---|
-| Período | "Período: Últimos 30 dias" | the presets of 6.2 plus "Todo o período"; on the note's date (`issued_on`) | `periodo`, `de`, `ate` | `from`, `to` (assumed names, Q50) |
+| Período | "Período: Últimos 30 dias" | the presets of 6.2 plus "Todo o período"; on the note's date (`issued_on`) | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`, both included), not times; a `to` before `from` is a 422 `invalid`, and the popover's own message shows first |
 | Sentido | "Sentido: Todas" | Todas; Emitidas (`issued`); Recebidas (`received`) | `sentido` (the API's value) | `direction` |
 | Espécie | "Espécie: Todas" | Todas; NF-e (`nfe`); CT-e (`cte`); Outra (`other`) | `especie` | `kind` |
 | Situação | "Situação: Todas" | Todas; Processando (`processing`); Autorizada (`authorized`); Rejeitada (`rejected`); Denegada (`denied`); Cancelada (`canceled`). It filters the issued notes only; with "Recebidas" chosen it is disabled with the helper "Só as notas emitidas têm situação." | `situacao` | `status` |
-| CPF ou CNPJ | an `InputGroup` with `Search`, label hidden "CPF ou CNPJ do cliente ou fornecedor", placeholder "CPF ou CNPJ", the mask of 7.6; applies when the document is complete (11 or 14 characters) or empty, with the message "Documento incompleto. Um CPF tem 11 caracteres e um CNPJ tem 14." | masked | `documento` (without punctuation) | `document` |
+| CPF ou CNPJ | an `InputGroup` with `Search`, label hidden "CPF ou CNPJ do cliente ou fornecedor", placeholder "CPF ou CNPJ", the mask of 7.6; applies when the document is complete (11 or 14 characters) or empty, with the message "Documento incompleto. Um CPF tem 11 caracteres e um CNPJ tem 14." | masked | `documento` (without punctuation) | `document`: the API matches the **issuer or the recipient** of the note |
 | (chip) Um vínculo | "Só desta venda" · "Só desta compra" · "Só desta compra de insumos" · "Só deste frete", with an `X`; appears only when opened from an operation | none | `operacao` (`sale`, `purchase`, `input_purchase`, `freight`) and `operacao_id` | `operation` and `operation_id` |
 
 A change in any filter goes back to page 1. "Limpar filtros" clears every filter and chip and puts the period back to Últimos 30 dias. The strip's buttons send `periodo=todos`, so the whole history of that situation shows.
 
-There is no search by number, access key, or name: the module's filters are the ones above. The clerk who has the number of a note in hand uses the period and the document. This is the same gap as the tickets' search (Q25), and the list is designed with the module's filters (Q50).
+There is no search by number, access key, or name: the API as built has no `search` on this list (Q50 stays open), so the filters are the ones above. The clerk who has the number of a note in hand uses the period and the document. This is the same gap as the tickets' search had (Q25).
 
 ## Columns
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Nota | the number as a link to `/fiscal/notas/{id}`; below it "Série {s}" in `text-muted-foreground` when there is one; below that the badges of the species (NF-e, CT-e, Outra) and of the direction (Emitida, Recebida) | left, `tabular-nums` | `number`, `series`, `kind`, `direction` |
-| Cliente ou fornecedor | for an issued note, the buyer (the recipient); for a received one, who issued it; below, the masked document in `text-muted-foreground`; "—" for a recipient with no document | left | `counterparty.name`, `counterparty.document` (Q49) |
+| Cliente ou fornecedor | for an issued note, the buyer (the recipient); for a received one, who issued it; below, the masked document in `text-muted-foreground`; "—" for a recipient with no document. The API has no `counterparty` object, so the screen picks by `direction` (Q49) | left | issued: `recipient_name` (the buyer's name, `null` when the registry no longer finds him: then "Cliente removido") and `recipient_document`; received: `issuer_name` and `issuer_document` |
 | Data | `issued_on` as `dd/MM/yyyy` | right, `tabular-nums` | `issued_on` |
 | Total | `Money` | right, `tabular-nums` | `total` |
 | Situação | for an issued note, the situation badge (6.9, fiscal) and, beside it, the mark "Homologação" when it was sent to the test environment; "—" for a received note | left | `issue.status`, `issue.environment` |
-| Vínculo | the operation as text and a link when the member may read it: "Venda de Soja", "Compra de Soja", "Compra de insumos", "Frete"; "—" when none. Hidden below 1024 px | left | `operation` (Q49) |
+| Vínculo | the operation as text and a link when the member may read it: "Venda", "Compra de grão", "Compra de insumos", "Frete" (the API gives the kind and the id, no label: there is no "de Soja"); "—" when none. Links: `/comercial/vendas/{operation_id}`, `/comercial/compras/{operation_id}`, `/financeiro/compras-de-insumos/{operation_id}`, `/financeiro/fretes/{operation_id}`. Hidden below 1024 px | left | `operation` (`sale`, `purchase`, `input_purchase`, `freight`), `operation_id` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 ## Row actions
@@ -109,9 +109,9 @@ The menu button is named "Ações da nota {número}".
 | Item | Visible when | What it does |
 |---|---|---|
 | Ver nota | always | goes to `/fiscal/notas/{id}` |
-| Baixar XML | the note has an XML (an issued one that is Autorizada or Cancelada; a received one with an XML) | downloads it (6.18) |
-| Baixar DANFE (PDF) | an issued note that is Autorizada or Cancelada | downloads it |
-| Baixar PDF | a received note with a PDF | downloads it |
+| Baixar XML | the note has an XML (an issued one that is Autorizada or Cancelada; a received one with an XML: a `files` entry of kind `received_xml`) | downloads it (6.18): the authorized XML for an issued note |
+| Baixar DANFE (PDF) | an issued note that is Autorizada or Cancelada | downloads it; the API renders it from the authorized XML when it was never stored, and a 502 `gateway_error` means it could not be rendered |
+| Baixar PDF | a received note with a PDF (a `files` entry of kind `received_pdf`) | downloads it |
 | Editar | a received note, owner or `invoice:update` | goes to `/fiscal/notas/{id}/editar` |
 | Ver a venda, a compra… | the note has an operation the member may read | goes to it |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=invoice&registro={id}` |
@@ -119,28 +119,27 @@ The menu button is named "Ações da nota {número}".
 
 An issued note is never removed: the menu has no such item, and the text on the note's page says why.
 
-**Remover confirmation (`simple`):** title "Remover a nota {número}?"; text "Ela sai da lista de notas. Se ainda precisa guardar o XML, baixe-o antes. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Pending "Removendo…". Success: toast "Nota removida." and the list reloads. Errors: the module names no code for the removal of a received note, so the API's message is a toast and the dialog stays open (section 9).
+**Remover confirmation (`simple`):** title "Remover a nota {número}?"; text "Ela sai da lista de notas. Se ainda precisa guardar o XML, baixe-o antes. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Pending "Removendo…". Success: toast "Nota removida." and the list reloads. Errors: `invoice_issued` ("Uma nota emitida não muda nem é removida. Para desfazê-la, cancele-a.", 422) shows as an `Alert` inside the dialog (the menu never offers the removal of an issued note, so it covers a stale page); a 409 `conflict` is an `Alert` with "Atualizar"; any other error is a toast and the dialog stays open (section 9).
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Open the list; filter; page | changes the URL, then the query | `GET /invoices?page=1&per_page=20&direction=&kind=&status=&document=&operation=&operation_id=&from=&to=` (fiscal, invoice list) |
+| Open the list; filter; page | changes the URL, then the query | `GET /invoices?page=1&per_page=20&direction=&kind=&status=&document=&operation=&operation_id=&from=&to=` (`fiscal_invoice_list`; newest first; an `operation_id` without `operation` is a 422; a 502 `gateway_error` means `finance` or `party` could not be read, shown as the list's error) |
 | Anexar nota recebida | goes to `/fiscal/notas/anexar` | none |
-| Baixar … | downloads the file with the session and the company header | `GET /invoices/{id}/xml` or `GET /invoices/{id}/pdf` (fiscal, invoice download) |
-| Remover | the confirmation above | `DELETE /invoices/{id}` (fiscal, invoice remove) |
+| Baixar … | downloads the file with the session and the company header; the file is named after the access key | `GET /invoices/{id}/xml` or `GET /invoices/{id}/pdf` (`fiscal_invoice_download`, `fiscal_invoice_download_pdf`) |
+| Remover | the confirmation above | `DELETE /invoices/{id}` (`fiscal_invoice_remove`) |
 | Strip counts | two small list calls | `GET /invoices?direction=issued&status=rejected&per_page=1` and `...status=processing&per_page=1` |
 
-## What the response must carry
+## What the response carries
 
-Designed with the recommended option of Q49.
+As built (Q49 answered in part: flat fields, no `counterparty` object, no operation label):
 
-| Part | Needed |
+| Part | Fields |
 |---|---|
-| Invoice | `counterparty: { name, document }` (an issued note keeps only the recipient's document, so the name comes from the sale's buyer; a received note has the issuer's name and document), `operation: { kind, id, label }` or null (for example `{ kind: "sale", id, label: "Venda de Soja" }`) |
-| Issue data | `issue: { status, environment }` on an issued note |
+| Invoice | `id`, `direction`, `kind`, `access_key`, `number`, `series`, `issuer_document`, `issuer_name`, `recipient_document`, `recipient_name` (the buyer, for an issued note), `issued_on`, `total`, `operation`, `operation_id`, `issue`, `files`, `created_at`, `deleted_at` |
+| Issue data | `issue: { status, environment, tax_rule_id, tax_rule_name, answers, cancellation }` on an issued note, `null` on a received one |
+| Files | `files[]`: `kind` (`signed_xml`, `authorized_xml`, `danfe`, `cancellation_xml`, `received_xml`, `received_pdf`), `content_type`, `size` |
 
 ## States and texts
 
@@ -171,5 +170,5 @@ None (no feature spec for the list). Derived from the module: filters `direction
 
 ## Open points
 
-- Names, links, and the counterparty of an issued note (Q49), and the filters and parameters the docs do not give: a `search`, the period parameter names (Q50).
+- Names and the counterparty are answered by the API as built (Q49). Still open in `design-system.md`, 14.2 (Q50): a `search` on the list (number, access key, name).
 - `invoice purge` (owner only, received notes only) has no screen: there is no list of removed notes to purge from, and "apagar" is not offered (Q11).

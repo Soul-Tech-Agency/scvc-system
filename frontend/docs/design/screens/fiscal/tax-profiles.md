@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/perfis` · **Layout:** App · **Users:** the owner (adds a kind of customer the system does not have), the clerk who issues notes (reads); read-only for anyone with only `tax_profile:read` · **Permission to open:** owner or `tax_profile:read`; the actions need `tax_profile:create`, `tax_profile:update`, and `tax_profile:delete` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (CustomerTaxProfile, Choosing a note's tax rule, Usecases: tax profile register / get / list / update / remove). Feature: `docs/product/features/tax-rules.md` (AC-1, AC-2, AC-3, AC-4). Patterns: `design-system.md` 6.1, 6.4, 6.5, 6.6, 6.9 (fiscal), 8. Same shape as `screens/finance/categories.md`.
+Rules: `backend/crates/fiscal/CLAUDE.md` (CustomerTaxProfile, Choosing a note's tax rule, Usecases: tax profile register / get / list / update / remove, Routes, Errors). Contract: `src/infra/http/tax_profile.rs` (`fiscal_tax_profile_*`). Feature: `docs/product/features/tax-rules.md` (AC-1, AC-2, AC-3, AC-4). Patterns: `design-system.md` 6.1, 6.4, 6.5, 6.6, 6.9 (fiscal), 8. Same shape as `screens/finance/categories.md`.
 
 ## Purpose
 
@@ -73,7 +73,7 @@ The menu button is named "Ações do perfil {nome}".
 |---|---|---|
 | Renomear | owner or `tax_profile:update` | opens the dialog below |
 | Ver regras deste perfil | owner or `tax_rule:read` | goes to `/fiscal/regras?perfil={id}` |
-| Ver parceiros com este perfil | owner or `partner_tax_profile:read` | goes to `/fiscal/perfis/parceiros?perfil={id}` |
+| Ver parceiros com este perfil | owner or `partner_tax_profile:read` | goes to `/fiscal/perfis/parceiros?perfil={id}`, which lists the partners in whom this profile was chosen (the ones that block its removal); the partners that get it automatically are not listed there |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=tax_profile&registro={id}` |
 | Remover | owner or `tax_profile:delete`; after a `Separator`, `text-destructive`. Disabled with the second line "Usado pelo sistema." for a profile with a `system_key` | the confirmation below |
 
@@ -98,20 +98,18 @@ When renaming, the title is "Renomear o perfil {nome}", the button "Salvar", and
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Nome | `Input`, text, autofocus | yes | empty; the current name when renaming | "Informe o nome do perfil." · when it is taken: "Já existe um perfil com este nome." | `name` |
+| Nome | `Input`, text, autofocus, max 200 characters (the API's limit) | yes | empty; the current name when renaming | "Informe o nome do perfil." · when it is taken (`tax_profile_name_in_use`, 409, no `field`): "Já existe um perfil fiscal com este nome nesta companhia." | `name` |
 
 `sm:max-w-md`. Esc and the close button close it with no question. Only the name changes after the profile exists (the module's rule).
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Open the list | loads the profiles (created with the three of the system the first time they are read) | `GET /tax-profiles?page=1&per_page=100` (fiscal, tax profile list) |
-| Novo perfil (`tax_profile:create`) | opens the dialog; on 201 it closes, toast "Perfil cadastrado.", the list reloads | `POST /tax-profiles` `{ name }` (fiscal, tax profile register) |
-| Renomear | opens the dialog; on 200 it closes, toast "Alterações salvas." | `PATCH /tax-profiles/{id}` `{ name }` (fiscal, tax profile update) |
-| Remover | the confirmation above | `DELETE /tax-profiles/{id}` (fiscal, tax profile remove) |
+| Open the list | loads the profiles (created with the three of the system the first time they are read; ordered by name, then id; the list takes only `page` and `per_page`) | `GET /tax-profiles?page=1&per_page=100` (`fiscal_tax_profile_list`) |
+| Novo perfil (`tax_profile:create`) | opens the dialog; on 201 it closes, toast "Perfil cadastrado.", the list reloads | `POST /tax-profiles` `{ name }` (`fiscal_tax_profile_register`) |
+| Renomear | opens the dialog; on 200 it closes, toast "Alterações salvas." | `PATCH /tax-profiles/{id}` `{ name }`; any other field is a 400 (`fiscal_tax_profile_update`) |
+| Remover | the confirmation above | `DELETE /tax-profiles/{id}` (`fiscal_tax_profile_remove`; 422 `system_tax_profile` or `tax_profile_in_use`) |
 
 ## States and texts
 
@@ -122,7 +120,7 @@ Routes follow the API's standard and are assumed until `openapi.json` has them.
 | Empty | never: the three profiles of the system exist from the first read |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
-| 409 `conflict` on the name | under "Nome": the API's message when specific; with the generic one, "Já existe um perfil com este nome." |
+| 409 `tax_profile_name_in_use` | under "Nome": the API's message, with the focus on the field. The generic 409 `conflict` (two registrations at the same time) is a toast and the person tries again |
 | Saving, removing | "Salvando…", "Cadastrando…", "Removendo…" on the buttons; the dialogs do not close until the API answers |
 | Success | the toasts above |
 

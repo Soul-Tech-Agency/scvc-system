@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/compras-de-insumos` · **Layout:** App · **Users:** the office clerk (registers the supplier's nota), the owner or manager (what was bought and what it cost); read-only for anyone with only `input_purchase:read` · **Permission to open:** owner or `input_purchase:read`; the actions need `input_purchase:create` and `movement:create` (estorno) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Input purchases, InputPurchase, InputPurchase usecases), `backend/crates/inventory/CLAUDE.md` (Input purchases, Average cost, Reversing a movement). Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 7.1, 7.2, 7.4, 8.
+Rules: `backend/crates/finance/CLAUDE.md` (Input purchases, InputPurchase, InputPurchase usecases), `backend/crates/inventory/CLAUDE.md` (Input purchases, Average cost, Reversing a movement). Contract: `src/infra/http/input_purchase.rs` (`finance_input_purchase_*`). Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 7.1, 7.2, 7.4, 8.
 
 ## Purpose
 
@@ -43,11 +43,11 @@ Phone (360 px): the period and the situation inline; the other two filters insid
 
 ## Filters
 
-The default view is the last 30 days, newest `purchased_on` first (assumed order `purchased_on DESC, id DESC`), 20 per page.
+The default view is the last 30 days, newest `purchased_on` first (the API's order: `purchased_on`, `created_at DESC`, then `id DESC`), 20 per page.
 
 | Control | Label (the closed control says it) | Options | URL | API parameter |
 |---|---|---|---|---|
-| Período | "Período: Últimos 30 dias" | the presets of 6.2 plus "Todo o período"; default Últimos 30 dias; on `purchased_on` | `periodo`, `de`, `ate` | `from`, `to` (assumed) |
+| Período | "Período: Últimos 30 dias" | the presets of 6.2 plus "Todo o período"; default Últimos 30 dias; on `purchased_on` | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`, both included), not times |
 | Fornecedor | "Fornecedor: Todos" | `PartnerCombobox`, first option "Todos os fornecedores" | `fornecedor` (the id) | `supplier_id` |
 | Produto | "Produto: Todos" | `ProductCombobox`, first option "Todos os produtos"; the purchases that have an item of that product | `produto` (the id) | `product_id` |
 | Situação | "Situação: Todas" | Todas; Registradas (`registered`); Canceladas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
@@ -58,8 +58,8 @@ A change in any filter goes back to page 1. "Limpar filtros" clears them and put
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Compra | the supplier's name as a link to `/financeiro/compras-de-insumos/{id}`; below it the date and the nota | left | `supplier.name`, `purchased_on`, `invoice_number` |
-| Itens | the first item's product name and "e mais {n} itens" | left | `items[].product.name` |
+| Compra | the supplier's name as a link to `/financeiro/compras-de-insumos/{id}` ("Fornecedor removido" when `supplier_name` is `null`); below it the date and the nota ("NF {número}", or "sem nota" when `invoice_number` is `null`) | left | `supplier_name`, `purchased_on`, `invoice_number` |
+| Itens | the first item's product name ("Produto removido" when `product_name` is `null`) and "e mais {n} itens" | left | `items[].product_name` |
 | Total | `Money`, the sum of the items' costs | right, `tabular-nums` | `total` |
 | Situação | the badge of 6.9 (Registrada, Cancelada, Desfeita) | left | `status` |
 | (Ações) | `MoreHorizontal` menu | right | — |
@@ -71,19 +71,17 @@ The menu button is named "Ações da compra de insumos de {fornecedor}".
 | Item | Visible when | What it does |
 |---|---|---|
 | Ver compra | always | goes to `/financeiro/compras-de-insumos/{id}` |
-| Ver conta a pagar | owner or `title:read` | goes to `/financeiro/contas-a-pagar/{title id}` |
+| Ver conta a pagar | owner or `title:read` | goes to `/financeiro/contas-a-pagar/{title_id}` (a purchase of supplies always has one) |
 | Ver movimentos | owner or `movement:read` | goes to `/estoque/movimentos?origem=input_purchase&origem_id={id}` |
 | Estornar compra | owner or `movement:create`, and the status is Registrada | opens the `ReverseMovementDialog` (kind "input_purchase") on one of the purchase's entries |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=input_purchase&registro={id}` |
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
 | Registrar compra de insumos (`input_purchase:create`) | goes to `/financeiro/compras-de-insumos/nova` | none |
-| Open the list; filter; page | changes the URL, then the query | `GET /input-purchases?page=&per_page=&supplier_id=&product_id=&status=&from=&to=` (finance, input purchase list) |
+| Open the list; filter; page | changes the URL, then the query | `GET /input-purchases?page=&per_page=&supplier_id=&product_id=&status=&from=&to=` (`finance_input_purchase_list`; `product_id` finds the purchases with an item of that product) |
 | Estornar compra | the stock's estorno of the purchase's entries | `POST /movements/{id}/reverse` (inventory) |
 | Limpar filtros | as above | same list call |
 
@@ -115,5 +113,5 @@ None (no feature spec). Derived from `InputPurchase`: `list` filters by `supplie
 
 ## Open points
 
-- Names and the total with each purchase (Q34) are in `design-system.md`, 14.2.
-- The row action "Ver movimentos" lists the purchase's entries through the stock's `origem` filter, whose value is the API's (`input_purchase`); confirm in `openapi.json`.
+- Names (the supplier, the category, each item's product with its category, sub-item, and unit) and the `total` come with each purchase (Q34 answered). The list gives no total of the filter (Q35).
+- The row action "Ver movimentos" lists the purchase's entries through the stock's `origin` filter, whose value is the API's (`input_purchase`), as `GET /movements` takes it.

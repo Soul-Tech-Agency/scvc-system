@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/compras/{id}` · **Layout:** App · **Users:** the grain buyer and the office clerk (checks the price and the conta, defines a missing price, undoes a mistake), the owner or manager · **Permission to open:** owner or `purchase:read`; the actions need `purchase:update` (define the price) and `movement:create` (estornar) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Purchase, BoardPrice, Contract, Purchase and Sale usecases, Events), `backend/crates/finance/docs/stock-and-pricing.md` (Registering a purchase, Applying a movement step 2 and 5, Pricing, Titles), `backend/crates/inventory/CLAUDE.md` (Purchases, Reversing a movement). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.13, 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
+Rules: `backend/crates/finance/CLAUDE.md` (Purchase, BoardPrice, Contract, Purchase and Sale usecases, Events), `backend/crates/finance/docs/stock-and-pricing.md` (Registering a purchase, Applying a movement step 2 and 5, Pricing, Titles), `backend/crates/inventory/CLAUDE.md` (Purchases, Reversing a movement). Contract: `src/infra/http/purchase.rs` (`finance_purchase_get`, `finance_purchase_update`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.13, 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
 
 ## Purpose
 
@@ -98,15 +98,18 @@ One block, always first. Its title is the situation's word, with the hidden pref
 
 **Waiting for the stock** (6.13): while the purchase is Sem preço or Precificada and has no movement, the block adds the line "Aguardando o estoque: o grão ainda não passou para a companhia. Costuma levar poucos segundos." and the page asks for it every 3 seconds, up to 40 times, paused while the tab is hidden. When the movement appears, a polite status says "O estoque registrou a compra." (no second toast); when the stock refuses, the badge becomes Cancelada and the block turns into the refusal, as an `Alert` with `role="alert"` only if the person was on the page when it happened. After 2 minutes: "O estoque ainda não respondeu. Isso pode levar alguns minutos." and the `outline` `sm` button "Atualizar".
 
-**Causes of a refusal** (`rejection_code`, Q37; the stock's own codes):
+**Causes of a refusal** (`rejection_code`, Q37; the stock's own codes, all five handled the same way by finance, which cancels the purchase and keeps the code). The data export writes the same causes in words, so these texts are the product's one wording:
 
 | Code | Text |
 |---|---|
+| `invalid` | "A quantidade da compra é inválida." |
 | `insufficient_stock` | "O produtor não tinha mais essa quantidade no estoque." |
 | `product_not_found` | "O produto não existe mais no estoque." |
 | `owner_not_found` | "O produtor não existe mais no sistema." |
 | `harvest_not_found` | "A safra não existe mais, ou não é a do produto." |
-| any other | "O estoque recusou a compra." and, in `text-muted-foreground`, "Código: {código}" |
+| any other | "O estoque recusou a compra." and, in `text-muted-foreground`, "Código: {código}" (the export writes it as one sentence: "O estoque recusou a compra. Código: {código}") |
+
+`rejection_code` is only on a canceled or reverted purchase and is `null` otherwise; a Cancelada purchase with no code is the row "Cancelada, without a cause" of the status table.
 
 ## Content below the block
 
@@ -114,12 +117,12 @@ One block, always first. Its title is the situation's word, with the hidden pref
 
 | Label | Content | API field |
 |---|---|---|
-| Produtor | the name as a link to `/parceiros/{id}` (with `partner:read`) | `producer` |
-| Produto | the name as a link to `/estoque/produtos/{id}` (with `product:read`) | `product` |
-| Safra | the name as a link to `/estoque/safras/{id}` (with `harvest:read`), or "Sem safra" | `harvest` |
+| Produtor | the name as a link to `/parceiros/{producer_id}` (with `partner:read`); "Produtor removido" when `producer_name` is `null` | `producer_id`, `producer_name` |
+| Produto | the name as a link to `/estoque/produtos/{product_id}` (with `product:read`) | `product_id`, `product_name` |
+| Safra | the name as a link to `/estoque/safras/{harvest_id}` (with `harvest:read`), or "Sem safra" (`harvest_id` is `null`) | `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos beside it | `quantity` |
 | Data | `purchased_on` | `purchased_on` |
-| Contrato | "Contrato de compra · {produtor}" with the quantity and the price ("500,00 sc, a fixar"), as a link to `/comercial/contratos/{id}` (with `contract:read`); absent without a contract | `contract` |
+| Contrato | "Contrato de compra · {produtor}" with the quantity and the price ("500,00 sc, a fixar"), as a link to `/comercial/contratos/{contract_id}` (with `contract:read`); absent without a contract (`contract_id` is `null`) | `contract_id`, `contract_partner_name`, `contract_quantity`, `contract_pricing` (`fixed`, `to_be_fixed`), `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` |
 
 ### Valores
 
@@ -127,10 +130,10 @@ A table of one row (a purchase has one item), `text-base`, right-aligned numbers
 
 | Column | Content | API field |
 |---|---|---|
-| Quantidade | `Quantity` in sacas | `items[].quantity` |
-| Preço | `Money` with `per="sc"`; "—" while Sem preço | `items[].price_per_sack` |
-| De onde vem o preço | by origin: "Lousa de {preço da lousa} (desde {data e hora}) mais adicional de {adicional}" · "Lousa de {…} mais adicional do contrato de {adicional}" · "Preço do contrato" · "—" | `spot_price`, `items[].board_price_id`, the lousa entry's price and `effective_at`, `contract` |
-| Valor | `Money` | `items[].value` |
+| Quantidade | `Quantity` in sacas | `items[0].quantity` |
+| Preço | `Money` with `per="sc"`; "—" while Sem preço | `items[0].price_per_sack` |
+| De onde vem o preço | by origin: "Lousa de {preço da lousa} (desde {data e hora}) mais adicional de {adicional}" (a `spot_price`: `spot_price.board_price`, `spot_price.board_price_effective_at`, `spot_price.premium`) · "Lousa de {…} mais adicional do contrato de {adicional}" (a contract a fixar: `items[0].board_price`, `items[0].board_price_effective_at`, `contract_premium`) · "Preço do contrato" (`contract_pricing` is `fixed`) · "—" (no price) | `spot_price`, `items[0]`, `contract_*` |
+| Valor | `Money` | `items[0].value` (and `value` of the purchase) |
 
 Under it, when the price came from the lousa: "A lousa muda ao longo do dia. Esta compra guarda a que usou: se uma lousa nova for lançada depois, o preço dela não muda." (AC-5).
 
@@ -138,8 +141,8 @@ Under it, when the price came from the lousa: "A lousa muda ao longo do dia. Est
 
 | Label | Content | API field |
 |---|---|---|
-| Conta a pagar | the description as a link to `/financeiro/contas-a-pagar/{id}`, "vence em {data}" (or "{n} parcelas") and the situation badge; "Ainda não há: ela nasce quando o preço for definido." while Sem preço; "Removida." when Cancelada | `title` |
-| Movimento | "Ver o movimento" (a link to `/estoque/movimentos/{id}`, with `movement:read`); "Aguardando o estoque" while it does not exist | `stock_movement_id` |
+| Conta a pagar | the description as a link to `/financeiro/contas-a-pagar/{title_id}`, "vence em {title_next_due_on}" (or "{title_installments_count} parcelas") and the situation badge (`title_status`, with the mark Vencida when `title_overdue`); "Ainda não há: ela nasce quando o preço for definido." while Sem preço; "Removida." when Cancelada | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without a conta) |
+| Movimento | "Ver o movimento" (a link to `/estoque/movimentos/{stock_movement_id}`, with `movement:read`); "Aguardando o estoque" while it does not exist | `stock_movement_id` |
 
 ### Notas fiscais
 
@@ -176,14 +179,14 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 +--------------------------------------------------------------+
 ```
 
-The fields are the price block of `purchase-form.md` ("Pela lousa do dia" or "Por um contrato", the lousa used, the adicional, the contract), for this purchase's producer, product, harvest, and date; the same messages, errors, and due-date lines. `sm:max-w-lg`. When the purchase already has a spot price or a contract that did not price it (a contract a fixar with no lousa then), a line says "Hoje a compra usa: {escolha}." with the `link` button "Tirar a escolha atual", which sends the price as none.
+The fields are the price block of `purchase-form.md` ("Pela lousa do dia" or "Por um contrato", the lousa used, the adicional, the contract), for this purchase's producer, product, harvest, and date; the same messages, errors, and due-date lines. `sm:max-w-lg`. The API has no way to clear a price choice and a pending purchase has none to clear, so the dialog has no "Tirar a escolha atual" button (removed: it assumed a `PATCH` that sends the price as none, which the API does not take).
 
 | Action | What it does | Call |
 |---|---|---|
-| Definir preço (submit) | on 200 the dialog closes, toast "Preço definido.", the page asks for the purchase again and shows the new block (and the conta) | `PATCH /purchases/{id}` with `spot_price` (`board_price_id`, `premium`) or `contract_id` (with `board_price_id` for a contract a fixar), or the choice cleared (finance, purchase update; the body is assumed) |
+| Definir preço (submit) | on 200 the dialog closes, toast "Preço definido.", the page asks for the purchase again and shows the new block (and the conta) | `PATCH /purchases/{id}` with **one** of `spot_price: { board_price_id, premium }` (both optional: the lousa in effect at the end of the purchase's date, and no adicional) or `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar); both together is a 422 `invalid` on `contract`, neither changes nothing; any other field is a 400 (`finance_purchase_update`) |
 | Cancelar, `X`, Esc | closes with no question | none |
 
-Errors: `purchase_not_pending` as an `Alert` destructive inside the dialog ("Esta compra já tem preço.") with the button "Atualizar"; `board_price_missing`, `board_price_not_in_effect`, and `contract_harvest_mismatch` under their fields, as in the form; the rest as in section 9.
+Errors: `purchase_not_pending` ("Esta compra já tem preço ou foi cancelada.") as an `Alert` destructive inside the dialog with the button "Atualizar"; `board_price_missing`, `board_price_not_in_effect`, `contract_mismatch`, `contract_harvest_mismatch`, and `contract_closed` under their fields, as in the form; 409 `conflict` (the purchase or the contract changed at the same time) as an `Alert` with "Atualizar"; the rest as in section 9.
 
 ## Estornar compra
 
@@ -191,27 +194,27 @@ Opens the `ReverseMovementDialog` (kind "purchase") of `screens/inventory/moveme
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the purchase with its item, the lousa entry, the contract, the conta, and the movement | `GET /purchases/{id}` (finance, purchase get) |
+| Open the page | loads the purchase with its item, the lousa entry, the contract, the conta, and the movement | `GET /purchases/{id}` (`finance_purchase_get`) |
 | Definir preço | the dialog above | `PATCH /purchases/{id}` |
 | Estornar compra | the dialog above | `POST /movements/{id}/reverse` |
 | Atualizar (after the wait ran out) | asks the purchase again | `GET /purchases/{id}` |
 | Ver o movimento; Ver a conta a pagar; Ver histórico | navigate | none |
 | Anexar nota; ver as notas da compra | the block "Notas fiscais" | `GET /invoices?operation=purchase&operation_id={id}&direction=received`; the attach form (fiscal) |
 
-## What the response must carry
+## What the response carries
 
-Designed with the recommended option of Q34 and Q37.
+As built (flat names; Q34 and Q37 answered):
 
-| Part | Needed |
+| Part | Fields |
 |---|---|
-| Purchase | `producer: { id, name }`, `product: { id, name, category, subcategory, unit }`, `harvest: { id, name }` or null, `quantity`, `purchased_on`, `status`, `stock_movement_id` (null until the grain moved), `rejection_code` (when the stock refused) |
-| Price | `spot_price: { board_price_id, board_price, premium, effective_at }` or null, `contract: { id, kind, partner: { id, name }, quantity, pricing, price_per_sack }` or null |
-| Item | `quantity`, `price_per_sack`, `board_price_id`, `value` |
-| Conta | `title: { id, description, status, next_due_on, installments_count, has_settlements }` or null |
+| Purchase | `id`, `producer_id`, `producer_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name` (both `null` for sem safra), `quantity`, `purchased_on`, `status`, `stock_movement_id` (`null` until the grain moved), `rejection_code` (when the stock refused), `value`, `created_at` |
+| Price | `spot_price: { board_price_id, board_price, board_price_effective_at, premium }` or `null`; `contract_id`, `contract_kind`, `contract_partner_name`, `contract_quantity`, `contract_pricing`, `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` (all `null` without a contract) |
+| Item (one) | `items[0]`: `quantity`, `price_per_sack`, `board_price_id`, `board_price`, `board_price_effective_at`, `value` |
+| Conta | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without one) |
+
+The product's category and unit are not in the response: a purchase is always of a grain, written in sacas and kilos.
 
 ## States and texts
 
@@ -251,5 +254,5 @@ Derived from the finance rules: a purchase is priced when its item has a price a
 
 ## Open points
 
-- `stock_movement_id` and `rejection_code` (Q37), the embedded names and the conta (Q34), and a conta kept by an undone purchase (Q38) are in `design-system.md`, 14.2.
-- The body of `PATCH /purchases/{id}` is assumed.
+- `stock_movement_id` and `rejection_code` (Q37) and the flat names and the conta fields (Q34) are answered by the API as built. A conta kept by an undone purchase (Q38) is open in `design-system.md`, 14.2.
+- The module's docs add the way to undo a paid purchase: estornar the baixa first, which the "Como corrigir" row already says.

@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/notas/{id}` · **Layout:** App · **Users:** the office clerk (checks what SEFAZ answered, sends a rejected note again, downloads the XML and the DANFE), the owner or manager (cancels a note) · **Permission to open:** owner or `invoice:read`; the actions need `invoice:create` (send again), `invoice:update` (cancel; edit a received note), and `invoice:delete` (remove a received note) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (Invoice, IssueData, Keeping a note issued elsewhere, Issuing a note for a sale including retry, the 5-minute check, and cancel; Usecases: invoice get / retry / cancel / download / update / remove). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (fiscal), 6.13, 6.15 (the status block), 6.18, 7.1, 7.4, 7.11, 8, 9.
+Rules: `backend/crates/fiscal/CLAUDE.md` (Invoice, IssueData, Keeping a note issued elsewhere, Issuing a note for a sale including retry, the 5-minute check, and cancel; Usecases: invoice get / retry / cancel / download / update / remove; Routes; Errors). Contract: `src/infra/http/invoice.rs` (`fiscal_invoice_get`, `fiscal_invoice_retry`, `fiscal_invoice_cancel`, `fiscal_invoice_remove`, `fiscal_invoice_download`, `fiscal_invoice_download_pdf`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (fiscal), 6.13, 6.15 (the status block), 6.18, 7.1, 7.4, 7.11, 8, 9.
 
 ## Purpose
 
@@ -122,11 +122,11 @@ A received note has no situation at SEFAZ for the company. The block is replaced
 | Número e série | "{número} · série {s}" | `number`, `series` |
 | Data | `issued_on` | `issued_on` |
 | Emitente | the name and the masked document | `issuer_name`, `issuer_document` |
-| Destinatário | for an issued note, the buyer's name and masked document; for a received one, the document when there is one | `counterparty`, `recipient_document` |
+| Destinatário | for an issued note, the buyer's name and masked document; for a received one, the document when there is one | `recipient_name`, `recipient_document` |
 | Total | `Money` | `total` |
 | Ambiente | "Homologação" or "Produção" (issued only) | `issue.environment` |
-| Regra fiscal | the rule's name as a link to `/fiscal/regras/{id}` (with `tax_rule:read`); issued only | `issue.tax_rule` |
-| Venda, Compra, Frete… | the operation as a link to its page (with the permission to read it); "—" when none | `operation` |
+| Regra fiscal | the rule's name as a link to `/fiscal/regras/{tax_rule_id}` (with `tax_rule:read`); issued only; a rule removed since (`tax_rule_name` is `null`) reads "Regra removida" | `issue.tax_rule_id`, `issue.tax_rule_name` |
+| Venda, Compra, Frete… | the operation as a link to its page (with the permission to read it): "Venda", "Compra de grão", "Compra de insumos", "Frete"; "—" when none (the API gives the kind and the id, no label) | `operation`, `operation_id` |
 
 ### Respostas da SEFAZ (issued notes)
 
@@ -150,7 +150,7 @@ A table in the order SEFAZ answered, with a hidden `caption` "Respostas da SEFAZ
 | "XML recebido" with its size | a received note with an XML | "Baixar XML" |
 | "PDF recebido" with its size | a received note with a PDF | "Baixar PDF" |
 
-Before authorization, an issued note has no files to download: the section says "Os arquivos ficam disponíveis quando a SEFAZ autorizar a nota." The XML of a cancellation is kept by the module and goes in the company's data export; this page has no button for it (Q50). A line under "Arquivos" says: "A lei pede que a empresa guarde o XML de cada nota por 5 anos. Baixe e guarde os arquivos."
+Before authorization, an issued note has no files to download: the section says "Os arquivos ficam disponíveis quando a SEFAZ autorizar a nota." (the response's `files` has only `signed_xml`, which has no download). The XML of a cancellation (`cancellation_xml` in `files`) is kept by the module and goes in the company's data export, but the API's `GET /invoices/{id}/xml` returns the authorized one and there is no route for the cancellation's: this page has no button for it (Q50 stays open). A 404 on a download means the note has no such file yet; a 502 on the DANFE means it could not be rendered (toast with the API's message). A line under "Arquivos" says: "A lei pede que a empresa guarde o XML de cada nota por 5 anos. Baixe e guarde os arquivos."
 
 ### Como corrigir
 
@@ -188,21 +188,21 @@ An issued note is never removed while the company exists: the text for it says o
 |---|---|---|---|---|---|
 | Motivo do cancelamento | `Textarea`, 3 rows, autofocus, a counter | yes | empty | "Informe o motivo do cancelamento." · "Escreva pelo menos 15 caracteres." · "O motivo pode ter no máximo 255 caracteres." | `reason` |
 
-The confirm button is `destructive`; pending "Cancelando…" with `Spinner`, both buttons disabled. **Success:** the dialog closes, toast "Nota cancelada.", the page asks for the note again and the situation becomes Cancelada. **`cancel_rejected`:** the dialog stays open with an `Alert` (destructive) "A SEFAZ não aceitou o cancelamento: {mensagem}. A nota continua autorizada.", and the page behind asks for the note again, so the answers table shows the refusal. Other errors follow section 9. The dialog never promises how long the deadline is; the module does not say.
+The confirm button is `destructive`; pending "Cancelando…" with `Spinner`, both buttons disabled. **Success:** the dialog closes, toast "Nota cancelada.", the page asks for the note again and the situation becomes Cancelada. **`cancel_rejected`** (422; its message is SEFAZ's): the dialog stays open with an `Alert` (destructive) "A SEFAZ não aceitou o cancelamento: {mensagem}. A nota continua autorizada.", and the page behind asks for the note again, so the answers table shows the refusal. **`invalid`** on `reason` (outside 15 to 255 characters) goes under the field. **`invoice_not_authorized`** ("Só uma nota autorizada pela SEFAZ pode ser cancelada.") and **`fiscal_profile_incomplete`** (no valid certificate: for an owner the link "Abrir o perfil fiscal") are `Alert`s inside the dialog; the first adds "Atualizar". **502 `gateway_error`** (SEFAZ could not be reached): `Alert` "Não conseguimos falar com a SEFAZ. Tente de novo em alguns minutos." (the screen's words; the API's message is shown under it), and the note is unchanged. Other errors follow section 9. The dialog never promises how long the deadline is; the module does not say.
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the note with its answers and cancellation | `GET /invoices/{id}` (fiscal, invoice get) |
-| Reenviar nota | sends the note again with the same number and chooses its rule again. While it runs the button shows "Reenviando…". On `Authorized`: toast "Nota autorizada."; on `Processing`: toast "Nota reenviada. Aguardando a SEFAZ."; on `Rejected` or `Denied`: no toast, the status block changes and a polite status says "A SEFAZ recusou a nota de novo." with focus on the block's heading | `POST /invoices/{id}/retry` (fiscal, invoice retry) |
-| Cancelar nota | the dialog above | `POST /invoices/{id}/cancel` `{ reason }` (fiscal, invoice cancel) |
+| Open the page | loads the note with its answers and cancellation | `GET /invoices/{id}` (`fiscal_invoice_get`; a 502 `gateway_error` means `finance` or `party` could not be read: the page's error state) |
+| Reenviar nota | sends the note again with the same number and chooses its rule again. While it runs the button shows "Reenviando…". The answer is 200 with the note: on `authorized`: toast "Nota autorizada."; on `processing`: toast "Nota reenviada. Aguardando a SEFAZ."; on `rejected` or `denied`: no toast, the status block changes and a polite status says "A SEFAZ recusou a nota de novo." with focus on the block's heading. The request has no body: the text of "Informações adicionais" kept with the note is used again (the API accepts a new text but does not return the current one, so the page does not offer to change it) | `POST /invoices/{id}/retry` (`fiscal_invoice_retry`) |
+| Cancelar nota | the dialog above | `POST /invoices/{id}/cancel` `{ reason }` (`fiscal_invoice_cancel`) |
 | Atualizar | asks for the note again | `GET /invoices/{id}` |
-| Baixar … | downloads the file (6.18) | `GET /invoices/{id}/xml`, `GET /invoices/{id}/pdf` |
+| Baixar … | downloads the file (6.18), named after the access key | `GET /invoices/{id}/xml`, `GET /invoices/{id}/pdf` |
 | Editar (received) | goes to `/fiscal/notas/{id}/editar` | none |
-| Remover nota (received) | the `simple` `ConfirmDialog` of `invoices.md`, with the title "Remover a nota {número}?"; success: toast "Nota removida." and back to `/fiscal/notas` | `DELETE /invoices/{id}` |
+| Remover nota (received) | the `simple` `ConfirmDialog` of `invoices.md`, with the title "Remover a nota {número}?"; success: toast "Nota removida." and back to `/fiscal/notas` | `DELETE /invoices/{id}` (`fiscal_invoice_remove`) |
+
+**Refusals of "Reenviar nota"** (all 422, no number is lost: the note keeps its own). They are shown as an `Alert` (destructive, `role="alert"`) inside the status block, under the sentence, with the API's message and the same fix links as the issue (`issue-invoice-dialog.md`, "Refusals before a number is taken"): `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`. Plus `invoice_not_rejected` ("Só uma nota rejeitada pela SEFAZ pode ser enviada de novo. Uma nota denegada mantém o número e não é reenviada."), which means the note changed since the page loaded: the `Alert` has "Atualizar". A 404 (the sale, the product, or the profile no longer exists) is the same `Alert` with the API's message; a 502 `gateway_error` is the network-failure case of the states table.
 | Copiar | copies the access key | none |
 
 ## States and texts
@@ -239,5 +239,5 @@ None (no feature spec for the note). Derived from the module: an issued note kee
 ## Open points
 
 - The XML of a cancellation cannot be downloaded here: the module's download routes name only `/xml` and `/pdf` (Q50).
-- Names and links (Q49), the routes and bodies of retry and cancel (assumed), and the list of "Onde corrigir" links, which depend on what SEFAZ's code means: the page offers every place where the data lives and lets the person choose.
+- Names and links (Q49) and the routes and bodies of retry and cancel are the API's as built. The list of "Onde corrigir" links depends on what SEFAZ's code means: the page offers every place where the data lives and lets the person choose.
 - A note that stays Processando for hours is only resolved by the module's check; the page has no manual "consultar agora" action, because the module does not offer one.

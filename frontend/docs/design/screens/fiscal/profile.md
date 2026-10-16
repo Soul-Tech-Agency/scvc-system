@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/perfil` · **Layout:** App · **Users:** the owner, who sets up the company as an issuer of notes, sends the A1 certificate, and moves the notes to production. Nobody else: the module makes the profile and the certificate owner only · **Permission to open:** owner only (the menu item is hidden from everyone else, and a direct link shows `ForbiddenState`) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (FiscalProfile, Certificate, Homologation first, This module's permissions, Usecases: profile get / update, set certificate, set environment). Features: `docs/product/features/tax-rules.md` (AC-10, a CPF issuer), `docs/product/features/certificate-expiry-warning.md`. Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.5, 6.9 (fiscal), 6.15 (the status block), 6.17, 7.6, 7.11, 8, 9.
+Rules: `backend/crates/fiscal/CLAUDE.md` (FiscalProfile, Certificate, Homologation first, This module's permissions, Usecases: profile get / update, set certificate, set environment, Routes, Errors). Contract: `src/infra/http/profile.rs` (`fiscal_profile_get`, `fiscal_profile_update`, `fiscal_profile_set_certificate`, `fiscal_profile_set_environment`). Features: `docs/product/features/tax-rules.md` (AC-10, a CPF issuer), `docs/product/features/certificate-expiry-warning.md`. Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.5, 6.9 (fiscal), 6.15 (the status block), 6.17, 7.6, 7.11, 8, 9.
 
 ## Purpose
 
@@ -91,15 +91,15 @@ A certificate that expires within 30 days does not change the block; the certifi
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
 | CNPJ (or CPF) do emitente | read-only `LabeledValue` with `Document`; the label is "CNPJ" or "CPF" by the company's document, and the hint "Vem do cadastro da companhia." | masked display | — | — | — | the company's `document` |
-| Razão social (a company with a CNPJ) or Nome do produtor (a company with a CPF) | text, `autocomplete="organization"` | none | yes | the current value | "Informe a razão social." · "Informe o nome do produtor." | `legal_name` |
-| Nome fantasia (opcional) | text | none | no | the current value | — | `trade_name` |
+| Razão social (a company with a CNPJ) or Nome do produtor (a company with a CPF) | text, `autocomplete="organization"`, max 60 characters (the NF-e's limit on the name; the API refuses more, and a control character) | none | yes | the current value | "Informe a razão social." · "Informe o nome do produtor." | `legal_name` |
+| Nome fantasia (opcional) | text, max 60 characters (same limit); emptying it sends `null`, which clears it | none | no | the current value | — | `trade_name` |
 | Inscrição estadual | text, digits only, `inputMode="numeric"`, `autocomplete="off"` | digits | yes | the current value | "Informe a inscrição estadual. Use só números." | `state_registration` |
 | Regime tributário | `Select`: "Simples Nacional" (`simples`), "Simples Nacional, excesso de sublimite" (`simples_excess`), "Regime normal" (`normal`), "MEI" (`mei`) | none | yes | none on a new profile | "Escolha o regime tributário." | `tax_regime` |
 | Endereço | `AddressFields`: CEP, Rua, Número, Complemento (opcional), Bairro, UF, Município; the messages of `partner-form.md` | as there | every field but the complemento | the current address | as in `partner-form.md` | `address` (`zip`, `street`, `number`, `complement`, `district`, `state`, `city`, `city_code`) |
-| Série | `Input`, `inputMode="numeric"`, `max-w-32` | digits | yes | 1 on a new profile | "Informe a série, um número inteiro maior que zero." | `series` |
-| Próximo número | `Input`, `inputMode="numeric"`, `max-w-32` | digits | yes | 1 on a new profile | "Informe o próximo número, um número inteiro maior que zero." | `next_number` |
+| Série | `Input`, `inputMode="numeric"`, `max-w-32` | digits | yes (the API defaults it to 1 on the first save; the form sends it) | 1 on a new profile | "Informe a série, um número inteiro de 1 a 999." (the API's own message and range) | `series` (`i32`, 1 to 999) |
+| Próximo número | `Input`, `inputMode="numeric"`, `max-w-32` | digits | yes (the API defaults it to 1 on the first save; the form sends it) | 1 on a new profile | "Informe o próximo número, um número inteiro de 1 a 999999999." (the API's own message and range) · from the API (`next_number_locked`, 422, no `field`): "O próximo número é controlado pelo sistema depois da primeira nota emitida." | `next_number` (`i64`, 1 to 999.999.999) |
 
-- **Próximo número** is editable only until the first note is issued, so a company that issued notes in another system can start after its last one. The helper says it: "Se a companhia já emitiu notas em outro sistema, informe o número seguinte ao da última." After the first issued note the field is a `LabeledValue` with "Controlado pelo sistema a cada nota emitida." The page knows by asking the notes for a total (`GET /invoices?direction=issued&per_page=1`, `meta.total` above 0; an owner always has `invoice:read`). The API stays the authority (Q50).
+- **Próximo número** is editable only until the first note is issued, so a company that issued notes in another system can start after its last one. The helper says it: "Se a companhia já emitiu notas em outro sistema, informe o número seguinte ao da última." After the first issued note the field is a `LabeledValue` with "Controlado pelo sistema a cada nota emitida." The page knows by asking the notes for a total (`GET /invoices?direction=issued&per_page=1`, `meta.total` above 0; an owner always has `invoice:read`): the API gives no flag for it, so this call stays (Q50). The API is the authority: a change after the first note is refused with `next_number_locked`, which the form shows under the field, and then locks it.
 - **Série** keeps its helper "Quase sempre é 1." and can be changed at any time, as the module says; the page does not warn.
 - **No fiscal data is invented:** no field offers a default for the regime, the IE, or any code.
 - A company with a **CPF** (a farm of a rural producer) sees the same form; only the labels of the document and of the name change (AC-10 of `tax-rules.md`).
@@ -123,18 +123,18 @@ Badge (6.9, fiscal): "Válido" (`success`) with more than 30 days left; "Vence e
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them (Q47).
+The routes are the module's (Q47 answered as A).
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the profile; a 404 means "not set up yet" and shows the empty form | `GET /fiscal-profile` (fiscal, profile get; owner only) |
-| Salvar | sends only the changed fields (the whole profile on the first save); toast "Alterações salvas." on an update and "Perfil fiscal salvo." on the first save; the status block and the two sections below update | `PATCH /fiscal-profile` (fiscal, profile update) |
+| Open the page | loads the profile; a 404 `not_found` means "not set up yet" and shows the empty form | `GET /fiscal-profile` (`fiscal_profile_get`; owner only). The answer carries the company's `document` and `document_kind` (`cnpj` or `cpf`) from `party`, and of the certificate only `owner` and `expires_at` |
+| Salvar | sends only the changed fields (the whole profile on the first save: every field but `trade_name`, `series`, and `next_number`, which the API defaults); toast "Alterações salvas." on an update and "Perfil fiscal salvo." on the first save; the status block and the two sections below update | `PATCH /fiscal-profile` with `legal_name`, `trade_name` (`null` clears), `state_registration`, `tax_regime`, `address`, `series`, `next_number`; the environment and the certificate are not accepted here and any other field is a 400 (`fiscal_profile_update`) |
 | Enviar certificado, Trocar certificado | opens `CertificateDialog` | see `certificate-dialog.md` |
-| Passar para produção | opens the `strong` `ConfirmDialog` below; enabled only when the profile is saved, the certificate exists and has not expired | `POST /fiscal-profile/environment` `{ environment: "production" }` (fiscal, profile set environment) |
+| Passar para produção | opens the `strong` `ConfirmDialog` below; enabled only when the profile is saved, the certificate exists and has not expired | `POST /fiscal-profile/environment` `{ environment: "production" }` (`fiscal_profile_set_environment`) |
 
 When the button is disabled, the reason is visible text under it, never only a tooltip: "Envie o certificado digital para passar para produção." · "O certificado venceu. Envie um novo para passar para produção." · "Salve os dados do emitente primeiro."
 
-**Passar para produção (`ConfirmDialog`, `strong`):** title "Passar a emitir notas com valor fiscal?"; text "A partir de agora, cada nota emitida vale de verdade e vai para a SEFAZ de produção. Antes de continuar, confira as regras fiscais com o seu contador."; field "Para confirmar, digite PRODUÇÃO" (case-insensitive, trimmed; accents are not required: "producao" matches); buttons "Cancelar" and "Passar para produção" (`default`, disabled until the text matches). Pending: "Alterando…". Success: toast "Ambiente alterado para produção."; the badge, the block, and the section update; the shell's certificate query is refreshed. If the API refuses (profile incomplete, certificate invalid), the module names no code for the environment change, so its message is a toast and the dialog stays open (section 9); the button's own reasons above already keep this from happening in the common case.
+**Passar para produção (`ConfirmDialog`, `strong`):** title "Passar a emitir notas com valor fiscal?"; text "A partir de agora, cada nota emitida vale de verdade e vai para a SEFAZ de produção. Antes de continuar, confira as regras fiscais com o seu contador."; field "Para confirmar, digite PRODUÇÃO" (case-insensitive, trimmed; accents are not required: "producao" matches); buttons "Cancelar" and "Passar para produção" (`default`, disabled until the text matches). Pending: "Alterando…". Success: toast "Ambiente alterado para produção."; the badge, the block, and the section update; the shell's certificate query is refreshed. If the API refuses with `fiscal_profile_incomplete` ("Para emitir notas, complete o perfil fiscal e envie um certificado digital válido.", 422: production without a valid certificate), the message shows in an `Alert` inside the dialog, which stays open, and the page reads the profile again; any other error is a toast (section 9). The button's own reasons above already keep this from happening in the common case.
 
 Once in production the section shows the badge, the sentence "As notas vão para a SEFAZ de produção e têm valor fiscal." and no button: the docs say how to go to production, not how to come back (Q48).
 
@@ -148,6 +148,9 @@ Once in production the section shows the badge, the sentence "As notas vão para
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
 | Saving | "Salvando…" on the button, the section's fields disabled |
 | 422 `invalid` | the API's message under the field in `field`; a field of the address opens nothing (the address is not collapsible here) and takes focus |
+| 422 `next_number_locked` | under "Próximo número": the API's message; the page reads the profile again and shows the field locked |
+| 404 `not_found` on a save (the company was not found in `party`) | `Alert` destructive with the API's message |
+| 502 `gateway_error` (the company's document could not be read from `party`) | toast with the API's message; the person tries again |
 | 409 `conflict` | `Alert` destructive: the API's message with "Atualizar" |
 | 403 | `ForbiddenState` (not an owner); a 403 on an action shows the API's message in a toast |
 | Changing the environment | the dialog shows "Alterando…"; on error it stays open and the API's message is a toast |
@@ -180,7 +183,7 @@ Derived from the module: a new profile starts in `Homologation`; only the owner 
 
 ## Open points
 
-- How the profile is created the first time, the 404 for "not set up", and the routes for the certificate and the environment are assumed (Q47).
-- Whether the environment can go back from production to homologation (Q48).
-- A clerk with `invoice:create` cannot read the profile (owner only), so they do not know the environment or the certificate's validity before issuing (Q53).
+- How the profile is created the first time (the first `PATCH`), the 404 for "not set up", and the routes for the certificate and the environment are answered by the API as built (Q47).
+- Whether the environment can go back from production to homologation is not in the docs (Q48): the route takes an `environment` and names only the production refusal, so the page offers no return.
+- A clerk with `invoice:create` cannot read the profile (owner only), so they do not know the environment or the certificate's validity before issuing; the API has no status route for them (Q53), and the refusal `fiscal_profile_incomplete` carries the instruction.
 - The exact fields of the tax rules are not here: they are the accountant's (`tax-rule-form.md`, Q51).

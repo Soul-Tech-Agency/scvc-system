@@ -2,7 +2,7 @@
 
 **Routes:** `/financeiro/contas-a-pagar/nova`, `/financeiro/contas-a-receber/nova` (register) and `/financeiro/contas-a-pagar/{id}/editar`, `/financeiro/contas-a-receber/{id}/editar` (edit) · **Layout:** App · **Users:** the financial clerk (bills that come without an operation: energy, salaries, taxes, a sale outside the system), the owner · **Permission to open:** owner or `title:create` (new), `title:update` (edit) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Title, Installment, Category, Title usecases: register, update). Patterns: `design-system.md` 6.3, 6.14 (parcelas), 6.12 (finance pickers), 7.1, 7.5, 8, 9.
+Rules: `backend/crates/finance/CLAUDE.md` (Title, Installment, Category, Title usecases: register, update, Routes). Contract: `src/infra/http/title.rs`. Patterns: `design-system.md` 6.3, 6.14 (parcelas), 6.12 (finance pickers), 7.1, 7.5, 8, 9.
 
 ## Purpose
 
@@ -49,7 +49,7 @@ The kind (a pagar or a receber) is the route, not a field. The category list fol
 
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Descrição | `Input`, text, max 200 characters (a limit of the screen) | yes | empty; autofocus (new) | "Informe a descrição." | `description` |
+| Descrição | `Input`, text, max 200 characters (the API's limit; no control characters) | yes | empty; autofocus (new) | "Informe a descrição." | `description` |
 | Pagar a (a receber: Receber de) | `PartnerCombobox` (every partner, as in Q31) | yes | the URL's `parceiro`, else empty | "Escolha o parceiro." | `partner_id` |
 | Categoria | `CategorySelect` of the kind | yes | empty | "Escolha a categoria." · from the API: `category_kind_mismatch` | `category_id` |
 | Valor total | `MoneyInput` | yes | empty | "Informe o valor total." · "Informe um valor maior que zero." | none: the API receives only the parcelas, whose sum is this value |
@@ -66,13 +66,11 @@ The total is a helper of the form: the module has no "total" field, only parcela
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Registrar conta a pagar, Registrar conta a receber (submit; Enter) | on 201: toast "Conta a pagar registrada." ("Conta a receber registrada."), goes to the conta's page | `POST /titles` with `kind`, `partner_id`, `description`, `category_id`, `installments` (finance, title register) |
+| Registrar conta a pagar, Registrar conta a receber (submit; Enter) | on 201: toast "Conta a pagar registrada." ("Conta a receber registrada."), goes to the conta's page | `POST /titles` with `kind` (`payable` or `receivable`, from the route), `partner_id`, `description`, `category_id`, `installments` (a list of `{ due_on: yyyy-MM-dd, amount: cents }`) (`finance_title_register`) |
 | Registrar e cadastrar outra (new only) | registers, shows the toast, clears the description, the total, and the parcelas, keeps the category, and puts the focus on "Descrição" | `POST /titles` |
-| Salvar (edit) | sends only what changed (the parcelas as a whole when any changed); toast "Alterações salvas."; back to the conta | `PATCH /titles/{id}` (finance, title update), with the conta's `version` |
+| Salvar (edit) | sends only what changed (the parcelas as a whole when any changed); toast "Alterações salvas."; back to the conta | `PATCH /titles/{id}` with the conta's `version` (optional in the API; the screen sends it) and only `description`, `category_id`, or `installments`; any other field is a 400 `bad_request` (`finance_title_update`) |
 | Cancelar | back to the list (new) or to the conta (edit); with unsaved changes, asks "Descartar as alterações?" | none |
 
 ## States and texts
@@ -84,7 +82,7 @@ Routes follow the API's standard and are assumed until `openapi.json` has them.
 | 422 `invalid` | the API's message under the field in `field`; a field not in the form goes to an `Alert` at the top (the form has more than 8 fields only with many parcelas, so the top summary of 6.3 applies from 8 rows on) |
 | 422 `category_kind_mismatch` | under "Categoria": the API's message and the line "Escolha uma categoria de despesa." (receita for a receber); the list is fetched again |
 | 422 `title_total_fixed`, `title_has_settlements` | `Alert` destructive at the top with the API's message and a link "Ver a conta" (they should not happen, since the form locks those cases; they cover a page that was out of date) |
-| 409 `conflict` | `Alert` destructive with "Atualizar", which reloads the conta; the typed changes are lost, and the alert says so |
+| 409 `conflict` (the conta changed since `version`, or the category was removed at the same time) | `Alert` destructive with "Atualizar", which reloads the conta and the categories; the typed changes are lost, and the alert says so |
 | Not found (edit) | the not-found state (6.7), "Voltar para contas a pagar" |
 | Read-only (edit without `title:update`) | the fields as `LabeledValue`s, no buttons except "Voltar", and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
 | No permission | `ForbiddenState` |
@@ -108,6 +106,5 @@ None (no feature spec). Derived: a manual conta has a partner of the company, a 
 
 ## Open points
 
-- The request's body (`installments` as a list of `due_on` and `amount`) and the `version` of the update are assumed; confirm in `openapi.json`.
-- The limits "200 characters" and "60 parcelas" are the screen's, not the API's.
-- Whether the partner of a conta may be changed is not in the docs (the update lists three things); the form leaves it locked.
+- The limit of 200 characters in "Descrição" is the API's (names, descriptions, notes are trimmed and refused past 200 or with a control character: `invalid` on the field). The limit of 60 parcelas is the screen's, not the API's.
+- The partner of a conta cannot be changed: `PATCH /titles/{id}` takes only `version`, `description`, `category_id`, and `installments`, and any other field is a 400. The form keeps it locked.

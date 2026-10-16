@@ -2,7 +2,7 @@
 
 **Route:** none of its own: a `Dialog` opened from `/fiscal/perfil` (see `profile.md`) and, by the link in the banner, from `/fiscal/perfil?certificado=enviar` · **Layout:** App · **Users:** the owner · **Permission:** owner only (the profile and the certificate are owner only in the module)
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (Certificate, Usecases: profile set certificate). Patterns: `design-system.md` 6.3, 6.4, 6.17 (`FileInput`), 7.11, 9.
+Rules: `backend/crates/fiscal/CLAUDE.md` (Certificate, Usecases: profile set certificate, Routes, Errors). Contract: `src/infra/http/profile.rs` (`fiscal_profile_set_certificate`) and `application/usecases/profile/set_certificate.rs` (the messages). Patterns: `design-system.md` 6.3, 6.4, 6.17 (`FileInput`), 7.11, 9.
 
 ## Purpose
 
@@ -42,8 +42,8 @@ The module checks that the file opens with the password, that it belongs to the 
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Arquivo do certificado | `FileInput`, `accept=".pfx,.p12"`; the screen refuses a file above 1 MB (a certificate is a few KB; the limit is the screen's, and the API decides) | yes | empty; autofocus | "Escolha o arquivo do certificado." · "Use o arquivo do certificado, com final .pfx." · "O arquivo é grande demais para um certificado. Confira se é o arquivo certo." | `file` (multipart) |
-| Senha do certificado | `Input` `type="password"`, `autocomplete="off"`, with the button "Mostrar senha" (`aria-pressed`, toggles `type`) | yes | empty | "Informe a senha do certificado." | `password` (multipart) |
+| Arquivo do certificado | `FileInput`, `accept=".pfx,.p12"`, `maxBytes` **64 KB** (65.536 bytes: the API's limit on the `file` part); the extension check accepts the two endings of the same format, because the API does not look at the name | yes | empty; autofocus | "Escolha o arquivo do certificado (.pfx)." (the API's own message for a missing or empty file) · "Use o arquivo do certificado, com final .pfx ou .p12." · "O arquivo passa de 64 KB: não parece um certificado A1 (.pfx)." (the API's own message) | `file` (multipart part) |
+| Senha do certificado | `Input` `type="password"`, `autocomplete="off"`, with the button "Mostrar senha" (`aria-pressed`, toggles `type`) | yes | empty | "Informe a senha do certificado." (the API's own message) | `password` (multipart part) |
 
 The password is never kept after the dialog closes, never logged, and never put in the URL or in a toast. After a refusal the file stays chosen and the password field is cleared and focused.
 
@@ -51,23 +51,28 @@ The password is never kept after the dialog closes, never logged, and never put 
 
 | Action | What it does | Call |
 |---|---|---|
-| Enviar certificado, Trocar certificado (submit; Enter) | validates the two fields, sends them as `multipart/form-data`. On 200: the dialog closes, toast "Certificado enviado.", the profile section and the status block update, the shell's certificate query is refreshed (the banner may disappear), and focus goes to the section's heading | `POST /fiscal-profile/certificate` (fiscal, profile set certificate; assumed route and field names) |
+| Enviar certificado, Trocar certificado (submit; Enter) | validates the two fields, sends them as `multipart/form-data` with exactly the parts `file` and `password` (any other part is a 400). On 200: the dialog closes, toast "Certificado enviado.", the profile section and the status block update with the profile in the answer (`certificate.owner` and `certificate.expires_at`; the API's expiry warnings start over), the shell's certificate query is refreshed (the banner may disappear), and focus goes to the section's heading | `POST /fiscal-profile/certificate` (`fiscal_profile_set_certificate`; owner only; the route takes a body of at most 128 KB) |
 | Cancelar, `X`, Esc | closes with no question (what was typed can be typed again) | none |
 
 ## States and texts
+
+Every refusal of the certificate itself is a 422 `invalid` with a `field` of `file` or `password`, so it lands under a field.
 
 | State | What the user sees |
 |---|---|
 | Ready | as in the layout |
 | Sending | "Enviando…" with `Spinner` on the button; both fields disabled |
-| 422 `invalid` with `field` `file` or `password` | the API's message under that field, with the focus on it |
-| 422 `invalid` for another reason (the file does not open, belongs to another document, or has expired) | the API's message in an `Alert` (destructive) at the top of the dialog; the file stays, the password is cleared and focused |
+| 422 `invalid`, `field` `file` | the API's message under the file, with the focus on "Escolher arquivo": the file is missing or over 64 KB, it does not open, it is expired, it is not of the company's document ("Este certificado não é do CNPJ da companhia." or "…do CPF da companhia."), or it took too long to open ("O certificado demorou demais para abrir. Exporte o arquivo (.pfx) de novo e envie-o.") |
+| 422 `invalid`, `field` `password` | the API's message under the password, which is cleared and focused (a wrong password comes here) |
+| 404 `not_found` (the profile was not saved yet) | `Alert` (destructive) at the top: the API's message; the dialog is never offered before the first save, so it only covers a page out of date |
+| 409 `conflict` (the profile changed at the same time) | `Alert` (destructive): the API's message and "Tentar de novo"; the file stays and the password is cleared |
 | 403 | toast with the API's message; the dialog closes |
+| 400 `bad_request` (a body over 128 KB, or a part that is not `file` or `password`) | toast with the API's message; the 64 KB check keeps the first from happening |
+| 502 `gateway_error` (the company's document could not be read, or the certificate could not be sealed) | toast with the API's message; the person tries again; the file stays and the password is cleared |
 | Network failure | `Alert` (destructive): "Sem conexão com o servidor. Confira a internet e tente de novo."; the file and the password stay |
-| 413 or another size refusal | `Alert` (destructive) with the API's message |
 | Success | the toast above |
 
-The screen never repeats the API's reason with its own guess: the module's message says which of the three checks failed.
+The screen never repeats the API's reason with its own guess: the module's message says which check failed.
 
 ## Responsive
 
@@ -77,7 +82,7 @@ The screen never repeats the API's reason with its own guess: the module's messa
 
 - `role="dialog"` with the title and the description; focus starts on "Escolher arquivo" and returns to the button that opened the dialog (or to the link in the banner's target section when opened by `?certificado=enviar`).
 - The chosen file is announced politely ("Arquivo escolhido: certificado-boasafra.pfx, 4 KB"). The show-password button has `aria-label` "Mostrar senha" / "Ocultar senha" and `aria-pressed`.
-- Errors are tied to their fields with `aria-describedby`; the dialog-level error is `role="alert"`.
+- Errors are tied to their fields with `aria-describedby`; a dialog-level error is `role="alert"`.
 
 ## Acceptance criteria covered
 
@@ -87,5 +92,4 @@ From `docs/product/features/certificate-expiry-warning.md`: AC-6 (a new certific
 
 ## Open points
 
-- The route, the part names (`file`, `password`), and which `field` each refusal carries are assumed (Q47). Without a `field`, every refusal goes to the dialog's `Alert`.
-- The 1 MB limit and the `.p12` extension are the screen's guesses.
+- The route, the part names (`file`, `password`), the 64 KB limit, and the `field` of each refusal are the API's as built (Q47 answered). The extension check (`.pfx` or `.p12`) is the screen's convenience: the API does not look at the file's name, so a PKCS#12 file with another ending is refused only by the screen.

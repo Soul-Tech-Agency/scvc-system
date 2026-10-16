@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/compras-de-insumos/{id}` · **Layout:** App · **Users:** the office clerk (checks what was typed, undoes a mistake), the owner or manager · **Permission to open:** owner or `input_purchase:read`; the estorno needs `movement:create` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Input purchases, InputPurchase, InputPurchase usecases, Events), `backend/crates/inventory/CLAUDE.md` (Input purchases, Average cost, Reversing a movement). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.13, 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
+Rules: `backend/crates/finance/CLAUDE.md` (Input purchases, InputPurchase, InputPurchase usecases, Events), `backend/crates/inventory/CLAUDE.md` (Input purchases, Average cost, Reversing a movement). Contract: `src/infra/http/input_purchase.rs` (`finance_input_purchase_get`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.13, 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
 
 ## Purpose
 
@@ -86,17 +86,17 @@ One block, always first; its title is the situation's word with the hidden prefi
 
 | Label | Content | API field |
 |---|---|---|
-| Fornecedor | the name as a link to `/parceiros/{id}` (with `partner:read`) | `supplier` |
+| Fornecedor | the name as a link to `/parceiros/{supplier_id}` (with `partner:read`); "Fornecedor removido" when `supplier_name` is `null` | `supplier_id`, `supplier_name` |
 | Data | `purchased_on` | `purchased_on` |
 | Nota | the number; "—" when none | `invoice_number` |
-| Categoria | the category's name | `category` |
+| Categoria | the category's name | `category_id`, `category_name` |
 
 ### Itens
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Produto | the name as a link to `/estoque/produtos/{id}` (with `product:read`) | left | `items[].product` |
-| Quantidade | `Quantity` in the product's own unit | right, `tabular-nums` | `items[].quantity` |
+| Produto | the name as a link to `/estoque/produtos/{product_id}` (with `product:read`); "Produto removido" when `product_name` is `null` | left | `items[].product_id`, `items[].product_name` |
+| Quantidade | `Quantity` in the product's own unit (`items[].product_unit`: `kilogram`, `liter`, `unit`; the quantity is in the smallest unit, so grams, milliliters, or units); a product the stock no longer finds has no unit, and the quantity then reads as the raw integer with "(unidade desconhecida)" | right, `tabular-nums` | `items[].quantity`, `items[].product_unit` |
 | Custo total | `Money` | right | `items[].cost` |
 | Custo por unidade | `Money` per unit ("R$ 6,00 / L"), cost ÷ quantity, display only | right | derived |
 | Total (last row, the `tfoot`) | the sum of the costs, from the API's total | right | `total` |
@@ -120,24 +120,22 @@ Opens the `ReverseMovementDialog` (kind "input_purchase") of `screens/inventory/
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the purchase with its items, supplier, category, and conta, and the movements of its entries | `GET /input-purchases/{id}` (finance, input purchase get) and `GET /movements?origin=input_purchase&origin_id={id}` |
+| Open the page | loads the purchase with its items, supplier, category, and conta, and the movements of its entries | `GET /input-purchases/{id}` (`finance_input_purchase_get`) and `GET /movements?origin=input_purchase&origin_id={id}` |
 | Estornar compra | the dialog above | `POST /movements/{id}/reverse` |
 | Atualizar (after the wait ran out) | asks the purchase again | `GET /input-purchases/{id}` |
 | Ver a conta a pagar; Ver os movimentos; Ver histórico; Editar a conta | navigate | none |
 | Anexar nota; ver as notas da compra | the block "Notas fiscais" | `GET /invoices?operation=input_purchase&operation_id={id}&direction=received`; the attach form (fiscal) |
 
-## What the response must carry
+## What the response carries
 
-Designed with the recommended option of Q34.
+As built (flat names; Q34 answered):
 
-| Part | Needed |
+| Part | Fields |
 |---|---|
-| Purchase | `supplier: { id, name }`, `purchased_on`, `invoice_number`, `category: { id, name }`, `status`, `total`, `items[]` (`product: { id, name, category, subcategory, unit }`, `quantity`, `cost`) |
-| Conta | `title: { id, description, status, next_due_on, installments_count, has_settlements }` |
+| Purchase | `id`, `supplier_id`, `supplier_name`, `invoice_number`, `purchased_on`, `category_id`, `category_name`, `status` (`registered`, `canceled`, `reverted`), `total`, `items[]` (`product_id`, `product_name`, `product_category`, `product_subcategory`, `product_unit`, `quantity`, `cost`), `created_at` |
+| Conta | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` |
 
 ## States and texts
 
@@ -167,5 +165,5 @@ None (no feature spec). Derived from `InputPurchase` and the stock: the purchase
 
 ## Open points
 
-- The embedded names and the conta (Q34) and a conta kept by an undone purchase (Q38) are in `design-system.md`, 14.2.
+- The embedded names and the conta (Q34) are answered by the API as built. A conta kept by an undone purchase (Q38) is open in `design-system.md`, 14.2; the module's docs add that an already paid purchase is undone by estornar the baixa first, which "Como corrigir" says.
 - The nota's XML or PDF is attached in `fiscal` (#11): the block "Notas fiscais" above lists them and opens the attach form. The "Nota" row of "A compra" is still the number typed in the purchase (`invoice_number`).

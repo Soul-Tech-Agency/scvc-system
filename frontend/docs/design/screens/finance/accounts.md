@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/contas` · **Layout:** App · **Users:** the owner or manager (where the money is), the financial clerk; read-only for anyone with only `account:read` · **Permission to open:** owner or `account:read`; the actions need `account:create`, `account:update`, `account:delete`, and `transaction:create` (transfer) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Account, Transaction, Account usecases). Patterns: `design-system.md` 6.1, 6.5, 6.6, 6.9 (accounts), 7.1, 8.
+Rules: `backend/crates/finance/CLAUDE.md` (Account, Transaction, Account usecases, Routes). Contract: `src/infra/http/account.rs` (`finance_account_*`). Patterns: `design-system.md` 6.1, 6.5, 6.6, 6.9 (accounts), 7.1, 8.
 
 ## Purpose
 
@@ -27,7 +27,7 @@ An account is a place for money, not a person: a bank account has its bank, agê
 +------------------------------------------------------------------------------+
 ```
 
-The negative balance has the minus sign and `text-destructive` (7.1). The list is small: the screen requests `per_page=100` and shows the pager only past 100 accounts (6.1). The total in the description is the sum of the balances on the screen, shown only when every account fits in the page (it is a sum of what is listed, not a figure the API gives, Q35).
+The negative balance has the minus sign and `text-destructive` (7.1). The list is small: the screen requests `per_page=100` and shows the pager only past 100 accounts (6.1). The total in the description is the sum of the balances on the screen, shown only when every account fits in the page (it is a sum of what is listed: the account list has no `meta.totals`, Q35).
 
 Phone (360 px): list rows: the name as a link with the type badge, "Banco 748 · Ag. 0101 · 12345-6" below in `text-muted-foreground`, the balance at the right, the actions button at the top right.
 
@@ -63,13 +63,11 @@ The menu button is named "Ações da conta {nome}".
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
 | Nova conta (`account:create`) | goes to `/financeiro/contas/nova` | none |
-| Open the list | loads the accounts with their balance | `GET /accounts?page=1&per_page=100` (finance, account list) |
-| Remover | the confirmation above | `DELETE /accounts/{id}` (finance, account remove) |
+| Open the list | loads the accounts with their `balance` (opening balance plus the lançamentos not removed); the list takes only `page` and `per_page` | `GET /accounts?page=1&per_page=100` (`finance_account_list`) |
+| Remover | the confirmation above | `DELETE /accounts/{id}` (`finance_account_remove`; 422 `account_has_balance` when the balance is not zero; 409 `conflict` when it changed at the same time) |
 
 ## States and texts
 
@@ -98,5 +96,5 @@ None (no feature spec). Derived from Account: the balance is computed, not store
 
 ## Open points
 
-- The sum of balances (Q35) is computed on the screen, only when the list fits one page.
+- The sum of balances (Q35) is computed on the screen, only when the list fits one page; the API gives no total for accounts.
 - Whether a removed account's name can be reused is the API's rule (uniqueness ignores removed ones); the form shows the API's message on a duplicate.

@@ -2,7 +2,7 @@
 
 **Route:** `/companhia/apagar` (the active company) and `/companhias/removidas/{id}/apagar` (a removed company the user owns) · **Layout:** App for the first, Bare for the second · **Users:** the owners of the company; nobody else · **Permission to open:** owner only (the module makes the purge request and its cancel owner only, and the section on `/companhia` is hidden from everyone else; a direct link shows `ForbiddenState`) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/party/CLAUDE.md` (CompanyPurgeRequest, Purging a company, Routes), `backend/crates/auth/CLAUDE.md` (Company purge confirmation), `backend/crates/data_export/CLAUDE.md` (Contents), `backend/crates/notification/CLAUDE.md` (Templates `CompanyPurgeCode`, `CompanyPurgeScheduled`). Feature: `docs/product/features/company-data-export.md` (#14, #22). Patterns: `design-system.md` 3.4 (banner slot), 6.3, 6.5, 6.11 (`CodeConfirmation`), 6.19, 8, 9.
+Rules: `backend/crates/party/CLAUDE.md` (CompanyPurgeRequest, Purging a company, Routes, Errors), `backend/crates/auth/CLAUDE.md` (Company purge confirmation, Routes, Errors), `backend/crates/data_export/CLAUDE.md` (Contents), `backend/crates/notification/CLAUDE.md` (Templates `CompanyPurgeCode`, `CompanyPurgeScheduled`). Contract: `party/src/infra/http/company.rs` (`party_company_request_purge`, `party_company_cancel_purge`, `party_company_request_purge_removed`, `party_company_cancel_purge_removed`, `party_company_get`, `party_company_list`) and `auth/src/infra/http/login_code.rs` (`auth_login_code_confirm_company_purge`). Feature: `docs/product/features/company-data-export.md` (#14, #22). Patterns: `design-system.md` 3.4 (banner slot), 6.3, 6.5, 6.11 (`CodeConfirmation`), 6.19, 8, 9.
 
 ## Purpose
 
@@ -115,7 +115,7 @@ After the code is accepted the page shows an `Alert` (`info`, `role="status"`, w
 +------------------------------------------------------------------+
 ```
 
-This is also what any owner sees when opening `/companhia/apagar` while a purge is scheduled, even if they did not ask. "Pedido por {nome}" appears when the company response carries the name of who asked (Q55). The date and time are Brasília time. "Cancelar o pedido" (`outline`) opens the confirmation of `purge-banner.md`.
+This is also what any owner sees when opening `/companhia/apagar` while a purge is scheduled, even if they did not ask. "Pedido por {nome}" is `purge.requested_by_name` of the company; the API sends `null` when that user was removed, and then the sentence is left out (the line reads only "A companhia será apagada em …"). The date and time are `purge.purge_at`, in Brasília time. "Cancelar o pedido" (`outline`) opens the confirmation of `purge-banner.md`.
 
 ### A removed company (`/companhias/removidas/{id}/apagar`)
 
@@ -137,23 +137,23 @@ Phone (360 px): one column, the buttons stacked and full width at 44 px (the pri
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | Onde você quer receber o código? | `RadioGroup` with two options: "WhatsApp" with the owner's celular masked, and "E-mail" with the owner's e-mail masked (from `GET /me`) | yes | "WhatsApp" (as in the sign-up, Q13; the person changes it in one tap) | none (one is always selected) | `channel` (`whatsapp` or `email`) |
-| Código de 6 dígitos | `CodeInput` (joined slots, 7.9) inside `CodeConfirmation` | yes | empty; focus when step 2 opens | as in 6.11 | `code` (assumed name, like `purge_request_id`; the code is a string) |
+| Código de 6 dígitos | `CodeInput` (joined slots, 7.9) inside `CodeConfirmation` | yes | empty; focus when step 2 opens | as in 6.11 | `code` (a string of 6 digits, leading zeros kept), sent with `purge_request_id` |
 
 Masking: the e-mail keeps its first letter and the domain ("l•••@fazenda.com.br"); the celular keeps the area code and the last four digits ("(14) •••••-1111"). The code goes only to the owner's own contact; the screen never offers another destination. A person who has no celular on the account sees only the e-mail option.
 
 ## Actions
 
-None of these routes is in `backend/openapi.json` yet (checked 2026-10-15). The party module's docs (Routes, Purging a company) name the four party routes, the `channel` of the request, `purge_at` and `requested_by` in `GET /company`, and the 422 `purge_already_scheduled`; the auth module's docs name `POST /auth/company-purge-confirmations`, which takes the request's id and the code. What the docs do not give stays assumed (Q55): the shape of the objects, the name of who asked, and the body fields of the confirmation.
+The routes and shapes below are the API as built (they are not in `backend/openapi.json` yet; `frontend-dev` confirms the operation ids when they are).
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | reads the company: if a purge is scheduled, the scheduled view shows; otherwise step 1 (or step 2 when `pedido` is in the URL) | `GET /company` (`purge_at`, who asked); for a removed company, the item of `GET /companies?removed=true` |
-| Receber código (step 1 submit; Enter) | asks the purge with the chosen channel. On 202 the request's id goes to the URL and step 2 opens, with the 60-second wait before another code can be asked | `POST /company/purge` `{ channel }` (party, request purge; owner only), or `POST /companies/{id}/purge` for a removed company |
-| Confirmar pedido (step 2 submit; also automatic on the 6th digit) | sends the request's id and the code. On 200 the page goes to "Registrando" | `POST /auth/company-purge-confirmations` `{ purge_request_id, code }` (auth, confirm company purge; assumed body) |
+| Open the page | reads the company: if a purge is scheduled, the scheduled view shows; otherwise step 1 (or step 2 when `pedido` is in the URL). The company carries `purge: { status, purge_at, requested_by, requested_by_name }` while the request is `scheduled` (an active company never shows `exporting`: once the purge starts, the company is removed) and `purge: null` when there is none, or it is `awaiting_code` or `canceled`. For a removed company the page reads its item in `GET /companies?removed=true&per_page=100` and finds it by id (there is no route for one removed company), where `purge` can be `scheduled` or `exporting` | `GET /company` (`party_company_get`); `GET /companies?removed=true` (`party_company_list`) |
+| Receber código (step 1 submit; Enter) | asks the purge with the chosen channel. On 202 the answer is the request, `{ data: { id, company_id, requested_by, channel, status: "awaiting_code", purge_at: null, canceled_by: null, created_at } }`: its `id` goes to the URL as `pedido` and step 2 opens, with the 60-second wait before another code can be asked. A new request replaces the one still awaiting its code | `POST /company/purge` `{ channel }` (`party_company_request_purge`; owner only), or `POST /companies/{id}/purge` `{ channel }` for a removed company (`party_company_request_purge_removed`); `channel` is `email` or `whatsapp` and an unknown field is a 400 |
+| Confirmar pedido (step 2 submit; also automatic on the 6th digit) | sends the request's id and the code. On 200 (`{ data: { purge_request_id } }`) the page goes to "Registrando" | `POST /auth/company-purge-confirmations` `{ purge_request_id, code }` (`auth_login_code_confirm_company_purge`; needs a logged-in user, no company header; an unknown field is a 400) |
 | Pedir novo código | asks the purge again with the same channel (the new request replaces the one awaiting its code, and its code); the URL takes the new id; toast and helper as in 6.11 | `POST /company/purge` (or the removed company's) → 202 |
 | Receber em outro lugar (step 2 link) | back to step 1 with the choice kept | none |
 | Cancelar (step 1) | goes back to `/companhia` (or to `/companhias/removidas`) | none |
-| Cancelar o pedido (scheduled view) | the confirmation of `purge-banner.md` | `POST /company/purge/cancel` (party, cancel purge; any owner), or `POST /companies/{id}/purge/cancel` for a removed company |
+| Cancelar o pedido (scheduled view) | the confirmation of `purge-banner.md`; the answer is the request, `canceled` and with `canceled_by` | `POST /company/purge/cancel` (`party_company_cancel_purge`; any owner), or `POST /companies/{id}/purge/cancel` for a removed company (`party_company_cancel_purge_removed`) |
 | Atualizar (after the wait) | asks the company again | `GET /company` |
 
 ### After the code (6.19)
@@ -170,12 +170,14 @@ The code is accepted at once (200), but the request is scheduled a moment later,
 | Step 2, waiting | as in the layout; the countdown "Pedir novo código em 0:45" |
 | Verifying | the slots disabled; "Confirmando…" with `Spinner` |
 | Wrong, expired, or used code (`invalid_code`) | as in 6.11: the slots clear, focus to the first slot, the API's message with the fallback "Código incorreto ou vencido. Confira os números ou peça um novo código." |
-| 422 `purge_already_scheduled` | the API's message, "Já existe um pedido para apagar esta companhia.", in an `Alert` (info); the page reads the company again and shows the scheduled view |
+| 422 `purge_already_scheduled` | the API's message, "Já existe um pedido para apagar esta companhia.", in an `Alert` (info); the page reads the company again and shows the scheduled view (for a request already `exporting` of an active company the read answers 403 or 404, since the company is removed: the dialog "A companhia saiu do ar" of `purge-banner.md`; for a removed company the list shows "Preparando o arquivo") |
 | Registering | the `Alert` info above |
 | Not registered | the `Alert` warning above |
 | Scheduled | the view above |
 | Canceled | after "Cancelar o pedido": toast "Pedido cancelado."; the page returns to step 1 with the company's data read again |
-| 403 | `ForbiddenState` for a page; for an action, a toast with the API's message |
+| 404 `not_found` on the cancel (someone canceled first, or the request is gone) | info toast "Esse pedido já tinha sido cancelado." (the same kind as "Essa sessão já tinha terminado.", 6.8); the company is read again |
+| 422 `purge_not_cancelable` on the cancel of a removed company ("A exportação da companhia já começou e o pedido não pode mais ser cancelado.") | `Alert` destructive inside the dialog with the API's message; the page reads the list again and the row says "Preparando o arquivo" |
+| 403 | `ForbiddenState` for a page; for an action, a toast with the API's message (the API also answers 403 for an `Origin` it does not allow) |
 | 404 `not_found` (the removed company is gone, or the request) | `Not found` state (6.7): "Voltar para companhias removidas" (or "Voltar para a companhia") |
 | 429 `too_many_requests` | `Alert` destructive: "Muitas tentativas. Aguarde um minuto." |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo."; the typed code stays |
@@ -214,8 +216,8 @@ From `docs/product/features/company-data-export.md`:
 
 ## Open points
 
-- The shape of the purge request in the company's responses (`purge_at`, who asked, the status, for a removed company too) is assumed (Q55). The body of `POST /auth/company-purge-confirmations` (`purge_request_id`, `code`) is assumed.
-- A request awaiting its code is not returned by the company, so after the 10 minutes of the code (or a reload without `pedido`) the owner asks again.
+- The shape of the purge request in the company's responses and the body of the confirmation are the API's as built (Q55 answered: `purge` is flat, with `requested_by` the user's id and `requested_by_name` the name, `null` if the user was removed).
+- A request awaiting its code is not returned by the company, so after the 10 minutes of the code (or a reload without `pedido`) the owner asks again. A request that was replaced by a newer one is not told apart from a wrong code: its confirmation either answers `invalid_code` or answers 200 and never schedules anything, which the "ainda não apareceu" state of "After the code" covers.
 - The default channel is WhatsApp, as at sign-up (Q59).
 - Keeping both "Remover a companhia" and "Apagar a companhia" (Q58).
 - If whoever asked is no longer an owner when the 24 hours end, the request is canceled by the system and the owners are told (AC-8): the page shows nothing for it; the banner disappears (`purge-banner.md`).

@@ -2,7 +2,7 @@
 
 **Routes:** `/financeiro/contas-a-pagar/{id}` and `/financeiro/contas-a-receber/{id}` (the conta's own kind decides; opening one with the other route redirects to the right one) · **Layout:** App · **Users:** the financial clerk (checks the parcelas, gives and estorna a baixa), the owner or manager · **Permission to open:** owner or `title:read`; the actions need `settlement:create`, `settlement:delete`, `title:update`, `title:delete` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Title, Installment, Settlement, Transaction, Title usecases, Settlement usecases), `backend/crates/finance/docs/stock-and-pricing.md` (Titles; Applying a movement, step 5). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance situations), 7.1, 7.4, 8, 9.
+Rules: `backend/crates/finance/CLAUDE.md` (Title, Installment, Settlement, Transaction, Title usecases, Settlement usecases, Routes), `backend/crates/finance/docs/stock-and-pricing.md` (Titles; Applying a movement, step 5). Contract: the module as built (`src/infra/http/title.rs` and `settlement.rs`, operation ids `finance_title_*` and `finance_settlement_*`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance situations), 7.1, 7.4, 8, 9.
 
 ## Purpose
 
@@ -82,9 +82,9 @@ The word "{compra}" is the origin's: compra, venda, fixação, retirada, frete, 
 
 | Label | Content | API field |
 |---|---|---|
-| Pagar a / Receber de | the partner's name as a link to `/parceiros/{id}` (with `partner:read`) | `partner` |
-| Categoria | the category's name | `category` |
-| Origem | "Manual", or the origin as a link with its date: "Compra de Soja de 14/10/2026" → `/comercial/compras/{id}`; "Venda de Soja de …" → `/comercial/vendas/{id}`; "Fixação de Soja de …" → the contract (`/comercial/contratos/{contract id}`); "Retirada de Soja de …" → `/comercial/retiradas/{id}`; "Frete do ticket 48213" → `/financeiro/fretes/{id}`; "Compra de insumos de …" → `/financeiro/compras-de-insumos/{id}`. Plain text when the member may not read the target | `origin` |
+| Pagar a / Receber de | the partner's name as a link to `/parceiros/{partner_id}` (with `partner:read`); a partner the registry no longer finds (`partner_name` is `null`) reads "Parceiro removido" | `partner_id`, `partner_name` |
+| Categoria | the category's name, with the badge "Do sistema" beside it when the category is one the system uses | `category_name`, `category_system_key` |
+| Origem | "Manual" (plain text), or the kind of origin as a link: "Compra de grão" → `/comercial/compras/{origin_id}`; "Venda" → `/comercial/vendas/{origin_id}`; "Retirada" → `/comercial/retiradas/{origin_id}`; "Frete" → `/financeiro/fretes/{origin_id}`; "Compra de insumos" → `/financeiro/compras-de-insumos/{origin_id}`. The API gives the kind and the id and no label or date, so the cell has no "de 14/10/2026". **"Fixação"** is a link to the contract: its `origin_id` is the fixação's, so the page reads `GET /fixations/{origin_id}` (needs `fixation:read`) once and links `/comercial/contratos/{contract_id}`; while that read loads, or without `fixation:read` or `contract:read`, it is plain text. Plain text, too, when the member may not read the target | `origin`, `origin_id` |
 | Total | `Money` | `amount` |
 | Pago (or Recebido) | `Money`: the sum of the parcelas' settled values | `settled_amount` |
 | Em aberto | `Money` | `open_amount` |
@@ -97,23 +97,23 @@ The word "{compra}" is the origin's: compra, venda, fixação, retirada, frete, 
 | Vencimento | date; in `text-destructive` when overdue | right, `tabular-nums` | `due_on` |
 | Valor | `Money` | right | `amount` |
 | Pago (or Recebido) | `Money` | right | `settled` |
-| Em aberto | `Money` (valor minus pago) | right | derived |
-| Situação | the situation badge of the parcela and the mark Vencida | left | `status`, `overdue` |
+| Em aberto | `Money` | right | `open` |
+| Situação | the situation badge of the parcela and the mark Vencida | left | `status` (`open`, `partial`, `settled`), `overdue` |
 | (Ações) | "Dar baixa" (`outline`, `sm`) on a parcela not settled, with `settlement:create`; its name carries the number ("Dar baixa na parcela 2") | right | — |
 
 ### Baixas
 
-One row per baixa not removed, oldest first. A baixa that was estornada is not listed; the audit has it ("Ver o histórico desta conta").
+One row per baixa not removed, in the order the API sends (`settlements` of `GET /titles/{id}`: by date). A baixa that was estornada is not listed; the audit has it ("Ver o histórico desta conta").
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Data | `settled_on` | right | `settled_on` |
 | Parcela | the number | right | `installment_number` |
-| Conta | the account's name (a link to `/financeiro/lancamentos?conta={id}` with `transaction:read`) | left | `account` |
+| Conta | the account's name (a link to `/financeiro/lancamentos?conta={account_id}` with `transaction:read`); an account removed since reads "Conta removida" | left | `account_id`, `account_name` |
 | Valor | what it took off the parcela | right | `amount` |
 | Juros e multa | `Money`; "R$ 0,00" when none | right | `interest` |
 | Desconto | `Money` | right | `discount` |
-| Saiu da conta (a receber: Entrou na conta) | `amount + interest − discount`, the money that moved in the account | right | derived |
+| Saiu da conta (a receber: Entrou na conta) | `amount + interest − discount`, the money that moved in the account | right | `net` |
 | (Ações) | "Estornar" (`outline`, `sm`) with `settlement:delete`; its name carries the date ("Estornar a baixa de 13/11/2026") | right | — |
 
 Under the table: "O que sai da conta é o valor, mais juros e multa, menos o desconto." (a receber: "O que entra na conta…").
@@ -128,26 +128,24 @@ A `ConfirmDialog` (`simple`; no reason, because the API takes none, Q39). Descri
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the conta with its parcelas and its baixas | `GET /titles/{id}` and `GET /settlements?title_id={id}` (finance, title get and settlement list) |
+| Open the page | loads the conta with its parcelas and its baixas (one call: the answer carries `settlements`); a fixação origin also reads the fixação | `GET /titles/{id}` (`finance_title_get`); `GET /fixations/{origin_id}` only for the origin "Fixação" |
 | Dar baixa | opens the dialog | see `settlement-dialog.md` |
-| Estornar | the confirmation | `DELETE /settlements/{id}` (finance, settlement remove) |
+| Estornar | the confirmation | `DELETE /settlements/{id}` (`finance_settlement_remove`) |
 | Editar | goes to the form | none |
 | Remover | `simple` `ConfirmDialog` as in `titles.md`; success: toast "Conta removida." and back to the list | `DELETE /titles/{id}` |
 | Ver a origem; Ver o histórico | navigate | none |
 
-## What the response must carry
+## What the response carries
 
-Designed with the recommended option of Q34 (the response embeds the names).
+As built (flat names, Q34):
 
-| Part | Needed |
+| Part | Fields |
 |---|---|
-| Conta | `kind`, `description`, `partner: { id, name }`, `category: { id, name, system }`, `origin: { kind, id, label, status }` or manual, `amount`, `settled_amount`, `open_amount`, `status`, `overdue`, `has_settlements`, `version` |
-| Parcela | `number`, `due_on`, `amount`, `settled`, `status`, `overdue` |
-| Baixa | `id`, `installment_number`, `account: { id, name }`, `amount`, `interest`, `discount`, `settled_on` |
+| Conta | `id`, `kind` (`payable` or `receivable`), `description`, `partner_id`, `partner_name`, `category_id`, `category_name`, `category_system_key`, `origin` (`manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`), `origin_id`, `origin_status` (the operation's situation, `null` for a manual conta), `amount`, `settled_amount`, `open_amount`, `status`, `overdue`, `has_settlements`, `next_due_on`, `version`, `installments`, `settlements`, `created_at`, `deleted_at` |
+| Parcela | `number`, `due_on`, `amount`, `settled`, `open`, `status`, `overdue` |
+| Baixa | `id`, `title_id`, `installment_number`, `account_id`, `account_name`, `amount`, `interest`, `discount`, `net`, `settled_on`, `created_at`, `deleted_at` |
 
 ## States and texts
 
@@ -180,5 +178,6 @@ None (no feature spec). Derived: `Installment.status` is computed (Open, Partial
 
 ## Open points
 
-- Q34 (embedded names, statuses, `has_settlements`), Q38 (how a conta kept by an undone operation leaves the lists), and Q39 (a reason for the estorno of a baixa) are in `design-system.md`, 14.2.
-- The `version` in the baixa's request (the module saves the conta and the lançamento "with the title's version") is assumed to travel in the body.
+- Q38 (how a conta kept by an undone operation leaves the lists) and Q39 (a reason for the estorno of a baixa) are in `design-system.md`, 14.2. The module's docs add: to undo an operation that is already paid, estornar the baixa first; the page says so in the notice of the undone operation.
+- The `version` of the conta travels in the body of `POST /settlements` (an optional field of the API); a different one is a 409 `conflict` (the states table).
+- `origin_status` is the operation's situation as finance stores it (`pending`, `priced`, `canceled`, `reverted`; for a purchase of supplies `registered`, `canceled`, `reverted`). It is `null` for a manual conta and for a fixação.

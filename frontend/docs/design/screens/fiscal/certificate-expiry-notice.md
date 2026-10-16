@@ -15,7 +15,7 @@ The banner is not a delivery receipt: it does not depend on whether the e-mail o
 
 ## When it shows
 
-The shell asks for the fiscal profile once the active company is known, only when the member is an owner: `GET /fiscal-profile` (fiscal, profile get), `staleTime` 5 minutes, refreshed when the window regains focus and after the certificate is sent or the environment changes. The banner needs only `certificate.expires_at`.
+The shell asks for the fiscal profile once the active company is known, only when the member is an owner: `GET /fiscal-profile` (`fiscal_profile_get`; its `certificate` object has `owner` and `expires_at` and is `null` without a certificate), `staleTime` 5 minutes, refreshed when the window regains focus and after the certificate is sent or the environment changes. The banner needs only `certificate.expires_at`.
 
 - A 404 (no profile yet), a profile without certificate, any other error, or a member who is not an owner: **nothing is drawn**, and no error is shown. A company that does not issue notes sees no banner.
 - The days left are the date of `expires_at` minus today, both on the Brasília calendar, as the module counts them. The banner shows from 30 days down.

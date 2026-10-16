@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/compras/nova` (optional `contrato`, `produtor`, `produto`, `safra` in the URL) · **Layout:** App · **Users:** the grain buyer and the office clerk, at the counter and by phone (a producer calls to fix part of a contract), the owner · **Permission to open:** owner or `purchase:create`; the pickers need `partner:read`, `product:read`, `harvest:read`, and, for the price, `board_price:read` and `contract:read`; the installments' conta needs nothing more · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Purchase, BoardPrice, Contract, Purchase and Sale usecases), `backend/crates/finance/docs/stock-and-pricing.md` (A producer's grain is one balance, Registering a purchase, Pricing, Titles, Examples), `docs/product/features/contract-payment-modalities.md` (AC-2, AC-4 to AC-6, AC-8, AC-11). Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 6.13, 6.14, 7.1, 7.2, 7.5, 8, 9.
+Rules: `backend/crates/finance/CLAUDE.md` (Purchase, BoardPrice, Contract, Purchase and Sale usecases), `backend/crates/finance/docs/stock-and-pricing.md` (A producer's grain is one balance, Registering a purchase, Pricing, Titles, Examples), `docs/product/features/contract-payment-modalities.md` (AC-2, AC-4 to AC-6, AC-8, AC-11). Contract: `src/infra/http/purchase.rs` (`finance_purchase_register`) and `board_price.rs` (`finance_board_price_list`). Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 6.13, 6.14, 7.1, 7.2, 7.5, 8, 9.
 
 ## Purpose
 
@@ -105,9 +105,9 @@ Phone (360 px): one column; the three price options stack as 44 px rows; the qua
 | Quantidade | `QuantityInput`, `sc` by default (7.2); the kilos are shown beside it | yes | empty | "Informe a quantidade." · "A quantidade deve ser maior que zero." · "Use até 2 casas decimais." · from the API: `insufficient_stock` | `quantity` (grams) |
 | Data da compra | `DateInput` | yes | today | "Informe a data da compra." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser no futuro." | `purchased_on` |
 | Preço | `RadioGroup`: "Pela lousa do dia", "Por um contrato", "Definir depois" | yes | "Por um contrato" when the URL has `contrato`; else "Pela lousa do dia" | "Escolha como a compra será precificada." | the shape of the price (below) |
-| Lousa usada | `BoardPriceSelect` (below) | yes (lousa and contract a fixar) | the entry in effect at the end of the date (for today, now) | "Escolha a lousa." · from the API: `board_price_missing`, `board_price_not_in_effect` | `spot_price.board_price_id` (the contract case: `board_price_id`) |
-| Adicional por saca | `MoneyInput` with the addon "por saca", zero allowed | yes (lousa) | R$ 0,00 | "Informe o adicional. Use R$ 0,00 se não houver." | `spot_price.premium` (cents) |
-| Contrato | `ContractSelect`: the producer's open purchase contracts for the product and the chosen harvest | yes (contract) | the only one, when there is one; the URL's `contrato` | "Escolha o contrato." · from the API: `contract_harvest_mismatch` | `contract_id` |
+| Lousa usada | `BoardPriceSelect` (below) | yes (lousa and contract a fixar) | the entry in effect at the end of the date (for today, now) | "Escolha a lousa." · from the API: `board_price_missing`, `board_price_not_in_effect` | `spot_price.board_price_id` (the contract case: `contract.board_price_id`); both are optional in the API, which then takes the entry in effect at the end of `purchased_on`, but the form always sends the one shown |
+| Adicional por saca | `MoneyInput` with the addon "por saca", zero allowed | yes (lousa) | R$ 0,00 | "Informe o adicional. Use R$ 0,00 se não houver." | `spot_price.premium` (cents; optional in the API, where it defaults to 0) |
+| Contrato | `ContractSelect`: the producer's open purchase contracts for the product and the chosen harvest | yes (contract) | the only one, when there is one; the URL's `contrato` | "Escolha o contrato." · from the API: `contract_harvest_mismatch`, `contract_mismatch`, `contract_closed` | `contract.contract_id` |
 | Como pagar | `RadioGroup`: "Uma conta, no vencimento" and "Parcelar" | yes (when priced) | "Uma conta, no vencimento" | — | `installments` present or absent |
 | Parcelas | `InstallmentsField` (6.14), expected total = the purchase's value | when "Parcelar" | one parcela | the messages of 6.14 · from the API: `installments_total_mismatch` | `installments[]` |
 
@@ -131,7 +131,7 @@ The lousa in effect at a moment is the product's entry with the latest start at 
 | Only one entry | plain text, no `Select`: "Lousa usada: R$ 120,00 · desde 08:00 de 09/03/2026" |
 | None in effect | `Alert` (warning) inside the field: "Não há lousa de {produto} em vigor nesse momento." and the button "Lançar lousa" (owner or `board_price:create`), which opens the dialog of `board-prices.md` on this page; when it succeeds, the field is fetched again and selects the new entry. Without the permission: "Peça a quem lança a lousa." In both cases the submit is blocked |
 
-The entries come from the lousa list: the one in effect at the end of the date, the ones that started within the date, and the one in effect at its start (Q36). Changing the product or the date fetches them again and keeps the choice when it is still valid. The chosen entry's price is copied into the purchase and never changes after (AC-5): `purchase.md` shows it.
+The entries come from `GET /board-prices?product_id={id}&in_effect_on={purchased_on}` (`in_effect_on` is a date: the entries in effect at some moment of that day in Brasília time, which are the one in effect when the day starts and those that took effect during it; these are exactly the ones a purchase of that date may name, and the API refuses any other with `board_price_not_in_effect`). The list is ordered latest first, and the field shows it oldest first. Changing the product or the date fetches them again and keeps the choice when it is still valid. The chosen entry's price is copied into the purchase and never changes after (AC-5): `purchase.md` shows it.
 
 ### The summary and the due date
 
@@ -149,17 +149,15 @@ The entries come from the lousa list: the one in effect at the end of the date, 
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Registrar compra (a contract a fixar: "Registrar fixação"; submit; Enter) | on 201: toast "Compra registrada." ("Fixação registrada."), goes to `/comercial/compras/{id}`, where the page waits for the stock (6.13) | `POST /purchases` (finance, purchase register) |
+| Registrar compra (a contract a fixar: "Registrar fixação"; submit; Enter) | on 201: toast "Compra registrada." ("Fixação registrada."), goes to `/comercial/compras/{id}`, where the page waits for the stock (6.13) | `POST /purchases` (`finance_purchase_register`) |
 | Registrar e adicionar outra | registers, shows the toast, keeps the product, the harvest, the date, and the way of pricing; clears the producer, the quantity, the contract, the adicional and the parcelas; focus on "Produtor" | `POST /purchases` |
 | Usar tudo | fills the quantity with the producer's balance in the chosen harvest | none |
 | Lançar lousa | opens the dialog of `board-prices.md` | `POST /board-prices` |
 | Cancelar | back to `/comercial/compras` (or to the contract, when it came from one); with unsaved changes, asks "Descartar as alterações?" | none |
 
-**The request** is assumed: `producer_id`, `product_id`, `harvest_id` (null for sem safra), `quantity`, `purchased_on`, and one of `spot_price` (`board_price_id`, `premium`), `contract_id` (with `board_price_id` when the contract is a fixar), or neither; and `installments` when the person chose to split. When it came from a contract, the producer, product, and harvest are the contract's and are shown as `LabeledValue`s with the link "Esta compra não é deste contrato? Registrar uma compra comum" (which drops `contrato` and unlocks the three).
+**The request** is `producer_id`, `product_id`, `harvest_id` (`null` for sem safra), `quantity` (grams), `purchased_on` (`yyyy-MM-dd`, not in the future), and **one** of `spot_price: { board_price_id, premium }`, `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar), or neither; and `installments` (`[{ due_on, amount }]`) when the person chose to split, only with a price and adding up to the purchase's value. The answer (201) is the purchase, with `stock_movement_id` still `null`. When it came from a contract, the producer, product, and harvest are the contract's and are shown as `LabeledValue`s with the link "Esta compra não é deste contrato? Registrar uma compra comum" (which drops `contrato` and unlocks the three).
 
 ## States and texts
 
@@ -168,13 +166,14 @@ Routes follow the API's standard and are assumed until `openapi.json` has them.
 | Loading a prefilled contract or partner | the field shows a `Skeleton` for the name |
 | Loading the balance | "Disponível:" with a short `Skeleton`; the form is usable meanwhile |
 | Submitting | "Registrando…" with `Spinner` on the button; the form disabled |
-| 422 `insufficient_stock` | `FieldError` under the quantity: the API's message ("Saldo insuficiente.") and "O produtor tem {x} sc nesta safra." when the balance is known (AC-8) |
+| 422 `insufficient_stock` | `FieldError` under the quantity: the API's message ("O produtor não tem essa quantidade desse grão e dessa safra no armazém.") and "O produtor tem {x} sc nesta safra." when the balance is known (AC-8) |
 | 422 `board_price_missing` | under "Lousa usada": the API's message and the button "Lançar lousa" |
 | 422 `board_price_not_in_effect` | under "Lousa usada": the API's message and "Escolha outra lousa."; the list is fetched again |
-| 422 `contract_harvest_mismatch` | under "Contrato": the API's message; the contracts are fetched again |
-| 422 `installments_total_mismatch` | under the sum line: the API's message |
+| 422 `contract_harvest_mismatch`, `contract_mismatch`, `contract_closed` | under "Contrato": the API's message; the contracts are fetched again |
+| 422 `installments_total_mismatch` ("O total das parcelas deve ser igual ao valor da compra.") | under the sum line: the API's message |
 | 422 `harvest_crop_mismatch`, `product_not_grain` | under "Safra" and "Produto": the API's message; the pickers are refreshed |
-| 404 `not_found` (producer, product, harvest, contract, or lousa removed) | under the field concerned: the API's message; the picker is refreshed |
+| 404 `not_found` (producer, product, harvest, contract, or lousa removed) | the API answers with no `field`, so the screen does not guess: an `Alert` at the top with the API's message, and the pickers are refreshed (section 9) |
+| 409 `conflict` (the contract changed at the same time) | toast with the API's message; the contracts are fetched again and the person registers again |
 | 422 `invalid` | the API's message under the field in `field`; a field not in the form goes to an `Alert` at the top |
 | 403 `forbidden` | `Alert` destructive at the top with the API's message |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
@@ -210,6 +209,6 @@ Stories: "As a grain buyer, I want a producer's fixation to take the lousa in ef
 
 ## Open points
 
-- The body of the request, the list of the day's lousa entries (Q36), the due date after a contract's fixed date (Q40), and a quantity above the contract (Q45) are in `design-system.md`, 14.2.
+- The list of the day's lousa entries (Q36) is answered by `in_effect_on`. The due date after a contract's fixed date (Q40) and a quantity above the contract (Q45) stay open in `design-system.md`, 14.2.
 - The harvest suggestion (the largest balance of the producer) is the screen's convenience, not a rule; the field always lets the person choose.
 - The installments' count limit (60) is the screen's.

@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/vendas/{id}` · **Layout:** App · **Users:** the grain buyer and the office clerk (defines the buyer and the price of a sale that waits, checks the receivables), the owner or manager · **Permission to open:** owner or `sale:read`; the actions need `sale:update` (define the buyer and the price, cancel the sale) and `movement:create` (estornar) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Sale, Fixation, Contract, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement, Pricing, Items, Later, Titles), `backend/crates/inventory/CLAUDE.md` (Reversing a movement, Transfer purposes). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.13, 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
+Rules: `backend/crates/finance/CLAUDE.md` (Sale, Fixation, Contract, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement, Pricing, Items, Later, Titles), `backend/crates/inventory/CLAUDE.md` (Reversing a movement, Transfer purposes). Contract: `src/infra/http/sale.rs` (`finance_sale_get`, `finance_sale_update`, `finance_sale_cancel`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.13, 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
 
 ## Purpose
 
@@ -108,13 +108,13 @@ One block, always first. Its title is the situation's word, with the hidden pref
 
 | Label | Content | API field |
 |---|---|---|
-| Comprador | the name as a link to `/parceiros/{id}` (with `partner:read`); "Sem comprador" when none | `buyer` |
-| Produto | the name as a link to `/estoque/produtos/{id}` (with `product:read`) | `product` |
-| Safra | the name as a link to `/estoque/safras/{id}` (with `harvest:read`), or "Sem safra" | `harvest` |
+| Comprador | the name as a link to `/parceiros/{buyer_id}` (with `partner:read`); "Sem comprador" when `buyer_id` is `null`; "Parceiro removido" when it is set and `buyer_name` is `null` | `buyer_id`, `buyer_name` |
+| Produto | the name as a link to `/estoque/produtos/{product_id}` (with `product:read`) | `product_id`, `product_name` |
+| Safra | the name as a link to `/estoque/safras/{harvest_id}` (with `harvest:read`), or "Sem safra" | `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos beside it | `quantity` |
 | Data | `sold_on` | `sold_on` |
-| Contrato | "Contrato de venda · {parceiro}" with its quantity and price, as a link to `/comercial/contratos/{id}` (with `contract:read`); absent without a contract | `contract` |
-| Origem | "Ticket {código}" (a link with `ticket:read`), "Venda a produtor (transferência no estoque)", or "Saída manual" | `ticket`, `movement` |
+| Contrato | "Contrato de venda · {parceiro}" with its quantity and price, as a link to `/comercial/contratos/{contract_id}` (with `contract:read`); absent without a contract (`contract_id` is `null`) | `contract_id`, `contract_partner_name`, `contract_quantity`, `contract_pricing`, `contract_price_per_sack`, `contract_payment_modality` |
+| Origem | "Ticket {ticket_scale_code}" (a link with `ticket:read`), "Venda a produtor (transferência no estoque)" (`movement_kind` is `transfer`), or "Saída manual" (`movement_kind` is `exit`, no ticket) | `ticket_id`, `ticket_scale_code`, `movement_id`, `movement_kind` |
 
 ### Valores
 
@@ -124,7 +124,7 @@ One row per item, `text-base`, right-aligned numbers.
 |---|---|---|
 | Quantidade | `Quantity` in sacas | `items[].quantity` |
 | Preço | `Money` with `per="sc"`; "—" when the item has none | `items[].price_per_sack` |
-| De onde vem o preço | "Preço digitado" · "Preço do contrato" · "Fixação de {data}" (a link to the contract) · "Lousa de {preço} (desde {data e hora}) mais acréscimo da retirada de {acréscimo}" · "Sem preço" (a contract a fixar: "Sem preço: espera uma fixação") | `price_per_sack` of the sale, `contract`, `items[].fixation`, `items[].board_price_id` and the entry's price and `effective_at` |
+| De onde vem o preço | "Preço digitado" (the sale has `price_per_sack`) · "Preço do contrato" (`contract_pricing` is `fixed`) · "Fixação de {data}" (the item has a `fixation_id`; the date is `fixation_fixed_on`; a link to the contract) · "Lousa de {preço} (desde {data e hora}) mais acréscimo da retirada de {acréscimo}" (the item has `board_price_id`; the entry is `board_price` and `board_price_effective_at`; the acréscimo is the item's price minus the entry's, which the screen shows only as the difference) · "Sem preço" (a contract a fixar: "Sem preço: espera uma fixação") | `price_per_sack` of the sale, `contract_pricing`, `items[].fixation_id`, `items[].fixation_fixed_on`, `items[].board_price_id`, `items[].board_price`, `items[].board_price_effective_at` |
 | Valor | `Money`; "—" when the item has no price | `items[].value` |
 
 The last row, "Valor da parte com preço", is the sum of the items that have one. For a sale to a producer by the lousa, a line under the table says "A lousa muda ao longo do dia. Esta venda guarda a que usou." (the same rule as the purchase's).
@@ -133,9 +133,9 @@ The last row, "Valor da parte com preço", is the sum of the items that have one
 
 | Label | Content | API field |
 |---|---|---|
-| Conta a receber | the description as a link to `/financeiro/contas-a-receber/{id}` with its value and situation badge. For a sale priced by fixations there is no conta of its own: "O valor está na conta da fixação:" and one line per fixation that priced an item. "Ainda não há: ela nasce quando a venda tiver comprador e preço." while Pendente | `title`, `items[].fixation.receivable` |
-| Movimento | "Ver o movimento" (a link with `movement:read`) | `movement` |
-| Ticket | "Ver o ticket {código}" (a link with `ticket:read`; a grain merchant only) | `ticket` |
+| Conta a receber | the description as a link to `/financeiro/contas-a-receber/{title_id}` with its value and situation badge (`title_description`, `title_amount`, `title_status`, `title_overdue`). For a sale priced by fixations there is no conta of its own (`title_id` is `null`): "O valor está na conta da fixação:" and one line per fixation that priced an item, from the item's `fixation_receivable_id`, `fixation_receivable_amount`, and `fixation_receivable_status`. "Ainda não há: ela nasce quando a venda tiver comprador e preço." while Pendente | `title_*`, `items[].fixation_receivable_*` |
+| Movimento | "Ver o movimento" (a link to `/estoque/movimentos/{movement_id}` with `movement:read`) | `movement_id` |
+| Ticket | "Ver o ticket {ticket_scale_code}" (a link to `/balanca/tickets/{ticket_id}` with `ticket:read`; a grain merchant only) | `ticket_id`, `ticket_scale_code` |
 
 ### Notas fiscais
 
@@ -189,10 +189,10 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 
 | Action | What it does | Call |
 |---|---|---|
-| Definir comprador e preço (submit) | on 200 the dialog closes; toast "Venda precificada." when the sale became Precificada, otherwise "Alterações salvas."; the page asks for the sale again | `PATCH /sales/{id}` with `buyer_id` and either `price_per_sack` or `contract_id` (finance, sale update; the body is assumed) |
+| Definir comprador e preço (submit) | on 200 the dialog closes; toast "Venda precificada." when the answer's `status` is `priced`, otherwise "Alterações salvas."; the page asks for the sale again | `PATCH /sales/{id}` with `buyer_id` and either `price_per_sack` (cents) or `contract_id`; all three optional, any other field is a 400 (`finance_sale_update`) |
 | Cancelar, `X`, Esc | closes with no question | none |
 
-Errors: `sale_not_pending` as an `Alert` destructive inside the dialog ("Esta venda já foi precificada.") with "Atualizar"; `contract_harvest_mismatch` under "Contrato"; the rest as in section 9.
+Errors: `sale_not_pending` ("Esta venda já tem preço ou foi cancelada.") as an `Alert` destructive inside the dialog with "Atualizar"; `contract_harvest_mismatch`, `contract_mismatch` ("O contrato não é deste parceiro e deste produto, ou não é do tipo desta operação."), and `contract_closed` under "Contrato"; `title_has_settlements` ("A conta já tem baixas. Estorne as baixas antes.", a fixation's receivable already settled) as an `Alert` inside the dialog; 404 `not_found` (buyer or contract removed) as an `Alert` with the API's message, since it names no field; 409 `conflict` as an `Alert` with "Atualizar"; the rest as in section 9.
 
 ## Cancelar venda (`ConfirmDialog`, `simple`)
 
@@ -207,8 +207,8 @@ Errors: `sale_not_pending` as an `Alert` destructive inside the dialog ("Esta ve
 ```
 
 - Because the action is named "Cancelar venda", the dismiss button is "Voltar" (6.5).
-- The confirm is `destructive`; pending "Cancelando…", both buttons disabled. **Success:** toast "Venda cancelada."; the badge becomes Cancelada. **Error:** `sale_not_pending` as an `Alert` inside the dialog with "Atualizar"; the rest as in section 9.
-- Call: `POST /sales/{id}/cancel` (finance, cancel sale; assumed route).
+- The confirm is `destructive`; pending "Cancelando…", both buttons disabled. **Success:** toast "Venda cancelada."; the badge becomes Cancelada. The answer of a cancel carries every name as `null` (the API returns the sale without them), so the page reads the sale again instead of using it. **Error:** `sale_not_pending` and `title_has_settlements` as an `Alert` inside the dialog with "Atualizar"; the rest as in section 9.
+- Call: `POST /sales/{id}/cancel` (`finance_sale_cancel`; needs `sale:update`).
 
 ## Estornar venda
 
@@ -216,11 +216,9 @@ Opens the `ReverseMovementDialog` (kind "sale") of `screens/inventory/movement.m
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the sale with its items, buyer, contract, contas, and movement | `GET /sales/{id}` (finance, sale get) |
+| Open the page | loads the sale with its items, buyer, contract, contas, and movement | `GET /sales/{id}` (`finance_sale_get`) |
 | Definir comprador e preço | the dialog above | `PATCH /sales/{id}` |
 | Cancelar venda | the confirmation above | `POST /sales/{id}/cancel` |
 | Estornar venda | the stock's estorno | `POST /movements/{id}/reverse` |
@@ -229,15 +227,15 @@ Routes follow the API's standard and are assumed until `openapi.json` has them.
 | Ver o ticket; Ver o movimento; Ver as contas; Ver histórico | navigate | none |
 | Emitir nota fiscal; ver as notas da venda | the block "Notas fiscais" and its dialog | `GET /invoices?operation=sale&operation_id={id}&direction=issued`, `POST /invoices/issue` (fiscal; `screens/fiscal/issue-invoice-dialog.md`) |
 
-## What the response must carry
+## What the response carries
 
-Designed with the recommended option of Q34.
+As built (flat names; Q34 answered):
 
-| Part | Needed |
+| Part | Fields |
 |---|---|
-| Sale | `buyer: { id, name }` or null, `product`, `harvest`, `quantity`, `sold_on`, `status`, `contract: { id, partner, quantity, pricing, price_per_sack }` or null, `price_per_sack` (typed) or null, `ticket: { id, scale_code }` or null, `movement: { id, kind, origin }` |
-| Item | `quantity`, `price_per_sack`, `value`, `fixation: { id, fixed_on, receivable: { id, amount, status } }` or null, `board_price_id` with the entry's price and `effective_at` |
-| Conta | `title: { id, description, amount, status, has_settlements }` or null |
+| Sale | `id`, `movement_id`, `movement_kind` (`exit`, `transfer`), `ticket_id`, `ticket_scale_code`, `buyer_id`, `buyer_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name`, `quantity`, `sold_on`, `status`, `price_per_sack` (typed), `unpriced_quantity`, `value`, `created_at`, and the contract fields `contract_id`, `contract_kind`, `contract_partner_name`, `contract_quantity`, `contract_pricing`, `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` |
+| Item | `quantity`, `price_per_sack`, `value`, `fixation_id`, `fixation_fixed_on`, `fixation_receivable_id`, `fixation_receivable_amount`, `fixation_receivable_status`, `board_price_id`, `board_price`, `board_price_effective_at` |
+| Conta | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without one) |
 
 ## States and texts
 
@@ -275,5 +273,4 @@ Derived from the finance rules: a sale gets its price from a typed price, a sale
 
 ## Open points
 
-- Names, the movement's kind, the items, and the contas (Q34), the `ticket_id` and `contract_id` filters (Q36), a conta kept by an undone sale (Q38), and a quantity above the contract (Q45) are in `design-system.md`, 14.2.
-- The body of `PATCH /sales/{id}` and the route of the cancel are assumed.
+- Answered by the API as built: names, the movement's kind, the items, and the contas (Q34), and the `ticket_id` and `contract_id` filters (Q36). Still open in `design-system.md`, 14.2: a conta kept by an undone sale (Q38) and a quantity above the contract (Q45).

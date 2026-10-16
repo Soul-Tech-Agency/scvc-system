@@ -2,7 +2,7 @@
 
 **Routes:** `/financeiro/fretes/novo` (register; optional `ticket` in the URL) and `/financeiro/fretes/{id}` (edit; also the read-only view) · **Layout:** App · **Users:** the office clerk and the owner · **Permission to open:** `freight:create` (new), `freight:read` (view), `freight:update` (edit), `freight:delete` (remove); the ticket and the carrier need `ticket:read` and `partner:read` · **Company kinds:** farm and grain merchant (the ticket field exists only for a grain merchant)
 
-Rules: `backend/crates/finance/CLAUDE.md` (Freight, Value objects: FreightTerms and FreightMethod, Money, prices, and quantities, Freight usecases). Patterns: `design-system.md` 6.3, 6.5, 6.12, 7.1, 7.5, 8, 9.
+Rules: `backend/crates/finance/CLAUDE.md` (Freight, Value objects: FreightTerms and FreightMethod, Money, prices, and quantities, Freight usecases, Errors). Contract: `src/infra/http/freight.rs` (`finance_freight_*`). Patterns: `design-system.md` 6.3, 6.5, 6.12, 7.1, 7.5, 8, 9.
 
 ## Purpose
 
@@ -69,7 +69,7 @@ A freight the company pays, with a ticket, desktop:
 | Quem paga | with a ticket: not a field, a sentence (below); without one: `RadioGroup` "A companhia paga", "O outro lado paga" | yes (without ticket) | none | "Escolha quem paga o frete." | `company_pays` (sent only without a ticket) |
 | Forma de cobrança | `Select`: Por km (`per_km`), Por tonelada (`per_ton`), Por hora (`per_hour`), Valor fixo (`fixed`) | when the company pays | none | "Escolha a forma de cobrança." | `payment.method` |
 | Valor por km, por tonelada, por hora, or Valor do frete (fixed) | `MoneyInput` with the addon "por km", "por tonelada", "por hora", or none for a fixed value | when the company pays | empty | "Informe o valor." · "Informe um valor maior que zero." | `payment.rate` (cents) |
-| Quilômetros, Toneladas, or Horas | `Input`, `inputMode="decimal"`, comma, up to 3 decimals, with the suffix "km", "t", or "h"; absent for a fixed value | when the company pays and the method is not fixed | for "Por tonelada" with a ticket: its net weight in tons | "Informe a medida." · "A medida deve ser maior que zero." · "Use até 3 casas decimais." | `payment.measure` |
+| Quilômetros, Toneladas, or Horas | `Input`, `inputMode="decimal"`, comma, up to 3 decimals, with the suffix "km", "t", or "h"; absent for a fixed value | when the company pays and the method is not fixed | for "Por tonelada" with a ticket: its net weight in tons | "Informe a medida." · "A medida deve ser maior que zero." · "Use até 3 casas decimais." | `payment.measure`: a **decimal string** with a dot and up to 3 places ("120.5"), built from the typed comma; absent for a fixed value (and, for "Por tonelada" with a ticket, the API takes the ticket's net weight when it is absent) |
 | Vencimento da conta a pagar | `DateInput` | when the company pays | empty | "Informe o vencimento." · "Data inválida. Use dd/mm/aaaa." | `payment.due_on` |
 | Valor informado pela transportadora (opcional) | `MoneyInput`, only when the company does not pay | no | empty | — | `informed_value` (cents) |
 
@@ -87,11 +87,11 @@ A freight the company pays, with a ticket, desktop:
 
 ## Editing a freight
 
-The module lets any field but the ticket change. The form follows it, with two cautions:
+The module lets any field but the ticket change, and refuses a change of **who pays** (`freight_payer_fixed`, 422, "Quem paga o frete não muda depois de registrado. Remova o frete e registre de novo."; Q46 answered). The form follows it:
 
 - **The ticket is shown, never changed** ("Ticket 48213", without "Trocar").
-- **The terms and who pays are locked on edit** (shown as text, with the line "Para mudar quem paga, remova este frete e registre outro."). The docs do not say what happens to the conta a pagar when a freight changes from paid by the company to paid by the other side, or the opposite, so the form does not offer it (Q46).
-- **A freight whose conta has a baixa is read-only,** with an `Alert` (info): "A conta a pagar deste frete já tem baixa, então o frete não pode mudar. Para mudá-lo, estorne a baixa na conta." and the link "Ver a conta a pagar". The module refuses the update then (`title_has_settlements`). A freight the company does not pay has no conta and is always editable.
+- **Who pays is locked on edit** (shown as text, with the line "Para mudar quem paga, remova este frete e registre outro."). **The terms** follow: with a ticket, the terms decide who pays (outbound with CIF, or inbound with FOB), so changing them would change it and the API refuses; the form shows "Condição" as text. Without a ticket the terms do not decide who pays and stay editable, even when the conta has a baixa.
+- **A freight whose conta has a baixa** keeps its conta fixed: the carrier, the method, the rate, the measure, and the due date are read-only, with an `Alert` (info): "A conta a pagar deste frete já tem baixa, então a transportadora, o valor e o vencimento não podem mudar. Para mudá-los, estorne a baixa na conta." and the link "Ver a conta a pagar". The API refuses a change to them then (`title_has_settlements`) and allows one that leaves the conta as it is. A freight the company does not pay has no conta and is always editable.
 - Changing the value or the due date of a freight that the company pays recalculates it and updates the conta; the helper under the save button says "A conta a pagar do frete é atualizada junto."
 
 ## Notas fiscais do frete (edit mode)
@@ -100,17 +100,15 @@ The freight has no detail page, so in edit mode, under the form and the buttons,
 
 ## Actions
 
-Routes follow the API's standard and are assumed until `openapi.json` has them.
-
 | Action | What it does | Call |
 |---|---|---|
-| Registrar frete (submit; Enter) | on 201: toast "Frete registrado.", back to `/financeiro/fretes` (or to the ticket, when it came from one) | `POST /freights` (finance, freight register) |
-| Salvar (edit) | sends only what changed; toast "Alterações salvas."; back to the list | `PATCH /freights/{id}` (finance, freight update) |
+| Registrar frete (submit; Enter) | on 201: toast "Frete registrado.", back to `/financeiro/fretes` (or to the ticket, when it came from one) | `POST /freights` (`finance_freight_register`) |
+| Salvar (edit) | sends only what changed; toast "Alterações salvas."; back to the list | `PATCH /freights/{id}` (`finance_freight_update`): any of `carrier_id`, `terms`, `company_pays`, `payment`, `informed_value`; `null` clears `payment` or `informed_value`; the ticket never changes; an unknown field is a 400 |
 | Buscar (ticket) | looks the ticket up by its code | `GET /tickets?scale_code={código}` (weighing, ticket list) |
 | Remover frete (edit) | the `simple` `ConfirmDialog` of `freights.md`; success: toast "Frete removido." and back to the list | `DELETE /freights/{id}` |
 | Cancelar | back to the list; with unsaved changes, asks "Descartar as alterações?" | none |
 
-The body is assumed: `ticket_id`, `carrier_id`, `terms`, `company_pays` (only without a ticket), `payment` (`method`, `rate`, `measure` as a decimal, `due_on`) when the company pays, `informed_value` when it does not.
+The register body is `ticket_id`, `carrier_id` (required without a ticket; defaults to the ticket's), `terms`, `company_pays` (required without a ticket), `payment` (`method`, `rate`, `measure` as a decimal string, `due_on`) only when the company pays, and `informed_value` only when it does not; a payment when the company does not pay is a 422 `invalid`.
 
 ## States and texts
 
@@ -119,10 +117,13 @@ The body is assumed: `ticket_id`, `carrier_id`, `terms`, `company_pays` (only wi
 | Loading (edit, or a prefilled ticket) | the real title area, then skeleton blocks; the ticket line shows a `Skeleton` |
 | Submitting | "Registrando…" or "Salvando…" on the button; the form disabled |
 | 422 `invalid` | the API's message under the field in `field` (`payment.rate` under the rate, `payment.measure` under the measure); a field not in the form goes to an `Alert` at the top |
-| 404 `not_found` (the ticket or the carrier was removed) | under the field concerned: the API's message; the picker is refreshed |
+| 404 `not_found` (the ticket or the carrier was removed) | the API answers with no `field`, so the screen does not guess: an `Alert` at the top with the API's message, and the pickers are refreshed (section 9) |
 | 422 `title_has_settlements` | `Alert` destructive at the top with the API's message and the link "Ver a conta a pagar" |
+| 422 `freight_payer_fixed` | `Alert` destructive at the top with the API's message; not expected, since the form locks it (it covers a page that was out of date) |
+| 409 `conflict` (the freight or its conta changed at the same time) | `Alert` destructive with "Atualizar", which reloads the freight; the typed changes are lost, and the alert says so |
 | Not found (edit) | the not-found state (6.7), "Voltar para fretes" |
-| Read-only (edit without `freight:update`, or a conta with a baixa) | the fields as `LabeledValue`s, no buttons except "Voltar", and the `Alert` above |
+| Read-only (edit without `freight:update`) | the fields as `LabeledValue`s, no buttons except "Voltar", and the `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
+| A conta with a baixa | the carrier and the payment block as `LabeledValue`s and the `Alert` above; the rest of the form works |
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or "os tickets"); a required one keeps the button disabled with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
@@ -144,6 +145,6 @@ None (no feature spec). Derived from `Freight`: the carrier is a partner of the 
 
 ## Open points
 
-- A freight's date (Q41), the effect of changing who pays on an existing freight (Q46), and the embedded names and conta (Q34) are in `design-system.md`, 14.2.
-- The body is assumed, including the measure as a decimal string (`NUMERIC(12,3)` in the module). The ticket lookup by whole code is the weighing list's own filter (`scale_code`, Q25).
+- A freight's date (Q41) is open in `design-system.md`, 14.2. The effect of changing who pays (Q46) is answered: the API refuses it (`freight_payer_fixed`), as the form already assumed. The embedded names and conta (Q34) are answered by the API as built.
+- The ticket lookup by whole code is the weighing list's own filter (`scale_code`, Q25).
 - A link "Registrar frete" on the ticket's page (`screens/weighing/ticket.md`) leads here with `ticket` set.
