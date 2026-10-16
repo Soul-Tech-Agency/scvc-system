@@ -210,6 +210,74 @@ mod tests {
         assert!(record.anonymized_at().is_some());
     }
 
+    fn performed_with_notes(subject_id: Uuid) -> ActionPerformed {
+        ActionPerformed::new(
+            &Caller::system(None),
+            "party.partner.update",
+            "partner",
+            Uuid::now_v7(),
+        )
+        .before(json!({ "name": "João", "notes": null }))
+        .after(json!({ "name": "João Silva", "notes": "Cliente antigo" }))
+        .personal_fields(["/name", "/notes"])
+        .subject_ids([subject_id])
+    }
+
+    #[tokio::test]
+    async fn a_late_change_about_a_purged_partner_keeps_the_nulls_at_its_marked_paths() {
+        let repository = Arc::new(FakeChangeRecordRepository::default());
+        let partner_id = Uuid::now_v7();
+        repository.anonymize(&PurgedSubject::partner(partner_id), Utc::now());
+
+        let record = RegisterChangeRecordUseCase::new(repository)
+            .handle(
+                &Caller::system(None),
+                request(performed_with_notes(partner_id)),
+            )
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert_eq!(
+            record.before(),
+            Some(&json!({ "name": ANONYMIZED, "notes": null }))
+        );
+        assert_eq!(
+            record.after(),
+            Some(&json!({ "name": ANONYMIZED, "notes": ANONYMIZED }))
+        );
+        assert!(record.anonymized_at().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_late_change_about_a_purged_user_keeps_the_nulls_at_its_marked_paths() {
+        let repository = Arc::new(FakeChangeRecordRepository::default());
+        let user_id = Uuid::now_v7();
+        let purged = PurgedSubject::user(user_id);
+        repository.anonymize(&purged, Utc::now());
+
+        let record = RegisterChangeRecordUseCase::new(repository)
+            .handle(
+                &Caller::system(None),
+                request(performed_with_notes(user_id)),
+            )
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert_eq!(
+            record.before(),
+            Some(&json!({ "name": ANONYMIZED, "notes": null }))
+        );
+        assert_eq!(
+            record.after(),
+            Some(&json!({ "name": ANONYMIZED, "notes": ANONYMIZED }))
+        );
+        assert_eq!(record.subject_ids(), [purged.replacement_id().unwrap()]);
+    }
+
     #[tokio::test]
     async fn a_change_by_a_user_already_purged_arrives_with_the_replacement_id() {
         let repository = Arc::new(FakeChangeRecordRepository::default());

@@ -72,7 +72,7 @@ One change to data. Fed by the `ActionPerformed` event.
 
 ## Anonymization
 
-Personal data is anonymized, never deleted, when its owner is purged. Anonymized values become the text `"[anonymized]"`.
+Personal data is anonymized, never deleted, when its owner is purged. Anonymized values that are not `null` become the text `"[anonymized]"`.
 
 | Event | Source | What happens |
 |---|---|---|
@@ -81,6 +81,7 @@ Personal data is anonymized, never deleted, when its owner is purged. Anonymized
 | `CompanyPurged` | `party` | In every change record of the company, `before` and `after` are cleared (`NULL`): they hold the company's data, which went to its owner in the company's data export first (see Public queries), and the platform doesn't keep it. Who did what, on which record, and when stay. The actors' ids, IPs, and user agents stay, because those users still exist. |
 
 - Anonymization runs in Rust, not in SQL: for each path in `personal_fields`, it replaces the value with `serde_json::Value::pointer_mut` in `before` and in `after`, skipping paths that don't exist in one of them. Records with an empty `personal_fields` keep `before`/`after` untouched.
+- Only values that aren't `null` are replaced: a `null` at a path in `personal_fields` stays `null`, so the record doesn't show a value that never existed (a contract without notes keeps `"notes": null`). Every other value (text, number, boolean, list, or object) is replaced whole. This holds for every anonymization of a change record: `UserPurged`, `PartnerPurged`, and the records that arrive late.
 - Anonymization sets `anonymized_at` and runs in a single transaction per event. Only the change records whose `subject_ids` contain the subject are read and rewritten in batches (500 at a time, inside that transaction), because their `before`/`after` are anonymized in Rust; the records where a purged user is the actor (`UserPurged`) and a purged company's change records (`CompanyPurged`) are changed with one `UPDATE` each.
 - Each anonymization produces one `ActionPerformed` (action `audit.records.anonymize`, actor `System`, no personal data), so the anonymization itself is on record. Its `entity` is the kind of what was purged (`user`, `partner`, or `company`), its `entity_id` the subject's replacement id (the company's own id for a company), and its `after` holds only two counts: `request_records` and `change_records`, the records this anonymization changed. A change record where a purged user is both a subject and the actor is counted twice. Records that arrive late and are anonymized when they are registered (see below) aren't counted.
 

@@ -190,7 +190,7 @@ impl ChangeRecord {
         }
         for path in &self.personal_fields {
             for state in [&mut self.before, &mut self.after].into_iter().flatten() {
-                if let Some(value) = state.pointer_mut(path) {
+                if let Some(value) = state.pointer_mut(path).filter(|value| !value.is_null()) {
                     *value = Value::String(ANONYMIZED.to_string());
                 }
             }
@@ -493,6 +493,283 @@ mod tests {
         assert!(record.apply_purge(&PurgedSubject::partner(partner_id), Utc::now()));
 
         assert_eq!(record.after(), Some(&after));
+    }
+
+    #[test]
+    fn a_null_at_a_marked_path_stays_null() {
+        let partner_id = Uuid::now_v7();
+        let mut fields = fields(CallerKind::System);
+        fields.before = Some(json!({ "notes": null }));
+        fields.after = Some(json!({ "notes": null }));
+        fields.personal_fields = vec!["/notes".to_string()];
+        fields.subject_ids = vec![partner_id];
+        let mut record = ChangeRecord::new(fields).unwrap();
+
+        assert!(record.apply_purge(&PurgedSubject::partner(partner_id), Utc::now()));
+
+        assert_eq!(record.before(), Some(&json!({ "notes": null })));
+        assert_eq!(record.after(), Some(&json!({ "notes": null })));
+    }
+
+    #[test]
+    fn a_marked_string_is_replaced() {
+        let partner_id = Uuid::now_v7();
+        let mut record = about_with(
+            json!({ "notes": "Cliente antigo" }),
+            &["/notes"],
+            vec![partner_id],
+        );
+
+        assert!(record.apply_purge(&PurgedSubject::partner(partner_id), Utc::now()));
+
+        assert_eq!(record.after(), Some(&json!({ "notes": ANONYMIZED })));
+    }
+
+    #[test]
+    fn marked_numbers_booleans_and_lists_are_replaced() {
+        let partner_id = Uuid::now_v7();
+        let mut record = about_with(
+            json!({ "code": 42, "active": false, "plates": ["ABC1D23"], "empty": "" }),
+            &["/code", "/active", "/plates", "/empty"],
+            vec![partner_id],
+        );
+
+        assert!(record.apply_purge(&PurgedSubject::partner(partner_id), Utc::now()));
+
+        assert_eq!(
+            record.after(),
+            Some(&json!({
+                "code": ANONYMIZED,
+                "active": ANONYMIZED,
+                "plates": ANONYMIZED,
+                "empty": ANONYMIZED
+            }))
+        );
+    }
+
+    #[test]
+    fn a_purged_user_record_mixing_nulls_strings_and_missing_paths_replaces_only_the_present_values()
+     {
+        let user_id = Uuid::now_v7();
+        let purged = PurgedSubject::user(user_id);
+        let mut fields = fields(CallerKind::System);
+        fields.before = Some(json!({
+            "name": "Ana",
+            "notes": null,
+            "participants": [{ "name": "Bia", "phone": null }]
+        }));
+        fields.after = Some(json!({
+            "name": "Ana Souza",
+            "notes": "Sem observações",
+            "participants": [{ "name": null }]
+        }));
+        fields.personal_fields = vec![
+            "/name".to_string(),
+            "/notes".to_string(),
+            "/participants/0/name".to_string(),
+            "/participants/0/phone".to_string(),
+            "/participants/1/name".to_string(),
+        ];
+        fields.subject_ids = vec![user_id];
+        let mut record = ChangeRecord::new(fields).unwrap();
+
+        assert!(record.apply_purge(&purged, Utc::now()));
+
+        assert_eq!(
+            record.before(),
+            Some(&json!({
+                "name": ANONYMIZED,
+                "notes": null,
+                "participants": [{ "name": ANONYMIZED, "phone": null }]
+            }))
+        );
+        assert_eq!(
+            record.after(),
+            Some(&json!({
+                "name": ANONYMIZED,
+                "notes": ANONYMIZED,
+                "participants": [{ "name": null }]
+            }))
+        );
+        assert_eq!(record.subject_ids(), [purged.replacement_id().unwrap()]);
+    }
+
+    #[test]
+    fn zero_empty_lists_and_empty_objects_are_values_and_are_replaced() {
+        let partner_id = Uuid::now_v7();
+        let mut record = about_with(
+            json!({ "count": 0, "ratio": 0.0, "plates": [], "extra": {} }),
+            &["/count", "/ratio", "/plates", "/extra"],
+            vec![partner_id],
+        );
+
+        assert!(record.apply_purge(&PurgedSubject::partner(partner_id), Utc::now()));
+
+        assert_eq!(
+            record.after(),
+            Some(&json!({
+                "count": ANONYMIZED,
+                "ratio": ANONYMIZED,
+                "plates": ANONYMIZED,
+                "extra": ANONYMIZED
+            }))
+        );
+    }
+
+    #[test]
+    fn a_list_or_object_holding_only_nulls_is_replaced_whole() {
+        let partner_id = Uuid::now_v7();
+        let mut record = about_with(
+            json!({ "plates": [null, null], "address": { "street": null, "city": null } }),
+            &["/plates", "/address"],
+            vec![partner_id],
+        );
+
+        assert!(record.apply_purge(&PurgedSubject::partner(partner_id), Utc::now()));
+
+        assert_eq!(
+            record.after(),
+            Some(&json!({ "plates": ANONYMIZED, "address": ANONYMIZED }))
+        );
+    }
+
+    #[test]
+    fn a_marked_path_below_a_null_parent_is_skipped_and_the_parent_stays_null() {
+        let partner_id = Uuid::now_v7();
+        let after = json!({ "address": null, "plates": null });
+        let mut record = about_with(
+            after.clone(),
+            &["/address/street", "/plates/0", "/address", "/plates"],
+            vec![partner_id],
+        );
+
+        assert!(record.apply_purge(&PurgedSubject::partner(partner_id), Utc::now()));
+
+        assert_eq!(record.after(), Some(&after));
+    }
+
+    #[test]
+    fn a_marked_child_and_its_marked_parent_end_up_replaced_in_any_order() {
+        for paths in [
+            ["/address/street", "/address"],
+            ["/address", "/address/street"],
+        ] {
+            for street in [json!("Rua A"), Value::Null] {
+                let partner_id = Uuid::now_v7();
+                let mut record = about_with(
+                    json!({ "address": { "street": street } }),
+                    &paths,
+                    vec![partner_id],
+                );
+
+                assert!(record.apply_purge(&PurgedSubject::partner(partner_id), Utc::now()));
+
+                assert_eq!(record.after(), Some(&json!({ "address": ANONYMIZED })));
+            }
+        }
+    }
+
+    #[test]
+    fn a_null_behind_an_escaped_path_stays_null() {
+        let partner_id = Uuid::now_v7();
+        let mut record = about_with(
+            json!({ "a/b": null, "a~b": "y" }),
+            &["/a~1b", "/a~0b"],
+            vec![partner_id],
+        );
+
+        assert!(record.apply_purge(&PurgedSubject::partner(partner_id), Utc::now()));
+
+        assert_eq!(
+            record.after(),
+            Some(&json!({ "a/b": null, "a~b": ANONYMIZED }))
+        );
+    }
+
+    #[test]
+    fn a_record_whose_marked_values_are_all_null_still_has_its_subject_replaced_and_is_marked() {
+        let partner_id = Uuid::now_v7();
+        let purged = PurgedSubject::partner(partner_id);
+        let at = Utc::now();
+        let mut fields = fields(CallerKind::System);
+        fields.before = Some(json!({ "notes": null, "phone": null }));
+        fields.after = Some(json!({ "notes": null, "phone": null }));
+        fields.personal_fields = vec!["/notes".to_string(), "/phone".to_string()];
+        fields.subject_ids = vec![partner_id];
+        let mut record = ChangeRecord::new(fields).unwrap();
+
+        assert!(record.apply_purge(&purged, at));
+
+        assert_eq!(record.subject_ids(), [purged.replacement_id().unwrap()]);
+        assert_eq!(record.anonymized_at(), Some(at));
+        assert_eq!(
+            record.after(),
+            Some(&json!({ "notes": null, "phone": null }))
+        );
+    }
+
+    #[test]
+    fn nulls_at_unmarked_paths_are_left_alone_next_to_replaced_values() {
+        let partner_id = Uuid::now_v7();
+        let mut record = about_with(
+            json!({ "name": "Ana", "complement": null, "deleted_at": null }),
+            &["/name"],
+            vec![partner_id],
+        );
+
+        assert!(record.apply_purge(&PurgedSubject::partner(partner_id), Utc::now()));
+
+        assert_eq!(
+            record.after(),
+            Some(&json!({ "name": ANONYMIZED, "complement": null, "deleted_at": null }))
+        );
+    }
+
+    #[test]
+    fn a_purged_user_who_is_actor_and_subject_keeps_the_nulls_and_replaces_the_rest() {
+        let user_id = Uuid::now_v7();
+        let purged = PurgedSubject::user(user_id);
+        let mut fields = fields(CallerKind::User(user_id));
+        fields.before = Some(json!({ "name": "Ana", "notes": null }));
+        fields.after = Some(json!({ "name": null, "notes": "Texto" }));
+        fields.personal_fields = vec!["/name".to_string(), "/notes".to_string()];
+        fields.subject_ids = vec![user_id];
+        let mut record = ChangeRecord::new(fields).unwrap();
+
+        assert!(record.apply_purge(&purged, Utc::now()));
+
+        let replacement = purged.replacement_id().unwrap();
+        assert_eq!(record.actor_id(), Some(replacement));
+        assert_eq!(record.subject_ids(), [replacement]);
+        assert_eq!(
+            record.before(),
+            Some(&json!({ "name": ANONYMIZED, "notes": null }))
+        );
+        assert_eq!(
+            record.after(),
+            Some(&json!({ "name": null, "notes": ANONYMIZED }))
+        );
+    }
+
+    #[test]
+    fn a_record_with_nulls_purged_twice_changes_nothing_the_second_time() {
+        let partner_id = Uuid::now_v7();
+        let purged = PurgedSubject::partner(partner_id);
+        let mut record = about_with(
+            json!({ "name": "Ana", "notes": null }),
+            &["/name", "/notes"],
+            vec![partner_id],
+        );
+
+        assert!(record.apply_purge(&purged, Utc::now()));
+        let after_the_first = record.clone();
+
+        assert!(!record.apply_purge(&purged, Utc::now()));
+        assert_eq!(record, after_the_first);
+        assert_eq!(
+            record.after(),
+            Some(&json!({ "name": ANONYMIZED, "notes": null }))
+        );
     }
 
     #[test]

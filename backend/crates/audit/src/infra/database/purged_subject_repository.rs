@@ -457,6 +457,105 @@ mod tests {
         assert_eq!(untouched["name"], "João Silva");
     }
 
+    async fn stored_nulls_stay_json_nulls_after(pool: PgPool, purged: PurgedSubject) {
+        let db = Db::new(pool).await;
+        let (company_id, other) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut records = Vec::new();
+        for (before, after) in [
+            (
+                json!({ "name": "João", "notes": null, "participants": [{ "phone": null }] }),
+                json!({ "name": "João", "notes": "Cliente", "participants": [{ "phone": "1" }] }),
+            ),
+            (
+                json!({ "name": "João", "notes": null, "participants": [{ "phone": null }] }),
+                json!({ "name": "João", "notes": null, "participants": [{ "phone": null }] }),
+            ),
+        ] {
+            let mut fields =
+                change_record_fields(Some(company_id), CallerKind::System, minutes_ago(1));
+            fields.before = Some(before);
+            fields.after = Some(after);
+            fields.personal_fields = vec![
+                "/name".to_string(),
+                "/notes".to_string(),
+                "/participants/0/phone".to_string(),
+            ];
+            fields.subject_ids = vec![purged.subject_id(), other];
+            records.push(ChangeRecord::new(fields).unwrap());
+        }
+        let untouched = records[0].clone();
+        let mut unrelated =
+            change_record_fields(Some(company_id), CallerKind::System, minutes_ago(1));
+        unrelated.before = untouched.before().cloned();
+        unrelated.after = untouched.after().cloned();
+        unrelated.personal_fields = untouched.personal_fields().to_vec();
+        unrelated.subject_ids = vec![other];
+        let unrelated = ChangeRecord::new(unrelated).unwrap();
+        let (first_id, second_id, unrelated_id) =
+            (records[0].id(), records[1].id(), unrelated.id());
+        for record in records {
+            db.change(record).await;
+        }
+        db.change(unrelated).await;
+
+        let counts = db.anonymize(purged).await.unwrap();
+
+        assert_eq!(counts.change_records, 2);
+        let state = |id: Uuid| {
+            let pool = db.pool.clone();
+            async move {
+                sqlx::query_as::<_, (Value, Value, bool, bool)>(
+                    "SELECT before, after,
+                            jsonb_typeof(before->'notes') = 'null',
+                            jsonb_typeof(after->'participants'->0->'phone') = 'null'
+                     FROM audit.change_records WHERE id = $1",
+                )
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+            }
+        };
+        let first = state(first_id).await;
+        assert_eq!(
+            first.0,
+            json!({ "name": ANONYMIZED, "notes": null, "participants": [{ "phone": null }] })
+        );
+        assert_eq!(
+            first.1,
+            json!({ "name": ANONYMIZED, "notes": ANONYMIZED, "participants": [{ "phone": ANONYMIZED }] })
+        );
+        assert!(first.2);
+        let second = state(second_id).await;
+        assert_eq!(
+            second.1,
+            json!({ "name": ANONYMIZED, "notes": null, "participants": [{ "phone": null }] })
+        );
+        assert!(second.2 && second.3);
+        let unrelated = state(unrelated_id).await;
+        assert_eq!(unrelated.0["name"], "João");
+        assert_eq!(unrelated.1["notes"], "Cliente");
+        let marked: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit.change_records
+             WHERE anonymized_at IS NOT NULL AND id = ANY($1)",
+        )
+        .bind(vec![first_id, second_id])
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(marked, 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purged_partner_keeps_the_stored_nulls_at_its_marked_paths(pool: PgPool) {
+        stored_nulls_stay_json_nulls_after(pool, PurgedSubject::partner(Uuid::now_v7())).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purged_user_keeps_the_stored_nulls_at_its_marked_paths(pool: PgPool) {
+        stored_nulls_stay_json_nulls_after(pool, PurgedSubject::user(Uuid::now_v7())).await;
+    }
+
     #[sqlx::test(migrations = false)]
     async fn a_purged_company_has_the_states_of_its_changes_cleared(pool: PgPool) {
         let db = Db::new(pool).await;

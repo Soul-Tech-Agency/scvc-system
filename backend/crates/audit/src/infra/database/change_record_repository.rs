@@ -339,6 +339,66 @@ mod tests {
         assert!(stored.anonymized_at().is_some());
     }
 
+    async fn late_nulls_stay_json_nulls(pool: PgPool, subject: PurgedSubject) {
+        let repository = repository(&pool).await;
+        let company_id = Uuid::now_v7();
+        PgPurgedSubjectRepository::new(pool.clone())
+            .anonymize(&subject, Utc::now(), &|_, _| action(), &inbox())
+            .await
+            .unwrap();
+        let mut fields = change_record_fields(Some(company_id), CallerKind::System, minutes_ago(1));
+        fields.before = Some(json!({ "name": "João", "notes": null, "plates": [null] }));
+        fields.after = Some(json!({ "name": "João", "notes": "Cliente", "plates": ["ABC1D23"] }));
+        fields.personal_fields = vec![
+            "/name".to_string(),
+            "/notes".to_string(),
+            "/plates/0".to_string(),
+        ];
+        fields.subject_ids = vec![subject.subject_id()];
+        let record = ChangeRecord::new(fields).unwrap();
+
+        repository
+            .register(record.clone(), Utc::now(), &inbox())
+            .await
+            .unwrap();
+
+        let stored = repository
+            .find_by_id(company_id, record.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            stored.before(),
+            Some(&json!({ "name": ANONYMIZED, "notes": null, "plates": [null] }))
+        );
+        assert_eq!(
+            stored.after(),
+            Some(&json!({ "name": ANONYMIZED, "notes": ANONYMIZED, "plates": [ANONYMIZED] }))
+        );
+        assert_eq!(stored.subject_ids(), [subject.replacement_id().unwrap()]);
+        assert!(stored.anonymized_at().is_some());
+        let json_null: bool = sqlx::query_scalar(
+            "SELECT jsonb_typeof(before->'notes') = 'null' FROM audit.change_records WHERE id = $1",
+        )
+        .bind(record.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(json_null);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_late_change_about_a_purged_partner_keeps_the_nulls_at_its_marked_paths(
+        pool: PgPool,
+    ) {
+        late_nulls_stay_json_nulls(pool, PurgedSubject::partner(Uuid::now_v7())).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_late_change_about_a_purged_user_keeps_the_nulls_at_its_marked_paths(pool: PgPool) {
+        late_nulls_stay_json_nulls(pool, PurgedSubject::user(Uuid::now_v7())).await;
+    }
+
     #[sqlx::test(migrations = false)]
     async fn records_at_the_same_instant_are_ordered_by_id_descending(pool: PgPool) {
         let repository = repository(&pool).await;

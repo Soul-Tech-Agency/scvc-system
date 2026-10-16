@@ -210,6 +210,97 @@ mod tests {
         assert_eq!(changes[1].anonymized_at(), None);
     }
 
+    fn with_notes(
+        company_id: Uuid,
+        subject_ids: Vec<Uuid>,
+        before_notes: serde_json::Value,
+        after_notes: serde_json::Value,
+    ) -> ChangeRecord {
+        let mut fields = change_record_fields(Some(company_id), CallerKind::System, minutes_ago(1));
+        fields.before = Some(json!({ "name": "João", "notes": before_notes }));
+        fields.after = Some(json!({ "name": "João Silva", "notes": after_notes }));
+        fields.personal_fields = vec!["/name".to_string(), "/notes".to_string()];
+        fields.subject_ids = subject_ids;
+        ChangeRecord::new(fields).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_purged_partner_keeps_the_nulls_at_its_marked_paths() {
+        let (company_id, partner_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let store = Store::with(
+            Vec::new(),
+            vec![
+                with_notes(
+                    company_id,
+                    vec![partner_id],
+                    serde_json::Value::Null,
+                    json!("Cliente antigo"),
+                ),
+                with_notes(
+                    company_id,
+                    vec![partner_id],
+                    serde_json::Value::Null,
+                    serde_json::Value::Null,
+                ),
+            ],
+        );
+
+        let counts = store
+            .anonymize(Purged::Partner {
+                partner_id,
+                company_id,
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(counts.change_records, 2);
+        let changes = store.changes.all();
+        assert_eq!(
+            changes[0].before(),
+            Some(&json!({ "name": ANONYMIZED, "notes": null }))
+        );
+        assert_eq!(
+            changes[0].after(),
+            Some(&json!({ "name": ANONYMIZED, "notes": ANONYMIZED }))
+        );
+        assert_eq!(
+            changes[1].after(),
+            Some(&json!({ "name": ANONYMIZED, "notes": null }))
+        );
+        assert!(changes.iter().all(|r| r.anonymized_at().is_some()));
+    }
+
+    #[tokio::test]
+    async fn a_purged_user_keeps_the_nulls_at_its_marked_paths() {
+        let (company_id, user_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let store = Store::with(
+            Vec::new(),
+            vec![with_notes(
+                company_id,
+                vec![user_id],
+                json!("Antes"),
+                serde_json::Value::Null,
+            )],
+        );
+
+        let counts = store.anonymize(Purged::User { user_id }).await.unwrap();
+
+        assert_eq!(counts.change_records, 1);
+        let record = &store.changes.all()[0];
+        assert_eq!(
+            record.before(),
+            Some(&json!({ "name": ANONYMIZED, "notes": ANONYMIZED }))
+        );
+        assert_eq!(
+            record.after(),
+            Some(&json!({ "name": ANONYMIZED, "notes": null }))
+        );
+        assert_eq!(
+            record.subject_ids(),
+            [store.subjects.subjects()[0].replacement_id().unwrap()]
+        );
+    }
+
     #[tokio::test]
     async fn a_purged_company_has_the_data_of_its_changes_cleared() {
         let company_id = Uuid::now_v7();
