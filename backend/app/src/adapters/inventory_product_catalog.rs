@@ -1,0 +1,192 @@
+use async_trait::async_trait;
+use shared_kernel::UseCaseError;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+const KILOGRAM: &str = "kilogram";
+
+pub struct InventoryProductCatalog {
+    pool: PgPool,
+}
+
+impl InventoryProductCatalog {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl weighing::ProductCatalog for InventoryProductCatalog {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<weighing::CatalogProduct>, UseCaseError> {
+        Ok(inventory::find_products(&self.pool, company_id, ids)
+            .await?
+            .into_iter()
+            .map(|product| weighing::CatalogProduct {
+                id: product.id,
+                name: product.name,
+                measured_in_kilograms: product.unit == KILOGRAM,
+                category: product.category,
+                subcategory: product.subcategory,
+                unit: product.unit,
+            })
+            .collect())
+    }
+}
+
+#[async_trait]
+impl finance::ProductCatalog for InventoryProductCatalog {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<finance::ProductInfo>, UseCaseError> {
+        Ok(inventory::find_products(&self.pool, company_id, ids)
+            .await?
+            .into_iter()
+            .map(|product| finance::ProductInfo {
+                id: product.id,
+                name: product.name,
+                category: product.category,
+                subcategory: product.subcategory,
+                unit: product.unit,
+            })
+            .collect())
+    }
+}
+
+#[async_trait]
+impl fiscal::ProductCatalog for InventoryProductCatalog {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<fiscal::ProductInfo>, UseCaseError> {
+        Ok(inventory::find_products(&self.pool, company_id, ids)
+            .await?
+            .into_iter()
+            .map(|product| fiscal::ProductInfo {
+                id: product.id,
+                name: product.name,
+                category: product.category,
+                subcategory: product.subcategory,
+                unit: product.unit,
+            })
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapters::testing::product_of;
+
+    #[sqlx::test]
+    async fn weighing_gets_the_products_with_whether_they_are_measured_in_kilograms(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let soy = product_of(
+            &pool,
+            company_id,
+            "Soja",
+            "grain",
+            Some("soybean"),
+            "kilogram",
+        )
+        .await;
+        let diesel = product_of(
+            &pool,
+            company_id,
+            "Diesel S10",
+            "fuel",
+            Some("diesel_s10"),
+            "liter",
+        )
+        .await;
+        let catalog = InventoryProductCatalog::new(pool);
+
+        let mut products =
+            weighing::ProductCatalog::find(&catalog, company_id, &[soy, diesel, Uuid::now_v7()])
+                .await
+                .unwrap();
+        products.sort_by(|a, b| a.name.cmp(&b.name));
+
+        assert_eq!(
+            products,
+            [
+                weighing::CatalogProduct {
+                    id: diesel,
+                    name: "Diesel S10".to_string(),
+                    measured_in_kilograms: false,
+                    category: "fuel".to_string(),
+                    subcategory: Some("diesel_s10".to_string()),
+                    unit: "liter".to_string(),
+                },
+                weighing::CatalogProduct {
+                    id: soy,
+                    name: "Soja".to_string(),
+                    measured_in_kilograms: true,
+                    category: "grain".to_string(),
+                    subcategory: Some("soybean".to_string()),
+                    unit: "kilogram".to_string(),
+                },
+            ]
+        );
+    }
+
+    #[sqlx::test]
+    async fn finance_and_fiscal_get_the_products_of_the_company_only(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let soy = product_of(
+            &pool,
+            company_id,
+            "Soja",
+            "grain",
+            Some("soybean"),
+            "kilogram",
+        )
+        .await;
+        let other = product_of(
+            &pool,
+            Uuid::now_v7(),
+            "Milho",
+            "grain",
+            Some("corn"),
+            "kilogram",
+        )
+        .await;
+        let catalog = InventoryProductCatalog::new(pool);
+
+        let finance = finance::ProductCatalog::find(&catalog, company_id, &[soy, other])
+            .await
+            .unwrap();
+        let fiscal = fiscal::ProductCatalog::find(&catalog, company_id, &[soy, other])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            finance,
+            [finance::ProductInfo {
+                id: soy,
+                name: "Soja".to_string(),
+                category: "grain".to_string(),
+                subcategory: Some("soybean".to_string()),
+                unit: "kilogram".to_string(),
+            }]
+        );
+        assert_eq!(
+            fiscal,
+            [fiscal::ProductInfo {
+                id: soy,
+                name: "Soja".to_string(),
+                category: "grain".to_string(),
+                subcategory: Some("soybean".to_string()),
+                unit: "kilogram".to_string(),
+            }]
+        );
+    }
+}

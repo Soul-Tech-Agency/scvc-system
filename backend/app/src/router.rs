@@ -13,10 +13,12 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
+    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
     PartyAuthActorDirectory, PartyCompanyDirectory, PartyMembershipDirectory,
-    PartyPartnerDirectory, PartyUserDirectory,
+    PartyPartnerDirectory, PartyUserDirectory, WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment};
+use crate::gateways::Gateways;
 use crate::middleware;
 use crate::middleware::company_kind;
 
@@ -98,23 +100,31 @@ async fn method_not_allowed() -> Response {
     )
 }
 
-fn permission_catalog() -> Arc<[&'static str]> {
+pub(crate) fn permission_catalog() -> Arc<[&'static str]> {
     party::PERMISSIONS
         .iter()
         .chain(auth::PERMISSIONS)
         .chain(notification::PERMISSIONS)
         .chain(audit::PERMISSIONS)
         .chain(inventory::PERMISSIONS)
+        .chain(weighing::PERMISSIONS)
+        .chain(finance::PERMISSIONS)
+        .chain(fiscal::PERMISSIONS)
+        .chain(data_export::PERMISSIONS)
         .copied()
         .collect()
 }
 
-fn api_routes(pool: PgPool, config: &Config) -> Router {
+fn api_routes(pool: PgPool, config: &Config, gateways: &Gateways) -> Router {
     let catalog = permission_catalog();
     let users = Arc::new(PartyUserDirectory::new(pool.clone()));
     let actors = Arc::new(PartyAuthActorDirectory::new(pool.clone()));
+    let partners = Arc::new(PartyPartnerDirectory::new(pool.clone()));
+    let memberships = Arc::new(PartyMembershipDirectory::new(pool.clone()));
+    let products = Arc::new(InventoryProductCatalog::new(pool.clone()));
+    let harvests = Arc::new(InventoryHarvestCatalog::new(pool.clone()));
 
-    Router::new()
+    let routes = Router::new()
         .route("/permissions", get(permissions))
         .with_state(catalog.clone())
         .merge(company_kind::serving(
@@ -132,12 +142,45 @@ fn api_routes(pool: PgPool, config: &Config) -> Router {
         .merge(company_kind::serving(
             inventory::router(
                 pool.clone(),
-                Arc::new(PartyPartnerDirectory::new(pool.clone())),
-                Arc::new(PartyMembershipDirectory::new(pool.clone())),
-                Arc::new(PartyCompanyDirectory::new(pool)),
+                partners.clone(),
+                memberships.clone(),
+                Arc::new(PartyCompanyDirectory::new(pool.clone())),
             ),
             inventory::COMPANY_KINDS,
         ))
+        .merge(company_kind::serving(
+            weighing::router(
+                pool.clone(),
+                partners.clone(),
+                products.clone(),
+                harvests.clone(),
+                memberships,
+            ),
+            weighing::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            finance::router(
+                pool.clone(),
+                partners,
+                products,
+                harvests,
+                Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                Arc::new(InventoryStockDirectory::new(pool.clone())),
+            ),
+            finance::COMPANY_KINDS,
+        ))
+        .merge(data_export::router(
+            pool.clone(),
+            gateways.file_storage.clone(),
+        ));
+
+    match &gateways.fiscal {
+        Some(fiscal_gateways) => routes.merge(company_kind::serving(
+            fiscal::router(pool.clone(), fiscal_ports(&pool), fiscal_gateways.clone()),
+            fiscal::COMPANY_KINDS,
+        )),
+        None => routes,
+    }
 }
 
 fn api(routes: Router, config: &Config, pool: &PgPool) -> Router {
@@ -150,8 +193,13 @@ fn api(routes: Router, config: &Config, pool: &PgPool) -> Router {
     )
 }
 
-pub fn build(pool: PgPool, config: &Config, spec: utoipa::openapi::OpenApi) -> Router {
-    let api = api(api_routes(pool.clone(), config), config, &pool);
+pub fn build(
+    pool: PgPool,
+    config: &Config,
+    gateways: &Gateways,
+    spec: utoipa::openapi::OpenApi,
+) -> Router {
+    let api = api(api_routes(pool.clone(), config, gateways), config, &pool);
     let router = Router::new().route("/health", get(health)).with_state(pool);
 
     let router = match config.environment {
@@ -201,6 +249,17 @@ mod tests {
                 app_name: "Safra".to_string(),
             },
             messaging: crate::config::Messaging::Log,
+            certificate_key: [7; 32],
+            file_storage: crate::config::FileStorageSettings::Local,
+        }
+    }
+
+    fn gateways() -> Gateways {
+        Gateways {
+            file_storage: Arc::new(crate::gateways::LocalFileStorage::new(
+                std::env::temp_dir().join(format!("router-{}", uuid::Uuid::now_v7())),
+            )),
+            fiscal: None,
         }
     }
 
@@ -218,7 +277,12 @@ mod tests {
 
     #[sqlx::test]
     async fn health_answers_200_when_the_database_answers(pool: PgPool) {
-        let router = build(pool, &config(Environment::Production), openapi::spec());
+        let router = build(
+            pool,
+            &config(Environment::Production),
+            &gateways(),
+            openapi::spec(),
+        );
 
         let response = get_path(router, "/health").await;
 
@@ -231,7 +295,12 @@ mod tests {
 
     #[sqlx::test]
     async fn health_sits_outside_the_middleware(pool: PgPool) {
-        let router = build(pool, &config(Environment::Production), openapi::spec());
+        let router = build(
+            pool,
+            &config(Environment::Production),
+            &gateways(),
+            openapi::spec(),
+        );
 
         let response = get_path(router, "/health").await;
 
@@ -243,6 +312,7 @@ mod tests {
         let router = build(
             pool.clone(),
             &config(Environment::Production),
+            &gateways(),
             openapi::spec(),
         );
         pool.close().await;
@@ -258,7 +328,12 @@ mod tests {
 
     #[sqlx::test]
     async fn an_unknown_route_goes_through_the_middleware(pool: PgPool) {
-        let router = build(pool, &config(Environment::Production), openapi::spec());
+        let router = build(
+            pool,
+            &config(Environment::Production),
+            &gateways(),
+            openapi::spec(),
+        );
 
         let response = get_path(router, "/nothing-here").await;
 
@@ -269,7 +344,12 @@ mod tests {
 
     #[sqlx::test]
     async fn the_health_response_is_json(pool: PgPool) {
-        let router = build(pool, &config(Environment::Production), openapi::spec());
+        let router = build(
+            pool,
+            &config(Environment::Production),
+            &gateways(),
+            openapi::spec(),
+        );
 
         let response = get_path(router, "/health").await;
 
@@ -278,7 +358,12 @@ mod tests {
 
     #[sqlx::test]
     async fn health_needs_no_credentials_and_ignores_cookies_and_origins(pool: PgPool) {
-        let router = build(pool, &config(Environment::Production), openapi::spec());
+        let router = build(
+            pool,
+            &config(Environment::Production),
+            &gateways(),
+            openapi::spec(),
+        );
 
         let response = router
             .oneshot(
@@ -301,7 +386,12 @@ mod tests {
 
     #[sqlx::test]
     async fn unknown_routes_under_auth_are_rate_limited_before_they_are_not_found(pool: PgPool) {
-        let router = build(pool, &config(Environment::Production), openapi::spec());
+        let router = build(
+            pool,
+            &config(Environment::Production),
+            &gateways(),
+            openapi::spec(),
+        );
         let request = || {
             Request::post("/auth/login")
                 .header("x-forwarded-for", "203.0.113.7")
@@ -326,7 +416,12 @@ mod tests {
     async fn asking_for_a_contact_change_shares_the_rate_limit_budget_of_the_auth_routes(
         pool: PgPool,
     ) {
-        let router = build(pool, &config(Environment::Production), openapi::spec());
+        let router = build(
+            pool,
+            &config(Environment::Production),
+            &gateways(),
+            openapi::spec(),
+        );
         let request = |path: &str| {
             Request::post(path)
                 .header("x-forwarded-for", "203.0.113.8")
@@ -360,7 +455,12 @@ mod tests {
 
     #[sqlx::test]
     async fn development_serves_the_spec_and_the_reference(pool: PgPool) {
-        let router = build(pool, &config(Environment::Development), openapi::spec());
+        let router = build(
+            pool,
+            &config(Environment::Development),
+            &gateways(),
+            openapi::spec(),
+        );
 
         let spec = get_path(router.clone(), "/openapi.json").await;
         let docs = get_path(router, "/docs").await;
@@ -373,7 +473,12 @@ mod tests {
 
     #[sqlx::test]
     async fn production_serves_neither_the_spec_nor_the_reference(pool: PgPool) {
-        let router = build(pool, &config(Environment::Production), openapi::spec());
+        let router = build(
+            pool,
+            &config(Environment::Production),
+            &gateways(),
+            openapi::spec(),
+        );
 
         assert_eq!(
             get_path(router.clone(), "/openapi.json").await.status(),
@@ -410,7 +515,12 @@ mod tests {
 
     #[sqlx::test]
     async fn a_wrong_method_on_health_answers_405_with_the_error_body(pool: PgPool) {
-        let router = build(pool, &config(Environment::Production), openapi::spec());
+        let router = build(
+            pool,
+            &config(Environment::Production),
+            &gateways(),
+            openapi::spec(),
+        );
 
         let response = router
             .oneshot(Request::post("/health").body(Body::empty()).unwrap())
@@ -443,6 +553,7 @@ mod tests {
         let router = build(
             pool.clone(),
             &config(Environment::Production),
+            &gateways(),
             openapi::spec(),
         );
 
@@ -477,6 +588,7 @@ mod tests {
         let router = build(
             pool.clone(),
             &config(Environment::Production),
+            &gateways(),
             openapi::spec(),
         );
         router
@@ -510,6 +622,7 @@ mod tests {
             let router = build(
                 pool.clone(),
                 &config(Environment::Production),
+                &gateways(),
                 openapi::spec(),
             );
 
@@ -524,7 +637,12 @@ mod tests {
     #[sqlx::test]
     async fn a_wrong_method_on_a_party_route_answers_405_with_the_error_body(pool: PgPool) {
         party::migrate(&pool).await.unwrap();
-        let router = build(pool, &config(Environment::Production), openapi::spec());
+        let router = build(
+            pool,
+            &config(Environment::Production),
+            &gateways(),
+            openapi::spec(),
+        );
 
         let response = router
             .oneshot(Request::delete("/users").body(Body::empty()).unwrap())
@@ -539,7 +657,12 @@ mod tests {
     #[sqlx::test]
     async fn a_malformed_sign_up_body_answers_400_with_the_error_body(pool: PgPool) {
         party::migrate(&pool).await.unwrap();
-        let router = build(pool, &config(Environment::Production), openapi::spec());
+        let router = build(
+            pool,
+            &config(Environment::Production),
+            &gateways(),
+            openapi::spec(),
+        );
 
         let response = router
             .oneshot(
@@ -566,12 +689,19 @@ mod tests {
                 + notification::PERMISSIONS.len()
                 + audit::PERMISSIONS.len()
                 + inventory::PERMISSIONS.len()
+                + weighing::PERMISSIONS.len()
+                + finance::PERMISSIONS.len()
+                + fiscal::PERMISSIONS.len()
+                + data_export::PERMISSIONS.len()
         );
         assert!(catalog.contains(&"member:create"));
         assert!(catalog.contains(&"integration_key:create"));
         assert!(catalog.contains(&"change_record:read"));
         assert!(catalog.contains(&"request_record:read"));
         assert!(catalog.contains(&"stock_balance:read"));
+        assert!(catalog.contains(&"ticket:create"));
+        assert!(catalog.contains(&"sale:update"));
+        assert!(catalog.contains(&"invoice:create"));
     }
 
     #[test]
@@ -607,6 +737,7 @@ mod tests {
         pool: PgPool,
         dispatcher: crate::dispatcher::Dispatcher,
         messages: Arc<SentMessages>,
+        file_storage: Arc<dyn data_export::FileStorage>,
     }
 
     impl Running {
@@ -616,17 +747,23 @@ mod tests {
             notification::migrate(&pool).await.unwrap();
             audit::migrate(&pool).await.unwrap();
             inventory::migrate(&pool).await.unwrap();
+            weighing::migrate(&pool).await.unwrap();
+            finance::migrate(&pool).await.unwrap();
+            fiscal::migrate(&pool).await.unwrap();
+            data_export::migrate(&pool).await.unwrap();
             let config = config(Environment::Production);
+            let gateways = gateways();
             let messages = Arc::new(SentMessages::default());
             let dispatcher = crate::dispatcher::Dispatcher::new(
                 pool.clone(),
-                crate::subscribers(&pool, &config, messages.clone()),
+                crate::subscribers(&pool, &config, messages.clone(), &gateways),
             );
             Self {
-                router: build(pool.clone(), &config, openapi::spec()),
+                router: build(pool.clone(), &config, &gateways, openapi::spec()),
                 pool,
                 dispatcher,
                 messages,
+                file_storage: gateways.file_storage.clone(),
             }
         }
 
@@ -1879,6 +2016,634 @@ mod tests {
         assert_eq!(requests_with_ip_or_user, 0);
     }
 
+    fn zip_entries(bytes: &[u8]) -> Vec<String> {
+        let end = bytes
+            .windows(4)
+            .rposition(|window| window == [0x50, 0x4b, 0x05, 0x06])
+            .unwrap();
+        let count = u16::from_le_bytes([bytes[end + 10], bytes[end + 11]]) as usize;
+        let mut at = u32::from_le_bytes([
+            bytes[end + 16],
+            bytes[end + 17],
+            bytes[end + 18],
+            bytes[end + 19],
+        ]) as usize;
+        let mut names = Vec::new();
+        for _ in 0..count {
+            assert_eq!(bytes[at..at + 4], [0x50, 0x4b, 0x01, 0x02]);
+            let name_length = u16::from_le_bytes([bytes[at + 28], bytes[at + 29]]) as usize;
+            let extra_length = u16::from_le_bytes([bytes[at + 30], bytes[at + 31]]) as usize;
+            let comment_length = u16::from_le_bytes([bytes[at + 32], bytes[at + 33]]) as usize;
+            names.push(String::from_utf8(bytes[at + 46..at + 46 + name_length].to_vec()).unwrap());
+            at += 46 + name_length + extra_length + comment_length;
+        }
+        names
+    }
+
+    async fn rows_of_company(pool: &PgPool, company_id: Uuid) -> Vec<(String, i64)> {
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT table_schema || '.' || table_name FROM information_schema.columns
+             WHERE column_name = 'company_id'
+               AND table_schema IN ('party', 'inventory', 'weighing', 'finance', 'fiscal')
+             ORDER BY 1",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        let mut rows = Vec::new();
+        for table in tables {
+            let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT count(*) FROM {table} WHERE company_id = $1"
+            )))
+            .bind(company_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if count > 0 {
+                rows.push((table, count));
+            }
+        }
+        rows
+    }
+
+    #[sqlx::test]
+    async fn a_company_purge_goes_from_the_request_to_the_zip_and_every_module_forgets_the_company(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let company_id: Uuid = company.parse().unwrap();
+        let (_, _, me) = api.call("GET", "/me", Some(&token), None, None).await;
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(&token),
+                None,
+                Some(json!({
+                    "name": "Fazenda Vizinha",
+                    "document": "11.444.777/0001-61",
+                    "kind": "farm"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let neighbor = body["data"]["id"].as_str().unwrap().to_string();
+        let neighbor_id: Uuid = neighbor.parse().unwrap();
+        for (company, name, document) in [
+            (&company, "Parceiro da Boa Safra", "529.982.247-25"),
+            (&neighbor, "Parceiro da Vizinha", "111.444.777-35"),
+        ] {
+            let (status, _, body) = api
+                .call(
+                    "POST",
+                    "/partners",
+                    Some(&token),
+                    Some(company),
+                    Some(json!({
+                        "name": name,
+                        "phone": "(14) 98888-7777",
+                        "document": document,
+                        "types": ["producer"]
+                    })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+        }
+        let created = [
+            (
+                "/products",
+                json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }),
+            ),
+            (
+                "/harvests",
+                json!({ "name": "Soja 2026/27", "crop": "soybean", "starts_on": "2026-09-01", "ends_on": "2027-04-30" }),
+            ),
+            (
+                "/scales",
+                json!({ "name": "Balança da matriz", "responsible_user_id": me["data"]["id"] }),
+            ),
+            (
+                "/accounts",
+                json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-09-01" }),
+            ),
+        ];
+        for (path, body) in created {
+            let (status, _, answer) = api
+                .call("POST", path, Some(&token), Some(&company), Some(body))
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{path} {answer}");
+        }
+        for owner in [company_id, neighbor_id] {
+            sqlx::query(
+                "INSERT INTO fiscal.profiles
+                   (company_id, legal_name, state_registration, tax_regime, street, number, district,
+                    city, city_code, state, zip, updated_at)
+                 VALUES ($1, 'Razão social', '123456789', 'simples', 'Rua A', '1', 'Centro', 'Bauru',
+                         '3506003', 'SP', '17010000', now())",
+            )
+            .bind(owner)
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        }
+        api.dispatcher.deliver_pending().await;
+        let neighbor_rows = rows_of_company(&api.pool, neighbor_id).await;
+        let own_rows = rows_of_company(&api.pool, company_id).await;
+        assert!(own_rows.iter().any(|(table, _)| table == "party.partners"));
+        assert!(
+            own_rows
+                .iter()
+                .any(|(table, _)| table == "inventory.products")
+        );
+        assert!(own_rows.iter().any(|(table, _)| table == "weighing.scales"));
+        assert!(
+            own_rows
+                .iter()
+                .any(|(table, _)| table == "finance.accounts")
+        );
+        assert!(own_rows.iter().any(|(table, _)| table == "fiscal.profiles"));
+
+        let (status, _, requested) = api
+            .call(
+                "POST",
+                "/company/purge",
+                Some(&token),
+                Some(&company),
+                Some(json!({ "channel": "whatsapp" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{requested}");
+        let code = code_in(api.sent_with("company_purge_code").await.last().unwrap());
+        let (status, _, confirmed) = api
+            .call(
+                "POST",
+                "/auth/company-purge-confirmations",
+                Some(&token),
+                None,
+                Some(json!({ "purge_request_id": requested["data"]["id"], "code": code })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{confirmed}");
+        api.dispatcher.deliver_pending().await;
+        let (_, _, scheduled) = api
+            .call("GET", "/company", Some(&token), Some(&company), None)
+            .await;
+        assert_eq!(scheduled["data"]["purge"]["status"], "scheduled");
+        assert_eq!(api.sent_with("company_purge_scheduled").await.len(), 2);
+
+        let (status, _, during) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&token),
+                Some(&company),
+                Some(json!({
+                    "name": "Parceiro dos 24 horas",
+                    "phone": "(14) 98888-1111",
+                    "document": "390.533.447-05",
+                    "types": ["customer"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{during}");
+
+        sqlx::query(
+            "UPDATE party.company_purge_requests SET purge_at = now() - interval '1 minute'
+             WHERE status = 'scheduled'",
+        )
+        .execute(&api.pool)
+        .await
+        .unwrap();
+        let started = party::start_scheduled_company_purges(api.pool.clone(), None)
+            .await
+            .unwrap();
+        assert_eq!(started, 1);
+        api.dispatcher.deliver_pending().await;
+        let still_there: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM party.companies WHERE id = $1")
+                .bind(company_id)
+                .fetch_one(&api.pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            still_there, 1,
+            "the company stays until its export is ready"
+        );
+        let (_, _, before_export) = api
+            .call("GET", "/company-exports", Some(&token), None, None)
+            .await;
+        assert_eq!(before_export["data"][0]["status"], "building");
+
+        let built = data_export::build_company_exports(
+            api.pool.clone(),
+            None,
+            Arc::new(crate::adapters::PartyCompanyDocument::new(api.pool.clone())),
+            crate::adapters::company_data_sources(&api.pool),
+            api.file_storage.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(built, 1);
+        api.dispatcher.deliver_pending().await;
+
+        assert!(rows_of_company(&api.pool, company_id).await.is_empty());
+        assert_eq!(rows_of_company(&api.pool, neighbor_id).await, neighbor_rows);
+        let (status, _, partners) = api
+            .call("GET", "/partners", Some(&token), Some(&neighbor), None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(partners["data"][0]["name"], "Parceiro da Vizinha");
+        let (status, _, _) = api
+            .call("GET", "/partners", Some(&token), Some(&company), None)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let ready = api.sent_with("company_export_ready").await;
+        assert_eq!(ready.len(), 2);
+        assert!(api.sent_with("company_purged_notice").await.is_empty());
+
+        let (status, _, exports) = api
+            .call("GET", "/company-exports", Some(&token), None, None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{exports}");
+        assert_eq!(exports["meta"]["total"], 1);
+        assert_eq!(exports["data"][0]["status"], "ready");
+        assert_eq!(exports["data"][0]["company_name"], "Cerealista Boa Safra");
+        let export_id = exports["data"][0]["id"].as_str().unwrap();
+        let request = Request::builder()
+            .uri(format!("/company-exports/{export_id}/download"))
+            .header("cookie", format!("session={token}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = api.router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], "application/zip");
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let disposition = response.headers()["content-disposition"]
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            disposition.starts_with("attachment; filename=\"Cerealista-Boa-Safra-11222333000181-"),
+            "{disposition}"
+        );
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(&bytes[..2], b"PK");
+        let entries = zip_entries(&bytes);
+        let folders: Vec<&str> = entries
+            .iter()
+            .map(|entry| entry.split('/').next().unwrap())
+            .fold(Vec::new(), |mut folders, folder| {
+                if folders.last() != Some(&folder) {
+                    folders.push(folder);
+                }
+                folders
+            });
+        assert_eq!(
+            folders,
+            [
+                "companhia",
+                "estoque",
+                "balanca",
+                "financeiro",
+                "fiscal",
+                "auditoria",
+                "LEIA-ME.txt"
+            ]
+        );
+        for file in [
+            "companhia/parceiros.csv",
+            "estoque/produtos.csv",
+            "estoque/safras.csv",
+            "balanca/balancas.csv",
+            "financeiro/contas.csv",
+            "fiscal/perfil_fiscal.csv",
+        ] {
+            assert!(entries.contains(&file.to_string()), "{file}");
+        }
+        assert!(entries.iter().any(|entry| {
+            entry.starts_with("auditoria/alteracoes-") && entry.ends_with(".csv")
+        }));
+        assert_eq!(entries.last().map(String::as_str), Some("LEIA-ME.txt"));
+
+        let request = Request::builder()
+            .uri(format!("/company-exports/{export_id}/download"))
+            .body(Body::empty())
+            .unwrap();
+        let anonymous = api.router.clone().oneshot(request).await.unwrap();
+        assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    fn scale_ticket(
+        scale_id: &str,
+        external_id: &str,
+        direction: &str,
+        gross: i64,
+        producer: (&str, &str),
+        customer: Option<(&str, &str)>,
+    ) -> Value {
+        let weighed = (chrono::Utc::now() - chrono::TimeDelta::hours(2)).to_rfc3339();
+        let mut participants = vec![
+            json!({ "partner_type": "producer", "external_id": producer.0, "name": producer.1 }),
+        ];
+        if let Some((code, name)) = customer {
+            participants
+                .push(json!({ "partner_type": "customer", "external_id": code, "name": name }));
+        }
+        json!({
+            "scale_id": scale_id,
+            "external_id": external_id,
+            "scale_code": format!("TK-{external_id}"),
+            "direction": direction,
+            "tare_weight_kg": 15000,
+            "gross_weight_kg": gross,
+            "first_weighing_at": weighed,
+            "second_weighing_at": weighed,
+            "tractor_plate": "ABC-1D23",
+            "trailer_plates": ["DEF4G56"],
+            "product": { "external_id": "3", "name": "SOJA" },
+            "participants": participants,
+            "discounts": []
+        })
+    }
+
+    #[sqlx::test]
+    async fn a_ticket_reaches_the_stock_and_finance_prices_the_purchase_and_the_sale_through_the_dispatcher(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let company_id: Uuid = company.parse().unwrap();
+        let today = chrono::Utc::now()
+            .with_timezone(&chrono_tz::America::Sao_Paulo)
+            .date_naive();
+        let post = |path: &'static str, body: Value| {
+            let (api, token, company) = (&api, token.clone(), company.clone());
+            async move {
+                let (status, _, answer) = api
+                    .call("POST", path, Some(&token), Some(&company), Some(body))
+                    .await;
+                assert_eq!(status, StatusCode::CREATED, "{path} {answer}");
+                answer["data"]["id"].as_str().unwrap().to_string()
+            }
+        };
+        let (_, _, me) = api.call("GET", "/me", Some(&token), None, None).await;
+        let producer = post("/partners", json!({ "name": "Produtor", "phone": "(14) 98888-7777", "document": "529.982.247-25", "types": ["producer"] })).await;
+        let customer = post("/partners", json!({ "name": "Comprador", "phone": "(14) 98888-7778", "document": "111.444.777-35", "types": ["customer"] })).await;
+        let carrier = post("/partners", json!({ "name": "Transportadora", "phone": "(14) 98888-7779", "document": "390.533.447-05", "types": ["carrier"] })).await;
+        let soy = post("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" })).await;
+        let harvest = post("/harvests", json!({ "name": "Soja atual", "crop": "soybean", "starts_on": (today - chrono::TimeDelta::days(30)).to_string(), "ends_on": (today + chrono::TimeDelta::days(200)).to_string() })).await;
+        let scale = post(
+            "/scales",
+            json!({ "name": "Balança", "responsible_user_id": me["data"]["id"] }),
+        )
+        .await;
+        post(
+            "/board-prices",
+            json!({ "product_id": soy, "price_per_sack": 13000 }),
+        )
+        .await;
+        let (status, _, key) = api
+            .call(
+                "POST",
+                "/integration-keys",
+                Some(&token),
+                Some(&company),
+                Some(json!({ "name": "Automação", "permissions": ["ticket:create"] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{key}");
+        let bearer = format!("Bearer {}", key["key"].as_str().unwrap());
+
+        let (status, _, inbound) = api
+            .call(
+                "POST",
+                "/tickets",
+                Some(&bearer),
+                None,
+                Some(scale_ticket(
+                    &scale,
+                    "9001",
+                    "inbound",
+                    55000,
+                    ("15", "João"),
+                    None,
+                )),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{inbound}");
+        let inbound_id = inbound["data"]["id"].as_str().unwrap().to_string();
+        assert_eq!(inbound["data"]["stock_status"], "awaiting_links");
+        for (path, body) in [
+            (
+                format!(
+                    "/product-aliases/{}",
+                    inbound["data"]["product"]["alias_id"].as_str().unwrap()
+                ),
+                json!({ "product_id": soy }),
+            ),
+            (
+                format!(
+                    "/participant-aliases/{}",
+                    inbound["data"]["participants"][0]["alias_id"]
+                        .as_str()
+                        .unwrap()
+                ),
+                json!({ "partner_id": producer }),
+            ),
+        ] {
+            let (status, _, answer) = api
+                .call("PATCH", &path, Some(&token), Some(&company), Some(body))
+                .await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+        }
+        assert_eq!(
+            weighing::request_ticket_stock(api.pool.clone(), None)
+                .await
+                .unwrap(),
+            1
+        );
+        api.dispatcher.deliver_pending().await;
+        let (_, _, posted) = api
+            .call(
+                "GET",
+                &format!("/tickets/{inbound_id}"),
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(posted["data"]["stock_status"], "posted", "{posted}");
+        let (_, _, balances) = api
+            .call("GET", "/stock-balances", Some(&token), Some(&company), None)
+            .await;
+        assert_eq!(balances["data"][0]["owner_id"], producer);
+        assert_eq!(balances["data"][0]["quantity"], 40_000_000);
+
+        let (status, _, purchase) = api
+            .call("POST", "/purchases", Some(&token), Some(&company), Some(json!({ "producer_id": producer, "product_id": soy, "quantity": 30_000_000, "purchased_on": today.to_string(), "harvest_id": harvest })))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{purchase}");
+        let purchase_id = purchase["data"]["id"].as_str().unwrap().to_string();
+        api.dispatcher.deliver_pending().await;
+        let (status, _, priced) = api
+            .call(
+                "PATCH",
+                &format!("/purchases/{purchase_id}"),
+                Some(&token),
+                Some(&company),
+                Some(json!({ "spot_price": {} })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{priced}");
+        assert_eq!(priced["data"]["status"], "priced");
+        assert_eq!(priced["data"]["title_amount"], 6_500_000);
+        assert!(priced["data"]["stock_movement_id"].is_string(), "{priced}");
+
+        let (status, _, outbound) = api
+            .call(
+                "POST",
+                "/tickets",
+                Some(&bearer),
+                None,
+                Some(scale_ticket(
+                    &scale,
+                    "9002",
+                    "outbound",
+                    25000,
+                    ("0", "Estoque próprio"),
+                    Some(("20", "Comprador")),
+                )),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{outbound}");
+        let outbound_id = outbound["data"]["id"].as_str().unwrap().to_string();
+        for (path, body) in [
+            (
+                format!(
+                    "/participant-aliases/{}",
+                    outbound["data"]["participants"][0]["alias_id"]
+                        .as_str()
+                        .unwrap()
+                ),
+                json!({ "own_stock": true }),
+            ),
+            (
+                format!(
+                    "/participant-aliases/{}",
+                    outbound["data"]["participants"][1]["alias_id"]
+                        .as_str()
+                        .unwrap()
+                ),
+                json!({ "partner_id": customer }),
+            ),
+        ] {
+            let (status, _, answer) = api
+                .call("PATCH", &path, Some(&token), Some(&company), Some(body))
+                .await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+        }
+        assert_eq!(
+            weighing::request_ticket_stock(api.pool.clone(), None)
+                .await
+                .unwrap(),
+            1
+        );
+        api.dispatcher.deliver_pending().await;
+        let (_, _, sales) = api
+            .call(
+                "GET",
+                &format!("/sales?ticket_id={outbound_id}"),
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(sales["data"][0]["status"], "pending", "{sales}");
+        assert_eq!(sales["data"][0]["buyer_id"], customer);
+        let sale_id: Uuid = sales["data"][0]["id"].as_str().unwrap().parse().unwrap();
+        let (status, _, sale) = api
+            .call(
+                "PATCH",
+                &format!("/sales/{sale_id}"),
+                Some(&token),
+                Some(&company),
+                Some(json!({ "price_per_sack": 14000 })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{sale}");
+        assert_eq!(sale["data"]["status"], "priced");
+        assert_eq!(sale["data"]["title_amount"], 2_333_333);
+        let freight = post("/freights", json!({ "ticket_id": outbound_id, "terms": "cif", "carrier_id": carrier, "payment": { "method": "fixed", "rate": 150_000, "due_on": (today + chrono::TimeDelta::days(15)).to_string() } })).await;
+
+        let finance_directory = crate::adapters::FinanceOperationDirectory::new(api.pool.clone());
+        let sales = fiscal::FinanceDirectory::sales(
+            &finance_directory,
+            company_id,
+            &[sale_id, Uuid::now_v7()],
+        )
+        .await
+        .unwrap();
+        assert_eq!(sales.len(), 1);
+        let info = &sales[0];
+        assert_eq!(info.status, "priced");
+        assert!(info.fully_priced && info.is_priced());
+        assert_eq!(info.buyer_id, Some(customer.parse().unwrap()));
+        assert_eq!(info.ticket_id, Some(outbound_id.parse().unwrap()));
+        assert_eq!(info.quantity, 10_000_000);
+        assert_eq!(info.value, 2_333_333);
+        assert_eq!(info.items.len(), 1);
+        assert_eq!(info.installments.len(), 1);
+        assert_eq!(info.installments[0].amount, 2_333_333);
+        assert_eq!(
+            info.freight,
+            Some(fiscal::FreightInfo {
+                terms: fiscal::FreightTerms::Cif,
+                carrier_id: carrier.parse().unwrap()
+            })
+        );
+        for (kind, id) in [
+            (fiscal::OperationKind::Sale, sale_id),
+            (
+                fiscal::OperationKind::Purchase,
+                purchase_id.parse().unwrap(),
+            ),
+            (fiscal::OperationKind::Freight, freight.parse().unwrap()),
+        ] {
+            assert_eq!(
+                fiscal::FinanceDirectory::operation_ids(
+                    &finance_directory,
+                    company_id,
+                    kind,
+                    &[id, Uuid::now_v7()]
+                )
+                .await
+                .unwrap(),
+                [id]
+            );
+        }
+        let tickets = crate::adapters::WeighingTicketDirectory::new(api.pool.clone());
+        let for_finance =
+            finance::TicketDirectory::find(&tickets, company_id, &[outbound_id.parse().unwrap()])
+                .await
+                .unwrap();
+        assert_eq!(for_finance[0].direction, finance::TicketDirection::Outbound);
+        assert_eq!(for_finance[0].scale_code, "TK-9002");
+        assert_eq!(for_finance[0].net_weight_kg, 10_000);
+        let for_fiscal =
+            fiscal::TicketDirectory::find(&tickets, company_id, &[outbound_id.parse().unwrap()])
+                .await
+                .unwrap();
+        assert_eq!(for_fiscal[0].plates, ["ABC1D23", "DEF4G56"]);
+
+        let (status, _, body) = api
+            .call("GET", "/invoices", Some(&token), Some(&company), None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    }
+
     fn code_in(message: &notification::Message) -> String {
         message
             .body
@@ -2324,11 +3089,171 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn asking_to_purge_a_company_shares_the_rate_limit_budget_but_canceling_does_not(
+        pool: PgPool,
+    ) {
+        let router = build(
+            pool,
+            &config(Environment::Production),
+            &gateways(),
+            openapi::spec(),
+        );
+        let removed_company = format!("/companies/{}/purge", Uuid::now_v7());
+        let request = |path: &str| {
+            Request::post(path)
+                .header("x-forwarded-for", "203.0.113.9")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "channel": "email" }).to_string()))
+                .unwrap()
+        };
+        for index in 0..20 {
+            let path = match index % 3 {
+                0 => "/company/purge",
+                1 => removed_company.as_str(),
+                _ => "/auth/login",
+            };
+            let response = router.clone().oneshot(request(path)).await.unwrap();
+            assert_ne!(response.status(), StatusCode::TOO_MANY_REQUESTS, "{path}");
+        }
+
+        for path in ["/company/purge", removed_company.as_str()] {
+            let response = router.clone().oneshot(request(path)).await.unwrap();
+            assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS, "{path}");
+            assert_eq!(
+                body_of(response).await["error"]["code"],
+                "too_many_requests"
+            );
+        }
+        let cancel = format!("{removed_company}/cancel");
+        for path in ["/company/purge/cancel", cancel.as_str()] {
+            let response = router.clone().oneshot(request(path)).await.unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn the_company_purge_requests_need_an_allowed_origin_with_the_cookie(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let attempt = |origin: Option<&'static str>| {
+            let mut builder = Request::builder()
+                .method("POST")
+                .uri("/company/purge")
+                .header("content-type", "application/json")
+                .header("cookie", format!("session={token}"))
+                .header("x-company-id", company.as_str());
+            if let Some(origin) = origin {
+                builder = builder.header("origin", origin);
+            }
+            builder
+                .body(Body::from(json!({ "channel": "email" }).to_string()))
+                .unwrap()
+        };
+
+        for origin in [None, Some("https://evil.example.com")] {
+            let response = api.router.clone().oneshot(attempt(origin)).await.unwrap();
+
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{origin:?}");
+        }
+
+        let requests: i64 = sqlx::query_scalar("SELECT count(*) FROM party.company_purge_requests")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(requests, 0);
+        let allowed = api
+            .router
+            .clone()
+            .oneshot(attempt(Some("https://app.example.com")))
+            .await
+            .unwrap();
+        assert_eq!(allowed.status(), StatusCode::ACCEPTED);
+    }
+
+    #[sqlx::test]
+    async fn the_scale_exists_only_for_grain_merchants_and_finance_for_both_kinds(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let grain_merchant = api.company_of(&token).await;
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(&token),
+                None,
+                Some(json!({
+                    "name": "Fazenda Santa Rita",
+                    "document": "11.444.777/0001-61",
+                    "kind": "farm"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let farm = body["data"]["id"].as_str().unwrap().to_string();
+
+        let (scales_of_merchant, _, _) = api
+            .call("GET", "/scales", Some(&token), Some(&grain_merchant), None)
+            .await;
+        let (scales_of_farm, _, scales_body) = api
+            .call("GET", "/scales", Some(&token), Some(&farm), None)
+            .await;
+        let (accounts_of_farm, _, _) = api
+            .call("GET", "/accounts", Some(&token), Some(&farm), None)
+            .await;
+
+        assert_eq!(scales_of_merchant, StatusCode::OK);
+        assert_eq!(scales_of_farm, StatusCode::NOT_FOUND);
+        assert_eq!(scales_body["error"]["code"], "not_found");
+        assert_eq!(accounts_of_farm, StatusCode::OK);
+    }
+
+    #[sqlx::test]
+    async fn the_exports_of_purged_companies_need_only_the_user(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+
+        let (anonymous, _, _) = api.call("GET", "/company-exports", None, None, None).await;
+        let (user, _, body) = api
+            .call(
+                "GET",
+                "/company-exports",
+                Some(&token),
+                Some("not-a-company"),
+                None,
+            )
+            .await;
+
+        assert_eq!(anonymous, StatusCode::UNAUTHORIZED);
+        assert_eq!(user, StatusCode::OK, "{body}");
+        assert_eq!(body["data"], json!([]));
+    }
+
+    #[sqlx::test]
+    async fn without_the_fiscal_gateway_the_fiscal_routes_are_not_served(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+
+        let (status, _, body) = api
+            .call("GET", "/invoices", Some(&token), Some(&company), None)
+            .await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["error"]["code"], "not_found");
+    }
+
+    #[sqlx::test]
     async fn every_subscriber_fails_an_undecodable_payload_without_showing_its_values(
         pool: PgPool,
     ) {
         let config = config(Environment::Production);
-        let subscribers = crate::subscribers(&pool, &config, Arc::new(SentMessages::default()));
+        let subscribers = crate::subscribers(
+            &pool,
+            &config,
+            Arc::new(SentMessages::default()),
+            &gateways(),
+        );
         let marker = "LEAK-5f3c9a1e-7b2d";
         let keys = [
             "id",

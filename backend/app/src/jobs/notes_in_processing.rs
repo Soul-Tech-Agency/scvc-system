@@ -1,0 +1,23 @@
+use std::time::Duration;
+
+use super::{AFTER_STARTUP, Job};
+use crate::adapters::fiscal_ports;
+
+pub(super) const EVERY: Duration = Duration::from_secs(5 * 60);
+
+pub fn job(gateways: fiscal::FiscalGateways) -> Job {
+    Job::new(
+        "notes_in_processing",
+        AFTER_STARTUP,
+        EVERY,
+        move |pool, request_id| {
+            let ports = fiscal_ports(&pool);
+            Box::pin(fiscal::check_processing_invoices(
+                pool,
+                ports,
+                gateways.clone(),
+                request_id,
+            ))
+        },
+    )
+}

@@ -9,17 +9,10 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 async fn call(pool: &PgPool, request: Request<Body>) -> Value {
-    let response = party::router(
-        pool.clone(),
-        party::PERMISSIONS
-            .iter()
-            .chain(inventory::PERMISSIONS)
-            .copied()
-            .collect(),
-    )
-    .oneshot(request)
-    .await
-    .unwrap();
+    let response = party::router(pool.clone(), crate::router::permission_catalog())
+        .oneshot(request)
+        .await
+        .unwrap();
     let status = response.status();
     let body: Value =
         serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
@@ -116,4 +109,61 @@ pub async fn partner_of(
     )
     .await;
     created["data"]["id"].as_str().unwrap().parse().unwrap()
+}
+
+pub async fn product_of(
+    pool: &PgPool,
+    company_id: Uuid,
+    name: &str,
+    category: &str,
+    subcategory: Option<&str>,
+    unit: &str,
+) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO inventory.products
+           (id, company_id, name, normalized_name, category, subcategory, unit, created_at)
+         VALUES ($1, $2, $3, lower($3), $4, $5, $6, now())
+         RETURNING id",
+    )
+    .bind(Uuid::now_v7())
+    .bind(company_id)
+    .bind(name)
+    .bind(category)
+    .bind(subcategory)
+    .bind(unit)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+pub async fn harvest_of(pool: &PgPool, company_id: Uuid, name: &str, crop: &str) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO inventory.harvests (id, company_id, name, crop, starts_on, ends_on, created_at)
+         VALUES ($1, $2, $3, $4, DATE '2025-09-01', DATE '2026-04-30', now())
+         RETURNING id",
+    )
+    .bind(Uuid::now_v7())
+    .bind(company_id)
+    .bind(name)
+    .bind(crop)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+pub fn paths_of(batch: &data_export::ExportBatch) -> Vec<String> {
+    batch
+        .entries
+        .iter()
+        .map(|entry| entry.path().to_string())
+        .collect()
+}
+
+pub fn text_of(batch: &data_export::ExportBatch, path: &str) -> String {
+    batch
+        .entries
+        .iter()
+        .find(|entry| entry.path() == path)
+        .map(|entry| String::from_utf8_lossy(entry.bytes()).into_owned())
+        .unwrap_or_default()
 }

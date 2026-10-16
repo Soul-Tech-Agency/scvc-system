@@ -1,6 +1,7 @@
 mod adapters;
 mod config;
 mod dispatcher;
+mod gateways;
 mod jobs;
 mod middleware;
 mod openapi;
@@ -21,9 +22,13 @@ use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
-use crate::adapters::{PartyPartnerDirectory, PartyRecipientDirectory};
+use crate::adapters::{
+    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
+    PartyPartnerDirectory, PartyRecipientDirectory, WeighingTicketDirectory,
+};
 use crate::config::{Config, Messaging};
 use crate::dispatcher::Dispatcher;
+use crate::gateways::Gateways;
 
 type BoxError = Box<dyn Error + Send + Sync>;
 
@@ -85,16 +90,21 @@ fn init_tracing() {
 
 async fn serve() -> Result<(), BoxError> {
     let config = Config::from_env()?;
+    let gateways = Gateways::build(&config)?;
     let pool = connect(&config.database_url).await?;
     migrate(&pool).await?;
 
     let messages = message_gateway(&config.messaging)?;
-    let router = router::build(pool.clone(), &config, openapi::spec());
+    let router = router::build(pool.clone(), &config, &gateways, openapi::spec());
     let shutdown = CancellationToken::new();
     let dispatcher = tokio::spawn(
-        Dispatcher::new(pool.clone(), subscribers(&pool, &config, messages)).run(shutdown.clone()),
+        Dispatcher::new(
+            pool.clone(),
+            subscribers(&pool, &config, messages, &gateways),
+        )
+        .run(shutdown.clone()),
     );
-    let jobs = jobs::start(pool.clone(), jobs::all(), shutdown.clone());
+    let jobs = jobs::start(pool.clone(), jobs::all(&gateways), shutdown.clone());
 
     let listener = TcpListener::bind(config.bind_address).await?;
     tracing::info!(address = %config.bind_address, "listening");
@@ -131,6 +141,10 @@ async fn migrate(pool: &PgPool) -> Result<(), BoxError> {
     notification::migrate(pool).await?;
     audit::migrate(pool).await?;
     inventory::migrate(pool).await?;
+    weighing::migrate(pool).await?;
+    finance::migrate(pool).await?;
+    fiscal::migrate(pool).await?;
+    data_export::migrate(pool).await?;
     Ok(())
 }
 
@@ -138,6 +152,7 @@ fn subscribers(
     pool: &PgPool,
     config: &Config,
     messages: Arc<dyn notification::MessageGateway>,
+    gateways: &Gateways,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     let mut subscribers = party::subscribers(pool.clone());
     subscribers.extend(auth::subscribers(pool.clone(), config.auth.clone()));
@@ -151,6 +166,20 @@ fn subscribers(
     subscribers.extend(inventory::subscribers(
         pool.clone(),
         Arc::new(PartyPartnerDirectory::new(pool.clone())),
+    ));
+    subscribers.extend(weighing::subscribers(pool.clone()));
+    subscribers.extend(finance::subscribers(
+        pool.clone(),
+        Arc::new(PartyPartnerDirectory::new(pool.clone())),
+        Arc::new(InventoryProductCatalog::new(pool.clone())),
+        Arc::new(InventoryHarvestCatalog::new(pool.clone())),
+        Arc::new(WeighingTicketDirectory::new(pool.clone())),
+        Arc::new(InventoryStockDirectory::new(pool.clone())),
+    ));
+    subscribers.extend(fiscal::subscribers(pool.clone()));
+    subscribers.extend(data_export::subscribers(
+        pool.clone(),
+        gateways.file_storage.clone(),
     ));
     subscribers
 }

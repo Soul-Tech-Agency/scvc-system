@@ -34,17 +34,29 @@ impl notification::RecipientDirectory for PartyRecipientDirectory {
             .collect())
     }
 
+    async fn owners(&self, company_id: Uuid) -> Result<Vec<notification::Recipient>, UseCaseError> {
+        Ok(party::find_owner_contacts(&self.pool, company_id)
+            .await?
+            .into_iter()
+            .map(recipient)
+            .collect())
+    }
+
     async fn users(&self, ids: &[Uuid]) -> Result<Vec<notification::Recipient>, UseCaseError> {
         Ok(party::find_user_contacts(&self.pool, ids)
             .await?
             .into_iter()
-            .map(|user| notification::Recipient {
-                user_id: user.user_id,
-                name: user.name,
-                email: user.email,
-                phone: user.phone,
-            })
+            .map(recipient)
             .collect())
+    }
+}
+
+fn recipient(user: party::UserContact) -> notification::Recipient {
+    notification::Recipient {
+        user_id: user.user_id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
     }
 }
 
@@ -257,6 +269,85 @@ mod tests {
         let directory = PartyRecipientDirectory::new(pool);
 
         assert!(directory.members(company_id).await.unwrap().is_empty());
+    }
+
+    #[sqlx::test]
+    async fn the_owners_of_a_company_are_found_even_when_it_is_removed(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let (ana, _, company_id) = two_users_in_a_company(&pool).await;
+        let directory = PartyRecipientDirectory::new(pool.clone());
+        let before = directory.owners(company_id).await.unwrap();
+        delete(
+            &pool,
+            "/company",
+            Caller::new(None, CallerKind::User(ana)),
+            Some(Actor::user(None, ana, company_id, true, BTreeSet::new())),
+        )
+        .await;
+
+        let after = directory.owners(company_id).await.unwrap();
+
+        assert_eq!(before.len(), 1);
+        assert_eq!(after, before);
+        assert_eq!(after[0].user_id, ana);
+        assert_eq!(after[0].name, "Ana");
+        assert_eq!(after[0].email.as_str(), "ana@example.com");
+        assert!(directory.owners(Uuid::now_v7()).await.unwrap().is_empty());
+    }
+
+    #[sqlx::test]
+    async fn the_owners_leave_out_restricted_members_and_owners_removed_from_the_company_or_the_system(
+        pool: PgPool,
+    ) {
+        party::migrate(&pool).await.unwrap();
+        let (ana, bruno, company_id) = two_users_in_a_company(&pool).await;
+        let carla = sign_up(
+            &pool,
+            "Carla",
+            "carla@example.com",
+            "+5514977777777",
+            "11144477735",
+        )
+        .await;
+        add_member(&pool, ana, company_id, "carla@example.com").await;
+        let directory = PartyRecipientDirectory::new(pool.clone());
+        let ids = |owners: Vec<notification::Recipient>| {
+            let mut ids: Vec<Uuid> = owners.into_iter().map(|owner| owner.user_id).collect();
+            ids.sort();
+            ids
+        };
+        let mut expected = vec![ana];
+
+        let restricted_only = ids(directory.owners(company_id).await.unwrap());
+        sqlx::query(
+            "UPDATE party.members SET role = 'owner' WHERE company_id = $1 AND user_id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind([bruno, carla].as_slice())
+        .execute(&pool)
+        .await
+        .unwrap();
+        expected.extend([bruno, carla]);
+        expected.sort();
+        let three_owners = ids(directory.owners(company_id).await.unwrap());
+        sqlx::query(
+            "UPDATE party.members SET deleted_at = now() WHERE company_id = $1 AND user_id = $2",
+        )
+        .bind(company_id)
+        .bind(bruno)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE party.users SET deleted_at = now() WHERE id = $1")
+            .bind(carla)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let after_removals = ids(directory.owners(company_id).await.unwrap());
+
+        assert_eq!(restricted_only, [ana]);
+        assert_eq!(three_owners, expected);
+        assert_eq!(after_removals, [ana]);
     }
 
     #[sqlx::test]

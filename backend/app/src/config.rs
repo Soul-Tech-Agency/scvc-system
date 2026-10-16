@@ -30,6 +30,19 @@ pub enum Messaging {
     },
 }
 
+pub enum FileStorageSettings {
+    Local,
+    S3(data_export::S3Settings),
+}
+
+const S3_VARIABLES: [&str; 5] = [
+    "S3_ENDPOINT",
+    "S3_REGION",
+    "S3_BUCKET",
+    "S3_ACCESS_KEY_ID",
+    "S3_SECRET_ACCESS_KEY",
+];
+
 pub struct Config {
     pub database_url: String,
     pub bind_address: SocketAddr,
@@ -39,6 +52,8 @@ pub struct Config {
     pub auth: auth::Settings,
     pub notification: notification::Settings,
     pub messaging: Messaging,
+    pub certificate_key: [u8; 32],
+    pub file_storage: FileStorageSettings,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -73,6 +88,8 @@ impl Config {
                 app_name: required(&lookup, "APP_NAME")?,
             },
             messaging: messaging(&lookup, environment)?,
+            certificate_key: certificate_key(&lookup)?,
+            file_storage: file_storage(&lookup, environment)?,
         })
     }
 }
@@ -160,18 +177,83 @@ fn smtp_port(lookup: &impl Fn(&str) -> Option<String>) -> Result<u16, ConfigErro
         .ok_or_else(|| invalid("SMTP_PORT", "expected a port such as 465 or 587"))
 }
 
+fn is_https(url: &str) -> bool {
+    url.get(.."https://".len())
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+}
+
 fn evolution_api_url(lookup: &impl Fn(&str) -> Option<String>) -> Result<String, ConfigError> {
     let api_url = required(lookup, "EVOLUTION_API_URL")?;
-    if api_url
-        .get(.."https://".len())
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
-    {
+    if is_https(&api_url) {
         Ok(api_url)
     } else {
         Err(invalid(
             "EVOLUTION_API_URL",
             "expected an https:// URL in production, so the instance token, the phone numbers, and the codes never travel in clear text",
         ))
+    }
+}
+
+fn certificate_key(lookup: &impl Fn(&str) -> Option<String>) -> Result<[u8; 32], ConfigError> {
+    let rejected = || {
+        invalid(
+            "CERTIFICATE_KEY",
+            "expected base64 of exactly 32 random bytes, such as the output of `openssl rand -base64 32`",
+        )
+    };
+    let bytes = BASE64
+        .decode(required(lookup, "CERTIFICATE_KEY")?)
+        .map_err(|_| rejected())?;
+    <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| rejected())
+}
+
+fn file_storage(
+    lookup: &impl Fn(&str) -> Option<String>,
+    environment: Environment,
+) -> Result<FileStorageSettings, ConfigError> {
+    if environment == Environment::Development
+        && S3_VARIABLES
+            .iter()
+            .all(|variable| optional(lookup, variable).is_none())
+    {
+        return Ok(FileStorageSettings::Local);
+    }
+
+    Ok(FileStorageSettings::S3(data_export::S3Settings {
+        endpoint: s3_endpoint(lookup, environment)?,
+        region: required(lookup, "S3_REGION")?,
+        bucket: required(lookup, "S3_BUCKET")?,
+        access_key_id: required(lookup, "S3_ACCESS_KEY_ID")?,
+        secret_access_key: required(lookup, "S3_SECRET_ACCESS_KEY")?,
+        server_side_encryption: server_side_encryption(lookup)?,
+    }))
+}
+
+fn s3_endpoint(
+    lookup: &impl Fn(&str) -> Option<String>,
+    environment: Environment,
+) -> Result<String, ConfigError> {
+    let endpoint = required(lookup, "S3_ENDPOINT")?;
+    if environment == Environment::Production && !is_https(&endpoint) {
+        return Err(invalid(
+            "S3_ENDPOINT",
+            "expected an https:// URL in production, so the signed requests and the companies' files never travel in clear text",
+        ));
+    }
+    Ok(endpoint)
+}
+
+fn server_side_encryption(lookup: &impl Fn(&str) -> Option<String>) -> Result<bool, ConfigError> {
+    match optional(lookup, "S3_SERVER_SIDE_ENCRYPTION")
+        .map(|value| value.to_ascii_lowercase())
+        .as_deref()
+    {
+        None | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(_) => Err(invalid(
+            "S3_SERVER_SIDE_ENCRYPTION",
+            "expected true or false",
+        )),
     }
 }
 
@@ -259,6 +341,15 @@ mod tests {
             ("EVOLUTION_API_URL", "https://evolution.example.com"),
             ("EVOLUTION_INSTANCE", "safra"),
             ("EVOLUTION_INSTANCE_TOKEN", "instance-token"),
+            (
+                "CERTIFICATE_KEY",
+                "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
+            ),
+            ("S3_ENDPOINT", "https://storage.example.com"),
+            ("S3_REGION", "auto"),
+            ("S3_BUCKET", "safra-exports"),
+            ("S3_ACCESS_KEY_ID", "access-key-id"),
+            ("S3_SECRET_ACCESS_KEY", "s3-secret"),
         ]
         .into_iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
@@ -347,9 +438,160 @@ mod tests {
             "EVOLUTION_API_URL",
             "EVOLUTION_INSTANCE",
             "EVOLUTION_INSTANCE_TOKEN",
+            "CERTIFICATE_KEY",
+            "S3_ENDPOINT",
+            "S3_REGION",
+            "S3_BUCKET",
+            "S3_ACCESS_KEY_ID",
+            "S3_SECRET_ACCESS_KEY",
         ] {
             assert_eq!(load(without(name)).err(), Some(ConfigError::Missing(name)));
         }
+    }
+
+    #[test]
+    fn reads_the_certificate_key() {
+        assert_eq!(load(variables(&[])).unwrap().certificate_key, [b'x'; 32]);
+    }
+
+    #[test]
+    fn the_certificate_key_is_base64_of_exactly_32_bytes() {
+        for value in [
+            "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eA==",
+            "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4",
+            "not base64!",
+        ] {
+            assert_eq!(
+                invalid_variable(&[("CERTIFICATE_KEY", value)]),
+                Some("CERTIFICATE_KEY"),
+                "{value}"
+            );
+        }
+        assert!(
+            load(variables(&[(
+                "CERTIFICATE_KEY",
+                "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg"
+            )]))
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn the_certificate_key_is_required_in_development_too() {
+        let mut variables = variables(&[("APP_ENV", "development")]);
+        variables.remove("CERTIFICATE_KEY");
+
+        assert_eq!(
+            load(variables).err(),
+            Some(ConfigError::Missing("CERTIFICATE_KEY"))
+        );
+    }
+
+    #[test]
+    fn the_certificate_key_error_says_how_to_make_one_without_showing_it() {
+        let error = load(variables(&[("CERTIFICATE_KEY", "c2VjcmV0LWtleQ==")]))
+            .err()
+            .unwrap()
+            .to_string();
+
+        assert!(error.contains("CERTIFICATE_KEY"));
+        assert!(error.contains("32"));
+        assert!(!error.contains("c2VjcmV0LWtleQ=="));
+    }
+
+    #[test]
+    fn reads_the_file_storage_in_production_without_encryption_by_default() {
+        match load(variables(&[])).unwrap().file_storage {
+            FileStorageSettings::S3(settings) => {
+                assert_eq!(settings.endpoint, "https://storage.example.com");
+                assert_eq!(settings.region, "auto");
+                assert_eq!(settings.bucket, "safra-exports");
+                assert_eq!(settings.access_key_id, "access-key-id");
+                assert_eq!(settings.secret_access_key, "s3-secret");
+                assert!(!settings.server_side_encryption);
+            }
+            FileStorageSettings::Local => panic!("expected S3 in production"),
+        }
+    }
+
+    fn server_side_encryption_of(value: &str) -> Option<bool> {
+        match load(variables(&[("S3_SERVER_SIDE_ENCRYPTION", value)]))
+            .ok()?
+            .file_storage
+        {
+            FileStorageSettings::S3(settings) => Some(settings.server_side_encryption),
+            FileStorageSettings::Local => None,
+        }
+    }
+
+    #[test]
+    fn server_side_encryption_takes_true_or_false() {
+        assert_eq!(server_side_encryption_of("true"), Some(true));
+        assert_eq!(server_side_encryption_of(" TRUE "), Some(true));
+        assert_eq!(server_side_encryption_of("false"), Some(false));
+        assert_eq!(server_side_encryption_of(""), Some(false));
+        assert_eq!(
+            invalid_variable(&[("S3_SERVER_SIDE_ENCRYPTION", "yes")]),
+            Some("S3_SERVER_SIDE_ENCRYPTION")
+        );
+    }
+
+    #[test]
+    fn production_rejects_an_s3_endpoint_that_is_not_https_without_showing_it() {
+        for value in ["http://storage.example.com", "storage.example.com"] {
+            assert_eq!(
+                invalid_variable(&[("S3_ENDPOINT", value)]),
+                Some("S3_ENDPOINT"),
+                "{value}"
+            );
+        }
+        let error = load(variables(&[("S3_ENDPOINT", "http://internal-minio:9000")]))
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("https://"));
+        assert!(!error.contains("internal-minio"));
+        assert!(!error.contains("s3-secret"));
+    }
+
+    #[test]
+    fn development_without_s3_keeps_the_exports_in_local_storage() {
+        let mut variables = variables(&[("APP_ENV", "development")]);
+        for name in S3_VARIABLES {
+            variables.remove(name);
+        }
+
+        assert!(matches!(
+            load(variables).unwrap().file_storage,
+            FileStorageSettings::Local
+        ));
+    }
+
+    #[test]
+    fn development_with_s3_uses_it_and_accepts_http() {
+        match load(variables(&[
+            ("APP_ENV", "development"),
+            ("S3_ENDPOINT", "http://localhost:9000"),
+        ]))
+        .unwrap()
+        .file_storage
+        {
+            FileStorageSettings::S3(settings) => {
+                assert_eq!(settings.endpoint, "http://localhost:9000")
+            }
+            FileStorageSettings::Local => panic!("expected S3 when it is configured"),
+        }
+    }
+
+    #[test]
+    fn development_with_only_part_of_s3_stops_the_startup() {
+        let mut variables = variables(&[("APP_ENV", "development")]);
+        variables.remove("S3_BUCKET");
+
+        assert_eq!(
+            load(variables).err(),
+            Some(ConfigError::Missing("S3_BUCKET"))
+        );
     }
 
     #[test]

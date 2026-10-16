@@ -1,9 +1,17 @@
 mod audit_partitions;
 mod auth_clean_up;
+mod certificate_expiry;
+mod company_exports;
+mod expired_exports;
+mod notes_in_processing;
+mod scheduled_company_purges;
+mod ticket_alerts;
+mod ticket_stock;
 mod unconfirmed_users;
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use shared_kernel::UseCaseError;
@@ -13,11 +21,15 @@ use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 use uuid::Uuid;
 
-const DAY: Duration = Duration::from_secs(24 * 60 * 60);
-const AFTER_STARTUP: Duration = Duration::from_secs(60);
+use crate::gateways::Gateways;
 
-type Run =
-    fn(PgPool, Option<Uuid>) -> Pin<Box<dyn Future<Output = Result<usize, UseCaseError>> + Send>>;
+const MINUTE: Duration = Duration::from_secs(60);
+const HOUR: Duration = Duration::from_secs(60 * 60);
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+const AFTER_STARTUP: Duration = MINUTE;
+
+type RunFuture = Pin<Box<dyn Future<Output = Result<usize, UseCaseError>> + Send>>;
+type Run = Arc<dyn Fn(PgPool, Option<Uuid>) -> RunFuture + Send + Sync>;
 
 pub struct Job {
     name: &'static str,
@@ -34,6 +46,20 @@ pub enum Outcome {
 }
 
 impl Job {
+    fn new(
+        name: &'static str,
+        first_run_after: Duration,
+        every: Duration,
+        run: impl Fn(PgPool, Option<Uuid>) -> RunFuture + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            name,
+            first_run_after,
+            every,
+            run: Arc::new(run),
+        }
+    }
+
     fn lock_key(&self) -> i64 {
         lock_key(self.name)
     }
@@ -51,12 +77,22 @@ const fn lock_key(name: &str) -> i64 {
     hash as i64
 }
 
-pub fn all() -> Vec<Job> {
-    vec![
+pub fn all(gateways: &Gateways) -> Vec<Job> {
+    let mut jobs = vec![
         audit_partitions::job(),
         unconfirmed_users::job(),
         auth_clean_up::job(),
-    ]
+        ticket_stock::job(),
+        ticket_alerts::job(),
+        certificate_expiry::job(chrono::Utc::now()),
+        scheduled_company_purges::job(),
+        company_exports::job(gateways.file_storage.clone()),
+        expired_exports::job(gateways.file_storage.clone()),
+    ];
+    if let Some(fiscal) = &gateways.fiscal {
+        jobs.push(notes_in_processing::job(fiscal.clone()));
+    }
+    jobs
 }
 
 pub fn start(pool: PgPool, jobs: Vec<Job>, shutdown: CancellationToken) -> Vec<JoinHandle<()>> {
@@ -144,76 +180,93 @@ mod tests {
     static RUNS: AtomicUsize = AtomicUsize::new(0);
 
     fn counting_job(name: &'static str) -> Job {
-        Job {
-            name,
-            first_run_after: Duration::ZERO,
-            every: DAY,
-            run: |_, _| {
-                Box::pin(async {
-                    RUNS.fetch_add(1, Ordering::SeqCst);
-                    Ok(7)
-                })
-            },
-        }
+        Job::new(name, Duration::ZERO, DAY, |_, _| {
+            Box::pin(async {
+                RUNS.fetch_add(1, Ordering::SeqCst);
+                Ok(7)
+            })
+        })
     }
 
     fn failing_job() -> Job {
-        Job {
-            name: "test.failing",
-            first_run_after: Duration::ZERO,
-            every: DAY,
-            run: |_, _| Box::pin(async { Err(UseCaseError::Forbidden("system")) }),
-        }
+        Job::new("test.failing", Duration::ZERO, DAY, |_, _| {
+            Box::pin(async { Err(UseCaseError::Forbidden("system")) })
+        })
     }
 
     fn panicking_job(name: &'static str, every: Duration) -> Job {
-        Job {
-            name,
-            first_run_after: Duration::ZERO,
-            every,
-            run: |_, _| {
-                Box::pin(async {
-                    PANICS.fetch_add(1, Ordering::SeqCst);
-                    panic!("a job that panics")
-                })
-            },
-        }
+        Job::new(name, Duration::ZERO, every, |_, _| {
+            Box::pin(async {
+                PANICS.fetch_add(1, Ordering::SeqCst);
+                panic!("a job that panics")
+            })
+        })
     }
 
     static PANICS: AtomicUsize = AtomicUsize::new(0);
 
+    fn gateways() -> Gateways {
+        Gateways {
+            file_storage: Arc::new(crate::gateways::LocalFileStorage::new(
+                std::env::temp_dir().join(format!("jobs-{}", Uuid::now_v7())),
+            )),
+            fiscal: None,
+        }
+    }
+
     #[test]
     fn every_job_has_its_own_lock_key() {
-        let keys: std::collections::HashSet<i64> = all().iter().map(Job::lock_key).collect();
+        let jobs = all(&gateways());
+        let keys: std::collections::HashSet<i64> = jobs.iter().map(Job::lock_key).collect();
 
-        assert_eq!(keys.len(), all().len());
+        assert_eq!(keys.len(), jobs.len());
         assert_eq!(lock_key("same"), lock_key("same"));
         assert_ne!(lock_key("one"), lock_key("other"));
     }
 
     #[test]
-    fn the_daily_jobs_run_once_a_day() {
-        let jobs = all();
-        let names: Vec<&str> = jobs.iter().map(|job| job.name).collect();
+    fn each_job_runs_on_its_own_schedule() {
+        let schedule: Vec<(&str, Duration)> = all(&gateways())
+            .iter()
+            .map(|job| (job.name, job.every))
+            .collect();
 
         assert_eq!(
-            names,
-            ["audit_partitions", "unconfirmed_users", "auth_clean_up"]
+            schedule,
+            [
+                ("audit_partitions", DAY),
+                ("unconfirmed_users", DAY),
+                ("auth_clean_up", DAY),
+                ("ticket_stock", MINUTE),
+                ("ticket_alerts", HOUR),
+                ("certificate_expiry", DAY),
+                ("scheduled_company_purges", MINUTE),
+                ("company_exports", MINUTE),
+                ("expired_exports", DAY),
+            ]
         );
-        assert!(jobs.iter().all(|job| job.every == DAY));
     }
 
     #[test]
-    fn the_audit_partitions_run_at_startup_and_the_other_daily_jobs_one_minute_after() {
-        for job in all() {
-            let first_run_after = if job.name == "audit_partitions" {
-                Duration::ZERO
-            } else {
-                Duration::from_secs(60)
-            };
-            assert_eq!(job.first_run_after, first_run_after, "{}", job.name);
-            assert_eq!(job.every, Duration::from_secs(24 * 60 * 60), "{}", job.name);
+    fn the_audit_partitions_run_at_startup_and_the_others_one_minute_after_except_the_certificates()
+    {
+        for job in all(&gateways()) {
+            match job.name {
+                "audit_partitions" => assert_eq!(job.first_run_after, Duration::ZERO),
+                "certificate_expiry" => assert!(job.first_run_after <= DAY),
+                name => assert_eq!(job.first_run_after, Duration::from_secs(60), "{name}"),
+            }
         }
+    }
+
+    #[test]
+    fn the_notes_in_processing_are_not_checked_without_the_fiscal_gateway() {
+        assert!(
+            all(&gateways())
+                .iter()
+                .all(|job| job.name != "notes_in_processing")
+        );
+        assert_eq!(notes_in_processing::EVERY, Duration::from_secs(5 * 60));
     }
 
     #[sqlx::test]
@@ -221,8 +274,13 @@ mod tests {
         auth::migrate(&pool).await.unwrap();
         party::migrate(&pool).await.unwrap();
         audit::migrate(&pool).await.unwrap();
+        inventory::migrate(&pool).await.unwrap();
+        weighing::migrate(&pool).await.unwrap();
+        finance::migrate(&pool).await.unwrap();
+        fiscal::migrate(&pool).await.unwrap();
+        data_export::migrate(&pool).await.unwrap();
 
-        for job in all() {
+        for job in all(&gateways()) {
             let expected = if job.name == "audit_partitions" {
                 Outcome::Ran(6)
             } else {

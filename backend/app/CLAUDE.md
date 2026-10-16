@@ -18,6 +18,7 @@ app/
     ├── dispatcher.rs  # outbox dispatcher
     ├── openapi.rs     # merges the modules' OpenAPI docs
     ├── adapters/      # one file per port adapter
+    ├── gateways/      # builds the gateways shared by the routers, subscribers, and jobs (Gateways), and the development file storage
     └── jobs/          # one file per job
 ```
 
@@ -26,7 +27,8 @@ app/
 1. Read the configuration from the environment; a missing or invalid required variable stops the startup with a clear message.
 2. Create the `PgPool`, run `app`'s migrations, then each module's `migrate`.
 3. Build the permission catalog: every module's `PERMISSIONS`, concatenated. `GET /permissions` serves it to logged-in users, as codes only (`{ "data": ["company:update", ...] }`); the pt-BR labels live in the frontend.
-4. Build the adapters and gateways, each module's router and subscribers, and the merged OpenAPI spec.
+4. Build the adapters and gateways, each module's router and subscribers, and the merged OpenAPI spec. The gateways shared by several parts are built once, before connecting to the database (`gateways::Gateways`): one `data_export::FileStorage` (the S3 storage, or the local folder in development; see Environment variables), used by `data_export`'s router, subscribers, and jobs; and `fiscal::FiscalGateways` (the NF-e engine and the certificate cipher), used by `fiscal`'s router and the notes-in-processing job.
+   - The NF-e engine needs the ICP-Brasil root certificates bundled in `crates/fiscal/certs/icp-brasil` at build time. Without them, production stops the startup with a message saying so; development starts with a warning in the log, without `fiscal`'s routes (they answer 404 `not_found`) and without the notes-in-processing job. `fiscal`'s migrations, subscribers, and the certificate expiry job run either way.
 5. Start the dispatcher and the jobs, then serve. On `SIGTERM`, stop accepting requests, finish the ones in progress, and stop the dispatcher and the jobs.
 
 Run with a command (`requeue-failed`, see Outbox dispatcher; `export-openapi`, see OpenAPI), the binary runs it and exits instead of serving.
@@ -47,8 +49,9 @@ Logs use `tracing`. `GET /health` answers 200 when `SELECT 1` works; it sits out
 | `AUTH_CODE_SECRET` | the HMAC secret of access codes: base64 of at least 32 random bytes (e.g., `openssl rand -base64 48`); anything else stops the startup |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | sending e-mail (`notification`); required only when `APP_ENV=production` (in development messages go to the log, and these aren't read). `SMTP_PORT` 465 uses implicit TLS; any other port uses STARTTLS |
 | `EVOLUTION_API_URL`, `EVOLUTION_INSTANCE`, `EVOLUTION_INSTANCE_TOKEN` | sending WhatsApp through the Evolution API (`notification`); required only when `APP_ENV=production`, where `EVOLUTION_API_URL` must be `https://` or the startup stops. The token is the instance's own, never the global key |
-| `CERTIFICATE_KEY` | the AES-256 key (32 random bytes, base64) that encrypts the companies' A1 certificates in `fiscal`; losing it means uploading every certificate again |
-| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the private S3-compatible bucket where `data_export` keeps the companies' export files |
+| `CERTIFICATE_KEY` | the AES-256 key that encrypts the companies' A1 certificates in `fiscal`: base64 of exactly 32 random bytes (e.g., `openssl rand -base64 32`); required in every environment, and anything else stops the startup. Losing it means uploading every certificate again |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the private S3-compatible bucket where `data_export` keeps the companies' export files (`data_export::S3FileStorage`); required in production, where `S3_ENDPOINT` must be `https://` or the startup stops. In development, with none of the five set, the files go to the gitignored folder `backend/.local-storage/` (a warning is logged); with only some set, the startup stops, and `http://` is accepted (e.g., a local MinIO) |
+| `S3_SERVER_SIDE_ENCRYPTION` | optional, `true` or `false` (the default): asks the bucket for SSE-S3 (`AES256`) on each upload; turn it on only for a provider that supports it (see Gateways in `crates/data_export/CLAUDE.md`) |
 
 Secrets live only in the environment: EasyPanel in production, a gitignored `.env` in development, with a committed `.env.example` that lists the variables without values. They never go to the database, the repository, a log, or a response.
 
@@ -58,15 +61,17 @@ From the outermost layer in:
 
 1. **Request id:** a new UUID per request, returned in `X-Request-Id`.
 2. **Audit:** produces `RequestHandled` (see below).
-3. **CORS:** only `ALLOWED_ORIGINS`, with credentials; methods `GET`, `POST`, `PATCH`, and `DELETE`; request headers `Content-Type`, `Authorization`, and `X-Company-Id`; exposes `X-Request-Id`. The frontend and the API must be on the same site (e.g., `app.example.com` and `api.example.com`), or the browser won't send the `SameSite=Lax` cookie.
-4. **Rate limit:** at most 20 requests per minute per IP on `/auth`, `/auth/*`, the sign-up (`POST /users`), and the request for a contact change (`POST /me/contact-changes`), the last two because they send a code, all sharing one budget per IP; above that, 429 `too_many_requests` ("Muitas tentativas. Aguarde um minuto.").
+3. **CORS:** only `ALLOWED_ORIGINS`, with credentials; methods `GET`, `POST`, `PATCH`, and `DELETE`; request headers `Content-Type`, `Authorization`, and `X-Company-Id`; exposes `X-Request-Id` and `Content-Disposition` (the file name of a download). The frontend and the API must be on the same site (e.g., `app.example.com` and `api.example.com`), or the browser won't send the `SameSite=Lax` cookie.
+4. **Rate limit:** at most 20 requests per minute per IP on `/auth`, `/auth/*`, the sign-up (`POST /users`), the request for a contact change (`POST /me/contact-changes`), and the requests to purge a company (`POST /company/purge` and `POST /companies/{id}/purge`, not their `/cancel` routes), the last ones because they send a code, all sharing one budget per IP; above that, 429 `too_many_requests` ("Muitas tentativas. Aguarde um minuto.").
 5. **Authentication:** the `session` cookie is checked with `auth::authenticate_session`, and `Authorization: Bearer <key>` with `auth::authenticate_key`. A cookie or key that doesn't authenticate gets 401 `unauthenticated`; for a cookie, the 401 also clears it (`Set-Cookie` with `Max-Age=0`), so a browser holding an ended session can log in again. A request with both uses the key. An `Authorization` header of another scheme (e.g., `Basic` from a proxy) is ignored, as if absent, so the cookie still counts. A request with neither is anonymous.
 6. **CSRF:** a request that changes data (any method but `GET`, `HEAD`, and `OPTIONS`) and carries the cookie must have an `Origin` in `ALLOWED_ORIGINS`, or it gets 403 `forbidden`.
 7. **Caller and Actor:** puts a `Caller` in the request extensions, with the request id and who is calling, and an `Actor` when there is an active company:
    - an integration: the key's company and permissions, and the company's kind from `party::find_companies`; the `X-Company-Id` header is ignored; a key whose company is removed gets 401 `unauthenticated`;
    - a user with `X-Company-Id`: `party::find_membership` gives the role, the permissions, and the company's kind. When the header can't give an `Actor` (the user isn't a member, or it isn't a UUID), the layer puts the kernel's `CompanyRejection` in the extensions instead, and only the routes that take an `Actor` (company-scoped) answer it: 403 `forbidden` or 400 `bad_request`. Routes that take only the `Caller` (`/me`, `/companies`, `/permissions`, `/auth/*`) ignore the header, so a stale id never locks the user out.
 
-Each module's router is mounted behind a check that answers 404 `not_found` when the request has an active company whose kind isn't in the module's `COMPANY_KINDS` (see Company kinds in `backend/CLAUDE.md`).
+Each module's router is mounted behind a check that answers 404 `not_found` when the request has an active company whose kind isn't in the module's `COMPANY_KINDS` (see Company kinds in `backend/CLAUDE.md`). `data_export`'s router is the exception: its routes have no active company, so it is mounted without the check.
+
+`app` sets no request body limit of its own: axum's default (2 MB per extractor) applies, and a module raises it on its own routes (`fiscal`'s uploads take up to 7 MB). A limit added in `app` must never be below a module's.
 
 The handlers take the `Actor` or the `Caller` with the kernel's extractors (see `crates/shared_kernel/CLAUDE.md`). Routes without a company (sign-up, `/auth/*`, the user's own profile, creating a company, listing the user's companies, and the exports of purged companies at `/company-exports`) take the `Caller`. An unknown route answers 404 `not_found` with the error body, and a known route called with a method it doesn't serve answers 405 `method_not_allowed` ("Método não permitido.") with the error body and the `Allow` header.
 
@@ -124,18 +129,21 @@ Each adapter implements a module's port by calling another module's public query
 | Port | Adapter | Calls |
 |---|---|---|
 | `weighing::PartnerDirectory`, `inventory::PartnerDirectory`, and `finance::PartnerDirectory` | `PartyPartnerDirectory` | `party::find_partners` |
-| `inventory::MembershipDirectory` and `weighing::MembershipDirectory` | `PartyMembershipDirectory` | `party::find_membership` |
-| `notification::RecipientDirectory` | `PartyRecipientDirectory` | `party::find_member_contacts` and `party::find_user_contacts` |
+| `inventory::MembershipDirectory` and `weighing::MembershipDirectory` | `PartyMembershipDirectory` | `party::find_membership`, and for `weighing`'s `names`, `party::find_member_contacts` |
+| `notification::RecipientDirectory` | `PartyRecipientDirectory` | `party::find_member_contacts`, `party::find_owner_contacts`, and `party::find_user_contacts` |
 | `auth::UserDirectory` | `PartyUserDirectory` | `party::find_user_by_contact` |
 | `audit::ActorDirectory` | `PartyAuthActorDirectory` | `party::find_user_contacts` and `auth::find_integration_keys` |
-| `weighing::ProductCatalog`, `finance::ProductCatalog`, and `fiscal::ProductCatalog` | `InventoryProductCatalog` | `inventory::find_products` |
+| `weighing::ProductCatalog`, `finance::ProductCatalog`, and `fiscal::ProductCatalog` | `InventoryProductCatalog` | `inventory::find_products`; for `weighing`, `measured_in_kilograms` is `unit == "kilogram"` |
 | `weighing::HarvestCatalog` and `finance::HarvestCatalog` | `InventoryHarvestCatalog` | `inventory::find_harvests` |
 | `finance::StockDirectory` | `InventoryStockDirectory` | `inventory::find_balances` |
-| `inventory::CompanyDirectory` and `fiscal::CompanyDirectory` | `PartyCompanyDirectory` | `party::find_companies` |
-| `finance::TicketDirectory` and `fiscal::TicketDirectory` | `WeighingTicketDirectory` | `weighing::find_tickets` |
-| `fiscal::FinanceDirectory` | `FinanceOperationDirectory` | `finance::find_sales` and `finance::find_operation_ids` |
+| `inventory::CompanyDirectory` and `fiscal::CompanyDirectory` | `PartyCompanyDirectory` | `party::find_companies` (companies not removed) |
+| `finance::TicketDirectory` and `fiscal::TicketDirectory` | `WeighingTicketDirectory` | `weighing::find_tickets`; for `finance`, the direction becomes its own `TicketDirection`; for `fiscal`, the plates are the tractor's, then the trailers' |
+| `fiscal::FinanceDirectory` | `FinanceOperationDirectory` | `finance::find_sales` (the freight terms `cif`/`fob` become `fiscal`'s `FreightTerms`) and `finance::find_operation_ids` |
 | `fiscal::PartnerDirectory` | `PartyPartnerDetails` | `party::find_partner_details` |
-| `data_export::CompanyDataSource` | one per module: `PartyCompanyData`, `InventoryCompanyData`, `WeighingCompanyData`, `FinanceCompanyData`, `FiscalCompanyData`, and `AuditCompanyData` | each module's `export_company` |
+| `data_export::CompanyDirectory` | `PartyCompanyDocument` | `party::find_company_document` (also a removed company) |
+| `data_export::CompanyDataSource` | one per module, in the order of the .zip: `PartyCompanyData` (`companhia`), `InventoryCompanyData` (`estoque`), `WeighingCompanyData` (`balanca`), `FinanceCompanyData` (`financeiro`), `FiscalCompanyData` (`fiscal`), and `AuditCompanyData` (`auditoria`) | `party::export_company`, `inventory::export_company`, `weighing::export_company`, and `finance::export_company` (everything on page 1); `fiscal::export_company_page` and `audit::export_company_page` (paged) |
+
+`adapters::fiscal_ports(pool)` builds `fiscal::FiscalPorts` and `adapters::company_data_sources(pool)` the sources in that order, so the router and the jobs build them the same way.
 
 ```rust
 pub struct PartyPartnerDirectory {
@@ -157,7 +165,7 @@ impl weighing::PartnerDirectory for PartyPartnerDirectory {
 
 ## Jobs
 
-Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory_lock` with the job's own key on a dedicated connection and skips the run if another instance holds it, so only one instance runs each job at a time. A daily job first runs one minute after startup, then every 24 hours. Each run executes in its own task: a panic is caught and logged at `error` level like a failure, the lock is released, and the next run stays scheduled.
+Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory_lock` with the job's own key on a dedicated connection and skips the run if another instance holds it, so only one instance runs each job at a time. A job first runs one minute after startup, then at its interval (the next run waits the interval after the previous one ends); the audit partitions run at startup, and the certificate expiry first runs at the next 08:00 in Brasília, then every 24 hours. Each run executes in its own task: a panic is caught and logged at `error` level like a failure, the lock is released, and the next run stays scheduled.
 
 | Job | Runs | Calls |
 |---|---|---|
@@ -166,7 +174,7 @@ Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory
 | Auth cleanup | daily | `auth`'s `CleanUpUseCase`: old codes and sessions |
 | Ticket stock | every minute | `weighing`'s `RequestTicketStockUseCase`: tickets whose links are now complete |
 | Ticket alerts | every hour | `weighing`'s `AlertAwaitingTicketsUseCase`: tickets more than 24 hours without reaching the stock |
-| Notes in processing | every 5 minutes | `fiscal`'s `CheckProcessingInvoicesUseCase`: notes SEFAZ hasn't answered yet |
+| Notes in processing | every 5 minutes, only when the NF-e gateway started (see Startup) | `fiscal`'s `CheckProcessingInvoicesUseCase`: notes SEFAZ hasn't answered yet |
 | Certificate expiry | daily, at 08:00 Brasília time | `fiscal`'s `AlertExpiringCertificatesUseCase`: warns the owners before the A1 certificate expires |
 | Scheduled company purges | every minute | `party`'s `StartScheduledCompanyPurgesUseCase`: purge requests whose 24 hours have passed |
 | Company exports | every minute | `data_export`'s `BuildCompanyExportsUseCase`: builds the .zip of the exports waiting |

@@ -69,6 +69,8 @@ mod tests {
                 app_name: "Safra".to_string(),
             },
             messaging: crate::config::Messaging::Log,
+            certificate_key: [7; 32],
+            file_storage: crate::config::FileStorageSettings::Local,
         }
     }
 
@@ -883,7 +885,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn cors_exposes_the_request_id(pool: PgPool) {
+    async fn cors_exposes_the_request_id_and_the_file_name_of_a_download(pool: PgPool) {
         let response = send(
             &router(&pool),
             Request::get("/things")
@@ -895,7 +897,7 @@ mod tests {
 
         assert_eq!(
             response.headers()["access-control-expose-headers"],
-            "x-request-id"
+            "x-request-id,content-disposition"
         );
     }
 

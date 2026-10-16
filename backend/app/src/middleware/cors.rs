@@ -1,4 +1,4 @@
-use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
+use axum::http::header::{AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::http::{HeaderName, HeaderValue, Method};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
@@ -14,5 +14,8 @@ pub fn layer(allowed_origins: &[HeaderValue]) -> CorsLayer {
             AUTHORIZATION,
             HeaderName::from_static("x-company-id"),
         ])
-        .expose_headers([HeaderName::from_static(request_id::HEADER)])
+        .expose_headers([
+            HeaderName::from_static(request_id::HEADER),
+            CONTENT_DISPOSITION,
+        ])
 }

@@ -1,15 +1,91 @@
+mod audit_company_data;
+mod finance_company_data;
+mod finance_operation_directory;
+mod fiscal_company_data;
+mod inventory_company_data;
+mod inventory_harvest_catalog;
+mod inventory_product_catalog;
+mod inventory_stock_directory;
 mod party_auth_actor_directory;
+mod party_company_data;
 mod party_company_directory;
+mod party_company_document;
 mod party_membership_directory;
+mod party_partner_details;
 mod party_partner_directory;
 mod party_recipient_directory;
 mod party_user_directory;
 #[cfg(test)]
 mod testing;
+mod weighing_company_data;
+mod weighing_ticket_directory;
 
+use std::sync::Arc;
+
+use sqlx::PgPool;
+
+pub use audit_company_data::AuditCompanyData;
+pub use finance_company_data::FinanceCompanyData;
+pub use finance_operation_directory::FinanceOperationDirectory;
+pub use fiscal_company_data::FiscalCompanyData;
+pub use inventory_company_data::InventoryCompanyData;
+pub use inventory_harvest_catalog::InventoryHarvestCatalog;
+pub use inventory_product_catalog::InventoryProductCatalog;
+pub use inventory_stock_directory::InventoryStockDirectory;
 pub use party_auth_actor_directory::PartyAuthActorDirectory;
+pub use party_company_data::PartyCompanyData;
 pub use party_company_directory::PartyCompanyDirectory;
+pub use party_company_document::PartyCompanyDocument;
 pub use party_membership_directory::PartyMembershipDirectory;
+pub use party_partner_details::PartyPartnerDetails;
 pub use party_partner_directory::PartyPartnerDirectory;
 pub use party_recipient_directory::PartyRecipientDirectory;
 pub use party_user_directory::PartyUserDirectory;
+pub use weighing_company_data::WeighingCompanyData;
+pub use weighing_ticket_directory::WeighingTicketDirectory;
+
+pub fn fiscal_ports(pool: &PgPool) -> fiscal::FiscalPorts {
+    fiscal::FiscalPorts {
+        finance: Arc::new(FinanceOperationDirectory::new(pool.clone())),
+        partners: Arc::new(PartyPartnerDetails::new(pool.clone())),
+        companies: Arc::new(PartyCompanyDirectory::new(pool.clone())),
+        products: Arc::new(InventoryProductCatalog::new(pool.clone())),
+        tickets: Arc::new(WeighingTicketDirectory::new(pool.clone())),
+    }
+}
+
+pub fn company_data_sources(pool: &PgPool) -> Vec<Arc<dyn data_export::CompanyDataSource>> {
+    vec![
+        Arc::new(PartyCompanyData::new(pool.clone())),
+        Arc::new(InventoryCompanyData::new(pool.clone())),
+        Arc::new(WeighingCompanyData::new(pool.clone())),
+        Arc::new(FinanceCompanyData::new(pool.clone())),
+        Arc::new(FiscalCompanyData::new(pool.clone())),
+        Arc::new(AuditCompanyData::new(pool.clone())),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[sqlx::test]
+    async fn the_company_data_sources_come_in_the_order_of_the_zip(pool: PgPool) {
+        let folders: Vec<&str> = company_data_sources(&pool)
+            .iter()
+            .map(|source| source.folder())
+            .collect();
+
+        assert_eq!(
+            folders,
+            [
+                "companhia",
+                "estoque",
+                "balanca",
+                "financeiro",
+                "fiscal",
+                "auditoria"
+            ]
+        );
+    }
+}

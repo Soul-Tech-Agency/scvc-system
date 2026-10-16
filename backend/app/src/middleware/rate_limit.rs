@@ -81,7 +81,16 @@ impl RateLimit {
 fn is_limited(method: &Method, path: &str) -> bool {
     path == "/auth"
         || path.starts_with("/auth/")
-        || (method == Method::POST && (path == "/users" || path == "/me/contact-changes"))
+        || (method == Method::POST
+            && (path == "/users" || path == "/me/contact-changes" || is_company_purge(path)))
+}
+
+fn is_company_purge(path: &str) -> bool {
+    path == "/company/purge"
+        || path
+            .strip_prefix("/companies/")
+            .and_then(|rest| rest.strip_suffix("/purge"))
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
 }
 
 pub async fn limit(State(rate_limit): State<RateLimit>, request: Request, next: Next) -> Response {
@@ -166,6 +175,11 @@ mod tests {
             (Method::POST, "/auth"),
             (Method::POST, "/users"),
             (Method::POST, "/me/contact-changes"),
+            (Method::POST, "/company/purge"),
+            (
+                Method::POST,
+                "/companies/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/purge",
+            ),
         ] {
             assert!(is_limited(&method, path), "{method} {path}");
         }
@@ -177,6 +191,22 @@ mod tests {
             (Method::POST, "/me/purge"),
             (Method::GET, "/authors"),
             (Method::GET, "/partners"),
+            (Method::POST, "/company/purge/cancel"),
+            (
+                Method::POST,
+                "/companies/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/purge/cancel",
+            ),
+            (Method::GET, "/company/purge"),
+            (Method::POST, "/companies//purge"),
+            (Method::POST, "/companies/purge"),
+            (
+                Method::POST,
+                "/partners/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/purge",
+            ),
+            (
+                Method::POST,
+                "/members/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/purge",
+            ),
         ] {
             assert!(!is_limited(&method, path), "{method} {path}");
         }

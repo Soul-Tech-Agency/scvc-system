@@ -64,6 +64,10 @@ pub fn spec() -> utoipa::openapi::OpenApi {
     spec.merge(auth::ApiDoc::openapi());
     spec.merge(audit::ApiDoc::openapi());
     spec.merge(inventory::ApiDoc::openapi());
+    spec.merge(weighing::ApiDoc::openapi());
+    spec.merge(finance::ApiDoc::openapi());
+    spec.merge(fiscal::ApiDoc::openapi());
+    spec.merge(data_export::ApiDoc::openapi());
     spec
 }
 
@@ -263,6 +267,10 @@ mod tests {
         }
         assert!(has("/users", "post", "429"));
         assert!(has("/me/contact-changes", "post", "429"));
+        assert!(has("/company/purge", "post", "429"));
+        assert!(has("/companies/{id}/purge", "post", "429"));
+        assert!(!has("/company/purge/cancel", "post", "429"));
+        assert!(!has("/companies/{id}/purge/cancel", "post", "429"));
         for path in ["/users", "/auth/codes", "/auth/sessions"] {
             assert!(has(path, "post", "401"), "POST {path} has no 401");
             assert!(has(path, "post", "403"), "POST {path} has no 403");
@@ -337,7 +345,31 @@ mod tests {
         }
         assert!(spec["paths"]["/health"]["get"].is_object());
         assert!(spec["paths"]["/permissions"]["get"].is_object());
-        assert_eq!(spec["tags"].as_array().unwrap().len(), 5);
+        assert!(spec["paths"]["/tickets"]["post"].is_object());
+        assert!(spec["paths"]["/sales"]["get"].is_object());
+        assert!(spec["paths"]["/invoices"]["get"].is_object());
+        assert!(spec["paths"]["/company-exports"]["get"].is_object());
+        let mut tags: Vec<&str> = spec["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tag| tag["name"].as_str().unwrap())
+            .collect();
+        tags.sort_unstable();
+        assert_eq!(
+            tags,
+            [
+                "app",
+                "audit",
+                "auth",
+                "data_export",
+                "finance",
+                "fiscal",
+                "inventory",
+                "party",
+                "weighing"
+            ]
+        );
     }
 
     fn shared_operation_ids(spec: &serde_json::Value) -> Vec<String> {

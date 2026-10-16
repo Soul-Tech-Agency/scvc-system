@@ -1,0 +1,617 @@
+use async_trait::async_trait;
+use shared_kernel::{RepositoryError, UseCaseError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+pub struct FinanceOperationDirectory {
+    pool: PgPool,
+}
+
+impl FinanceOperationDirectory {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+fn operation_kind(kind: fiscal::OperationKind) -> finance::OperationKind {
+    match kind {
+        fiscal::OperationKind::Sale => finance::OperationKind::Sale,
+        fiscal::OperationKind::Purchase => finance::OperationKind::Purchase,
+        fiscal::OperationKind::Freight => finance::OperationKind::Freight,
+        fiscal::OperationKind::InputPurchase => finance::OperationKind::InputPurchase,
+    }
+}
+
+fn freight_terms(terms: &str) -> Result<fiscal::FreightTerms, UseCaseError> {
+    match terms {
+        "cif" => Ok(fiscal::FreightTerms::Cif),
+        "fob" => Ok(fiscal::FreightTerms::Fob),
+        _ => Err(UseCaseError::Repository(RepositoryError::Unexpected(
+            "finance answered freight terms fiscal does not know".into(),
+        ))),
+    }
+}
+
+fn sale_info(sale: finance::SaleSummary) -> Result<fiscal::SaleInfo, UseCaseError> {
+    let freight = sale
+        .freight
+        .map(|freight| {
+            Ok::<_, UseCaseError>(fiscal::FreightInfo {
+                terms: freight_terms(&freight.terms)?,
+                carrier_id: freight.carrier_id,
+            })
+        })
+        .transpose()?;
+
+    Ok(fiscal::SaleInfo {
+        id: sale.id,
+        buyer_id: sale.buyer_id,
+        product_id: sale.product_id,
+        quantity: sale.quantity,
+        sold_on: sale.sold_on,
+        ticket_id: sale.ticket_id,
+        status: sale.status,
+        fully_priced: sale.fully_priced,
+        items: sale
+            .items
+            .into_iter()
+            .map(|item| fiscal::SaleItemInfo {
+                quantity: item.quantity,
+                price_per_sack: item.price_per_sack,
+                value: item.value,
+            })
+            .collect(),
+        value: sale.value,
+        installments: sale
+            .installments
+            .into_iter()
+            .map(|installment| fiscal::InstallmentInfo {
+                due_on: installment.due_on,
+                amount: installment.amount,
+            })
+            .collect(),
+        freight,
+    })
+}
+
+#[async_trait]
+impl fiscal::FinanceDirectory for FinanceOperationDirectory {
+    async fn sales(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<fiscal::SaleInfo>, UseCaseError> {
+        finance::find_sales(&self.pool, company_id, ids)
+            .await?
+            .into_iter()
+            .map(sale_info)
+            .collect()
+    }
+
+    async fn operation_ids(
+        &self,
+        company_id: Uuid,
+        kind: fiscal::OperationKind,
+        ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, UseCaseError> {
+        Ok(finance::find_operation_ids(&self.pool, company_id, operation_kind(kind), ids).await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::NaiveDate;
+    use fiscal::FinanceDirectory;
+
+    use super::*;
+
+    fn summary(freight: Option<finance::SaleSummaryFreight>) -> finance::SaleSummary {
+        finance::SaleSummary {
+            id: Uuid::now_v7(),
+            buyer_id: Some(Uuid::now_v7()),
+            product_id: Uuid::now_v7(),
+            quantity: 30_000_000,
+            sold_on: NaiveDate::from_ymd_opt(2026, 10, 13).unwrap(),
+            ticket_id: Some(Uuid::now_v7()),
+            status: "priced".to_string(),
+            fully_priced: true,
+            items: vec![finance::SaleSummaryItem {
+                quantity: 30_000_000,
+                price_per_sack: 13_250,
+                value: 6_625_000,
+            }],
+            value: 6_625_000,
+            installments: vec![finance::SaleSummaryInstallment {
+                due_on: NaiveDate::from_ymd_opt(2026, 11, 13).unwrap(),
+                amount: 6_625_000,
+            }],
+            freight,
+        }
+    }
+
+    #[test]
+    fn a_sale_keeps_every_field_finance_answered() {
+        let carrier_id = Uuid::now_v7();
+        let sale = summary(Some(finance::SaleSummaryFreight {
+            terms: "fob".to_string(),
+            carrier_id,
+        }));
+
+        let info = sale_info(sale.clone()).unwrap();
+
+        assert_eq!(
+            info,
+            fiscal::SaleInfo {
+                id: sale.id,
+                buyer_id: sale.buyer_id,
+                product_id: sale.product_id,
+                quantity: 30_000_000,
+                sold_on: sale.sold_on,
+                ticket_id: sale.ticket_id,
+                status: "priced".to_string(),
+                fully_priced: true,
+                items: vec![fiscal::SaleItemInfo {
+                    quantity: 30_000_000,
+                    price_per_sack: 13_250,
+                    value: 6_625_000,
+                }],
+                value: 6_625_000,
+                installments: vec![fiscal::InstallmentInfo {
+                    due_on: NaiveDate::from_ymd_opt(2026, 11, 13).unwrap(),
+                    amount: 6_625_000,
+                }],
+                freight: Some(fiscal::FreightInfo {
+                    terms: fiscal::FreightTerms::Fob,
+                    carrier_id,
+                }),
+            }
+        );
+        assert!(sale_info(summary(None)).unwrap().freight.is_none());
+    }
+
+    #[test]
+    fn freight_terms_are_cif_or_fob_and_anything_else_is_unexpected() {
+        assert_eq!(freight_terms("cif").unwrap(), fiscal::FreightTerms::Cif);
+        assert_eq!(freight_terms("fob").unwrap(), fiscal::FreightTerms::Fob);
+        assert!(matches!(
+            sale_info(summary(Some(finance::SaleSummaryFreight {
+                terms: "ex_works".to_string(),
+                carrier_id: Uuid::now_v7(),
+            }))),
+            Err(UseCaseError::Repository(RepositoryError::Unexpected(_)))
+        ));
+    }
+
+    #[test]
+    fn every_operation_kind_of_fiscal_maps_to_the_same_one_of_finance() {
+        assert_eq!(
+            [
+                fiscal::OperationKind::Sale,
+                fiscal::OperationKind::Purchase,
+                fiscal::OperationKind::Freight,
+                fiscal::OperationKind::InputPurchase,
+            ]
+            .map(operation_kind),
+            [
+                finance::OperationKind::Sale,
+                finance::OperationKind::Purchase,
+                finance::OperationKind::Freight,
+                finance::OperationKind::InputPurchase,
+            ]
+        );
+    }
+
+    struct Seeded {
+        company_id: Uuid,
+        category_id: Uuid,
+    }
+
+    async fn seeded(pool: &PgPool) -> Seeded {
+        finance::migrate(pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let category_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+             VALUES ($1, $2, 'Venda de grão', 'income', now())",
+        )
+        .bind(category_id)
+        .bind(company_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        Seeded {
+            company_id,
+            category_id,
+        }
+    }
+
+    async fn sale_row(
+        pool: &PgPool,
+        company_id: Uuid,
+        status: &str,
+        ticket_id: Option<Uuid>,
+        buyer_id: Option<Uuid>,
+    ) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.sales
+               (id, company_id, movement_id, movement_kind, ticket_id, buyer_id, product_id,
+                quantity, sold_on, occurred_at, status, created_at)
+             VALUES ($1, $2, $3, 'exit', $4, $5, $6, 30000000, DATE '2026-10-13',
+                     TIMESTAMPTZ '2026-10-13T17:55:00Z', $7, now())",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .bind(ticket_id)
+        .bind(buyer_id)
+        .bind(Uuid::now_v7())
+        .bind(status)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    async fn priced_item(pool: &PgPool, sale_id: Uuid) {
+        sqlx::query(
+            "INSERT INTO finance.sale_items (sale_id, line, quantity, price_per_sack, value)
+             VALUES ($1, 1, 30000000, 13250, 6625000)",
+        )
+        .bind(sale_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn unpriced_item(pool: &PgPool, sale_id: Uuid) {
+        sqlx::query(
+            "INSERT INTO finance.sale_items (sale_id, line, quantity) VALUES ($1, 1, 30000000)",
+        )
+        .bind(sale_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn receivable(
+        pool: &PgPool,
+        seeded: &Seeded,
+        sale_id: Uuid,
+        installments: &[(i16, &str, i64)],
+    ) {
+        let title_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.titles
+               (id, company_id, kind, partner_id, description, category_id, origin, origin_id, created_at)
+             VALUES ($1, $2, 'receivable', $3, 'Venda', $4, 'sale', $5, now())",
+        )
+        .bind(title_id)
+        .bind(seeded.company_id)
+        .bind(Uuid::now_v7())
+        .bind(seeded.category_id)
+        .bind(sale_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        for (number, due_on, amount) in installments {
+            sqlx::query(
+                "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
+                 VALUES ($1, $2, $3::date, $4, 0)",
+            )
+            .bind(title_id)
+            .bind(number)
+            .bind(due_on)
+            .bind(amount)
+            .execute(pool)
+            .await
+            .unwrap();
+        }
+    }
+
+    async fn freight_row(
+        pool: &PgPool,
+        company_id: Uuid,
+        ticket_id: Uuid,
+        carrier_id: Uuid,
+        terms: &str,
+        removed: bool,
+    ) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.freights
+               (id, company_id, ticket_id, carrier_id, terms, company_pays, created_at, deleted_at)
+             VALUES ($1, $2, $3, $4, $5, false, now(), CASE WHEN $6 THEN now() END)",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(ticket_id)
+        .bind(carrier_id)
+        .bind(terms)
+        .bind(removed)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[sqlx::test]
+    async fn a_priced_sale_comes_with_its_items_installments_in_order_and_freight_terms(
+        pool: PgPool,
+    ) {
+        let seeded = seeded(&pool).await;
+        let company_id = seeded.company_id;
+        let ticket_id = Uuid::now_v7();
+        let buyer_id = Uuid::now_v7();
+        let carrier_id = Uuid::now_v7();
+        let sale_id = sale_row(&pool, company_id, "priced", Some(ticket_id), Some(buyer_id)).await;
+        priced_item(&pool, sale_id).await;
+        receivable(
+            &pool,
+            &seeded,
+            sale_id,
+            &[(2, "2026-12-13", 3_625_000), (1, "2026-11-13", 3_000_000)],
+        )
+        .await;
+        freight_row(&pool, company_id, ticket_id, carrier_id, "fob", false).await;
+        let directory = FinanceOperationDirectory::new(pool);
+
+        let sales = directory
+            .sales(company_id, &[sale_id, Uuid::now_v7()])
+            .await
+            .unwrap();
+
+        assert_eq!(sales.len(), 1);
+        let sale = &sales[0];
+        assert_eq!(sale.id, sale_id);
+        assert_eq!(sale.buyer_id, Some(buyer_id));
+        assert_eq!(sale.ticket_id, Some(ticket_id));
+        assert_eq!(sale.quantity, 30_000_000);
+        assert_eq!(sale.sold_on, NaiveDate::from_ymd_opt(2026, 10, 13).unwrap());
+        assert_eq!(sale.status, "priced");
+        assert!(sale.fully_priced);
+        assert_eq!(
+            sale.items,
+            [fiscal::SaleItemInfo {
+                quantity: 30_000_000,
+                price_per_sack: 13_250,
+                value: 6_625_000,
+            }]
+        );
+        assert_eq!(sale.value, 6_625_000);
+        assert_eq!(
+            sale.installments,
+            [
+                fiscal::InstallmentInfo {
+                    due_on: NaiveDate::from_ymd_opt(2026, 11, 13).unwrap(),
+                    amount: 3_000_000,
+                },
+                fiscal::InstallmentInfo {
+                    due_on: NaiveDate::from_ymd_opt(2026, 12, 13).unwrap(),
+                    amount: 3_625_000,
+                },
+            ]
+        );
+        assert_eq!(
+            sale.freight,
+            Some(fiscal::FreightInfo {
+                terms: fiscal::FreightTerms::Fob,
+                carrier_id,
+            })
+        );
+        assert!(sale.is_priced());
+    }
+
+    #[sqlx::test]
+    async fn a_pending_sale_has_no_items_no_installments_and_is_not_ready_to_invoice(pool: PgPool) {
+        let seeded = seeded(&pool).await;
+        let sale_id = sale_row(&pool, seeded.company_id, "pending", None, None).await;
+        unpriced_item(&pool, sale_id).await;
+        let directory = FinanceOperationDirectory::new(pool);
+
+        let sales = directory
+            .sales(seeded.company_id, &[sale_id])
+            .await
+            .unwrap();
+
+        assert_eq!(sales.len(), 1);
+        assert_eq!(sales[0].status, "pending");
+        assert!(!sales[0].fully_priced);
+        assert!(sales[0].buyer_id.is_none());
+        assert!(sales[0].items.is_empty());
+        assert!(sales[0].installments.is_empty());
+        assert!(sales[0].freight.is_none());
+        assert_eq!(sales[0].value, 0);
+        assert!(!sales[0].is_priced());
+    }
+
+    #[sqlx::test]
+    async fn a_sale_of_another_company_is_not_found_and_its_freight_never_crosses_over(
+        pool: PgPool,
+    ) {
+        let seeded = seeded(&pool).await;
+        let ticket_id = Uuid::now_v7();
+        let sale_id = sale_row(&pool, seeded.company_id, "priced", Some(ticket_id), None).await;
+        priced_item(&pool, sale_id).await;
+        let other_company = Uuid::now_v7();
+        freight_row(
+            &pool,
+            other_company,
+            ticket_id,
+            Uuid::now_v7(),
+            "cif",
+            false,
+        )
+        .await;
+        freight_row(
+            &pool,
+            seeded.company_id,
+            ticket_id,
+            Uuid::now_v7(),
+            "cif",
+            true,
+        )
+        .await;
+        let directory = FinanceOperationDirectory::new(pool);
+
+        let of_other_company = directory.sales(other_company, &[sale_id]).await.unwrap();
+        let own = directory
+            .sales(seeded.company_id, &[sale_id])
+            .await
+            .unwrap();
+
+        assert!(of_other_company.is_empty());
+        assert_eq!(own.len(), 1);
+        assert!(own[0].freight.is_none());
+    }
+
+    #[sqlx::test]
+    async fn the_cif_freight_of_the_ticket_becomes_the_cif_terms(pool: PgPool) {
+        let seeded = seeded(&pool).await;
+        let ticket_id = Uuid::now_v7();
+        let carrier_id = Uuid::now_v7();
+        let sale_id = sale_row(&pool, seeded.company_id, "priced", Some(ticket_id), None).await;
+        priced_item(&pool, sale_id).await;
+        freight_row(
+            &pool,
+            seeded.company_id,
+            ticket_id,
+            carrier_id,
+            "cif",
+            false,
+        )
+        .await;
+        let directory = FinanceOperationDirectory::new(pool);
+
+        let sales = directory
+            .sales(seeded.company_id, &[sale_id])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            sales[0].freight,
+            Some(fiscal::FreightInfo {
+                terms: fiscal::FreightTerms::Cif,
+                carrier_id,
+            })
+        );
+    }
+
+    #[sqlx::test]
+    async fn the_operation_ids_are_those_of_the_kind_and_the_company_without_removed_freights(
+        pool: PgPool,
+    ) {
+        let seeded = seeded(&pool).await;
+        let company_id = seeded.company_id;
+        let other_company = Uuid::now_v7();
+        let sale = sale_row(&pool, company_id, "pending", None, None).await;
+        let other_sale = sale_row(&pool, other_company, "pending", None, None).await;
+        let purchase = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.purchases
+               (id, company_id, producer_id, product_id, quantity, purchased_on, status, created_at)
+             VALUES ($1, $2, $3, $4, 1000, DATE '2026-10-13', 'pending', now())",
+        )
+        .bind(purchase)
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let input_purchase = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.input_purchases
+               (id, company_id, supplier_id, purchased_on, category_id, status, created_at)
+             VALUES ($1, $2, $3, DATE '2026-10-13', $4, 'registered', now())",
+        )
+        .bind(input_purchase)
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .bind(seeded.category_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let freight = freight_row(
+            &pool,
+            company_id,
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            "cif",
+            false,
+        )
+        .await;
+        let removed_freight = freight_row(
+            &pool,
+            company_id,
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            "cif",
+            true,
+        )
+        .await;
+        let everything = [
+            sale,
+            other_sale,
+            purchase,
+            input_purchase,
+            freight,
+            removed_freight,
+        ];
+        let directory = FinanceOperationDirectory::new(pool);
+
+        let mut found = Vec::new();
+        for kind in [
+            fiscal::OperationKind::Sale,
+            fiscal::OperationKind::Purchase,
+            fiscal::OperationKind::InputPurchase,
+            fiscal::OperationKind::Freight,
+        ] {
+            found.push(
+                directory
+                    .operation_ids(company_id, kind, &everything)
+                    .await
+                    .unwrap(),
+            );
+        }
+
+        assert_eq!(
+            found,
+            [
+                vec![sale],
+                vec![purchase],
+                vec![input_purchase],
+                vec![freight]
+            ]
+        );
+    }
+
+    #[sqlx::test]
+    async fn operations_not_in_the_company_are_not_found(pool: PgPool) {
+        finance::migrate(&pool).await.unwrap();
+        let directory = FinanceOperationDirectory::new(pool);
+        let company_id = Uuid::now_v7();
+
+        assert!(
+            directory
+                .sales(company_id, &[Uuid::now_v7()])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        for kind in [
+            fiscal::OperationKind::Sale,
+            fiscal::OperationKind::Purchase,
+            fiscal::OperationKind::Freight,
+            fiscal::OperationKind::InputPurchase,
+        ] {
+            assert!(
+                directory
+                    .operation_ids(company_id, kind, &[Uuid::now_v7()])
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+    }
+}

@@ -1,0 +1,146 @@
+mod local_file_storage;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::BoxError;
+use crate::config::{Config, Environment, FileStorageSettings};
+
+pub use local_file_storage::LocalFileStorage;
+
+#[derive(Clone)]
+pub struct Gateways {
+    pub file_storage: Arc<dyn data_export::FileStorage>,
+    pub fiscal: Option<fiscal::FiscalGateways>,
+}
+
+impl Gateways {
+    pub fn build(config: &Config) -> Result<Self, BoxError> {
+        Ok(Self {
+            file_storage: file_storage(&config.file_storage)?,
+            fiscal: fiscal_gateways(
+                config.environment,
+                fiscal::FiscalGateways::new(config.certificate_key),
+            )?,
+        })
+    }
+}
+
+fn local_storage_root() -> PathBuf {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest_dir
+        .parent()
+        .unwrap_or(manifest_dir)
+        .join(".local-storage")
+}
+
+fn file_storage(
+    settings: &FileStorageSettings,
+) -> Result<Arc<dyn data_export::FileStorage>, BoxError> {
+    match settings {
+        FileStorageSettings::S3(settings) => Ok(Arc::new(
+            data_export::S3FileStorage::new(settings.clone())
+                .map_err(|error| crate::gateway_setup("S3_*", &error))?,
+        )),
+        FileStorageSettings::Local => {
+            let root = local_storage_root();
+            tracing::warn!(
+                folder = %root.display(),
+                "S3_* are not set: the company exports are kept in a local folder (development only)"
+            );
+            Ok(Arc::new(LocalFileStorage::new(root)))
+        }
+    }
+}
+
+fn fiscal_gateways(
+    environment: Environment,
+    built: Result<fiscal::FiscalGateways, String>,
+) -> Result<Option<fiscal::FiscalGateways>, BoxError> {
+    match (built, environment) {
+        (Ok(gateways), _) => Ok(Some(gateways)),
+        (Err(error), Environment::Production) => Err(format!(
+            "the fiscal NF-e gateway could not start: {error}. Bundle the ICP-Brasil root certificates in crates/fiscal/certs/icp-brasil (see its README.md) and build again"
+        )
+        .into()),
+        (Err(error), Environment::Development) => {
+            tracing::warn!(
+                error = %error,
+                "the fiscal NF-e gateway could not start: the fiscal routes and the check of notes in processing are off (development only; production refuses to start)"
+            );
+            Ok(None)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn production_refuses_to_start_without_the_fiscal_gateway_and_says_why() {
+        let error = fiscal_gateways(
+            Environment::Production,
+            Err("no ICP-Brasil root certificate is bundled".to_string()),
+        )
+        .err()
+        .unwrap()
+        .to_string();
+
+        assert!(error.contains("no ICP-Brasil root certificate is bundled"));
+        assert!(error.contains("crates/fiscal/certs/icp-brasil"));
+    }
+
+    #[test]
+    fn development_starts_with_the_fiscal_gateway_off() {
+        assert!(
+            fiscal_gateways(
+                Environment::Development,
+                Err("no ICP-Brasil root certificate is bundled".to_string()),
+            )
+            .unwrap()
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn an_invalid_s3_setting_stops_the_startup_without_showing_the_secret() {
+        let settings = FileStorageSettings::S3(data_export::S3Settings {
+            endpoint: "not an url".to_string(),
+            region: "auto".to_string(),
+            bucket: "safra-exports".to_string(),
+            access_key_id: "access-key-id".to_string(),
+            secret_access_key: "s3-secret".to_string(),
+            server_side_encryption: false,
+        });
+
+        let error = file_storage(&settings).err().unwrap().to_string();
+
+        assert!(error.contains("S3_*"));
+        assert!(!error.contains("s3-secret"));
+        assert!(!error.contains("access-key-id"));
+    }
+
+    #[test]
+    fn valid_s3_settings_build_the_s3_storage() {
+        let settings = FileStorageSettings::S3(data_export::S3Settings {
+            endpoint: "https://storage.example.com".to_string(),
+            region: "auto".to_string(),
+            bucket: "safra-exports".to_string(),
+            access_key_id: "access-key-id".to_string(),
+            secret_access_key: "s3-secret".to_string(),
+            server_side_encryption: true,
+        });
+
+        assert!(file_storage(&settings).is_ok());
+    }
+
+    #[test]
+    fn the_local_storage_is_the_gitignored_folder_of_the_backend() {
+        let root = local_storage_root();
+
+        assert_eq!(root.file_name().unwrap(), ".local-storage");
+        assert!(root.parent().unwrap().join("Cargo.toml").is_file());
+        assert!(root.parent().unwrap().join("app").is_dir());
+    }
+}
