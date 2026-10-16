@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use chrono::Utc;
 use shared_kernel::{Caller, PageMeta, PageRequest, UseCaseError};
 
 use crate::application::repositories::traits::company_export_repository::CompanyExportRepository;
@@ -38,9 +39,14 @@ impl ListCompanyExportsUseCase {
             .company_export_repository
             .list_of_requester(user_id, &page)
             .await?;
+        let now = Utc::now();
 
         Ok(ListCompanyExportsResponse {
-            data: exports.items,
+            data: exports
+                .items
+                .into_iter()
+                .map(|export| export.seen_at(now))
+                .collect(),
             meta: PageMeta::new(&page, exports.total),
         })
     }
@@ -48,13 +54,16 @@ impl ListCompanyExportsUseCase {
 
 #[cfg(test)]
 mod tests {
+    use chrono::{DateTime, TimeDelta};
     use shared_kernel::{CallerKind, DomainError};
     use uuid::Uuid;
 
     use super::*;
     use crate::application::repositories::fakes::company_export_repository::FakeCompanyExportRepository;
     use crate::application::usecases::company_export::fixtures::user;
+    use crate::enterprise::entities::company_export::tests::{file_of, ready_at};
     use crate::enterprise::entities::company_export::{CompanyExport, NewCompanyExport};
+    use crate::enterprise::value_objects::company_export::export_status::ExportStatus;
 
     fn requested_by(user_id: Uuid) -> CompanyExport {
         CompanyExport::new(NewCompanyExport {
@@ -65,6 +74,13 @@ mod tests {
             owner_ids: vec![user_id],
         })
         .unwrap()
+    }
+
+    fn ready_at_of(user_id: Uuid, at: DateTime<Utc>) -> CompanyExport {
+        let mut export = requested_by(user_id);
+        let file = file_of(&export);
+        export.mark_ready(file, at).unwrap();
+        export
     }
 
     fn request(page: Option<u32>, per_page: Option<u32>) -> ListCompanyExportsRequest {
@@ -112,6 +128,142 @@ mod tests {
         let repository = Arc::new(FakeCompanyExportRepository::with(vec![requested_by(
             Uuid::now_v7(),
         )]));
+
+        let response = ListCompanyExportsUseCase::new(repository)
+            .handle(&user(Uuid::now_v7()), request(None, None))
+            .await
+            .unwrap();
+
+        assert!(response.data.is_empty());
+        assert_eq!(response.meta.total, 0);
+    }
+
+    async fn listed(export: &CompanyExport) -> CompanyExport {
+        let repository = Arc::new(FakeCompanyExportRepository::with(vec![export.clone()]));
+
+        let response = ListCompanyExportsUseCase::new(repository)
+            .handle(&user(export.requested_by()), request(None, None))
+            .await
+            .unwrap();
+
+        response.data[0].clone()
+    }
+
+    #[tokio::test]
+    async fn a_ready_export_past_its_expires_at_lists_as_expired_before_the_job_runs() {
+        let export = ready_at(Utc::now() - TimeDelta::days(31));
+        let repository = Arc::new(FakeCompanyExportRepository::with(vec![export.clone()]));
+
+        let response = ListCompanyExportsUseCase::new(repository.clone())
+            .handle(&user(export.requested_by()), request(None, None))
+            .await
+            .unwrap();
+
+        let listed = &response.data[0];
+        assert_eq!(listed.status(), ExportStatus::Expired);
+        assert_eq!(listed.file(), None);
+        assert_eq!(listed.ready_at(), export.ready_at());
+        assert_eq!(listed.expires_at(), export.expires_at());
+        assert_eq!(repository.find(export.id()), Some(export));
+    }
+
+    #[tokio::test]
+    async fn a_ready_export_lists_as_expired_once_its_30_days_pass_to_the_instant() {
+        let export = ready_at(Utc::now() - TimeDelta::days(30));
+
+        assert_eq!(listed(&export).await.status(), ExportStatus::Expired);
+    }
+
+    #[tokio::test]
+    async fn a_ready_export_not_yet_expired_still_lists_as_ready_with_its_file() {
+        let export = ready_at(Utc::now() - TimeDelta::days(29));
+
+        assert_eq!(listed(&export).await, export);
+    }
+
+    #[tokio::test]
+    async fn answers_each_export_as_it_is_now_keeping_the_newest_first_order() {
+        let (now, ana) = (Utc::now(), Uuid::now_v7());
+        let building = requested_by(ana);
+        let fresh = ready_at_of(ana, now - TimeDelta::days(1));
+        let stale = ready_at_of(ana, now - TimeDelta::days(31));
+        let mut expired = ready_at_of(ana, now - TimeDelta::days(31));
+        expired.expire().unwrap();
+        let repository = Arc::new(FakeCompanyExportRepository::with(vec![
+            building.clone(),
+            fresh.clone(),
+            stale.clone(),
+            expired.clone(),
+        ]));
+
+        let response = ListCompanyExportsUseCase::new(repository)
+            .handle(&user(ana), request(None, None))
+            .await
+            .unwrap();
+
+        let answered: Vec<(Uuid, ExportStatus, bool)> = response
+            .data
+            .iter()
+            .map(|export| (export.id(), export.status(), export.file().is_some()))
+            .collect();
+        assert_eq!(
+            answered,
+            [
+                (expired.id(), ExportStatus::Expired, false),
+                (stale.id(), ExportStatus::Expired, false),
+                (fresh.id(), ExportStatus::Ready, true),
+                (building.id(), ExportStatus::Building, false),
+            ]
+        );
+        assert_eq!(response.meta.total, 4);
+    }
+
+    #[tokio::test]
+    async fn a_stale_export_on_a_later_page_is_answered_expired_too() {
+        let (now, ana) = (Utc::now(), Uuid::now_v7());
+        let oldest_and_stale = ready_at_of(ana, now - TimeDelta::days(31));
+        let others = [requested_by(ana), requested_by(ana)];
+        let repository = Arc::new(FakeCompanyExportRepository::with(vec![
+            oldest_and_stale.clone(),
+            others[0].clone(),
+            others[1].clone(),
+        ]));
+
+        let response = ListCompanyExportsUseCase::new(repository)
+            .handle(&user(ana), request(Some(2), Some(2)))
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.len(), 1);
+        assert_eq!(response.data[0].id(), oldest_and_stale.id());
+        assert_eq!(response.data[0].status(), ExportStatus::Expired);
+        assert_eq!(response.meta.total, 3);
+    }
+
+    #[tokio::test]
+    async fn answering_a_stale_export_as_expired_saves_nothing() {
+        let ana = Uuid::now_v7();
+        let stale = ready_at_of(ana, Utc::now() - TimeDelta::days(31));
+        let repository = Arc::new(FakeCompanyExportRepository::with(vec![stale.clone()]));
+
+        ListCompanyExportsUseCase::new(repository.clone())
+            .handle(&user(ana), request(None, None))
+            .await
+            .unwrap();
+
+        assert_eq!(repository.all(), std::slice::from_ref(&stale));
+        assert_eq!(
+            repository.find(stale.id()).unwrap().status(),
+            ExportStatus::Ready
+        );
+        assert!(repository.actions().is_empty());
+        assert!(repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn another_users_stale_export_is_not_listed() {
+        let stale = ready_at_of(Uuid::now_v7(), Utc::now() - TimeDelta::days(31));
+        let repository = Arc::new(FakeCompanyExportRepository::with(vec![stale]));
 
         let response = ListCompanyExportsUseCase::new(repository)
             .handle(&user(Uuid::now_v7()), request(None, None))

@@ -74,7 +74,7 @@ pub struct CompanyExportListBody {
     security(("session" = [])),
     params(PageQuery),
     responses(
-        (status = 200, description = "The exports the user asked for, newest first: `building` while the .zip is being built, `ready` while it can be downloaded (`size_bytes`, `ready_at`, and `expires_at`, 30 days later), and `expired` once its file was deleted", body = CompanyExportListBody),
+        (status = 200, description = "The exports the user asked for, newest first: `building` while the .zip is being built, `ready` while it can be downloaded (`size_bytes`, `ready_at`, and `expires_at`, 30 days later), and `expired` from `expires_at` on, even before its file is deleted, with `ready_at` and `expires_at` but no `size_bytes`", body = CompanyExportListBody),
         (status = 400, description = "Malformed query (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "The caller is not a user (`forbidden`)", body = ErrorBody),

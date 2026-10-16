@@ -89,6 +89,7 @@ Every module's CSV files follow these rules:
 
 - Only a `Building` export becomes `Ready` or records a failure (otherwise `export_not_building`), and only a `Ready` one becomes `Expired` (otherwise `export_not_ready`). The entity keeps the status and its data in one enum, so a `Building` export never has a file or dates, and an `Expired` one never has a file.
 - A `Ready` export can be downloaded until `expires_at`, and only while its requester isn't purged. From `expires_at` on, or as soon as `requester_purged_at` is set, the download is `NotFound` and the export is due for expiry, even before the daily job deletes its file.
+- Every read that returns an export answers it as it is at the time of the read (`seen_at(now)`): a `Ready` export whose `expires_at` is at or before now is answered `Expired`, without its file (so `list` shows no size), keeping `ready_at` and `expires_at`. The stored row stays `Ready` until the daily job deletes its file and saves it `Expired`.
 - An `Expired` row keeps `id`, `company_id`, `purge_request_id`, `company_name`, `requested_by`, `owner_ids`, `status`, `attempts`, `ready_at`, `expires_at`, `requester_purged_at`, and `created_at`; its file (`key`, `name`, `size_bytes`, `sha256`) is deleted with the object, and it never has `last_error` or `next_attempt_at`.
 - A `Building` export is due for build when it never failed or its `next_attempt_at` has come. `record_failure(last_error, at)` grows `attempts`, sets `next_attempt_at = at + min(1 min × 2^(attempts − 1), 1 h)`, and tells whether the error is new (the first failure, or a `last_error` different from the one before).
 
@@ -109,7 +110,7 @@ None: `PERMISSIONS` is empty. Only the user who asked reaches an export, through
 | register | `System` only | `RegisterCompanyExportUseCase`, called by the `CompanyExportRequested` subscriber |
 | build | `System` only | `BuildCompanyExportsUseCase`, run every minute by `app`; see How an export works |
 | expire | `System` only | `ExpireCompanyExportsUseCase`, run daily by `app` |
-| list | the user themselves | `GET /company-exports`, with `&Caller`: the exports the user asked for, newest first: company name, status, size, `ready_at`, `expires_at`; never the storage key |
+| list | the user themselves | `GET /company-exports`, with `&Caller`: the exports the user asked for, newest first: company name, status, size, `ready_at`, `expires_at`; never the storage key; a `Ready` export from its `expires_at` on is answered `expired`, without size, even before the daily job runs |
 | download | the user themselves | `GET /company-exports/{id}/download`, with `&Caller`: streams the .zip from storage, with `Content-Disposition: attachment` and its name; only the user who asked, only while `Ready`, before `expires_at`, and while the requester isn't purged; anything else is `NotFound` |
 | purge_user | `System` only | `PurgeUserExportsUseCase`, called by the `UserPurged` subscriber: the user's `Ready` exports are expired at once (file deleted); one still `Building` is built anyway, so the company's purge goes on, and is expired at once when it is ready |
 | get / update / remove / purge | — | not exposed |

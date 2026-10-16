@@ -190,6 +190,115 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_ready_export_past_its_expires_at_lists_as_expired_without_its_size(pool: PgPool) {
+        let (repository, storage) = setup(&pool).await;
+        let ana = Uuid::now_v7();
+        saved(&repository, ana, Some(Utc::now() - TimeDelta::days(31))).await;
+        let app = router(pool, storage);
+
+        let reply = send(&app, user(ana), "/company-exports").await;
+
+        assert_eq!(reply.status, StatusCode::OK);
+        let body = reply.json();
+        assert_eq!(body["data"][0]["status"], "expired");
+        assert!(body["data"][0]["size_bytes"].is_null());
+        assert!(body["data"][0]["ready_at"].is_string());
+        assert!(body["data"][0]["expires_at"].is_string());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_ready_export_reads_as_expired_from_its_expires_at_while_its_row_and_file_wait_for_the_job(
+        pool: PgPool,
+    ) {
+        use crate::infra::jobs::expire_company_exports;
+
+        let (repository, storage) = setup(&pool).await;
+        let ana = Uuid::now_v7();
+        let export = saved(&repository, ana, Some(Utc::now())).await;
+        storage.insert(&export.storage_key(), ZIP);
+        let app = router(pool.clone(), storage.clone());
+        let download = format!("/company-exports/{}/download", export.id());
+        let stored_status = || async {
+            sqlx::query_scalar::<_, String>(
+                "SELECT status FROM data_export.company_exports WHERE id = $1",
+            )
+            .bind(export.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        };
+        let stored_files = || async {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM data_export.export_files WHERE export_id = $1",
+            )
+            .bind(export.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        };
+        let fresh = send(&app, user(ana), "/company-exports").await.json();
+        assert_eq!(fresh["data"][0]["status"], "ready");
+        assert_eq!(fresh["data"][0]["size_bytes"], 2048);
+        assert_eq!(
+            send(&app, user(ana), &download).await.status,
+            StatusCode::OK
+        );
+
+        sqlx::query(
+            "UPDATE data_export.company_exports
+             SET ready_at = ready_at - interval '31 days', expires_at = expires_at - interval '31 days'
+             WHERE id = $1",
+        )
+        .bind(export.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let stale = send(&app, user(ana), "/company-exports").await.json();
+
+        assert_eq!(stale["data"][0]["status"], "expired");
+        assert!(stale["data"][0]["size_bytes"].is_null());
+        assert!(stale["data"][0]["ready_at"].is_string());
+        assert!(stale["data"][0]["expires_at"].is_string());
+        assert_eq!(stale["meta"]["total"], 1);
+        assert_eq!(
+            send(&app, user(ana), &download).await.status,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(stored_status().await, "ready");
+        assert_eq!(stored_files().await, 1);
+        assert!(storage.object(&export.storage_key()).is_some());
+
+        let expired = expire_company_exports(pool.clone(), None, storage.clone())
+            .await
+            .unwrap();
+
+        assert_eq!(expired, 1);
+        assert_eq!(stored_status().await, "expired");
+        assert_eq!(stored_files().await, 0);
+        assert!(storage.keys().is_empty());
+        let after = send(&app, user(ana), "/company-exports").await.json();
+        assert_eq!(after["data"][0], stale["data"][0]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn another_users_stale_export_is_not_listed(pool: PgPool) {
+        let (repository, storage) = setup(&pool).await;
+        saved(
+            &repository,
+            Uuid::now_v7(),
+            Some(Utc::now() - TimeDelta::days(31)),
+        )
+        .await;
+        let app = router(pool, storage);
+
+        let reply = send(&app, user(Uuid::now_v7()), "/company-exports").await;
+
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.json()["meta"]["total"], 0);
+        assert_eq!(reply.json()["data"], serde_json::json!([]));
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn listing_needs_a_logged_in_user(pool: PgPool) {
         let (_, storage) = setup(&pool).await;
         let app = router(pool, storage);
@@ -682,6 +791,19 @@ mod tests {
         assert!(!list.contains("sha256"));
         assert!(!list.contains("\"key\""));
         assert!(!list.contains("\"name\""));
+    }
+
+    #[test]
+    fn the_list_spec_says_a_ready_export_is_expired_from_its_expires_at_without_a_size() {
+        let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
+
+        let description =
+            spec["paths"]["/company-exports"]["get"]["responses"]["200"]["description"]
+                .as_str()
+                .unwrap();
+
+        assert!(description.contains("`expired` from `expires_at` on"));
+        assert!(description.contains("no `size_bytes`"));
     }
 
     #[test]

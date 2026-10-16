@@ -259,6 +259,23 @@ impl CompanyExport {
         }
     }
 
+    pub fn seen_at(self, now: DateTime<Utc>) -> Self {
+        match self.stage {
+            Stage::Ready {
+                ready_at,
+                expires_at,
+                ..
+            } if expires_at <= now => Self {
+                stage: Stage::Expired {
+                    ready_at,
+                    expires_at,
+                },
+                ..self
+            },
+            _ => self,
+        }
+    }
+
     pub fn mark_ready(
         &mut self,
         file: ExportFile,
@@ -677,6 +694,100 @@ pub(crate) mod tests {
         assert!(ready_at(now - TimeDelta::days(30)).is_due_for_expiry_at(now));
         assert!(!ready_at(now - TimeDelta::days(29)).is_due_for_expiry_at(now));
         assert!(!building().is_due_for_expiry_at(now));
+    }
+
+    #[test]
+    fn a_ready_export_reads_as_expired_from_exactly_its_expires_at() {
+        let export = ready_at(Utc::now() - TimeDelta::days(31));
+        let expires_at = export.expires_at().unwrap();
+
+        let read = export.clone().seen_at(expires_at);
+
+        assert_eq!(read.status(), ExportStatus::Expired);
+        assert_eq!(read.file(), None);
+        assert_eq!(read.ready_at(), export.ready_at());
+        assert_eq!(read.expires_at(), Some(expires_at));
+        assert_eq!(read.attempts(), export.attempts());
+    }
+
+    #[test]
+    fn a_ready_export_reads_as_ready_until_just_before_its_expires_at() {
+        let export = ready_at(Utc::now());
+        let expires_at = export.expires_at().unwrap();
+
+        let read = export
+            .clone()
+            .seen_at(expires_at - TimeDelta::microseconds(1));
+
+        assert_eq!(read, export);
+    }
+
+    #[test]
+    fn reading_leaves_a_building_or_expired_export_as_it_is() {
+        let now = Utc::now();
+        let mut expired = ready_at(now - TimeDelta::days(31));
+        expired.expire().unwrap();
+
+        for export in [building(), expired] {
+            assert_eq!(export.clone().seen_at(now), export);
+        }
+    }
+
+    #[test]
+    fn reading_keeps_the_retry_data_of_a_building_export() {
+        let now = Utc::now();
+        let mut export = building();
+        export
+            .record_failure("storage/gateway:file_storage", now)
+            .unwrap();
+
+        let read = export.clone().seen_at(now + TimeDelta::days(60));
+
+        assert_eq!(read, export);
+        assert_eq!(read.last_error(), Some("storage/gateway:file_storage"));
+        assert_eq!(read.next_attempt_at(), export.next_attempt_at());
+    }
+
+    #[test]
+    fn a_ready_export_read_as_expired_is_the_one_the_expiry_job_saves() {
+        let now = Utc::now();
+        let mut stored = building();
+        stored.record_failure("archive/timeout", now).unwrap();
+        stored.record_failure("archive/timeout", now).unwrap();
+        stored
+            .mark_ready(file_of(&stored), now - TimeDelta::days(31))
+            .unwrap();
+        stored.mark_requester_purged(now - TimeDelta::days(1));
+        let mut saved_by_the_job = stored.clone();
+        saved_by_the_job.expire().unwrap();
+
+        let read = stored.clone().seen_at(now);
+
+        assert_eq!(read, saved_by_the_job);
+        assert_eq!(read.attempts(), 2);
+        assert_eq!(read.requester_purged_at(), stored.requester_purged_at());
+        assert_eq!(read.last_error(), None);
+        assert_eq!(read.next_attempt_at(), None);
+        assert_eq!(read.company_name(), stored.company_name());
+        assert_eq!(read.owner_ids(), stored.owner_ids());
+        assert_eq!(read.created_at(), stored.created_at());
+    }
+
+    #[test]
+    fn a_ready_export_read_as_expired_is_not_downloadable_and_cannot_expire_again() {
+        let export = ready_at(Utc::now() - TimeDelta::days(31));
+        let now = Utc::now();
+
+        let mut read = export.seen_at(now);
+
+        assert!(!read.is_downloadable_at(now));
+        assert!(matches!(
+            read.expire(),
+            Err(DomainError::Rule {
+                code: "export_not_ready",
+                ..
+            })
+        ));
     }
 
     #[test]
