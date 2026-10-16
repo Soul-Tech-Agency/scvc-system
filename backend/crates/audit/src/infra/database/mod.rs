@@ -1,4 +1,5 @@
 pub mod change_record_repository;
+pub mod export;
 pub mod partition_repository;
 pub mod partitions;
 pub mod purged_subject_repository;

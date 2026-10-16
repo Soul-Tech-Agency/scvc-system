@@ -6,6 +6,7 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::actor_directory::ActorDirectory;
+pub use infra::database::export::{export_company, export_company_page};
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
 pub use infra::jobs::ensure_partitions;
