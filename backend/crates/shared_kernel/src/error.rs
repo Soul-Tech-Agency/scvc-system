@@ -31,6 +31,8 @@ pub enum UseCaseError {
     NotFound(&'static str),
     #[error("{message}")]
     Conflict { code: &'static str, message: String },
+    #[error("{message}")]
+    RateLimited { code: &'static str, message: String },
     #[error("{service} failed")]
     Gateway {
         service: &'static str,

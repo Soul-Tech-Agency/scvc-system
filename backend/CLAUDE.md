@@ -180,6 +180,7 @@ Errors are only `shared_kernel` types, written with `thiserror`. Modules never d
 | `UseCaseError::Forbidden(_)` | a missing permission (returned by `require`) | 403 `forbidden` |
 | `UseCaseError::NotFound(entity)` | a record, or a reference to another module, that doesn't exist in the company | 404 `not_found` |
 | `UseCaseError::Conflict { code, message }` | a conflict the usecase detects (e.g., a ticket resent with other data) | 409, the conflict's `code` |
+| `UseCaseError::RateLimited { code, message }` | a per-user limit the usecase detects | 429, the limit's `code` |
 | `UseCaseError::Gateway { service, source }` | an external service failed | 502 `gateway_error` |
 | `RepositoryError::Conflict(_)` | a unique or foreign key violation, or a version mismatch | 409 `conflict` |
 | `RepositoryError::Unexpected(source)` | any other database error | 500 `internal` |
@@ -270,7 +271,7 @@ let action = ActionPerformed::new(actor, "party.partner.update", "partner", part
 ```
 
 - The action is `<module>.<entity>.<usecase>`. `before` and `after` are `serde_json::Value`s built in `application` from the entity's getters (entities don't derive serde); `register` has no `before`, and `purge` has no `after`.
-- `personal_fields` are the JSON Pointer paths (RFC 6901) of every value in `before`/`after` that holds personal data, one per list element (`/participants/0/name`). Personal data: names of users and partners, e-mails, phones, documents, plates, IPs, and user agents.
+- `personal_fields` are the JSON Pointer paths (RFC 6901) of every value in `before`/`after` that holds personal data, one per list element (`/participants/0/name`). Personal data: names of users and partners, e-mails, phones, documents, state registrations, addresses (street, number, complement, district, and CEP; the city, its code, and the state don't identify a person on their own), plates, codes that may hold a document (a scale's participant code), every free text a user types (descriptions, notes, reasons), IPs, and user agents.
 - `subject_ids` are the ids of the people the data is about (users, partners).
 - A subscriber that deletes or unlinks data because of `UserPurged`, `PartnerPurged`, or `CompanyPurged` records one `ActionPerformed` for the whole operation: action `<module>.<event in snake_case>` (`weighing.partner_purged`), the entity and id of what was purged, and only counts in `after`.
 - Access codes, session tokens, and key secrets never go into an audit record, an event (except `LoginCodeRequested`), or a log.

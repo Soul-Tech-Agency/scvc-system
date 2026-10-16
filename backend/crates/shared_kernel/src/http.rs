@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use axum::Json;
 use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request};
@@ -80,6 +83,9 @@ impl IntoResponse for UseCaseError {
             UseCaseError::Conflict { code, message } => {
                 error_response(StatusCode::CONFLICT, code, &message)
             }
+            UseCaseError::RateLimited { code, message } => {
+                error_response(StatusCode::TOO_MANY_REQUESTS, code, &message)
+            }
             UseCaseError::Gateway { service, source } => {
                 tracing::error!(service, error = %source, "external service failed");
                 error_response(StatusCode::BAD_GATEWAY, "gateway_error", GATEWAY_MESSAGE)
@@ -116,6 +122,19 @@ fn missing_caller() -> Response {
 pub enum CompanyRejection {
     MalformedHeader,
     NotAMember,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ActorUse(Arc<AtomicBool>);
+
+impl ActorUse {
+    pub fn is_used(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    fn mark(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -216,6 +235,9 @@ where
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
         if let Some(actor) = parts.extensions.get::<Actor>() {
+            if let Some(actor_use) = parts.extensions.get::<ActorUse>() {
+                actor_use.mark();
+            }
             return Ok(actor.clone());
         }
         match parts.extensions.get::<CompanyRejection>() {
@@ -331,6 +353,19 @@ mod tests {
             },
             StatusCode::CONFLICT,
             json!({ "error": { "code": "ticket_changed", "message": "O ticket foi reenviado com outros dados." } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn rate_limited_answers_429_with_its_code() {
+        assert_error(
+            UseCaseError::RateLimited {
+                code: "too_many_attempts",
+                message: "Muitas tentativas. Tente de novo mais tarde.".to_string(),
+            },
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({ "error": { "code": "too_many_attempts", "message": "Muitas tentativas. Tente de novo mais tarde." } }),
         )
         .await;
     }
@@ -708,6 +743,50 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert_eq!(bytes, company_id.to_string());
+    }
+
+    #[tokio::test]
+    async fn actor_extractor_marks_the_actor_as_used() {
+        let user_id = Uuid::now_v7();
+        let actor_use = ActorUse::default();
+        let mut request = HttpRequest::get("/actor").body(Body::empty()).unwrap();
+        request
+            .extensions_mut()
+            .insert(Caller::new(None, CallerKind::User(user_id)));
+        request.extensions_mut().insert(Actor::user(
+            None,
+            user_id,
+            Uuid::now_v7(),
+            true,
+            BTreeSet::new(),
+        ));
+        request.extensions_mut().insert(actor_use.clone());
+
+        send(request).await;
+
+        assert!(actor_use.is_used());
+    }
+
+    #[tokio::test]
+    async fn a_route_that_takes_only_the_caller_leaves_the_actor_unused() {
+        let user_id = Uuid::now_v7();
+        let actor_use = ActorUse::default();
+        let mut request = HttpRequest::get("/caller").body(Body::empty()).unwrap();
+        request
+            .extensions_mut()
+            .insert(Caller::new(None, CallerKind::User(user_id)));
+        request.extensions_mut().insert(Actor::user(
+            None,
+            user_id,
+            Uuid::now_v7(),
+            true,
+            BTreeSet::new(),
+        ));
+        request.extensions_mut().insert(actor_use.clone());
+
+        send(request).await;
+
+        assert!(!actor_use.is_used());
     }
 
     #[tokio::test]
