@@ -46,7 +46,13 @@ describe("ProfilePage", () => {
     expect(screen.getByText("CPF")).toBeInTheDocument();
     expect(screen.getByText("529.982.247-25")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: /Alterar/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Alterar e-mail" })).toHaveTextContent("Alterar");
+    expect(screen.getByRole("button", { name: "Alterar celular" })).toHaveTextContent("Alterar");
+    expect(
+      screen.getByText(
+        "Ao trocar o e-mail ou o celular, enviamos um código para o novo contato. Você sai dos outros aparelhos.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("saves a new name", async () => {

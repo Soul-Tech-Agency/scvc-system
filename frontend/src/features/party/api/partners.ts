@@ -1,0 +1,94 @@
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
+
+import { companyKeys } from "@/lib/account/keys";
+import { isApiError } from "@/lib/api/api-error";
+import { api, dataOf } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
+import {
+  partnerKeys,
+  partnerListQueryOptions,
+  partnerQueryOptions,
+  type Partner,
+  type PartnerListParams,
+} from "@/lib/records/partners";
+
+export type RegisterPartnerBody = components["schemas"]["RegisterPartnerBody"];
+export type UpdatePartnerBody = components["schemas"]["UpdatePartnerBody"];
+export type PartnerAddressInput = components["schemas"]["PartnerAddressInput"];
+
+export async function registerPartner(body: RegisterPartnerBody): Promise<Partner> {
+  return dataOf(await api.POST("/partners", { body })).data;
+}
+
+export async function updatePartner(id: string, body: UpdatePartnerBody): Promise<Partner> {
+  return dataOf(await api.PATCH("/partners/{id}", { params: { path: { id } }, body })).data;
+}
+
+export async function deletePartner(id: string): Promise<Partner> {
+  return dataOf(await api.DELETE("/partners/{id}", { params: { path: { id } } })).data;
+}
+
+export function usePartners(params: PartnerListParams, enabled = true) {
+  return useQuery({
+    ...partnerListQueryOptions(params),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function usePartner(id: string, enabled = true) {
+  return useQuery({ ...partnerQueryOptions(id), enabled });
+}
+
+function refreshPermissionsOnForbidden(queryClient: QueryClient, error: unknown): void {
+  if (isApiError(error) && error.status === 403) {
+    void queryClient.invalidateQueries({ queryKey: companyKeys.all });
+  }
+}
+
+export function useRegisterPartner() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: registerPartner,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: partnerKeys.lists() }),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+  });
+}
+
+export function useUpdatePartner(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UpdatePartnerBody) => updatePartner(id, body),
+    onSuccess: (partner) => {
+      queryClient.setQueryData(partnerKeys.detail(id), partner);
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: partnerKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: partnerKeys.details(), refetchType: "none" }),
+      ]);
+    },
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+  });
+}
+
+export function useRemovePartner() {
+  const queryClient = useQueryClient();
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: partnerKeys.lists() }),
+      queryClient.invalidateQueries({ queryKey: partnerKeys.details(), refetchType: "none" }),
+    ]);
+  return useMutation({
+    mutationFn: deletePartner,
+    onSuccess: refresh,
+    onError: (error) => {
+      refreshPermissionsOnForbidden(queryClient, error);
+      if (isApiError(error) && error.status === 404) void refresh();
+    },
+  });
+}

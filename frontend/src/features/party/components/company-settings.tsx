@@ -142,7 +142,7 @@ function CompanyDataSection({ company, canRename }: { company: Company; canRenam
   );
 }
 
-function useExitAfterLeaving(): (companyId: string) => void {
+export function useExitAfterLeaving(): (companyId: string) => void {
   const router = useRouter();
   const leaveActiveCompany = useLeaveActiveCompany();
   const leaving = useRef<string | null>(null);

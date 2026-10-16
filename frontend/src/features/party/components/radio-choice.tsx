@@ -11,6 +11,7 @@ export function RadioChoice({
   label,
   description,
   invalid,
+  disabled = false,
   showCheck = false,
   className,
 }: {
@@ -18,6 +19,7 @@ export function RadioChoice({
   label: ReactNode;
   description?: ReactNode;
   invalid?: boolean;
+  disabled?: boolean;
   showCheck?: boolean;
   className?: string;
 }) {
@@ -28,7 +30,7 @@ export function RadioChoice({
     <label
       htmlFor={id}
       className={cn(
-        "group/choice flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-input px-3 py-2.5 transition-colors has-data-checked:border-primary has-data-checked:bg-accent has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background",
+        "group/choice flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-input px-3 py-2.5 transition-colors has-data-checked:border-primary has-data-checked:bg-accent has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background has-disabled:cursor-not-allowed",
         className,
       )}
     >
@@ -38,6 +40,7 @@ export function RadioChoice({
         aria-labelledby={labelId}
         aria-describedby={description ? descriptionId : undefined}
         aria-invalid={invalid || undefined}
+        disabled={disabled}
         className="mt-0.5"
       />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">

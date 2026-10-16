@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -28,9 +28,19 @@ import { notify } from "@/lib/notify";
 import { signInHref } from "@/lib/return-path";
 import { ACCOUNT_SECTION_LABEL, ACCOUNT_SECTION_LINKS } from "@/lib/routes";
 
+import { contactOf, type ContactChannel } from "../api/contact-changes";
 import { useRemoveMe, useUpdateMe } from "../api/users";
 import { profileSchema, type ProfileInput, type ProfileValues } from "../schemas/profile-schema";
+import { ContactChangeDialog } from "./contact-change-dialog";
+import {
+  ContactChangeStatus,
+  useContactChangeProgress,
+  type ApplyingChange,
+} from "./contact-change-status";
 import { SaveButton } from "./save-button";
+
+const CONTACT_CHANGE_HELP =
+  "Ao trocar o e-mail ou o celular, enviamos um código para o novo contato. Você sai dos outros aparelhos.";
 
 const NAME_ERRORS: ApiErrorOptions<ProfileInput> = {
   codes: { network: "alert", conflict: "none" },
@@ -49,7 +59,88 @@ function ProfileSkeleton() {
   );
 }
 
-function ProfileData({ me }: { me: Me }) {
+type ContactRowsProps = {
+  me: Me;
+  applying: Readonly<Record<ContactChannel, ApplyingChange | null>>;
+  onChangeContact: (channel: ContactChannel) => void;
+  onRetry: (channel: ContactChannel) => void;
+};
+
+const CHANGE_LABEL: Readonly<Record<ContactChannel, string>> = {
+  email: "Alterar e-mail",
+  phone: "Alterar celular",
+};
+
+function ChangeContactButton({
+  channel,
+  waiting,
+  onChangeContact,
+}: {
+  channel: ContactChannel;
+  waiting: boolean;
+  onChangeContact: (channel: ContactChannel) => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      aria-label={CHANGE_LABEL[channel]}
+      aria-disabled={waiting || undefined}
+      onClick={() => {
+        if (!waiting) onChangeContact(channel);
+      }}
+      className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:h-11"
+    >
+      Alterar
+    </Button>
+  );
+}
+
+function ContactRows({ me, applying, onChangeContact, onRetry }: ContactRowsProps) {
+  const row = (channel: ContactChannel, label: string, value: ReactNode) => {
+    const change = applying[channel];
+    return (
+      <>
+        <LabeledValueList>
+          <LabeledValue
+            label={label}
+            value={value}
+            action={
+              <ChangeContactButton
+                channel={channel}
+                waiting={change !== null && !change.stalled}
+                onChangeContact={onChangeContact}
+              />
+            }
+          />
+        </LabeledValueList>
+        <ContactChangeStatus
+          channel={channel}
+          change={change}
+          current={contactOf(me, channel)}
+          onRetry={() => onRetry(channel)}
+          onRestart={() => onChangeContact(channel)}
+        />
+      </>
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      {row("email", "E-mail", me.email)}
+      {row("phone", "Celular", <span className="tabular-nums">{formatPhone(me.phone)}</span>)}
+      <LabeledValueList>
+        <LabeledValue
+          label={documentTypeLabel(me.document)}
+          value={<span className="tabular-nums">{formatDocument(me.document)}</span>}
+        />
+      </LabeledValueList>
+      <p className="text-sm text-muted-foreground">{CONTACT_CHANGE_HELP}</p>
+    </div>
+  );
+}
+
+function ProfileData({ me, ...contacts }: ContactRowsProps) {
   const queryClient = useQueryClient();
   const update = useUpdateMe();
   const [conflict, setConflict] = useState<string | null>(null);
@@ -102,17 +193,7 @@ function ProfileData({ me }: { me: Me }) {
           <Input {...controlProps} {...field} autoComplete="name" />
         )}
       />
-      <LabeledValueList>
-        <LabeledValue label="E-mail" value={me.email} />
-        <LabeledValue
-          label="Celular"
-          value={<span className="tabular-nums">{formatPhone(me.phone)}</span>}
-        />
-        <LabeledValue
-          label={documentTypeLabel(me.document)}
-          value={<span className="tabular-nums">{formatDocument(me.document)}</span>}
-        />
-      </LabeledValueList>
+      <ContactRows me={me} {...contacts} />
       <SaveButton />
     </Form>
   );
@@ -124,6 +205,14 @@ export function ProfilePage() {
   const remove = useRemoveMe();
   const endSession = useEndSession();
   const [confirming, setConfirming] = useState(false);
+  const progress = useContactChangeProgress();
+  const [changing, setChanging] = useState(false);
+  const [channel, setChannel] = useState<ContactChannel>("email");
+
+  const changeContact = (next: ContactChannel) => {
+    setChannel(next);
+    setChanging(true);
+  };
 
   let content;
   if (me.isPending) {
@@ -137,8 +226,23 @@ export function ProfilePage() {
           <h2 id="seus-dados" className="text-lg font-semibold">
             Seus dados
           </h2>
-          <ProfileData me={me.data} />
+          <ProfileData
+            me={me.data}
+            applying={progress.applying}
+            onChangeContact={changeContact}
+            onRetry={progress.retry}
+          />
+          <p aria-live="polite" className="sr-only">
+            {progress.announcement}
+          </p>
         </section>
+        <ContactChangeDialog
+          channel={channel}
+          current={contactOf(me.data, channel)}
+          open={changing}
+          onOpenChange={setChanging}
+          onConfirmed={(destination) => progress.start(channel, destination)}
+        />
         <Separator />
         <section aria-labelledby="remover-conta" className="flex flex-col gap-4">
           <h2 id="remover-conta" className="text-lg font-semibold">
