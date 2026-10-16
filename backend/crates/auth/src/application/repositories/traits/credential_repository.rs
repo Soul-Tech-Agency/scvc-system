@@ -8,17 +8,19 @@ use uuid::Uuid;
 pub struct CredentialCount {
     pub sessions: i64,
     pub login_codes: i64,
+    pub login_code_attempts: i64,
 }
 
 impl CredentialCount {
     pub fn is_zero(&self) -> bool {
-        self.sessions == 0 && self.login_codes == 0
+        self.sessions == 0 && self.login_codes == 0 && self.login_code_attempts == 0
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StaleBefore {
     pub login_codes: DateTime<Utc>,
+    pub login_code_attempts: DateTime<Utc>,
     pub sessions: DateTime<Utc>,
 }
 

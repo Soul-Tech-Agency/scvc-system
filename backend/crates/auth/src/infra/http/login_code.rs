@@ -137,7 +137,7 @@ pub struct ConfirmedCompanyPurgeBody {
         description = "The e-mail or the phone of the user; the code goes by e-mail to an e-mail and by WhatsApp to a phone"
     ),
     responses(
-        (status = 202, description = "Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact held it back", body = CodeRequestedBody),
+        (status = 202, description = "Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, held it back", body = CodeRequestedBody),
         (status = 400, description = "Malformed request (`bad_request`)", body = ErrorBody),
         (status = 401, description = "A `session` cookie or a key that does not authenticate (`unauthenticated`); a stale cookie is also cleared", body = ErrorBody),
         (status = 403, description = "Sent with the `session` cookie from an `Origin` that is not allowed (`forbidden`)", body = ErrorBody),
@@ -187,7 +187,7 @@ pub async fn register(
         (status = 400, description = "Malformed request, neither or both of `email` and `phone`, or an unknown field (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in with a session (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "The caller is not a user (`forbidden`), or the `Origin` is not allowed (`forbidden`)", body = ErrorBody),
-        (status = 422, description = "A wrong, expired, used, or replaced code, or a contact the code was not sent to (`invalid_code`); five wrong tries invalidate the code. Or not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`)", body = ErrorBody),
+        (status = 422, description = "A wrong, expired, used, or replaced code, or a contact the code was not sent to (`invalid_code`); five wrong tries invalidate the code. Or not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`). Or the user made 20 wrong tries in 24 hours, or got 20 codes in 24 hours and has no code for this contact (`too_many_attempts`)", body = ErrorBody),
         (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -238,7 +238,7 @@ pub async fn confirm_contact_change(
         (status = 400, description = "Malformed request, or an unknown field (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "The caller is not a user (`forbidden`), or the `Origin` is not allowed (`forbidden`)", body = ErrorBody),
-        (status = 422, description = "A wrong, expired, used, or replaced code, or a code of another request, of another user, or of another purpose (`invalid_code`); five wrong tries invalidate the code", body = ErrorBody),
+        (status = 422, description = "A wrong, expired, used, or replaced code, or a code of another request, of another user, or of another purpose (`invalid_code`); five wrong tries invalidate the code. Or the user made 20 wrong tries in 24 hours, or got 20 codes in 24 hours and has no code for this request (`too_many_attempts`)", body = ErrorBody),
         (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

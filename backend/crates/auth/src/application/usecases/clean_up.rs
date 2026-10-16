@@ -10,6 +10,7 @@ use super::require_system;
 use crate::application::repositories::traits::credential_repository::{
     CredentialCount, CredentialRepository, StaleBefore,
 };
+use crate::enterprise::entities::login_code::FAILED_TRY_LIMIT;
 
 const LOGIN_CODE_RETENTION: TimeDelta = TimeDelta::hours(24);
 const SESSION_RETENTION: TimeDelta = TimeDelta::days(30);
@@ -40,6 +41,7 @@ impl CleanUpUseCase {
         let now = Utc::now();
         let before = StaleBefore {
             login_codes: now - LOGIN_CODE_RETENTION,
+            login_code_attempts: now - FAILED_TRY_LIMIT.window,
             sessions: now - SESSION_RETENTION,
         };
 
@@ -52,6 +54,7 @@ impl CleanUpUseCase {
             .after(json!({
                 "sessions": stale.sessions,
                 "login_codes": stale.login_codes,
+                "login_code_attempts": stale.login_code_attempts,
             }));
         self.credential_repository
             .clean_up(&before, &action)
@@ -145,6 +148,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn deletes_code_tries_older_than_24_hours() {
+        let user_id = Uuid::now_v7();
+        let setup = setup(vec![], vec![]);
+        let now = Utc::now();
+        setup.codes.add_failed_tries(
+            user_id,
+            2,
+            now - TimeDelta::hours(24) - TimeDelta::minutes(1),
+        );
+        setup
+            .codes
+            .add_failed_tries(user_id, 1, now - TimeDelta::hours(23));
+
+        let cleaned = CleanUpUseCase::new(setup.credentials.clone())
+            .handle(&Caller::system(None), CleanUpRequest)
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(cleaned.login_code_attempts, 2);
+        let left = setup.codes.tries();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].at, now - TimeDelta::hours(23));
+    }
+
+    #[tokio::test]
+    async fn a_try_outlives_its_deleted_code_and_the_action_counts_only_what_was_deleted() {
+        let old = code_created_hours_ago(25);
+        let setup = setup(vec![old.clone()], vec![]);
+        let now = Utc::now();
+        setup.codes.add_failed_tries(
+            old.user_id(),
+            1,
+            now - TimeDelta::hours(24) - TimeDelta::minutes(1),
+        );
+        setup.codes.add_failed_tries(
+            old.user_id(),
+            1,
+            now - TimeDelta::hours(24) + TimeDelta::minutes(5),
+        );
+
+        CleanUpUseCase::new(setup.credentials.clone())
+            .handle(&Caller::system(None), CleanUpRequest)
+            .await
+            .unwrap();
+
+        assert!(setup.codes.all().is_empty());
+        assert_eq!(setup.codes.tries().len(), 1);
+        assert_eq!(
+            setup.credentials.actions()[0].after,
+            Some(json!({ "sessions": 0, "login_codes": 1, "login_code_attempts": 1 }))
+        );
+    }
+
+    #[tokio::test]
     async fn deletes_sessions_ended_or_expired_more_than_30_days_ago() {
         let ended_long_ago = session(40, Some(31));
         let ended_recently = session(40, Some(29));
@@ -190,7 +248,7 @@ mod tests {
         assert_eq!(actions[0].action, "auth.clean_up");
         assert_eq!(
             actions[0].after,
-            Some(json!({ "sessions": 1, "login_codes": 1 }))
+            Some(json!({ "sessions": 1, "login_codes": 1, "login_code_attempts": 0 }))
         );
     }
 

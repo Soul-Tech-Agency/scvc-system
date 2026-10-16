@@ -8,14 +8,24 @@ use shared_kernel::value_objects::LoginCodePurpose;
 use uuid::Uuid;
 
 use super::Inbox;
-use crate::application::repositories::traits::login_code_repository::{Issue, LoginCodeRepository};
-use crate::enterprise::entities::login_code::{
-    LoginCode, LoginCodeRecord, MAX_ATTEMPTS, SendLimit,
+use crate::application::repositories::traits::login_code_repository::{
+    Attempt, Issue, LoginCodeRepository,
 };
+use crate::enterprise::entities::login_code::{
+    FAILED_TRY_LIMIT, LimitScope, LoginCode, LoginCodeRecord, MAX_ATTEMPTS, SendLimit,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CodeTry {
+    pub user_id: Uuid,
+    pub login_code_id: Uuid,
+    pub at: DateTime<Utc>,
+}
 
 #[derive(Default)]
 pub struct FakeLoginCodeRepository {
     codes: Mutex<Vec<LoginCode>>,
+    tries: Mutex<Vec<CodeTry>>,
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
     inbox: Inbox,
@@ -35,6 +45,39 @@ impl FakeLoginCodeRepository {
 
     pub fn stored(&self, id: Uuid) -> Option<LoginCode> {
         self.all().into_iter().find(|code| code.id() == id)
+    }
+
+    pub fn tries(&self) -> Vec<CodeTry> {
+        self.tries.lock().unwrap().clone()
+    }
+
+    pub fn add_failed_tries(&self, user_id: Uuid, count: usize, at: DateTime<Utc>) {
+        self.tries
+            .lock()
+            .unwrap()
+            .extend((0..count).map(|_| CodeTry {
+                user_id,
+                login_code_id: Uuid::now_v7(),
+                at,
+            }));
+    }
+
+    pub fn remove_tries_where(&self, condition: impl Fn(&CodeTry) -> bool) -> i64 {
+        let mut tries = self.tries.lock().unwrap();
+        let before = tries.len();
+        tries.retain(|code_try| !condition(code_try));
+        (before - tries.len()) as i64
+    }
+
+    fn failed_tries(&self, user_id: Uuid, now: DateTime<Utc>) -> i64 {
+        self.tries
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|code_try| {
+                code_try.user_id == user_id && code_try.at > now - FAILED_TRY_LIMIT.window
+            })
+            .count() as i64
     }
 
     pub fn actions(&self) -> Vec<ActionPerformed> {
@@ -76,6 +119,10 @@ impl FakeLoginCodeRepository {
             return false;
         };
         *stored = used;
+        self.tries
+            .lock()
+            .unwrap()
+            .retain(|code_try| code_try.login_code_id != code.id());
         true
     }
 
@@ -143,12 +190,19 @@ impl LoginCodeRepository for FakeLoginCodeRepository {
         }
 
         let mut codes = self.codes.lock().unwrap();
+        if self.failed_tries(code.user_id(), Utc::now()) >= FAILED_TRY_LIMIT.max {
+            return Ok(Issue::Limited);
+        }
         let limited = limits.iter().any(|limit| {
             let since = code.created_at() - limit.window;
             let sent = codes
                 .iter()
                 .filter(|stored| {
-                    stored.destination() == code.destination() && stored.created_at() > since
+                    let same = match limit.scope {
+                        LimitScope::Destination => stored.destination() == code.destination(),
+                        LimitScope::User => stored.user_id() == code.user_id(),
+                    };
+                    same && stored.created_at() > since
                 })
                 .count() as i64;
             sent >= limit.max
@@ -169,17 +223,46 @@ impl LoginCodeRepository for FakeLoginCodeRepository {
         &self,
         code: &LoginCode,
         action: &ActionPerformed,
-    ) -> Result<bool, RepositoryError> {
+    ) -> Result<Attempt, RepositoryError> {
+        let now = Utc::now();
         let mut codes = self.codes.lock().unwrap();
-        let Some(stored) = codes.iter_mut().find(|stored| stored.id() == code.id()) else {
-            return Ok(false);
-        };
-        if !stored.take_try(Utc::now()) {
-            return Ok(false);
+        if self.failed_tries(code.user_id(), now) >= FAILED_TRY_LIMIT.max {
+            return Ok(Attempt::Capped);
         }
+        let Some(stored) = codes.iter_mut().find(|stored| stored.id() == code.id()) else {
+            return Ok(Attempt::Refused);
+        };
+        if !stored.take_try(now) {
+            return Ok(Attempt::Refused);
+        }
+        self.tries.lock().unwrap().push(CodeTry {
+            user_id: stored.user_id(),
+            login_code_id: stored.id(),
+            at: now,
+        });
         drop(codes);
         self.record(action, &[]);
-        Ok(true)
+        Ok(Attempt::Counted)
+    }
+
+    async fn capped(&self, user_id: Uuid, limits: &[SendLimit]) -> Result<bool, RepositoryError> {
+        let now = Utc::now();
+        if self.failed_tries(user_id, now) >= FAILED_TRY_LIMIT.max {
+            return Ok(true);
+        }
+        let codes = self.all();
+        Ok(limits
+            .iter()
+            .filter(|limit| limit.scope == LimitScope::User)
+            .any(|limit| {
+                codes
+                    .iter()
+                    .filter(|code| {
+                        code.user_id() == user_id && code.created_at() > now - limit.window
+                    })
+                    .count() as i64
+                    >= limit.max
+            }))
     }
 
     async fn confirm(

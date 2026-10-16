@@ -9,12 +9,12 @@ use chrono::{DateTime, Utc};
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry, LoginCodeRequested};
 use shared_kernel::value_objects::{Channel, LoginCodePurpose};
-use shared_kernel::{Caller, UseCaseError};
+use shared_kernel::{Caller, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::random_code;
 use crate::application::repositories::traits::login_code_repository::{Issue, LoginCodeRepository};
-use crate::enterprise::entities::login_code::{LoginCode, SEND_LIMITS};
+use crate::enterprise::entities::login_code::{LoginCode, SEND_LIMITS, invalid_code};
 use crate::enterprise::value_objects::login_code::code::Code;
 use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
 
@@ -24,6 +24,22 @@ pub const PERSONAL_FIELDS: [&str; 1] = ["/destination"];
 pub struct IssuedCode {
     pub login_code: LoginCode,
     pub code: Code,
+}
+
+pub fn too_many_attempts() -> UseCaseError {
+    DomainError::Rule {
+        code: "too_many_attempts",
+        message: "Muitas tentativas. Tente de novo mais tarde.".to_string(),
+    }
+    .into()
+}
+
+async fn without_code(repository: &dyn LoginCodeRepository, user_id: Uuid) -> UseCaseError {
+    match repository.capped(user_id, &SEND_LIMITS).await {
+        Ok(true) => too_many_attempts(),
+        Ok(false) => invalid_code().into(),
+        Err(error) => error.into(),
+    }
 }
 
 pub fn login_code_json(code: &LoginCode) -> serde_json::Value {
@@ -122,6 +138,17 @@ mod tests {
                 json.pointer(pointer).is_some_and(|value| value.is_string()),
                 "{pointer}"
             );
+        }
+    }
+
+    #[test]
+    fn too_many_attempts_is_a_rule_with_a_pt_br_message() {
+        match too_many_attempts() {
+            UseCaseError::Domain(DomainError::Rule { code, message }) => {
+                assert_eq!(code, "too_many_attempts");
+                assert_eq!(message, "Muitas tentativas. Tente de novo mais tarde.");
+            }
+            other => panic!("expected a rule, got {other:?}"),
         }
     }
 

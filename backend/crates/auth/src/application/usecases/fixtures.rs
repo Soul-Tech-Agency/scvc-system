@@ -2,12 +2,14 @@ use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use shared_kernel::value_objects::{Email, Permission, Phone};
+use chrono::{TimeDelta, Utc};
+use shared_kernel::value_objects::{Channel, Email, LoginCodePurpose, Permission, Phone};
 use shared_kernel::{Actor, Caller, CallerKind};
 use uuid::Uuid;
 
 use crate::application::ports::user_directory::DirectoryUser;
 use crate::enterprise::entities::integration_key::IntegrationKey;
+use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
 use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
 use crate::enterprise::value_objects::secret::Secret;
 
@@ -35,6 +37,24 @@ pub fn permissions(values: &[&str]) -> BTreeSet<Permission> {
 
 pub fn code_secret() -> CodeSecret {
     CodeSecret::new(&[7; 32]).unwrap()
+}
+
+pub fn sent_hours_ago(user_id: Uuid, hours: i64) -> LoginCode {
+    let created_at = Utc::now() - TimeDelta::hours(hours);
+    LoginCode::restore(LoginCodeRecord {
+        id: Uuid::now_v7(),
+        user_id,
+        purpose: LoginCodePurpose::Login,
+        purge_request_id: None,
+        channel: Channel::Email,
+        destination: format!("{}@example.com", Uuid::now_v7()),
+        code_hash: "hash".to_string(),
+        attempts: 0,
+        expires_at: created_at + TimeDelta::minutes(10),
+        used_at: None,
+        created_at,
+    })
+    .unwrap()
 }
 
 pub fn secret(byte: u8) -> Secret {

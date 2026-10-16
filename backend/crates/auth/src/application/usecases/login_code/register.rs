@@ -74,7 +74,7 @@ impl RegisterLoginCodeUseCase {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeDelta;
+    use chrono::{TimeDelta, Utc};
     use shared_kernel::DomainError;
     use shared_kernel::events::LoginCodeRequested;
     use shared_kernel::value_objects::Channel;
@@ -83,8 +83,10 @@ mod tests {
     use crate::application::ports::fakes::user_directory::FakeUserDirectory;
     use crate::application::ports::user_directory::DirectoryUser;
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
-    use crate::application::usecases::fixtures::{ana, anonymous, code_secret, directory_user};
-    use crate::enterprise::entities::login_code::LoginCode;
+    use crate::application::usecases::fixtures::{
+        ana, anonymous, code_secret, directory_user, sent_hours_ago,
+    };
+    use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
 
     fn usecase(
         repository: &Arc<FakeLoginCodeRepository>,
@@ -401,6 +403,129 @@ mod tests {
         assert!(repository.actions().is_empty());
         assert!(repository.events().is_empty());
         assert_eq!(repository.all().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_21st_code_for_a_user_in_24_hours_sends_nothing_whatever_the_destination() {
+        let user = ana();
+        let repository = Arc::new(FakeLoginCodeRepository::with(
+            (1..=20)
+                .map(|hours| sent_hours_ago(user.id, hours))
+                .collect(),
+        ));
+
+        let response = usecase(&repository, vec![user])
+            .handle(&anonymous(), request("ana@example.com"))
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert_eq!(repository.all().len(), 20);
+        assert!(repository.actions().is_empty());
+        assert!(repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn codes_of_every_purpose_and_destination_count_towards_the_user_limit() {
+        let user = ana();
+        let purposes = [
+            LoginCodePurpose::SignUp,
+            LoginCodePurpose::Login,
+            LoginCodePurpose::ContactChange,
+            LoginCodePurpose::CompanyPurge,
+        ];
+        let sent: Vec<LoginCode> = (1..=20)
+            .map(|hours| {
+                let base = sent_hours_ago(user.id, hours);
+                let purpose = purposes[(hours % 4) as usize];
+                LoginCode::restore(LoginCodeRecord {
+                    id: base.id(),
+                    user_id: base.user_id(),
+                    purpose,
+                    purge_request_id: (purpose == LoginCodePurpose::CompanyPurge)
+                        .then(uuid::Uuid::now_v7),
+                    channel: if hours % 2 == 0 {
+                        Channel::Email
+                    } else {
+                        Channel::WhatsApp
+                    },
+                    destination: format!("destination-{hours}"),
+                    code_hash: base.code_hash().to_string(),
+                    attempts: 0,
+                    expires_at: base.expires_at(),
+                    used_at: None,
+                    created_at: base.created_at(),
+                })
+                .unwrap()
+            })
+            .collect();
+        let repository = Arc::new(FakeLoginCodeRepository::with(sent));
+
+        let response = usecase(&repository, vec![user])
+            .handle(&anonymous(), request("ana@example.com"))
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert_eq!(repository.all().len(), 20);
+    }
+
+    #[tokio::test]
+    async fn a_user_at_the_limit_gets_the_same_response_as_an_unknown_contact() {
+        let user = ana();
+        let repository = Arc::new(FakeLoginCodeRepository::with(
+            (1..=20)
+                .map(|hours| sent_hours_ago(user.id, hours))
+                .collect(),
+        ));
+        let usecase = usecase(&repository, vec![user]);
+
+        let capped = usecase
+            .handle(&anonymous(), request("ana@example.com"))
+            .await
+            .unwrap();
+        let unknown = usecase
+            .handle(&anonymous(), request("ninguem@example.com"))
+            .await
+            .unwrap();
+
+        assert!(capped.data.is_none());
+        assert!(unknown.data.is_none());
+        assert!(repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_user_at_the_failed_try_cap_is_sent_no_code() {
+        let user = ana();
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        repository.add_failed_tries(user.id, 20, Utc::now() - TimeDelta::hours(1));
+
+        let response = usecase(&repository, vec![user])
+            .handle(&anonymous(), request("ana@example.com"))
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert!(repository.all().is_empty());
+        assert!(repository.actions().is_empty());
+        assert!(repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_user_limit_has_room_again_once_a_code_is_older_than_24_hours() {
+        let user = ana();
+        let mut sent: Vec<LoginCode> = (1..=19)
+            .map(|hours| sent_hours_ago(user.id, hours))
+            .collect();
+        sent.push(sent_hours_ago(user.id, 25));
+        let repository = Arc::new(FakeLoginCodeRepository::with(sent));
+
+        let response = usecase(&repository, vec![user])
+            .handle(&anonymous(), request("ana@example.com"))
+            .await
+            .unwrap();
+
+        assert!(response.data.is_some());
     }
 
     #[tokio::test]

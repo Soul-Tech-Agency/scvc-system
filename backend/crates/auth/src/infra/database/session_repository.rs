@@ -5,6 +5,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError, inbox, outbox};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::login_code_repository::forget_tries;
 use super::{INBOX, corrupt};
 use crate::application::repositories::traits::session_repository::SessionRepository;
 use crate::enterprise::entities::login_code::{LoginCode, MAX_ATTEMPTS};
@@ -150,6 +151,7 @@ impl SessionRepository for PgSessionRepository {
         if used.rows_affected() != 1 {
             return Ok(false);
         }
+        forget_tries(&mut tx, used_code).await?;
 
         sqlx::query(
             "INSERT INTO auth.sessions
@@ -193,6 +195,7 @@ impl SessionRepository for PgSessionRepository {
         if used.rows_affected() != 1 {
             return Ok(false);
         }
+        forget_tries(&mut tx, used_code).await?;
 
         sqlx::query(
             "UPDATE auth.sessions SET ended_at = $3
@@ -275,7 +278,9 @@ mod tests {
     use shared_kernel::value_objects::{Channel, LoginCodePurpose};
 
     use super::*;
-    use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
+    use crate::application::repositories::traits::login_code_repository::{
+        Attempt, LoginCodeRepository,
+    };
     use crate::enterprise::entities::login_code::SEND_LIMITS;
     use crate::enterprise::value_objects::login_code::code::Code;
     use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
@@ -601,11 +606,12 @@ mod tests {
         let user_id = Uuid::now_v7();
         let mut read_early = issued_code(&pool, user_id).await;
         for _ in 0..MAX_ATTEMPTS {
-            assert!(
+            assert_eq!(
                 codes
                     .record_attempt(&read_early, &action(read_early.id()))
                     .await
-                    .unwrap()
+                    .unwrap(),
+                Attempt::Counted
             );
         }
         assert!(read_early.take_try(Utc::now()));
@@ -615,7 +621,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(!counted);
+        assert_eq!(counted, Attempt::Refused);
         assert!(
             repository
                 .all_active(user_id, Utc::now())
@@ -630,6 +636,110 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(used_at, None);
+    }
+
+    async fn tries_of(pool: &PgPool, user_id: Uuid) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM auth.login_code_attempts WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn opening_a_session_forgets_every_try_of_the_code(pool: PgPool) {
+        migrate(&pool).await;
+        let codes = PgLoginCodeRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        let mut code = issued_code(&pool, user_id).await;
+        for _ in 0..2 {
+            assert_eq!(
+                codes
+                    .record_attempt(&code, &action(code.id()))
+                    .await
+                    .unwrap(),
+                Attempt::Counted
+            );
+        }
+        accept(&mut code);
+        let session = session_of(user_id);
+
+        assert!(
+            PgSessionRepository::new(pool.clone())
+                .open(&session, &code, &action(session.id()), &[])
+                .await
+                .unwrap()
+        );
+
+        assert_eq!(tries_of(&pool, user_id).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_logins_at_once_with_the_right_code_leave_no_try(pool: PgPool) {
+        migrate(&pool).await;
+        let codes = std::sync::Arc::new(PgLoginCodeRepository::new(pool.clone()));
+        let repository = std::sync::Arc::new(PgSessionRepository::new(pool.clone()));
+        let user_id = Uuid::now_v7();
+        let code = issued_code(&pool, user_id).await;
+
+        let tasks: Vec<_> = (0..2)
+            .map(|_| {
+                let (codes, repository) = (codes.clone(), repository.clone());
+                let mut submitted = code.clone();
+                tokio::spawn(async move {
+                    if codes
+                        .record_attempt(&submitted, &action(submitted.id()))
+                        .await
+                        .unwrap()
+                        != Attempt::Counted
+                    {
+                        return false;
+                    }
+                    accept(&mut submitted);
+                    let session = session_of(user_id);
+                    repository
+                        .open(&session, &submitted, &action(session.id()), &[])
+                        .await
+                        .unwrap()
+                })
+            })
+            .collect();
+        let mut opened = 0;
+        for task in tasks {
+            if task.await.unwrap() {
+                opened += 1;
+            }
+        }
+
+        assert_eq!(opened, 1);
+        assert_eq!(tries_of(&pool, user_id).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn confirming_a_contact_change_forgets_every_try_of_the_code(pool: PgPool) {
+        migrate(&pool).await;
+        let codes = PgLoginCodeRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        let mut code = issued_code(&pool, user_id).await;
+        for _ in 0..2 {
+            assert_eq!(
+                codes
+                    .record_attempt(&code, &action(code.id()))
+                    .await
+                    .unwrap(),
+                Attempt::Counted
+            );
+        }
+        accept(&mut code);
+
+        assert!(
+            PgSessionRepository::new(pool.clone())
+                .confirm_contact_change(&code, Uuid::now_v7(), Utc::now(), &action(code.id()), &[])
+                .await
+                .unwrap()
+        );
+
+        assert_eq!(tries_of(&pool, user_id).await, 0);
     }
 
     #[sqlx::test(migrations = false)]

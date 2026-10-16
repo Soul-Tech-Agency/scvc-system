@@ -7,7 +7,9 @@ use shared_kernel::{Caller, UseCaseError};
 
 use super::{PERSONAL_FIELDS, session_json};
 use crate::application::ports::user_directory::UserDirectory;
-use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
+use crate::application::repositories::traits::login_code_repository::{
+    Attempt, LoginCodeRepository,
+};
 use crate::application::repositories::traits::session_repository::SessionRepository;
 use crate::application::usecases::login_code;
 use crate::application::usecases::random_secret;
@@ -83,10 +85,11 @@ impl RegisterSessionUseCase {
                 .after(login_code::login_code_json(&code))
                 .personal_fields(login_code::PERSONAL_FIELDS)
                 .subject_ids([user.id]);
-        if !self
+        if self
             .login_code_repository
             .record_attempt(&code, &action)
             .await?
+            != Attempt::Counted
             || !code.confirm(&self.code_secret, &request.code, now)
         {
             return Err(invalid_code().into());
@@ -335,6 +338,173 @@ mod tests {
         assert_eq!(actions[0].subject_ids, [user.id]);
     }
 
+    #[tokio::test]
+    async fn the_21st_wrong_try_in_24_hours_is_refused_even_with_the_right_code() {
+        let user = ana();
+        let code = code_for(&user, LoginCodePurpose::Login, "123456");
+        let setup = setup(vec![user.clone()], vec![code.clone()]);
+        setup
+            .codes
+            .add_failed_tries(user.id, 20, Utc::now() - TimeDelta::hours(23));
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@example.com", "123456"))
+                .await,
+        );
+
+        let stored = setup.codes.stored(code.id()).unwrap();
+        assert_eq!(stored.attempts(), 0);
+        assert_eq!(stored.used_at(), None);
+        assert_eq!(setup.codes.tries().len(), 20);
+        assert!(setup.codes.actions().is_empty());
+        assert!(setup.sessions.all().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_20th_wrong_try_in_24_hours_is_still_compared_and_counted() {
+        let user = ana();
+        let code = code_for(&user, LoginCodePurpose::Login, "123456");
+        let setup = setup(vec![user.clone()], vec![code.clone()]);
+        setup
+            .codes
+            .add_failed_tries(user.id, 19, Utc::now() - TimeDelta::hours(1));
+
+        assert!(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@example.com", "123456"))
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_capped_login_answers_exactly_like_a_wrong_code() {
+        let capped_user = ana();
+        let other = directory_user("bia@example.com", "+5514988888888", true);
+        let setup = setup(
+            vec![capped_user.clone(), other.clone()],
+            vec![
+                code_for(&capped_user, LoginCodePurpose::Login, "123456"),
+                code_for(&other, LoginCodePurpose::Login, "123456"),
+            ],
+        );
+        setup
+            .codes
+            .add_failed_tries(capped_user.id, 20, Utc::now() - TimeDelta::minutes(5));
+
+        let capped = setup
+            .usecase
+            .handle(&anonymous(), request("ana@example.com", "123456"))
+            .await
+            .err()
+            .unwrap();
+        let wrong = setup
+            .usecase
+            .handle(&anonymous(), request("bia@example.com", "000000"))
+            .await
+            .err()
+            .unwrap();
+
+        match (capped, wrong) {
+            (
+                UseCaseError::Domain(DomainError::Rule {
+                    code: capped_code,
+                    message: capped_message,
+                }),
+                UseCaseError::Domain(DomainError::Rule {
+                    code: wrong_code,
+                    message: wrong_message,
+                }),
+            ) => {
+                assert_eq!(capped_code, wrong_code);
+                assert_eq!(capped_message, wrong_message);
+            }
+            other => panic!("expected two rules, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_wrong_try_older_than_24_hours_no_longer_counts() {
+        let user = ana();
+        let setup = setup(
+            vec![user.clone()],
+            vec![code_for(&user, LoginCodePurpose::Login, "123456")],
+        );
+        let now = Utc::now();
+        setup
+            .codes
+            .add_failed_tries(user.id, 19, now - TimeDelta::hours(1));
+        setup.codes.add_failed_tries(
+            user.id,
+            1,
+            now - TimeDelta::hours(24) - TimeDelta::seconds(1),
+        );
+
+        assert!(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@example.com", "123456"))
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn logging_in_forgets_every_try_of_that_code_and_keeps_the_others() {
+        let user = ana();
+        let code = code_for(&user, LoginCodePurpose::Login, "123456");
+        let setup = setup(vec![user.clone()], vec![code.clone()]);
+        setup
+            .codes
+            .add_failed_tries(user.id, 1, Utc::now() - TimeDelta::hours(1));
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@example.com", "000000"))
+                .await,
+        );
+
+        setup
+            .usecase
+            .handle(&anonymous(), request("ana@example.com", "123456"))
+            .await
+            .unwrap();
+
+        let tries = setup.codes.tries();
+        assert_eq!(tries.len(), 1);
+        assert_eq!(tries[0].user_id, user.id);
+        assert_ne!(tries[0].login_code_id, code.id());
+    }
+
+    #[tokio::test]
+    async fn wrong_tries_on_other_codes_of_the_user_add_up_to_the_cap() {
+        let user = ana();
+        let setup = setup(
+            vec![user.clone()],
+            vec![code_for(&user, LoginCodePurpose::Login, "123456")],
+        );
+        setup
+            .codes
+            .add_failed_tries(user.id, 19, Utc::now() - TimeDelta::hours(2));
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@example.com", "000000"))
+                .await,
+        );
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(&anonymous(), request("ana@example.com", "123456"))
+                .await,
+        );
+        assert!(setup.sessions.all().is_empty());
+    }
+
     struct ReadEarly {
         code: LoginCode,
         counted: Arc<FakeLoginCodeRepository>,
@@ -380,8 +550,16 @@ mod tests {
             &self,
             code: &LoginCode,
             action: &ActionPerformed,
-        ) -> Result<bool, shared_kernel::RepositoryError> {
+        ) -> Result<Attempt, shared_kernel::RepositoryError> {
             self.counted.record_attempt(code, action).await
+        }
+
+        async fn capped(
+            &self,
+            user_id: Uuid,
+            limits: &[crate::enterprise::entities::login_code::SendLimit],
+        ) -> Result<bool, shared_kernel::RepositoryError> {
+            self.counted.capped(user_id, limits).await
         }
 
         async fn confirm(

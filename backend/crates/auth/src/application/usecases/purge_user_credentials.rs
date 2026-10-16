@@ -52,6 +52,7 @@ impl PurgeUserCredentialsUseCase {
             .after(json!({
                 "sessions": count.sessions,
                 "login_codes": count.login_codes,
+                "login_code_attempts": count.login_code_attempts,
             }))
             .subject_ids([request.user_id]);
         let purged = self
@@ -104,13 +105,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deletes_the_sessions_and_codes_of_the_purged_user_only() {
+    async fn deletes_the_sessions_codes_and_tries_of_the_purged_user_only() {
         let user_id = Uuid::now_v7();
         let stranger = Uuid::now_v7();
         let codes = Arc::new(FakeLoginCodeRepository::with(vec![
             code_of(user_id),
             code_of(stranger),
         ]));
+        codes.add_failed_tries(user_id, 3, chrono::Utc::now());
+        codes.add_failed_tries(stranger, 1, chrono::Utc::now());
         let sessions = Arc::new(FakeSessionRepository::with(vec![
             session_of(user_id),
             session_of(user_id),
@@ -133,7 +136,8 @@ mod tests {
             purged,
             CredentialCount {
                 sessions: 2,
-                login_codes: 1
+                login_codes: 1,
+                login_code_attempts: 3
             }
         );
         assert!(
@@ -143,15 +147,52 @@ mod tests {
                 .all(|session| session.user_id() == stranger)
         );
         assert!(codes.all().iter().all(|code| code.user_id() == stranger));
+        assert!(
+            codes
+                .tries()
+                .iter()
+                .all(|code_try| code_try.user_id == stranger)
+        );
         assert!(credentials.inbox_contains(&inbox));
         let action = &credentials.actions()[0];
         assert_eq!(action.action, "auth.user_purged");
         assert_eq!(action.entity_id, user_id);
         assert_eq!(
             action.after,
-            Some(json!({ "sessions": 2, "login_codes": 1 }))
+            Some(json!({ "sessions": 2, "login_codes": 1, "login_code_attempts": 3 }))
         );
         assert_eq!(action.subject_ids, [user_id]);
+    }
+
+    #[tokio::test]
+    async fn purges_a_user_who_has_only_tries_left_and_audits_their_count() {
+        let user_id = Uuid::now_v7();
+        let codes = Arc::new(FakeLoginCodeRepository::default());
+        codes.add_failed_tries(user_id, 2, chrono::Utc::now());
+        let credentials = Arc::new(FakeCredentialRepository::new(
+            Arc::new(FakeSessionRepository::default()),
+            codes.clone(),
+        ));
+
+        let purged = PurgeUserCredentialsUseCase::new(credentials.clone())
+            .handle(&Caller::system(None), request(user_id))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(
+            purged,
+            CredentialCount {
+                sessions: 0,
+                login_codes: 0,
+                login_code_attempts: 2
+            }
+        );
+        assert!(codes.tries().is_empty());
+        assert_eq!(
+            credentials.actions()[0].after,
+            Some(json!({ "sessions": 0, "login_codes": 0, "login_code_attempts": 2 }))
+        );
     }
 
     #[tokio::test]

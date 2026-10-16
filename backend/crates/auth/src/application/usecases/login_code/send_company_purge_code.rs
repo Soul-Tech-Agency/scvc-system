@@ -76,7 +76,7 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
-    use crate::application::usecases::fixtures::code_secret;
+    use crate::application::usecases::fixtures::{code_secret, sent_hours_ago};
     use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
 
     fn request(user_id: Uuid, channel: Channel, destination: &str) -> SendCompanyPurgeCodeRequest {
@@ -325,6 +325,49 @@ mod tests {
         assert!(response.data.is_none());
         assert_eq!(repository.all().len(), 5);
         assert!(repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_user_at_the_failed_try_cap_is_not_sent_a_code_and_the_inbox_entry_is_recorded() {
+        let user_id = Uuid::now_v7();
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        repository.add_failed_tries(user_id, 20, Utc::now() - TimeDelta::hours(1));
+        let limited = request(user_id, Channel::Email, "ana@example.com");
+        let inbox = limited.inbox;
+
+        let response = usecase(&repository)
+            .handle(&Caller::system(None), limited)
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert!(repository.all().is_empty());
+        assert!(repository.events().is_empty());
+        assert!(repository.actions().is_empty());
+        assert!(repository.inbox_contains(&inbox));
+    }
+
+    #[tokio::test]
+    async fn the_21st_code_for_a_user_in_24_hours_is_not_sent_and_records_the_inbox_entry() {
+        let user_id = Uuid::now_v7();
+        let repository = Arc::new(FakeLoginCodeRepository::with(
+            (1..=20)
+                .map(|hours| sent_hours_ago(user_id, hours))
+                .collect(),
+        ));
+        let limited = request(user_id, Channel::Email, "ana@example.com");
+        let inbox = limited.inbox;
+
+        let response = usecase(&repository)
+            .handle(&Caller::system(None), limited)
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert_eq!(repository.all().len(), 20);
+        assert!(repository.events().is_empty());
+        assert!(repository.actions().is_empty());
+        assert!(repository.inbox_contains(&inbox));
     }
 
     #[tokio::test]

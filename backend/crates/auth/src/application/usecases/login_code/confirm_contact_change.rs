@@ -6,8 +6,10 @@ use shared_kernel::value_objects::{Email, LoginCodePurpose, Phone};
 use shared_kernel::{Caller, UseCaseError};
 use uuid::Uuid;
 
-use super::{PERSONAL_FIELDS, login_code_json};
-use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
+use super::{PERSONAL_FIELDS, login_code_json, too_many_attempts, without_code};
+use crate::application::repositories::traits::login_code_repository::{
+    Attempt, LoginCodeRepository,
+};
 use crate::application::repositories::traits::session_repository::SessionRepository;
 use crate::enterprise::entities::login_code::{LoginCode, invalid_code};
 use crate::enterprise::value_objects::contact::Contact;
@@ -60,7 +62,7 @@ impl ConfirmContactChangeUseCase {
         };
         let now = Utc::now();
 
-        let mut code = self
+        let Some(mut code) = self
             .login_code_repository
             .latest(user_id, &[LoginCodePurpose::ContactChange])
             .await?
@@ -70,7 +72,9 @@ impl ConfirmContactChangeUseCase {
             .filter(|code| {
                 code.channel() == contact.channel() && code.destination() == contact.as_str()
             })
-            .ok_or_else(invalid_code)?;
+        else {
+            return Err(without_code(self.login_code_repository.as_ref(), user_id).await);
+        };
 
         if !code.take_try(now) {
             return Err(invalid_code().into());
@@ -80,12 +84,16 @@ impl ConfirmContactChangeUseCase {
                 .after(login_code_json(&code))
                 .personal_fields(PERSONAL_FIELDS)
                 .subject_ids([user_id]);
-        if !self
+        match self
             .login_code_repository
             .record_attempt(&code, &attempt)
             .await?
-            || !code.confirm(&self.code_secret, &request.code, now)
         {
+            Attempt::Counted => {}
+            Attempt::Capped => return Err(too_many_attempts()),
+            Attempt::Refused => return Err(invalid_code().into()),
+        }
+        if !code.confirm(&self.code_secret, &request.code, now) {
             return Err(invalid_code().into());
         }
 
@@ -127,7 +135,7 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
     use crate::application::repositories::fakes::session_repository::FakeSessionRepository;
-    use crate::application::usecases::fixtures::{code_secret, user_caller};
+    use crate::application::usecases::fixtures::{code_secret, sent_hours_ago, user_caller};
     use crate::application::usecases::session::list::tests::session_of;
     use crate::enterprise::entities::login_code::LoginCodeRecord;
     use crate::enterprise::entities::session::Session;
@@ -219,6 +227,227 @@ mod tests {
             Err(other) => panic!("expected invalid_code, got {other:?}"),
             Ok(_) => panic!("expected invalid_code, got a confirmation"),
         }
+    }
+
+    fn assert_too_many_attempts(result: Result<ConfirmContactChangeResponse, UseCaseError>) {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                assert_eq!(code, "too_many_attempts");
+                assert_eq!(message, "Muitas tentativas. Tente de novo mais tarde.");
+            }
+            Err(other) => panic!("expected too_many_attempts, got {other:?}"),
+            Ok(_) => panic!("expected too_many_attempts, got a confirmation"),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_21st_wrong_try_in_24_hours_gets_too_many_attempts_even_with_the_right_code() {
+        let user_id = Uuid::now_v7();
+        let current = session_of(user_id);
+        let code = email_code(user_id, "nova@example.com", "123456");
+        let setup = setup(vec![code.clone()], vec![current.clone()]);
+        setup
+            .codes
+            .add_failed_tries(user_id, 20, Utc::now() - TimeDelta::hours(23));
+
+        assert_too_many_attempts(
+            setup
+                .usecase
+                .handle(
+                    &user_caller(user_id),
+                    email("nova@example.com", "123456", &current),
+                )
+                .await,
+        );
+
+        let stored = setup.codes.stored(code.id()).unwrap();
+        assert_eq!((stored.attempts(), stored.used_at()), (0, None));
+        assert!(setup.sessions.events().is_empty());
+        assert!(setup.codes.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_capped_user_without_a_matching_code_gets_too_many_attempts() {
+        let user_id = Uuid::now_v7();
+        let current = session_of(user_id);
+        let setup = setup(
+            vec![email_code(user_id, "nova@example.com", "123456")],
+            vec![current.clone()],
+        );
+        setup
+            .codes
+            .add_failed_tries(user_id, 20, Utc::now() - TimeDelta::hours(1));
+
+        assert_too_many_attempts(
+            setup
+                .usecase
+                .handle(
+                    &user_caller(user_id),
+                    email("outra@example.com", "123456", &current),
+                )
+                .await,
+        );
+    }
+
+    #[tokio::test]
+    async fn the_cap_lifts_once_the_wrong_tries_are_older_than_24_hours() {
+        let user_id = Uuid::now_v7();
+        let current = session_of(user_id);
+        let setup = setup(
+            vec![email_code(user_id, "nova@example.com", "123456")],
+            vec![current.clone()],
+        );
+        let now = Utc::now();
+        setup
+            .codes
+            .add_failed_tries(user_id, 19, now - TimeDelta::hours(12));
+        setup.codes.add_failed_tries(
+            user_id,
+            1,
+            now - TimeDelta::hours(24) - TimeDelta::seconds(1),
+        );
+
+        assert!(
+            setup
+                .usecase
+                .handle(
+                    &user_caller(user_id),
+                    email("nova@example.com", "123456", &current),
+                )
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_user_at_the_send_cap_without_a_code_for_the_contact_gets_too_many_attempts() {
+        let user_id = Uuid::now_v7();
+        let current = session_of(user_id);
+        let setup = setup(
+            (1..=20)
+                .map(|hours| sent_hours_ago(user_id, hours))
+                .collect(),
+            vec![current.clone()],
+        );
+
+        assert_too_many_attempts(
+            setup
+                .usecase
+                .handle(
+                    &user_caller(user_id),
+                    email("nova@example.com", "123456", &current),
+                )
+                .await,
+        );
+    }
+
+    #[tokio::test]
+    async fn the_send_cap_does_not_block_a_code_sent_before_it() {
+        let user_id = Uuid::now_v7();
+        let current = session_of(user_id);
+        let mut codes: Vec<LoginCode> = (1..=19)
+            .map(|hours| sent_hours_ago(user_id, hours))
+            .collect();
+        codes.push(email_code(user_id, "nova@example.com", "123456"));
+        let setup = setup(codes, vec![current.clone()]);
+
+        assert!(
+            setup
+                .usecase
+                .handle(
+                    &user_caller(user_id),
+                    email("nova@example.com", "123456", &current),
+                )
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn confirming_forgets_every_try_of_that_code_and_keeps_the_others() {
+        let user_id = Uuid::now_v7();
+        let current = session_of(user_id);
+        let code = email_code(user_id, "nova@example.com", "123456");
+        let setup = setup(vec![code.clone()], vec![current.clone()]);
+        setup
+            .codes
+            .add_failed_tries(user_id, 1, Utc::now() - TimeDelta::hours(1));
+        for _ in 0..2 {
+            assert_invalid_code(
+                setup
+                    .usecase
+                    .handle(
+                        &user_caller(user_id),
+                        email("nova@example.com", "000000", &current),
+                    )
+                    .await,
+            );
+        }
+
+        setup
+            .usecase
+            .handle(
+                &user_caller(user_id),
+                email("nova@example.com", "123456", &current),
+            )
+            .await
+            .unwrap();
+
+        let tries = setup.codes.tries();
+        assert_eq!(tries.len(), 1);
+        assert!(
+            tries
+                .iter()
+                .all(|code_try| code_try.user_id == user_id && code_try.login_code_id != code.id())
+        );
+        assert_eq!(setup.codes.stored(code.id()).unwrap().attempts(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_contact_other_than_the_code_one_counts_no_try_towards_the_cap() {
+        let user_id = Uuid::now_v7();
+        let current = session_of(user_id);
+        let setup = setup(
+            vec![email_code(user_id, "nova@example.com", "123456")],
+            vec![current.clone()],
+        );
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(
+                    &user_caller(user_id),
+                    email("outra@example.com", "123456", &current),
+                )
+                .await,
+        );
+
+        assert!(setup.codes.tries().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_wrong_try_is_recorded_for_the_user_and_the_code() {
+        let user_id = Uuid::now_v7();
+        let current = session_of(user_id);
+        let code = email_code(user_id, "nova@example.com", "123456");
+        let setup = setup(vec![code.clone()], vec![current.clone()]);
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(
+                    &user_caller(user_id),
+                    email("nova@example.com", "000000", &current),
+                )
+                .await,
+        );
+
+        let tries = setup.codes.tries();
+        assert_eq!(tries.len(), 1);
+        assert_eq!(
+            (tries[0].user_id, tries[0].login_code_id),
+            (user_id, code.id())
+        );
     }
 
     #[tokio::test]

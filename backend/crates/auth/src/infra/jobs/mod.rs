@@ -12,7 +12,9 @@ pub async fn clean_up(pool: PgPool, request_id: Option<Uuid>) -> Result<usize, U
     let response = usecase
         .handle(&Caller::system(request_id), CleanUpRequest)
         .await?;
-    Ok(usize::try_from(response.data.sessions + response.data.login_codes).unwrap_or(usize::MAX))
+    let deleted =
+        response.data.sessions + response.data.login_codes + response.data.login_code_attempts;
+    Ok(usize::try_from(deleted).unwrap_or(usize::MAX))
 }
 
 #[cfg(test)]
@@ -23,7 +25,7 @@ mod tests {
     use crate::infra::database::testing::migrate;
 
     #[sqlx::test(migrations = false)]
-    async fn deletes_the_old_codes_and_sessions_and_records_one_action(pool: PgPool) {
+    async fn deletes_the_old_codes_tries_and_sessions_and_records_one_action(pool: PgPool) {
         migrate(&pool).await;
         let old = Utc::now() - TimeDelta::days(40);
         sqlx::query(
@@ -48,10 +50,22 @@ mod tests {
         .await
         .unwrap();
 
+        sqlx::query(
+            "INSERT INTO auth.login_code_attempts (id, user_id, login_code_id, attempted_at)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .bind(old)
+        .execute(&pool)
+        .await
+        .unwrap();
+
         let deleted = clean_up(pool.clone(), None).await.unwrap();
         let again = clean_up(pool.clone(), None).await.unwrap();
 
-        assert_eq!(deleted, 2);
+        assert_eq!(deleted, 3);
         assert_eq!(again, 0);
         let actions: Vec<serde_json::Value> = sqlx::query_scalar(
             "SELECT payload FROM outbox.events WHERE event_type = 'ActionPerformed'",

@@ -9,21 +9,46 @@ pub const LIFETIME: TimeDelta = TimeDelta::minutes(10);
 pub const MAX_ATTEMPTS: i16 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LimitScope {
+    Destination,
+    User,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SendLimit {
+    pub scope: LimitScope,
     pub window: TimeDelta,
     pub max: i64,
 }
 
-pub const SEND_LIMITS: [SendLimit; 2] = [
+pub const SEND_LIMITS: [SendLimit; 3] = [
     SendLimit {
+        scope: LimitScope::Destination,
         window: TimeDelta::minutes(1),
         max: 1,
     },
     SendLimit {
+        scope: LimitScope::Destination,
         window: TimeDelta::hours(1),
         max: 5,
     },
+    SendLimit {
+        scope: LimitScope::User,
+        window: TimeDelta::hours(24),
+        max: 20,
+    },
 ];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TryLimit {
+    pub window: TimeDelta,
+    pub max: i64,
+}
+
+pub const FAILED_TRY_LIMIT: TryLimit = TryLimit {
+    window: TimeDelta::hours(24),
+    max: 20,
+};
 
 pub fn invalid_code() -> DomainError {
     DomainError::Rule {
@@ -443,19 +468,37 @@ mod tests {
     }
 
     #[test]
-    fn at_most_one_code_per_minute_and_five_per_hour() {
+    fn at_most_one_code_per_minute_and_five_per_hour_per_destination_and_twenty_a_day_per_user() {
         assert_eq!(
             SEND_LIMITS,
             [
                 SendLimit {
+                    scope: LimitScope::Destination,
                     window: TimeDelta::minutes(1),
                     max: 1
                 },
                 SendLimit {
+                    scope: LimitScope::Destination,
                     window: TimeDelta::hours(1),
                     max: 5
                 },
+                SendLimit {
+                    scope: LimitScope::User,
+                    window: TimeDelta::hours(24),
+                    max: 20
+                },
             ]
+        );
+    }
+
+    #[test]
+    fn at_most_twenty_failed_tries_per_user_in_24_hours() {
+        assert_eq!(
+            FAILED_TRY_LIMIT,
+            TryLimit {
+                window: TimeDelta::hours(24),
+                max: 20
+            }
         );
     }
 }

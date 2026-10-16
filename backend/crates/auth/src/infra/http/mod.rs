@@ -2350,6 +2350,469 @@ mod tests {
         assert_eq!(inbox, 1);
     }
 
+    async fn plant_failed_tries(pool: &PgPool, user_id: Uuid, count: i32, minutes_ago: i32) {
+        for index in 0..count {
+            sqlx::query(
+                "INSERT INTO auth.login_code_attempts (id, user_id, login_code_id, attempted_at)
+                 VALUES ($1, $2, $3, now() - make_interval(mins => $4))",
+            )
+            .bind(Uuid::now_v7())
+            .bind(user_id)
+            .bind(Uuid::now_v7())
+            .bind(minutes_ago + index)
+            .execute(pool)
+            .await
+            .unwrap();
+        }
+    }
+
+    async fn plant_sent_codes(pool: &PgPool, user_id: Uuid, count: i32) {
+        for index in 1..=count {
+            sqlx::query(
+                "INSERT INTO auth.login_codes
+                   (id, user_id, purpose, channel, destination, code_hash, expires_at, created_at)
+                 VALUES ($1, $2, 'login', 'email', $3, 'h',
+                         now() - make_interval(hours => $4) + interval '10 minutes',
+                         now() - make_interval(hours => $4))",
+            )
+            .bind(Uuid::now_v7())
+            .bind(user_id)
+            .bind(format!("planted-{index}@example.com"))
+            .bind(index)
+            .execute(pool)
+            .await
+            .unwrap();
+        }
+    }
+
+    async fn plant_login_code(pool: &PgPool, user_id: Uuid, destination: &str, code: &str) {
+        let code = crate::enterprise::value_objects::login_code::code::Code::parse(code).unwrap();
+        let hash = CodeSecret::new(&[7; 32]).unwrap().hash(&code);
+        sqlx::query(
+            "INSERT INTO auth.login_codes
+               (id, user_id, purpose, channel, destination, code_hash, expires_at, created_at)
+             VALUES ($1, $2, 'login', 'email', $3, $4, now() + interval '10 minutes', now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(user_id)
+        .bind(destination)
+        .bind(hash)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn failed_tries_of(pool: &PgPool, user_id: Uuid) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM auth.login_code_attempts WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    async fn sessions_of(pool: &PgPool, user_id: Uuid) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM auth.sessions WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    async fn codes_of(pool: &PgPool, user_id: Uuid) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM auth.login_codes WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    async fn requested_events(pool: &PgPool) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'LoginCodeRequested'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    async fn login(app: &Router, contact: &str, code: &str) -> Reply {
+        send(
+            app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/sessions",
+            Some(json!({ "contact": contact, "code": code })),
+        )
+        .await
+    }
+
+    async fn confirm_contact(app: &Router, user_id: Uuid, email: &str, code: &str) -> Reply {
+        send(
+            app,
+            As::User(user_id, Some(Uuid::now_v7())),
+            Method::POST,
+            "/auth/contact-changes",
+            Some(json!({ "email": email, "code": code })),
+        )
+        .await
+    }
+
+    fn invalid_code_body() -> Value {
+        json!({ "error": {
+            "code": "invalid_code",
+            "message": "Código incorreto ou vencido. Confira os números ou peça um novo código."
+        } })
+    }
+
+    fn too_many_attempts_body() -> Value {
+        json!({ "error": {
+            "code": "too_many_attempts",
+            "message": "Muitas tentativas. Tente de novo mais tarde."
+        } })
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_capped_login_is_indistinguishable_from_a_wrong_code_and_from_an_unknown_contact(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let capped = directory_user("ana@example.com", "+5514999999999", true);
+        let other = directory_user("bia@example.com", "+5514988888888", true);
+        let app = app(&pool, vec![capped.clone(), other.clone()]);
+        plant_login_code(&pool, capped.id, "ana@example.com", "123456").await;
+        plant_login_code(&pool, other.id, "bia@example.com", "123456").await;
+        plant_failed_tries(&pool, capped.id, 20, 5).await;
+
+        let by_email = login(&app, "ana@example.com", "123456").await;
+        let by_phone = login(&app, "(14) 99999-9999", "123456").await;
+        let wrong = login(&app, "bia@example.com", "000000").await;
+        let unknown = login(&app, "ninguem@example.com", "123456").await;
+
+        for reply in [&by_email, &by_phone, &wrong, &unknown] {
+            assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(reply.body, invalid_code_body());
+            assert!(reply.cookie.is_none());
+            assert_eq!(reply.headers, wrong.headers);
+        }
+        assert_eq!(sessions_of(&pool, capped.id).await, 0);
+        assert_eq!(failed_tries_of(&pool, capped.id).await, 20);
+        let attempts: i16 =
+            sqlx::query_scalar("SELECT attempts FROM auth.login_codes WHERE user_id = $1")
+                .bind(capped.id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(attempts, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn twenty_wrong_tries_over_every_flow_cap_the_user_until_the_oldest_ages_out(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (first_request, _) = company_purge_code_sent(&pool, user.id, "p1@example.com").await;
+        let (second_request, _) = company_purge_code_sent(&pool, user.id, "p2@example.com").await;
+        let (third_request, purge_code) =
+            company_purge_code_sent(&pool, user.id, "p3@example.com").await;
+        contact_change_code_sent(&pool, user.id, "nova@example.com").await;
+        plant_login_code(&pool, user.id, "ana@example.com", "123456").await;
+
+        for _ in 0..5 {
+            assert_eq!(
+                login(&app, "ana@example.com", "000000").await.body,
+                invalid_code_body()
+            );
+            assert_eq!(
+                confirm_contact(&app, user.id, "nova@example.com", "000000")
+                    .await
+                    .body,
+                invalid_code_body()
+            );
+            assert_eq!(
+                confirm_purge(&app, user.id, first_request, "000000")
+                    .await
+                    .body,
+                invalid_code_body()
+            );
+            assert_eq!(
+                confirm_purge(&app, user.id, second_request, "000000")
+                    .await
+                    .body,
+                invalid_code_body()
+            );
+        }
+        assert_eq!(failed_tries_of(&pool, user.id).await, 20);
+        plant_login_code(&pool, user.id, "ana@example.com", "123456").await;
+
+        let purge = confirm_purge(&app, user.id, third_request, &purge_code).await;
+        let contact = confirm_contact(&app, user.id, "nova@example.com", "123456").await;
+        let fresh_login = login(&app, "ana@example.com", "123456").await;
+
+        assert_eq!(purge.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(purge.body, too_many_attempts_body());
+        assert_eq!(contact.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(contact.body, too_many_attempts_body());
+        assert_eq!(fresh_login.body, invalid_code_body());
+        assert!(fresh_login.cookie.is_none());
+        assert!(purges_confirmed(&pool).await.is_empty());
+        assert_eq!(confirmed_events(&pool).await, 0);
+        assert_eq!(sessions_of(&pool, user.id).await, 0);
+        assert_eq!(failed_tries_of(&pool, user.id).await, 20);
+
+        sqlx::query(
+            "UPDATE auth.login_code_attempts SET attempted_at = now() - interval '24 hours 1 minute'
+             WHERE id = (SELECT id FROM auth.login_code_attempts ORDER BY attempted_at LIMIT 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let opened = login(&app, "ana@example.com", "123456").await;
+        let confirmed_purge = confirm_purge(&app, user.id, third_request, &purge_code).await;
+        let contact_code = contact_change_code_sent(&pool, user.id, "outro@example.com").await;
+        let confirmed_contact =
+            confirm_contact(&app, user.id, "outro@example.com", &contact_code).await;
+
+        assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+        assert_eq!(
+            confirmed_purge.status,
+            StatusCode::OK,
+            "{}",
+            confirmed_purge.body
+        );
+        assert_eq!(
+            confirmed_contact.status,
+            StatusCode::OK,
+            "{}",
+            confirmed_contact.body
+        );
+        assert_eq!(failed_tries_of(&pool, user.id).await, 20);
+        let in_the_window: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth.login_code_attempts
+             WHERE user_id = $1 AND attempted_at > now() - interval '24 hours'",
+        )
+        .bind(user.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(in_the_window, 19);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_tries_of_one_user_never_lock_another_user_out(pool: PgPool) {
+        migrate(&pool).await;
+        let capped = directory_user("ana@example.com", "+5514999999999", true);
+        let other = directory_user("bia@example.com", "+5514988888888", true);
+        let app = app(&pool, vec![capped.clone(), other.clone()]);
+        plant_failed_tries(&pool, capped.id, 20, 5).await;
+        plant_login_code(&pool, other.id, "bia@example.com", "123456").await;
+
+        let reply = login(&app, "bia@example.com", "123456").await;
+
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+        assert_eq!(failed_tries_of(&pool, other.id).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_user_at_the_send_cap_gets_the_uniform_202_and_no_code(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        plant_sent_codes(&pool, user.id, 20).await;
+
+        let capped = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/codes",
+            Some(json!({ "contact": "ana@example.com" })),
+        )
+        .await;
+        let by_phone = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/codes",
+            Some(json!({ "contact": "(14) 99999-9999" })),
+        )
+        .await;
+        let unknown = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/codes",
+            Some(json!({ "contact": "ninguem@example.com" })),
+        )
+        .await;
+
+        for reply in [&capped, &by_phone, &unknown] {
+            assert_eq!(reply.status, StatusCode::ACCEPTED);
+            assert_eq!(reply.body, json!({ "data": { "status": "accepted" } }));
+            assert_eq!(reply.headers, unknown.headers);
+        }
+        assert_eq!(codes_of(&pool, user.id).await, 20);
+        assert_eq!(requested_events(&pool).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_user_at_the_failed_try_cap_gets_the_uniform_202_and_no_code(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        plant_failed_tries(&pool, user.id, 20, 5).await;
+
+        let capped = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/codes",
+            Some(json!({ "contact": "ana@example.com" })),
+        )
+        .await;
+        let unknown = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/codes",
+            Some(json!({ "contact": "ninguem@example.com" })),
+        )
+        .await;
+
+        for reply in [&capped, &unknown] {
+            assert_eq!(reply.status, StatusCode::ACCEPTED);
+            assert_eq!(reply.body, json!({ "data": { "status": "accepted" } }));
+            assert_eq!(reply.headers, unknown.headers);
+        }
+        assert_eq!(codes_of(&pool, user.id).await, 0);
+        assert_eq!(requested_events(&pool).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_capped_user_is_refused_the_right_contact_change_code_sent_before_the_cap(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let code = contact_change_code_sent(&pool, user.id, "nova@example.com").await;
+        plant_failed_tries(&pool, user.id, 20, 5).await;
+
+        let reply = confirm_contact(&app, user.id, "nova@example.com", &code).await;
+
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.body, too_many_attempts_body());
+        assert_eq!(confirmed_events(&pool).await, 0);
+        let (attempts, used_at): (i16, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
+            "SELECT attempts, used_at FROM auth.login_codes WHERE purpose = 'contact_change'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((attempts, used_at), (0, None));
+        assert_eq!(failed_tries_of(&pool, user.id).await, 20);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn simultaneous_right_logins_open_one_session_and_leave_no_try(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        plant_login_code(&pool, user.id, "ana@example.com", "123456").await;
+        let tasks: Vec<_> = (0..4)
+            .map(|_| {
+                let app = app.clone();
+                tokio::spawn(async move { login(&app, "ana@example.com", "123456").await })
+            })
+            .collect();
+        let mut replies = Vec::new();
+        for task in tasks {
+            replies.push(task.await.unwrap());
+        }
+
+        let opened = replies
+            .iter()
+            .filter(|reply| reply.status == StatusCode::CREATED)
+            .count();
+        assert_eq!(opened, 1);
+        for reply in replies
+            .iter()
+            .filter(|reply| reply.status != StatusCode::CREATED)
+        {
+            assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(reply.body, invalid_code_body());
+            assert!(reply.cookie.is_none());
+        }
+        assert_eq!(sessions_of(&pool, user.id).await, 1);
+        assert_eq!(failed_tries_of(&pool, user.id).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn simultaneous_right_purge_confirmations_leave_no_try(pool: PgPool) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        let (purge_request_id, code) =
+            company_purge_code_sent(&pool, user.id, "ana@example.com").await;
+
+        confirm_purge_in_parallel(
+            &app,
+            user.id,
+            purge_request_id,
+            &[&code, &code, &code, &code],
+        )
+        .await;
+
+        assert_eq!(purges_confirmed(&pool).await.len(), 1);
+        assert_eq!(failed_tries_of(&pool, user.id).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_send_cap_stops_the_21st_code_of_any_flow_but_not_a_code_sent_before_it(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let user = directory_user("ana@example.com", "+5514999999999", true);
+        let app = app(&pool, vec![user.clone()]);
+        plant_sent_codes(&pool, user.id, 19).await;
+        let last_allowed = contact_change_code_sent(&pool, user.id, "nova@example.com").await;
+        let refused = shared_kernel::events::EventEnvelope::new(
+            &Caller::system(None),
+            &shared_kernel::events::ContactChangeRequested {
+                user_id: user.id,
+                channel: shared_kernel::value_objects::Channel::Email,
+                destination: "outra@example.com".to_string(),
+            },
+        );
+        let purge_refused = purge_requested(
+            Uuid::now_v7(),
+            user.id,
+            shared_kernel::value_objects::Channel::Email,
+            "p1@example.com",
+        );
+
+        deliver(&pool, "auth.ContactChangeRequested", &refused).await;
+        deliver(&pool, "auth.ContactChangeRequested", &refused).await;
+        deliver(&pool, "auth.CompanyPurgeRequested", &purge_refused).await;
+        let not_sent = confirm_contact(&app, user.id, "outra@example.com", "123456").await;
+        let sent_before = confirm_contact(&app, user.id, "nova@example.com", &last_allowed).await;
+
+        assert_eq!(codes_of(&pool, user.id).await, 20);
+        assert_eq!(requested_events(&pool).await, 1);
+        let inbox: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth.inbox
+             WHERE subscriber IN ('auth.ContactChangeRequested', 'auth.CompanyPurgeRequested')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(inbox, 3);
+        assert_eq!(not_sent.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(not_sent.body, too_many_attempts_body());
+        assert_eq!(sent_before.status, StatusCode::OK, "{}", sent_before.body);
+    }
+
     #[test]
     fn documents_every_answer_of_the_purge_confirmation() {
         let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();

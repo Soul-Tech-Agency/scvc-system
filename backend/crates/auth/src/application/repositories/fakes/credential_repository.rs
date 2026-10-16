@@ -70,6 +70,12 @@ impl CredentialRepository for FakeCredentialRepository {
                 .iter()
                 .filter(|code| code.user_id() == user_id)
                 .count() as i64,
+            login_code_attempts: self
+                .login_codes
+                .tries()
+                .iter()
+                .filter(|code_try| code_try.user_id == user_id)
+                .count() as i64,
         })
     }
 
@@ -86,6 +92,8 @@ impl CredentialRepository for FakeCredentialRepository {
             .remove_where(|session| session.user_id() == user_id);
         self.login_codes
             .remove_where(|code| code.user_id() == user_id);
+        self.login_codes
+            .remove_tries_where(|code_try| code_try.user_id == user_id);
         self.actions.lock().unwrap().push(action.clone());
         Ok(true)
     }
@@ -104,6 +112,12 @@ impl CredentialRepository for FakeCredentialRepository {
                 .iter()
                 .filter(|code| stale_code(code, before))
                 .count() as i64,
+            login_code_attempts: self
+                .login_codes
+                .tries()
+                .iter()
+                .filter(|code_try| code_try.at < before.login_code_attempts)
+                .count() as i64,
         })
     }
 
@@ -116,6 +130,8 @@ impl CredentialRepository for FakeCredentialRepository {
             .remove_where(|session| stale_session(session, before));
         self.login_codes
             .remove_where(|code| stale_code(code, before));
+        self.login_codes
+            .remove_tries_where(|code_try| code_try.at < before.login_code_attempts);
         self.actions.lock().unwrap().push(action.clone());
         Ok(())
     }

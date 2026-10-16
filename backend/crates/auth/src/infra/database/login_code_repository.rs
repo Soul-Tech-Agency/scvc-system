@@ -3,13 +3,15 @@ use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::{Channel, LoginCodePurpose};
 use shared_kernel::{RepositoryError, inbox, outbox};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{INBOX, corrupt};
-use crate::application::repositories::traits::login_code_repository::{Issue, LoginCodeRepository};
+use crate::application::repositories::traits::login_code_repository::{
+    Attempt, Issue, LoginCodeRepository,
+};
 use crate::enterprise::entities::login_code::{
-    LoginCode, LoginCodeRecord, MAX_ATTEMPTS, SendLimit,
+    FAILED_TRY_LIMIT, LimitScope, LoginCode, LoginCodeRecord, MAX_ATTEMPTS, SendLimit,
 };
 
 #[derive(sqlx::FromRow)]
@@ -44,6 +46,73 @@ impl LoginCodeRow {
         })
         .map_err(corrupt)
     }
+}
+
+pub(super) async fn forget_tries(
+    conn: &mut PgConnection,
+    used_code: &LoginCode,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "DELETE FROM auth.login_code_attempts
+         WHERE user_id = $1 AND login_code_id = $2",
+    )
+    .bind(used_code.user_id())
+    .bind(used_code.id())
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+async fn failed_tries(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<i64, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM auth.login_code_attempts
+         WHERE user_id = $1 AND attempted_at > $2",
+    )
+    .bind(user_id)
+    .bind(now - FAILED_TRY_LIMIT.window)
+    .fetch_one(conn)
+    .await?)
+}
+
+async fn count_sent(
+    conn: &mut PgConnection,
+    code: &LoginCode,
+    scope: LimitScope,
+    since: DateTime<Utc>,
+) -> Result<i64, RepositoryError> {
+    let count = match scope {
+        LimitScope::Destination => {
+            sqlx::query_scalar(
+                "SELECT count(*) FROM auth.login_codes
+                 WHERE destination = $1 AND created_at > $2",
+            )
+            .bind(code.destination())
+            .bind(since)
+            .fetch_one(conn)
+            .await?
+        }
+        LimitScope::User => sent_to_user(conn, code.user_id(), since).await?,
+    };
+    Ok(count)
+}
+
+async fn sent_to_user(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    since: DateTime<Utc>,
+) -> Result<i64, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM auth.login_codes
+         WHERE user_id = $1 AND created_at > $2",
+    )
+    .bind(user_id)
+    .bind(since)
+    .fetch_one(conn)
+    .await?)
 }
 
 pub struct PgLoginCodeRepository {
@@ -123,15 +192,21 @@ impl LoginCodeRepository for PgLoginCodeRepository {
             .bind(format!("auth.login_codes:{}", code.destination()))
             .execute(&mut *tx)
             .await?;
-        for limit in limits {
-            let sent: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM auth.login_codes
-                 WHERE destination = $1 AND created_at > $2",
-            )
-            .bind(code.destination())
-            .bind(code.created_at() - limit.window)
-            .fetch_one(&mut *tx)
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("auth.login_codes.user:{}", code.user_id()))
+            .execute(&mut *tx)
             .await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("auth.login_code_attempts:{}", code.user_id()))
+            .execute(&mut *tx)
+            .await?;
+        if failed_tries(&mut tx, code.user_id(), Utc::now()).await? >= FAILED_TRY_LIMIT.max {
+            tx.commit().await?;
+            return Ok(Issue::Limited);
+        }
+        for limit in limits {
+            let sent =
+                count_sent(&mut tx, code, limit.scope, code.created_at() - limit.window).await?;
             if sent >= limit.max {
                 tx.commit().await?;
                 return Ok(Issue::Limited);
@@ -166,8 +241,17 @@ impl LoginCodeRepository for PgLoginCodeRepository {
         &self,
         code: &LoginCode,
         action: &ActionPerformed,
-    ) -> Result<bool, RepositoryError> {
+    ) -> Result<Attempt, RepositoryError> {
+        let now = Utc::now();
         let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("auth.login_code_attempts:{}", code.user_id()))
+            .execute(&mut *tx)
+            .await?;
+        if failed_tries(&mut tx, code.user_id(), now).await? >= FAILED_TRY_LIMIT.max {
+            return Ok(Attempt::Capped);
+        }
+
         let counted = sqlx::query(
             "UPDATE auth.login_codes SET attempts = attempts + 1
              WHERE id = $1 AND used_at IS NULL AND attempts < $2 AND expires_at > now()",
@@ -178,11 +262,40 @@ impl LoginCodeRepository for PgLoginCodeRepository {
         .await?
         .rows_affected()
             == 1;
-        if counted {
-            outbox::enqueue(&mut tx, action, &[]).await?;
+        if !counted {
+            return Ok(Attempt::Refused);
         }
+
+        sqlx::query(
+            "INSERT INTO auth.login_code_attempts (id, user_id, login_code_id, attempted_at)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(code.user_id())
+        .bind(code.id())
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
-        Ok(counted)
+        Ok(Attempt::Counted)
+    }
+
+    async fn capped(&self, user_id: Uuid, limits: &[SendLimit]) -> Result<bool, RepositoryError> {
+        let now = Utc::now();
+        let mut conn = self.pool.acquire().await?;
+        if failed_tries(&mut conn, user_id, now).await? >= FAILED_TRY_LIMIT.max {
+            return Ok(true);
+        }
+        for limit in limits
+            .iter()
+            .filter(|limit| limit.scope == LimitScope::User)
+        {
+            if sent_to_user(&mut conn, user_id, now - limit.window).await? >= limit.max {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     async fn confirm(
@@ -208,6 +321,7 @@ impl LoginCodeRepository for PgLoginCodeRepository {
             return Ok(false);
         }
 
+        forget_tries(&mut tx, used_code).await?;
         outbox::enqueue(&mut tx, action, events).await?;
         tx.commit().await?;
         Ok(true)
@@ -563,7 +677,7 @@ mod tests {
             .collect();
         let mut counted = 0;
         for task in tasks {
-            if task.await.unwrap() {
+            if task.await.unwrap() == Attempt::Counted {
                 counted += 1;
             }
         }
@@ -623,7 +737,7 @@ mod tests {
             .collect();
         let mut counted = 0;
         for attempt in tries {
-            if attempt.await.unwrap() {
+            if attempt.await.unwrap() == Attempt::Counted {
                 counted += 1;
             }
         }
@@ -647,11 +761,12 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(
-            !repository
+        assert_eq!(
+            repository
                 .record_attempt(&code, &action(&code))
                 .await
-                .unwrap()
+                .unwrap(),
+            Attempt::Refused
         );
     }
 
@@ -666,11 +781,12 @@ mod tests {
         )
         .unwrap();
         issue(repository, &code).await;
-        assert!(
+        assert_eq!(
             repository
                 .record_attempt(&code, &action(&code))
                 .await
-                .unwrap()
+                .unwrap(),
+            Attempt::Counted
         );
         let now = Utc::now();
         assert!(code.take_try(now));
@@ -847,6 +963,753 @@ mod tests {
 
         assert_eq!(latest.map(|code| code.id()), Some(newer.id()));
         assert!(none.is_none());
+    }
+
+    async fn insert_sent_to_user(pool: &PgPool, user_id: Uuid, seconds_ago: i64) {
+        let created_at = Utc::now() - TimeDelta::seconds(seconds_ago);
+        sqlx::query(
+            "INSERT INTO auth.login_codes
+               (id, user_id, purpose, channel, destination, code_hash, expires_at, created_at)
+             VALUES ($1, $2, 'login', 'email', $3, 'h', $4, $5)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(user_id)
+        .bind(format!("{}@example.com", Uuid::now_v7()))
+        .bind(created_at + TimeDelta::minutes(10))
+        .bind(created_at)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn insert_try(pool: &PgPool, user_id: Uuid, seconds_ago: i64) {
+        sqlx::query(
+            "INSERT INTO auth.login_code_attempts (id, user_id, login_code_id, attempted_at)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(user_id)
+        .bind(Uuid::now_v7())
+        .bind(Utc::now() - TimeDelta::seconds(seconds_ago))
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn tries_of(pool: &PgPool, user_id: Uuid) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM auth.login_code_attempts WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    async fn attempts_of(pool: &PgPool, code: &LoginCode) -> i16 {
+        sqlx::query_scalar("SELECT attempts FROM auth.login_codes WHERE id = $1")
+            .bind(code.id())
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    fn unique_code_for(user_id: Uuid) -> LoginCode {
+        code_for(
+            user_id,
+            LoginCodePurpose::Login,
+            &format!("{}@example.com", Uuid::now_v7()),
+        )
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_user_limit_is_twenty_codes_in_24_hours_across_destinations(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let (full, room) = (Uuid::now_v7(), Uuid::now_v7());
+        for hour in 1..=20 {
+            insert_sent_to_user(&pool, full, hour * 3600 - 60).await;
+        }
+        for hour in 1..=19 {
+            insert_sent_to_user(&pool, room, hour * 3600 - 60).await;
+        }
+        insert_sent_to_user(&pool, room, 24 * 3600 + 60).await;
+
+        assert_eq!(
+            issue(&repository, &unique_code_for(full)).await,
+            Issue::Limited
+        );
+        assert_eq!(
+            issue(&repository, &unique_code_for(room)).await,
+            Issue::Issued
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn simultaneous_requests_for_one_user_never_pass_the_daily_limit(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = Arc::new(PgLoginCodeRepository::new(pool.clone()));
+        let user_id = Uuid::now_v7();
+        for hour in 1..=19 {
+            insert_sent_to_user(&pool, user_id, hour * 3600).await;
+        }
+
+        let tasks: Vec<_> = (0..8)
+            .map(|_| {
+                let repository = repository.clone();
+                tokio::spawn(async move { issue(&repository, &unique_code_for(user_id)).await })
+            })
+            .collect();
+        let mut issued = 0;
+        for task in tasks {
+            if task.await.unwrap() == Issue::Issued {
+                issued += 1;
+            }
+        }
+
+        assert_eq!(issued, 1);
+        let codes: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM auth.login_codes WHERE user_id = $1")
+                .bind(user_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(codes, 20);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_21st_try_of_a_user_in_24_hours_is_capped_and_not_counted_on_the_code(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        let code = unique_code_for(user_id);
+        issue(&repository, &code).await;
+        for minutes in 1..=20 {
+            insert_try(&pool, user_id, minutes * 60).await;
+        }
+        let before = outbox_types(&pool).await;
+
+        assert_eq!(
+            repository
+                .record_attempt(&code, &action(&code))
+                .await
+                .unwrap(),
+            Attempt::Capped
+        );
+
+        assert_eq!(attempts_of(&pool, &code).await, 0);
+        assert_eq!(tries_of(&pool, user_id).await, 20);
+        assert_eq!(outbox_types(&pool).await, before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_try_older_than_24_hours_no_longer_counts_towards_the_cap(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        for minutes in 1..=19 {
+            insert_try(&pool, user_id, minutes * 60).await;
+        }
+        insert_try(&pool, user_id, 24 * 3600 + 1).await;
+        let code = unique_code_for(user_id);
+        issue(&repository, &code).await;
+
+        assert_eq!(
+            repository
+                .record_attempt(&code, &action(&code))
+                .await
+                .unwrap(),
+            Attempt::Counted
+        );
+
+        assert_eq!(attempts_of(&pool, &code).await, 1);
+        assert_eq!(tries_of(&pool, user_id).await, 21);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_tries_of_other_users_do_not_count_towards_the_cap(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let stranger = Uuid::now_v7();
+        for minutes in 1..=20 {
+            insert_try(&pool, stranger, minutes * 60).await;
+        }
+        let code = unique_code_for(Uuid::now_v7());
+        issue(&repository, &code).await;
+
+        assert_eq!(
+            repository
+                .record_attempt(&code, &action(&code))
+                .await
+                .unwrap(),
+            Attempt::Counted
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn parallel_tries_across_codes_of_one_user_never_pass_the_cap(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = Arc::new(PgLoginCodeRepository::new(pool.clone()));
+        let user_id = Uuid::now_v7();
+        for minutes in 1..=17 {
+            insert_try(&pool, user_id, minutes * 60).await;
+        }
+        let codes = [unique_code_for(user_id), unique_code_for(user_id)];
+        for code in &codes {
+            issue(&repository, code).await;
+        }
+
+        let tasks: Vec<_> = (0..12)
+            .map(|index| {
+                let repository = repository.clone();
+                let code = codes[index % 2].clone();
+                tokio::spawn(async move {
+                    repository
+                        .record_attempt(&code, &action(&code))
+                        .await
+                        .unwrap()
+                })
+            })
+            .collect();
+        let mut outcomes = Vec::new();
+        for task in tasks {
+            outcomes.push(task.await.unwrap());
+        }
+
+        let counted = outcomes
+            .iter()
+            .filter(|outcome| **outcome == Attempt::Counted)
+            .count();
+        assert_eq!(counted, 3);
+        assert!(
+            outcomes
+                .iter()
+                .all(|outcome| matches!(outcome, Attempt::Counted | Attempt::Capped))
+        );
+        assert_eq!(tries_of(&pool, user_id).await, 20);
+        assert_eq!(
+            attempts_of(&pool, &codes[0]).await + attempts_of(&pool, &codes[1]).await,
+            3
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn parallel_right_submissions_of_one_code_leave_no_try(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = Arc::new(PgLoginCodeRepository::new(pool.clone()));
+        let code = purge_code_for(Uuid::now_v7(), Uuid::now_v7());
+        issue(&repository, &code).await;
+
+        let tasks: Vec<_> = (0..4)
+            .map(|_| {
+                let repository = repository.clone();
+                let mut submitted = code.clone();
+                tokio::spawn(async move {
+                    if repository
+                        .record_attempt(&submitted, &action(&submitted))
+                        .await
+                        .unwrap()
+                        != Attempt::Counted
+                    {
+                        return false;
+                    }
+                    let now = Utc::now();
+                    assert!(submitted.take_try(now));
+                    assert!(submitted.confirm(&secret(), "123456", now));
+                    repository
+                        .confirm(
+                            &submitted,
+                            &action(&submitted),
+                            &[purge_confirmed(&submitted)],
+                        )
+                        .await
+                        .unwrap()
+                })
+            })
+            .collect();
+        let mut confirmed = 0;
+        for task in tasks {
+            if task.await.unwrap() {
+                confirmed += 1;
+            }
+        }
+
+        assert_eq!(confirmed, 1);
+        assert_eq!(tries_of(&pool, code.user_id()).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_user_at_the_failed_try_cap_is_sent_no_code(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let (capped, below) = (Uuid::now_v7(), Uuid::now_v7());
+        for minutes in 1..=20 {
+            insert_try(&pool, capped, minutes * 60).await;
+        }
+        for minutes in 1..=19 {
+            insert_try(&pool, below, minutes * 60).await;
+        }
+        insert_try(&pool, below, 24 * 3600 + 1).await;
+
+        assert_eq!(
+            issue(&repository, &unique_code_for(capped)).await,
+            Issue::Limited
+        );
+        assert_eq!(
+            issue(&repository, &unique_code_for(below)).await,
+            Issue::Issued
+        );
+        let codes: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM auth.login_codes WHERE user_id = $1")
+                .bind(capped)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(codes, 0);
+        assert_eq!(
+            outbox_types(&pool).await,
+            ["ActionPerformed", "LoginCodeRequested"]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn capped_once_the_user_reached_the_failed_try_cap_or_the_send_cap(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let (tried, sent, below, old) = (
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+        );
+        for minutes in 1..=20 {
+            insert_try(&pool, tried, minutes * 60).await;
+            insert_sent_to_user(&pool, sent, minutes * 3600 - 60).await;
+            insert_try(&pool, old, 24 * 3600 + minutes).await;
+            insert_sent_to_user(&pool, old, 24 * 3600 + minutes).await;
+        }
+        for minutes in 1..=19 {
+            insert_try(&pool, below, minutes * 60).await;
+            insert_sent_to_user(&pool, below, minutes * 3600).await;
+        }
+
+        let capped = |user_id| {
+            let repository = &repository;
+            async move { repository.capped(user_id, &SEND_LIMITS).await.unwrap() }
+        };
+        assert!(capped(tried).await);
+        assert!(capped(sent).await);
+        assert!(!capped(below).await);
+        assert!(!capped(old).await);
+    }
+
+    async fn insert_try_of_code(pool: &PgPool, user_id: Uuid, code_id: Uuid, seconds_ago: i64) {
+        sqlx::query(
+            "INSERT INTO auth.login_code_attempts (id, user_id, login_code_id, attempted_at)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(user_id)
+        .bind(code_id)
+        .bind(Utc::now() - TimeDelta::seconds(seconds_ago))
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn try_ages_of(pool: &PgPool, code_id: Uuid) -> Vec<i64> {
+        let times: Vec<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT attempted_at FROM auth.login_code_attempts
+             WHERE login_code_id = $1 ORDER BY attempted_at",
+        )
+        .bind(code_id)
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        times
+            .into_iter()
+            .map(|time| (Utc::now() - time).num_seconds())
+            .collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_counted_try_is_recorded_for_the_user_the_code_and_the_moment(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let code = unique_code_for(Uuid::now_v7());
+        issue(&repository, &code).await;
+        let before = Utc::now();
+
+        assert_eq!(
+            repository
+                .record_attempt(&code, &action(&code))
+                .await
+                .unwrap(),
+            Attempt::Counted
+        );
+
+        let (user_id, code_id, at): (Uuid, Uuid, DateTime<Utc>) = sqlx::query_as(
+            "SELECT user_id, login_code_id, attempted_at FROM auth.login_code_attempts",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((user_id, code_id), (code.user_id(), code.id()));
+        assert!(at >= before - TimeDelta::seconds(1) && at <= Utc::now());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_refused_try_records_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        let expired = unique_code_for(user_id);
+        let used = unique_code_for(user_id);
+        let exhausted = unique_code_for(user_id);
+        for code in [&expired, &used, &exhausted] {
+            issue(&repository, code).await;
+        }
+        sqlx::query(
+            "UPDATE auth.login_codes SET expires_at = now() - interval '1 second' WHERE id = $1",
+        )
+        .bind(expired.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE auth.login_codes SET used_at = now() WHERE id = $1")
+            .bind(used.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE auth.login_codes SET attempts = 5 WHERE id = $1")
+            .bind(exhausted.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let before = outbox_types(&pool).await;
+
+        for code in [&expired, &used, &exhausted] {
+            assert_eq!(
+                repository
+                    .record_attempt(code, &action(code))
+                    .await
+                    .unwrap(),
+                Attempt::Refused
+            );
+        }
+
+        assert_eq!(tries_of(&pool, user_id).await, 0);
+        assert_eq!(outbox_types(&pool).await, before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn parallel_tries_on_one_code_leave_exactly_five_tries_recorded(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = Arc::new(PgLoginCodeRepository::new(pool.clone()));
+        let code = unique_code_for(Uuid::now_v7());
+        issue(&repository, &code).await;
+
+        let tasks: Vec<_> = (0..16)
+            .map(|_| {
+                let repository = repository.clone();
+                let code = code.clone();
+                tokio::spawn(async move {
+                    repository
+                        .record_attempt(&code, &action(&code))
+                        .await
+                        .unwrap()
+                })
+            })
+            .collect();
+        for task in tasks {
+            task.await.unwrap();
+        }
+
+        assert_eq!(tries_of(&pool, code.user_id()).await, 5);
+        assert_eq!(attempts_of(&pool, &code).await, 5);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn only_one_of_many_parallel_tries_takes_the_last_slot_under_the_cap(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = Arc::new(PgLoginCodeRepository::new(pool.clone()));
+        let user_id = Uuid::now_v7();
+        for minutes in 1..=19 {
+            insert_try(&pool, user_id, minutes * 60).await;
+        }
+        let codes: Vec<LoginCode> = (0..8).map(|_| unique_code_for(user_id)).collect();
+        for code in &codes {
+            issue(&repository, code).await;
+        }
+
+        let tasks: Vec<_> = codes
+            .iter()
+            .cloned()
+            .map(|code| {
+                let repository = repository.clone();
+                tokio::spawn(async move {
+                    repository
+                        .record_attempt(&code, &action(&code))
+                        .await
+                        .unwrap()
+                })
+            })
+            .collect();
+        let mut outcomes = Vec::new();
+        for task in tasks {
+            outcomes.push(task.await.unwrap());
+        }
+
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|outcome| **outcome == Attempt::Counted)
+                .count(),
+            1
+        );
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|outcome| **outcome == Attempt::Capped)
+                .count(),
+            7
+        );
+        assert_eq!(tries_of(&pool, user_id).await, 20);
+        let mut attempts = 0;
+        for code in &codes {
+            attempts += attempts_of(&pool, code).await;
+        }
+        assert_eq!(attempts, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_oldest_try_inside_24_hours_still_counts_and_one_outside_does_not(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let (inside, outside) = (Uuid::now_v7(), Uuid::now_v7());
+        insert_try(&pool, inside, 24 * 3600 - 120).await;
+        insert_try(&pool, outside, 24 * 3600 + 120).await;
+        for minutes in 1..=19 {
+            insert_try(&pool, inside, minutes * 60).await;
+            insert_try(&pool, outside, minutes * 60).await;
+        }
+        let (code_inside, code_outside) = (unique_code_for(inside), unique_code_for(outside));
+        issue(&repository, &code_inside).await;
+        issue(&repository, &code_outside).await;
+
+        assert_eq!(
+            repository
+                .record_attempt(&code_inside, &action(&code_inside))
+                .await
+                .unwrap(),
+            Attempt::Capped
+        );
+        assert_eq!(
+            repository
+                .record_attempt(&code_outside, &action(&code_outside))
+                .await
+                .unwrap(),
+            Attempt::Counted
+        );
+        assert!(repository.capped(inside, &SEND_LIMITS).await.unwrap());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn confirming_forgets_every_try_of_that_code_and_no_other(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let mut code = purge_code_for(Uuid::now_v7(), Uuid::now_v7());
+        let other = unique_code_for(code.user_id());
+        issue(&repository, &code).await;
+        issue(&repository, &other).await;
+        for seconds in [3000, 2000, 1000] {
+            insert_try_of_code(&pool, code.user_id(), code.id(), seconds).await;
+        }
+        insert_try_of_code(&pool, code.user_id(), other.id(), 10).await;
+        let now = Utc::now();
+        assert!(code.take_try(now));
+        assert!(code.confirm(&secret(), "123456", now));
+
+        assert!(
+            repository
+                .confirm(&code, &action(&code), &[purge_confirmed(&code)])
+                .await
+                .unwrap()
+        );
+
+        assert!(try_ages_of(&pool, code.id()).await.is_empty());
+        assert_eq!(try_ages_of(&pool, other.id()).await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_confirmation_that_loses_the_race_forgets_no_try(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let mut code = purge_code_for(Uuid::now_v7(), Uuid::now_v7());
+        issue(&repository, &code).await;
+        insert_try_of_code(&pool, code.user_id(), code.id(), 60).await;
+        sqlx::query("UPDATE auth.login_codes SET used_at = now() WHERE id = $1")
+            .bind(code.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let now = Utc::now();
+        assert!(code.take_try(now));
+        assert!(code.confirm(&secret(), "123456", now));
+
+        assert!(
+            !repository
+                .confirm(&code, &action(&code), &[purge_confirmed(&code)])
+                .await
+                .unwrap()
+        );
+
+        assert_eq!(tries_of(&pool, code.user_id()).await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_inbox_entry_is_recorded_once_even_when_the_user_limit_holds_the_code(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        for hour in 1..=20 {
+            insert_sent_to_user(&pool, user_id, hour * 3600 - 60).await;
+        }
+        let limited = unique_code_for(user_id);
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "auth.UserRegistered",
+        };
+
+        let once = repository
+            .issue(
+                &limited,
+                &SEND_LIMITS,
+                &action(&limited),
+                &[event(&limited)],
+                Some(&entry),
+            )
+            .await
+            .unwrap();
+        let twice = repository
+            .issue(
+                &limited,
+                &SEND_LIMITS,
+                &action(&limited),
+                &[event(&limited)],
+                Some(&entry),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(once, Issue::Limited);
+        assert_eq!(twice, Issue::AlreadyProcessed);
+        let recorded: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.inbox")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(recorded, 1);
+        assert!(outbox_types(&pool).await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_attempts_table_has_the_user_time_index_and_no_foreign_key(pool: PgPool) {
+        migrate(&pool).await;
+
+        let indexed: Vec<String> = sqlx::query_scalar(
+            "SELECT indexdef FROM pg_indexes
+             WHERE schemaname = 'auth' AND tablename = 'login_code_attempts'
+               AND indexname <> 'login_code_attempts_pkey'",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let foreign_keys: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_constraint
+             WHERE conrelid = 'auth.login_code_attempts'::regclass AND contype = 'f'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(indexed.len(), 1);
+        assert!(indexed[0].contains("(user_id, attempted_at)"));
+        assert_eq!(foreign_keys, 0);
+        insert_try(&pool, Uuid::now_v7(), 1).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn issuing_trying_and_confirming_for_one_user_in_parallel_never_deadlock(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = Arc::new(PgLoginCodeRepository::new(pool.clone()));
+        let user_id = Uuid::now_v7();
+        for minutes in 1..=12 {
+            insert_try(&pool, user_id, minutes * 60).await;
+        }
+        let purge_codes: Vec<LoginCode> = (0..6)
+            .map(|_| purge_code_for(user_id, Uuid::now_v7()))
+            .collect();
+        for code in &purge_codes {
+            issue(&repository, code).await;
+        }
+
+        let tasks: Vec<_> = (0..48)
+            .map(|index| {
+                let repository = repository.clone();
+                let purge_code = purge_codes[index % purge_codes.len()].clone();
+                tokio::spawn(async move {
+                    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+                        match index % 4 {
+                            0 => {
+                                issue(&repository, &unique_code_for(user_id)).await;
+                            }
+                            1 => {
+                                repository
+                                    .record_attempt(&purge_code, &action(&purge_code))
+                                    .await
+                                    .unwrap();
+                            }
+                            2 => {
+                                let mut submitted = purge_code;
+                                let now = Utc::now();
+                                assert!(submitted.take_try(now));
+                                assert!(submitted.confirm(&secret(), "123456", now));
+                                repository
+                                    .confirm(
+                                        &submitted,
+                                        &action(&submitted),
+                                        &[purge_confirmed(&submitted)],
+                                    )
+                                    .await
+                                    .unwrap();
+                            }
+                            _ => {
+                                let stranger = code_for(
+                                    Uuid::now_v7(),
+                                    LoginCodePurpose::Login,
+                                    "shared@example.com",
+                                );
+                                issue(&repository, &stranger).await;
+                            }
+                        }
+                    })
+                    .await
+                    .unwrap();
+                })
+            })
+            .collect();
+        for task in tasks {
+            task.await.unwrap();
+        }
+
+        let codes: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM auth.login_codes WHERE user_id = $1")
+                .bind(user_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(codes <= 20);
+        assert!(tries_of(&pool, user_id).await <= 20);
     }
 
     #[sqlx::test(migrations = false)]

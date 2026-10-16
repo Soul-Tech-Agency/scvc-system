@@ -5,8 +5,10 @@ use shared_kernel::events::{ActionPerformed, CompanyPurgeConfirmed, EventEnvelop
 use shared_kernel::{Caller, UseCaseError};
 use uuid::Uuid;
 
-use super::{PERSONAL_FIELDS, login_code_json};
-use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
+use super::{PERSONAL_FIELDS, login_code_json, too_many_attempts, without_code};
+use crate::application::repositories::traits::login_code_repository::{
+    Attempt, LoginCodeRepository,
+};
 use crate::enterprise::entities::login_code::{LoginCode, invalid_code};
 use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
 
@@ -43,12 +45,14 @@ impl ConfirmCompanyPurgeUseCase {
         let user_id = caller.require_user()?;
         let now = Utc::now();
 
-        let mut code = self
+        let Some(mut code) = self
             .login_code_repository
             .latest_of_purge_request(user_id, request.purge_request_id)
             .await?
             .filter(|code| code.is_usable(now))
-            .ok_or_else(invalid_code)?;
+        else {
+            return Err(without_code(self.login_code_repository.as_ref(), user_id).await);
+        };
 
         if !code.take_try(now) {
             return Err(invalid_code().into());
@@ -58,12 +62,16 @@ impl ConfirmCompanyPurgeUseCase {
                 .after(login_code_json(&code))
                 .personal_fields(PERSONAL_FIELDS)
                 .subject_ids([user_id]);
-        if !self
+        match self
             .login_code_repository
             .record_attempt(&code, &attempt)
             .await?
-            || !code.confirm(&self.code_secret, &request.code, now)
         {
+            Attempt::Counted => {}
+            Attempt::Capped => return Err(too_many_attempts()),
+            Attempt::Refused => return Err(invalid_code().into()),
+        }
+        if !code.confirm(&self.code_secret, &request.code, now) {
             return Err(invalid_code().into());
         }
 
@@ -106,7 +114,7 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
     use crate::application::repositories::traits::login_code_repository::Issue;
-    use crate::application::usecases::fixtures::{code_secret, user_caller};
+    use crate::application::usecases::fixtures::{code_secret, sent_hours_ago, user_caller};
     use crate::enterprise::entities::login_code::{LoginCodeRecord, SendLimit};
     use crate::enterprise::value_objects::login_code::code::Code;
 
@@ -185,6 +193,17 @@ mod tests {
             }
             Err(other) => panic!("expected invalid_code, got {other:?}"),
             Ok(_) => panic!("expected invalid_code, got a confirmation"),
+        }
+    }
+
+    fn assert_too_many_attempts(result: Result<ConfirmCompanyPurgeResponse, UseCaseError>) {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                assert_eq!(code, "too_many_attempts");
+                assert_eq!(message, "Muitas tentativas. Tente de novo mais tarde.");
+            }
+            Err(other) => panic!("expected too_many_attempts, got {other:?}"),
+            Ok(_) => panic!("expected too_many_attempts, got a confirmation"),
         }
     }
 
@@ -357,6 +376,208 @@ mod tests {
             .unwrap();
 
         assert_eq!(confirmed_events(&setup).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_21st_wrong_try_in_24_hours_gets_too_many_attempts_even_with_the_right_code() {
+        let (user_id, purge_request_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let code = purge_code(user_id, purge_request_id, "123456");
+        let setup = setup(vec![code.clone()]);
+        setup
+            .codes
+            .add_failed_tries(user_id, 20, Utc::now() - TimeDelta::hours(23));
+
+        assert_too_many_attempts(
+            setup
+                .usecase
+                .handle(
+                    &user_caller(user_id),
+                    confirmation(purge_request_id, "123456"),
+                )
+                .await,
+        );
+
+        let stored = setup.codes.stored(code.id()).unwrap();
+        assert_eq!((stored.attempts(), stored.used_at()), (0, None));
+        assert!(confirmed_events(&setup).is_empty());
+        assert!(setup.codes.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_capped_user_without_a_code_gets_too_many_attempts() {
+        let user_id = Uuid::now_v7();
+        let setup = setup(vec![]);
+        setup
+            .codes
+            .add_failed_tries(user_id, 20, Utc::now() - TimeDelta::hours(1));
+
+        assert_too_many_attempts(
+            setup
+                .usecase
+                .handle(
+                    &user_caller(user_id),
+                    confirmation(Uuid::now_v7(), "123456"),
+                )
+                .await,
+        );
+    }
+
+    #[tokio::test]
+    async fn the_cap_lifts_once_the_wrong_tries_are_older_than_24_hours() {
+        let (user_id, purge_request_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let setup = setup(vec![purge_code(user_id, purge_request_id, "123456")]);
+        let now = Utc::now();
+        setup
+            .codes
+            .add_failed_tries(user_id, 19, now - TimeDelta::hours(12));
+        setup.codes.add_failed_tries(
+            user_id,
+            1,
+            now - TimeDelta::hours(24) - TimeDelta::seconds(1),
+        );
+
+        assert!(
+            setup
+                .usecase
+                .handle(
+                    &user_caller(user_id),
+                    confirmation(purge_request_id, "123456"),
+                )
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_user_at_the_send_cap_without_a_code_gets_too_many_attempts() {
+        let user_id = Uuid::now_v7();
+        let setup = setup(
+            (1..=20)
+                .map(|hours| sent_hours_ago(user_id, hours))
+                .collect(),
+        );
+
+        assert_too_many_attempts(
+            setup
+                .usecase
+                .handle(
+                    &user_caller(user_id),
+                    confirmation(Uuid::now_v7(), "123456"),
+                )
+                .await,
+        );
+    }
+
+    #[tokio::test]
+    async fn the_send_cap_does_not_block_a_code_sent_before_it() {
+        let (user_id, purge_request_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut codes: Vec<LoginCode> = (1..=19)
+            .map(|hours| sent_hours_ago(user_id, hours))
+            .collect();
+        codes.push(purge_code(user_id, purge_request_id, "123456"));
+        let setup = setup(codes);
+
+        assert!(
+            setup
+                .usecase
+                .handle(
+                    &user_caller(user_id),
+                    confirmation(purge_request_id, "123456"),
+                )
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn confirming_forgets_every_try_of_that_code_and_keeps_the_others() {
+        let (user_id, purge_request_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let code = purge_code(user_id, purge_request_id, "123456");
+        let setup = setup(vec![code.clone()]);
+        let caller = user_caller(user_id);
+        setup
+            .codes
+            .add_failed_tries(user_id, 1, Utc::now() - TimeDelta::hours(1));
+        for _ in 0..2 {
+            assert_invalid_code(
+                setup
+                    .usecase
+                    .handle(&caller, confirmation(purge_request_id, "000000"))
+                    .await,
+            );
+        }
+
+        setup
+            .usecase
+            .handle(&caller, confirmation(purge_request_id, "123456"))
+            .await
+            .unwrap();
+
+        let tries = setup.codes.tries();
+        assert_eq!(tries.len(), 1);
+        assert!(
+            tries
+                .iter()
+                .all(|code_try| code_try.user_id == user_id && code_try.login_code_id != code.id())
+        );
+        assert_eq!(setup.codes.stored(code.id()).unwrap().attempts(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_request_with_no_code_counts_no_try_towards_the_cap() {
+        let user_id = Uuid::now_v7();
+        let setup = setup(vec![purge_code(user_id, Uuid::now_v7(), "123456")]);
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(
+                    &user_caller(user_id),
+                    confirmation(Uuid::now_v7(), "123456"),
+                )
+                .await,
+        );
+
+        assert!(setup.codes.tries().is_empty());
+    }
+
+    #[tokio::test]
+    async fn wrong_tries_on_the_codes_of_four_requests_add_up_to_one_cap_of_the_user() {
+        let user_id = Uuid::now_v7();
+        let spent: Vec<Uuid> = (0..4).map(|_| Uuid::now_v7()).collect();
+        let fresh = Uuid::now_v7();
+        let mut codes: Vec<LoginCode> = spent
+            .iter()
+            .map(|request| purge_code(user_id, *request, "123456"))
+            .collect();
+        codes.push(purge_code(user_id, fresh, "123456"));
+        let setup = setup(codes);
+        let caller = user_caller(user_id);
+        for request in &spent {
+            for _ in 0..5 {
+                assert_invalid_code(
+                    setup
+                        .usecase
+                        .handle(&caller, confirmation(*request, "000000"))
+                        .await,
+                );
+            }
+        }
+
+        let result = setup
+            .usecase
+            .handle(&caller, confirmation(fresh, "123456"))
+            .await;
+
+        assert_eq!(setup.codes.tries().len(), 20);
+        assert_too_many_attempts(result);
+        let untouched = setup
+            .codes
+            .all()
+            .into_iter()
+            .find(|code| code.purge_request_id() == Some(fresh))
+            .unwrap();
+        assert_eq!((untouched.attempts(), untouched.used_at()), (0, None));
     }
 
     #[tokio::test]
@@ -618,10 +839,18 @@ mod tests {
             &self,
             code: &LoginCode,
             action: &ActionPerformed,
-        ) -> Result<bool, RepositoryError> {
+        ) -> Result<Attempt, RepositoryError> {
             let counted = self.inner.record_attempt(code, action).await;
             tokio::task::yield_now().await;
             counted
+        }
+
+        async fn capped(
+            &self,
+            user_id: Uuid,
+            limits: &[SendLimit],
+        ) -> Result<bool, RepositoryError> {
+            self.inner.capped(user_id, limits).await
         }
 
         async fn confirm(
@@ -730,6 +959,55 @@ mod tests {
                 .iter()
                 .all(|event| event.event_type != "CompanyPurgeConfirmed")
         );
+    }
+
+    #[tokio::test]
+    async fn parallel_right_submissions_use_the_code_once_and_leave_no_try() {
+        let (user_id, purge_request_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let code = purge_code(user_id, purge_request_id, "123456");
+        let codes = Arc::new(FakeLoginCodeRepository::with(vec![code.clone()]));
+
+        let results = at_once(
+            &codes,
+            user_id,
+            purge_request_id,
+            &["123456", "123456", "123456", "123456"],
+        )
+        .await;
+
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert!(codes.stored(code.id()).unwrap().used_at().is_some());
+        assert!(codes.tries().is_empty());
+    }
+
+    #[tokio::test]
+    async fn parallel_tries_never_take_the_user_past_the_cap() {
+        let (user_id, purge_request_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let code = purge_code(user_id, purge_request_id, "123456");
+        let codes = Arc::new(FakeLoginCodeRepository::with(vec![code.clone()]));
+        codes.add_failed_tries(user_id, 18, Utc::now() - TimeDelta::hours(1));
+
+        let results = at_once(
+            &codes,
+            user_id,
+            purge_request_id,
+            &["000001", "000002", "000003", "000004", "000005"],
+        )
+        .await;
+
+        let mut capped = 0;
+        for result in results {
+            match result {
+                Err(UseCaseError::Domain(DomainError::Rule {
+                    code: "too_many_attempts",
+                    ..
+                })) => capped += 1,
+                other => assert_invalid_code(other),
+            }
+        }
+        assert_eq!(capped, 3);
+        assert_eq!(codes.tries().len(), 20);
+        assert_eq!(codes.stored(code.id()).unwrap().attempts(), 2);
     }
 
     #[tokio::test]

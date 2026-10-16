@@ -125,7 +125,7 @@ fn current_of(current: Option<Extension<CurrentSession>>) -> Option<Uuid> {
         (status = 400, description = "Malformed request (`bad_request`)", body = ErrorBody),
         (status = 401, description = "A `session` cookie or a key that does not authenticate (`unauthenticated`); a stale cookie is also cleared", body = ErrorBody),
         (status = 403, description = "Sent with the `session` cookie from an `Origin` that is not allowed (`forbidden`)", body = ErrorBody),
-        (status = 422, description = "A wrong, expired, or used code, or a contact without an account (`invalid_code`), or a contact that is not an e-mail or a phone (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "A wrong, expired, or used code, a contact without an account, or an account with 20 wrong tries in 24 hours (`invalid_code`, the same answer for all of them), or a contact that is not an e-mail or a phone (`invalid`, with `field`)", body = ErrorBody),
         (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

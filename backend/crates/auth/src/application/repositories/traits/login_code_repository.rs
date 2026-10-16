@@ -13,6 +13,13 @@ pub enum Issue {
     AlreadyProcessed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Attempt {
+    Counted,
+    Refused,
+    Capped,
+}
+
 #[async_trait]
 pub trait LoginCodeRepository: Send + Sync {
     async fn latest(
@@ -40,7 +47,9 @@ pub trait LoginCodeRepository: Send + Sync {
         &self,
         code: &LoginCode,
         action: &ActionPerformed,
-    ) -> Result<bool, RepositoryError>;
+    ) -> Result<Attempt, RepositoryError>;
+
+    async fn capped(&self, user_id: Uuid, limits: &[SendLimit]) -> Result<bool, RepositoryError>;
 
     async fn confirm(
         &self,
