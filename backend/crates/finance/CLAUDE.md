@@ -619,6 +619,13 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 `PartnerPurged` is not consumed: titles, contracts, purchases, sales, and withdrawals keep the partner id as history.
 
+## Audit
+
+What the change records mark (see Audit in `backend/CLAUDE.md`):
+
+- **Personal fields:** every text the user types, wherever a record carries it: an account's `name` and bank details (`bank_code`, `branch`, `number`), a category's `name`, a transaction's and a title's `description`, and a contract's `notes`, with the path of each place it appears (`/out/description` and `/in/description` in a transfer, `/notes` and `/contract/notes` in a contract `remove`). An input purchase's `invoice_number` is a fiscal document's number, not personal data: it stays unmarked, so a supplier purge keeps it for accounting traceability. The record of the default categories holds only the system's names and marks nothing. No record copies a partner's name, document, or contact; one that ever does marks it too.
+- **Subjects:** every partner the record is about: the title's partner (also in its settlements' records), the contract's counterparty (both contracts' in a link's record, the sale contract's in a fixation's), the purchase's producer, the sale's buyer, the withdrawal's producer, the input purchase's supplier, and the freight's carrier; when an update changes a sale's buyer or a freight's carrier, both the old and the new one. Accounts, categories, transactions, lousa entries, and settings are about no partner.
+
 ## Tables
 
 All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) and follow Table design in `backend/CLAUDE.md`.
@@ -652,4 +659,4 @@ All tables live in the `finance` schema (see Migrations in `backend/CLAUDE.md`) 
 
 ## Pending (do not implement until defined)
 
-Nothing for now.
+- Whether manual records should be able to reference a partner, so a partner purge anonymizes their text. Today manual transactions, accounts, and categories have no subject, so a partner purge never anonymizes the text marked in their audit records.

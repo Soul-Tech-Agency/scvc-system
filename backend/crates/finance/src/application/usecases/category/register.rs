@@ -53,7 +53,8 @@ impl RegisterCategoryUseCase {
             "category",
             category.id(),
         )
-        .after(category_json(&category));
+        .after(category_json(&category))
+        .personal_fields(["/name"]);
         let mut changes = Changes::audited(action);
         changes.categories.push(Stored::New(category.clone()));
         self.repositories.unit_of_work.commit(changes).await?;
@@ -65,7 +66,7 @@ impl RegisterCategoryUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::fixtures::{Kit, personal_values};
 
     fn request(name: &str, kind: &str) -> RegisterCategoryRequest {
         RegisterCategoryRequest {
@@ -123,5 +124,21 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("category:create"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_typed_name_as_personal_and_not_the_default_names() {
+        let kit = Kit::new();
+
+        RegisterCategoryUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), request("Fretes de insumo", "expense"))
+            .await
+            .unwrap();
+
+        let actions = kit.store.actions();
+        assert!(actions[0].personal_fields.is_empty());
+        assert_eq!(actions[1].personal_fields, ["/name"]);
+        assert_eq!(personal_values(&actions[1]), ["Fretes de insumo"]);
+        assert!(actions.iter().all(|action| action.subject_ids.is_empty()));
     }
 }

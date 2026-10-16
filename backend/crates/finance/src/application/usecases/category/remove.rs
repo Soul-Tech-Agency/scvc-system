@@ -54,7 +54,8 @@ impl RemoveCategoryUseCase {
         let action =
             ActionPerformed::new(actor, "finance.category.remove", "category", category.id())
                 .before(category_json(&stored))
-                .after(category_json(&category));
+                .after(category_json(&category))
+                .personal_fields(["/name"]);
         let mut changes = Changes::audited(action);
         changes.categories.push(Stored::Changed(category.clone()));
         self.repositories.unit_of_work.commit(changes).await?;
@@ -68,7 +69,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal};
     use crate::enterprise::value_objects::cash_direction::CashDirection;
 
     #[tokio::test]
@@ -134,5 +135,21 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("category:delete"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_name_before_and_after() {
+        let kit = Kit::new();
+        let energy = kit.expense();
+
+        RemoveCategoryUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), RemoveCategoryRequest { id: energy.id() })
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert!(action.before.is_some() && action.after.is_some());
+        assert_typed_text_is_personal(action, &["Energia"]);
+        assert!(action.subject_ids.is_empty());
     }
 }

@@ -76,7 +76,8 @@ impl RegisterTransactionUseCase {
             "transaction",
             transaction.id(),
         )
-        .after(transaction_json(&transaction));
+        .after(transaction_json(&transaction))
+        .personal_fields(["/description"]);
         let mut changes = Changes::audited(action);
         changes.transactions.push(Stored::New(transaction.clone()));
         self.repositories.unit_of_work.commit(changes).await?;
@@ -106,7 +107,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::fixtures::{Kit, date, personal_values};
 
     fn request(account_id: Uuid, direction: &str, category_id: Uuid) -> RegisterTransactionRequest {
         RegisterTransactionRequest {
@@ -220,5 +221,22 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("transaction:create"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_description_as_personal() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 100_000);
+        let energy = kit.expense();
+
+        RegisterTransactionUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request(account.id(), "out", energy.id()))
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_eq!(action.personal_fields, ["/description"]);
+        assert_eq!(personal_values(action), ["Conta de luz"]);
+        assert!(action.subject_ids.is_empty());
     }
 }

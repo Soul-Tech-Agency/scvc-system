@@ -293,4 +293,48 @@ mod tests {
             Err(UseCaseError::Forbidden("freight:create"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_audit_names_the_carrier_of_the_ticket_or_the_one_typed() {
+        let kit = Kit::new();
+        let ticket = kit.ticket(TicketDirection::Outbound, 32_450);
+        let usecase = RegisterFreightUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        usecase
+            .handle(&kit.owner(), request(Some(ticket.id), "cif"))
+            .await
+            .unwrap();
+        usecase
+            .handle(
+                &kit.owner(),
+                RegisterFreightRequest {
+                    carrier_id: Some(kit.supplier),
+                    company_pays: Some(true),
+                    payment: Some(PaymentInput {
+                        method: "fixed".to_string(),
+                        rate: 80_000,
+                        measure: None,
+                        due_on: date("2026-04-10"),
+                    }),
+                    ..request(None, "cif")
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions: Vec<_> = kit
+            .store
+            .actions()
+            .into_iter()
+            .filter(|action| action.action == "finance.freight.register")
+            .collect();
+        assert_eq!(actions.len(), 2);
+        assert_eq!(actions[0].subject_ids, [kit.carrier]);
+        assert_eq!(actions[1].subject_ids, [kit.supplier]);
+        assert!(
+            actions
+                .iter()
+                .all(|action| action.personal_fields.is_empty())
+        );
+    }
 }

@@ -71,6 +71,7 @@ impl RemoveContractUseCase {
                     "contract": contract_json(&contract),
                     "removed_link_ids": links.iter().map(ContractLink::id).collect::<Vec<_>>(),
                 }))
+                .personal_fields(["/notes", "/contract/notes"])
                 .subject_ids([contract.partner_id()]);
         let mut changes = Changes::audited(action);
         changes.contracts.push(Stored::Changed(contract.clone()));
@@ -99,7 +100,9 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date, sacks};
+    use crate::application::usecases::fixtures::{
+        Kit, assert_typed_text_is_personal, date, personal_values, sacks,
+    };
     use crate::enterprise::entities::fixation::Fixation;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
@@ -186,5 +189,58 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("contract:delete"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_notes_before_and_after_as_personal() {
+        let kit = Kit::new();
+        let sale = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+
+        RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), RemoveContractRequest { id: sale.id() })
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_eq!(action.personal_fields, ["/notes", "/contract/notes"]);
+        assert_eq!(personal_values(action).len(), 2);
+        assert_eq!(action.subject_ids, [kit.buyer]);
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_notes_in_both_places_where_it_carries_them() {
+        let kit = Kit::new();
+        let sale = kit.noted(
+            kit.contract(
+                ContractKind::Sale,
+                500,
+                Pricing::Fixed(6_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            ),
+            "Entrega na balsa",
+        );
+
+        RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), RemoveContractRequest { id: sale.id() })
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_eq!(action.before.as_ref().unwrap()["notes"], "Entrega na balsa");
+        assert_eq!(
+            action.after.as_ref().unwrap()["contract"]["notes"],
+            "Entrega na balsa"
+        );
+        assert_typed_text_is_personal(action, &["Entrega na balsa"]);
+        assert_eq!(action.subject_ids, [kit.buyer]);
     }
 }

@@ -143,6 +143,12 @@ impl UpdateSaleUseCase {
         if let Some(pool) = pool {
             pool.write(&mut changes);
         }
+        let mut subjects: Vec<Uuid> = stored
+            .buyer_id()
+            .into_iter()
+            .chain(sale.buyer_id())
+            .collect();
+        subjects.dedup();
         changes.actions.push(
             ActionPerformed::new(actor, "finance.sale.update", "sale", sale.id())
                 .before(sale_json(&stored))
@@ -150,7 +156,7 @@ impl UpdateSaleUseCase {
                     "sale": sale_json(&sale),
                     "title_id": title.as_ref().map(|title| title.id()),
                 }))
-                .subject_ids(sale.buyer_id()),
+                .subject_ids(subjects),
         );
         if let Some(title) = title {
             changes.titles.push(Stored::New(title));
@@ -343,5 +349,83 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("sale:update"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_of_a_new_buyer_names_both_buyers_and_marks_nothing_as_personal() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+
+        UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    buyer_id: Some(kit.producer),
+                    ..request(sale.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == "finance.sale.update")
+            .unwrap();
+        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.subject_ids, [kit.buyer, kit.producer]);
+    }
+
+    #[tokio::test]
+    async fn the_audit_of_a_typed_price_names_the_buyer_once() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+
+        UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    price_per_sack: Some(6_500),
+                    ..request(sale.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == "finance.sale.update")
+            .unwrap();
+        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.subject_ids, [kit.buyer]);
+    }
+
+    #[tokio::test]
+    async fn the_audit_of_a_sale_that_gains_its_first_buyer_names_only_the_new_one() {
+        let kit = Kit::new();
+        let sale = kit.sale_without_buyer(100, "2026-03-10T15:00:00Z");
+
+        UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    buyer_id: Some(kit.buyer),
+                    ..request(sale.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == "finance.sale.update")
+            .unwrap();
+        assert!(action.before.as_ref().unwrap()["buyer_id"].is_null());
+        assert_eq!(action.subject_ids, [kit.buyer]);
     }
 }

@@ -287,4 +287,42 @@ mod tests {
             Err(UseCaseError::Forbidden("purchase:update"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_audit_names_the_producer_and_marks_nothing_as_personal() {
+        let kit = Kit::new();
+        let purchase = pending(&kit, Some(kit.harvest.id));
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            500,
+            Pricing::Fixed(6_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+
+        UpdatePurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdatePurchaseRequest {
+                    id: purchase.id(),
+                    spot_price: None,
+                    contract: Some(ContractInput {
+                        contract_id: contract.id(),
+                        board_price_id: None,
+                    }),
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == "finance.purchase.update")
+            .unwrap();
+        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.subject_ids, [kit.producer]);
+    }
 }

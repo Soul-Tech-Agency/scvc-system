@@ -3,7 +3,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{BankInput, NAME_IN_USE, account_json};
+use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json};
 use crate::application::repositories::traits::account_repository::AccountView;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Repositories, conflict, rule};
@@ -84,7 +84,8 @@ impl UpdateAccountUseCase {
 
         let action = ActionPerformed::new(actor, "finance.account.update", "account", account.id())
             .before(account_json(&view.account))
-            .after(account_json(&account));
+            .after(account_json(&account))
+            .personal_fields(PERSONAL_FIELDS);
         let mut changes = Changes::audited(action);
         changes.accounts.push(Stored::Changed(account.clone()));
         self.repositories.unit_of_work.commit(changes).await?;
@@ -104,7 +105,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal, date};
     use crate::enterprise::value_objects::cash_direction::CashDirection;
 
     fn request(id: Uuid) -> UpdateAccountRequest {
@@ -236,5 +237,91 @@ mod tests {
             usecase.handle(&kit.owner(), request(other.id())).await,
             Err(UseCaseError::NotFound("account"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_name_and_the_bank_details_before_and_after() {
+        let kit = Kit::new();
+        let account = kit.bank_account("Banco do Brasil", 0);
+
+        UpdateAccountUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.owner(),
+                UpdateAccountRequest {
+                    name: Some("Sicredi".to_string()),
+                    bank: Some(Some(BankInput {
+                        bank_code: "748".to_string(),
+                        branch: "0101".to_string(),
+                        number: "12345-6".to_string(),
+                    })),
+                    ..request(account.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_typed_text_is_personal(
+            action,
+            &[
+                "Banco do Brasil",
+                "001",
+                "1234",
+                "98765-0",
+                "Sicredi",
+                "748",
+                "0101",
+                "12345-6",
+            ],
+        );
+        assert!(action.subject_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_bank_details_a_cash_account_gains() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+
+        UpdateAccountUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.owner(),
+                UpdateAccountRequest {
+                    kind: Some("bank".to_string()),
+                    bank: Some(Some(BankInput {
+                        bank_code: "748".to_string(),
+                        branch: "0101".to_string(),
+                        number: "12345-6".to_string(),
+                    })),
+                    ..request(account.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert!(action.before.as_ref().unwrap()["bank"].is_null());
+        assert_typed_text_is_personal(action, &["Caixa", "748", "0101", "12345-6"]);
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_bank_details_a_bank_account_loses() {
+        let kit = Kit::new();
+        let account = kit.bank_account("Banco do Brasil", 0);
+
+        UpdateAccountUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.owner(),
+                UpdateAccountRequest {
+                    kind: Some("cash".to_string()),
+                    bank: Some(None),
+                    ..request(account.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert!(action.after.as_ref().unwrap()["bank"].is_null());
+        assert_typed_text_is_personal(action, &["Banco do Brasil", "001", "1234", "98765-0"]);
     }
 }

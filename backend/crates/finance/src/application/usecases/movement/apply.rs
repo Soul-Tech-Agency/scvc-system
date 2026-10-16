@@ -908,6 +908,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_audit_of_an_undone_input_purchase_keeps_its_invoice_number_unmarked() {
+        let kit = Kit::new();
+        let purchase = InputPurchase::new(InputPurchaseDraft {
+            company_id: kit.company_id,
+            supplier_id: kit.supplier,
+            invoice_number: Some("4521"),
+            purchased_on: date("2026-03-10"),
+            category_id: kit.category("Combustível").id(),
+            items: vec![InputPurchaseItem::new(kit.diesel.id, 1_000, 600_000).unwrap()],
+        })
+        .unwrap();
+        kit.store
+            .seed(|state| state.input_purchases.push(purchase.clone()));
+
+        apply(
+            &kit,
+            MovementRegistered {
+                category: "fuel".to_string(),
+                product_id: kit.diesel.id,
+                input_purchase_id: Some(purchase.id()),
+                ..movement(&kit, MovementKind::Reversal, None, vec![])
+            },
+        )
+        .await
+        .unwrap();
+
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == ACTION_INPUT_PURCHASE)
+            .unwrap();
+        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.before.as_ref().unwrap()["invoice_number"], "4521");
+        assert_eq!(action.subject_ids, [kit.supplier]);
+    }
+
+    #[tokio::test]
     async fn other_movements_change_nothing_and_a_repeated_event_is_a_duplicate() {
         let kit = Kit::new();
         let correction = movement(

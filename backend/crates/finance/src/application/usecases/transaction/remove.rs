@@ -67,7 +67,8 @@ impl RemoveTransactionUseCase {
                     side.id(),
                 )
                 .before(before)
-                .after(transaction_json(&side)),
+                .after(transaction_json(&side))
+                .personal_fields(["/description"]),
             );
             if side.id() == transaction.id() {
                 data = side.clone();
@@ -88,7 +89,7 @@ mod tests {
     use crate::application::usecases::account::transfer::{
         TransferBetweenAccountsRequest, TransferBetweenAccountsUseCase,
     };
-    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal, date};
     use crate::enterprise::entities::transaction::TransactionDraft;
     use crate::enterprise::value_objects::cash_direction::CashDirection;
 
@@ -198,5 +199,68 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("transaction:delete"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_description_before_and_after() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let transaction = kit.manual_transaction(&account, CashDirection::Out, 500, "2026-03-10");
+
+        RemoveTransactionUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.owner(),
+                RemoveTransactionRequest {
+                    id: transaction.id(),
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = kit.store.actions();
+        assert_eq!(actions.len(), 1);
+        assert!(actions[0].before.is_some() && actions[0].after.is_some());
+        assert_typed_text_is_personal(&actions[0], &["Lançamento"]);
+        assert!(actions[0].subject_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn removing_a_transfer_audits_the_description_of_each_side() {
+        let kit = Kit::new();
+        let cash = kit.account("Caixa", 0);
+        let bank = kit.account("Sicredi", 0);
+        let transfer = TransferBetweenAccountsUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.owner(),
+                TransferBetweenAccountsRequest {
+                    from_account_id: cash.id(),
+                    to_account_id: bank.id(),
+                    amount: 100,
+                    occurred_on: date("2026-03-10"),
+                    description: "Depósito do caixa".to_string(),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let registered = kit.store.actions().len();
+
+        RemoveTransactionUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.owner(),
+                RemoveTransactionRequest {
+                    id: transfer.incoming.id(),
+                },
+            )
+            .await
+            .unwrap();
+
+        let removals = kit.store.actions().split_off(registered);
+        assert_eq!(removals.len(), 2);
+        for removal in &removals {
+            assert_eq!(removal.action, "finance.transaction.remove");
+            assert_typed_text_is_personal(removal, &["Depósito do caixa"]);
+            assert!(removal.subject_ids.is_empty());
+        }
     }
 }

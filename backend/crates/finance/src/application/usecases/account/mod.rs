@@ -13,6 +13,8 @@ use crate::enterprise::entities::account::{Account, BankDetails};
 
 pub const NAME_IN_USE: &str = "Já existe uma conta com este nome nesta companhia.";
 
+pub const PERSONAL_FIELDS: [&str; 4] = ["/name", "/bank/bank_code", "/bank/branch", "/bank/number"];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BankInput {
     pub bank_code: String,

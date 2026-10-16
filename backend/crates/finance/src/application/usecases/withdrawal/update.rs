@@ -226,4 +226,24 @@ mod tests {
             Err(UseCaseError::Forbidden("withdrawal:update"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_audit_names_the_producer_and_marks_nothing_as_personal() {
+        let kit = Kit::new();
+        let withdrawal = kit.withdrawal(300, "2026-03-10T15:00:00Z");
+
+        UpdateWithdrawalUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request(withdrawal.id(), 350))
+            .await
+            .unwrap();
+
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == "finance.withdrawal.update")
+            .unwrap();
+        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.subject_ids, [kit.producer]);
+    }
 }

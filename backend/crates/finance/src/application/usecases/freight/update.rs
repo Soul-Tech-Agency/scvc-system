@@ -133,6 +133,8 @@ impl UpdateFreightUseCase {
             }
             _ => None,
         };
+        let mut subjects = vec![stored.carrier_id(), carrier_id];
+        subjects.dedup();
         changes.actions.push(
             ActionPerformed::new(actor, "finance.freight.update", "freight", freight.id())
                 .before(freight_json(&stored))
@@ -140,7 +142,7 @@ impl UpdateFreightUseCase {
                     "freight": freight_json(&freight),
                     "title_id": title_id,
                 }))
-                .subject_ids([carrier_id]),
+                .subject_ids(subjects),
         );
         changes.freights.push(Stored::Changed(freight.clone()));
         self.repositories.unit_of_work.commit(changes).await?;
@@ -325,5 +327,57 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("freight:update"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_of_a_new_carrier_names_both_carriers_and_marks_nothing_as_personal() {
+        let kit = Kit::new();
+        let freight = kit.freight(true);
+
+        UpdateFreightUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateFreightRequest {
+                    carrier_id: Some(kit.supplier),
+                    ..request(freight.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == "finance.freight.update")
+            .unwrap();
+        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.subject_ids, [kit.carrier, kit.supplier]);
+    }
+
+    #[tokio::test]
+    async fn the_audit_of_an_update_that_keeps_the_carrier_names_it_once() {
+        let kit = Kit::new();
+        let freight = kit.freight(true);
+
+        UpdateFreightUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateFreightRequest {
+                    payment: Some(Some(PaymentInput {
+                        method: "fixed".to_string(),
+                        rate: 95_000,
+                        measure: None,
+                        due_on: date("2026-04-20"),
+                    })),
+                    ..request(freight.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.subject_ids, [kit.carrier]);
     }
 }

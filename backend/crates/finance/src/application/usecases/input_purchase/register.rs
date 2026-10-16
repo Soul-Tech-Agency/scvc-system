@@ -468,4 +468,27 @@ mod tests {
             Err(UseCaseError::Forbidden("input_purchase:create"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_audit_keeps_the_invoice_number_unmarked_and_names_the_supplier() {
+        let kit = Kit::new();
+
+        RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request(&kit))
+            .await
+            .unwrap();
+
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == "finance.input_purchase.register")
+            .unwrap();
+        assert!(action.personal_fields.is_empty());
+        assert_eq!(
+            action.after.as_ref().unwrap()["input_purchase"]["invoice_number"],
+            "4521"
+        );
+        assert_eq!(action.subject_ids, [kit.supplier]);
+    }
 }

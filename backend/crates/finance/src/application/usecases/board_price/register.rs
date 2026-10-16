@@ -342,4 +342,47 @@ mod tests {
             Err(UseCaseError::Forbidden("board_price:create"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_audit_of_a_sale_it_prices_names_the_producer_who_buys_it() {
+        let kit = Kit::new();
+        let waiting = Sale::new(SaleDraft {
+            company_id: kit.company_id,
+            movement_id: Uuid::now_v7(),
+            movement_kind: MovementKind::Transfer,
+            ticket_id: None,
+            buyer_id: Some(kit.producer),
+            product_id: kit.soybean.id,
+            quantity: sacks(10),
+            occurred_at: moment("2026-03-10T15:00:00Z"),
+            harvest_id: Some(kit.harvest.id),
+        })
+        .unwrap();
+        kit.store.seed(|state| state.sales.push(waiting));
+
+        RegisterBoardPriceUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                request(kit.soybean.id, Some("2026-03-10T11:00:00Z")),
+            )
+            .await
+            .unwrap();
+
+        let actions = kit.store.actions();
+        let entry = actions
+            .iter()
+            .find(|action| action.action == "finance.board_price.register")
+            .unwrap();
+        let priced = actions
+            .iter()
+            .find(|action| action.action == "finance.sale.price")
+            .unwrap();
+        assert!(entry.subject_ids.is_empty());
+        assert_eq!(priced.subject_ids, [kit.producer]);
+        assert!(
+            actions
+                .iter()
+                .all(|action| action.personal_fields.is_empty())
+        );
+    }
 }

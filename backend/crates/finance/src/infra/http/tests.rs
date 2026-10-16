@@ -2888,3 +2888,335 @@ async fn the_receivables_of_the_fixations_always_equal_the_value_of_the_items_th
     let last = api.ok(Method::GET, &format!("/sales/{third}"), None).await;
     assert_eq!(last["data"]["status"], "canceled");
 }
+
+fn text_leaves(value: &Value, found: &mut Vec<String>) {
+    match value {
+        Value::String(text) => found.push(text.clone()),
+        Value::Array(items) => items.iter().for_each(|item| text_leaves(item, found)),
+        Value::Object(fields) => fields.values().for_each(|item| text_leaves(item, found)),
+        _ => {}
+    }
+}
+
+fn partner_ids(value: &Value, found: &mut BTreeSet<Uuid>) {
+    match value {
+        Value::Array(items) => items.iter().for_each(|item| partner_ids(item, found)),
+        Value::Object(fields) => {
+            for (key, item) in fields {
+                let is_partner = matches!(
+                    key.as_str(),
+                    "partner_id" | "buyer_id" | "producer_id" | "supplier_id" | "carrier_id"
+                );
+                match item.as_str().and_then(|text| text.parse().ok()) {
+                    Some(partner) if is_partner => {
+                        found.insert(partner);
+                    }
+                    _ => partner_ids(item, found),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn leaves_of(record: &shared_kernel::events::ActionPerformed) -> Vec<String> {
+    let mut found = Vec::new();
+    for state in [&record.before, &record.after].into_iter().flatten() {
+        text_leaves(state, &mut found);
+    }
+    found
+}
+
+fn anonymized(record: &shared_kernel::events::ActionPerformed) -> Vec<String> {
+    let mut record = record.clone();
+    for path in record.personal_fields.clone() {
+        for state in [&mut record.before, &mut record.after]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(value) = state.pointer_mut(&path) {
+                *value = Value::String("[anonymized]".to_string());
+            }
+        }
+    }
+    leaves_of(&record)
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_typed_text_of_the_audit_trail_is_marked_and_each_record_about_a_partner_names_it(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let bank = api
+        .created(
+            "/accounts",
+            json!({
+                "name": "Banco do Brasil", "kind": "bank", "opening_balance": 0, "opening_on": "2026-01-01",
+                "bank": { "bank_code": "001", "branch": "1234", "number": "98765-0" }
+            }),
+        )
+        .await;
+    api.ok(
+        Method::PATCH,
+        &format!("/accounts/{}", id(&bank)),
+        Some(json!({
+            "name": "Banco Cooperativo",
+            "bank": { "bank_code": "748", "branch": "0101", "number": "12345-6" }
+        })),
+    )
+    .await;
+    api.ok(Method::DELETE, &format!("/accounts/{}", id(&bank)), None)
+        .await;
+    let other = api
+        .created(
+            "/accounts",
+            json!({
+                "name": "Conta do Sicredi", "kind": "bank", "opening_balance": 0, "opening_on": "2026-01-01",
+                "bank": { "bank_code": "748", "branch": "0202", "number": "55555-5" }
+            }),
+        )
+        .await;
+    api.ok(
+        Method::POST,
+        &format!("/accounts/{}/purge", id(&other)),
+        None,
+    )
+    .await;
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa da sede", "kind": "cash", "opening_balance": 100_000, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let petty = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa pequeno", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let freight = api
+        .created(
+            "/categories",
+            json!({ "name": "Fretes de insumo", "kind": "expense" }),
+        )
+        .await;
+    api.ok(
+        Method::PATCH,
+        &format!("/categories/{}", id(&freight)),
+        Some(json!({ "name": "Fretes e pedágios" })),
+    )
+    .await;
+    api.ok(
+        Method::DELETE,
+        &format!("/categories/{}", id(&freight)),
+        None,
+    )
+    .await;
+    let energy = api.category("Energia").await;
+    let light = api
+        .created(
+            "/transactions",
+            json!({ "account_id": cash["id"], "direction": "out", "amount": 32_000, "occurred_on": "2026-03-10", "description": "Conta de luz do sítio", "category_id": energy }),
+        )
+        .await;
+    api.ok(
+        Method::DELETE,
+        &format!("/transactions/{}", id(&light)),
+        None,
+    )
+    .await;
+    let transfer = api
+        .created(
+            &format!("/accounts/{}/transfer", id(&cash)),
+            json!({ "to_account_id": petty["id"], "amount": 5_000, "occurred_on": "2026-03-11", "description": "Reforço do caixa pequeno" }),
+        )
+        .await;
+    api.ok(
+        Method::DELETE,
+        &format!("/transactions/{}", id(&transfer["outgoing"])),
+        None,
+    )
+    .await;
+    let title = api
+        .created(
+            "/titles",
+            json!({
+                "kind": "payable", "partner_id": api.supplier, "description": "Energia de março",
+                "category_id": energy, "installments": [{ "due_on": "2026-05-10", "amount": 30_000 }]
+            }),
+        )
+        .await;
+    api.ok(
+        Method::PATCH,
+        &format!("/titles/{}", id(&title)),
+        Some(json!({ "description": "Energia de abril" })),
+    )
+    .await;
+    let settlement = api
+        .created(
+            "/settlements",
+            json!({
+                "title_id": title["id"], "installment_number": 1,
+                "account_id": cash["id"], "amount": 30_000, "settled_on": "2026-04-12"
+            }),
+        )
+        .await;
+    api.ok(
+        Method::DELETE,
+        &format!("/settlements/{}", id(&settlement)),
+        None,
+    )
+    .await;
+    api.ok(Method::DELETE, &format!("/titles/{}", id(&title)), None)
+        .await;
+    let purged = api
+        .created(
+            "/titles",
+            json!({
+                "kind": "receivable", "partner_id": api.buyer, "description": "Aluguel do silo",
+                "category_id": api.category("Outras receitas").await,
+                "installments": [{ "due_on": "2026-05-10", "amount": 10_000 }]
+            }),
+        )
+        .await;
+    api.ok(
+        Method::POST,
+        &format!("/titles/{}/purge", id(&purged)),
+        None,
+    )
+    .await;
+    let contract = api
+        .contract(
+            "sale",
+            500,
+            json!({ "pricing": "fixed", "price_per_sack": 6_500, "payment_modality": "on_delivery", "notes": "Contrato do Produtor A" }),
+        )
+        .await;
+    api.ok(
+        Method::PATCH,
+        &format!("/contracts/{}", id(&contract)),
+        Some(json!({ "notes": "Contrato aditado" })),
+    )
+    .await;
+    api.ok(
+        Method::POST,
+        &format!("/contracts/{}/close", id(&contract)),
+        None,
+    )
+    .await;
+    let removed = api
+        .contract(
+            "purchase",
+            100,
+            json!({ "pricing": "fixed", "price_per_sack": 6_000, "payment_modality": "on_delivery", "notes": "Entrega na balsa" }),
+        )
+        .await;
+    api.ok(
+        Method::DELETE,
+        &format!("/contracts/{}", id(&removed)),
+        None,
+    )
+    .await;
+    let fuel = api.category("Combustível").await;
+    api.created(
+        "/input-purchases",
+        json!({
+            "supplier_id": api.supplier, "invoice_number": "4521", "purchased_on": "2026-03-10",
+            "category_id": fuel,
+            "items": [{ "product_id": api.diesel, "quantity": 2_000_000, "cost": 1_200_000 }],
+            "paid_from": { "account_id": cash["id"], "settled_on": "2026-03-10" }
+        }),
+    )
+    .await;
+
+    let payloads: Vec<Value> = sqlx::query_scalar(
+        "SELECT payload->'payload' FROM outbox.events WHERE event_type = 'ActionPerformed' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let records: Vec<shared_kernel::events::ActionPerformed> = payloads
+        .into_iter()
+        .map(|payload| serde_json::from_value(payload).unwrap())
+        .collect();
+    let typed = [
+        "Banco do Brasil",
+        "001",
+        "1234",
+        "98765-0",
+        "Banco Cooperativo",
+        "748",
+        "0101",
+        "12345-6",
+        "Conta do Sicredi",
+        "0202",
+        "55555-5",
+        "Caixa da sede",
+        "Caixa pequeno",
+        "Fretes de insumo",
+        "Fretes e pedágios",
+        "Conta de luz do sítio",
+        "Reforço do caixa pequeno",
+        "Energia de março",
+        "Energia de abril",
+        "Aluguel do silo",
+        "Contrato do Produtor A",
+        "Contrato aditado",
+        "Entrega na balsa",
+    ];
+
+    let before_anonymizing: Vec<String> = records.iter().flat_map(leaves_of).collect();
+    for text in typed {
+        assert!(
+            before_anonymizing.iter().any(|leaf| leaf == text),
+            "{text:?} never reached an audit record"
+        );
+    }
+    for record in &records {
+        let left = anonymized(record);
+        for text in typed {
+            assert!(
+                !left.iter().any(|leaf| leaf == text),
+                "{text:?} survives the anonymization of {}",
+                record.action
+            );
+        }
+        for name in [
+            "João da Silva",
+            "Cerealista Boa Safra",
+            "Posto Estrada",
+            "Transportes Rápidos",
+        ] {
+            assert!(
+                !leaves_of(record).iter().any(|leaf| leaf.contains(name)),
+                "{} copies the partner name {name:?}",
+                record.action
+            );
+        }
+        let mut partners = BTreeSet::new();
+        for state in [&record.before, &record.after].into_iter().flatten() {
+            partner_ids(state, &mut partners);
+        }
+        let named: BTreeSet<Uuid> = record.subject_ids.iter().copied().collect();
+        assert!(
+            partners.is_subset(&named),
+            "{} holds a partner id that is not one of its subjects",
+            record.action
+        );
+        if record.action.starts_with("finance.settlement.") {
+            assert_eq!(record.subject_ids, [api.supplier], "{}", record.action);
+        }
+        if record.action.starts_with("finance.account.")
+            || record.action.starts_with("finance.category.")
+            || record.action.starts_with("finance.transaction.")
+        {
+            assert!(record.subject_ids.is_empty(), "{}", record.action);
+        }
+    }
+    let invoice = records
+        .iter()
+        .find(|record| record.action == "finance.input_purchase.register")
+        .unwrap();
+    assert!(anonymized(invoice).iter().any(|leaf| leaf == "4521"));
+    assert!(invoice.personal_fields.is_empty());
+}

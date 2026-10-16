@@ -70,6 +70,7 @@ impl UpdateTitleUseCase {
             let action = ActionPerformed::new(actor, "finance.title.update", "title", title.id())
                 .before(title_json(&stored))
                 .after(title_json(&title))
+                .personal_fields(["/description"])
                 .subject_ids([title.partner_id()]);
             let mut changes = Changes::audited(action);
             changes.titles.push(Stored::Changed(title.clone()));
@@ -106,7 +107,7 @@ mod tests {
     use shared_kernel::{DomainError, RepositoryError};
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal, date};
     use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::title_kind::TitleKind;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -274,5 +275,26 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("title:update"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_description_before_and_after_and_names_the_partner() {
+        let kit = Kit::new();
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+
+        UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateTitleRequest {
+                    description: Some("ICMS de março".to_string()),
+                    ..request(title.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_typed_text_is_personal(action, &["Conta manual", "ICMS de março"]);
+        assert_eq!(action.subject_ids, [kit.supplier]);
     }
 }

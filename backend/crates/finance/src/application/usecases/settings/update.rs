@@ -216,4 +216,45 @@ mod tests {
             }))
         ));
     }
+
+    #[tokio::test]
+    async fn the_audit_of_each_withdrawal_it_values_names_the_producer_and_the_settings_name_nobody()
+     {
+        let kit = Kit::new();
+        let withdrawal = Withdrawal::new(WithdrawalDraft {
+            company_id: kit.company_id,
+            movement_id: Uuid::now_v7(),
+            ticket_id: None,
+            producer_id: kit.producer,
+            product_id: kit.soybean.id,
+            quantity: sacks(300),
+            occurred_at: moment("2026-03-10T15:00:00Z"),
+            harvest_id: Some(kit.harvest.id),
+        })
+        .unwrap();
+        kit.store
+            .seed(|state| state.withdrawals.push(withdrawal.clone()));
+
+        UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request(None, Some(350)))
+            .await
+            .unwrap();
+
+        let actions = kit.store.actions();
+        let settings = actions
+            .iter()
+            .find(|action| action.action == "finance.settings.update")
+            .unwrap();
+        let priced = actions
+            .iter()
+            .find(|action| action.action == "finance.withdrawal.price")
+            .unwrap();
+        assert!(settings.subject_ids.is_empty());
+        assert_eq!(priced.subject_ids, [kit.producer]);
+        assert!(
+            actions
+                .iter()
+                .all(|action| action.personal_fields.is_empty())
+        );
+    }
 }

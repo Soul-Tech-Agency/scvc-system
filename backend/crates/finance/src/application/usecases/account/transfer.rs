@@ -88,7 +88,8 @@ impl TransferBetweenAccountsUseCase {
                 "transfer_id": transfer_id,
                 "out": transaction_json(&outgoing),
                 "in": transaction_json(&incoming),
-            }));
+            }))
+            .personal_fields(["/out/description", "/in/description"]);
         let mut changes = Changes::audited(action);
         changes.transactions.push(Stored::New(outgoing.clone()));
         changes.transactions.push(Stored::New(incoming.clone()));
@@ -111,7 +112,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::fixtures::{Kit, date, personal_values};
 
     fn request(from: Uuid, to: Uuid, occurred_on: &str) -> TransferBetweenAccountsRequest {
         TransferBetweenAccountsRequest {
@@ -196,5 +197,28 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("transaction:create"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_description_of_both_sides_as_personal() {
+        let kit = Kit::new();
+        let cash = kit.account("Caixa", 100_000);
+        let bank = kit.account("Sicredi", 0);
+
+        TransferBetweenAccountsUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), request(cash.id(), bank.id(), "2026-03-10"))
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_eq!(
+            action.personal_fields,
+            ["/out/description", "/in/description"]
+        );
+        assert_eq!(
+            personal_values(action),
+            ["Depósito do caixa", "Depósito do caixa"]
+        );
+        assert!(action.subject_ids.is_empty());
     }
 }

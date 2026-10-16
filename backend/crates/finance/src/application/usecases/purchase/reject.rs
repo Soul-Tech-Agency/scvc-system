@@ -211,4 +211,20 @@ mod tests {
             Err(UseCaseError::Forbidden("system"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_audit_names_the_producer_and_marks_nothing_as_personal() {
+        let kit = Kit::new();
+        let (purchase, _) = priced(&kit);
+
+        RejectPurchaseUseCase::new(kit.repositories.clone())
+            .handle(&kit.system(), request(purchase.id(), "insufficient_stock"))
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_eq!(action.action, "finance.purchase.reject");
+        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.subject_ids, [kit.producer]);
+    }
 }

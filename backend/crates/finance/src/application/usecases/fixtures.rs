@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::Actor;
-use shared_kernel::events::{Event, EventEnvelope, InboxEntry};
+use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
 use uuid::Uuid;
 
 use super::{Ports, Repositories};
@@ -16,7 +16,7 @@ use crate::application::ports::harvest_catalog::HarvestInfo;
 use crate::application::ports::product_catalog::ProductInfo;
 use crate::application::ports::ticket_directory::TicketInfo;
 use crate::application::repositories::fakes::FakeFinance;
-use crate::enterprise::entities::account::Account;
+use crate::enterprise::entities::account::{Account, BankDetails};
 use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
@@ -27,6 +27,13 @@ use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::ticket_direction::TicketDirection;
 
 pub const SACK: i64 = 60_000;
+
+pub const PARTNER_NAMES: [&str; 4] = [
+    "João da Silva",
+    "Cerealista Boa Safra",
+    "Posto Estrada",
+    "Transportes Rápidos",
+];
 
 pub fn sacks(count: i64) -> i64 {
     count * SACK
@@ -74,6 +81,99 @@ pub fn moment(text: &str) -> DateTime<Utc> {
 pub fn decode<E: Event>(envelope: &EventEnvelope) -> E {
     assert_eq!(envelope.event_type, E::TYPE);
     envelope.decode().unwrap()
+}
+
+pub fn personal_values(action: &ActionPerformed) -> Vec<serde_json::Value> {
+    action
+        .personal_fields
+        .iter()
+        .flat_map(|path| {
+            [&action.before, &action.after]
+                .into_iter()
+                .flatten()
+                .filter_map(move |state| state.pointer(path).cloned())
+        })
+        .collect()
+}
+
+pub fn assert_text_is_absent(action: &ActionPerformed, texts: &[&str]) {
+    for state in [&action.before, &action.after].into_iter().flatten() {
+        let mut leaves = Vec::new();
+        text_leaves(state, "", &mut leaves);
+        for (path, text) in leaves {
+            for absent in texts {
+                assert!(
+                    !text.contains(absent),
+                    "{} copies {absent:?} at {path}",
+                    action.action
+                );
+            }
+        }
+    }
+}
+
+fn text_leaves(value: &serde_json::Value, path: &str, found: &mut Vec<(String, String)>) {
+    match value {
+        serde_json::Value::String(text) => found.push((path.to_string(), text.clone())),
+        serde_json::Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                text_leaves(item, &format!("{path}/{index}"), found);
+            }
+        }
+        serde_json::Value::Object(fields) => {
+            for (key, item) in fields {
+                text_leaves(item, &format!("{path}/{key}"), found);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn assert_typed_text_is_personal(action: &ActionPerformed, typed: &[&str]) {
+    let mut seen: Vec<String> = Vec::new();
+    for state in [&action.before, &action.after].into_iter().flatten() {
+        let mut leaves = Vec::new();
+        text_leaves(state, "", &mut leaves);
+        for (path, text) in leaves {
+            if typed.contains(&text.as_str()) {
+                assert!(
+                    action.personal_fields.contains(&path),
+                    "{text:?} sits at {path}, which {} does not mark as personal",
+                    action.action
+                );
+                seen.push(text.clone());
+            }
+            for name in PARTNER_NAMES {
+                assert!(
+                    !text.contains(name),
+                    "{} copies the partner name {name:?} at {path}",
+                    action.action
+                );
+            }
+        }
+    }
+    for text in typed {
+        assert!(
+            seen.iter().any(|found| found == text),
+            "{text:?} is not in the record of {}",
+            action.action
+        );
+    }
+    for path in &action.personal_fields {
+        let resolves = [&action.before, &action.after]
+            .into_iter()
+            .flatten()
+            .any(|state| {
+                state
+                    .pointer(path)
+                    .is_some_and(serde_json::Value::is_string)
+            });
+        assert!(
+            resolves,
+            "{path} marked by {} holds no text in before or after",
+            action.action
+        );
+    }
 }
 
 pub struct Kit {
@@ -150,10 +250,10 @@ impl Kit {
         let carrier = Uuid::now_v7();
         let partners = Arc::new(
             FakePartnerDirectory::default()
-                .with(company_id, producer, "João da Silva")
-                .with(company_id, buyer, "Cerealista Boa Safra")
-                .with(company_id, supplier, "Posto Estrada")
-                .with(company_id, carrier, "Transportes Rápidos"),
+                .with(company_id, producer, PARTNER_NAMES[0])
+                .with(company_id, buyer, PARTNER_NAMES[1])
+                .with(company_id, supplier, PARTNER_NAMES[2])
+                .with(company_id, carrier, PARTNER_NAMES[3]),
         );
         let products = Arc::new(
             FakeProductCatalog::default()
@@ -251,6 +351,32 @@ impl Kit {
         self.store
             .seed(|state| state.accounts.push(account.clone()));
         account
+    }
+
+    pub fn bank_account(&self, name: &str, opening_balance: i64) -> Account {
+        let account = Account::new(
+            self.company_id,
+            name,
+            AccountKind::Bank,
+            Some(BankDetails::new("001", "1234", "98765-0").unwrap()),
+            opening_balance,
+            date("2026-01-01"),
+        )
+        .unwrap();
+        self.store
+            .seed(|state| state.accounts.push(account.clone()));
+        account
+    }
+
+    pub fn noted(&self, mut contract: Contract, notes: &str) -> Contract {
+        contract.set_notes(Some(notes)).unwrap();
+        self.store.seed(|state| {
+            state
+                .contracts
+                .retain(|stored| stored.id() != contract.id());
+            state.contracts.push(contract.clone());
+        });
+        contract
     }
 
     pub fn board_price(&self, product_id: Uuid, effective_at: &str, price: i64) -> BoardPrice {
@@ -418,6 +544,23 @@ impl Kit {
         sacks_count: i64,
         occurred_at: &str,
     ) -> crate::enterprise::entities::sale::Sale {
+        self.sale_of(Some(buyer_id), sacks_count, occurred_at)
+    }
+
+    pub fn sale_without_buyer(
+        &self,
+        sacks_count: i64,
+        occurred_at: &str,
+    ) -> crate::enterprise::entities::sale::Sale {
+        self.sale_of(None, sacks_count, occurred_at)
+    }
+
+    fn sale_of(
+        &self,
+        buyer_id: Option<Uuid>,
+        sacks_count: i64,
+        occurred_at: &str,
+    ) -> crate::enterprise::entities::sale::Sale {
         use crate::enterprise::entities::sale::{Sale, SaleDraft};
         use shared_kernel::value_objects::MovementKind;
 
@@ -426,7 +569,7 @@ impl Kit {
             movement_id: Uuid::now_v7(),
             movement_kind: MovementKind::Exit,
             ticket_id: None,
-            buyer_id: Some(buyer_id),
+            buyer_id,
             product_id: self.soybean.id,
             quantity: sacks(sacks_count),
             occurred_at: moment(occurred_at),
@@ -518,5 +661,118 @@ impl Kit {
             state.titles.extend(title);
         });
         freight
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn record(before: Option<Value>, after: Option<Value>, fields: &[&str]) -> ActionPerformed {
+        let mut action = ActionPerformed::new(
+            &owner(Uuid::now_v7()),
+            "finance.test.change",
+            "test",
+            Uuid::now_v7(),
+        )
+        .personal_fields(fields.iter().copied());
+        action.before = before;
+        action.after = after;
+        action
+    }
+
+    #[test]
+    fn accepts_typed_text_only_at_marked_paths_that_resolve() {
+        let action = record(
+            Some(json!({ "name": "Caixa", "bank": null })),
+            Some(json!({ "name": "Sicredi", "bank": { "number": "12345-6" } })),
+            &["/name", "/bank/number"],
+        );
+
+        assert_typed_text_is_personal(&action, &["Caixa", "Sicredi", "12345-6"]);
+    }
+
+    #[test]
+    #[should_panic(expected = "does not mark as personal")]
+    fn refuses_typed_text_at_a_path_that_is_not_marked() {
+        let action = record(
+            None,
+            Some(json!({ "name": "Caixa", "label": "Caixa" })),
+            &["/name"],
+        );
+
+        assert_typed_text_is_personal(&action, &["Caixa"]);
+    }
+
+    #[test]
+    #[should_panic(expected = "holds no text")]
+    fn refuses_a_marked_path_that_holds_no_text() {
+        let action = record(
+            None,
+            Some(json!({ "name": "Caixa", "notes": null })),
+            &["/name", "/notes"],
+        );
+
+        assert_typed_text_is_personal(&action, &["Caixa"]);
+    }
+
+    #[test]
+    #[should_panic(expected = "holds no text")]
+    fn refuses_a_marked_path_that_does_not_exist() {
+        let action = record(None, Some(json!({ "name": "Caixa" })), &["/name", "/nme"]);
+
+        assert_typed_text_is_personal(&action, &["Caixa"]);
+    }
+
+    #[test]
+    #[should_panic(expected = "is not in the record")]
+    fn refuses_typed_text_the_record_never_carries() {
+        let action = record(None, Some(json!({ "name": "Caixa" })), &["/name"]);
+
+        assert_typed_text_is_personal(&action, &["Caixa", "Sicredi"]);
+    }
+
+    #[test]
+    #[should_panic(expected = "copies the partner name")]
+    fn refuses_a_partner_name_anywhere_in_the_record() {
+        let action = record(
+            None,
+            Some(json!({ "name": "Caixa", "partner": { "name": "Posto Estrada" } })),
+            &["/name"],
+        );
+
+        assert_typed_text_is_personal(&action, &["Caixa"]);
+    }
+
+    #[test]
+    fn finds_nothing_when_the_text_is_absent() {
+        let action = record(None, Some(json!({ "items": [{ "code": "a" }] })), &[]);
+
+        assert_text_is_absent(&action, &["Conta manual"]);
+    }
+
+    #[test]
+    #[should_panic(expected = "copies")]
+    fn refuses_the_text_when_a_nested_list_item_carries_it() {
+        let action = record(
+            None,
+            Some(json!({ "items": [{ "code": "Conta manual de março" }] })),
+            &[],
+        );
+
+        assert_text_is_absent(&action, &["Conta manual"]);
+    }
+
+    #[test]
+    fn lists_what_each_marked_path_holds_in_before_and_after() {
+        let action = record(
+            Some(json!({ "notes": "a" })),
+            Some(json!({ "contract": { "notes": "b" } })),
+            &["/notes", "/contract/notes"],
+        );
+
+        assert_eq!(personal_values(&action), [json!("a"), json!("b")]);
     }
 }

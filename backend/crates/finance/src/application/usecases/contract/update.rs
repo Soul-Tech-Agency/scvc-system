@@ -145,6 +145,7 @@ impl UpdateContractUseCase {
                 ActionPerformed::new(actor, "finance.contract.update", "contract", contract.id())
                     .before(contract_json(&stored))
                     .after(contract_json(&contract))
+                    .personal_fields(["/notes"])
                     .subject_ids([contract.partner_id()]);
             let mut changes = Changes::audited(action);
             changes.contracts.push(Stored::Changed(contract.clone()));
@@ -173,7 +174,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date, sacks};
+    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal, date, sacks};
     use crate::enterprise::entities::contract_link::ContractLink;
     use crate::enterprise::entities::fixation::Fixation;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -529,5 +530,68 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("contract:update"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_notes_before_and_after_and_names_the_counterparty() {
+        let kit = Kit::new();
+        let contract = kit.noted(
+            kit.contract(
+                ContractKind::Sale,
+                500,
+                Pricing::Fixed(6_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            ),
+            "Entrega na balsa",
+        );
+
+        UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateContractRequest {
+                    notes: Some(Some("Nº 123".to_string())),
+                    ..request(contract.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_typed_text_is_personal(action, &["Entrega na balsa", "Nº 123"]);
+        assert_eq!(action.subject_ids, [kit.buyer]);
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_notes_a_contract_loses() {
+        let kit = Kit::new();
+        let contract = kit.noted(
+            kit.contract(
+                ContractKind::Purchase,
+                500,
+                Pricing::Fixed(6_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            ),
+            "Entrega na balsa",
+        );
+
+        UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateContractRequest {
+                    notes: Some(None),
+                    ..request(contract.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert!(action.after.as_ref().unwrap()["notes"].is_null());
+        assert_typed_text_is_personal(action, &["Entrega na balsa"]);
+        assert_eq!(action.subject_ids, [kit.producer]);
     }
 }

@@ -155,4 +155,24 @@ mod tests {
             Err(UseCaseError::Forbidden("withdrawal:update"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_audit_names_the_producer_and_marks_nothing_as_personal() {
+        let kit = Kit::new();
+        let withdrawal = kit.withdrawal(300, "2026-03-10T15:00:00Z");
+
+        CancelWithdrawalUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.owner(),
+                CancelWithdrawalRequest {
+                    id: withdrawal.id(),
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.subject_ids, [kit.producer]);
+    }
 }

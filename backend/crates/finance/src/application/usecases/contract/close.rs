@@ -49,6 +49,7 @@ impl CloseContractUseCase {
                 ActionPerformed::new(actor, "finance.contract.close", "contract", contract.id())
                     .before(contract_json(&stored))
                     .after(contract_json(&contract))
+                    .personal_fields(["/notes"])
                     .subject_ids([contract.partner_id()]);
             let mut changes = Changes::audited(action);
             changes.contracts.push(Stored::Changed(contract.clone()));
@@ -70,7 +71,7 @@ impl CloseContractUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal};
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
@@ -119,5 +120,30 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("contract:update"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_notes_before_and_after_and_names_the_counterparty() {
+        let kit = Kit::new();
+        let contract = kit.noted(
+            kit.contract(
+                ContractKind::Purchase,
+                500,
+                Pricing::Fixed(6_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            ),
+            "Entrega na balsa",
+        );
+
+        CloseContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), CloseContractRequest { id: contract.id() })
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_typed_text_is_personal(action, &["Entrega na balsa"]);
+        assert_eq!(action.subject_ids, [kit.producer]);
     }
 }

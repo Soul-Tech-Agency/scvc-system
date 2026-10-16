@@ -57,7 +57,8 @@ impl UpdateCategoryUseCase {
         let action =
             ActionPerformed::new(actor, "finance.category.update", "category", category.id())
                 .before(category_json(&stored))
-                .after(category_json(&category));
+                .after(category_json(&category))
+                .personal_fields(["/name"]);
         let mut changes = Changes::audited(action);
         changes.categories.push(Stored::Changed(category.clone()));
         self.repositories.unit_of_work.commit(changes).await?;
@@ -69,7 +70,7 @@ impl UpdateCategoryUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal};
 
     #[tokio::test]
     async fn renames_even_a_system_category() {
@@ -130,5 +131,26 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("category:update"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_name_before_and_after() {
+        let kit = Kit::new();
+        let energy = kit.expense();
+
+        UpdateCategoryUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.owner(),
+                UpdateCategoryRequest {
+                    id: energy.id(),
+                    name: Some("Eletricidade".to_string()),
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_typed_text_is_personal(action, &["Energia", "Eletricidade"]);
+        assert!(action.subject_ids.is_empty());
     }
 }

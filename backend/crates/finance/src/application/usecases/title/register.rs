@@ -63,6 +63,7 @@ impl RegisterTitleUseCase {
 
         let action = ActionPerformed::new(actor, "finance.title.register", "title", title.id())
             .after(title_json(&title))
+            .personal_fields(["/description"])
             .subject_ids([title.partner_id()]);
         let mut changes = Changes::audited(action);
         changes.titles.push(Stored::New(title.clone()));
@@ -90,7 +91,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::fixtures::{Kit, date, personal_values};
 
     fn request(kind: &str, partner_id: Uuid, category_id: Uuid) -> RegisterTitleRequest {
         RegisterTitleRequest {
@@ -186,5 +187,23 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("title:create"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_description_as_personal_and_names_the_partner() {
+        let kit = Kit::new();
+
+        RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                request("payable", kit.supplier, kit.expense().id()),
+            )
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_eq!(action.personal_fields, ["/description"]);
+        assert_eq!(personal_values(action), ["Energia de março"]);
+        assert_eq!(action.subject_ids, [kit.supplier]);
     }
 }

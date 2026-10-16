@@ -127,4 +127,32 @@ mod tests {
             Err(UseCaseError::Forbidden("sale:update"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_audit_names_the_buyer_and_marks_nothing_as_personal() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+
+        CancelSaleUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), CancelSaleRequest { id: sale.id() })
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.subject_ids, [kit.buyer]);
+    }
+
+    #[tokio::test]
+    async fn the_audit_of_a_sale_without_a_buyer_names_nobody() {
+        let kit = Kit::new();
+        let sale = kit.sale_without_buyer(100, "2026-03-10T15:00:00Z");
+
+        CancelSaleUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), CancelSaleRequest { id: sale.id() })
+            .await
+            .unwrap();
+
+        assert!(kit.store.actions()[0].subject_ids.is_empty());
+    }
 }

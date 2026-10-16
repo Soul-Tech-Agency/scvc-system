@@ -2,7 +2,7 @@ use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 
-use super::{BankInput, NAME_IN_USE, account_json};
+use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json};
 use crate::application::repositories::traits::account_repository::AccountView;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Repositories, conflict};
@@ -56,7 +56,8 @@ impl RegisterAccountUseCase {
 
         let action =
             ActionPerformed::new(actor, "finance.account.register", "account", account.id())
-                .after(account_json(&account));
+                .after(account_json(&account))
+                .personal_fields(PERSONAL_FIELDS);
         let mut changes = Changes::audited(action);
         changes.accounts.push(Stored::New(account.clone()));
         self.repositories.unit_of_work.commit(changes).await?;
@@ -76,7 +77,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::fixtures::{Kit, date, personal_values};
 
     fn request(name: &str, kind: &str, bank: Option<BankInput>) -> RegisterAccountRequest {
         RegisterAccountRequest {
@@ -166,5 +167,29 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("account:create"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_name_and_the_bank_details_as_personal() {
+        let kit = Kit::new();
+
+        RegisterAccountUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.owner(),
+                request("Banco do Brasil", "bank", Some(bank())),
+            )
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_eq!(
+            action.personal_fields,
+            ["/name", "/bank/bank_code", "/bank/branch", "/bank/number"]
+        );
+        assert_eq!(
+            personal_values(action),
+            ["Banco do Brasil", "001", "1234", "98765-0"]
+        );
+        assert!(action.subject_ids.is_empty());
     }
 }

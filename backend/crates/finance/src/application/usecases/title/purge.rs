@@ -41,6 +41,7 @@ impl PurgeTitleUseCase {
 
         let action = ActionPerformed::new(actor, "finance.title.purge", "title", title.id())
             .before(title_json(&title))
+            .personal_fields(["/description"])
             .subject_ids([title.partner_id()]);
         let mut changes = Changes::audited(action);
         changes.purged_titles.push(title.clone());
@@ -55,7 +56,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal};
     use crate::enterprise::value_objects::title_kind::TitleKind;
 
     #[tokio::test]
@@ -99,5 +100,21 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("owner"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_description_of_what_was_purged_and_names_the_partner() {
+        let kit = Kit::new();
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+
+        PurgeTitleUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert!(action.before.is_some() && action.after.is_none());
+        assert_typed_text_is_personal(action, &["Conta manual"]);
+        assert_eq!(action.subject_ids, [kit.supplier]);
     }
 }

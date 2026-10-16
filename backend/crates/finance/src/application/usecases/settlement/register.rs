@@ -119,7 +119,7 @@ mod tests {
     use shared_kernel::{DomainError, RepositoryError};
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::fixtures::{Kit, PARTNER_NAMES, assert_text_is_absent, date};
     use crate::enterprise::value_objects::cash_direction::CashDirection;
     use crate::enterprise::value_objects::installment_status::InstallmentStatus;
     use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -299,5 +299,37 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("settlement:create"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_names_the_partner_of_the_title_and_marks_nothing_as_personal() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+
+        RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request(title.id(), account.id(), 400))
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.subject_ids, [kit.supplier]);
+    }
+
+    #[tokio::test]
+    async fn the_audit_copies_neither_the_description_of_the_title_nor_a_partner_name() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+
+        RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request(title.id(), account.id(), 400))
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_text_is_absent(action, &["Conta manual", "Caixa"]);
+        assert_text_is_absent(action, &PARTNER_NAMES);
     }
 }

@@ -2,7 +2,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::account_json;
+use super::{PERSONAL_FIELDS, account_json};
 use crate::application::repositories::traits::account_repository::AccountView;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Repositories, rule};
@@ -48,7 +48,8 @@ impl RemoveAccountUseCase {
 
         let action = ActionPerformed::new(actor, "finance.account.remove", "account", account.id())
             .before(account_json(&view.account))
-            .after(account_json(&account));
+            .after(account_json(&account))
+            .personal_fields(PERSONAL_FIELDS);
         let mut changes = Changes::audited(action);
         changes.accounts.push(Stored::Changed(account.clone()));
         self.repositories.unit_of_work.commit(changes).await?;
@@ -64,7 +65,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal};
     use crate::enterprise::value_objects::cash_direction::CashDirection;
 
     #[tokio::test]
@@ -117,5 +118,21 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("account:delete"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_name_and_the_bank_details_before_and_after() {
+        let kit = Kit::new();
+        let account = kit.bank_account("Banco do Brasil", 0);
+
+        RemoveAccountUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), RemoveAccountRequest { id: account.id() })
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert!(action.before.is_some() && action.after.is_some());
+        assert_typed_text_is_personal(action, &["Banco do Brasil", "001", "1234", "98765-0"]);
+        assert!(action.subject_ids.is_empty());
     }
 }

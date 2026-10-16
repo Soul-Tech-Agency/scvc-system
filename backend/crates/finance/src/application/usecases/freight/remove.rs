@@ -131,4 +131,19 @@ mod tests {
             Err(UseCaseError::Forbidden("freight:delete"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_audit_names_the_carrier_and_marks_nothing_as_personal() {
+        let kit = Kit::new();
+        let freight = kit.freight(true);
+
+        RemoveFreightUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), RemoveFreightRequest { id: freight.id() })
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.subject_ids, [kit.carrier]);
+    }
 }

@@ -120,6 +120,7 @@ impl RegisterContractUseCase {
             contract.id(),
         )
         .after(contract_json(&contract))
+        .personal_fields(["/notes"])
         .subject_ids([contract.partner_id()]);
         let mut changes = Changes::audited(action);
         changes.contracts.push(Stored::New(contract.clone()));
@@ -154,7 +155,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date, sacks};
+    use crate::application::usecases::fixtures::{Kit, date, personal_values, sacks};
 
     fn request(kit: &Kit) -> RegisterContractRequest {
         RegisterContractRequest {
@@ -326,5 +327,20 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("contract:create"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_notes_as_personal_and_names_the_counterparty() {
+        let kit = Kit::new();
+
+        RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request(&kit))
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_eq!(action.personal_fields, ["/notes"]);
+        assert_eq!(personal_values(action), ["Contrato do Produtor A"]);
+        assert_eq!(action.subject_ids, [kit.producer]);
     }
 }

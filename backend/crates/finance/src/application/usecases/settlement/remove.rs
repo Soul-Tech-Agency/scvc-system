@@ -83,7 +83,7 @@ impl RemoveSettlementUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::fixtures::{Kit, assert_text_is_absent, date};
     use crate::application::usecases::settlement::register::{
         RegisterSettlementRequest, RegisterSettlementUseCase,
     };
@@ -152,5 +152,49 @@ mod tests {
                 .await,
             Err(UseCaseError::NotFound("settlement"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_of_the_estorno_names_the_partner_of_the_title_and_copies_no_text() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let title = kit.manual_title(TitleKind::Receivable, "2026-04-10", 1_000);
+        let settlement =
+            RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RegisterSettlementRequest {
+                        title_id: title.id(),
+                        version: None,
+                        installment_number: 1,
+                        account_id: account.id(),
+                        amount: 1_000,
+                        interest: 0,
+                        discount: 0,
+                        settled_on: date("2026-04-10"),
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+
+        RemoveSettlementUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.owner(),
+                RemoveSettlementRequest {
+                    id: settlement.id(),
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = kit.store.actions();
+        let action = actions
+            .iter()
+            .find(|action| action.action == "finance.settlement.remove")
+            .unwrap();
+        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.subject_ids, [kit.buyer]);
+        assert_text_is_absent(action, &["Conta manual"]);
     }
 }
