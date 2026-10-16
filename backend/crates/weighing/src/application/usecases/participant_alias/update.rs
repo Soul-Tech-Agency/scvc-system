@@ -103,7 +103,7 @@ impl UpdateParticipantAliasUseCase {
             )
             .before(alias_json(&previous))
             .after(alias_json(&alias))
-            .personal_fields(["/name"])
+            .personal_fields(["/external_id", "/name"])
             .subject_ids(unique(
                 previous.partner_id().into_iter().chain(alias.partner_id()),
             ));
@@ -184,7 +184,7 @@ mod tests {
             .find(|action| action.action == "weighing.participant_alias.update")
             .unwrap();
         assert_eq!(first.subject_ids, [world.marco]);
-        assert_eq!(first.personal_fields, ["/name"]);
+        assert_eq!(first.personal_fields, ["/external_id", "/name"]);
         assert_eq!(
             first.after.as_ref().unwrap()["partner_id"],
             world.marco.to_string()
@@ -209,7 +209,7 @@ mod tests {
             assert_eq!(action.action, "weighing.participant_alias.update");
             assert_eq!(action.entity, "participant_alias");
             assert_eq!(action.entity_id, alias.id());
-            assert_eq!(action.personal_fields, ["/name"]);
+            assert_eq!(action.personal_fields, ["/external_id", "/name"]);
             for state in [&action.before, &action.after] {
                 assert_eq!(state.as_ref().unwrap()["name"], "Marco");
             }
@@ -223,6 +223,75 @@ mod tests {
             world.joao.to_string()
         );
         assert!(actions[1].after.as_ref().unwrap()["partner_id"].is_null());
+    }
+
+    #[tokio::test]
+    async fn the_code_of_the_alias_is_personal_because_a_scale_may_use_a_cpf_or_cnpj() {
+        let world = World::new();
+        let alias = ParticipantAlias::new(
+            world.company_id,
+            world.scale.id(),
+            PartnerType::Producer,
+            "123.456.789-09",
+            Some("Marco"),
+        )
+        .unwrap();
+        world.store.add_participant_alias(alias.clone());
+
+        relink(&world, &alias, Some(Some(world.marco)), None)
+            .await
+            .unwrap();
+
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 1);
+        assert!(
+            actions[0]
+                .personal_fields
+                .contains(&"/external_id".to_string())
+        );
+        for state in [&actions[0].before, &actions[0].after] {
+            assert_eq!(
+                state.as_ref().unwrap().pointer("/external_id"),
+                Some(&serde_json::Value::from("123.456.789-09"))
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn only_ids_types_and_times_stay_unmarked_in_the_audited_alias() {
+        let world = World::new().linked();
+        let alias = world.alias_of(PartnerType::Producer, "15");
+        let allowed = [
+            "company_id",
+            "created_at",
+            "id",
+            "partner_id",
+            "partner_type",
+            "scale_id",
+        ];
+
+        relink(&world, &alias, Some(Some(world.joao)), None)
+            .await
+            .unwrap();
+
+        let action = &world.store.actions()[0];
+        for state in [
+            action.before.as_ref().unwrap(),
+            action.after.as_ref().unwrap(),
+        ] {
+            for (key, value) in state.as_object().unwrap() {
+                if value.is_string() {
+                    assert!(
+                        action.personal_fields.contains(&format!("/{key}"))
+                            || allowed.contains(&key.as_str()),
+                        "/{key} is text and not declared personal"
+                    );
+                }
+            }
+            for pointer in &action.personal_fields {
+                assert!(state.pointer(pointer).is_some(), "{pointer}");
+            }
+        }
     }
 
     #[tokio::test]

@@ -281,8 +281,10 @@ Every scale has a responsible member (`responsible_user_id`), who is told when t
 
 Personal data in this module's audit records (see Audit in `backend/CLAUDE.md`):
 
-- `personal_fields`: the plates (`/tractor_plate`, `/trailer_plates/0`...), the participants' names (`/participants/0/name`...), a participant alias's `/name`, and every free text a user writes (notes, descriptions, reasons). Today the only free text is each correction's `reason` (`/corrections/0/reason`...), in every record that carries the whole ticket (`register`, `update`, `remove`, `purge`); a free-text field added later to a ticket or a scale goes in `personal_fields` too.
-- `subject_ids`: every partner the record is about. A record that carries the whole ticket lists the partners linked to its participants' aliases, whatever their role (producer, customer, carrier, driver, grain merchant); `update` lists them before and after. A participant alias's `update` lists its partner before and after, and `weighing.partner_purged` the purged partner.
+- `personal_fields`: the plates (`/tractor_plate`, `/trailer_plates/0`...), the participants' names (`/participants/0/name`...), a participant alias's `/external_id` (a scale may use a CPF or CNPJ as the participant's code) and `/name`, and every free text a user writes (notes, descriptions, reasons). Today the only free text is each correction's `reason` (`/corrections/0/reason`...), in the records that carry a corrected ticket (`update`, `remove`, `purge`; a `register` record never has a correction); a free-text field added later to a ticket or a scale goes in `personal_fields` too.
+- `subject_ids`: every partner the record is about. A record that carries the whole ticket lists the partners linked to its participants' aliases at the time of the record, whatever their role (producer, customer, carrier, driver, grain merchant); `update` lists them before and after. A participant alias's `update` lists its partner before and after, and `weighing.partner_purged` the purged partner.
+- Deliberately not marked: the scale's name, the product and discount names and codes (labels, not free text); the stock records (`repost`, `revert`, `request_stock`, `apply_stock_result`), which hold only the stock state and have no `personal_fields` or `subject_ids`; and users (the correction's `user_id`, the scale's `responsible_user_id`), which are not in `subject_ids`.
+- A partner's purge anonymizes every personal field of each record that lists it in `subject_ids`, including the other participants' names and the plates of the same ticket (the `audit` module's design).
 
 ## This module's permissions
 
@@ -458,4 +460,4 @@ All tables live in the `weighing` schema (see Migrations in `backend/CLAUDE.md`)
 
 ## Pending (do not implement until defined)
 
-Nothing for now.
+- **Subjects of a `register` record linked later.** A ticket's `register` record has no subjects when its participants are linked to partners only later (scales create aliases unlinked), so a partner purge never anonymizes the plates and names in that record. Should there be a rule for it? Until decided, `subject_ids` are taken from the links at the time of the record, and linking an alias later never changes past audit records.
