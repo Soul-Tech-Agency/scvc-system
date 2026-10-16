@@ -8,6 +8,7 @@ use shared_kernel::http::{ApiJson, ErrorBody};
 use shared_kernel::value_objects::{Address, AddressFields, Document};
 use shared_kernel::{Actor, UseCaseError};
 use utoipa::ToSchema;
+use zeroize::Zeroizing;
 
 use super::{FiscalState, bad_request, double_option};
 use crate::application::usecases::profile::get::GetProfileRequest;
@@ -237,8 +238,8 @@ pub async fn update(
     Ok(Json(body(&response.data, &response.document)))
 }
 
-async fn capped(mut field: Field<'_>, limit: usize) -> Result<Vec<u8>, Response> {
-    let mut bytes = Vec::new();
+async fn capped(mut field: Field<'_>, limit: usize) -> Result<Zeroizing<Vec<u8>>, Response> {
+    let mut bytes = Zeroizing::new(Vec::with_capacity(limit + 1));
     while let Some(chunk) = field.chunk().await.map_err(|_| bad_request())? {
         let room = limit + 1 - bytes.len();
         bytes.extend_from_slice(&chunk[..chunk.len().min(room)]);
@@ -250,27 +251,25 @@ async fn capped(mut field: Field<'_>, limit: usize) -> Result<Vec<u8>, Response>
 }
 
 async fn certificate_form(mut multipart: Multipart) -> Result<SetCertificateRequest, Response> {
-    let mut file = None;
-    let mut password = None;
+    let mut file = Zeroizing::new(Vec::new());
+    let mut password = Zeroizing::new(String::new());
     while let Some(field) = multipart.next_field().await.map_err(|_| bad_request())? {
         match field.name() {
             Some("file") => {
-                let bytes = capped(field, MAX_PFX_BYTES).await?;
-                let too_big = bytes.len() > MAX_PFX_BYTES;
-                file = Some(bytes);
-                if too_big {
+                file = capped(field, MAX_PFX_BYTES).await?;
+                if file.len() > MAX_PFX_BYTES {
                     break;
                 }
             }
             Some("password") => {
-                password = Some(field.text().await.map_err(|_| bad_request())?);
+                password = Zeroizing::new(field.text().await.map_err(|_| bad_request())?);
             }
             _ => return Err(bad_request()),
         }
     }
     Ok(SetCertificateRequest {
-        file: file.unwrap_or_default(),
-        password: password.unwrap_or_default(),
+        file: std::mem::take(&mut *file),
+        password: std::mem::take(&mut *password),
     })
 }
 
@@ -292,7 +291,7 @@ async fn certificate_form(mut multipart: Multipart) -> Result<SetCertificateRequ
         (status = 403, description = "Only an owner sends it (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The profile was not set up yet (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The file is missing or too big, does not open with the password, is expired, or is not of the company's CNPJ root or CPF (`invalid`, with `field` `file` or `password`)", body = ErrorBody),
+        (status = 422, description = "The file is missing or too big, does not open with the password, is expired, or is not of the company's CNPJ root or CPF; asks for more key derivation than allowed (an iteration count over 1,000,000, counts over 3,000,000 in all, or a MAC digest of the wrong length or algorithm), or has a structure that can't be read; took too long to open; or the system was busy and the upload never got its turn to open, which doesn't blame the file (`invalid`, with `field` `file` or `password`)", body = ErrorBody),
         (status = 502, description = "party could not be read, or the certificate key failed (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

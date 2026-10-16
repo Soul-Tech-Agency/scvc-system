@@ -3,15 +3,24 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::{DomainError, UseCaseError};
+use tokio::sync::Semaphore;
+use tokio::time::Instant;
 use x509_cert::Certificate;
 use x509_cert::der::DecodePem;
 use x509_cert::der::asn1::ObjectIdentifier;
 use x509_cert::ext::pkix::SubjectAltName;
 use x509_cert::ext::pkix::name::GeneralName;
+use zeroize::Zeroizing;
 
+use super::pfx::{self, Refusal};
 use crate::application::gateways::certificate_reader::{CertificateFacts, CertificateReader};
 
 const OPEN_LIMIT: Duration = Duration::from_secs(10);
+const NOT_A_CERTIFICATE: &str = "O arquivo não traz um certificado digital válido.";
+const BUSY: &str =
+    "O sistema está ocupado agora. Tente enviar o certificado de novo em alguns instantes.";
+const TOO_SLOW: &str =
+    "O certificado demorou demais para abrir. Exporte o arquivo (.pfx) de novo e envie-o.";
 const COMMON_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.4.3");
 const ICP_BRASIL_CPF_HOLDER: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.76.1.3.1");
 const ICP_BRASIL_CNPJ: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.76.1.3.3");
@@ -100,36 +109,52 @@ pub fn facts_of(certificate: &Certificate) -> CertificateFacts {
 }
 
 pub fn read_pfx(pfx: &[u8], password: &str) -> Result<CertificateFacts, UseCaseError> {
-    let data = fiscal_crypto::certificate::load_certificate(pfx, password).map_err(|_| {
-        unreadable(
+    let opened = pfx::open(pfx, password).map_err(|refusal| match refusal {
+        Refusal::TooCostly => {
+            tracing::warn!("an uploaded certificate asks for more key derivation than allowed");
+            unreadable("file", NOT_A_CERTIFICATE)
+        }
+        Refusal::Unreadable => unreadable(
             "password",
             "Não foi possível abrir o certificado. Confira o arquivo (.pfx) e a senha.",
-        )
+        ),
     })?;
-    let certificate = Certificate::from_pem(data.certificate.as_bytes())
-        .map_err(|_| unreadable("file", "O arquivo não traz um certificado digital válido."))?;
+    let certificate = Certificate::from_pem(opened.certificate.as_bytes())
+        .map_err(|_| unreadable("file", NOT_A_CERTIFICATE))?;
     Ok(facts_of(&certificate))
 }
 
 #[derive(Default)]
 pub struct X509CertificateReader;
 
-async fn within<F>(limit: Duration, opening: F) -> Result<CertificateFacts, UseCaseError>
+fn stopped(source: impl std::error::Error + Send + Sync + 'static) -> UseCaseError {
+    UseCaseError::Gateway {
+        service: "certificate",
+        source: Box::new(source),
+    }
+}
+
+async fn within<F>(
+    openings: &'static Semaphore,
+    limit: Duration,
+    opening: F,
+) -> Result<CertificateFacts, UseCaseError>
 where
     F: FnOnce() -> Result<CertificateFacts, UseCaseError> + Send + 'static,
 {
-    let opening = tokio::task::spawn_blocking(opening);
-    match tokio::time::timeout(limit, opening).await {
-        Ok(opened) => opened.map_err(|error| UseCaseError::Gateway {
-            service: "certificate",
-            source: Box::new(error),
-        })?,
+    let deadline = Instant::now() + limit;
+    let turn = match tokio::time::timeout_at(deadline, pfx::turn(openings)).await {
+        Ok(turn) => turn.map_err(stopped)?,
+        Err(_) => {
+            tracing::warn!("an uploaded certificate waited too long for its turn to open");
+            return Err(unreadable("file", BUSY));
+        }
+    };
+    match tokio::time::timeout_at(deadline, turn.run(opening)).await {
+        Ok(opened) => opened.map_err(stopped)?,
         Err(_) => {
             tracing::warn!("an uploaded certificate did not open within the time limit");
-            Err(unreadable(
-                "file",
-                "O certificado demorou demais para abrir. Exporte o arquivo (.pfx) de novo e envie-o.",
-            ))
+            Err(unreadable("file", TOO_SLOW))
         }
     }
 }
@@ -137,15 +162,20 @@ where
 #[async_trait]
 impl CertificateReader for X509CertificateReader {
     async fn read(&self, pfx: &[u8], password: &str) -> Result<CertificateFacts, UseCaseError> {
-        let pfx = pfx.to_vec();
-        let password = password.to_string();
-        within(OPEN_LIMIT, move || read_pfx(&pfx, &password)).await
+        let pfx = Zeroizing::new(pfx.to_vec());
+        let password = Zeroizing::new(password.to_string());
+        within(&pfx::OPENINGS, OPEN_LIMIT, move || {
+            read_pfx(&pfx, &password)
+        })
+        .await
     }
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use std::str::FromStr;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Duration;
 
     use x509_cert::der::Encode;
@@ -269,8 +299,146 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_file_that_does_not_open_in_time_is_refused_on_the_file() {
-        let result = within(Duration::from_millis(10), || {
+        static FREE: Semaphore = Semaphore::const_new(1);
+
+        let result = within(&FREE, Duration::from_millis(10), || {
             std::thread::sleep(Duration::from_millis(300));
+            read_pfx(b"not a pfx", "senha")
+        })
+        .await;
+
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "file");
+                assert_eq!(message, TOO_SLOW);
+            }
+            other => panic!("expected an invalid file, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_upload_that_never_gets_its_turn_is_told_the_system_is_busy() {
+        static TAKEN: Semaphore = Semaphore::const_new(0);
+        let opened = Arc::new(AtomicBool::new(false));
+        let opening = opened.clone();
+
+        let result = within(&TAKEN, Duration::from_millis(10), move || {
+            opening.store(true, Ordering::SeqCst);
+            read_pfx(b"not a pfx", "senha")
+        })
+        .await;
+
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "file");
+                assert_eq!(message, BUSY);
+            }
+            other => panic!("expected the system to be busy, got {other:?}"),
+        }
+        assert!(!opened.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn reads_a_certificate_within_the_iteration_limits() {
+        let facts = X509CertificateReader
+            .read(
+                &crate::infra::gateways::pfx::tests::legacy_certificate(),
+                crate::infra::gateways::pfx::tests::PASSWORD,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(facts.owner, "CEREALISTA BOA SAFRA LTDA");
+        assert_eq!(facts.cnpj.as_deref(), Some("11222333000181"));
+    }
+
+    #[tokio::test]
+    async fn a_file_that_asks_for_too_many_iterations_is_refused_fast_on_the_file() {
+        let started = std::time::Instant::now();
+
+        let result = X509CertificateReader
+            .read(
+                &crate::infra::gateways::pfx::tests::costly_certificate(),
+                crate::infra::gateways::pfx::tests::PASSWORD,
+            )
+            .await;
+
+        assert!(started.elapsed() < Duration::from_secs(2));
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "file");
+                assert_eq!(message, NOT_A_CERTIFICATE);
+            }
+            other => panic!("expected an invalid file, got {other:?}"),
+        }
+    }
+
+    fn invalid_file(result: Result<CertificateFacts, UseCaseError>) -> String {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "file",
+                message,
+            })) => message,
+            other => panic!("expected an invalid file, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_opening_that_ran_out_of_time_keeps_its_turn_until_it_finishes() {
+        static ONE: Semaphore = Semaphore::const_new(1);
+
+        let slow = within(&ONE, Duration::from_millis(20), || {
+            std::thread::sleep(Duration::from_millis(400));
+            read_pfx(b"not a pfx", "senha")
+        })
+        .await;
+        let held_after_the_timeout = ONE.available_permits();
+        let meanwhile = within(&ONE, Duration::from_millis(20), || {
+            read_pfx(b"not a pfx", "senha")
+        })
+        .await;
+        let freed = tokio::time::timeout(Duration::from_secs(5), ONE.acquire()).await;
+
+        assert_eq!(invalid_file(slow), TOO_SLOW);
+        assert_eq!(held_after_the_timeout, 0);
+        assert_eq!(invalid_file(meanwhile), BUSY);
+        assert!(freed.is_ok());
+    }
+
+    #[tokio::test]
+    async fn an_opening_that_panics_gives_its_turn_back() {
+        static ONE: Semaphore = Semaphore::const_new(1);
+
+        let result = within(&ONE, Duration::from_secs(5), || {
+            if true {
+                panic!("the opening stopped");
+            }
+            read_pfx(b"not a pfx", "senha")
+        })
+        .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Gateway {
+                service: "certificate",
+                ..
+            })
+        ));
+        assert_eq!(ONE.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_upload_dropped_while_waiting_for_its_turn_leaves_the_turns_free() {
+        static NONE: Semaphore = Semaphore::const_new(0);
+
+        let waiting = tokio::spawn(within(&NONE, Duration::from_secs(30), || {
+            read_pfx(b"not a pfx", "senha")
+        }));
+        tokio::task::yield_now().await;
+        waiting.abort();
+        let _ = waiting.await;
+        NONE.add_permits(1);
+        let result = within(&NONE, Duration::from_secs(5), || {
             read_pfx(b"not a pfx", "senha")
         })
         .await;
@@ -278,10 +446,144 @@ pub(crate) mod tests {
         assert!(matches!(
             result,
             Err(UseCaseError::Domain(DomainError::Invalid {
-                field: "file",
+                field: "password",
                 ..
             }))
         ));
+        assert_eq!(NONE.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_wait_for_a_turn_and_the_opening_share_one_limit() {
+        static ONE: Semaphore = Semaphore::const_new(1);
+        let holder = ONE.acquire().await.unwrap();
+        let release = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            drop(holder);
+        });
+
+        let result = within(&ONE, Duration::from_millis(600), || {
+            std::thread::sleep(Duration::from_millis(400));
+            read_pfx(b"not a pfx", "senha")
+        })
+        .await;
+
+        release.await.unwrap();
+        assert_eq!(invalid_file(result), TOO_SLOW);
+    }
+
+    #[tokio::test]
+    async fn uploads_never_open_more_at_once_than_there_are_turns() {
+        static TWO: Semaphore = Semaphore::const_new(2);
+        let running = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let mut uploads = tokio::task::JoinSet::new();
+        for _ in 0..6 {
+            let (running, most) = (running.clone(), most.clone());
+            uploads.spawn(within(&TWO, Duration::from_secs(10), move || {
+                let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                most.fetch_max(now, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(40));
+                running.fetch_sub(1, Ordering::SeqCst);
+                read_pfx(b"not a pfx", "senha")
+            }));
+        }
+
+        let mut answered = 0;
+        while let Some(upload) = uploads.join_next().await {
+            assert!(matches!(
+                upload.unwrap(),
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "password",
+                    ..
+                }))
+            ));
+            answered += 1;
+        }
+
+        assert_eq!(answered, 6);
+        assert!(most.load(Ordering::SeqCst) <= 2);
+        assert_eq!(TWO.available_permits(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_real_reader_reads_files_protected_in_the_ways_a_certificate_comes() {
+        for file in crate::infra::gateways::pfx::tests::real_file_bytes() {
+            let facts = X509CertificateReader
+                .read(&file, crate::infra::gateways::pfx::tests::PASSWORD)
+                .await
+                .unwrap();
+
+            assert_eq!(facts.owner, "CEREALISTA BOA SAFRA LTDA");
+            assert_eq!(facts.cnpj.as_deref(), Some("11222333000181"));
+        }
+    }
+
+    #[tokio::test]
+    async fn the_real_reader_asks_for_the_password_again_when_it_is_wrong() {
+        for file in crate::infra::gateways::pfx::tests::real_file_bytes() {
+            let result = X509CertificateReader.read(&file, "errada").await;
+
+            assert!(matches!(
+                result,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "password",
+                    ..
+                }))
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_that_panics_fiscal_crypto_is_refused_on_the_password_beside_good_ones() {
+        static TWO: Semaphore = Semaphore::const_new(2);
+        let hostile = crate::infra::gateways::pfx::tests::panicking_certificate();
+        let good = crate::infra::gateways::pfx::tests::legacy_certificate();
+        let password = crate::infra::gateways::pfx::tests::PASSWORD;
+        let mut uploads = tokio::task::JoinSet::new();
+        for round in 0..6 {
+            let file = if round % 2 == 0 {
+                hostile.clone()
+            } else {
+                good.clone()
+            };
+            uploads.spawn(async move {
+                let result = within(&TWO, Duration::from_secs(10), move || {
+                    read_pfx(&file, password)
+                })
+                .await;
+                (round % 2 == 0, result)
+            });
+        }
+
+        while let Some(upload) = uploads.join_next().await {
+            match upload.unwrap() {
+                (true, Err(UseCaseError::Domain(DomainError::Invalid { field, .. }))) => {
+                    assert_eq!(field, "password");
+                }
+                (false, Ok(facts)) => assert_eq!(facts.owner, "CEREALISTA BOA SAFRA LTDA"),
+                (hostile, other) => panic!("hostile {hostile}: unexpected {other:?}"),
+            }
+        }
+
+        assert_eq!(TWO.available_permits(), 2);
+    }
+
+    #[test]
+    fn no_refusal_puts_the_password_in_its_message() {
+        let password = "segredo-que-nao-pode-vazar";
+        let files = [
+            crate::infra::gateways::pfx::tests::costly_certificate(),
+            crate::infra::gateways::pfx::tests::legacy_certificate(),
+            b"not a pfx".to_vec(),
+        ];
+
+        for file in files {
+            let error = read_pfx(&file, password).err().unwrap();
+
+            assert!(!format!("{error:?}").contains(password));
+            assert!(!error.to_string().contains(password));
+        }
     }
 
     #[test]

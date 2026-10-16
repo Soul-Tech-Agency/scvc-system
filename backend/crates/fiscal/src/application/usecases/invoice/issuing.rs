@@ -5,6 +5,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::Document;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use super::{PERSONAL_FIELDS, invoice_json};
 use crate::application::gateways::certificate_cipher::{CertificateCipher, SecretField};
@@ -377,19 +378,24 @@ pub async fn certificate(
 ) -> Result<CertificateSecret, UseCaseError> {
     let sealed = profile.certificate().ok_or_else(incomplete)?;
     let company_id = profile.company_id();
-    let pfx = deps
-        .cipher
-        .open(company_id, SecretField::Pfx, sealed.pfx())
-        .await?;
-    let password = deps
-        .cipher
-        .open(company_id, SecretField::Password, sealed.password())
-        .await?;
-    let password = String::from_utf8(password).map_err(|_| UseCaseError::Gateway {
+    let mut pfx = Zeroizing::new(
+        deps.cipher
+            .open(company_id, SecretField::Pfx, sealed.pfx())
+            .await?,
+    );
+    let password = Zeroizing::new(
+        deps.cipher
+            .open(company_id, SecretField::Password, sealed.password())
+            .await?,
+    );
+    let password = std::str::from_utf8(&password).map_err(|_| UseCaseError::Gateway {
         service: "certificate_key",
         source: "the certificate password is not text".into(),
     })?;
-    Ok(CertificateSecret::new(pfx, password))
+    Ok(CertificateSecret::new(
+        std::mem::take(&mut *pfx),
+        password.to_owned(),
+    ))
 }
 
 fn action(

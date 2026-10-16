@@ -3,7 +3,9 @@ use std::time::Duration;
 use fiscal_sefaz::services::ServiceMeta;
 use reqwest::redirect::Policy;
 use reqwest::{Certificate, Client, Identity, tls};
+use zeroize::Zeroizing;
 
+use super::pfx;
 use crate::enterprise::value_objects::sealed_secret::CertificateSecret;
 
 const SOAP_NAMESPACE: &str = "http://www.w3.org/2003/05/soap-envelope";
@@ -81,12 +83,15 @@ impl SefazClient {
     }
 
     pub fn http(&self, certificate: &CertificateSecret) -> Result<Client, SefazError> {
-        let data =
-            fiscal_crypto::certificate::load_certificate(certificate.pfx(), certificate.password())
-                .map_err(|_| SefazError::Identity)?;
-        let identity =
-            Identity::from_pem(format!("{}\n{}", data.private_key, data.certificate).as_bytes())
-                .map_err(|_| SefazError::Identity)?;
+        let opened = pfx::open(certificate.pfx(), certificate.password())
+            .map_err(|_| SefazError::Identity)?;
+        let mut bundle = Zeroizing::new(String::with_capacity(
+            opened.private_key.len() + 1 + opened.certificate.len(),
+        ));
+        bundle.push_str(&opened.private_key);
+        bundle.push('\n');
+        bundle.push_str(&opened.certificate);
+        let identity = Identity::from_pem(bundle.as_bytes()).map_err(|_| SefazError::Identity)?;
         self.roots
             .iter()
             .cloned()
@@ -230,5 +235,19 @@ mod tests {
                 .err(),
             Some(SefazError::Identity)
         );
+    }
+
+    #[test]
+    fn a_certificate_that_asks_for_too_many_iterations_is_no_identity() {
+        let client = SefazClient { roots: Vec::new() };
+        let started = std::time::Instant::now();
+
+        let identity = client.http(&CertificateSecret::new(
+            crate::infra::gateways::pfx::tests::costly_certificate(),
+            crate::infra::gateways::pfx::tests::PASSWORD.to_string(),
+        ));
+
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(identity.err(), Some(SefazError::Identity));
     }
 }

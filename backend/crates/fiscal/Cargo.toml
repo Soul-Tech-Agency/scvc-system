@@ -8,20 +8,28 @@ publish.workspace = true
 [dependencies]
 shared_kernel = { workspace = true, features = ["export", "http", "postgres"] }
 
+aes.workspace = true
 aes-gcm.workspace = true
 async-trait.workspace = true
 axum = { workspace = true, features = ["multipart"] }
+cbc.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
+des.workspace = true
 fiscal-core.workspace = true
 fiscal-crypto.workspace = true
 fiscal-sefaz.workspace = true
 krilla.workspace = true
+pbkdf2.workspace = true
+pkcs12.workspace = true
+rc2.workspace = true
 reqwest.workspace = true
 roxmltree.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha1.workspace = true
 sha2.workspace = true
+sha2-v0-10.workspace = true
 skrifa.workspace = true
 sqlx.workspace = true
 tokio.workspace = true

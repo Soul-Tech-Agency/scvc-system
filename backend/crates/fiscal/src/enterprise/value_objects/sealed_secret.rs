@@ -1,5 +1,7 @@
 use std::fmt;
 
+use zeroize::Zeroizing;
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct SealedSecret(Vec<u8>);
 
@@ -21,13 +23,16 @@ impl fmt::Debug for SealedSecret {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct CertificateSecret {
-    pfx: Vec<u8>,
-    password: String,
+    pfx: Zeroizing<Vec<u8>>,
+    password: Zeroizing<String>,
 }
 
 impl CertificateSecret {
     pub fn new(pfx: Vec<u8>, password: String) -> Self {
-        Self { pfx, password }
+        Self {
+            pfx: Zeroizing::new(pfx),
+            password: Zeroizing::new(password),
+        }
     }
 
     pub fn pfx(&self) -> &[u8] {
@@ -48,6 +53,15 @@ impl fmt::Debug for CertificateSecret {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_the_pfx_and_the_password_in_buffers_wiped_on_drop() {
+        let secret = CertificateSecret::new(b"pfx".to_vec(), "senha".to_string());
+
+        let _: &Zeroizing<Vec<u8>> = &secret.pfx;
+        let _: &Zeroizing<String> = &secret.password;
+        assert_eq!(secret.clone(), secret);
+    }
 
     #[test]
     fn never_prints_what_it_holds() {

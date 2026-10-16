@@ -5,6 +5,7 @@ use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::{Document, DocumentKind};
 use shared_kernel::{Actor, UseCaseError};
+use zeroize::Zeroizing;
 
 use super::company_document;
 use crate::application::gateways::certificate_cipher::{CertificateCipher, SecretField};
@@ -63,6 +64,8 @@ impl SetCertificateUseCase {
         actor: &Actor,
         request: SetCertificateRequest,
     ) -> Result<SetCertificateResponse, UseCaseError> {
+        let mut file = Zeroizing::new(request.file);
+        let mut password = Zeroizing::new(request.password);
         actor.require_owner()?;
 
         let mut profile = self
@@ -70,21 +73,21 @@ impl SetCertificateUseCase {
             .find(actor.company_id())
             .await?
             .ok_or(UseCaseError::NotFound("fiscal_profile"))?;
-        if request.file.is_empty() {
+        if file.is_empty() {
             return Err(invalid("file", "Escolha o arquivo do certificado (.pfx)."));
         }
-        if request.file.len() > MAX_PFX_BYTES {
+        if file.len() > MAX_PFX_BYTES {
             return Err(invalid(
                 "file",
                 "O arquivo passa de 64 KB: não parece um certificado A1 (.pfx).",
             ));
         }
-        if request.password.is_empty() {
+        if password.is_empty() {
             return Err(invalid("password", "Informe a senha do certificado."));
         }
         let document = company_document(self.companies.as_ref(), actor.company_id()).await?;
 
-        let facts = self.reader.read(&request.file, &request.password).await?;
+        let facts = self.reader.read(&file, &password).await?;
         if !facts.belongs_to(document.root()) {
             let whose = match document.kind() {
                 DocumentKind::Cnpj => "do CNPJ",
@@ -99,14 +102,14 @@ impl SetCertificateUseCase {
         let company_id = actor.company_id();
         let pfx = self
             .cipher
-            .seal(company_id, SecretField::Pfx, request.file)
+            .seal(company_id, SecretField::Pfx, std::mem::take(&mut *file))
             .await?;
         let password = self
             .cipher
             .seal(
                 company_id,
                 SecretField::Password,
-                request.password.into_bytes(),
+                std::mem::take(&mut *password).into_bytes(),
             )
             .await?;
         let certificate = Certificate::new(pfx, password, &facts.owner, facts.expires_at, now)?;

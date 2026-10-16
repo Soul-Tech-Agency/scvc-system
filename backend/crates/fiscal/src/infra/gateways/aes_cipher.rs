@@ -3,6 +3,7 @@ use aes_gcm::{Aes256Gcm, Key};
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::application::gateways::certificate_cipher::{CertificateCipher, SERVICE, SecretField};
 use crate::enterprise::value_objects::sealed_secret::SealedSecret;
@@ -109,6 +110,7 @@ impl CertificateCipher for AesCertificateCipher {
         plain: Vec<u8>,
     ) -> Result<SealedSecret, UseCaseError> {
         let cipher = self.clone();
+        let plain = Zeroizing::new(plain);
         tokio::task::spawn_blocking(move || {
             cipher
                 .seal_now(company_id, field, &plain)
