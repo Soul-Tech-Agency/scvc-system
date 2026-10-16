@@ -1541,9 +1541,142 @@ mod tests {
         assert_eq!(audit.len(), 1);
         assert_eq!(
             audit[0]["payload"]["personal_fields"],
-            json!(["/name", "/phone", "/document"])
+            json!([
+                "/name",
+                "/phone",
+                "/document",
+                "/state_registration",
+                "/address/street",
+                "/address/number",
+                "/address/complement",
+                "/address/district",
+                "/address/zip"
+            ])
         );
         assert_eq!(audit[0]["payload"]["after"], Value::Null);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_partner_audit_record_marks_the_personal_fields_and_names_the_partner(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let who = || As::Owner(owner.id(), company.id());
+        let address = |street: &str| {
+            json!({
+                "street": street, "number": "100", "complement": "Sala 2", "district": "Centro",
+                "city": "Bauru", "city_code": "3506003", "state": "SP", "zip": "17010-000"
+            })
+        };
+        let mut request = partner_request("529.982.247-25");
+        request["state_registration"] = json!("110.042.490.114");
+        request["address"] = address("Rua das Flores");
+
+        let (_, created) = send(&pool, who(), Method::POST, "/partners", Some(request)).await;
+        let id = created["data"]["id"].as_str().unwrap().to_string();
+        send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &format!("/partners/{id}"),
+            Some(json!({ "address": address("Avenida Nova") })),
+        )
+        .await;
+        send(
+            &pool,
+            who(),
+            Method::DELETE,
+            &format!("/partners/{id}"),
+            None,
+        )
+        .await;
+        send(
+            &pool,
+            who(),
+            Method::POST,
+            &format!("/partners/{id}/purge"),
+            None,
+        )
+        .await;
+
+        let records: Vec<Value> = outbox_payloads(&pool, "ActionPerformed")
+            .await
+            .into_iter()
+            .map(|row| row["payload"].clone())
+            .filter(|payload| payload["entity"] == "partner")
+            .collect();
+        let actions: Vec<&str> = records
+            .iter()
+            .map(|record| record["action"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                "party.partner.register",
+                "party.partner.update",
+                "party.partner.remove",
+                "party.partner.purge"
+            ]
+        );
+        for record in &records {
+            assert_eq!(record["subject_ids"], json!([id]));
+            assert_eq!(record["entity_id"], json!(id));
+            let paths: Vec<&str> = record["personal_fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|path| path.as_str().unwrap())
+                .collect();
+            assert_eq!(
+                paths,
+                [
+                    "/name",
+                    "/phone",
+                    "/document",
+                    "/state_registration",
+                    "/address/street",
+                    "/address/number",
+                    "/address/complement",
+                    "/address/district",
+                    "/address/zip"
+                ]
+            );
+            let mut anonymized = Vec::new();
+            for key in ["before", "after"] {
+                let mut state = record[key].clone();
+                if state.is_null() {
+                    continue;
+                }
+                for path in &paths {
+                    let value = state.pointer_mut(path).unwrap();
+                    assert!(value.is_string(), "{key} {path}");
+                    *value = json!("[anonymized]");
+                }
+                anonymized.push(state.to_string());
+            }
+            assert!(!anonymized.is_empty());
+            for text in anonymized {
+                for identifying in [
+                    "João da Silva",
+                    "5514988887777",
+                    "52998224725",
+                    "110042490114",
+                    "Rua das Flores",
+                    "Avenida Nova",
+                    "Sala 2",
+                    "Centro",
+                    "17010000",
+                ] {
+                    assert!(!text.contains(identifying), "{identifying}");
+                }
+                assert!(text.contains("Bauru") && text.contains("3506003"));
+            }
+        }
+        assert!(records[0]["before"].is_null());
+        assert!(records[3]["after"].is_null());
+        assert_eq!(records[1]["before"]["address"]["street"], "Rua das Flores");
+        assert_eq!(records[1]["after"]["address"]["street"], "Avenida Nova");
     }
 
     #[sqlx::test(migrations = false)]

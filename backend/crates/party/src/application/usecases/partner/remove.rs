@@ -53,9 +53,13 @@ impl RemovePartnerUseCase {
 
 #[cfg(test)]
 mod tests {
+    use shared_kernel::value_objects::Address;
+
     use super::*;
     use crate::application::repositories::fakes::partner_repository::FakePartnerRepository;
     use crate::application::usecases::fixtures::{company_owned_by, partner, restricted_in};
+    use crate::application::usecases::partner::address_fields;
+    use crate::enterprise::value_objects::partner::state_registration::StateRegistration;
 
     #[tokio::test]
     async fn removes_the_partner_and_audits() {
@@ -141,9 +145,63 @@ mod tests {
         let action = &repository.actions()[0];
         assert!(action.before.as_ref().unwrap()["deleted_at"].is_null());
         assert!(!action.after.as_ref().unwrap()["deleted_at"].is_null());
-        assert_eq!(action.personal_fields, ["/name", "/phone", "/document"]);
+        assert_eq!(action.personal_fields, PERSONAL_FIELDS);
         assert_eq!(action.subject_ids, [existing.id()]);
         assert_eq!(action.company_id, Some(company.id()));
         assert!(repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn audits_the_state_registration_and_the_address_of_both_states_as_personal() {
+        let company = company_owned_by(Uuid::now_v7());
+        let mut fields = address_fields();
+        fields.complement = Some("Sala 2".to_string());
+        let mut existing = partner(company.id(), "João", "52998224725");
+        existing.change_address(Some(Address::new(fields).unwrap()));
+        existing
+            .change_state_registration(Some(StateRegistration::new("110.042.490.114").unwrap()));
+        let repository = Arc::new(FakePartnerRepository::with(vec![existing.clone()]));
+        let actor = restricted_in(&company, Uuid::now_v7(), &["partner:delete"]);
+
+        RemovePartnerUseCase::new(repository.clone())
+            .handle(&actor, RemovePartnerRequest { id: existing.id() })
+            .await
+            .unwrap();
+
+        let action = &repository.actions()[0];
+        assert_eq!(action.personal_fields, PERSONAL_FIELDS);
+        assert_eq!(action.subject_ids, [existing.id()]);
+        for json in [action.before.as_ref(), action.after.as_ref()].map(Option::unwrap) {
+            assert_eq!(json["state_registration"], "110042490114");
+            assert_eq!(json["address"]["street"], "Rua das Flores");
+            assert_eq!(json["address"]["number"], "100");
+            assert_eq!(json["address"]["complement"], "Sala 2");
+            assert_eq!(json["address"]["district"], "Centro");
+            assert_eq!(json["address"]["zip"], "17010000");
+            for pointer in &action.personal_fields {
+                assert!(
+                    json.pointer(pointer).is_some_and(|value| value.is_string()),
+                    "{pointer}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_partner_without_state_registration_and_address_keeps_the_same_personal_fields() {
+        let company = company_owned_by(Uuid::now_v7());
+        let existing = partner(company.id(), "João", "52998224725");
+        let repository = Arc::new(FakePartnerRepository::with(vec![existing.clone()]));
+        let actor = restricted_in(&company, Uuid::now_v7(), &["partner:delete"]);
+
+        RemovePartnerUseCase::new(repository.clone())
+            .handle(&actor, RemovePartnerRequest { id: existing.id() })
+            .await
+            .unwrap();
+
+        let action = &repository.actions()[0];
+        assert_eq!(action.personal_fields, PERSONAL_FIELDS);
+        assert!(action.before.as_ref().unwrap()["address"].is_null());
+        assert!(action.after.as_ref().unwrap()["state_registration"].is_null());
     }
 }

@@ -158,6 +158,12 @@ mod tests {
         let action = &repository.actions()[0];
         assert_eq!(action.action, "party.partner.update");
         assert_eq!(action.before.as_ref().unwrap()["name"], "João");
+        assert_eq!(action.personal_fields, PERSONAL_FIELDS);
+        for json in [action.before.as_ref(), action.after.as_ref()].map(Option::unwrap) {
+            assert_eq!(json["state_registration"], "ISENTO");
+            assert_eq!(json["address"]["street"], "Rua das Flores");
+            assert_eq!(json["address"]["zip"], "17010000");
+        }
         assert_eq!(action.subject_ids, [existing.id()]);
     }
 
@@ -176,6 +182,83 @@ mod tests {
 
         assert_eq!(updated.address(), None);
         assert_eq!(updated.state_registration(), None);
+    }
+
+    #[tokio::test]
+    async fn clearing_the_address_and_the_state_registration_audits_the_previous_values() {
+        let (company, existing, repository) = setup();
+        let mut request = empty(existing.id());
+        request.address = Some(None);
+        request.state_registration = Some(None);
+
+        UpdatePartnerUseCase::new(repository.clone())
+            .handle(&actor(&company), request)
+            .await
+            .unwrap();
+
+        let action = &repository.actions()[0];
+        let (before, after) = (
+            action.before.as_ref().unwrap(),
+            action.after.as_ref().unwrap(),
+        );
+        assert_eq!(action.personal_fields, PERSONAL_FIELDS);
+        assert_eq!(action.subject_ids, [existing.id()]);
+        assert_eq!(before["state_registration"], "ISENTO");
+        assert_eq!(before["address"]["street"], "Rua das Flores");
+        assert_eq!(before["address"]["district"], "Centro");
+        assert!(after["state_registration"].is_null());
+        assert!(after["address"].is_null());
+    }
+
+    #[tokio::test]
+    async fn a_change_only_in_the_address_is_audited_with_both_addresses() {
+        let (company, existing, repository) = setup();
+        let mut fields = address_fields();
+        fields.street = "Avenida Nova".to_string();
+        fields.zip = "17020-000".to_string();
+        let mut request = empty(existing.id());
+        request.address = Some(Some(fields));
+
+        UpdatePartnerUseCase::new(repository.clone())
+            .handle(&actor(&company), request)
+            .await
+            .unwrap();
+
+        let action = &repository.actions()[0];
+        let (before, after) = (
+            action.before.as_ref().unwrap(),
+            action.after.as_ref().unwrap(),
+        );
+        assert_eq!(before["address"]["street"], "Rua das Flores");
+        assert_eq!(before["address"]["zip"], "17010000");
+        assert_eq!(after["address"]["street"], "Avenida Nova");
+        assert_eq!(after["address"]["zip"], "17020000");
+        assert_eq!(after["state_registration"], before["state_registration"]);
+        assert_eq!(action.personal_fields, PERSONAL_FIELDS);
+    }
+
+    #[tokio::test]
+    async fn a_change_only_in_the_state_registration_is_audited_with_both_values() {
+        let (company, existing, repository) = setup();
+        let mut request = empty(existing.id());
+        request.state_registration = Some(Some("110.042.490.114".to_string()));
+
+        UpdatePartnerUseCase::new(repository.clone())
+            .handle(&actor(&company), request)
+            .await
+            .unwrap();
+
+        let action = &repository.actions()[0];
+        assert_eq!(
+            action.before.as_ref().unwrap()["state_registration"],
+            "ISENTO"
+        );
+        assert_eq!(
+            action.after.as_ref().unwrap()["state_registration"],
+            "110042490114"
+        );
+        assert_eq!(action.personal_fields, PERSONAL_FIELDS);
+        assert_eq!(action.subject_ids, [existing.id()]);
     }
 
     #[tokio::test]
@@ -317,7 +400,7 @@ mod tests {
         let action = &repository.actions()[0];
         assert_eq!(action.before.as_ref().unwrap()["document"], "52998224725");
         assert_eq!(action.after.as_ref().unwrap()["document"], "11144477735");
-        assert_eq!(action.personal_fields, ["/name", "/phone", "/document"]);
+        assert_eq!(action.personal_fields, PERSONAL_FIELDS);
     }
 
     #[tokio::test]

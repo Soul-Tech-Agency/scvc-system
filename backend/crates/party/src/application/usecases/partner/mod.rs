@@ -12,7 +12,17 @@ use shared_kernel::value_objects::{Address, AddressFields, PartnerType};
 use crate::enterprise::entities::partner::Partner;
 use crate::enterprise::value_objects::partner::state_registration::StateRegistration;
 
-const PERSONAL_FIELDS: [&str; 3] = ["/name", "/phone", "/document"];
+const PERSONAL_FIELDS: [&str; 9] = [
+    "/name",
+    "/phone",
+    "/document",
+    "/state_registration",
+    "/address/street",
+    "/address/number",
+    "/address/complement",
+    "/address/district",
+    "/address/zip",
+];
 
 fn partner_json(partner: &Partner) -> serde_json::Value {
     json!({
@@ -85,13 +95,138 @@ mod tests {
 
     #[test]
     fn every_personal_field_points_to_a_value_of_the_audited_partner() {
-        let json = partner_json(&full_partner());
+        let mut fields = address_fields();
+        fields.complement = Some("Sala 2".to_string());
+        let mut partner = full_partner();
+        partner.change_address(Some(Address::new(fields).unwrap()));
+        let json = partner_json(&partner);
 
         for pointer in PERSONAL_FIELDS {
             assert!(
                 json.pointer(pointer).is_some_and(|value| value.is_string()),
                 "{pointer}"
             );
+        }
+    }
+
+    #[test]
+    fn the_state_registration_and_the_address_are_personal_but_not_the_city_and_the_state() {
+        assert_eq!(
+            PERSONAL_FIELDS,
+            [
+                "/name",
+                "/phone",
+                "/document",
+                "/state_registration",
+                "/address/street",
+                "/address/number",
+                "/address/complement",
+                "/address/district",
+                "/address/zip",
+            ]
+        );
+    }
+
+    fn partner_with_a_complement() -> Partner {
+        let mut fields = address_fields();
+        fields.complement = Some("Sala 2".to_string());
+        let mut partner = full_partner();
+        partner.change_address(Some(Address::new(fields).unwrap()));
+        partner
+    }
+
+    fn leaves(value: &serde_json::Value, path: String, found: &mut Vec<String>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                for (key, child) in map {
+                    leaves(child, format!("{path}/{key}"), found);
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for (index, child) in items.iter().enumerate() {
+                    leaves(child, format!("{path}/{index}"), found);
+                }
+            }
+            _ => found.push(path),
+        }
+    }
+
+    #[test]
+    fn every_audited_value_is_personal_or_an_id_a_type_a_date_the_city_or_the_state() {
+        let json = partner_json(&partner_with_a_complement());
+        let mut found = Vec::new();
+        leaves(&json, String::new(), &mut found);
+
+        let mut unmarked: Vec<String> = found
+            .into_iter()
+            .filter(|path| !PERSONAL_FIELDS.contains(&path.as_str()))
+            .collect();
+        unmarked.sort();
+
+        assert_eq!(
+            unmarked,
+            [
+                "/address/city",
+                "/address/city_code",
+                "/address/state",
+                "/company_id",
+                "/created_at",
+                "/deleted_at",
+                "/id",
+                "/types/0",
+                "/types/1",
+            ]
+        );
+    }
+
+    #[test]
+    fn anonymizing_the_personal_fields_leaves_no_identifying_text_and_keeps_the_city_and_the_state()
+    {
+        let mut json = partner_json(&partner_with_a_complement());
+
+        for pointer in PERSONAL_FIELDS {
+            *json.pointer_mut(pointer).unwrap() = serde_json::json!("[anonymized]");
+        }
+
+        let text = json.to_string();
+        for identifying in [
+            "João",
+            "5514999999999",
+            "52998224725",
+            "ISENTO",
+            "Rua das Flores",
+            "Sala 2",
+            "Centro",
+            "17010000",
+        ] {
+            assert!(!text.contains(identifying), "{identifying}");
+        }
+        assert_eq!(json["address"]["number"], "[anonymized]");
+        assert_eq!(json["address"]["city"], "Bauru");
+        assert_eq!(json["address"]["city_code"], "3506003");
+        assert_eq!(json["address"]["state"], "SP");
+    }
+
+    #[test]
+    fn a_partner_without_an_address_has_no_address_path_to_anonymize() {
+        let partner = Partner::new(
+            Uuid::now_v7(),
+            "João",
+            Phone::new("+5514999999999").unwrap(),
+            Document::new("52998224725").unwrap(),
+            vec![PartnerType::Customer],
+            None,
+            None,
+        )
+        .unwrap();
+
+        let json = partner_json(&partner);
+
+        for pointer in PERSONAL_FIELDS
+            .iter()
+            .filter(|pointer| pointer.starts_with("/address/"))
+        {
+            assert!(json.pointer(pointer).is_none(), "{pointer}");
         }
     }
 

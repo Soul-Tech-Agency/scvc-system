@@ -148,7 +148,11 @@ mod tests {
 
         let action = &repository.actions()[0];
         assert_eq!(action.action, "party.partner.register");
-        assert_eq!(action.personal_fields, ["/name", "/phone", "/document"]);
+        assert_eq!(action.personal_fields, PERSONAL_FIELDS);
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["state_registration"], "110042490114");
+        assert_eq!(after["address"]["street"], "Rua das Flores");
+        assert_eq!(after["address"]["zip"], "17010000");
         assert_eq!(action.subject_ids, [partner.id()]);
         assert_eq!(
             action.after.as_ref().unwrap()["types"],
@@ -158,6 +162,57 @@ mod tests {
             action.after.as_ref().unwrap()["address"]["city_code"],
             "3506003"
         );
+    }
+
+    #[tokio::test]
+    async fn every_personal_field_of_the_audit_points_to_a_value_of_the_registered_partner() {
+        let company = company_owned_by(Uuid::now_v7());
+        let repository = Arc::new(FakePartnerRepository::default());
+        let mut request = request();
+        let mut fields = address_fields();
+        fields.complement = Some("Sala 2".to_string());
+        request.address = Some(fields);
+
+        RegisterPartnerUseCase::new(repository.clone())
+            .handle(&actor(&company), request)
+            .await
+            .unwrap();
+
+        let action = &repository.actions()[0];
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["address"]["number"], "100");
+        assert_eq!(after["address"]["complement"], "Sala 2");
+        assert_eq!(after["address"]["district"], "Centro");
+        for pointer in &action.personal_fields {
+            assert!(
+                after
+                    .pointer(pointer)
+                    .is_some_and(|value| value.is_string()),
+                "{pointer}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_partner_without_state_registration_and_address_is_audited_with_the_same_fields() {
+        let company = company_owned_by(Uuid::now_v7());
+        let repository = Arc::new(FakePartnerRepository::default());
+        let mut request = request();
+        request.state_registration = None;
+        request.address = None;
+
+        let partner = RegisterPartnerUseCase::new(repository.clone())
+            .handle(&actor(&company), request)
+            .await
+            .unwrap()
+            .data;
+
+        let action = &repository.actions()[0];
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(action.personal_fields, PERSONAL_FIELDS);
+        assert_eq!(action.subject_ids, [partner.id()]);
+        assert!(after["state_registration"].is_null());
+        assert!(after["address"].is_null());
     }
 
     #[tokio::test]
