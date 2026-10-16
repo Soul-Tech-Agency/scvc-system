@@ -1,0 +1,272 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useRef, useState } from "react";
+
+import { DocumentTitle } from "@/components/shared/document-title";
+import { ErrorAlert } from "@/components/shared/error-state";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { NotFoundState } from "@/components/shared/not-found-state";
+import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
+import { PageHeader } from "@/components/shared/page-header";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useCan } from "@/lib/account/active-company-context";
+import { errorMessage } from "@/lib/api/api-error";
+import { formatDateTime } from "@/lib/formatters";
+
+import type { StockStatus, Ticket } from "../api/tickets";
+import {
+  EX_MEMBER,
+  TICKETS_PATH,
+  UNDO_FIRST,
+  auditHref,
+  correctionHref,
+  isInStock,
+} from "../lib/labels";
+import { isForbidden, isNotFound } from "../lib/page-errors";
+import { settledText, useWaitedTicket } from "../lib/use-waited-ticket";
+import { ActionsMenu, type MenuEntry } from "./actions-menu";
+import { LinkAliasDialog, type LinkCode } from "./link-alias-dialog";
+import { DirectionBadge, SituationBadge, TicketMarks } from "./ticket-badges";
+import { TicketDialogs, thirdPartyLabel, type TicketDialog } from "./ticket-dialogs";
+import {
+  CorrectionsSection,
+  DiscountsSection,
+  ParticipantsSection,
+  TicketFacts,
+  WeightsSection,
+} from "./ticket-sections";
+import { TicketStatusBlock } from "./ticket-status-block";
+import { TextLink } from "./text-link";
+
+const TRAIL = [{ label: "Tickets", href: TICKETS_PATH }] as const;
+
+export function ticketTitle(ticket: Pick<Ticket, "scale_code">): string {
+  return `Ticket ${ticket.scale_code}`;
+}
+
+function useMoreActions(ticket: Ticket, open: (dialog: TicketDialog) => void): MenuEntry[] {
+  const canUpdate = useCan("ticket:update");
+  const canDelete = useCan("ticket:delete");
+  const canRegisterFreight = useCan("freight:create");
+  const canSeeFreights = useCan("freight:read");
+  const canSeeHistory = useCan("change_record:read");
+  const inStock = isInStock(ticket.stock_status) ? UNDO_FIRST : null;
+  return [
+    ...(canUpdate
+      ? [
+          {
+            kind: "action" as const,
+            label: thirdPartyLabel(ticket),
+            onSelect: () => open("third-party"),
+            disabledReason: inStock,
+          },
+        ]
+      : []),
+    ...(canRegisterFreight
+      ? [{ kind: "link" as const, label: "Registrar frete", href: `/financeiro/fretes/novo?ticket=${ticket.id}` }]
+      : []),
+    ...(canSeeFreights
+      ? [{ kind: "link" as const, label: "Ver fretes do ticket", href: `/financeiro/fretes?ticket=${ticket.id}` }]
+      : []),
+    ...(canSeeHistory ? [{ kind: "link" as const, label: "Ver histórico", href: auditHref("ticket", ticket.id) }] : []),
+    ...(canDelete
+      ? [
+          {
+            kind: "destructive" as const,
+            label: "Remover",
+            onSelect: () => open("remove"),
+            disabledReason: inStock,
+          },
+        ]
+      : []),
+  ];
+}
+
+function TicketSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="flex flex-col gap-6">
+      <span className="sr-only">Carregando…</span>
+      <Skeleton className="h-36" />
+      {Array.from({ length: 2 }, (_, index) => (
+        <div key={index} className="flex flex-col gap-2">
+          <Skeleton className="h-6 w-40" />
+          <Skeleton className="h-24" />
+        </div>
+      ))}
+      <Skeleton className="h-40" />
+    </div>
+  );
+}
+
+function CorrectedLine({ ticket }: { ticket: Ticket }) {
+  const last = ticket.corrections.at(-1);
+  if (!ticket.corrected || !last) return null;
+  return (
+    <>
+      {`Corrigido em ${formatDateTime(last.corrected_at)} por ${last.user_name ?? EX_MEMBER}. `}
+      <TextLink href="#correcoes">Ver correções</TextLink>
+    </>
+  );
+}
+
+function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone }: {
+  ticket: Ticket;
+  timedOut: boolean;
+  refreshing: boolean;
+  onRefresh: () => void;
+  onGone: () => void;
+}) {
+  const router = useRouter();
+  const canCorrect = useCan("ticket:update");
+  const statusHeading = useRef<HTMLHeadingElement>(null);
+  const opener = useRef<Element | null>(null);
+  const [dialog, setDialog] = useState<TicketDialog | null>(null);
+  const [linking, setLinking] = useState<LinkCode | null>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [urgent, setUrgent] = useState(false);
+  const title = ticketTitle(ticket);
+
+  const remember = () => {
+    opener.current = document.activeElement;
+  };
+  const open = (next: TicketDialog) => {
+    remember();
+    setDialog(next);
+  };
+  const link = (code: LinkCode) => {
+    remember();
+    setLinking(code);
+    setLinkOpen(true);
+  };
+  const returnFocus = (event: Event) => {
+    if (opener.current?.isConnected) return;
+    event.preventDefault();
+    statusHeading.current?.focus();
+  };
+  const entries = useMoreActions(ticket, open);
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
+      <DocumentTitle title={title} />
+      <PageHeader
+        title={title}
+        className="pb-0"
+        breadcrumb={<PageBreadcrumb trail={TRAIL} current={title} />}
+        badges={
+          <>
+            <DirectionBadge direction={ticket.direction} />
+            <SituationBadge status={ticket.stock_status} />
+            <TicketMarks ticket={ticket} />
+          </>
+        }
+        description={ticket.corrected ? <CorrectedLine ticket={ticket} /> : undefined}
+        actions={
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            {canCorrect ? (
+              <Button asChild variant="outline" className="max-sm:h-11 max-sm:flex-1">
+                <Link href={correctionHref(ticket.id)}>Corrigir</Link>
+              </Button>
+            ) : null}
+            <ActionsMenu label="Mais ações" entries={entries} className="max-sm:size-11" />
+          </div>
+        }
+      />
+      <TicketStatusBlock
+        ticket={ticket}
+        timedOut={timedOut}
+        refreshing={refreshing}
+        urgent={urgent}
+        headingRef={statusHeading}
+        actions={{
+          onLink: link,
+          onRepost: () => open("repost"),
+          onRevert: () => open("revert"),
+          onRefresh,
+        }}
+      />
+      <TicketFacts ticket={ticket} />
+      <WeightsSection ticket={ticket} />
+      <DiscountsSection ticket={ticket} />
+      <ParticipantsSection ticket={ticket} onLink={link} />
+      <CorrectionsSection ticket={ticket} />
+      <TicketDialogs
+        ticket={ticket}
+        dialog={dialog}
+        onClose={() => setDialog(null)}
+        onRefresh={onRefresh}
+        onRemoved={() => router.push(TICKETS_PATH)}
+        onGone={onGone}
+        onChanged={() => setUrgent(true)}
+        onCloseAutoFocus={returnFocus}
+      />
+      {linking ? (
+        <LinkAliasDialog
+          code={linking}
+          open={linkOpen}
+          onOpenChange={setLinkOpen}
+          onLinked={() => setUrgent(true)}
+          onCloseAutoFocus={returnFocus}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function TicketDetail({ id }: { id: string }) {
+  const { ticket, timedOut, restart } = useWaitedTicket(id);
+  const [seen, setSeen] = useState<StockStatus | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const data = ticket.data;
+
+  if (data && data.stock_status !== seen) {
+    if (seen !== null) setAnnouncement(settledText(data.stock_status));
+    setSeen(data.stock_status);
+  }
+
+  if (ticket.isPending) {
+    return (
+      <div className="mx-auto w-full max-w-3xl">
+        <PageHeader title="Ticket" breadcrumb={<PageBreadcrumb trail={TRAIL} current="Ticket" />} />
+        <TicketSkeleton />
+      </div>
+    );
+  }
+  if (isForbidden(ticket.error)) return <ForbiddenState />;
+  if (isNotFound(ticket.error)) return <NotFoundState listName="tickets" listHref={TICKETS_PATH} />;
+  if (!data) {
+    return (
+      <div className="mx-auto w-full max-w-3xl">
+        <PageHeader title="Ticket" breadcrumb={<PageBreadcrumb trail={TRAIL} current="Ticket" />} />
+        <ErrorAlert message={errorMessage(ticket.error)} onRetry={() => void ticket.refetch()} />
+      </div>
+    );
+  }
+
+  const refresh = () => {
+    restart();
+    void ticket.refetch();
+  };
+
+  return (
+    <>
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+      <TicketView
+        ticket={data}
+        timedOut={timedOut}
+        refreshing={ticket.isFetching}
+        onRefresh={refresh}
+        onGone={refresh}
+      />
+    </>
+  );
+}
+
+export function TicketPage({ id }: { id: string }) {
+  const canRead = useCan("ticket:read");
+  return canRead ? <TicketDetail id={id} /> : <ForbiddenState />;
+}

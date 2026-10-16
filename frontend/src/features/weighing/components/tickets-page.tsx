@@ -1,0 +1,619 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { ReceiptText, Scale as ScaleIcon, X } from "lucide-react";
+import Link from "next/link";
+import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useRef, useState } from "react";
+
+import { AttentionButton, AttentionStrip, type AttentionLine } from "@/components/shared/attention-strip";
+import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
+import { EmptyState } from "@/components/shared/empty-state";
+import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterSelect } from "@/components/shared/filter-select";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { DateTime, EmptyValue, Quantity } from "@/components/shared/formatted-values";
+import { LoadingState } from "@/components/shared/loading-state";
+import { PageHeader } from "@/components/shared/page-header";
+import { PartnerCombobox } from "@/components/shared/partner-combobox";
+import { PeriodFilter } from "@/components/shared/period-filter";
+import { ProductCombobox } from "@/components/shared/product-combobox";
+import { SearchInput } from "@/components/shared/search-input";
+import { Button } from "@/components/ui/button";
+import { useCan, useCanAny } from "@/lib/account/active-company-context";
+import { focusPageHeading } from "@/lib/focus-page-heading";
+import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
+import { notify } from "@/lib/notify";
+import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { PARTNER_TYPES } from "@/lib/records/partners";
+
+import { participantAliasQueryOptions, productAliasQueryOptions } from "../api/aliases";
+import { useScales } from "../api/scales";
+import {
+  useTicketCount,
+  useTickets,
+  type Direction,
+  type StockStatus,
+  type Ticket,
+  type TicketListParams,
+} from "../api/tickets";
+import {
+  DIRECTIONS,
+  DIRECTION_LABELS,
+  NEW_SCALE_PATH,
+  PARTICIPANT_CODES_PATH,
+  PARTNER_TYPE_LABELS,
+  PRODUCT_CODES_PATH,
+  ROLE_FILTER_ORDER,
+  STOCK_STATUSES,
+  STOCK_STATUS_LABELS,
+  awaitingLinksLine,
+  codeName,
+  rejectedLine,
+  ticketCountText,
+  ticketHref,
+  ticketsFoundText,
+  type PartnerType,
+} from "../lib/labels";
+import { isForbidden } from "../lib/page-errors";
+import { participantOf } from "../lib/ticket-view";
+import { ActionsMenu } from "./actions-menu";
+import { CodeName } from "./code-text";
+import { CreateLink, FilteredEmpty, FoundAnnouncement } from "./list-parts";
+import { DirectionBadge, SituationWithMarks } from "./ticket-badges";
+import { TicketDialogs, useTicketListEntries, type TicketDialog } from "./ticket-dialogs";
+import { TextLink } from "./text-link";
+
+export const TICKETS_DESCRIPTION =
+  "Cada pesagem que a balança termina chega aqui sozinha. O ticket entra no estoque quando o produto e o produtor estão vinculados ao cadastro do sistema.";
+export const AWAITING_EMPTY_TEXT =
+  "Nenhum ticket está aguardando vínculo. Tudo o que chegou já foi para o estoque ou foi recusado.";
+export const FILTERED_EMPTY_TEXT =
+  "Nenhum ticket corresponde ao período, à busca e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.";
+export const TICKET_GONE = "Esse ticket não existe mais.";
+const DEFAULT_PERIOD = "7d";
+const BOOLEAN_VALUES = ["true", "false"] as const;
+
+const ticketFilters = {
+  busca: searchParser,
+  situacao: parseAsStringLiteral(STOCK_STATUSES),
+  sentido: parseAsStringLiteral(DIRECTIONS),
+  balanca: parseAsString,
+  produto: parseAsString,
+  parceiro: parseAsString,
+  papel: parseAsStringLiteral(PARTNER_TYPES),
+  avulsa: parseAsStringLiteral(BOOLEAN_VALUES),
+  corrigido: parseAsStringLiteral(BOOLEAN_VALUES),
+  produto_balanca: parseAsString,
+  participante: parseAsString,
+};
+
+const SHEET_KEYS = ["situacao", "sentido", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
+
+const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
+
+const STATUS_OPTIONS = STOCK_STATUSES.map((value) => ({ value, label: STOCK_STATUS_LABELS[value] }));
+const DIRECTION_OPTIONS = DIRECTIONS.map((value) => ({ value, label: DIRECTION_LABELS[value] }));
+const ROLE_OPTIONS = ROLE_FILTER_ORDER.map((value) => ({ value, label: PARTNER_TYPE_LABELS[value] }));
+const THIRD_PARTY_OPTIONS = [
+  { value: "true", label: "Só avulsas" },
+  { value: "false", label: "Sem as avulsas" },
+];
+const CORRECTED_OPTIONS = [
+  { value: "true", label: "Só corrigidos" },
+  { value: "false", label: "Sem correção" },
+];
+
+type Bool = (typeof BOOLEAN_VALUES)[number];
+
+type FilterValues = {
+  situacao: StockStatus | null;
+  sentido: Direction | null;
+  balanca: string | null;
+  produto: string | null;
+  parceiro: string | null;
+  papel: PartnerType | null;
+  avulsa: Bool | null;
+  corrigido: Bool | null;
+};
+
+function pick<T extends string>(values: readonly T[], value: string | null): T | null {
+  return values.find((candidate) => candidate === value) ?? null;
+}
+
+function ProductText({ ticket }: { ticket: Ticket }) {
+  if (!ticket.product) return <EmptyValue />;
+  return <CodeName name={ticket.product.name} code={ticket.product.external_id} />;
+}
+
+function ProducerText({ ticket }: { ticket: Ticket }) {
+  const producer = participantOf(ticket, "producer");
+  const customer = ticket.direction === "outbound" ? participantOf(ticket, "customer") : null;
+  return (
+    <span className="flex flex-col">
+      {producer ? (
+        <CodeName name={producer.name} code={producer.external_id} />
+      ) : (
+        <span className="text-muted-foreground">Sem produtor</span>
+      )}
+      {customer ? (
+        <span className="text-muted-foreground">
+          {customer.name === null ? `Cliente: código ${customer.external_id ?? ""}` : `Cliente: ${customer.name}`}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function Kilos({ value }: { value: number }) {
+  return <Quantity value={value} unit="kg" base="kg" />;
+}
+
+function openPeriod(container: HTMLElement | null): void {
+  const target = Array.from(container?.querySelectorAll("button") ?? []).find((button) =>
+    button.textContent?.startsWith("Período"),
+  );
+  target?.focus();
+  target?.click();
+}
+
+function Chip({ text, removeLabel, onRemove }: { text: string; removeLabel: string; onRemove: () => void }) {
+  return (
+    <span className="inline-flex h-9 items-center gap-1 self-start rounded-md border pr-1 pl-3 text-sm max-md:h-11">
+      {text}
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={removeLabel}
+        onClick={onRemove}
+        className="max-md:size-11"
+      >
+        <X aria-hidden="true" />
+      </Button>
+    </span>
+  );
+}
+
+function useChipNames(participantId: string | null, productAliasId: string | null) {
+  const canReadParticipants = useCan("participant_alias:read");
+  const canReadProducts = useCan("product_alias:read");
+  const participant = useQuery({
+    ...participantAliasQueryOptions(participantId ?? ""),
+    enabled: participantId !== null && canReadParticipants,
+  });
+  const product = useQuery({
+    ...productAliasQueryOptions(productAliasId ?? ""),
+    enabled: productAliasId !== null && canReadProducts,
+  });
+  return {
+    participant: participant.data ? codeName(participant.data.name, participant.data.external_id) : null,
+    product: product.data ? codeName(product.data.name, product.data.external_id) : null,
+  };
+}
+
+function chipText(label: string, name: string | null): string {
+  return name ? `${label}: ${name}` : label;
+}
+
+function TicketsList() {
+  const canReadScales = useCan("scale:read");
+  const canCreateScale = useCan("scale:create");
+  const canSeeCodes = useCanAny(["participant_alias:read", "product_alias:read"]);
+  const canSeeParticipants = useCan("participant_alias:read");
+  const filtersRef = useRef<HTMLDivElement>(null);
+  const pagination = usePaginationParams();
+  const { filters, setFilters, clearFilters, activeKeys } = useListFilters(ticketFilters);
+  const [, setPeriodKeys] = useQueryStates(periodKeys);
+  const period = usePeriodParams({ defaultPreset: DEFAULT_PERIOD, allowAll: true });
+  const [today] = useState(() => todayInBrasilia());
+  const scales = useScales(1, { enabled: canReadScales });
+  const awaiting = useTicketCount("awaiting_links");
+  const rejected = useTicketCount("rejected");
+  const entriesFor = useTicketListEntries();
+  const chips = useChipNames(filters.participante, filters.produto_balanca);
+  const [target, setTarget] = useState<{ ticket: Ticket; dialog: TicketDialog | null } | null>(null);
+  const [removed, setRemoved] = useState(false);
+
+  const params: TicketListParams = {
+    ...pagination.apiParams,
+    ...period.apiParams(today),
+    ...(filters.busca ? { search: filters.busca } : {}),
+    ...(filters.situacao ? { stock_status: filters.situacao } : {}),
+    ...(filters.sentido ? { direction: filters.sentido } : {}),
+    ...(filters.balanca ? { scale_id: filters.balanca } : {}),
+    ...(filters.produto ? { product_id: filters.produto } : {}),
+    ...(filters.parceiro ? { partner_id: filters.parceiro } : {}),
+    ...(filters.parceiro && filters.papel ? { partner_type: filters.papel } : {}),
+    ...(filters.avulsa ? { third_party: filters.avulsa === "true" } : {}),
+    ...(filters.corrigido ? { corrected: filters.corrigido === "true" } : {}),
+    ...(filters.produto_balanca ? { product_alias_id: filters.produto_balanca } : {}),
+    ...(filters.participante ? { participant_alias_id: filters.participante } : {}),
+  };
+  const tickets = useTickets(params);
+
+  if (isForbidden(tickets.error)) return <ForbiddenState />;
+
+  const scaleList = scales.data?.data ?? [];
+  const scaleTotal = canReadScales ? scales.data?.meta.total : undefined;
+  const showScaleFilter = canReadScales && (scaleTotal ?? 0) >= 2;
+  const showScaleLine = scaleTotal === undefined || scaleTotal > 1;
+  const periodChanged = period.value.preset !== DEFAULT_PERIOD;
+  const isFiltered = activeKeys.length > 0 || periodChanged;
+  const sheetActive = activeKeys.filter((key) =>
+    (SHEET_KEYS as readonly string[]).includes(String(key)),
+  ).length;
+  const countsSettled = !awaiting.isPending && !rejected.isPending;
+
+  const clearAll = () => {
+    clearFilters();
+    void setPeriodKeys(null);
+  };
+
+  const showSituation = (status: StockStatus) => {
+    clearFilters();
+    setFilters({ situacao: status });
+    period.setValue({ preset: "todos", from: null, to: null });
+  };
+
+  const close = () => setTarget((current) => (current ? { ...current, dialog: null } : null));
+  const open = (ticket: Ticket) => (dialog: TicketDialog) => {
+    setRemoved(false);
+    setTarget({ ticket, dialog });
+  };
+
+  const lines: AttentionLine[] = [];
+  if ((awaiting.data ?? 0) > 0 && filters.situacao !== "awaiting_links") {
+    lines.push({
+      id: "awaiting_links",
+      text: awaitingLinksLine(awaiting.data ?? 0),
+      actions: (
+        <>
+          <AttentionButton onClick={() => showSituation("awaiting_links")}>Ver tickets</AttentionButton>
+          {canSeeCodes ? (
+            <AttentionButton asChild>
+              <Link href={canSeeParticipants ? PARTICIPANT_CODES_PATH : PRODUCT_CODES_PATH}>Vincular códigos</Link>
+            </AttentionButton>
+          ) : null}
+        </>
+      ),
+    });
+  }
+  if ((rejected.data ?? 0) > 0 && filters.situacao !== "rejected") {
+    lines.push({
+      id: "rejected",
+      text: rejectedLine(rejected.data ?? 0),
+      actions: <AttentionButton onClick={() => showSituation("rejected")}>Ver tickets</AttentionButton>,
+    });
+  }
+
+  const actions = (ticket: Ticket) => (
+    <ActionsMenu label={`Ações do ticket ${ticket.scale_code}`} entries={entriesFor(ticket, open(ticket))} />
+  );
+
+  const helper = createDataTableColumnHelper<Ticket>();
+  const columns = helper.columns([
+    helper.display({
+      id: "ticket",
+      header: "Ticket",
+      meta: { className: "whitespace-normal" },
+      cell: (info) => {
+        const ticket = info.row.original;
+        return (
+          <span className="flex flex-col items-start gap-1">
+            <TextLink href={ticketHref(ticket.id)}>{ticket.scale_code}</TextLink>
+            <span className="text-sm lg:hidden">
+              <DateTime value={ticket.second_weighing_at} />
+            </span>
+            <DirectionBadge direction={ticket.direction} />
+            {ticket.scale_name ? <span className="text-muted-foreground">{ticket.scale_name}</span> : null}
+          </span>
+        );
+      },
+    }),
+    helper.display({
+      id: "when",
+      header: "Quando",
+      meta: { align: "right", className: "max-lg:hidden" },
+      cell: (info) => <DateTime value={info.row.original.second_weighing_at} />,
+    }),
+    helper.display({
+      id: "product",
+      header: "Produto",
+      meta: { className: "whitespace-normal" },
+      cell: (info) => (
+        <span className="flex flex-col">
+          <ProductText ticket={info.row.original} />
+          <span className="lg:hidden">
+            <ProducerText ticket={info.row.original} />
+          </span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "producer",
+      header: "Produtor",
+      meta: { className: "whitespace-normal max-lg:hidden" },
+      cell: (info) => <ProducerText ticket={info.row.original} />,
+    }),
+    helper.display({
+      id: "plate",
+      header: "Placa",
+      meta: { className: "tabular-nums max-lg:hidden" },
+      cell: (info) => info.row.original.tractor_plate ?? <EmptyValue />,
+    }),
+    helper.display({
+      id: "net",
+      header: "Líquido",
+      meta: { align: "right" },
+      cell: (info) => (
+        <span className="flex flex-col items-end">
+          <Kilos value={info.row.original.net_weight_kg} />
+          <span className="text-muted-foreground lg:hidden">
+            <Kilos value={info.row.original.final_weight_kg} />
+          </span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "final",
+      header: "Final",
+      meta: { align: "right", className: "max-lg:hidden" },
+      cell: (info) => <Kilos value={info.row.original.final_weight_kg} />,
+    }),
+    helper.display({
+      id: "situation",
+      header: "Situação",
+      meta: { className: "whitespace-normal" },
+      cell: (info) => <SituationWithMarks ticket={info.row.original} />,
+    }),
+    helper.display({
+      id: "actions",
+      header: "Ações",
+      meta: { align: "right", hiddenHeader: true },
+      cell: (info) => actions(info.row.original),
+    }),
+  ]);
+
+  const total = tickets.data?.meta.total;
+  const noScale = canReadScales && scaleTotal === 0;
+  const empty = noScale ? (
+    <EmptyState
+      icon={ScaleIcon}
+      title="Nenhum ticket ainda"
+      description="Cadastre a balança e ligue a automação a ela. Os tickets chegam sozinhos depois de cada pesagem."
+      action={canCreateScale ? <CreateLink href={NEW_SCALE_PATH}>Cadastrar balança</CreateLink> : null}
+    />
+  ) : isFiltered ? (
+    <FilteredEmpty
+      description={filters.situacao === "awaiting_links" ? AWAITING_EMPTY_TEXT : FILTERED_EMPTY_TEXT}
+      onClear={clearAll}
+    />
+  ) : (
+    <EmptyState
+      icon={ReceiptText}
+      title="Nenhum ticket neste período"
+      description="Os tickets chegam sozinhos, assim que a balança termina cada pesagem. Escolha um período maior para ver mais."
+      action={
+        <Button type="button" variant="outline" onClick={() => openPeriod(filtersRef.current)}>
+          Mudar o período
+        </Button>
+      }
+    />
+  );
+
+  const values: FilterValues = {
+    situacao: filters.situacao,
+    sentido: filters.sentido,
+    balanca: filters.balanca,
+    produto: filters.produto,
+    parceiro: filters.parceiro,
+    papel: filters.papel,
+    avulsa: filters.avulsa,
+    corrigido: filters.corrigido,
+  };
+  const filterCount = 6 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
+
+  return (
+    <div className="flex flex-col">
+      <PageHeader
+        title="Tickets"
+        count={total === undefined ? undefined : ticketCountText(total)}
+        description={TICKETS_DESCRIPTION}
+      />
+      <FoundAnnouncement text={isFiltered && total !== undefined && !tickets.isFetching ? ticketsFoundText(total) : ""} />
+      {countsSettled ? (
+        <AttentionStrip title="Tickets que precisam de você" lines={lines} className="mb-4" />
+      ) : null}
+      <div ref={filtersRef} className="mb-4 flex flex-col gap-3">
+        <FilterBar<FilterValues>
+          search={
+            <>
+              <SearchInput
+                value={filters.busca}
+                onSearch={(busca) => setFilters({ busca: busca || null })}
+                label="Buscar tickets"
+                placeholder="Buscar por código, placa ou nome"
+              />
+              <PeriodFilter value={period.value} allowAll onChange={(next: PeriodValue) => period.setValue(next)} />
+            </>
+          }
+          values={values}
+          onChange={(next) => setFilters({ ...next, papel: next.parceiro ? next.papel : null })}
+          renderFilters={(draft, change) => (
+            <>
+              <FilterSelect
+                label="Situação"
+                allLabel="Todas"
+                options={STATUS_OPTIONS}
+                value={draft.situacao}
+                onChange={(next) => change({ situacao: pick(STOCK_STATUSES, next) })}
+              />
+              <FilterSelect
+                label="Sentido"
+                allLabel="Todos"
+                options={DIRECTION_OPTIONS}
+                value={draft.sentido}
+                onChange={(next) => change({ sentido: pick(DIRECTIONS, next) })}
+              />
+              {showScaleFilter ? (
+                <FilterSelect
+                  label="Balança"
+                  allLabel="Todas"
+                  allOptionLabel="Todas as balanças"
+                  options={scaleList.map((scale) => ({ value: scale.id, label: scale.name }))}
+                  value={draft.balanca}
+                  onChange={(balanca) => change({ balanca })}
+                />
+              ) : null}
+              <ProductCombobox
+                variant="filter"
+                label="Produto"
+                allOptionLabel="Todos os produtos"
+                value={draft.produto}
+                onChange={(produto) => change({ produto })}
+                className="md:w-56"
+              />
+              <PartnerCombobox
+                variant="filter"
+                label="Parceiro"
+                allOptionLabel="Todos os parceiros"
+                value={draft.parceiro}
+                onChange={(parceiro) => change({ parceiro, papel: parceiro ? draft.papel : null })}
+                className="md:w-56"
+              />
+              {draft.parceiro ? (
+                <FilterSelect
+                  label="Papel"
+                  allLabel="Qualquer"
+                  options={ROLE_OPTIONS}
+                  value={draft.papel}
+                  onChange={(next) => change({ papel: pick(PARTNER_TYPES, next) })}
+                />
+              ) : null}
+              <FilterSelect
+                label="Pesagem avulsa"
+                allLabel="Todas"
+                options={THIRD_PARTY_OPTIONS}
+                value={draft.avulsa}
+                onChange={(next) => change({ avulsa: pick(BOOLEAN_VALUES, next) })}
+              />
+              <FilterSelect
+                label="Correção"
+                allLabel="Todos"
+                options={CORRECTED_OPTIONS}
+                value={draft.corrigido}
+                onChange={(next) => change({ corrigido: pick(BOOLEAN_VALUES, next) })}
+              />
+            </>
+          )}
+          filterCount={filterCount}
+          activeCount={sheetActive}
+          isFiltered={isFiltered}
+          onClear={clearAll}
+        />
+        {filters.produto_balanca ? (
+          <Chip
+            text={chipText("Só este produto da balança", chips.product)}
+            removeLabel="Remover o filtro: só este produto da balança"
+            onRemove={() => {
+              setFilters({ produto_balanca: null });
+              focusPageHeading();
+            }}
+          />
+        ) : null}
+        {filters.participante ? (
+          <Chip
+            text={chipText("Só este participante", chips.participant)}
+            removeLabel="Remover o filtro: só este participante"
+            onRemove={() => {
+              setFilters({ participante: null });
+              focusPageHeading();
+            }}
+          />
+        ) : null}
+      </div>
+      {!countsSettled ? (
+        <LoadingState />
+      ) : (
+        <DataTable<Ticket>
+          caption="Lista de tickets da balança"
+          columns={columns}
+          data={tickets.data?.data}
+          total={total}
+          getRowId={(ticket) => ticket.id}
+          isPending={tickets.isPending}
+          isFetching={tickets.isFetching}
+          error={tickets.error}
+          onRetry={() => void tickets.refetch()}
+          empty={empty}
+          pagination={{
+            page: pagination.page,
+            perPage: pagination.perPage,
+            onPageChange: pagination.setPage,
+            onPerPageChange: pagination.setPerPage,
+          }}
+          mobileRow={(ticket) => {
+            const producer = participantOf(ticket, "producer");
+            return (
+              <div className="flex flex-col gap-1">
+                <div className="flex items-start justify-between gap-3">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <TextLink href={ticketHref(ticket.id)} className="inline-flex min-h-11 items-center">
+                      {ticket.scale_code}
+                    </TextLink>
+                    <DirectionBadge direction={ticket.direction} />
+                  </span>
+                  {actions(ticket)}
+                </div>
+                <span className="text-sm">
+                  <ProductText ticket={ticket} />
+                  {" · "}
+                  {producer ? (
+                    <CodeName name={producer.name} code={producer.external_id} />
+                  ) : (
+                    <span className="text-muted-foreground">Sem produtor</span>
+                  )}
+                </span>
+                <span className="text-sm text-muted-foreground">
+                  <DateTime value={ticket.second_weighing_at} />
+                  {ticket.tractor_plate ? ` · ${ticket.tractor_plate}` : null}
+                </span>
+                <span className="text-sm">
+                  Líquido <Kilos value={ticket.net_weight_kg} />
+                </span>
+                <SituationWithMarks ticket={ticket} />
+                {showScaleLine && ticket.scale_name ? (
+                  <span className="text-sm text-muted-foreground">{ticket.scale_name}</span>
+                ) : null}
+              </div>
+            );
+          }}
+        />
+      )}
+      {target ? (
+        <TicketDialogs
+          ticket={target.ticket}
+          dialog={target.dialog}
+          onClose={close}
+          onRefresh={() => void tickets.refetch()}
+          onRemoved={() => setRemoved(true)}
+          onGone={() => {
+            notify.error(TICKET_GONE);
+            void tickets.refetch();
+          }}
+          onCloseAutoFocus={(event) => {
+            if (!removed) return;
+            event.preventDefault();
+            focusPageHeading();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export function TicketsPage() {
+  const canRead = useCan("ticket:read");
+  return canRead ? <TicketsList /> : <ForbiddenState />;
+}

@@ -1,0 +1,148 @@
+import type { components } from "@/lib/api/schema";
+
+type ScaleData = components["schemas"]["ScaleData"];
+type TicketData = components["schemas"]["TicketData"];
+type TicketParticipantData = components["schemas"]["TicketParticipantData"];
+type TicketProductData = components["schemas"]["TicketProductData"];
+type TicketDiscountData = components["schemas"]["TicketDiscountData"];
+type ParticipantAliasData = components["schemas"]["ParticipantAliasData"];
+type ProductAliasData = components["schemas"]["ProductAliasData"];
+type DiscountAliasData = components["schemas"]["DiscountAliasData"];
+
+export const SCALE_ID = "01960000-0000-7000-8000-000000000b01";
+export const TICKET_ID = "01960000-0000-7000-8000-000000000e01";
+export const ME_ID = "01960000-0000-7000-8000-000000000001";
+
+export function aScale(overrides: Partial<ScaleData> = {}): ScaleData {
+  return {
+    id: SCALE_ID,
+    name: "Balança da matriz",
+    responsible_user_id: "01960000-0000-7000-8000-000000000002",
+    responsible_name: "Ana Souza",
+    last_ticket_at: "2026-10-14T12:12:00Z",
+    created_at: "2026-10-01T12:00:00Z",
+    deleted_at: null,
+    ...overrides,
+  };
+}
+
+export function aTicketProduct(overrides: Partial<TicketProductData> = {}): TicketProductData {
+  return {
+    alias_id: "01960000-0000-7000-8000-000000000c03",
+    name: "MILHO EM GRAO",
+    external_id: "3",
+    product_id: "01960000-0000-7000-8000-0000000000d1",
+    product_name: "Milho",
+    product_category: "grain",
+    product_subcategory: "corn",
+    product_unit: "kilogram",
+    ...overrides,
+  };
+}
+
+export function aTicketParticipant(overrides: Partial<TicketParticipantData> = {}): TicketParticipantData {
+  return {
+    alias_id: "01960000-0000-7000-8000-000000000c15",
+    partner_type: "producer",
+    name: "João da Silva",
+    external_id: "15",
+    partner_id: "01960000-0000-7000-8000-000000000a91",
+    partner_name: "João da Silva",
+    own_stock: false,
+    ...overrides,
+  };
+}
+
+export function aTicketDiscount(overrides: Partial<TicketDiscountData> = {}): TicketDiscountData {
+  return {
+    alias_id: "01960000-0000-7000-8000-000000000c01",
+    name: "Umidade",
+    external_id: "1",
+    measured_value: "18.5",
+    discount_percentage: "3",
+    weight_kg: 540,
+    ...overrides,
+  };
+}
+
+export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
+  return {
+    id: TICKET_ID,
+    scale_id: SCALE_ID,
+    scale_name: "Balança da matriz",
+    scale_responsible_user_id: "01960000-0000-7000-8000-000000000002",
+    scale_responsible_name: "Ana Souza",
+    external_id: "9981234",
+    scale_code: "48213",
+    direction: "inbound",
+    tare_weight_kg: 14_500,
+    gross_weight_kg: 32_500,
+    net_weight_kg: 18_000,
+    discount_weight_kg: 540,
+    final_weight_kg: 17_460,
+    first_weighing_at: "2026-10-14T11:41:00Z",
+    second_weighing_at: "2026-10-14T12:12:00Z",
+    tractor_plate: "ABC1D23",
+    trailer_plates: ["DEF2G34", "HIJ3K45"],
+    third_party: false,
+    corrected: false,
+    corrections: [],
+    stock_status: "posted",
+    stock_movement_id: "01960000-0000-7000-8000-000000000f01",
+    stock_rejection: null,
+    harvest_id: null,
+    harvest_name: null,
+    alerted_at: null,
+    product: aTicketProduct(),
+    participants: [aTicketParticipant()],
+    discounts: [aTicketDiscount()],
+    created_at: "2026-10-14T12:13:00Z",
+    deleted_at: null,
+    ...overrides,
+  };
+}
+
+export function aParticipantAlias(overrides: Partial<ParticipantAliasData> = {}): ParticipantAliasData {
+  return {
+    id: "01960000-0000-7000-8000-000000000c15",
+    scale_id: SCALE_ID,
+    scale_name: "Balança da matriz",
+    partner_type: "producer",
+    external_id: "15",
+    name: "Marco",
+    partner_id: null,
+    partner_name: null,
+    own_stock: false,
+    created_at: "2026-10-14T12:13:00Z",
+    ...overrides,
+  };
+}
+
+export function aProductAlias(overrides: Partial<ProductAliasData> = {}): ProductAliasData {
+  return {
+    id: "01960000-0000-7000-8000-000000000c03",
+    scale_id: SCALE_ID,
+    scale_name: "Balança da matriz",
+    external_id: "3",
+    name: "MILHO EM GRAO",
+    product_id: null,
+    product_name: null,
+    product_category: null,
+    product_subcategory: null,
+    product_unit: null,
+    created_at: "2026-10-14T12:13:00Z",
+    ...overrides,
+  };
+}
+
+export function aDiscountAlias(overrides: Partial<DiscountAliasData> = {}): DiscountAliasData {
+  return {
+    id: "01960000-0000-7000-8000-000000000c01",
+    scale_id: SCALE_ID,
+    scale_name: "Balança da matriz",
+    external_id: "1",
+    name: "Umidade",
+    created_at: "2026-10-14T12:13:00Z",
+    ...overrides,
+  };
+}

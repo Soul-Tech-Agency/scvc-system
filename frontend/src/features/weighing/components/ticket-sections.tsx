@@ -1,0 +1,479 @@
+"use client";
+
+import type { ReactNode } from "react";
+
+import { DateTime, EmptyValue, SACA_TITLE } from "@/components/shared/formatted-values";
+import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useCan } from "@/lib/account/active-company-context";
+import { formatQuantity } from "@/lib/units";
+import { useMediaQuery } from "@/lib/use-media-query";
+import { cn } from "@/lib/utils";
+
+import type { Ticket, TicketParticipant } from "../api/tickets";
+import {
+  DIRECTION_LABELS,
+  EX_MEMBER,
+  OWN_STOCK_LABEL,
+  PARTNER_TYPE_LABELS,
+  REMOVED_PARTNER,
+  REMOVED_PRODUCT,
+  TICKET_ROLE_ORDER,
+  auditHref,
+} from "../lib/labels";
+import { ticketFieldWord } from "../lib/ticket-fields";
+import { decimalWithComma, discountsTotal, isGrainTicket, participantOf } from "../lib/ticket-view";
+import { CodeName } from "./code-text";
+import type { LinkCode } from "./link-alias-dialog";
+import { NotLinkedBadge } from "./ticket-badges";
+import { participantCode, productCode } from "./ticket-status-block";
+import { TextLink } from "./text-link";
+
+const DESKTOP = "(min-width: 768px)";
+const HEAD = "bg-muted px-3";
+const CELL = "px-3 py-2 whitespace-normal";
+
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-4">
+      <h2 id={id} className="text-lg font-semibold tracking-tight">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+export function TicketFacts({ ticket }: { ticket: Ticket }) {
+  return (
+    <Section id="o-ticket" title="O ticket">
+      <LabeledValueList>
+        <LabeledValue label="Balança" value={ticket.scale_name} />
+        <LabeledValue label="Código do ticket" value={ticket.scale_code} />
+        <LabeledValue label="ID na balança" value={ticket.external_id} />
+        <LabeledValue label="Sentido" value={DIRECTION_LABELS[ticket.direction]} />
+        <LabeledValue label="1ª pesagem" value={<DateTime value={ticket.first_weighing_at} />} />
+        <LabeledValue label="2ª pesagem" value={<DateTime value={ticket.second_weighing_at} />} />
+        <LabeledValue label="Placa do cavalo" value={ticket.tractor_plate} />
+        <LabeledValue label="Placas da carreta" value={ticket.trailer_plates.join(", ")} />
+        <LabeledValue label="Pesagem avulsa" value={ticket.third_party ? "Sim" : "Não"} />
+      </LabeledValueList>
+    </Section>
+  );
+}
+
+type WeightRow = { label: string; kg: number; negative?: boolean; strong?: boolean };
+
+function weightText(kg: number, unit: "kg" | "sc", negative: boolean): string {
+  return formatQuantity(negative ? -kg : kg, unit, { base: "kg" });
+}
+
+export function WeightsSection({ ticket }: { ticket: Ticket }) {
+  const isDesktop = useMediaQuery(DESKTOP, true);
+  const grain = isGrainTicket(ticket);
+  const discounts = discountsTotal(ticket);
+  const rows: WeightRow[] = [
+    { label: "Peso bruto", kg: ticket.gross_weight_kg },
+    { label: "Tara", kg: ticket.tare_weight_kg },
+    { label: "Peso líquido", kg: ticket.net_weight_kg, strong: true },
+    { label: "Descontos", kg: discounts, negative: discounts > 0 },
+    { label: "Peso final", kg: ticket.final_weight_kg, strong: true },
+  ];
+  const sacasHeader = <abbr title={SACA_TITLE}>Sacas</abbr>;
+  return (
+    <Section id="pesos" title="Pesos">
+      {isDesktop ? (
+        <div className="rounded-lg border">
+          <Table className="text-base">
+            <caption className="sr-only">Pesos do ticket</caption>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead scope="col" className={HEAD}>
+                  Pesagem
+                </TableHead>
+                <TableHead scope="col" className={cn(HEAD, "text-right")}>
+                  Quilos
+                </TableHead>
+                {grain ? (
+                  <TableHead scope="col" className={cn(HEAD, "text-right")}>
+                    {sacasHeader}
+                  </TableHead>
+                ) : null}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.label} className={cn(row.strong && "font-semibold")}>
+                  <TableHead scope="row" className={cn(CELL, "h-auto font-normal", row.strong && "font-semibold")}>
+                    {row.label}
+                  </TableHead>
+                  <TableCell className={cn(CELL, "text-right tabular-nums")}>
+                    {weightText(row.kg, "kg", Boolean(row.negative))}
+                  </TableCell>
+                  {grain ? (
+                    <TableCell className={cn(CELL, "text-right tabular-nums")}>
+                      {weightText(row.kg, "sc", Boolean(row.negative))}
+                    </TableCell>
+                  ) : null}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <ul aria-label="Pesos do ticket" className="flex flex-col gap-2">
+          {rows.map((row) => (
+            <li key={row.label} className={cn("rounded-lg border p-3 text-base", row.strong && "font-semibold")}>
+              <span className="block">{row.label}</span>
+              <span className="block tabular-nums">{weightText(row.kg, "kg", Boolean(row.negative))}</span>
+              {grain ? (
+                <span className="block tabular-nums text-muted-foreground">
+                  {weightText(row.kg, "sc", Boolean(row.negative))}
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-sm text-muted-foreground">O estoque usa o peso líquido. Os descontos não mudam o estoque.</p>
+    </Section>
+  );
+}
+
+function DecimalText({ value, suffix = "" }: { value: string | null; suffix?: string }) {
+  const text = decimalWithComma(value);
+  return text === null ? <EmptyValue /> : <span className="tabular-nums">{`${text}${suffix}`}</span>;
+}
+
+export function DiscountsSection({ ticket }: { ticket: Ticket }) {
+  const isDesktop = useMediaQuery(DESKTOP, true);
+  if (ticket.discounts.length === 0) return null;
+  return (
+    <Section id="descontos" title="Descontos">
+      {isDesktop ? (
+        <div className="rounded-lg border">
+          <Table>
+            <caption className="sr-only">Descontos do ticket</caption>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead scope="col" className={HEAD}>
+                  Desconto
+                </TableHead>
+                <TableHead scope="col" className={cn(HEAD, "text-right")}>
+                  Medido
+                </TableHead>
+                <TableHead scope="col" className={cn(HEAD, "text-right")}>
+                  Percentual
+                </TableHead>
+                <TableHead scope="col" className={cn(HEAD, "text-right")}>
+                  Peso descontado
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {ticket.discounts.map((discount) => (
+                <TableRow key={discount.alias_id}>
+                  <TableCell className={CELL}>
+                    <CodeName name={discount.name} code={discount.external_id} />
+                  </TableCell>
+                  <TableCell className={cn(CELL, "text-right")}>
+                    <DecimalText value={discount.measured_value} />
+                  </TableCell>
+                  <TableCell className={cn(CELL, "text-right")}>
+                    <DecimalText value={discount.discount_percentage} suffix="%" />
+                  </TableCell>
+                  <TableCell className={cn(CELL, "text-right tabular-nums")}>
+                    {weightText(discount.weight_kg, "kg", discount.weight_kg > 0)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <ul aria-label="Descontos do ticket" className="flex flex-col gap-2">
+          {ticket.discounts.map((discount) => (
+            <li key={discount.alias_id} className="rounded-lg border p-3">
+              <h3 className="mb-2 font-semibold">
+                <CodeName name={discount.name} code={discount.external_id} />
+              </h3>
+              <LabeledValueList>
+                <LabeledValue label="Medido" value={<DecimalText value={discount.measured_value} />} />
+                <LabeledValue
+                  label="Percentual"
+                  value={<DecimalText value={discount.discount_percentage} suffix="%" />}
+                />
+                <LabeledValue
+                  label="Peso descontado"
+                  value={weightText(discount.weight_kg, "kg", discount.weight_kg > 0)}
+                />
+              </LabeledValueList>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+type ParticipantRow = {
+  key: string;
+  role: string;
+  scale: ReactNode;
+  system: ReactNode;
+  code: LinkCode | null;
+  linked: boolean;
+  canLink: boolean;
+};
+
+function OnScale({ name, code }: { name: string | null; code: string | null }) {
+  if (name === null && code === null) return <EmptyValue />;
+  if (name === null) return <CodeName name={null} code={code} />;
+  return (
+    <span>
+      {name}
+      {code ? <span className="text-muted-foreground">{` cód. ${code}`}</span> : null}
+    </span>
+  );
+}
+
+function ProductSystem({ ticket }: { ticket: Ticket }) {
+  const canOpen = useCan("product:read");
+  const product = ticket.product;
+  if (!product) return <EmptyValue />;
+  if (product.product_id === null) return <NotLinkedBadge blocking />;
+  if (product.product_name === null) return <span className="text-muted-foreground">{REMOVED_PRODUCT}</span>;
+  return canOpen ? (
+    <TextLink href={`/estoque/produtos/${product.product_id}`}>{product.product_name}</TextLink>
+  ) : (
+    <>{product.product_name}</>
+  );
+}
+
+function ParticipantSystem({ participant }: { participant: TicketParticipant }) {
+  const canOpen = useCan("partner:read");
+  if (participant.own_stock) return <>{OWN_STOCK_LABEL}</>;
+  if (participant.partner_id === null) {
+    return <NotLinkedBadge blocking={participant.partner_type === "producer"} />;
+  }
+  if (participant.partner_name === null) return <span className="text-muted-foreground">{REMOVED_PARTNER}</span>;
+  return canOpen ? (
+    <TextLink href={`/parceiros/${participant.partner_id}`}>{participant.partner_name}</TextLink>
+  ) : (
+    <>{participant.partner_name}</>
+  );
+}
+
+function useParticipantRows(ticket: Ticket): ParticipantRow[] {
+  const canLinkProduct = useCan("product_alias:update");
+  const canLinkParticipant = useCan("participant_alias:update");
+  const product = ticket.product;
+  const rows: ParticipantRow[] = [
+    {
+      key: "product",
+      role: "Produto",
+      scale: product ? <OnScale name={product.name} code={product.external_id} /> : <EmptyValue />,
+      system: <ProductSystem ticket={ticket} />,
+      code: productCode(ticket),
+      linked: product?.product_id != null,
+      canLink: canLinkProduct && product !== null,
+    },
+  ];
+  for (const role of TICKET_ROLE_ORDER) {
+    const participant = participantOf(ticket, role);
+    if (!participant) {
+      if (role === "producer") {
+        rows.push({
+          key: role,
+          role: PARTNER_TYPE_LABELS[role],
+          scale: <span className="text-muted-foreground">Sem produtor</span>,
+          system: <EmptyValue />,
+          code: null,
+          linked: false,
+          canLink: false,
+        });
+      }
+      continue;
+    }
+    rows.push({
+      key: role,
+      role: PARTNER_TYPE_LABELS[role],
+      scale: <OnScale name={participant.name} code={participant.external_id} />,
+      system: <ParticipantSystem participant={participant} />,
+      code: participantCode(ticket, participant),
+      linked: participant.partner_id !== null || participant.own_stock,
+      canLink: canLinkParticipant,
+    });
+  }
+  return rows;
+}
+
+function linkLabel(row: ParticipantRow): string {
+  return row.linked ? "Trocar vínculo" : "Vincular";
+}
+
+function LinkButton({ row, onLink, full }: { row: ParticipantRow; onLink: (code: LinkCode) => void; full?: boolean }) {
+  const { code } = row;
+  if (!code || !row.canLink) return null;
+  return (
+    <Button
+      type="button"
+      variant={row.linked ? "ghost" : "outline"}
+      size="sm"
+      aria-label={`${linkLabel(row)}: ${row.role}`}
+      className={cn(full && "h-11 w-full")}
+      onClick={() => onLink(code)}
+    >
+      {linkLabel(row)}
+    </Button>
+  );
+}
+
+export function ParticipantsSection({ ticket, onLink }: { ticket: Ticket; onLink: (code: LinkCode) => void }) {
+  const isDesktop = useMediaQuery(DESKTOP, true);
+  const rows = useParticipantRows(ticket);
+  return (
+    <Section id="produto-e-participantes" title="Produto e participantes">
+      {isDesktop ? (
+        <div className="rounded-lg border">
+          <Table>
+            <caption className="sr-only">Produto e participantes do ticket</caption>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead scope="col" className={HEAD}>
+                  Papel
+                </TableHead>
+                <TableHead scope="col" className={HEAD}>
+                  Na balança
+                </TableHead>
+                <TableHead scope="col" className={HEAD}>
+                  No sistema
+                </TableHead>
+                <TableHead scope="col" className={cn(HEAD, "text-right")}>
+                  <span className="sr-only">Ações</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.key}>
+                  <TableHead scope="row" className={cn(CELL, "h-auto font-normal")}>
+                    {row.role}
+                  </TableHead>
+                  <TableCell className={CELL}>{row.scale}</TableCell>
+                  <TableCell className={CELL}>{row.system}</TableCell>
+                  <TableCell className={cn(CELL, "text-right")}>
+                    <LinkButton row={row} onLink={onLink} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <ul aria-label="Produto e participantes do ticket" className="flex flex-col gap-2">
+          {rows.map((row) => (
+            <li key={row.key} className="flex flex-col gap-2 rounded-lg border p-3">
+              <h3 className="font-semibold">{row.role}</h3>
+              <LabeledValueList>
+                <LabeledValue label="Na balança" value={row.scale} />
+                <LabeledValue label="No sistema" value={row.system} />
+              </LabeledValueList>
+              <LinkButton row={row} onLink={onLink} full />
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function FieldsText({ fields }: { fields: readonly string[] }) {
+  return (
+    <>
+      {fields.map((field, index) => {
+        const word = ticketFieldWord(field);
+        return (
+          <span key={field}>
+            {index > 0 ? ", " : null}
+            <span className={word.known ? undefined : "text-muted-foreground"}>{word.text}</span>
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+export function CorrectionsSection({ ticket }: { ticket: Ticket }) {
+  const isDesktop = useMediaQuery(DESKTOP, true);
+  const canSeeHistory = useCan("change_record:read");
+  if (ticket.corrections.length === 0) return null;
+  return (
+    <Section id="correcoes" title="Correções">
+      {isDesktop ? (
+        <div className="rounded-lg border">
+          <Table>
+            <caption className="sr-only">Correções do ticket</caption>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead scope="col" className={HEAD}>
+                  Quando
+                </TableHead>
+                <TableHead scope="col" className={HEAD}>
+                  Quem
+                </TableHead>
+                <TableHead scope="col" className={HEAD}>
+                  O que mudou
+                </TableHead>
+                <TableHead scope="col" className={HEAD}>
+                  Motivo
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {ticket.corrections.map((correction, index) => (
+                <TableRow key={`${correction.corrected_at}-${index}`}>
+                  <TableCell className={cn(CELL, "whitespace-nowrap")}>
+                    <DateTime value={correction.corrected_at} />
+                  </TableCell>
+                  <TableCell className={CELL}>{correction.user_name ?? EX_MEMBER}</TableCell>
+                  <TableCell className={CELL}>
+                    <FieldsText fields={correction.fields} />
+                  </TableCell>
+                  <TableCell className={CELL}>{correction.reason}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <ul aria-label="Correções do ticket" className="flex flex-col gap-2">
+          {ticket.corrections.map((correction, index) => (
+            <li key={`${correction.corrected_at}-${index}`} className="rounded-lg border p-3">
+              <LabeledValueList>
+                <LabeledValue label="Quando" value={<DateTime value={correction.corrected_at} />} />
+                <LabeledValue label="Quem" value={correction.user_name ?? EX_MEMBER} />
+                <LabeledValue label="O que mudou" value={<FieldsText fields={correction.fields} />} />
+                <LabeledValue label="Motivo" value={correction.reason} />
+              </LabeledValueList>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-sm text-muted-foreground">Os valores de antes e depois ficam no registro de alterações.</p>
+      {canSeeHistory ? (
+        <TextLink href={auditHref("ticket", ticket.id)} className="self-start max-md:py-3">
+          Ver o histórico deste ticket
+        </TextLink>
+      ) : null}
+    </Section>
+  );
+}

@@ -1,0 +1,287 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import {
+  aDiscountAlias,
+  aParticipantAlias,
+  aProductAlias,
+  aScale,
+  aTicket,
+  aTicketParticipant,
+  aTicketProduct,
+} from "@/features/weighing/test/factories";
+import { aHarvest, aMember, aPartner, aProduct, aUser, errorBody, pageOf } from "@/test/factories";
+
+import { wcagViolations } from "./support/axe";
+import {
+  farm,
+  horizontalOverflow,
+  mockApi,
+  owner,
+  signedIn,
+  storeActiveCompany,
+  type Handlers,
+} from "./support/mock-api";
+
+const user = aUser();
+const matriz = aScale({ id: "s1", responsible_user_id: user.id, responsible_name: user.name });
+const porto = aScale({ id: "s2", name: "Balança do porto", responsible_name: null, last_ticket_at: null });
+const posted = aTicket({ id: "t1", corrected: true, corrections: [
+  {
+    corrected_at: "2026-10-14T17:40:00Z",
+    user_id: "u2",
+    user_name: "Ana Souza",
+    reason: "Placa digitada errada",
+    fields: ["tractor_plate"],
+  },
+] });
+const awaiting = aTicket({
+  id: "t2",
+  scale_code: "48212",
+  direction: "outbound",
+  stock_status: "awaiting_links",
+  product: aTicketProduct({ product_id: null, product_name: null }),
+  participants: [aTicketParticipant({ name: "Marco", partner_id: null, partner_name: null })],
+});
+const rejected = aTicket({
+  id: "t3",
+  scale_code: "48210",
+  stock_status: "rejected",
+  stock_rejection: "insufficient_stock",
+  direction: "outbound",
+});
+const tickets = [posted, awaiting, rejected];
+const marco = aParticipantAlias({ id: "a15" });
+const milho = aProductAlias({ id: "a3" });
+
+function weighing(extra: Handlers = {}): Handlers {
+  return {
+    ...signedIn(),
+    "GET /scales": () => ({ status: 200, body: pageOf([matriz, porto]) }),
+    "GET /scales/*": (_request, [id]) =>
+      id === "s1"
+        ? { status: 200, body: { data: matriz } }
+        : { status: 404, body: errorBody("not_found", "Registro não encontrado.") },
+    "GET /members": () => ({
+      status: 200,
+      body: pageOf([aMember({ user_id: user.id, name: user.name, role: "owner" }), aMember({ permissions: ["ticket:read"] })]),
+    }),
+    "GET /tickets": (request) => {
+      const query = new URL(request.url()).searchParams;
+      if (query.get("per_page") === "1") {
+        const total = query.get("stock_status") === "awaiting_links" ? 12 : 3;
+        return { status: 200, body: { data: [], meta: { page: 1, per_page: 1, total } } };
+      }
+      return { status: 200, body: pageOf(tickets, 20) };
+    },
+    "GET /tickets/*": (_request, [id]) => {
+      const ticket = tickets.find((each) => each.id === id);
+      return ticket
+        ? { status: 200, body: { data: ticket } }
+        : { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
+    },
+    "GET /participant-aliases": () => ({ status: 200, body: pageOf([marco], 20) }),
+    "GET /participant-aliases/*": () => ({ status: 200, body: { data: marco } }),
+    "GET /product-aliases": () => ({ status: 200, body: pageOf([milho], 20) }),
+    "GET /product-aliases/*": () => ({ status: 200, body: { data: milho } }),
+    "GET /discount-aliases": () => ({ status: 200, body: pageOf([aDiscountAlias()], 20) }),
+    "GET /partners": () => ({ status: 200, body: pageOf([aPartner()], 20) }),
+    "GET /products": () => ({ status: 200, body: pageOf([aProduct()], 20) }),
+    "GET /harvests": () => ({ status: 200, body: pageOf([aHarvest()], 100) }),
+    "GET /stock-balances": () => ({ status: 200, body: pageOf([], 100) }),
+    ...extra,
+  };
+}
+
+async function openAs(page: Page, path: string, handlers: Handlers = weighing(), companyId = owner.id) {
+  await storeActiveCompany(page, companyId);
+  const calls = await mockApi(page, handlers);
+  await page.goto(path);
+  return calls;
+}
+
+async function expectAccessible(page: Page) {
+  expect(await wcagViolations(page)).toEqual([]);
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+}
+
+test.describe("Balanças", () => {
+  test("lists the scales and opens the removal confirmation", async ({ page }) => {
+    await openAs(page, "/balanca/balancas");
+
+    await expect(page).toHaveTitle("Balanças · Management");
+    await expect(page.getByRole("heading", { level: 1, name: "Balanças" })).toBeVisible();
+    await expect(page.getByText("Ex-membro").first()).toBeVisible();
+    await expectAccessible(page);
+
+    await page.getByRole("button", { name: "Ações de Balança do porto" }).first().click();
+    await page.getByRole("menuitem", { name: "Remover" }).click();
+    await expect(page.getByRole("alertdialog", { name: "Remover a balança Balança do porto?" })).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("registers a scale and lands on its identifier", async ({ page }) => {
+    let body: unknown = null;
+    await openAs(
+      page,
+      "/balanca/balancas/nova",
+      weighing({
+        "POST /scales": (request) => {
+          body = request.postDataJSON();
+          return { status: 201, body: { data: matriz } };
+        },
+      }),
+    );
+
+    await expect(page.getByRole("heading", { level: 1, name: "Nova balança" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Responsável" })).toContainText(`${user.name} (Você)`);
+    await page.getByRole("button", { name: "Cadastrar balança" }).click();
+    await expect(page.getByText("Informe o nome da balança.")).toBeVisible();
+    await expectAccessible(page);
+
+    await page.getByRole("textbox", { name: "Nome" }).fill("Balança da matriz");
+    await page.getByRole("button", { name: "Cadastrar balança" }).click();
+    await expect(page.getByText("Balança cadastrada.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Balança da matriz" })).toBeFocused();
+    await expect(page.getByText(matriz.id)).toBeVisible();
+    expect(body).toEqual({ name: "Balança da matriz", responsible_user_id: user.id });
+    await expectAccessible(page);
+  });
+});
+
+test.describe("Tickets", () => {
+  test("lists the tickets with the attention strip, accessible at every width", async ({ page }) => {
+    await openAs(page, "/balanca/tickets");
+
+    await expect(page).toHaveTitle("Tickets · Management");
+    await expect(page.getByRole("heading", { level: 2, name: "Tickets que precisam de você" })).toBeVisible();
+    await expect(page.getByText("12 tickets aguardam vínculo e ainda não entraram no estoque.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "48213" }).first()).toBeVisible();
+    await expectAccessible(page);
+  });
+
+  test("opens a posted ticket and its undo confirmation", async ({ page }) => {
+    await openAs(page, "/balanca/tickets/t1");
+
+    await expect(page).toHaveTitle("Ticket 48213 · Management");
+    await expect(page.getByRole("heading", { level: 2, name: "Situação no estoque: No estoque" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Correções" })).toBeVisible();
+    await expectAccessible(page);
+
+    await page.getByRole("button", { name: "Desfazer lançamento" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("links the producer of a ticket awaiting links", async ({ page }) => {
+    let body: unknown = null;
+    await openAs(
+      page,
+      "/balanca/tickets/t2",
+      weighing({
+        "PATCH /participant-aliases/*": (request) => {
+          body = request.postDataJSON();
+          return { status: 200, body: { data: { ...marco, own_stock: true } } };
+        },
+      }),
+    );
+
+    await expect(page.getByRole("heading", { level: 2, name: "Situação no estoque: Aguardando vínculo" })).toBeVisible();
+    await expectAccessible(page);
+    await page.getByRole("button", { name: "Vincular produtor Marco" }).click();
+    const dialog = page.getByRole("dialog", { name: "Vincular «Marco»" });
+    await expect(dialog).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+    await dialog.getByRole("combobox", { name: "Parceiro" }).click();
+    await page.getByRole("option", { name: "Estoque da companhia" }).click();
+    await dialog.getByRole("button", { name: "Vincular" }).click();
+    await expect(page.getByText("Código vinculado.")).toBeVisible();
+    expect(body).toEqual({ own_stock: true });
+  });
+
+  test("relaunches a refused ticket and marks one as avulsa, with accessible dialogs", async ({ page }) => {
+    await openAs(page, "/balanca/tickets/t3");
+
+    await expect(page.getByRole("heading", { level: 2, name: "Situação no estoque: Recusado pelo estoque" })).toBeVisible();
+    await page.getByRole("button", { name: "Relançar no estoque" }).click();
+    const relaunch = page.getByRole("dialog", { name: "Relançar o ticket 48210 no estoque?" });
+    await expect(relaunch).toBeVisible();
+    await expect(relaunch.getByText("O estoque recusou este ticket antes")).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+    await relaunch.getByRole("button", { name: "Cancelar" }).click();
+
+    await page.getByRole("button", { name: "Mais ações" }).click();
+    await page.getByRole("menuitem", { name: "Marcar como avulsa" }).click();
+    const avulsa = page.getByRole("dialog", { name: "Marcar o ticket 48210 como pesagem avulsa?" });
+    await expect(avulsa).toBeVisible();
+    await expect(avulsa.getByRole("textbox", { name: "Motivo da correção" })).toBeFocused();
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("corrects a plate of a posted ticket", async ({ page }) => {
+    let body: unknown = null;
+    await openAs(
+      page,
+      "/balanca/tickets/t1/corrigir",
+      weighing({
+        "PATCH /tickets/*": (request) => {
+          body = request.postDataJSON();
+          return { status: 200, body: { data: posted } };
+        },
+      }),
+    );
+
+    await expect(page).toHaveTitle("Corrigir ticket 48213 · Management");
+    await expect(page.getByText("Este ticket está no estoque")).toBeVisible();
+    await expectAccessible(page);
+
+    await page.getByRole("textbox", { name: "Placa do cavalo (opcional)" }).fill("ABC1D24");
+    await expect(page.getByText("Placa do cavalo: de ABC1D23 para ABC1D24.")).toBeVisible();
+    await page.getByRole("textbox", { name: "Motivo da correção" }).fill("Placa digitada errada");
+    await page.getByRole("button", { name: "Salvar correção" }).click();
+    await expect(page.getByText("Ticket corrigido.")).toBeVisible();
+    expect(body).toEqual({ tractor_plate: "ABC1D24", reason: "Placa digitada errada" });
+  });
+
+  test("shows the not-found state", async ({ page }) => {
+    await openAs(page, "/balanca/tickets/gone");
+
+    await expect(page.getByRole("heading", { name: "Registro não encontrado" })).toBeVisible();
+    await expectAccessible(page);
+  });
+
+  test("is not available to a farm", async ({ page }) => {
+    await openAs(page, "/balanca/tickets", weighing(), farm.id);
+
+    await expect(page.getByRole("heading", { name: "Esta área não existe para a sua companhia" })).toBeVisible();
+  });
+});
+
+test.describe("Códigos da balança", () => {
+  test("opens the participants and links a code", async ({ page }) => {
+    await openAs(page, "/balanca/codigos");
+
+    await expect(page).toHaveURL(/\/balanca\/codigos\/participantes$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Participantes da balança" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Participantes" })).toHaveAttribute("aria-current", "page");
+    await expectAccessible(page);
+
+    await page.getByRole("button", { name: "Vincular o código 15, Marco" }).first().click();
+    await expect(page.getByRole("dialog", { name: "Vincular «Marco»" })).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("lists the products and the discounts", async ({ page }) => {
+    await openAs(page, "/balanca/codigos/produtos");
+
+    await expect(page).toHaveTitle("Produtos da balança · Management");
+    await expect(page.getByText("MILHO EM GRAO").first()).toBeVisible();
+    await expectAccessible(page);
+
+    await page.getByRole("link", { name: "Descontos" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Descontos da balança" })).toBeVisible();
+    await expect(page.getByText("Umidade").first()).toBeVisible();
+    await expectAccessible(page);
+  });
+});

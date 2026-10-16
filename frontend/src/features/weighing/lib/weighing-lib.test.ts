@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+
+import { aTicket, aTicketParticipant, aTicketProduct } from "../test/factories";
+import { correctionDefaults, correctionDiff } from "./correction";
+import {
+  awaitingLinksLine,
+  codeCountText,
+  codeName,
+  rejectedLine,
+  scaleCountText,
+  ticketCountText,
+  ticketsFoundText,
+} from "./labels";
+import { ticketFieldWord } from "./ticket-fields";
+import {
+  decimalWithComma,
+  linksComplete,
+  missingLinks,
+  refusedBeforeText,
+  rejectionCause,
+  reversalRejection,
+} from "./ticket-view";
+
+describe("labels", () => {
+  it("counts in pt-BR, singular and plural", () => {
+    expect(ticketCountText(1)).toBe("1 ticket");
+    expect(ticketCountText(1234)).toBe("1.234 tickets");
+    expect(ticketsFoundText(21)).toBe("21 tickets encontrados");
+    expect(scaleCountText(2)).toBe("2 balanças");
+    expect(codeCountText(9, true)).toBe("9 códigos sem vínculo");
+    expect(codeCountText(1, false)).toBe("1 código");
+    expect(awaitingLinksLine(1)).toBe("1 ticket aguarda vínculo e ainda não entrou no estoque.");
+    expect(awaitingLinksLine(12)).toBe("12 tickets aguardam vínculo e ainda não entraram no estoque.");
+    expect(rejectedLine(3)).toBe("3 tickets foram recusados pelo estoque.");
+  });
+
+  it("names a code the scale left blank by its code", () => {
+    expect(codeName(null, "15")).toBe("Código 15");
+    expect(codeName("Marco", "15")).toBe("Marco");
+  });
+
+  it("names the corrected fields, and keeps an unknown one as it came", () => {
+    expect(ticketFieldWord("participants.grain_merchant")).toEqual({ text: "Cerealista", known: true });
+    expect(ticketFieldWord("other")).toEqual({ text: "other", known: false });
+  });
+});
+
+describe("ticket view", () => {
+  it("finds what is missing for the stock", () => {
+    const ticket = aTicket({
+      product: aTicketProduct({ product_id: null }),
+      participants: [aTicketParticipant({ partner_id: null })],
+    });
+    expect(missingLinks(ticket)).toEqual({ product: true, producer: "unlinked" });
+    expect(linksComplete(ticket)).toBe(false);
+    expect(missingLinks(aTicket({ participants: [] })).producer).toBe("none");
+    expect(linksComplete(aTicket({ participants: [aTicketParticipant({ partner_id: null, own_stock: true })] }))).toBe(true);
+  });
+
+  it("explains the refusals and keeps an unknown code", () => {
+    expect(rejectionCause("product_unit_not_kilogram").fix).toBe("product");
+    expect(rejectionCause("anything")).toMatchObject({ code: "anything", fix: null });
+    expect(refusedBeforeText("insufficient_stock")).toBe(
+      "O estoque recusou este ticket antes: o produtor não tem essa quantidade no estoque.",
+    );
+    expect(refusedBeforeText("anything")).toBe("O estoque recusou este ticket antes.");
+    expect(reversalRejection("movement_not_found").code).toBeNull();
+    expect(reversalRejection("x")).toEqual({ text: "O estoque recusou desfazer o lançamento.", code: "x" });
+  });
+
+  it("swaps the decimal point for a comma without floats", () => {
+    expect(decimalWithComma("3.125")).toBe("3,125");
+    expect(decimalWithComma(null)).toBeNull();
+  });
+});
+
+describe("correction diff", () => {
+  it("starts with nothing to change", () => {
+    const ticket = aTicket();
+    expect(correctionDiff(ticket, correctionDefaults(ticket), false)).toEqual({ body: {}, lines: [] });
+  });
+
+  it("sends only what changed, with times in Brasília and decimals with a point", () => {
+    const ticket = aTicket({ stock_status: "reverted" });
+    const input = correctionDefaults(ticket);
+    input.second_time = "09:20";
+    input.trailer_plates = [{ value: "DEF2G34" }, { value: "" }];
+    input.discounts[0].measured_value = "18,50";
+    input.discounts[0].weight_kg = 600;
+    input.customer = { id: "c7", name: null, code: "7", link: null, grain: false };
+    input.third_party = true;
+
+    const diff = correctionDiff(ticket, input, false);
+    expect(diff.body).toEqual({
+      second_weighing_at: "2026-10-14T09:20:00-03:00",
+      trailer_plates: ["DEF2G34"],
+      participants: { customer: "c7" },
+      discounts: [{ alias_id: ticket.discounts[0].alias_id, measured_value: "18.5", discount_percentage: "3", weight_kg: 600 }],
+      third_party: true,
+    });
+    expect(diff.lines).toEqual([
+      "2ª pesagem: de 14/10/2026 09:12 para 14/10/2026 09:20.",
+      "Placas da carreta: de DEF2G34, HIJ3K45 para DEF2G34.",
+      "Cliente: de — para Código 7.",
+      "Descontos: de 1 desconto para 1 desconto.",
+      "Pesagem avulsa: de Não para Sim.",
+    ]);
+  });
+
+  it("never sends a field that moves the stock while the ticket is in it", () => {
+    const ticket = aTicket();
+    const input = correctionDefaults(ticket);
+    input.gross_weight_kg = 40_000;
+    input.direction = "outbound";
+    input.producer = null;
+    input.tractor_plate = "";
+    const diff = correctionDiff(ticket, input, true);
+    expect(diff.body).toEqual({ tractor_plate: null });
+    expect(diff.lines).toEqual(["Placa do cavalo: de ABC1D23 para —."]);
+  });
+});

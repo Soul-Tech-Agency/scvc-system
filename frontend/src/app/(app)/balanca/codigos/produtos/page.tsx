@@ -1,0 +1,15 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+
+import { LoadingState } from "@/components/shared/loading-state";
+import { ProductAliasesPage } from "@/features/weighing/components/product-aliases-page";
+
+export const metadata: Metadata = { title: "Produtos da balança" };
+
+export default function ProductCodesRoute() {
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <ProductAliasesPage />
+    </Suspense>
+  );
+}

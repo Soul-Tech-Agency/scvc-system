@@ -1,0 +1,128 @@
+"use client";
+
+import { useCan } from "@/lib/account/active-company-context";
+
+import type { Ticket } from "../api/tickets";
+import {
+  UNDO_FIRST,
+  auditHref,
+  correctionHref,
+  isInStock,
+  isRepostable,
+  ticketHref,
+} from "../lib/labels";
+import type { MenuEntry } from "./actions-menu";
+import { RepostTicketDialog } from "./repost-ticket-dialog";
+import { RemoveTicketDialog, RevertTicketDialog } from "./stock-dialogs";
+import { ThirdPartyDialog } from "./third-party-dialog";
+
+export type TicketDialog = "revert" | "repost" | "remove" | "third-party";
+
+export function thirdPartyLabel(ticket: Pick<Ticket, "third_party">): string {
+  return ticket.third_party ? "Desmarcar pesagem avulsa" : "Marcar como avulsa";
+}
+
+export function useTicketListEntries() {
+  const canUpdate = useCan("ticket:update");
+  const canDelete = useCan("ticket:delete");
+  const canSeeMovements = useCan("movement:read");
+  const canSeeHistory = useCan("change_record:read");
+  return (ticket: Ticket, open: (dialog: TicketDialog) => void): MenuEntry[] => {
+    const inStock = isInStock(ticket.stock_status) ? UNDO_FIRST : null;
+    return [
+      { kind: "link", label: "Ver ticket", href: ticketHref(ticket.id) },
+      ...(canUpdate
+        ? ([
+            { kind: "link", label: "Corrigir", href: correctionHref(ticket.id) },
+            {
+              kind: "action",
+              label: thirdPartyLabel(ticket),
+              onSelect: () => open("third-party"),
+              disabledReason: inStock,
+            },
+          ] as const)
+        : []),
+      ...(canUpdate && isRepostable(ticket.stock_status)
+        ? [{ kind: "action" as const, label: "Relançar no estoque", onSelect: () => open("repost") }]
+        : []),
+      ...(canUpdate && ticket.stock_status === "posted"
+        ? [{ kind: "action" as const, label: "Desfazer lançamento", onSelect: () => open("revert") }]
+        : []),
+      ...(canSeeMovements && ticket.stock_status === "posted" && ticket.stock_movement_id
+        ? [{ kind: "link" as const, label: "Ver movimento", href: `/estoque/movimentos/${ticket.stock_movement_id}` }]
+        : []),
+      ...(canSeeHistory ? [{ kind: "link" as const, label: "Ver histórico", href: auditHref("ticket", ticket.id) }] : []),
+      ...(canDelete
+        ? [
+            {
+              kind: "destructive" as const,
+              label: "Remover",
+              onSelect: () => open("remove"),
+              disabledReason: inStock,
+            },
+          ]
+        : []),
+    ];
+  };
+}
+
+export function TicketDialogs({
+  ticket,
+  dialog,
+  onClose,
+  onRefresh,
+  onRemoved,
+  onGone,
+  onChanged,
+  onCloseAutoFocus,
+}: {
+  ticket: Ticket;
+  dialog: TicketDialog | null;
+  onClose: () => void;
+  onRefresh: () => void;
+  onRemoved: () => void;
+  onGone: () => void;
+  onChanged?: (ticket: Ticket) => void;
+  onCloseAutoFocus?: (event: Event) => void;
+}) {
+  const changeOpen = (open: boolean) => {
+    if (!open) onClose();
+  };
+  return (
+    <>
+      <RevertTicketDialog
+        ticket={ticket}
+        open={dialog === "revert"}
+        onOpenChange={changeOpen}
+        onRefresh={onRefresh}
+        onReverted={onChanged}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+      <RepostTicketDialog
+        ticket={ticket}
+        open={dialog === "repost"}
+        onOpenChange={changeOpen}
+        onRefresh={onRefresh}
+        onReposted={onChanged}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+      <RemoveTicketDialog
+        ticket={ticket}
+        open={dialog === "remove"}
+        onOpenChange={changeOpen}
+        onRefresh={onRefresh}
+        onRemoved={onRemoved}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+      <ThirdPartyDialog
+        ticket={ticket}
+        open={dialog === "third-party"}
+        onOpenChange={changeOpen}
+        onRefresh={onRefresh}
+        onGone={onGone}
+        onSaved={onChanged}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+    </>
+  );
+}
