@@ -394,6 +394,7 @@ fn kind_of(error: &UseCaseError) -> String {
         UseCaseError::Forbidden(permission) => format!("forbidden:{permission}"),
         UseCaseError::NotFound(entity) => format!("not_found:{entity}"),
         UseCaseError::Conflict { code, .. } => format!("conflict:{code}"),
+        UseCaseError::RateLimited { code, .. } => format!("rate_limited:{code}"),
         UseCaseError::Gateway { service, .. } => format!("gateway:{service}"),
     }
 }
@@ -916,6 +917,16 @@ mod tests {
             last_error(&setup_duplicate, &duplicate),
             "source:estoque/duplicate_path"
         );
+    }
+
+    #[test]
+    fn kind_of_names_a_rate_limit_by_its_code_and_never_by_its_message() {
+        let error = UseCaseError::RateLimited {
+            code: "too_many_attempts",
+            message: "Muitas tentativas. Tente de novo mais tarde.".to_string(),
+        };
+
+        assert_eq!(kind_of(&error), "rate_limited:too_many_attempts");
     }
 
     #[tokio::test]
