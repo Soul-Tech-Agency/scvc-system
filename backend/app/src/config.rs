@@ -65,6 +65,8 @@ pub struct ClientIpSource {
 
 pub const DEFAULT_DATABASE_MAX_CONNECTIONS: u32 = 20;
 pub const MIN_DATABASE_MAX_CONNECTIONS: u32 = 10;
+const MIN_IPV4_PREFIX: u8 = 8;
+const MIN_IPV6_PREFIX: u8 = 16;
 
 pub enum Messaging {
     Log,
@@ -251,6 +253,19 @@ fn cloudflare_range(range: &str) -> Result<IpRange, ConfigError> {
             "CLOUDFLARE_IP_RANGES",
             format!(
                 "{range} covers every address, so any client could set its own CF-Connecting-IP: list only Cloudflare's published ranges"
+            ),
+        ));
+    }
+    let floor = if parsed.network.is_ipv4() {
+        MIN_IPV4_PREFIX
+    } else {
+        MIN_IPV6_PREFIX
+    };
+    if parsed.prefix < floor {
+        return Err(invalid(
+            "CLOUDFLARE_IP_RANGES",
+            format!(
+                "{range} is wider than /{floor}, so it would trust CF-Connecting-IP from far beyond Cloudflare, whose widest ranges are /13 (IPv4) and /29 (IPv6): list only Cloudflare's published ranges"
             ),
         ));
     }
@@ -677,6 +692,114 @@ mod tests {
             },
             Some("CLOUDFLARE_IP_RANGES")
         );
+    }
+
+    #[test]
+    fn a_range_wider_than_slash_8_or_slash_16_is_refused() {
+        for (ranges, floor) in [
+            ("0.0.0.0/1", "/8"),
+            ("128.0.0.0/7", "/8"),
+            ("::/1", "/16"),
+            ("2400::/15", "/16"),
+            ("173.245.48.0/20, 104.0.0.0/2", "/8"),
+        ] {
+            match cloudflare_in_production(ranges) {
+                Err(ConfigError::Invalid { variable, reason }) => {
+                    assert_eq!(variable, "CLOUDFLARE_IP_RANGES", "{ranges}");
+                    assert!(reason.contains(&format!("wider than {floor}")), "{reason}");
+                }
+                _ => panic!("expected {ranges} to be refused"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_narrowest_accepted_ranges_and_cloudflares_widest_pass() {
+        let config =
+            cloudflare_in_production("10.0.0.0/8, 2400::/16, 104.16.0.0/13, 2a06:98c0::/29")
+                .unwrap();
+
+        assert_eq!(config.cloudflare_ranges.len(), 4);
+    }
+
+    #[test]
+    fn the_floor_is_exactly_slash_8_for_ipv4_and_slash_16_for_ipv6() {
+        for (range, accepted) in [
+            ("10.0.0.0/7", false),
+            ("10.0.0.0/8", true),
+            ("10.0.0.0/9", true),
+            ("0.0.0.0/7", false),
+            ("0.0.0.0/8", true),
+            ("128.0.0.0/7", false),
+            ("128.0.0.0/8", true),
+            ("2400::/15", false),
+            ("2400::/16", true),
+            ("2400::/17", true),
+            ("2400:cb00::/32", true),
+            ("::/15", false),
+            ("::/16", true),
+            ("8000::/15", false),
+            ("173.245.48.0/20", true),
+            ("104.16.0.0/13", true),
+            ("2a06:98c0::/29", true),
+            ("  104.16.0.0/13  ", true),
+            ("::ffff:0:0/96", true),
+            ("::ffff:0.0.0.0/8", false),
+        ] {
+            assert_eq!(cloudflare_in_production(range).is_ok(), accepted, "{range}");
+        }
+    }
+
+    #[test]
+    fn a_slash_zero_keeps_its_own_message_and_the_floor_names_the_range_it_refuses() {
+        for range in ["0.0.0.0/0", "::/0"] {
+            match cloudflare_in_production(range) {
+                Err(ConfigError::Invalid { reason, .. }) => {
+                    assert!(reason.contains("covers every address"), "{reason}");
+                    assert!(!reason.contains("wider than"), "{reason}");
+                }
+                _ => panic!("expected {range} to be refused"),
+            }
+        }
+        match cloudflare_in_production("173.245.48.0/20, 2400:cb00::/32, 64.0.0.0/2, 104.16.0.0/13")
+        {
+            Err(ConfigError::Invalid { reason, .. }) => {
+                assert!(
+                    reason.starts_with("64.0.0.0/2 is wider than /8"),
+                    "{reason}"
+                );
+                assert!(!reason.contains("173.245.48.0"), "{reason}");
+            }
+            _ => panic!("expected the wide range to be refused"),
+        }
+    }
+
+    #[test]
+    fn the_floor_holds_in_development_and_without_the_cloudflare_header_too() {
+        let mut development = variables(&[("CLOUDFLARE_IP_RANGES", "64.0.0.0/2")]);
+        development.insert("APP_ENV".to_string(), "development".to_string());
+        assert!(load(development).is_err());
+        assert!(load(variables(&[("CLOUDFLARE_IP_RANGES", "64.0.0.0/2")])).is_err());
+    }
+
+    #[test]
+    fn the_cloudflare_list_of_the_example_file_stays_above_the_floor() {
+        let widest_v4 = example_value("CLOUDFLARE_IP_RANGES")
+            .split(',')
+            .filter_map(IpRange::parse)
+            .filter(|range| range.network.is_ipv4())
+            .map(|range| range.prefix)
+            .min()
+            .unwrap();
+        let widest_v6 = example_value("CLOUDFLARE_IP_RANGES")
+            .split(',')
+            .filter_map(IpRange::parse)
+            .filter(|range| range.network.is_ipv6())
+            .map(|range| range.prefix)
+            .min()
+            .unwrap();
+
+        assert_eq!((widest_v4, widest_v6), (13, 29));
     }
 
     #[test]

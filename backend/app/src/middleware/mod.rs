@@ -2204,6 +2204,221 @@ mod tests {
         assert_eq!(sixth.status(), StatusCode::TOO_MANY_REQUESTS);
     }
 
+    async fn member_of(pool: &PgPool, company_id: Uuid, number: u32) -> (String, Uuid) {
+        let cookie = session_cookie(pool).await;
+        let token = cookie.trim_start_matches("session=").to_string();
+        let user_id = Uuid::now_v7();
+        sqlx::query(
+            "UPDATE auth.sessions SET user_id = $1
+             WHERE token_hash = encode(sha256(convert_to($2, 'UTF8')), 'hex')",
+        )
+        .bind(user_id)
+        .bind(&token)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO party.users (id, name, email, phone, document, confirmed_at, created_at)
+             VALUES ($1, 'Membro', $2, $3, $4, now(), now())",
+        )
+        .bind(user_id)
+        .bind(format!("membro{number}@example.com"))
+        .bind(format!("+55149990{number:05}"))
+        .bind(format!("{:011}", 52998224725_u64 + u64::from(number)))
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO party.members (id, company_id, user_id, role, created_at)
+             VALUES ($1, $2, $3, 'owner', now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        (cookie, user_id)
+    }
+
+    async fn company_row(pool: &PgPool, number: u32) -> Uuid {
+        let company_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO party.companies (id, name, document, kind, version, created_at)
+             VALUES ($1, $2, $3, 'grain_merchant', 1, now())",
+        )
+        .bind(company_id)
+        .bind(format!("Empresa {number}"))
+        .bind(
+            [
+                "00000000000191",
+                "33000167000101",
+                "60746948000112",
+                "11222333000270",
+            ][(number as usize) % 4],
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        company_id
+    }
+
+    async fn key_of(pool: &PgPool, company_id: Uuid, number: u32) -> String {
+        let key_id = Uuid::now_v7();
+        let secret = format!("a-secret-only-for-these-tests-{number}");
+        sqlx::query(
+            "INSERT INTO auth.integration_keys
+               (id, company_id, name, secret_hash, last_four, permissions, created_by, created_at)
+             VALUES ($1, $2, $3, encode(sha256(convert_to($4, 'UTF8')), 'hex'), 'ests',
+                     ARRAY['invoice:create'], $5, now())",
+        )
+        .bind(key_id)
+        .bind(company_id)
+        .bind(format!("Chave {number}"))
+        .bind(&secret)
+        .bind(Uuid::now_v7())
+        .execute(pool)
+        .await
+        .unwrap();
+        format!("Bearer {key_id}.{secret}")
+    }
+
+    fn upload_as_member(path: &str, cookie: &str, company_id: Uuid, ip: &str) -> Request<Body> {
+        call(
+            "POST",
+            path,
+            &[
+                ("cookie", cookie),
+                ("origin", "https://app.example.com"),
+                ("x-company-id", &company_id.to_string()),
+                ("x-forwarded-for", ip),
+            ],
+        )
+    }
+
+    impl HeldUploads {
+        async fn hold_requests(&mut self, requests: Vec<Request<Body>>) {
+            let before = self.inside.load(std::sync::atomic::Ordering::SeqCst);
+            let count = requests.len();
+            for request in requests {
+                let router = self.router.clone();
+                self.holders.push(tokio::spawn(async move {
+                    send(&router, request).await.status()
+                }));
+            }
+            for _ in 0..4000 {
+                if self.inside.load(std::sync::atomic::Ordering::SeqCst) == before + count {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            let mut finished = Vec::new();
+            for holder in std::mem::take(&mut self.holders) {
+                if holder.is_finished() {
+                    finished.push(holder.await.unwrap());
+                }
+            }
+            panic!("the uploads never got inside; the ones that answered: {finished:?}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn a_company_holds_four_uploads_through_its_keys_and_members_and_no_more(pool: PgPool) {
+        let (ana_cookie, _, farm) = member_session(&pool, "owner").await;
+        let (bruno_cookie, _) = member_of(&pool, farm, 1).await;
+        let (carla_cookie, _) = member_of(&pool, farm, 2).await;
+        let key_one = key_of(&pool, farm, 1).await;
+        let key_two = key_of(&pool, farm, 2).await;
+        let mut uploads = HeldUploads::new(&pool);
+        uploads
+            .hold_requests(vec![
+                upload_as_member("/invoices", &ana_cookie, farm, "198.51.100.1"),
+                upload_as_member("/invoices", &ana_cookie, farm, "198.51.100.2"),
+                post_with_key("/invoices", &key_one, "198.51.100.3"),
+                post_with_key("/invoices", &key_one, "198.51.100.4"),
+            ])
+            .await;
+
+        let bruno = send(
+            &uploads.router,
+            upload_as_member("/invoices", &bruno_cookie, farm, "198.51.100.5"),
+        )
+        .await;
+        let carla_certificate = send(
+            &uploads.router,
+            upload_as_member(
+                "/fiscal-profile/certificate",
+                &carla_cookie,
+                farm,
+                "198.51.100.6",
+            ),
+        )
+        .await;
+        let second_key = send(
+            &uploads.router,
+            post_with_key("/fiscal-profile/certificate", &key_two, "198.51.100.7"),
+        )
+        .await;
+
+        for refused in [bruno, carla_certificate, second_key] {
+            assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(body_of(refused).await["error"]["code"], "busy");
+        }
+        uploads.let_go().await;
+    }
+
+    #[sqlx::test]
+    async fn three_companies_share_the_eight_with_four_at_most_each(pool: PgPool) {
+        let (ana_cookie, _, farm) = member_session(&pool, "owner").await;
+        let mill = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO party.companies (id, name, document, kind, version, created_at)
+             VALUES ($1, 'Cerealista', '11222333000181', 'grain_merchant', 1, now())",
+        )
+        .bind(mill)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (mill_cookie, _) = member_of(&pool, mill, 3).await;
+        let mill_key = key_of(&pool, mill, 3).await;
+        let silo = company_row(&pool, 4).await;
+        let silo_key = key_of(&pool, silo, 4).await;
+        let late = company_row(&pool, 5).await;
+        let late_key = key_of(&pool, late, 5).await;
+        let mut uploads = HeldUploads::new(&pool);
+        uploads
+            .hold_requests(vec![
+                upload_as_member("/invoices", &ana_cookie, farm, "198.51.100.1"),
+                upload_as_member("/invoices", &ana_cookie, farm, "198.51.100.2"),
+                upload_as_member("/invoices", &mill_cookie, mill, "198.51.100.11"),
+                upload_as_member("/invoices", &mill_cookie, mill, "198.51.100.12"),
+                post_with_key("/invoices", &mill_key, "198.51.100.13"),
+                post_with_key("/invoices", &mill_key, "198.51.100.14"),
+            ])
+            .await;
+
+        let mill_fifth = send(
+            &uploads.router,
+            post_with_key("/fiscal-profile/certificate", &mill_key, "198.51.100.15"),
+        )
+        .await;
+        uploads
+            .hold_requests(vec![
+                post_with_key("/invoices", &silo_key, "198.51.100.16"),
+                post_with_key("/invoices", &silo_key, "198.51.100.17"),
+            ])
+            .await;
+        let server_full = send(
+            &uploads.router,
+            post_with_key("/invoices", &late_key, "198.51.100.18"),
+        )
+        .await;
+
+        assert_eq!(mill_fifth.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(server_full.status(), StatusCode::SERVICE_UNAVAILABLE);
+        uploads.let_go().await;
+    }
+
     #[sqlx::test]
     async fn busy_uploads_do_not_spend_the_users_certificate_budget(pool: PgPool) {
         use std::sync::atomic::{AtomicUsize, Ordering};
