@@ -1,0 +1,77 @@
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+use async_trait::async_trait;
+use shared_kernel::export::ExportEntry;
+use shared_kernel::{RepositoryError, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::ports::company_data_source::{CompanyDataSource, ExportBatch};
+
+pub struct FakeCompanyDataSource {
+    folder: &'static str,
+    pages: Vec<Vec<ExportEntry>>,
+    failing: AtomicBool,
+    failing_from_page: AtomicU32,
+    calls: Mutex<Vec<(Uuid, u32)>>,
+}
+
+impl FakeCompanyDataSource {
+    pub fn new(folder: &'static str, files: &[(&str, &[u8])]) -> Self {
+        Self::paged(folder, &[files])
+    }
+
+    pub fn paged(folder: &'static str, pages: &[&[(&str, &[u8])]]) -> Self {
+        Self {
+            folder,
+            pages: pages
+                .iter()
+                .map(|files| {
+                    files
+                        .iter()
+                        .map(|(path, bytes)| ExportEntry::new(*path, bytes.to_vec()).unwrap())
+                        .collect()
+                })
+                .collect(),
+            failing: AtomicBool::new(false),
+            failing_from_page: AtomicU32::new(0),
+            calls: Mutex::default(),
+        }
+    }
+
+    pub fn fail(&self, failing: bool) {
+        self.failing.store(failing, Ordering::SeqCst);
+    }
+
+    pub fn fail_from_page(&self, page: u32) {
+        self.failing_from_page.store(page, Ordering::SeqCst);
+    }
+
+    pub fn calls(&self) -> Vec<(Uuid, u32)> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl CompanyDataSource for FakeCompanyDataSource {
+    fn folder(&self) -> &'static str {
+        self.folder
+    }
+
+    async fn files(&self, company_id: Uuid, page: u32) -> Result<ExportBatch, UseCaseError> {
+        self.calls.lock().unwrap().push((company_id, page));
+        let failing_from_page = self.failing_from_page.load(Ordering::SeqCst);
+        if self.failing.load(Ordering::SeqCst)
+            || (failing_from_page > 0 && page >= failing_from_page)
+        {
+            return Err(UseCaseError::Repository(RepositoryError::Unexpected(
+                "the module's database is down".into(),
+            )));
+        }
+        let index = usize::try_from(page.saturating_sub(1)).unwrap();
+        Ok(ExportBatch {
+            entries: self.pages.get(index).cloned().unwrap_or_default(),
+            has_more: index + 1 < self.pages.len(),
+        })
+    }
+}

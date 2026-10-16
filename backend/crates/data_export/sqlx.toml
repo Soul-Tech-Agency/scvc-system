@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["data_export"]
+table-name = "data_export._sqlx_migrations"
