@@ -20,6 +20,7 @@ export type FormActionsProps = {
   onCancel: () => void;
   cancelLabel?: string;
   secondaryAction?: ReactNode;
+  submitDisabled?: boolean;
 };
 
 export function FormActions({
@@ -28,6 +29,7 @@ export function FormActions({
   onCancel,
   cancelLabel = CANCEL_LABEL,
   secondaryAction,
+  submitDisabled,
 }: FormActionsProps) {
   const { isDirty } = useFormState();
   const [confirming, setConfirming] = useState(false);
@@ -54,7 +56,11 @@ export function FormActions({
         {cancelLabel}
       </Button>
       {secondaryAction ? <div className="max-md:hidden">{secondaryAction}</div> : null}
-      <SubmitButton pendingLabel={pendingLabel} className="max-md:h-11 max-md:flex-1">
+      <SubmitButton
+        pendingLabel={pendingLabel}
+        disabled={submitDisabled}
+        className="max-md:h-11 max-md:flex-1"
+      >
         {submitLabel}
       </SubmitButton>
       <ConfirmDialog

@@ -64,7 +64,7 @@ test("signs up, confirms, creates a company, renames it, sees the sessions, and 
   await page.getByRole("textbox", { name: "CPF ou CNPJ" }).fill(randomCpf());
   await page.getByRole("radio", { name: "Fazenda" }).check();
   await page.getByRole("button", { name: "Criar companhia" }).click();
-  await expect(page).toHaveURL(/\/parceiros$/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/\/estoque\/saldos$/, { timeout: 15_000 });
 
   await page.goto("/companhia");
   await expect(page.getByRole("heading", { level: 1, name: "Dados da companhia" })).toBeVisible();
@@ -89,7 +89,7 @@ test("signs up, confirms, creates a company, renames it, sees the sessions, and 
   await page.getByRole("button", { name: "Receber código" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Digite o código" })).toBeVisible();
   await typeCode(page, await codeFor(user.data.id, "login"));
-  await expect(page).toHaveURL(/\/parceiros$/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/\/estoque\/saldos$/, { timeout: 15_000 });
   await page.goto("/companhia");
   await expect(page.getByRole("textbox", { name: "Nome da companhia" })).toHaveValue("Fazenda E2E Renomeada");
 });

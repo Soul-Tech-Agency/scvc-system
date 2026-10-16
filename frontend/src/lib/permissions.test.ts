@@ -1,11 +1,56 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  RESOURCE_LABELS,
+  RESOURCE_MODULES,
   actionLabel,
   hasPermission,
   parsePermission,
+  permissionLines,
+  permissionsForKind,
   resourceLabel,
+  servesKind,
 } from "./permissions";
+
+describe("permissionsForKind (Q66)", () => {
+  const catalog = [
+    "company:update",
+    "partner:read",
+    "product:read",
+    "ticket:read",
+    "ticket:update",
+    "scale:read",
+    "participant_alias:read",
+    "product_alias:update",
+    "discount_alias:read",
+    "account:read",
+    "invoice:read",
+    "change_record:read",
+    "livestock:read",
+  ];
+
+  it("hides the scale's permissions from a farm, whose kind the scale does not serve", () => {
+    expect(permissionsForKind(catalog, "farm")).toEqual([
+      "company:update",
+      "partner:read",
+      "product:read",
+      "account:read",
+      "invoice:read",
+      "change_record:read",
+      "livestock:read",
+    ]);
+  });
+
+  it("keeps every permission for a grain merchant", () => {
+    expect(permissionsForKind(catalog, "grain_merchant")).toEqual(catalog);
+  });
+
+  it("keeps a resource of an unknown module, shown with its code", () => {
+    expect(servesKind("livestock", "farm")).toBe(true);
+    expect(servesKind("ticket", "farm")).toBe(false);
+    expect(servesKind("ticket", "grain_merchant")).toBe(true);
+  });
+});
 
 describe("hasPermission", () => {
   it("is true for an owner", () => {
@@ -112,6 +157,10 @@ describe("resource labels of the design system (6.10)", () => {
     );
   });
 
+  it("knows the module of every resource that has a label", () => {
+    expect(Object.keys(RESOURCE_MODULES).sort()).toEqual(Object.keys(RESOURCE_LABELS).sort());
+  });
+
   it("parses a code whose resource has underscores, and refuses empty parts", () => {
     expect(parsePermission("partner_tax_profile:update")).toEqual({
       resource: "partner_tax_profile",
@@ -120,5 +169,33 @@ describe("resource labels of the design system (6.10)", () => {
     expect(parsePermission(":read")).toBe(null);
     expect(parsePermission("partner:")).toBe(null);
     expect(parsePermission("")).toBe(null);
+  });
+});
+
+describe("permissionLines", () => {
+  it("writes one line per resource, in the order given, with the actions in pt-BR", () => {
+    expect(
+      permissionLines([
+        "ticket:read",
+        "partner:read",
+        "ticket:create",
+        "integration_key:delete",
+        "partner:update",
+      ]),
+    ).toEqual([
+      "Tickets: Ver, Criar",
+      "Parceiros: Ver, Editar",
+      "Chaves de integração: Revogar",
+    ]);
+  });
+
+  it("shows an unknown resource by its code and skips what is not a permission", () => {
+    expect(permissionLines(["livestock:read", "nonsense", ":read", "partner:approve"])).toEqual([
+      "livestock: Ver",
+    ]);
+  });
+
+  it("is empty without permissions", () => {
+    expect(permissionLines([])).toEqual([]);
   });
 });

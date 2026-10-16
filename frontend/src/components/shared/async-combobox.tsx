@@ -24,6 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { OPTIONAL_MARK } from "@/components/shared/form-field";
 import { SEARCH_DEBOUNCE_MS } from "@/components/shared/search-input";
 import { useDebouncedCallback } from "@/lib/use-debounced-callback";
+import { normalizeSearch } from "@/lib/normalize-search";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
@@ -52,9 +53,14 @@ export type AsyncComboboxProps = {
   id?: string;
   value: string | null;
   selectedLabel: string | null;
+  selectedLoading?: boolean;
   onChange: (option: ComboboxOption | null) => void;
   options: readonly ComboboxOption[];
+  leadingOptions?: readonly ComboboxOption[];
+  trailingOptions?: readonly ComboboxOption[];
   onSearchChange: (search: string) => void;
+  searchDelay?: number;
+  onOpenChange?: (open: boolean) => void;
   isLoading?: boolean;
   isError?: boolean;
   onRetry?: () => void;
@@ -70,18 +76,26 @@ export type AsyncComboboxProps = {
   className?: string;
   ref?: Ref<HTMLButtonElement>;
   onBlur?: () => void;
+  "aria-label"?: string;
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
   "aria-required"?: boolean;
 };
 
+const NO_OPTIONS: readonly ComboboxOption[] = [];
+
 export function AsyncCombobox({
   id,
   value,
   selectedLabel,
+  selectedLoading = false,
   onChange,
   options,
+  leadingOptions = NO_OPTIONS,
+  trailingOptions = NO_OPTIONS,
   onSearchChange,
+  searchDelay = SEARCH_DEBOUNCE_MS,
+  onOpenChange,
   isLoading = false,
   isError = false,
   onRetry,
@@ -105,16 +119,32 @@ export function AsyncCombobox({
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(sheetTitle ?? placeholder);
   const [search, setSearch] = useState("");
-  const debounced = useDebouncedCallback(onSearchChange, SEARCH_DEBOUNCE_MS);
+  const [delivered, setDelivered] = useState("");
+  const deliver = (text: string) => {
+    setDelivered(text);
+    onSearchChange(text);
+  };
+  const debounced = useDebouncedCallback(deliver, searchDelay);
+
+  const changeSearch = (next: string) => {
+    setSearch(next);
+    if (searchDelay > 0) {
+      debounced.run(next);
+      return;
+    }
+    debounced.cancel();
+    deliver(next);
+  };
 
   const changeOpen = (next: boolean) => {
     if (next) setTitle(sheetTitle ?? fieldLabel(trigger.current) ?? placeholder);
     setOpen(next);
+    onOpenChange?.(next);
     if (!next) {
       debounced.cancel();
-      if (search !== "") {
+      if (search !== "" || delivered !== "") {
         setSearch("");
-        onSearchChange("");
+        deliver("");
       }
       onBlur?.();
     }
@@ -125,7 +155,14 @@ export function AsyncCombobox({
     changeOpen(false);
   };
 
-  const showEmpty = !isLoading && !isError && options.length === 0;
+  const query = normalizeSearch(search);
+  const waiting = search !== delivered;
+  const listed = waiting
+    ? options.filter((option) => normalizeSearch(option.label).includes(query))
+    : options;
+  const loading = isLoading || (waiting && listed.length === 0);
+  const settled = !loading && !isError && !waiting;
+  const showEmpty = !loading && !isError && listed.length === 0;
   const label = value !== null ? selectedLabel : null;
 
   const triggerButton = (
@@ -145,24 +182,50 @@ export function AsyncCombobox({
         clearLabel && label && "pr-12",
       )}
     >
-      <span className={cn("truncate", !label && "text-muted-foreground")}>
-        {label ?? placeholder}
-      </span>
+      {selectedLoading && !label ? (
+        <span className="flex min-w-0 flex-1 items-center">
+          <span className="sr-only">{COMBOBOX_LOADING}</span>
+          <span
+            data-slot="skeleton"
+            data-testid="combobox-selected-skeleton"
+            className="block h-4 w-32 max-w-full animate-pulse rounded-md bg-muted"
+          />
+        </span>
+      ) : (
+        <span className={cn("truncate", !label && "text-muted-foreground")}>
+          {label ?? placeholder}
+        </span>
+      )}
       <ChevronsUpDown aria-hidden="true" className="text-muted-foreground" />
     </Button>
   );
 
+  const optionItem = (option: ComboboxOption) => (
+    <CommandItem
+      key={option.value}
+      value={option.value}
+      disabled={option.disabled}
+      data-checked={option.value === value}
+      onSelect={() => choose(option)}
+      className="items-start"
+    >
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate">{option.label}</span>
+        {option.description ? (
+          <span className="text-muted-foreground">{option.description}</span>
+        ) : null}
+      </span>
+    </CommandItem>
+  );
+
   const content = (
     <Command label={searchLabel} shouldFilter={false} className="rounded-none bg-transparent p-0">
-      <CommandInput
-        value={search}
-        onValueChange={(next) => {
-          setSearch(next);
-          debounced.run(next);
-        }}
-      />
-      <CommandList aria-busy={isLoading || undefined}>
-        {isLoading ? (
+      <CommandInput value={search} onValueChange={changeSearch} />
+      <CommandList aria-busy={loading || undefined}>
+        {leadingOptions.length > 0 ? (
+          <CommandGroup>{leadingOptions.map(optionItem)}</CommandGroup>
+        ) : null}
+        {loading ? (
           <div className="flex flex-col gap-1 p-1">
             <span className="sr-only">{COMBOBOX_LOADING}</span>
             {Array.from({ length: SKELETON_OPTIONS }, (_, index) => (
@@ -170,33 +233,18 @@ export function AsyncCombobox({
             ))}
           </div>
         ) : null}
-        {isError && !isLoading ? (
+        {isError && !loading ? (
           <CommandGroup>
             <CommandItem value={RETRY_VALUE} onSelect={() => onRetry?.()}>
               {COMBOBOX_LOAD_ERROR}
             </CommandItem>
           </CommandGroup>
         ) : null}
-        {!isLoading && !isError && options.length > 0 ? (
-          <CommandGroup>
-            {options.map((option) => (
-              <CommandItem
-                key={option.value}
-                value={option.value}
-                disabled={option.disabled}
-                data-checked={option.value === value}
-                onSelect={() => choose(option)}
-                className="items-start"
-              >
-                <span className="flex min-w-0 flex-col">
-                  <span className="truncate">{option.label}</span>
-                  {option.description ? (
-                    <span className="text-muted-foreground">{option.description}</span>
-                  ) : null}
-                </span>
-              </CommandItem>
-            ))}
-          </CommandGroup>
+        {!loading && !isError && listed.length > 0 ? (
+          <CommandGroup>{listed.map(optionItem)}</CommandGroup>
+        ) : null}
+        {trailingOptions.length > 0 ? (
+          <CommandGroup>{trailingOptions.map(optionItem)}</CommandGroup>
         ) : null}
       </CommandList>
       {showEmpty ? (
@@ -205,11 +253,11 @@ export function AsyncCombobox({
           {emptyAction}
         </div>
       ) : null}
-      {hasMore && !isLoading && !isError ? (
+      {hasMore && settled ? (
         <p className="px-3 py-2 text-sm text-muted-foreground">{COMBOBOX_MORE_RESULTS}</p>
       ) : null}
       <p aria-live="polite" className="sr-only">
-        {!isLoading && !isError ? countText(options.length) : ""}
+        {settled ? countText(listed.length) : ""}
       </p>
     </Command>
   );

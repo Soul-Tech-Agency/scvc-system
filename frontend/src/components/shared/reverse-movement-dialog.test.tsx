@@ -1,0 +1,208 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+import { notify } from "@/lib/notify";
+import {
+  movementKeys,
+  movementProductName,
+  reversibleRecord,
+  type Movement,
+} from "@/lib/records/movements";
+import { stockBalanceKeys } from "@/lib/records/stock-balances";
+import { aMovement, aMovementLine, errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { renderInCompany } from "@/test/render";
+
+import {
+  ReverseMovementDialog,
+  type ReverseMovementDialogProps,
+} from "./reverse-movement-dialog";
+
+const movement = aMovement();
+
+function Harness(props: Partial<ReverseMovementDialogProps>) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Estornar
+      </button>
+      <ReverseMovementDialog
+        open={open}
+        onOpenChange={setOpen}
+        movementId={movement.id}
+        record="purchase"
+        productName="Soja"
+        {...props}
+      />
+    </>
+  );
+}
+
+async function openDialog() {
+  await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
+  return screen.getByRole("alertdialog");
+}
+
+describe("ReverseMovementDialog", () => {
+  it.each([
+    [
+      "purchase",
+      "Estornar a compra de Soja?",
+      "O financeiro cancela a compra e remove a conta a pagar dela.",
+    ],
+    [
+      "sale",
+      "Estornar a venda de Soja?",
+      "Se a venda foi precificada por fixações de um contrato, a quantidade volta a ficar livre nas fixações",
+    ],
+    [
+      "input_purchase",
+      "Estornar a compra de insumos?",
+      "Todas as entradas desta compra de insumos são estornadas juntas.",
+    ],
+  ] as const)("asks about the %s with its consequences", async (record, title, sentence) => {
+    renderInCompany(<Harness record={record} />);
+
+    const dialog = await openDialog();
+
+    expect(dialog).toHaveAccessibleName(title);
+    expect(dialog).toHaveTextContent(
+      "O estoque volta ao que era antes. O movimento original continua no histórico e um movimento de estorno é criado.",
+    );
+    expect(dialog).toHaveTextContent(sentence);
+    expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus();
+  });
+
+  it("reverses with no body, toasts, refreshes the stock, and gives the page the reversed movement", async () => {
+    const reversed = aMovement({ reversed_by_id: "01960000-0000-7000-8000-000000000102" });
+    server.use(
+      http.post("/movements/{id}/reverse", ({ response }) => response(200).json({ data: reversed })),
+    );
+    const success = vi.spyOn(notify, "success");
+    const onReversed = vi.fn();
+    const { queryClient } = renderInCompany(<Harness onReversed={onReversed} />);
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar", hidden: false }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(success).toHaveBeenCalledWith("Compra estornada.");
+    expect(onReversed).toHaveBeenCalledWith(reversed);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: movementKeys.all });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: stockBalanceKeys.all });
+  });
+
+  it("shows the pending label while the API works", async () => {
+    server.use(
+      http.post("/movements/{id}/reverse", async ({ response }) => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return response(200).json({ data: movement });
+      }),
+    );
+    renderInCompany(<Harness />);
+
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
+
+    expect(screen.getByRole("button", { name: "Estornando…" })).toBeDisabled();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("keeps insufficient stock inside the dialog with the explanation", async () => {
+    server.use(
+      http.post("/movements/{id}/reverse", ({ response }) =>
+        response(422).json(errorBody("insufficient_stock", "Saldo insuficiente.")),
+      ),
+    );
+    renderInCompany(<Harness />);
+
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Saldo insuficiente.");
+    expect(alert).toHaveTextContent(
+      "O estoque já não tem a quantidade. Por exemplo, o grão comprado já foi vendido.",
+    );
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("shows a movement that can not be reversed in the dialog and reads the movement again", async () => {
+    server.use(
+      http.post("/movements/{id}/reverse", ({ response }) =>
+        response(422).json(
+          errorBody("movement_not_reversible", "Este movimento não pode ser estornado."),
+        ),
+      ),
+    );
+    const { queryClient } = renderInCompany(<Harness />);
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Este movimento não pode ser estornado.");
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: movementKeys.all });
+  });
+
+  it("shows a conflict as a toast, reads the movement again, and stays open", async () => {
+    server.use(
+      http.post("/movements/{id}/reverse", ({ response }) =>
+        response(409).json(errorBody("conflict", "O movimento foi estornado ao mesmo tempo.")),
+      ),
+    );
+    const error = vi.spyOn(notify, "error");
+    const { queryClient } = renderInCompany(<Harness />);
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
+
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith("O movimento foi estornado ao mesmo tempo."),
+    );
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: movementKeys.all });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("shows the host's warning about a baixa", async () => {
+    renderInCompany(<Harness notice={<p>A conta a pagar desta compra tem baixa de R$ 10.980,00.</p>} />);
+
+    const dialog = await openDialog();
+
+    expect(dialog).toHaveTextContent("A conta a pagar desta compra tem baixa de R$ 10.980,00.");
+  });
+});
+
+describe("reversibleRecord", () => {
+  const base: Movement = aMovement();
+
+  it("knows the movements the estorno undoes", () => {
+    expect(reversibleRecord(base)).toBe("purchase");
+    expect(reversibleRecord({ ...base, transfer_purpose: "sale", origin: "manual" })).toBe("sale");
+    expect(
+      reversibleRecord({ ...base, kind: "entry", transfer_purpose: null, origin: "input_purchase" }),
+    ).toBe("input_purchase");
+  });
+
+  it("refuses a correction, a manual movement, a ticket's, and one already reversed", () => {
+    expect(reversibleRecord({ ...base, transfer_purpose: "correction", origin: "manual" })).toBeNull();
+    expect(reversibleRecord({ ...base, kind: "exit", transfer_purpose: null, origin: "manual" })).toBeNull();
+    expect(reversibleRecord({ ...base, kind: "entry", transfer_purpose: null, origin: "ticket" })).toBeNull();
+    expect(reversibleRecord({ ...base, reversed_by_id: "r1" })).toBeNull();
+  });
+
+  it("names the product from the first line of the active company", () => {
+    expect(
+      movementProductName({
+        lines: [aMovementLine({ product_name: null }), aMovementLine({ product_name: "Milho" })],
+      }),
+    ).toBe("Milho");
+  });
+});

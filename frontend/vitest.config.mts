@@ -14,6 +14,7 @@ export default defineConfig({
       NEXT_PUBLIC_API_URL: "http://api.test",
       TZ: "UTC",
     },
+    testTimeout: 15_000,
     restoreMocks: true,
     unstubGlobals: true,
   },

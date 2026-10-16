@@ -24,10 +24,12 @@ function TestForm({
   onSubmit,
   onCancel = () => undefined,
   errorSummary = false,
+  submitDisabled,
 }: {
   onSubmit: (values: z.output<typeof schema>) => unknown;
   onCancel?: () => void;
   errorSummary?: boolean;
+  submitDisabled?: boolean;
 }) {
   const form = useForm<Values, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema),
@@ -54,6 +56,7 @@ function TestForm({
         submitLabel="Salvar"
         pendingLabel="Salvando…"
         onCancel={onCancel}
+        submitDisabled={submitDisabled}
       />
     </Form>
   );
@@ -192,6 +195,21 @@ describe("FormActions", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     await userEvent.click(screen.getByRole("button", { name: "Descartar" }));
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the submit disabled when the screen asks, and enables it otherwise", async () => {
+    const onSubmit = vi.fn();
+    const { rerender } = render(<TestForm onSubmit={onSubmit} submitDisabled />);
+    await userEvent.type(screen.getByRole("textbox", { name: "Nome" }), "João");
+
+    const submit = screen.getByRole("button", { name: "Salvar" });
+    expect(submit).toBeDisabled();
+    await userEvent.click(submit);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeEnabled();
+
+    rerender(<TestForm onSubmit={onSubmit} submitDisabled={false} />);
+    expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled();
   });
 });
 

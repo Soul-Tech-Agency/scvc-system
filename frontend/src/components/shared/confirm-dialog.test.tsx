@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
@@ -418,5 +418,37 @@ describe("ConfirmDialog, a rule that blocks the action", () => {
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Remover" })).toBeEnabled());
     expect(error).not.toHaveBeenCalled();
+  });
+});
+
+describe("ConfirmDialog, extra lines and notices", () => {
+  it("adds the screen's line under the API's message for a code it names, and tells the host", async () => {
+    const onError = vi.fn();
+    const failure = new ApiError({ status: 422, code: "insufficient_stock", message: "Saldo insuficiente." });
+    render(
+      <Harness
+        onConfirm={() => Promise.reject(failure)}
+        codes={["insufficient_stock"]}
+        codeHints={{ insufficient_stock: "O estoque já não tem a quantidade." }}
+        onError={onError}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Saldo insuficiente.");
+    expect(alert).toHaveTextContent("O estoque já não tem a quantidade.");
+    expect(onError).toHaveBeenCalledWith(failure);
+    expect(screen.getByRole("button", { name: "Remover" })).toBeEnabled();
+  });
+
+  it("shows the host's notice inside the dialog", async () => {
+    render(<Harness onConfirm={vi.fn()} notice={<p>A conta a pagar desta compra tem baixa.</p>} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+
+    expect(
+      within(screen.getByRole("alertdialog")).getByText("A conta a pagar desta compra tem baixa."),
+    ).toBeInTheDocument();
   });
 });

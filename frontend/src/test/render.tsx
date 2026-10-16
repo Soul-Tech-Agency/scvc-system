@@ -3,6 +3,12 @@ import { render, type RenderOptions } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ActiveCompanyProvider, type ActiveCompany } from "@/lib/account/active-company-context";
+import type { components } from "@/lib/api/schema";
+
+import { aCompany } from "./factories";
+
+type CompanyData = components["schemas"]["CompanyData"];
 
 export function createTestQueryClient(): QueryClient {
   return new QueryClient({
@@ -28,4 +34,33 @@ export function renderWithProviders(
     );
   }
   return { queryClient, ...render(ui, { wrapper: Providers, ...options }) };
+}
+
+export function renderInCompany(
+  ui: ReactElement,
+  {
+    company = aCompany(),
+    membership = { member_id: "01960000-0000-7000-8000-0000000000a1", role: "owner", permissions: [] },
+    queryClient = createTestQueryClient(),
+    ...options
+  }: RenderOptions & {
+    company?: CompanyData;
+    membership?: ActiveCompany["membership"];
+    queryClient?: QueryClient;
+  } = {},
+) {
+  function Providers({ children }: { children: ReactNode }) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <ActiveCompanyProvider value={{ company, membership }}>{children}</ActiveCompanyProvider>
+        </TooltipProvider>
+      </QueryClientProvider>
+    );
+  }
+  return { queryClient, ...render(ui, { wrapper: Providers, ...options }) };
+}
+
+export function restrictedTo(...permissions: string[]): ActiveCompany["membership"] {
+  return { member_id: "01960000-0000-7000-8000-0000000000a2", role: "restricted", permissions };
 }

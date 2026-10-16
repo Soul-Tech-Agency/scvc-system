@@ -33,6 +33,12 @@ export function useCan(permission: string): boolean {
   return hasPermission(useActiveCompany()?.membership, permission);
 }
 
+export function useCanAny(permissions: string | readonly string[]): boolean {
+  const membership = useActiveCompany()?.membership;
+  const anyOf = typeof permissions === "string" ? [permissions] : permissions;
+  return anyOf.some((permission) => hasPermission(membership, permission));
+}
+
 export function useIsOwner(): boolean {
   return useActiveCompany()?.membership.role === "owner";
 }

@@ -1,7 +1,13 @@
 import {
+  Activity,
+  ArrowLeftRight,
+  Boxes,
   Building2,
   Handshake,
+  History,
   KeyRound,
+  Package,
+  Sprout,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -41,6 +47,38 @@ export type NavSection = {
 
 export const NAV_ITEMS: readonly NavItem[] = [
   {
+    group: "inventory",
+    label: "Saldos",
+    href: "/estoque/saldos",
+    icon: Boxes,
+    kinds: EVERY_KIND,
+    requires: "stock_balance:read",
+  },
+  {
+    group: "inventory",
+    label: "Movimentos",
+    href: "/estoque/movimentos",
+    icon: ArrowLeftRight,
+    kinds: EVERY_KIND,
+    requires: "movement:read",
+  },
+  {
+    group: "inventory",
+    label: "Produtos",
+    href: "/estoque/produtos",
+    icon: Package,
+    kinds: EVERY_KIND,
+    requires: "product:read",
+  },
+  {
+    group: "inventory",
+    label: "Safras",
+    href: "/estoque/safras",
+    icon: Sprout,
+    kinds: EVERY_KIND,
+    requires: "harvest:read",
+  },
+  {
     group: "registry",
     label: "Parceiros",
     href: "/parceiros",
@@ -70,6 +108,22 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: KeyRound,
     kinds: EVERY_KIND,
     requires: "integration_key:read",
+  },
+  {
+    group: "audit",
+    label: "Alterações",
+    href: "/auditoria/alteracoes",
+    icon: History,
+    kinds: EVERY_KIND,
+    requires: "change_record:read",
+  },
+  {
+    group: "audit",
+    label: "Requisições",
+    href: "/auditoria/requisicoes",
+    icon: Activity,
+    kinds: EVERY_KIND,
+    requires: "request_record:read",
   },
 ];
 

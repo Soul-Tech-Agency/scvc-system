@@ -84,6 +84,14 @@ describe("PhoneInput", () => {
 
     expect(field()).toHaveValue("(55) 99999-8888");
   });
+
+  it("lets the screen turn the browser's suggestion off", () => {
+    render(<PhoneInput aria-label="Novo celular" autoComplete="off" value="" onChange={() => {}} />);
+
+    const input = screen.getByRole("textbox", { name: "Novo celular" });
+    expect(input).toHaveAttribute("autocomplete", "off");
+    expect(input).toHaveAttribute("type", "tel");
+  });
 });
 
 describe("CepInput", () => {

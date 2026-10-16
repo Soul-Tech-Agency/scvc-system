@@ -21,10 +21,10 @@ export function PhoneInput({ value, onChange, className, ref, ...props }: PhoneI
   return (
     <Input
       placeholder="(14) 99999-9999"
+      autoComplete="tel-national"
       {...props}
       type="tel"
       inputMode="tel"
-      autoComplete="tel-national"
       value={maskPhone(value)}
       ref={input}
       onChange={(event) => {

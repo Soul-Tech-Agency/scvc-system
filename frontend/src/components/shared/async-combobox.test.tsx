@@ -1,11 +1,13 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import Link from "next/link";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setViewportWidth } from "@/test/match-media";
 
 import { AsyncCombobox, type AsyncComboboxProps, type ComboboxOption } from "./async-combobox";
+import { SEARCH_DEBOUNCE_MS } from "./search-input";
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -104,7 +106,7 @@ describe("AsyncCombobox", () => {
 
   it("says nothing was found, with the create link the screen gives", async () => {
     render(
-      <Picker options={[]} emptyAction={<a href="/estoque/produtos/novo">Cadastrar produto</a>} />,
+      <Picker options={[]} emptyAction={<Link href="/estoque/produtos/novo">Cadastrar produto</Link>} />,
     );
 
     await user().click(screen.getByRole("combobox", { name: "Produto" }));
@@ -222,5 +224,197 @@ describe("AsyncCombobox, edge cases", () => {
 
     expect(screen.getByRole("combobox", { name: "Produto" })).toBeDisabled();
     expect(screen.queryByRole("option")).not.toBeInTheDocument();
+  });
+});
+
+describe("AsyncCombobox, special options and states", () => {
+  it("keeps the screen's special options first and last, apart from the results", async () => {
+    const onChange = vi.fn();
+    render(
+      <AsyncCombobox
+        value={null}
+        selectedLabel={null}
+        onChange={onChange}
+        options={[]}
+        leadingOptions={[{ value: "companhia", label: "Estoque da companhia" }]}
+        trailingOptions={[{ value: "sem-safra", label: "Sem safra" }]}
+        onSearchChange={vi.fn()}
+        placeholder="Escolha o dono"
+        searchLabel="Buscar parceiro"
+        emptyText="Nenhum parceiro encontrado."
+        countText={(count) => `${count} parceiros`}
+        aria-label="Dono"
+      />,
+    );
+
+    await user().click(screen.getByRole("combobox", { name: "Dono" }));
+
+    const options = screen.getAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "Estoque da companhia",
+      "Sem safra",
+    ]);
+    expect(screen.getByText("Nenhum parceiro encontrado.")).toBeInTheDocument();
+    expect(screen.getByText("0 parceiros")).toBeInTheDocument();
+
+    await user().click(screen.getByRole("option", { name: "Estoque da companhia" }));
+    expect(onChange).toHaveBeenCalledWith({ value: "companhia", label: "Estoque da companhia" });
+  });
+
+  it("shows the special options while the results load", async () => {
+    render(
+      <Picker
+        isLoading
+        options={[]}
+        leadingOptions={[{ value: "todos", label: "Todos os produtos" }]}
+      />,
+    );
+
+    await user().click(screen.getByRole("combobox", { name: "Produto" }));
+
+    expect(screen.getByRole("option", { name: "Todos os produtos" })).toBeInTheDocument();
+    expect(screen.getAllByTestId("combobox-skeleton")).toHaveLength(3);
+  });
+
+  it("shows a skeleton in the trigger while the chosen name loads", () => {
+    render(
+      <AsyncCombobox
+        value="42"
+        selectedLabel={null}
+        selectedLoading
+        onChange={vi.fn()}
+        options={[]}
+        onSearchChange={vi.fn()}
+        placeholder="Escolha o produto"
+        searchLabel="Buscar produto"
+        emptyText="Nenhum produto encontrado."
+        countText={(count) => `${count} produtos`}
+        aria-label="Produto"
+      />,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Produto" });
+    expect(within(trigger).getByTestId("combobox-selected-skeleton")).toBeInTheDocument();
+    expect(trigger).not.toHaveTextContent("Escolha o produto");
+  });
+
+  it("tells the host when it opens and closes", async () => {
+    const onOpenChange = vi.fn();
+    render(<Picker onOpenChange={onOpenChange} />);
+
+    await user().click(screen.getByRole("combobox", { name: "Produto" }));
+    await user().keyboard("{Escape}");
+
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+  });
+});
+
+function SearchingPicker({ onSearch = vi.fn(), ...props }: Partial<AsyncComboboxProps> & { onSearch?: (search: string) => void }) {
+  const [search, setSearch] = useState("");
+  const [value, setValue] = useState<string | null>(null);
+  const needle = search.trim().toLowerCase();
+  return (
+    <>
+      <AsyncCombobox
+        value={value}
+        selectedLabel={PRODUCTS.find((product) => product.value === value)?.label ?? null}
+        onChange={(option) => setValue(option?.value ?? null)}
+        options={PRODUCTS.filter((product) => product.label.toLowerCase().includes(needle))}
+        onSearchChange={(next) => {
+          onSearch(next);
+          setSearch(next);
+        }}
+        searchDelay={60_000}
+        placeholder="Escolha o produto"
+        searchLabel="Buscar produto"
+        emptyText="Nenhum produto encontrado."
+        countText={(count) => `${count} produtos`}
+        aria-label="Produto"
+        {...props}
+      />
+      <output>{value ?? "nenhum"}</output>
+    </>
+  );
+}
+
+describe("AsyncCombobox, typing faster than the search", () => {
+  it("shows only the older options that match what was typed, so fast keys never reach one that does not", async () => {
+    const onSearch = vi.fn();
+    render(<SearchingPicker onSearch={onSearch} />);
+    await user().click(screen.getByRole("combobox", { name: "Produto" }));
+
+    await user().type(screen.getByRole("combobox", { name: "Buscar produto" }), "soj");
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "SojaGrãos · Soja · kg",
+    ]);
+    await user().keyboard("{ArrowDown}{Enter}");
+
+    expect(onSearch).not.toHaveBeenCalledWith("soj");
+    expect(screen.getByRole("status")).toHaveTextContent("1");
+  });
+
+  it("matches the older options without accents or capitals", async () => {
+    render(<SearchingPicker />);
+    await user().click(screen.getByRole("combobox", { name: "Produto" }));
+
+    await user().type(screen.getByRole("combobox", { name: "Buscar produto" }), "DIÉSEL");
+
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Diesel S10Combustíveis · Diesel S10 · L",
+    ]);
+  });
+
+  it("shows the loading state, not the empty text, while no older option matches", async () => {
+    render(<SearchingPicker />);
+    await user().click(screen.getByRole("combobox", { name: "Produto" }));
+
+    await user().type(screen.getByRole("combobox", { name: "Buscar produto" }), "123");
+
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("combobox-skeleton")).toHaveLength(3);
+    expect(screen.queryByText("Nenhum produto encontrado.")).not.toBeInTheDocument();
+  });
+
+  it("announces the count and the hint of more results only for the list of what was typed", async () => {
+    render(<SearchingPicker hasMore />);
+    await user().click(screen.getByRole("combobox", { name: "Produto" }));
+    expect(screen.getByText("Digite para encontrar outros.")).toBeInTheDocument();
+    expect(screen.getByText("2 produtos")).toHaveAttribute("aria-live", "polite");
+
+    await user().type(screen.getByRole("combobox", { name: "Buscar produto" }), "soj");
+
+    expect(screen.queryByText("Digite para encontrar outros.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/produtos$/)).not.toBeInTheDocument();
+  });
+
+  it("delivers each keystroke at once when the options are filtered on the page", async () => {
+    const onSearch = vi.fn();
+    render(<SearchingPicker onSearch={onSearch} searchDelay={0} />);
+    await user().click(screen.getByRole("combobox", { name: "Produto" }));
+    const search = screen.getByRole("combobox", { name: "Buscar produto" });
+
+    for (const text of ["d", "di", "die"]) fireEvent.change(search, { target: { value: text } });
+
+    expect(onSearch.mock.calls.map(([text]) => text)).toEqual(["d", "di", "die"]);
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(screen.getByRole("status")).toHaveTextContent("2");
+  });
+
+  it("gives the whole list back to the host when it closes after the text was erased", async () => {
+    const onSearch = vi.fn();
+    render(<SearchingPicker onSearch={onSearch} searchDelay={SEARCH_DEBOUNCE_MS} />);
+    await user().click(screen.getByRole("combobox", { name: "Produto" }));
+    const search = screen.getByRole("combobox", { name: "Buscar produto" });
+    await user().type(search, "soj");
+    act(() => {
+      vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS);
+    });
+    expect(onSearch).toHaveBeenLastCalledWith("soj");
+    await user().clear(search);
+
+    await user().keyboard("{Escape}");
+
+    expect(onSearch).toHaveBeenLastCalledWith("");
   });
 });

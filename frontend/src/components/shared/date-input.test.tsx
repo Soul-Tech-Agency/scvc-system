@@ -66,4 +66,21 @@ describe("DateInput", () => {
     expect(field()).toHaveValue("20/10/2026");
     expect(screen.queryByRole("grid")).not.toBeInTheDocument();
   });
+
+  it("names the calendar button as the screen asks, in the tooltip too", async () => {
+    render(
+      <DateInput
+        aria-label="Início"
+        calendarLabel="Escolher a data de início"
+        value=""
+        onChange={() => {}}
+      />,
+    );
+
+    const button = screen.getByRole("button", { name: "Escolher a data de início" });
+    expect(screen.queryByRole("button", { name: "Abrir calendário" })).not.toBeInTheDocument();
+    await userEvent.hover(button);
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Escolher a data de início");
+  });
 });

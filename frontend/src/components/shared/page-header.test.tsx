@@ -78,3 +78,42 @@ describe("PageHeader actions", () => {
     expect(container.querySelector("[data-slot=page-header-primary]")).toBeNull();
   });
 });
+
+describe("PageHeader badges", () => {
+  it("shows the status badges next to the title, outside the heading's name", () => {
+    render(
+      <PageHeader
+        title="Entrada de Soja"
+        badges={
+          <>
+            <span>Entrada</span>
+            <span>Estornado</span>
+          </>
+        }
+      />,
+    );
+
+    const heading = screen.getByRole("heading", { level: 1, name: "Entrada de Soja" });
+    const badges = screen.getByText("Estornado").parentElement;
+    expect(badges).toHaveAttribute("data-slot", "page-header-badges");
+    expect(badges).toHaveTextContent("EntradaEstornado");
+    expect(heading.nextElementSibling).toBe(badges);
+  });
+
+  it("renders no badge area without badges", () => {
+    const { container } = render(<PageHeader title="Movimentos" />);
+
+    expect(container.querySelector("[data-slot=page-header-badges]")).toBeNull();
+  });
+});
+
+describe("PageHeader with a long name", () => {
+  it("breaks a 200-character name without spaces inside the h1, with or without badges", () => {
+    const name = "C".repeat(200);
+    const { rerender } = render(<PageHeader title={name} />);
+    expect(screen.getByRole("heading", { level: 1, name })).toHaveClass("wrap-anywhere");
+
+    rerender(<PageHeader title={name} badges={<span>Estornado</span>} />);
+    expect(screen.getByRole("heading", { level: 1, name })).toHaveClass("wrap-anywhere");
+  });
+});

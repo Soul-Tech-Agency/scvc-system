@@ -1,0 +1,199 @@
+"use client";
+
+import { useQuery, type QueryKey } from "@tanstack/react-query";
+import Link from "next/link";
+import { useState, type ReactNode, type Ref } from "react";
+
+import {
+  AsyncCombobox,
+  type ComboboxOption,
+} from "@/components/shared/async-combobox";
+import { useCan } from "@/lib/account/active-company-context";
+import type { components } from "@/lib/api/schema";
+
+export const PICKER_PAGE_SIZE = 20;
+export const ALL_LABEL = "Todos";
+
+const ALL_VALUE = "__todos__";
+
+type PageMeta = components["schemas"]["PageMeta"];
+
+export type PickerOption = {
+  value: string;
+  label: string;
+  description?: ReactNode;
+};
+
+export type RecordPickerProps<TRecord> = {
+  id?: string;
+  value: string | null;
+  onChange: (value: string | null, record: TRecord | null) => void;
+  variant?: "field" | "filter";
+  label?: string;
+  allLabel?: string;
+  allOptionLabel?: string;
+  leadingOptions?: readonly PickerOption[];
+  trailingOptions?: readonly PickerOption[];
+  placeholder?: string;
+  clearLabel?: string;
+  companyId?: string;
+  disabled?: boolean;
+  className?: string;
+  ref?: Ref<HTMLButtonElement>;
+  onBlur?: () => void;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
+  "aria-required"?: boolean;
+};
+
+export type RecordSource<TRecord> = {
+  readPermission: string;
+  createPermission: string;
+  createHref: string;
+  createLabel: string;
+  noPermissionText: string;
+  emptyText: string;
+  searchLabel: string;
+  placeholder: string;
+  countText: (count: number) => string;
+  listKey: (search: string) => QueryKey;
+  fetchList: (
+    search: string,
+    signal: AbortSignal,
+  ) => Promise<{ data: TRecord[]; meta: PageMeta }>;
+  detailKey: (id: string) => QueryKey;
+  fetchDetail: (id: string, signal: AbortSignal) => Promise<TRecord>;
+  include?: (record: TRecord) => boolean;
+  recordId: (record: TRecord) => string;
+  toOption: (record: TRecord) => ComboboxOption;
+};
+
+export function NoPermissionText({ id, text }: { id?: string; text: string }) {
+  return (
+    <p id={id} className="text-sm text-muted-foreground">
+      {text}
+    </p>
+  );
+}
+
+export function RecordCombobox<TRecord>({
+  source,
+  id,
+  value,
+  onChange,
+  variant = "field",
+  label,
+  allLabel = ALL_LABEL,
+  allOptionLabel,
+  leadingOptions = [],
+  trailingOptions = [],
+  placeholder,
+  clearLabel,
+  companyId,
+  disabled,
+  className,
+  ref,
+  onBlur,
+  ...aria
+}: RecordPickerProps<TRecord> & { source: RecordSource<TRecord> }) {
+  const canRead = useCan(source.readPermission);
+  const canCreate = useCan(source.createPermission);
+  const [search, setSearch] = useState("");
+  const [opened, setOpened] = useState(false);
+  const [picked, setPicked] = useState<{ value: string; label: string } | null>(null);
+
+  const isFilter = variant === "filter";
+  const allOption: ComboboxOption | null =
+    isFilter || allOptionLabel ? { value: ALL_VALUE, label: allOptionLabel ?? allLabel } : null;
+  const special: ComboboxOption[] = [...leadingOptions, ...trailingOptions];
+
+  const list = useQuery({
+    queryKey: source.listKey(search),
+    queryFn: ({ signal }) => source.fetchList(search, signal),
+    enabled: canRead && opened,
+  });
+
+  const records = (list.data?.data ?? []).filter((record) => source.include?.(record) ?? true);
+  const specialLabel = special.find((option) => option.value === value)?.label ?? null;
+  const listed = value ? records.find((record) => source.recordId(record) === value) : undefined;
+  const knownLabel =
+    specialLabel ??
+    (picked && picked.value === value ? picked.label : null) ??
+    (listed ? source.toOption(listed).label : null);
+
+  const detail = useQuery({
+    queryKey: source.detailKey(value ?? ""),
+    queryFn: ({ signal }) => source.fetchDetail(value ?? "", signal),
+    enabled: canRead && value !== null && knownLabel === null,
+  });
+
+  if (!canRead) return <NoPermissionText id={id} text={source.noPermissionText} />;
+
+  const name =
+    value === null
+      ? null
+      : (knownLabel ?? (detail.data ? source.toOption(detail.data).label : null));
+
+  const choose = (option: ComboboxOption | null) => {
+    if (option === null || option.value === ALL_VALUE) {
+      setPicked(null);
+      onChange(null, null);
+      return;
+    }
+    setPicked({ value: option.value, label: option.label });
+    const record = records.find((each) => source.recordId(each) === option.value) ?? null;
+    onChange(option.value, record);
+  };
+
+  const filterText = (text: string) => `${label ?? ""}: ${text}`;
+  const triggerLabel = !isFilter
+    ? name
+    : value === null
+      ? filterText(allLabel)
+      : name === null
+        ? null
+        : filterText(name);
+  const emptyAction =
+    canCreate && !companyId ? (
+      <Link
+        href={source.createHref}
+        className="text-primary underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      >
+        {source.createLabel}
+      </Link>
+    ) : null;
+
+  return (
+    <AsyncCombobox
+      id={id}
+      ref={ref}
+      value={value ?? (allOption ? ALL_VALUE : null)}
+      selectedLabel={triggerLabel}
+      selectedLoading={value !== null && name === null && detail.isPending}
+      onChange={choose}
+      options={records.map(source.toOption)}
+      leadingOptions={allOption ? [allOption, ...leadingOptions] : leadingOptions}
+      trailingOptions={trailingOptions}
+      onSearchChange={setSearch}
+      onOpenChange={(open) => {
+        if (open) setOpened(true);
+      }}
+      isLoading={list.isPending && opened}
+      isError={list.isError}
+      onRetry={() => void list.refetch()}
+      hasMore={(list.data?.meta.total ?? 0) > (list.data?.data.length ?? 0)}
+      placeholder={isFilter ? filterText(allLabel) : (placeholder ?? source.placeholder)}
+      searchLabel={source.searchLabel}
+      sheetTitle={label}
+      emptyText={source.emptyText}
+      emptyAction={emptyAction}
+      countText={source.countText}
+      clearLabel={isFilter ? undefined : clearLabel}
+      disabled={disabled}
+      className={className}
+      onBlur={onBlur}
+      aria-label={isFilter ? (triggerLabel ?? label) : undefined}
+      {...aria}
+    />
+  );
+}

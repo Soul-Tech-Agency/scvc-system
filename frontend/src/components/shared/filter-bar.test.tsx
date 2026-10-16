@@ -114,4 +114,26 @@ describe("FilterBar", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent('"safra":null');
   });
+
+  it.each([
+    ["Escape", async () => userEvent.keyboard("{Escape}")],
+    ["Fechar", async () => userEvent.click(screen.getByRole("button", { name: "Fechar" }))],
+    ["Aplicar", async () => userEvent.click(screen.getByRole("button", { name: "Aplicar" }))],
+    ["Limpar", async () => userEvent.click(screen.getByRole("button", { name: "Limpar" }))],
+  ])("brings the focus back to the Filtros button when the sheet closes with %s", async (_, close) => {
+    setViewportWidth(360);
+    render(<Bar count={3} />);
+    const filters = screen.getByRole("button", { name: "Filtros" });
+    expect(filters).toHaveAttribute("aria-expanded", "false");
+    expect(filters).toHaveAttribute("aria-haspopup", "dialog");
+    filters.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", { name: "Filtros" })).toBeInTheDocument();
+    expect(filters).toHaveAttribute("aria-expanded", "true");
+
+    await close();
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Filtros" })).toHaveFocus();
+  });
 });

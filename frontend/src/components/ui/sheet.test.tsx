@@ -51,4 +51,19 @@ describe("Sheet", () => {
     const dialog = screen.getByRole("dialog", { name: "Filtros" });
     expect(dialog).toHaveAccessibleDescription("Escolha os filtros da lista.");
   });
+
+  it("breaks a long name without spaces inside the title instead of overflowing", () => {
+    const name = "D".repeat(200);
+    render(
+      <Sheet open>
+        <SheetContent side="bottom">
+          <SheetTitle>{name}</SheetTitle>
+          <SheetDescription>Escolha os filtros da lista.</SheetDescription>
+        </SheetContent>
+      </Sheet>,
+    );
+
+    expect(screen.getByRole("dialog", { name })).toBeInTheDocument();
+    expect(screen.getByText(name)).toHaveClass("wrap-anywhere");
+  });
 });

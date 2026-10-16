@@ -3,6 +3,14 @@ import type { components } from "@/lib/api/schema";
 type UserData = components["schemas"]["UserData"];
 type CompanyData = components["schemas"]["CompanyData"];
 type SessionData = components["schemas"]["SessionData"];
+type PartnerData = components["schemas"]["PartnerData"];
+type ProductData = components["schemas"]["ProductData"];
+type HarvestData = components["schemas"]["HarvestData"];
+type MovementData = components["schemas"]["MovementData"];
+type MovementLineData = components["schemas"]["MovementLineData"];
+type StockBalanceData = components["schemas"]["StockBalanceData"];
+type MemberDetailsData = components["schemas"]["MemberDetailsData"];
+type IntegrationKeyData = components["schemas"]["IntegrationKeyData"];
 
 export function aUser(overrides: Partial<UserData> = {}): UserData {
   return {
@@ -45,6 +53,141 @@ export function aSession(overrides: Partial<SessionData> = {}): SessionData {
     created_at: "2026-10-10T11:12:00Z",
     expires_at: "2026-11-09T11:12:00Z",
     ended_at: null,
+    ...overrides,
+  };
+}
+
+export function aPartner(overrides: Partial<PartnerData> = {}): PartnerData {
+  return {
+    id: "01960000-0000-7000-8000-0000000000b1",
+    name: "João da Silva",
+    document: "52998224725",
+    phone: "+5514999992222",
+    types: ["producer"],
+    state_registration: null,
+    address: null,
+    created_at: "2026-10-10T12:00:00Z",
+    deleted_at: null,
+    ...overrides,
+  };
+}
+
+export function aProduct(overrides: Partial<ProductData> = {}): ProductData {
+  return {
+    id: "01960000-0000-7000-8000-0000000000d1",
+    name: "Soja",
+    category: "grain",
+    subcategory: "soybean",
+    unit: "kilogram",
+    created_at: "2026-10-10T12:00:00Z",
+    deleted_at: null,
+    ...overrides,
+  };
+}
+
+export function aHarvest(overrides: Partial<HarvestData> = {}): HarvestData {
+  return {
+    id: "01960000-0000-7000-8000-0000000000f1",
+    name: "Soja 2025/26",
+    crop: "soybean",
+    starts_on: "2025-09-01",
+    ends_on: "2026-04-30",
+    created_at: "2026-10-10T12:00:00Z",
+    deleted_at: null,
+    ...overrides,
+  };
+}
+
+export function aMovementLine(overrides: Partial<MovementLineData> = {}): MovementLineData {
+  return {
+    line: 1,
+    company_id: "01960000-0000-7000-8000-0000000000c1",
+    product_id: "01960000-0000-7000-8000-0000000000d1",
+    product_name: "Soja",
+    category: "grain",
+    subcategory: "soybean",
+    unit: "kilogram",
+    owner_id: null,
+    owner_name: null,
+    harvest_id: "01960000-0000-7000-8000-0000000000f1",
+    harvest_name: "Soja 2025/26",
+    quantity: 12_000_000,
+    cost: 0,
+    ...overrides,
+  };
+}
+
+export function aMovement(overrides: Partial<MovementData> = {}): MovementData {
+  return {
+    id: "01960000-0000-7000-8000-000000000101",
+    company_id: "01960000-0000-7000-8000-0000000000c1",
+    kind: "transfer",
+    origin: "purchase",
+    origin_id: "01960000-0000-7000-8000-000000000201",
+    transfer_purpose: "purchase",
+    reason: null,
+    counterparty_id: null,
+    counterparty_name: null,
+    used_in_harvest_id: null,
+    used_in_harvest_name: null,
+    reversed_by_id: null,
+    occurred_at: "2026-10-14T17:30:00Z",
+    created_at: "2026-10-14T17:32:00Z",
+    lines: [
+      aMovementLine({
+        line: 1,
+        owner_id: "01960000-0000-7000-8000-0000000000b1",
+        owner_name: "João da Silva",
+        quantity: -12_000_000,
+      }),
+      aMovementLine({ line: 2 }),
+    ],
+    ...overrides,
+  };
+}
+
+export function aStockBalance(overrides: Partial<StockBalanceData> = {}): StockBalanceData {
+  return {
+    company_id: "01960000-0000-7000-8000-0000000000c1",
+    product_id: "01960000-0000-7000-8000-0000000000d1",
+    product_name: "Soja",
+    category: "grain",
+    subcategory: "soybean",
+    unit: "kilogram",
+    owner_id: null,
+    owner_name: null,
+    harvest_id: "01960000-0000-7000-8000-0000000000f1",
+    harvest_name: "Soja 2025/26",
+    quantity: 12_500_000,
+    value: 0,
+    average_cost: null,
+    ...overrides,
+  };
+}
+
+export function aMember(overrides: Partial<MemberDetailsData> = {}): MemberDetailsData {
+  return {
+    id: "01960000-0000-7000-8000-0000000000a2",
+    user_id: "01960000-0000-7000-8000-000000000002",
+    name: "Ana Pereira",
+    email: "ana@fazenda.com.br",
+    phone: "+5514999993333",
+    role: "restricted",
+    permissions: ["partner:read"],
+    created_at: "2026-10-11T09:00:00Z",
+    ...overrides,
+  };
+}
+
+export function anIntegrationKey(overrides: Partial<IntegrationKeyData> = {}): IntegrationKeyData {
+  return {
+    id: "01960000-0000-7000-8000-0000000000f1",
+    name: "Automação da balança",
+    last_four: "zA1b",
+    permissions: ["ticket:read", "ticket:create"],
+    created_by: "01960000-0000-7000-8000-000000000001",
+    created_at: "2026-10-10T13:30:00Z",
+    revoked_at: null,
     ...overrides,
   };
 }

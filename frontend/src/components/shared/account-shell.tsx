@@ -61,7 +61,7 @@ export function pickerHref(location: { pathname: string; search: string }): stri
   return `${PICKER_PATH}?${new URLSearchParams({ retorno: path }).toString()}`;
 }
 
-function ShellLoading() {
+export function ShellLoading() {
   return (
     <div className="flex min-h-svh flex-col">
       <div className="h-14 shrink-0 border-b" />

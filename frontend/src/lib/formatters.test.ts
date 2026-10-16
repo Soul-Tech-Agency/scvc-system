@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   EMPTY_VALUE,
+  TOO_LARGE_VALUE_TEXT,
   documentTypeLabel,
   formatContact,
   formatDocument,
@@ -10,9 +11,12 @@ import {
   formatCount,
   formatDate,
   formatDateTime,
+  formatCalendarPeriod,
+  formatDateTimeSeconds,
   formatDateTimeText,
   formatMoney,
   formatTime,
+  isBeyondSafeInteger,
   toCalendarDate,
 } from "./formatters";
 
@@ -69,6 +73,11 @@ describe("dates in Brasília time", () => {
     expect(formatDateTimeText(instant)).toBe("14/10/2026 às 14:30");
   });
 
+  it("formats date and time with seconds for the audit screens", () => {
+    expect(formatDateTimeSeconds("2026-10-14T17:30:07Z")).toBe("14/10/2026 14:30:07");
+    expect(formatDateTimeSeconds(null)).toBe(EMPTY_VALUE);
+  });
+
   it("uses the date of Brasília, not of UTC, near midnight", () => {
     expect(formatDateTime("2026-10-15T02:00:00Z")).toBe("14/10/2026 23:00");
   });
@@ -104,6 +113,11 @@ describe("calendar dates", () => {
   it("refuses a time for a calendar date", () => {
     expect(() => formatDateTime("2026-10-14")).toThrow(RangeError);
     expect(() => formatTime("2026-10-14")).toThrow(RangeError);
+  });
+
+  it("formats a period between two calendar dates", () => {
+    expect(formatCalendarPeriod("2025-09-01", "2026-04-30")).toBe("01/09/2025 a 30/04/2026");
+    expect(formatCalendarPeriod(null, "2026-04-30")).toBe(EMPTY_VALUE);
   });
 
   it("gives the calendar date of an instant in Brasília", () => {
@@ -198,5 +212,33 @@ describe("documents, phones, and contacts", () => {
   it("shows a contact as the person typed it", () => {
     expect(formatContact("+5514999991111")).toBe("(14) 99999-1111");
     expect(formatContact("ana@fazenda.com.br")).toBe("ana@fazenda.com.br");
+  });
+});
+
+describe("values beyond what the browser keeps exact", () => {
+  const LARGEST_BIGINT = Number("9223372036854775807");
+
+  it("never throws for a sum the API capped at the largest 64-bit integer", () => {
+    expect(TOO_LARGE_VALUE_TEXT).toBe("Valor muito grande");
+    expect(formatMoney(LARGEST_BIGINT)).toBe(TOO_LARGE_VALUE_TEXT);
+    expect(formatMoney(-LARGEST_BIGINT)).toBe(TOO_LARGE_VALUE_TEXT);
+    expect(formatMoney(Number.MAX_SAFE_INTEGER + 1)).toBe(TOO_LARGE_VALUE_TEXT);
+    expect(formatMoney(Number.POSITIVE_INFINITY)).toBe(TOO_LARGE_VALUE_TEXT);
+  });
+
+  it("still formats the largest safe integer to the cent", () => {
+    expect(formatMoney(-Number.MAX_SAFE_INTEGER)).toBe(`−R$${NBSP}90.071.992.547.409,91`);
+  });
+
+  it("tells a value beyond the safe integers apart", () => {
+    expect(isBeyondSafeInteger(Number.MAX_SAFE_INTEGER)).toBe(false);
+    expect(isBeyondSafeInteger(-Number.MAX_SAFE_INTEGER)).toBe(false);
+    expect(isBeyondSafeInteger(Number.MAX_SAFE_INTEGER + 1)).toBe(true);
+    expect(isBeyondSafeInteger(Number.NaN)).toBe(false);
+  });
+
+  it("keeps refusing a value that is not integer cents", () => {
+    expect(() => formatMoney(Number.NaN)).toThrow(TypeError);
+    expect(() => formatMoney(0.5)).toThrow(TypeError);
   });
 });

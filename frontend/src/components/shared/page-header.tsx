@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 
 export type PageHeaderProps = {
   title: string;
+  badges?: ReactNode;
   description?: ReactNode;
   count?: ReactNode;
   actions?: ReactNode;
@@ -14,6 +15,7 @@ export type PageHeaderProps = {
 
 export function PageHeader({
   title,
+  badges,
   description,
   count,
   actions,
@@ -27,9 +29,20 @@ export function PageHeader({
       {breadcrumb}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
-            {title}
-          </h1>
+          {badges ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <h1 className="text-xl font-semibold tracking-tight wrap-anywhere sm:text-2xl">
+                {title}
+              </h1>
+              <div data-slot="page-header-badges" className="flex flex-wrap items-center gap-2">
+                {badges}
+              </div>
+            </div>
+          ) : (
+            <h1 className="text-xl font-semibold tracking-tight wrap-anywhere sm:text-2xl">
+              {title}
+            </h1>
+          )}
           {count ? (
             <p className="text-sm text-muted-foreground tabular-nums">{count}</p>
           ) : null}

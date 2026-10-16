@@ -24,10 +24,48 @@ function labels(sections: ReturnType<typeof visibleNavigation>) {
 }
 
 describe("visibleNavigation", () => {
-  it("shows every foundation item to an owner, in group order", () => {
-    expect(labels(visibleNavigation("farm", owner))).toEqual([
+  it("shows every item to an owner, in group order", () => {
+    const expected = [
+      ["Estoque", ["Saldos", "Movimentos", "Produtos", "Safras"]],
       ["Cadastros", ["Parceiros"]],
       ["Companhia", ["Dados da companhia", "Membros", "Chaves de integração"]],
+      ["Auditoria", ["Alterações", "Requisições"]],
+    ];
+    expect(labels(visibleNavigation("farm", owner))).toEqual(expected);
+    expect(labels(visibleNavigation("grain_merchant", owner))).toEqual(expected);
+  });
+
+  it("links the stock and audit entries to their routes, each behind its read permission", () => {
+    const routes = visibleNavigation("farm", owner)
+      .flatMap((section) => section.items)
+      .map((item) => [item.href, item.requires ?? null]);
+
+    expect(routes).toEqual([
+      ["/estoque/saldos", "stock_balance:read"],
+      ["/estoque/movimentos", "movement:read"],
+      ["/estoque/produtos", "product:read"],
+      ["/estoque/safras", "harvest:read"],
+      ["/parceiros", "partner:read"],
+      ["/companhia", null],
+      ["/membros", "member:read"],
+      ["/chaves-de-integracao", "integration_key:read"],
+      ["/auditoria/alteracoes", "change_record:read"],
+      ["/auditoria/requisicoes", "request_record:read"],
+    ]);
+  });
+
+  it("shows a stock or audit entry only with its read permission", () => {
+    expect(
+      labels(
+        visibleNavigation(
+          "farm",
+          restricted("movement:read", "harvest:read", "request_record:read"),
+        ),
+      ),
+    ).toEqual([
+      ["Estoque", ["Movimentos", "Safras"]],
+      ["Companhia", ["Dados da companhia"]],
+      ["Auditoria", ["Requisições"]],
     ]);
   });
 
@@ -79,7 +117,10 @@ describe("visibleNavigation", () => {
 
 describe("homeHref", () => {
   it("is the first visible item", () => {
-    expect(homeHref("farm", owner)).toBe("/parceiros");
+    expect(homeHref("farm", owner)).toBe("/estoque/saldos");
+    expect(homeHref("grain_merchant", restricted("movement:read", "partner:read"))).toBe(
+      "/estoque/movimentos",
+    );
     expect(homeHref("farm", restricted("partner:read"))).toBe("/parceiros");
   });
 

@@ -1,0 +1,107 @@
+"use client";
+
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { isApiError } from "@/lib/api/api-error";
+import { notify } from "@/lib/notify";
+import {
+  movementKeys,
+  reverseMovement,
+  type Movement,
+  type ReversibleRecord,
+} from "@/lib/records/movements";
+import { stockBalanceKeys } from "@/lib/records/stock-balances";
+
+export const REVERSE_LABEL = "Estornar";
+export const REVERSE_PENDING_LABEL = "Estornando…";
+export const REVERSE_STOCK_SENTENCE =
+  "O estoque volta ao que era antes. O movimento original continua no histórico e um movimento de estorno é criado.";
+export const INSUFFICIENT_STOCK_HINT =
+  "O estoque já não tem a quantidade. Por exemplo, o grão comprado já foi vendido.";
+
+const FINANCE_SENTENCE: Record<ReversibleRecord, string> = {
+  purchase:
+    "O financeiro cancela a compra e remove a conta a pagar dela. Se a conta já tem baixa, ela é mantida e a compra fica como «Desfeita»: estorne antes as baixas da conta, para ela sair junto.",
+  sale:
+    "O financeiro cancela a venda e remove a conta a receber dela. Se a venda foi precificada por fixações de um contrato, a quantidade volta a ficar livre nas fixações e o valor sai da conta a receber de cada uma. Se a conta já tem baixa, ela é mantida e a venda fica como «Desfeita»: estorne antes as baixas da conta, para ela sair junto.",
+  input_purchase:
+    "Todas as entradas desta compra de insumos são estornadas juntas. O financeiro cancela a compra e remove a conta a pagar dela. Se a conta já tem baixa, ela é mantida e a compra fica como «Desfeita»: estorne antes as baixas da conta, para ela sair junto.",
+};
+
+const SUCCESS_MESSAGE: Record<ReversibleRecord, string> = {
+  purchase: "Compra estornada.",
+  sale: "Venda estornada.",
+  input_purchase: "Compra de insumos estornada.",
+};
+
+const REREAD_CODES = ["movement_not_reversible", "conflict"];
+
+export function reverseMovementTitle(record: ReversibleRecord, productName: string | null): string {
+  if (record === "input_purchase") return "Estornar a compra de insumos?";
+  const noun = record === "purchase" ? "a compra" : "a venda";
+  return productName ? `Estornar ${noun} de ${productName}?` : `Estornar ${noun}?`;
+}
+
+export type ReverseMovementDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  movementId: string;
+  record: ReversibleRecord;
+  productName: string | null;
+  notice?: ReactNode;
+  onReversed?: (movement: Movement) => void;
+  onCloseAutoFocus?: (event: Event) => void;
+};
+
+export function ReverseMovementDialog({
+  open,
+  onOpenChange,
+  movementId,
+  record,
+  productName,
+  notice,
+  onReversed,
+  onCloseAutoFocus,
+}: ReverseMovementDialogProps) {
+  const queryClient = useQueryClient();
+  const reverse = useMutation({
+    mutationFn: () => reverseMovement(movementId),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: movementKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
+      ]),
+  });
+
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={reverseMovementTitle(record, productName)}
+      description={
+        <>
+          <span className="block">{REVERSE_STOCK_SENTENCE}</span>
+          <span className="mt-2 block">{FINANCE_SENTENCE[record]}</span>
+        </>
+      }
+      confirmLabel={REVERSE_LABEL}
+      pendingLabel={REVERSE_PENDING_LABEL}
+      onConfirm={async () => {
+        const movement = await reverse.mutateAsync();
+        notify.success(SUCCESS_MESSAGE[record]);
+        onReversed?.(movement);
+      }}
+      codes={["insufficient_stock", "movement_not_reversible"]}
+      codeHints={{ insufficient_stock: INSUFFICIENT_STOCK_HINT }}
+      notice={notice}
+      onError={(error) => {
+        if (isApiError(error) && REREAD_CODES.includes(error.code)) {
+          void queryClient.invalidateQueries({ queryKey: movementKeys.all });
+        }
+      }}
+      onCloseAutoFocus={onCloseAutoFocus}
+    />
+  );
+}

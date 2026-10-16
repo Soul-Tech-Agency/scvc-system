@@ -6,6 +6,7 @@ import { isPhoneContact, maskDocument, maskPhone, normalizeDocument } from "@/li
 export const EMPTY_VALUE = "—";
 export const TIME_ZONE = "America/Sao_Paulo";
 export const MINUS_SIGN = "−";
+export const TOO_LARGE_VALUE_TEXT = "Valor muito grande";
 
 const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const CPF_LENGTH = 11;
@@ -23,6 +24,10 @@ function assertInteger(value: number, what: string): void {
   }
 }
 
+export function isBeyondSafeInteger(value: number): boolean {
+  return Math.abs(value) > Number.MAX_SAFE_INTEGER;
+}
+
 export function decimalString(value: number, scale: number): `${number}` {
   assertInteger(value, "value");
   const divisor = 10 ** scale;
@@ -35,6 +40,7 @@ export function decimalString(value: number, scale: number): `${number}` {
 
 export function formatMoney(cents: number | null | undefined): string {
   if (cents == null) return EMPTY_VALUE;
+  if (isBeyondSafeInteger(cents)) return TOO_LARGE_VALUE_TEXT;
   assertInteger(cents, "cents");
   const formatted = currencyFormat.format(decimalString(cents, 2));
   return cents < 0 ? `${MINUS_SIGN}${formatted}` : formatted;
@@ -82,6 +88,18 @@ export function formatDateTime(value: string | null | undefined): string {
 
 export function formatDateTimeText(value: string | null | undefined): string {
   return formatInstant(value, "dd/MM/yyyy 'às' HH:mm");
+}
+
+export function formatDateTimeSeconds(value: string | null | undefined): string {
+  return formatInstant(value, "dd/MM/yyyy HH:mm:ss");
+}
+
+export function formatCalendarPeriod(
+  startsOn: string | null | undefined,
+  endsOn: string | null | undefined,
+): string {
+  if (startsOn == null || endsOn == null) return EMPTY_VALUE;
+  return `${formatCalendarDate(startsOn)} a ${formatCalendarDate(endsOn)}`;
 }
 
 export function formatCalendarDate(value: string | null | undefined): string {

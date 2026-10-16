@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -58,6 +58,7 @@ export function FilterBar<TValues extends object>({
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(values);
+  const filtersButton = useRef<HTMLButtonElement>(null);
   const inSheet = !isDesktop && filterCount >= SHEET_FROM && renderFilters;
 
   const clearButton = isFiltered ? (
@@ -75,13 +76,28 @@ export function FilterBar<TValues extends object>({
       <div className="flex flex-col gap-3">
         {search}
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" onClick={openSheet}>
+          <Button
+            ref={filtersButton}
+            type="button"
+            variant="outline"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            onClick={openSheet}
+          >
             {filtersButtonText(activeCount)}
           </Button>
           {clearButton}
         </div>
         <Sheet open={open} onOpenChange={setOpen}>
-          <SheetContent side="bottom" className="max-h-svh">
+          <SheetContent
+            side="bottom"
+            className="max-h-svh"
+            onCloseAutoFocus={(event) => {
+              if (!filtersButton.current) return;
+              event.preventDefault();
+              filtersButton.current.focus();
+            }}
+          >
             <SheetHeader>
               <SheetTitle>{FILTERS_LABEL}</SheetTitle>
               <SheetDescription className="sr-only">{FILTERS_DESCRIPTION}</SheetDescription>

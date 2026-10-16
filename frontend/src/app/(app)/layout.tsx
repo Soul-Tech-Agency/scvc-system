@@ -1,7 +1,11 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
-import { AccountShell } from "@/components/shared/account-shell";
+import { AccountShell, ShellLoading } from "@/components/shared/account-shell";
 
 export default function AppLayout({ children }: { children: ReactNode }) {
-  return <AccountShell>{children}</AccountShell>;
+  return (
+    <Suspense fallback={<ShellLoading />}>
+      <AccountShell>{children}</AccountShell>
+    </Suspense>
+  );
 }

@@ -40,7 +40,10 @@ export type ConfirmDialogProps = {
   confirmTextLabel?: string;
   onConfirm: () => unknown;
   codes?: readonly string[];
+  codeHints?: Partial<Record<string, ReactNode>>;
   blockingCodes?: Partial<Record<string, ReactNode>>;
+  notice?: ReactNode;
+  onError?: (error: unknown) => void;
   onCloseAutoFocus?: (event: Event) => void;
 };
 
@@ -61,7 +64,10 @@ export function ConfirmDialog({
   confirmTextLabel,
   onConfirm,
   codes = [],
+  codeHints,
   blockingCodes,
+  notice,
+  onError,
   onCloseAutoFocus,
 }: ConfirmDialogProps) {
   const confirmButton = useRef<HTMLButtonElement>(null);
@@ -69,6 +75,7 @@ export function ConfirmDialog({
   const inputId = useId();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hint, setHint] = useState<ReactNode>(null);
   const [blocked, setBlocked] = useState<{ hint: ReactNode } | null>(null);
   const [typed, setTyped] = useState("");
   const [wasOpen, setWasOpen] = useState(open);
@@ -78,6 +85,7 @@ export function ConfirmDialog({
     setWasOpen(open);
     if (open) {
       setError(null);
+      setHint(null);
       setBlocked(null);
       setTyped("");
       setPending(false);
@@ -110,6 +118,7 @@ export function ConfirmDialog({
   const confirm = async () => {
     if (pending || !matches) return;
     setError(null);
+    setHint(null);
     setPending(true);
     try {
       await onConfirm();
@@ -118,11 +127,13 @@ export function ConfirmDialog({
     } catch (failure) {
       setPending(false);
       setFailures((count) => count + 1);
+      onError?.(failure);
       if (isApiError(failure) && blockingCodes && failure.code in blockingCodes) {
         setError(failure.message);
         setBlocked({ hint: blockingCodes[failure.code] });
       } else if (isApiError(failure) && codes.includes(failure.code)) {
         setError(failure.message);
+        setHint(codeHints?.[failure.code] ?? null);
       } else if (!isHandledByTheShell(failure)) {
         notify.error(errorMessage(failure));
       }
@@ -165,12 +176,14 @@ export function ConfirmDialog({
             />
           </Field>
         ) : null}
+        {notice}
         {error ? (
           <Alert variant="destructive" role="alert">
             <CircleAlert aria-hidden="true" />
             <AlertDescription>
               <p>{error}</p>
               {blocked?.hint ? <p>{blocked.hint}</p> : null}
+              {hint ? <p>{hint}</p> : null}
             </AlertDescription>
           </Alert>
         ) : null}

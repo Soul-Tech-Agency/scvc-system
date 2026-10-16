@@ -35,6 +35,7 @@ export type DateInputProps = Omit<
 > & {
   value: string;
   onChange: (value: string) => void;
+  calendarLabel?: string;
 };
 
 function toLocalDate(date: string): Date {
@@ -51,6 +52,7 @@ export function DateInput({
   onChange,
   className,
   disabled,
+  calendarLabel = OPEN_CALENDAR_LABEL,
   ref,
   ...props
 }: DateInputProps) {
@@ -76,7 +78,7 @@ export function DateInput({
   const calendarButton = (
     <InputGroupButton
       size="icon-sm"
-      aria-label={OPEN_CALENDAR_LABEL}
+      aria-label={calendarLabel}
       disabled={disabled}
       className="max-md:size-11"
       onPointerEnter={() => setHint(true)}
@@ -111,7 +113,7 @@ export function DateInput({
                 <TooltipTrigger asChild>
                   <PopoverTrigger asChild>{calendarButton}</PopoverTrigger>
                 </TooltipTrigger>
-                <TooltipContent>{OPEN_CALENDAR_LABEL}</TooltipContent>
+                <TooltipContent>{calendarLabel}</TooltipContent>
               </Tooltip>
             </TooltipProvider>
           ) : (

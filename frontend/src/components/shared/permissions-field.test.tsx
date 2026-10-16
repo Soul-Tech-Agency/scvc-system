@@ -131,6 +131,24 @@ describe("PermissionsField", () => {
     );
   });
 
+  it("shows the screen's description under the matrix and describes the group by it", () => {
+    renderWithProviders(
+      <Controlled
+        description="A chave pode fazer só o que estiver marcado."
+        error="Escolha ao menos uma permissão."
+      />,
+    );
+
+    const group = screen.getByRole("group", { name: "Permissões" });
+    expect(group).toHaveAccessibleDescription(
+      "Escolha ao menos uma permissão. A chave pode fazer só o que estiver marcado.",
+    );
+    const description = screen.getByText("A chave pode fazer só o que estiver marcado.");
+    expect(within(group).getByRole("table").compareDocumentPosition(description)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
   it("shows a block per resource on a phone", async () => {
     setViewportWidth(360);
     renderWithProviders(<Controlled />);

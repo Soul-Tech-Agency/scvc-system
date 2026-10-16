@@ -73,6 +73,7 @@ export type PermissionsFieldProps = {
   disabled?: boolean;
   error?: string;
   legend?: string;
+  description?: ReactNode;
   ref?: Ref<PermissionsFieldHandle>;
 };
 
@@ -89,6 +90,7 @@ export function PermissionsField({
   disabled = false,
   error,
   legend = PERMISSIONS_LEGEND,
+  description,
   ref,
 }: PermissionsFieldProps) {
   const id = useId();
@@ -109,6 +111,7 @@ export function PermissionsField({
   const helpId = `${id}-help`;
   const titleId = `${id}-title`;
   const errorId = `${id}-error`;
+  const descriptionId = `${id}-description`;
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const rows = permissionRows(catalog, excludeResources);
   const selected = new Set(value);
@@ -177,7 +180,11 @@ export function PermissionsField({
     );
   };
 
-  const describedBy = [error ? errorId : null, limited ? helpId : null]
+  const describedBy = [
+    error ? errorId : null,
+    description ? descriptionId : null,
+    limited ? helpId : null,
+  ]
     .filter(Boolean)
     .join(" ");
 
@@ -307,6 +314,9 @@ export function PermissionsField({
           })}
         </div>
       )}
+      {description ? (
+        <FieldDescription id={descriptionId}>{description}</FieldDescription>
+      ) : null}
       {error ? <FieldErrorMessage id={errorId} message={error} /> : null}
       {limited ? <FieldDescription id={helpId}>{NOT_GRANTABLE_HELP}</FieldDescription> : null}
     </FieldSet>

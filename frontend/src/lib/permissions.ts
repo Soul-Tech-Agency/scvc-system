@@ -1,3 +1,5 @@
+import type { CompanyKind } from "@/lib/navigation";
+
 export type MemberRole = "owner" | "restricted";
 
 export type Membership = {
@@ -97,4 +99,89 @@ export function permissionCode(
   action: PermissionAction,
 ): string {
   return `${resource}:${action}`;
+}
+
+export function permissionLines(permissions: readonly string[]): string[] {
+  const byResource = new Map<string, PermissionAction[]>();
+  for (const code of permissions) {
+    const parsed = parsePermission(code);
+    if (!parsed) continue;
+    byResource.set(parsed.resource, [...(byResource.get(parsed.resource) ?? []), parsed.action]);
+  }
+  return [...byResource.entries()].map(
+    ([resource, actions]) =>
+      `${resourceLabel(resource)}: ${actions.map((action) => actionLabel(resource, action)).join(", ")}`,
+  );
+}
+
+export type AppModule =
+  | "party"
+  | "auth"
+  | "audit"
+  | "inventory"
+  | "weighing"
+  | "finance"
+  | "fiscal";
+
+export const MODULE_KINDS: Readonly<Record<AppModule, readonly CompanyKind[]>> = {
+  party: ["farm", "grain_merchant"],
+  auth: ["farm", "grain_merchant"],
+  audit: ["farm", "grain_merchant"],
+  inventory: ["farm", "grain_merchant"],
+  weighing: ["grain_merchant"],
+  finance: ["farm", "grain_merchant"],
+  fiscal: ["farm", "grain_merchant"],
+};
+
+export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
+  company: "party",
+  member: "party",
+  partner: "party",
+  integration_key: "auth",
+  product: "inventory",
+  harvest: "inventory",
+  movement: "inventory",
+  stock_balance: "inventory",
+  request_record: "audit",
+  change_record: "audit",
+  scale: "weighing",
+  ticket: "weighing",
+  participant_alias: "weighing",
+  product_alias: "weighing",
+  discount_alias: "weighing",
+  account: "finance",
+  transaction: "finance",
+  title: "finance",
+  settlement: "finance",
+  contract: "finance",
+  fixation: "finance",
+  contract_link: "finance",
+  purchase: "finance",
+  sale: "finance",
+  board_price: "finance",
+  freight: "finance",
+  withdrawal: "finance",
+  input_purchase: "finance",
+  category: "finance",
+  finance_report: "finance",
+  invoice: "fiscal",
+  tax_rule: "fiscal",
+  tax_profile: "fiscal",
+  partner_tax_profile: "fiscal",
+  product_tax: "fiscal",
+};
+
+export function servesKind(resource: string, kind: CompanyKind): boolean {
+  const owner = RESOURCE_MODULES[resource];
+  return owner === undefined || MODULE_KINDS[owner].includes(kind);
+}
+
+export function permissionsForKind(
+  catalog: readonly string[],
+  kind: CompanyKind,
+): string[] {
+  return catalog.filter((code) => {
+    const parsed = parsePermission(code);
+    return parsed === null || servesKind(parsed.resource, kind);
+  });
 }

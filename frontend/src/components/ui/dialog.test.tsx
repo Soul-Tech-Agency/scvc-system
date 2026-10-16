@@ -18,4 +18,33 @@ describe("Dialog", () => {
     expect(close.className).toContain("size-11");
     expect(screen.queryByText("Close")).not.toBeInTheDocument();
   });
+
+  it("breaks a long name without spaces inside the title instead of overflowing", () => {
+    const name = "A".repeat(200);
+    render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>{name}</DialogTitle>
+          <DialogDescription>Copie a chave agora.</DialogDescription>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    expect(screen.getByRole("heading", { name })).toHaveClass("wrap-anywhere");
+  });
+
+  it("breaks a long name without spaces inside the description instead of overflowing", () => {
+    const description = `Copie a chave ${"E".repeat(200)} agora.`;
+    render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>Nova chave</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    expect(screen.getByRole("dialog", { name: "Nova chave" })).toHaveAccessibleDescription(description);
+    expect(screen.getByText(description)).toHaveClass("wrap-anywhere");
+  });
 });

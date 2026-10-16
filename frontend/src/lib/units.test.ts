@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { TOO_LARGE_VALUE_TEXT } from "./formatters";
 import {
   formatQuantity,
   gramsToSacaHundredths,
+  isQuantityTooLarge,
   parseQuantity,
+  productUnitSymbol,
   quantityDecimalsMessage,
   quantityInputText,
 } from "./units";
@@ -229,5 +232,49 @@ describe("quantityInputText", () => {
       expect(parsed.status).toBe("ok");
       if (parsed.status === "ok") expect(quantityInputText(parsed.value, "sc")).toBe(text);
     }
+  });
+});
+
+describe("productUnitSymbol", () => {
+  it("names the unit of a product as the screens show it", () => {
+    expect(productUnitSymbol("kilogram")).toBe("kg");
+    expect(productUnitSymbol("liter")).toBe("L");
+    expect(productUnitSymbol("unit")).toBe("un");
+  });
+
+  it("has no symbol for an unknown or absent unit", () => {
+    expect(productUnitSymbol("toString")).toBeNull();
+    expect(productUnitSymbol("ton")).toBeNull();
+    expect(productUnitSymbol(null)).toBeNull();
+  });
+});
+
+describe("quantities beyond what the browser keeps exact", () => {
+  const LARGEST_BIGINT = Number("9223372036854775807");
+
+  it("never throws for a sum the API capped at the largest 64-bit integer", () => {
+    for (const unit of ["kg", "L", "sc", "un"] as const) {
+      expect(formatQuantity(LARGEST_BIGINT, unit)).toBe(TOO_LARGE_VALUE_TEXT);
+      expect(formatQuantity(-LARGEST_BIGINT, unit)).toBe(TOO_LARGE_VALUE_TEXT);
+    }
+    expect(formatQuantity(LARGEST_BIGINT, "sc", { base: "kg" })).toBe(TOO_LARGE_VALUE_TEXT);
+  });
+
+  it("refuses kilograms whose grams the browser can not keep exact", () => {
+    const kilograms = Math.floor(Number.MAX_SAFE_INTEGER / 1_000) + 1;
+    expect(isQuantityTooLarge(kilograms, { base: "kg" })).toBe(true);
+    expect(isQuantityTooLarge(kilograms)).toBe(false);
+    expect(formatQuantity(kilograms, "kg", { base: "kg" })).toBe(TOO_LARGE_VALUE_TEXT);
+    expect(formatQuantity(kilograms - 1, "kg", { base: "kg" })).toBe(`9.007.199.254.740${NBSP}kg`);
+  });
+
+  it("still formats the largest safe integer", () => {
+    expect(formatQuantity(Number.MAX_SAFE_INTEGER, "un")).toBe(`9.007.199.254.740.991${NBSP}un`);
+    expect(formatQuantity(Number.MAX_SAFE_INTEGER, "kg")).toBe(`9.007.199.254.740,991${NBSP}kg`);
+  });
+
+  it("keeps refusing what is not whole and a unit the base does not allow", () => {
+    expect(() => formatQuantity(Number.NaN, "kg")).toThrow(TypeError);
+    expect(() => formatQuantity(LARGEST_BIGINT, "L", { base: "kg" })).toThrow(RangeError);
   });
 });

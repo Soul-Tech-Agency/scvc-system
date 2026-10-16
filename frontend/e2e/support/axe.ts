@@ -26,8 +26,13 @@ export async function waitForAnimations(page: Page): Promise<void> {
     .toBe(0);
 }
 
+async function scrollToTop(page: Page): Promise<void> {
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
 export async function wcagViolations(page: Page, { exclude = [] }: { exclude?: string[] } = {}) {
   await waitForAnimations(page);
+  await scrollToTop(page);
   const builder = new AxeBuilder({ page }).withTags(WCAG_TAGS);
   for (const selector of exclude) builder.exclude(selector);
   const results = await builder.analyze();
@@ -46,6 +51,7 @@ export async function wcagViolationsWhileSelectIsOpen(
   { exclude = [] }: { exclude?: string[] } = {},
 ) {
   await waitForAnimations(page);
+  await scrollToTop(page);
   const builder = new AxeBuilder({ page }).withTags(WCAG_TAGS).disableRules(["aria-hidden-focus"]);
   for (const selector of exclude) builder.exclude(selector);
   const results = await builder.analyze();

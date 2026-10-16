@@ -13,6 +13,7 @@ import { useState } from "react";
 
 import { AsyncCombobox, type ComboboxOption } from "@/components/shared/async-combobox";
 import { CodeInput } from "@/components/shared/code-input";
+import { OptionCombobox } from "@/components/shared/option-combobox";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { PermissionsField } from "@/components/shared/permissions-field";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -192,6 +193,31 @@ function ProductPicker() {
   );
 }
 
+const CROPS = [
+  { value: "soy", label: "Soja" },
+  { value: "corn", label: "Milho" },
+  { value: "coffee", label: "Café" },
+  { value: "wheat", label: "Trigo" },
+];
+
+function CropFilter() {
+  const [value, setValue] = useState<string | null>(null);
+  return (
+    <OptionCombobox
+      variant="filter"
+      label="Cultura"
+      allLabel="Todas"
+      allOptionLabel="Todas as culturas"
+      searchLabel="Buscar cultura"
+      emptyText="Nenhuma cultura encontrada."
+      countText={(count) => (count === 1 ? "1 cultura" : `${count} culturas`)}
+      options={CROPS}
+      value={value}
+      onChange={setValue}
+    />
+  );
+}
+
 function Badges() {
   return (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -242,6 +268,7 @@ function Fixture() {
       <Confirmations />
       <ContactChange />
       <ProductPicker />
+      <CropFilter />
       <Badges />
       <div data-fixture="permissions">
         <LimitedPermissions />

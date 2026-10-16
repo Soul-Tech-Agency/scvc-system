@@ -47,7 +47,7 @@ describe("AppShell with the keyboard", () => {
     const user = userEvent.setup();
 
     const order: string[] = [];
-    for (let step = 0; step < 8; step += 1) {
+    for (let step = 0; step < 14; step += 1) {
       await user.tab();
       const focused = document.activeElement;
       order.push(
@@ -57,10 +57,16 @@ describe("AppShell with the keyboard", () => {
 
     expect(order).toEqual([
       "Ir para o conteúdo",
+      "Saldos",
+      "Movimentos",
+      "Produtos",
+      "Safras",
       "Parceiros",
       "Dados da companhia",
       "Membros",
       "Chaves de integração",
+      "Alterações",
+      "Requisições",
       "Abrir ou fechar o menu",
       "Cerealista Boa Safra",
       "Luan",
@@ -126,7 +132,7 @@ describe("AppShell with the keyboard", () => {
     await user.tab();
     await user.tab();
 
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Parceiros");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Saldos");
   });
 
   it("shows no sidebar item as current outside the company pages", () => {

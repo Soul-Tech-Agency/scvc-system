@@ -255,6 +255,32 @@ test.describe("TwoStepDialog", () => {
 });
 
 test.describe("AsyncCombobox", () => {
+  test("never lets fast keys choose an option of the older list that does not match what was typed", async ({ page }) => {
+    await open(page);
+    const trigger = page.getByRole("combobox", { name: "Produto", exact: true });
+    await trigger.click();
+    await expect(page.getByRole("option")).toHaveCount(20);
+
+    await page.keyboard.type("Produto 9");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+
+    await expect(trigger).toHaveText("Produto 9");
+  });
+
+  test("filters options listed on the page on each keystroke, so fast keys choose what was typed", async ({ page }) => {
+    await open(page);
+    await page.getByRole("combobox", { name: "Cultura: Todas" }).click();
+    await expect(page.getByRole("option")).toHaveCount(5);
+
+    await page.keyboard.type("mi");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+
+    await expect(page.getByRole("combobox", { name: "Cultura: Milho" })).toBeVisible();
+  });
+
   test("opens with the keyboard on the search box, filters, announces the count, chooses with Enter, and returns the focus", async ({ page }) => {
     test.skip(isPhone(page), "the phone opens a sheet; see the phone test");
     await open(page);
@@ -270,7 +296,7 @@ test.describe("AsyncCombobox", () => {
     await expect(page.getByRole("option")).toHaveCount(7);
     await expect(page.locator("[aria-live='polite']").filter({ hasText: "7 produtos" })).toHaveCount(1);
     await expect(page.getByText("Digite para encontrar outros.")).toHaveCount(0);
-    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("option", { name: /^Produto 2 / })).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Enter");
 
     await expect(trigger).toHaveText("Produto 2");

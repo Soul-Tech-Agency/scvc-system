@@ -281,6 +281,119 @@ function trimmed(value: string): string {
   return value.trim();
 }
 
+export const ADDRESS_MESSAGES = {
+  zip: CEP_MESSAGES.required,
+  zipInvalid: CEP_MESSAGES.invalid,
+  street: "Informe a rua.",
+  number: "Informe o número. Use S/N se não houver.",
+  district: "Informe o bairro.",
+  state: "Escolha a UF.",
+  city: "Informe o município.",
+  cityCode: "Informe o código IBGE do município.",
+  cityCodeInvalid: "Código IBGE inválido. Use 7 números.",
+};
+
+export type AddressFormValues = {
+  zip: string;
+  street: string;
+  number: string;
+  complement: string;
+  district: string;
+  state: string;
+  city: string;
+  city_code: string;
+};
+
+export type AddressValue = {
+  zip: string;
+  street: string;
+  number: string;
+  complement: string | null;
+  district: string;
+  state: string;
+  city: string;
+  city_code: string;
+};
+
+export const EMPTY_ADDRESS: AddressFormValues = {
+  zip: "",
+  street: "",
+  number: "",
+  complement: "",
+  district: "",
+  state: "",
+  city: "",
+  city_code: "",
+};
+
+const CITY_CODE = /^\d{7}$/;
+
+export function addressFormValues(address: AddressValue | null | undefined): AddressFormValues {
+  if (!address) return EMPTY_ADDRESS;
+  return { ...address, complement: address.complement ?? "" };
+}
+
+function addressValue(raw: AddressFormValues): AddressValue {
+  return {
+    zip: normalizeCep(raw.zip),
+    street: raw.street.trim(),
+    number: raw.number.trim(),
+    complement: raw.complement.trim() || null,
+    district: raw.district.trim(),
+    state: raw.state,
+    city: raw.city.trim(),
+    city_code: raw.city_code.trim(),
+  };
+}
+
+function addressIssues(value: AddressValue): [keyof AddressFormValues, string][] {
+  const issues: [keyof AddressFormValues, string][] = [];
+  if (value.zip === "") issues.push(["zip", ADDRESS_MESSAGES.zip]);
+  else if (!isValidCep(value.zip)) issues.push(["zip", ADDRESS_MESSAGES.zipInvalid]);
+  if (value.street === "") issues.push(["street", ADDRESS_MESSAGES.street]);
+  if (value.number === "") issues.push(["number", ADDRESS_MESSAGES.number]);
+  if (value.district === "") issues.push(["district", ADDRESS_MESSAGES.district]);
+  if (value.state === "") issues.push(["state", ADDRESS_MESSAGES.state]);
+  if (value.city === "") issues.push(["city", ADDRESS_MESSAGES.city]);
+  if (value.city_code === "") issues.push(["city_code", ADDRESS_MESSAGES.cityCode]);
+  else if (!CITY_CODE.test(value.city_code)) {
+    issues.push(["city_code", ADDRESS_MESSAGES.cityCodeInvalid]);
+  }
+  return issues;
+}
+
+const addressInput = z.object({
+  zip: z.string(),
+  street: z.string(),
+  number: z.string(),
+  complement: z.string(),
+  district: z.string(),
+  state: z.string(),
+  city: z.string(),
+  city_code: z.string(),
+});
+
+function addressTransform(optional: boolean) {
+  return (raw: AddressFormValues, context: z.RefinementCtx): AddressValue | null => {
+    const value = addressValue(raw);
+    const filled = Object.values(value).some((each) => each !== null && each !== "");
+    if (!filled && optional) return null;
+    const issues = addressIssues(value);
+    for (const [field, message] of issues) {
+      context.addIssue({ code: "custom", message, path: [field], input: raw[field] });
+    }
+    return issues.length > 0 ? z.NEVER : value;
+  };
+}
+
+export function addressSchema() {
+  return addressInput.transform(addressTransform(false)).pipe(z.custom<AddressValue>());
+}
+
+export function optionalAddressSchema() {
+  return addressInput.transform(addressTransform(true)).pipe(z.custom<AddressValue | null>());
+}
+
 export function dateSchema({ requiredMessage = DATE_MESSAGES.required }: TextOptions = {}) {
   return textSchema(false, requiredMessage, trimmed, dateProblem).pipe(z.string());
 }

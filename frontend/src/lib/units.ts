@@ -1,4 +1,10 @@
-import { EMPTY_VALUE, MINUS_SIGN, decimalString } from "@/lib/formatters";
+import {
+  EMPTY_VALUE,
+  MINUS_SIGN,
+  TOO_LARGE_VALUE_TEXT,
+  decimalString,
+  isBeyondSafeInteger,
+} from "@/lib/formatters";
 import { splitDecimalText } from "@/lib/number-text";
 
 export type QuantityUnit = "kg" | "L" | "sc" | "un";
@@ -57,6 +63,10 @@ function toSmallest(amount: number, base: QuantityBase | undefined): number {
   return base === "kg" ? amount * GRAMS_PER_KG : amount;
 }
 
+export function isQuantityTooLarge(amount: number, { base }: QuantityOptions = {}): boolean {
+  return isBeyondSafeInteger(amount) || isBeyondSafeInteger(toSmallest(amount, base));
+}
+
 export function gramsToSacaHundredths(grams: number): number {
   assertInteger(grams, "grams");
   const scaled = Math.abs(grams) * 100;
@@ -84,8 +94,9 @@ export function formatQuantity(
   { base }: QuantityOptions = {},
 ): string {
   if (amount == null) return EMPTY_VALUE;
-  assertInteger(amount, "amount");
   assertBase(unit, base);
+  if (isQuantityTooLarge(amount, { base })) return TOO_LARGE_VALUE_TEXT;
+  assertInteger(amount, "amount");
   const smallest = toSmallest(amount, base);
   const number = formatNumber(smallest, unit);
   const isNegative =
@@ -169,3 +180,19 @@ export function quantityDecimalsMessage(
 }
 
 export const QUANTITY_TOO_LARGE_MESSAGE = "Quantidade grande demais. Confira o número.";
+
+export type ProductUnit = "kilogram" | "liter" | "unit";
+
+export const PRODUCT_UNIT_SYMBOLS: Readonly<Record<ProductUnit, QuantityUnit>> = {
+  kilogram: "kg",
+  liter: "L",
+  unit: "un",
+};
+
+export function isProductUnit(value: string): value is ProductUnit {
+  return Object.hasOwn(PRODUCT_UNIT_SYMBOLS, value);
+}
+
+export function productUnitSymbol(unit: string | null | undefined): QuantityUnit | null {
+  return unit && isProductUnit(unit) ? PRODUCT_UNIT_SYMBOLS[unit] : null;
+}
