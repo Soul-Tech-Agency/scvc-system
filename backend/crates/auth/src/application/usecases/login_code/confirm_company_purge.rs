@@ -198,7 +198,7 @@ mod tests {
 
     fn assert_too_many_attempts(result: Result<ConfirmCompanyPurgeResponse, UseCaseError>) {
         match result {
-            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+            Err(UseCaseError::RateLimited { code, message }) => {
                 assert_eq!(code, "too_many_attempts");
                 assert_eq!(message, "Muitas tentativas. Tente de novo mais tarde.");
             }
@@ -998,10 +998,10 @@ mod tests {
         let mut capped = 0;
         for result in results {
             match result {
-                Err(UseCaseError::Domain(DomainError::Rule {
+                Err(UseCaseError::RateLimited {
                     code: "too_many_attempts",
                     ..
-                })) => capped += 1,
+                }) => capped += 1,
                 other => assert_invalid_code(other),
             }
         }

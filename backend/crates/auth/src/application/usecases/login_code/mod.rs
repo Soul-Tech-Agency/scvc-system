@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry, LoginCodeRequested};
 use shared_kernel::value_objects::{Channel, LoginCodePurpose};
-use shared_kernel::{Caller, DomainError, UseCaseError};
+use shared_kernel::{Caller, UseCaseError};
 use uuid::Uuid;
 
 use super::random_code;
@@ -27,11 +27,10 @@ pub struct IssuedCode {
 }
 
 pub fn too_many_attempts() -> UseCaseError {
-    DomainError::Rule {
+    UseCaseError::RateLimited {
         code: "too_many_attempts",
         message: "Muitas tentativas. Tente de novo mais tarde.".to_string(),
     }
-    .into()
 }
 
 async fn without_code(repository: &dyn LoginCodeRepository, user_id: Uuid) -> UseCaseError {
@@ -142,13 +141,13 @@ mod tests {
     }
 
     #[test]
-    fn too_many_attempts_is_a_rule_with_a_pt_br_message() {
+    fn too_many_attempts_is_rate_limited_with_a_pt_br_message() {
         match too_many_attempts() {
-            UseCaseError::Domain(DomainError::Rule { code, message }) => {
+            UseCaseError::RateLimited { code, message } => {
                 assert_eq!(code, "too_many_attempts");
                 assert_eq!(message, "Muitas tentativas. Tente de novo mais tarde.");
             }
-            other => panic!("expected a rule, got {other:?}"),
+            other => panic!("expected a rate limit, got {other:?}"),
         }
     }
 

@@ -2550,9 +2550,9 @@ mod tests {
         let contact = confirm_contact(&app, user.id, "nova@example.com", "123456").await;
         let fresh_login = login(&app, "ana@example.com", "123456").await;
 
-        assert_eq!(purge.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(purge.status, StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(purge.body, too_many_attempts_body());
-        assert_eq!(contact.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(contact.status, StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(contact.body, too_many_attempts_body());
         assert_eq!(fresh_login.body, invalid_code_body());
         assert!(fresh_login.cookie.is_none());
@@ -2701,7 +2701,7 @@ mod tests {
 
         let reply = confirm_contact(&app, user.id, "nova@example.com", &code).await;
 
-        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(reply.body, too_many_attempts_body());
         assert_eq!(confirmed_events(&pool).await, 0);
         let (attempts, used_at): (i16, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
@@ -2808,7 +2808,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(inbox, 3);
-        assert_eq!(not_sent.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(not_sent.status, StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(not_sent.body, too_many_attempts_body());
         assert_eq!(sent_before.status, StatusCode::OK, "{}", sent_before.body);
     }

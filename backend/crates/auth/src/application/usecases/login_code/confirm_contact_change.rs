@@ -231,7 +231,7 @@ mod tests {
 
     fn assert_too_many_attempts(result: Result<ConfirmContactChangeResponse, UseCaseError>) {
         match result {
-            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+            Err(UseCaseError::RateLimited { code, message }) => {
                 assert_eq!(code, "too_many_attempts");
                 assert_eq!(message, "Muitas tentativas. Tente de novo mais tarde.");
             }

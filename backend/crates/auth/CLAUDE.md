@@ -214,10 +214,10 @@ The codes this module answers besides the kernel's (see Errors in `backend/CLAUD
 | Code | Status | Message | When |
 |---|---|---|---|
 | `invalid_code` | 422 | Código incorreto ou vencido. Confira os números ou peça um novo código. | `POST /auth/sessions` with a wrong, expired, used, or replaced code, a code of another purpose, or a contact without an account (see Security rules); `POST /auth/contact-changes` with a wrong, expired, used, or replaced `ContactChange` code, or a contact other than the one the user's newest `ContactChange` code went to; `POST /auth/company-purge-confirmations` with a wrong, expired, used, or replaced `CompanyPurge` code, or a request for which the user has no `CompanyPurge` code |
-| `too_many_attempts` | 429 (422 until the kernel's 429 error exists) | Muitas tentativas. Tente de novo mais tarde. | `POST /auth/contact-changes` and `POST /auth/company-purge-confirmations` while the user has 20 wrong tries in the last 24 hours, or 20 codes in the last 24 hours and no code to check (see Security rules); never on `POST /auth/sessions`, which answers `invalid_code` |
+| `too_many_attempts` | 429 | Muitas tentativas. Tente de novo mais tarde. | `POST /auth/contact-changes` and `POST /auth/company-purge-confirmations` while the user has 20 wrong tries in the last 24 hours, or 20 codes in the last 24 hours and no code to check (see Security rules); never on `POST /auth/sessions`, which answers `invalid_code` |
 | `integration_key_name_in_use` | 409 | Já existe uma chave de integração com este nome nesta companhia. | integration key `register` or `update` with the name of another key of the company, not revoked |
 
-- Until `shared_kernel` has an error that answers 429 with a module's code, `too_many_attempts` goes out as a `DomainError::Rule`, so with status 422, the same code, and the same message.
+- `too_many_attempts` is the kernel's `UseCaseError::RateLimited`, so it answers 429 with its own code, unlike the 429 `too_many_requests` of `app`'s limit per IP.
 - The 409 answers carry no `field`. Two requests at the same time can still get the kernel's generic 409 `conflict` from the database's unique index.
 - A `Restricted` member breaking the rules for a key's permissions gets 403 `forbidden`.
 
