@@ -1,0 +1,643 @@
+"use client";
+
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  Ban,
+  CheckCircle2,
+  ChevronDown,
+  FlaskConical,
+  Hourglass,
+  OctagonX,
+  TriangleAlert,
+  XCircle,
+} from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useRef, useState, type ReactNode } from "react";
+
+import { DocumentTitle } from "@/components/shared/document-title";
+import { DownloadButton } from "@/components/shared/download-button";
+import { ErrorAlert } from "@/components/shared/error-state";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { INVOICE_STATUS_BADGES } from "@/components/shared/invoice-badges";
+import { useInvoiceRefusalFix } from "@/components/shared/invoice-refusal-fix";
+import { NotFoundState } from "@/components/shared/not-found-state";
+import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
+import { PageHeader } from "@/components/shared/page-header";
+import { PendingButton } from "@/components/shared/pending-button";
+import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { errorMessage, isApiError, isHandledByTheShell, isTimeoutOrBusy } from "@/lib/api/api-error";
+import { formatCalendarDate, formatDateTime } from "@/lib/formatters";
+import { notify } from "@/lib/notify";
+import {
+  downloadInvoiceFile,
+  invoiceKeys,
+  issueStatusOf,
+  type Invoice,
+  type InvoiceIssueStatus,
+} from "@/lib/records/invoices";
+import { FISCAL_PROFILE_PATH } from "@/lib/routes";
+import { useMediaQuery } from "@/lib/use-media-query";
+
+import { useInvoice, useRetryInvoice } from "../api/invoices";
+import { useSaleBuyer } from "../api/operations";
+import { answerText, latestAnswerWith, refusedCancellation } from "../lib/invoice-answers";
+import {
+  counterpartyOf,
+  hasDanfe,
+  hasReceivedPdf,
+  hasReceivedXml,
+  hasXml,
+  invoiceHref,
+  invoiceTitle,
+  isIssued,
+} from "../lib/invoice-view";
+import { OPERATION_SEE_LABELS } from "../lib/labels";
+import { isForbidden, isNotFound } from "../lib/page-errors";
+import { CancelInvoiceDialog } from "./cancel-invoice-dialog";
+import { InvoiceDirectionBadge, InvoiceSituation } from "./fiscal-badges";
+import { useInvoiceDownloads } from "./invoice-actions";
+import { InvoiceFacts, InvoiceFiles, SefazAnswers } from "./invoice-details";
+import { useOperationTarget } from "./operation-link";
+import { AlertButton, ErrorNotice, REFRESH_LABEL, SectionHeading } from "./page-parts";
+import { RemoveInvoiceDialog } from "./remove-invoice-dialog";
+import { StatusBlock } from "./status-block";
+import { TextLink } from "./text-link";
+
+const LIST_PATH = "/fiscal/notas";
+const TRAIL = [{ label: "Notas", href: LIST_PATH }] as const;
+
+export const INVOICE_TEXTS = {
+  more: "Mais ações",
+  retry: "Reenviar nota",
+  retrying: "Reenviando…",
+  danfe: "Baixar DANFE (PDF)",
+  xml: "Baixar XML",
+  pdf: "Baixar PDF",
+  cancel: "Cancelar nota",
+  edit: "Editar",
+  remove: "Remover nota",
+  history: "Ver histórico",
+  historyLink: "Ver o histórico desta nota",
+  howToFix: "Como corrigir",
+  sefaz: "A SEFAZ",
+  received: "Nota recebida: a companhia guarda os arquivos e os dados.",
+  homologation: "Nota de teste: foi emitida em homologação e não tem valor fiscal.",
+  processing:
+    "A nota foi enviada e a SEFAZ ainda não respondeu. O sistema consulta a SEFAZ sozinho a cada 5 minutos.",
+  whereToFix: "Onde corrigir:",
+  authorizedToast: "Nota autorizada.",
+  resentToast: "Nota reenviada. Aguardando a SEFAZ.",
+  refusedAgain: "A SEFAZ recusou a nota de novo.",
+  unknown: "Não sabemos se a nota foi enviada. Atualize a página antes de tentar de novo.",
+} as const;
+
+const HOW_TO_FIX: Readonly<Record<InvoiceIssueStatus | "received", string>> = {
+  processing: "Aguarde a resposta da SEFAZ. Se demorar, use Atualizar.",
+  authorized:
+    "Uma nota autorizada não muda. Se os dados estão errados, cancele a nota e emita outra pela venda. A SEFAZ só aceita o cancelamento dentro do prazo dela.",
+  rejected:
+    "Corrija o que a SEFAZ apontou, onde estiver o erro, e reenvie. A nota sai com o mesmo número, e a regra fiscal é escolhida de novo.",
+  denied: "Uma nota denegada não pode ser corrigida nem reenviada. Fale com o seu contador antes de emitir outra.",
+  canceled: "Nada a corrigir. A venda pode receber uma nova nota.",
+  received:
+    "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam: para trocar um arquivo, remova a nota e anexe de novo.",
+};
+
+type Refusal = { message: string; code: string };
+
+function InvoiceSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="flex flex-col gap-6">
+      <span className="sr-only">Carregando…</span>
+      <Skeleton className="h-28" />
+      <div className="flex flex-col gap-3">
+        {Array.from({ length: 6 }, (_, index) => (
+          <Skeleton key={index} className="h-6" />
+        ))}
+      </div>
+      <Skeleton className="h-32" />
+    </div>
+  );
+}
+
+function descriptionOf(invoice: Invoice): string {
+  const parts = [
+    invoice.series ? `Série ${invoice.series}` : null,
+    counterpartyOf(invoice).name,
+    formatCalendarDate(invoice.issued_on),
+  ];
+  return parts.filter(Boolean).join(" · ");
+}
+
+function useWhereToFix(buyerId: string | null): { label: string; href: string }[] {
+  const canReadPartners = useCan("partner:read");
+  const canReadRules = useCan("tax_rule:read");
+  const canReadProductTaxes = useCan("product_tax:read");
+  const isOwner = useIsOwner();
+  return [
+    ...(canReadPartners && buyerId ? [{ label: "Cadastro do cliente", href: `/parceiros/${buyerId}` }] : []),
+    ...(canReadRules ? [{ label: "Regras fiscais", href: "/fiscal/regras" }] : []),
+    ...(canReadProductTaxes ? [{ label: "Dados fiscais dos produtos", href: "/fiscal/produtos" }] : []),
+    ...(isOwner ? [{ label: "Perfil fiscal", href: FISCAL_PROFILE_PATH }] : []),
+  ];
+}
+
+function InvoiceDetail({ id }: { id: string }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const isPhone = !useMediaQuery("(min-width: 768px)", true);
+  const canCreate = useCan("invoice:create");
+  const canUpdate = useCan("invoice:update");
+  const canDelete = useCan("invoice:delete");
+  const canSeeHistory = useCan("change_record:read");
+  const { query, timedOut, restartWait } = useInvoice(id);
+  const invoice = query.data;
+  const retry = useRetryInvoice();
+  const operationTarget = useOperationTarget();
+  const statusHeading = useRef<HTMLHeadingElement>(null);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const [unknown, setUnknown] = useState(false);
+  const [conflict, setConflict] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const [canceling, setCanceling] = useState(false);
+  const canceledRef = useRef(false);
+  const cancelOpener = useRef<HTMLElement | null>(null);
+  const moreTrigger = useRef<HTMLButtonElement>(null);
+  const menuOpensDialog = useRef(false);
+  const [removing, setRemoving] = useState(false);
+  const [watched, setWatched] = useState<InvoiceIssueStatus | null>(null);
+  const status = invoice ? issueStatusOf(invoice) : null;
+  const saleId = invoice?.operation === "sale" ? invoice.operation_id : null;
+  const buyer = useSaleBuyer(saleId, { enabled: status === "rejected" });
+  const fixFor = useInvoiceRefusalFix(buyer.data ?? null, (href, text) => <TextLink href={href}>{text}</TextLink>);
+  const whereToFix = useWhereToFix(buyer.data?.id ?? null);
+  const downloads = useInvoiceDownloads({ id, access_key: invoice?.access_key ?? null });
+
+  if (invoice && status !== watched) {
+    setWatched(status);
+    if (watched === "processing" && status && status !== "processing") {
+      setAnnouncement(`Situação da nota: ${INVOICE_STATUS_BADGES[status].label}.`);
+    }
+  }
+
+  if (query.isPending) {
+    return (
+      <div className="mx-auto w-full max-w-3xl">
+        <PageHeader title="Nota" breadcrumb={<PageBreadcrumb trail={TRAIL} current="Nota" />} />
+        <InvoiceSkeleton />
+      </div>
+    );
+  }
+  if (isForbidden(query.error)) return <ForbiddenState />;
+  if (isNotFound(query.error)) return <NotFoundState listName="notas" listHref={LIST_PATH} />;
+  if (!invoice) {
+    return (
+      <div className="mx-auto w-full max-w-3xl">
+        <PageHeader title="Nota" breadcrumb={<PageBreadcrumb trail={TRAIL} current="Nota" />} />
+        <ErrorAlert message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
+      </div>
+    );
+  }
+
+  const issued = isIssued(invoice);
+  const title = invoiceTitle(invoice);
+  const target = operationTarget(invoice);
+
+  const openCancel = (opener: HTMLElement | null) => {
+    canceledRef.current = false;
+    cancelOpener.current = opener;
+    setCanceling(true);
+  };
+
+  const refresh = () => {
+    restartWait();
+    setConflict(null);
+    setUnknown(false);
+    setRefusal(null);
+    void query.refetch();
+  };
+
+  const runRetry = async () => {
+    if (retry.isPending) return;
+    setRefusal(null);
+    setUnknown(false);
+    setConflict(null);
+    try {
+      const next = await retry.mutateAsync(invoice.id);
+      restartWait();
+      const nextStatus = issueStatusOf(next);
+      if (nextStatus === "authorized") notify.success(INVOICE_TEXTS.authorizedToast);
+      else if (nextStatus === "processing") notify.success(INVOICE_TEXTS.resentToast);
+      else {
+        setAnnouncement(INVOICE_TEXTS.refusedAgain);
+        window.setTimeout(() => statusHeading.current?.focus(), 0);
+      }
+    } catch (error) {
+      if (isHandledByTheShell(error)) return;
+      if (!isApiError(error)) {
+        notify.error(errorMessage(error));
+        return;
+      }
+      if (isTimeoutOrBusy(error)) {
+        setUnknown(true);
+        notify.error(error.message);
+      } else if (error.status === 0 || error.status === 502 || error.status === 504) setUnknown(true);
+      else if (error.status === 409) setConflict(error.message);
+      else if (error.status === 422 || error.status === 404) setRefusal({ message: error.message, code: error.code });
+      else notify.error(error.message);
+    }
+  };
+
+  const retryButton = (className?: string) => (
+    <PendingButton
+      type="button"
+      pending={retry.isPending}
+      pendingLabel={INVOICE_TEXTS.retrying}
+      onClick={() => void runRetry()}
+      className={className}
+    >
+      {INVOICE_TEXTS.retry}
+    </PendingButton>
+  );
+  const refreshButton = (className?: string) => (
+    <Button type="button" variant="outline" onClick={refresh} className={className}>
+      {REFRESH_LABEL}
+    </Button>
+  );
+  const xmlButton = (variant: "default" | "outline" = "outline", className?: string) => (
+    <DownloadButton fetchFile={() => downloadInvoiceFile(invoice, "xml")} variant={variant} className={className}>
+      {INVOICE_TEXTS.xml}
+    </DownloadButton>
+  );
+  const danfeButton = (variant: "default" | "outline" = "outline", className?: string) => (
+    <DownloadButton fetchFile={() => downloadInvoiceFile(invoice, "pdf")} variant={variant} className={className}>
+      {INVOICE_TEXTS.danfe}
+    </DownloadButton>
+  );
+  const pdfButton = (className?: string) => (
+    <DownloadButton fetchFile={() => downloadInvoiceFile(invoice, "pdf")} className={className}>
+      {INVOICE_TEXTS.pdf}
+    </DownloadButton>
+  );
+
+  const wide = "max-sm:h-11 max-sm:w-full";
+  let primary: ReactNode = null;
+  let primaryKind: "danfe" | "xml" | "pdf" | null = null;
+  if (issued) {
+    if (status === "rejected" && canCreate && isPhone) primary = retryButton(wide);
+    else if (status === "processing" && isPhone) primary = refreshButton(wide);
+    else if (status === "authorized") {
+      primary = danfeButton("default", wide);
+      primaryKind = "danfe";
+    }
+  } else if (hasReceivedXml(invoice)) {
+    primary = xmlButton("outline", wide);
+    primaryKind = "xml";
+  } else if (hasReceivedPdf(invoice)) {
+    primary = pdfButton(wide);
+    primaryKind = "pdf";
+  }
+
+  const menuDownloads = [
+    ...(hasXml(invoice) && primaryKind !== "xml"
+      ? [{ label: INVOICE_TEXTS.xml, run: downloads.xml.download }]
+      : []),
+    ...(hasDanfe(invoice) && primaryKind !== "danfe"
+      ? [{ label: INVOICE_TEXTS.danfe, run: downloads.pdf.download }]
+      : []),
+    ...(hasReceivedPdf(invoice) && primaryKind === "xml"
+      ? [{ label: INVOICE_TEXTS.pdf, run: downloads.pdf.download }]
+      : []),
+  ];
+  const canCancel = issued && status === "authorized" && canUpdate;
+  const canEdit = !issued && canUpdate;
+  const canRemove = !issued && canDelete;
+  const hasEnd = canCancel || canEdit || canRemove;
+  const hasMenu = menuDownloads.length > 0 || Boolean(target?.href) || canSeeHistory || hasEnd;
+
+  const menu = hasMenu ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button ref={moreTrigger} type="button" variant="outline" className={wide}>
+          {INVOICE_TEXTS.more}
+          <ChevronDown aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="w-auto min-w-48"
+        onCloseAutoFocus={(event) => {
+          if (!menuOpensDialog.current) return;
+          menuOpensDialog.current = false;
+          event.preventDefault();
+        }}
+      >
+        {menuDownloads.map((item) => (
+          <DropdownMenuItem
+            key={item.label}
+            disabled={downloads.pending}
+            onSelect={() => void item.run()}
+            className="max-md:min-h-11"
+          >
+            {item.label}
+          </DropdownMenuItem>
+        ))}
+        {target?.href ? (
+          <DropdownMenuItem asChild className="max-md:min-h-11">
+            <Link href={target.href}>{OPERATION_SEE_LABELS[target.operation]}</Link>
+          </DropdownMenuItem>
+        ) : null}
+        {canSeeHistory ? (
+          <DropdownMenuItem asChild className="max-md:min-h-11">
+            <Link href={`/auditoria/alteracoes?entidade=invoice&registro=${invoice.id}`}>{INVOICE_TEXTS.history}</Link>
+          </DropdownMenuItem>
+        ) : null}
+        {hasEnd ? <DropdownMenuSeparator /> : null}
+        {canCancel ? (
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => {
+              menuOpensDialog.current = true;
+              openCancel(moreTrigger.current);
+            }}
+            className="max-md:min-h-11"
+          >
+            {INVOICE_TEXTS.cancel}
+          </DropdownMenuItem>
+        ) : null}
+        {canEdit ? (
+          <DropdownMenuItem asChild className="max-md:min-h-11">
+            <Link href={`${invoiceHref(invoice)}/editar`}>{INVOICE_TEXTS.edit}</Link>
+          </DropdownMenuItem>
+        ) : null}
+        {canRemove ? (
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => {
+              menuOpensDialog.current = true;
+              setRemoving(true);
+            }}
+            className="max-md:min-h-11"
+          >
+            {INVOICE_TEXTS.remove}
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ) : null;
+
+  const rejectedAnswer = latestAnswerWith(invoice, "rejected");
+  const deniedAnswer = latestAnswerWith(invoice, "denied");
+  const authorization = latestAnswerWith(invoice, "authorized");
+  const cancellation = invoice.issue?.cancellation ?? null;
+  const refusedCancel = status === "authorized" ? refusedCancellation(invoice) : null;
+
+  const refusalAlert = refusal ? (
+    <ErrorNotice message={refusal.message} className="text-left">
+      {refusal.code === "invoice_not_rejected" ? (
+        <AlertButton onClick={refresh}>{REFRESH_LABEL}</AlertButton>
+      ) : (
+        fixFor(refusal.code, refusal.message)
+      )}
+    </ErrorNotice>
+  ) : null;
+
+  const statusBlock = (() => {
+    switch (status) {
+      case "processing":
+        return (
+          <StatusBlock variant="info" icon={Hourglass} title={INVOICE_STATUS_BADGES.processing.label} headingRef={statusHeading}>
+            <p>{INVOICE_TEXTS.processing}</p>
+            {refreshButton("text-foreground max-md:h-11 max-md:w-full")}
+          </StatusBlock>
+        );
+      case "authorized":
+        return (
+          <StatusBlock variant="success" icon={CheckCircle2} title={INVOICE_STATUS_BADGES.authorized.label} headingRef={statusHeading}>
+            <p>
+              {`A SEFAZ autorizou a nota em ${formatDateTime(authorization?.answered_at)}. Protocolo ${authorization?.reference ?? "—"}.`}
+            </p>
+            <div className="flex w-full flex-col gap-2 text-foreground sm:flex-row">
+              {danfeButton("outline", wide)}
+              {xmlButton("outline", wide)}
+            </div>
+          </StatusBlock>
+        );
+      case "rejected":
+        return (
+          <StatusBlock variant="destructive" icon={XCircle} title={INVOICE_STATUS_BADGES.rejected.label} headingRef={statusHeading}>
+            <p>{`A SEFAZ recusou a nota: ${answerText(rejectedAnswer)}.`}</p>
+            <p>{`O número ${invoice.number} continua reservado para esta nota. Corrija o que a SEFAZ apontou e reenvie.`}</p>
+            {refusalAlert}
+            {whereToFix.length > 0 ? (
+              <div>
+                <p className="mb-1">{INVOICE_TEXTS.whereToFix}</p>
+                <ul className="flex flex-col gap-1 pl-5 list-disc">
+                  {whereToFix.map((link) => (
+                    <li key={link.href}>
+                      <TextLink href={link.href}>{link.label}</TextLink>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {canCreate ? retryButton(wide) : null}
+          </StatusBlock>
+        );
+      case "denied":
+        return (
+          <StatusBlock variant="destructive" icon={OctagonX} title={INVOICE_STATUS_BADGES.denied.label} headingRef={statusHeading}>
+            <p>
+              {`A SEFAZ denegou a nota: ${answerText(deniedAnswer)}. Esta nota não pode ser enviada de novo, e o número ${invoice.number} não volta. Fale com o seu contador.`}
+            </p>
+          </StatusBlock>
+        );
+      case "canceled":
+        return (
+          <StatusBlock variant="default" icon={Ban} title={INVOICE_STATUS_BADGES.canceled.label} headingRef={statusHeading}>
+            <p>
+              {`A nota foi cancelada em ${formatDateTime(cancellation?.canceled_at)}. Motivo: ${cancellation?.reason ?? "—"}. Protocolo do cancelamento ${cancellation?.protocol ?? "—"}.`}
+            </p>
+          </StatusBlock>
+        );
+      default:
+        return null;
+    }
+  })();
+
+  const howToFixKey = issued ? status : "received";
+  const howToFixActions: ReactNode[] = [];
+  if (status === "processing" && issued) howToFixActions.push(refreshButton(wide));
+  if (status === "authorized" && canCancel) {
+    howToFixActions.push(
+      <Button
+        key="cancel"
+        type="button"
+        variant="outline"
+        onClick={(event) => openCancel(event.currentTarget)}
+        className={wide}
+      >
+        {INVOICE_TEXTS.cancel}
+      </Button>,
+    );
+  }
+  if (status === "rejected" && canCreate) howToFixActions.push(retryButton(wide));
+  if (status === "canceled" && target?.href) {
+    howToFixActions.push(
+      <TextLink key="sale" href={target.href} className="max-md:py-3">
+        {OPERATION_SEE_LABELS[target.operation]}
+      </TextLink>,
+    );
+  }
+  if (!issued && canEdit) {
+    howToFixActions.push(
+      <Button key="edit" asChild variant="outline" className={wide}>
+        <Link href={`${invoiceHref(invoice)}/editar`}>{INVOICE_TEXTS.edit}</Link>
+      </Button>,
+    );
+  }
+  if (!issued && canRemove) {
+    howToFixActions.push(
+      <Button key="remove" type="button" variant="outline" onClick={() => setRemoving(true)} className={`border-destructive text-destructive hover:text-destructive ${wide}`}>
+        {INVOICE_TEXTS.remove}
+      </Button>,
+    );
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
+      <DocumentTitle title={title} />
+      <PageHeader
+        title={title}
+        className="pb-0"
+        breadcrumb={<PageBreadcrumb trail={TRAIL} current={title} />}
+        badges={
+          <>
+            <InvoiceDirectionBadge direction={invoice.direction} />
+            {issued ? <InvoiceSituation invoice={invoice} /> : null}
+          </>
+        }
+        description={descriptionOf(invoice)}
+        actions={menu}
+        primaryAction={primary ? <div className="flex flex-col">{primary}</div> : null}
+      />
+      {issued ? (
+        <div className="flex flex-col gap-3">
+          {statusBlock}
+          {refusedCancel ? (
+            <Alert variant="warning" role="status">
+              <TriangleAlert aria-hidden="true" />
+              <AlertDescription>
+                {`A SEFAZ não aceitou o cancelamento em ${formatDateTime(refusedCancel.answered_at)}: ${refusedCancel.message}. A nota continua autorizada.`}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {invoice.issue?.environment === "homologation" ? (
+            <Alert variant="warning" role="note">
+              <FlaskConical aria-hidden="true" />
+              <AlertDescription>{INVOICE_TEXTS.homologation}</AlertDescription>
+            </Alert>
+          ) : null}
+          {status === "processing" && timedOut ? (
+            <StillWaitingNotice who={INVOICE_TEXTS.sefaz} onRefresh={refresh} />
+          ) : null}
+          {unknown ? (
+            <ErrorNotice message={INVOICE_TEXTS.unknown}>
+              <AlertButton onClick={refresh}>{REFRESH_LABEL}</AlertButton>
+            </ErrorNotice>
+          ) : null}
+          {conflict ? (
+            <ErrorNotice message={conflict}>
+              <AlertButton onClick={refresh}>{REFRESH_LABEL}</AlertButton>
+            </ErrorNotice>
+          ) : null}
+        </div>
+      ) : (
+        <p className="text-muted-foreground">{INVOICE_TEXTS.received}</p>
+      )}
+      <section aria-labelledby="a-nota" className="flex flex-col gap-4">
+        <SectionHeading id="a-nota">A nota</SectionHeading>
+        <InvoiceFacts invoice={invoice} />
+      </section>
+      {issued ? <SefazAnswers invoice={invoice} /> : null}
+      <InvoiceFiles invoice={invoice} />
+      {howToFixKey ? (
+        <section aria-labelledby="como-corrigir" className="flex flex-col gap-3">
+          <SectionHeading id="como-corrigir">{INVOICE_TEXTS.howToFix}</SectionHeading>
+          <p className="max-w-prose">{HOW_TO_FIX[howToFixKey]}</p>
+          {howToFixActions.length > 0 ? (
+            <div className="flex flex-col flex-wrap gap-2 sm:flex-row sm:items-center">{howToFixActions}</div>
+          ) : null}
+        </section>
+      ) : null}
+      {canSeeHistory ? (
+        <TextLink
+          href={`/auditoria/alteracoes?entidade=invoice&registro=${invoice.id}`}
+          className="self-start max-md:py-3"
+        >
+          {INVOICE_TEXTS.historyLink}
+        </TextLink>
+      ) : null}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+      <span role="status" className="sr-only">
+        {downloads.status}
+      </span>
+      {issued ? (
+        <CancelInvoiceDialog
+          invoiceId={invoice.id}
+          number={invoice.number}
+          open={canceling}
+          onOpenChange={(open) => {
+            setCanceling(open);
+          }}
+          onChanged={() => {
+            void queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() });
+            void query.refetch();
+          }}
+          onCanceled={() => {
+            canceledRef.current = true;
+          }}
+          onCloseAutoFocus={(event) => {
+            const opener = cancelOpener.current;
+            const done = canceledRef.current;
+            cancelOpener.current = null;
+            canceledRef.current = false;
+            if (opener?.isConnected) {
+              event.preventDefault();
+              opener.focus();
+            } else if (done) {
+              event.preventDefault();
+              statusHeading.current?.focus();
+            }
+          }}
+        />
+      ) : null}
+      <RemoveInvoiceDialog
+        invoice={canRemove ? invoice : null}
+        open={removing}
+        onOpenChange={setRemoving}
+        onRemoved={() => router.push(LIST_PATH)}
+        onRefresh={refresh}
+      />
+    </div>
+  );
+}
+
+export function InvoicePage({ id }: { id: string }) {
+  const canRead = useCan("invoice:read");
+  return canRead ? <InvoiceDetail id={id} /> : <ForbiddenState />;
+}

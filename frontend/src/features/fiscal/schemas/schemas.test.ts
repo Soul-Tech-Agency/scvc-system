@@ -1,0 +1,216 @@
+import { describe, expect, it } from "vitest";
+
+import { cancelInvoiceSchema } from "./cancel-invoice-schema";
+import { certificateSchema } from "./certificate-schema";
+import { issuerSchema } from "./fiscal-profile-schema";
+import { EMPTY_INVOICE_NOTE, invoiceNoteSchema } from "./invoice-attach-schema";
+import { AUTOMATIC_PROFILE, partnerTaxProfileSchema } from "./partner-tax-profile-schema";
+import { productTaxSchema } from "./product-tax-schema";
+import { taxProfileSchema } from "./tax-profile-schema";
+import { taxRuleSchema } from "./tax-rule-schema";
+
+const VALID_KEY = "35261011222333000181550010000000121000000120";
+
+function messages(result: { success: boolean; error?: { issues: { path: PropertyKey[]; message: string }[] } }) {
+  return Object.fromEntries((result.error?.issues ?? []).map((issue) => [issue.path.join("."), issue.message]));
+}
+
+const address = {
+  zip: "18000-000",
+  street: "Rua das Flores",
+  number: "100",
+  complement: "",
+  district: "Centro",
+  state: "SP",
+  city: "Sorocaba",
+  city_code: "3552205",
+};
+
+describe("issuerSchema", () => {
+  const valid = {
+    legal_name: " Cerealista ",
+    trade_name: "",
+    state_registration: "123.456",
+    tax_regime: "normal",
+    address,
+    series: "1",
+    next_number: "13",
+  };
+
+  it("cleans the values the API takes", () => {
+    expect(issuerSchema("cnpj").parse(valid)).toEqual({
+      legal_name: "Cerealista",
+      trade_name: null,
+      state_registration: "123456",
+      tax_regime: "normal",
+      address: { ...address, zip: "18000000", complement: null },
+      series: 1,
+      next_number: 13,
+    });
+  });
+
+  it("names the producer for a CPF and keeps the API's ranges", () => {
+    const result = issuerSchema("cpf").safeParse({
+      ...valid,
+      legal_name: "",
+      state_registration: "",
+      tax_regime: null,
+      series: "1000",
+      next_number: "0",
+    });
+    expect(messages(result)).toMatchObject({
+      legal_name: "Informe o nome do produtor.",
+      state_registration: "Informe a inscrição estadual. Use só números.",
+      tax_regime: "Escolha o regime tributário.",
+      series: "Informe a série, um número inteiro de 1 a 999.",
+      next_number: "Informe o próximo número, um número inteiro de 1 a 999999999.",
+    });
+    expect(messages(issuerSchema("cnpj").safeParse({ ...valid, legal_name: " " }))).toMatchObject({
+      legal_name: "Informe a razão social.",
+    });
+  });
+});
+
+describe("certificateSchema", () => {
+  it("asks for the file and the password", () => {
+    expect(messages(certificateSchema.safeParse({ file: null, password: "" }))).toEqual({
+      file: "Escolha o arquivo do certificado (.pfx).",
+      password: "Informe a senha do certificado.",
+    });
+    expect(messages(certificateSchema.safeParse({ file: { invalid: "O arquivo passa de 64 KB: não parece um certificado A1 (.pfx)." }, password: "x" }))).toEqual({
+      file: "O arquivo passa de 64 KB: não parece um certificado A1 (.pfx).",
+    });
+  });
+});
+
+describe("cancelInvoiceSchema", () => {
+  it("takes a reason of 15 to 255 characters", () => {
+    expect(messages(cancelInvoiceSchema.safeParse({ reason: " " }))).toEqual({ reason: "Informe o motivo do cancelamento." });
+    expect(messages(cancelInvoiceSchema.safeParse({ reason: "curto" }))).toEqual({
+      reason: "Escreva pelo menos 15 caracteres.",
+    });
+    expect(messages(cancelInvoiceSchema.safeParse({ reason: "a".repeat(256) }))).toEqual({
+      reason: "O motivo pode ter no máximo 255 caracteres.",
+    });
+    expect(cancelInvoiceSchema.parse({ reason: "  Venda desfeita pelo comprador  " })).toEqual({
+      reason: "Venda desfeita pelo comprador",
+    });
+  });
+});
+
+describe("invoiceNoteSchema", () => {
+  const attach = invoiceNoteSchema({ files: true, typed: "without-xml" });
+
+  it("needs a file, and the typed data without an XML", () => {
+    expect(messages(attach.safeParse(EMPTY_INVOICE_NOTE))).toMatchObject({
+      xml: "Envie o XML, o PDF ou os dois.",
+      access_key: "Informe a chave de acesso.",
+      number: "Informe o número da nota.",
+      issuer_name: "Informe o nome de quem emitiu a nota.",
+      issuer_document: "Informe um CPF ou CNPJ.",
+      issued_on: "Informe uma data.",
+      total: "Informe o valor total.",
+    });
+  });
+
+  it("reads nothing typed when there is an XML", () => {
+    const xml = new File(["<nfe/>"], "n.xml");
+    expect(attach.parse({ ...EMPTY_INVOICE_NOTE, xml })).toEqual({
+      xml,
+      pdf: null,
+      typed: null,
+      operation: null,
+      operation_id: null,
+    });
+  });
+
+  it("keeps the access key optional for Outra and checks its digit otherwise", () => {
+    const pdf = new File(["%PDF"], "n.pdf");
+    const typed = {
+      ...EMPTY_INVOICE_NOTE,
+      pdf,
+      number: "4821",
+      issuer_name: "Agro",
+      issuer_document: "11.222.333/0001-81",
+      issued_on: "2026-10-14",
+      total: 2_196_000,
+    };
+    expect(attach.parse({ ...typed, kind: "other" }).typed?.access_key).toBeNull();
+    expect(messages(attach.safeParse({ ...typed, access_key: `${VALID_KEY.slice(0, 43)}9` }))).toEqual({
+      access_key: "Chave de acesso inválida. Confira os números.",
+    });
+    expect(attach.parse({ ...typed, access_key: VALID_KEY }).typed).toMatchObject({
+      kind: "nfe",
+      access_key: VALID_KEY,
+      issuer_document: "11222333000181",
+      series: null,
+      recipient_document: null,
+    });
+  });
+
+  it("asks for the record once a kind of link is chosen", () => {
+    const edit = invoiceNoteSchema({ files: false, typed: "never" });
+    expect(messages(edit.safeParse({ ...EMPTY_INVOICE_NOTE, operation: "purchase" }))).toEqual({
+      operation_id: "Escolha a que a nota se refere, ou deixe sem vínculo.",
+    });
+    expect(edit.parse({ ...EMPTY_INVOICE_NOTE, operation: "purchase", operation_id: "p1" })).toMatchObject({
+      operation: "purchase",
+      operation_id: "p1",
+    });
+  });
+});
+
+describe("taxRuleSchema", () => {
+  it("asks for the scope and what goes on the note", () => {
+    const result = taxRuleSchema.safeParse({
+      operation: null,
+      profile_id: null,
+      destination: null,
+      ncm: "1005",
+      name: "",
+      nature: " ",
+      cfop: "51",
+      additional_info: "",
+    });
+    expect(messages(result)).toEqual({
+      operation: "Escolha a operação.",
+      profile_id: "Escolha o tipo de cliente.",
+      destination: "Escolha o destino.",
+      ncm: "NCM inválido. Use 8 números.",
+      name: "Informe o nome da regra.",
+      nature: "Informe a natureza da operação.",
+      cfop: "Informe o CFOP com 4 números.",
+    });
+  });
+
+  it("sends null for an empty NCM and an empty legal text", () => {
+    expect(
+      taxRuleSchema.parse({
+        operation: "sale",
+        profile_id: "p",
+        destination: "in_state",
+        ncm: "",
+        name: "Venda",
+        nature: "Venda",
+        cfop: "5101",
+        additional_info: " ",
+      }),
+    ).toMatchObject({ ncm: null, additional_info: null });
+  });
+});
+
+describe("small schemas", () => {
+  it("validates the profile name, the partner's profile, and the product's fiscal data", () => {
+    expect(messages(taxProfileSchema.safeParse({ name: " " }))).toEqual({ name: "Informe o nome do perfil." });
+    expect(partnerTaxProfileSchema.parse({ profile: AUTOMATIC_PROFILE })).toEqual({ profile: null });
+    expect(messages(partnerTaxProfileSchema.safeParse({ profile: null }))).toEqual({ profile: "Escolha o perfil." });
+    expect(productTaxSchema.parse({ ncm: "1201.90.00", unit: " kg " })).toEqual({ ncm: "12019000", unit: "KG" });
+    expect(messages(productTaxSchema.safeParse({ ncm: "", unit: "" }))).toEqual({
+      ncm: "Informe o NCM.",
+      unit: "Informe a unidade da nota.",
+    });
+    expect(messages(productTaxSchema.safeParse({ ncm: "12019000", unit: "CAIXAS" + "X" }))).toEqual({
+      unit: "A unidade na nota deve ter de 1 a 6 caracteres.",
+    });
+  });
+});

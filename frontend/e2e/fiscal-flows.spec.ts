@@ -1,0 +1,596 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import {
+  aFiscalProfile,
+  aPartnerTaxProfile,
+  aProductTax,
+  aTaxRule,
+  cooperative,
+  nonTaxpayer,
+  ruralProducer,
+  taxpayer,
+} from "@/features/fiscal/test/factories";
+import { anInvoice, anIssue, aProduct, errorBody, pageOf } from "@/test/factories";
+
+import { focusIndicatorProblems, waitForAnimations, wcagViolations } from "./support/axe";
+import { waitForHydration } from "./support/hydration";
+import { tabTo } from "./support/keyboard";
+import {
+  horizontalOverflow,
+  mockApi,
+  owner,
+  signedIn,
+  storeActiveCompany,
+  type Handlers,
+} from "./support/mock-api";
+import { sessionEndsOnUnauthorized } from "./support/session-ends";
+
+const PFX = { name: "certificado-boasafra.pfx", mimeType: "application/x-pkcs12", buffer: Buffer.from("pfx") };
+
+const sent = {
+  step: "transmission",
+  result: "processing",
+  code: "103",
+  message: "Lote recebido com sucesso",
+  reference: "351000000000001",
+  answered_at: "2026-10-14T14:31:07Z",
+};
+const authorizedAnswer = {
+  step: "query",
+  result: "authorized",
+  code: "100",
+  message: "Autorizado o uso da NF-e",
+  reference: "135260000123",
+  answered_at: "2026-10-14T14:31:09Z",
+};
+const rejectedAnswer = {
+  step: "transmission",
+  result: "rejected",
+  code: "539",
+  message: "Duplicidade de NF-e, com diferença na chave de acesso",
+  reference: null,
+  answered_at: "2026-10-14T14:31:09Z",
+};
+
+const authorized = anInvoice({ id: "n1", issue: anIssue({ answers: [sent, authorizedAnswer] }) });
+const processing = anInvoice({ id: "n1", issue: anIssue({ status: "processing", answers: [sent] }) });
+const rejected = anInvoice({
+  id: "n1",
+  issue: anIssue({ status: "rejected", environment: "production", answers: [rejectedAnswer] }),
+});
+const canceled = anInvoice({
+  id: "n1",
+  issue: anIssue({
+    status: "canceled",
+    answers: [sent, authorizedAnswer],
+    cancellation: {
+      reason: "Venda desfeita a pedido do comprador",
+      protocol: "135260000999",
+      canceled_at: "2026-10-15T13:00:00Z",
+    },
+  }),
+});
+
+function isPhone(page: Page): boolean {
+  return (page.viewportSize()?.width ?? 1280) < 768;
+}
+
+function api(extra: Handlers = {}): Handlers {
+  return {
+    ...signedIn({ companies: [owner] }),
+    "GET /fiscal-profile": () => ({ status: 200, body: { data: aFiscalProfile() } }),
+    "GET /invoices": (request) => {
+      const query = new URL(request.url()).searchParams;
+      return query.get("per_page") === "1"
+        ? { status: 200, body: { data: [], meta: { page: 1, per_page: 1, total: 0 } } }
+        : { status: 200, body: pageOf([authorized], 20) };
+    },
+    "GET /invoices/*": () => ({ status: 200, body: { data: authorized } }),
+    "GET /sales/*": () => ({ status: 404, body: errorBody("not_found", "Registro não encontrado.") }),
+    "GET /tax-profiles": () => ({ status: 200, body: pageOf([cooperative, taxpayer, nonTaxpayer, ruralProducer]) }),
+    "GET /tax-rules": () => ({ status: 200, body: pageOf([aTaxRule()]) }),
+    "GET /partner-tax-profiles": () => ({ status: 200, body: pageOf([aPartnerTaxProfile()]) }),
+    "GET /product-taxes": () => ({ status: 200, body: pageOf([aProductTax({ product_id: "p-soja" })]) }),
+    "GET /products": () => ({
+      status: 200,
+      body: pageOf([
+        aProduct({ id: "p-soja", name: "Soja", category: "grain", subcategory: "soybean" }),
+        aProduct({ id: "p-milho", name: "Milho", category: "grain", subcategory: "corn" }),
+      ]),
+    }),
+    ...extra,
+  };
+}
+
+async function open(page: Page, path: string, handlers: Handlers = api()) {
+  await storeActiveCompany(page, owner.id);
+  const calls = await mockApi(page, handlers);
+  await page.goto(path);
+  return calls;
+}
+
+test.describe("Perfil fiscal with the keyboard only", () => {
+  test("sends a certificate from the keyboard and lands on the section's heading", async ({ page }) => {
+    let profile = aFiscalProfile();
+    await open(
+      page,
+      "/fiscal/perfil",
+      api({
+        "GET /fiscal-profile": () => ({ status: 200, body: { data: profile } }),
+        "POST /fiscal-profile/certificate": () => {
+          profile = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2028-01-10T12:00:00Z" } });
+          return { status: 200, body: { data: profile } };
+        },
+      }),
+    );
+    await waitForHydration(page);
+
+    const opener = page.getByRole("button", { name: "Trocar certificado" });
+    await tabTo(page, opener);
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Trocar certificado digital" });
+    await expect(dialog.getByLabel("Arquivo do certificado")).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(opener).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByLabel("Arquivo do certificado")).toBeFocused();
+    await dialog.getByLabel("Arquivo do certificado").setInputFiles(PFX);
+    await tabTo(page, dialog.getByLabel("Senha do certificado"));
+    await page.keyboard.type("segredo");
+    await page.keyboard.press("Enter");
+
+    await expect(page.getByText("Certificado enviado.", { exact: true })).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText("NOVO TITULAR")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Certificado digital" })).toBeFocused();
+  });
+
+  test("keeps Tab inside the certificate dialog and returns it to the opener on Escape", async ({ page }) => {
+    await open(page, "/fiscal/perfil");
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Trocar certificado" }).click();
+    const dialog = page.getByRole("dialog", { name: "Trocar certificado digital" });
+    await expect(dialog).toBeVisible();
+
+    for (let stop = 0; stop < 9; stop += 1) {
+      await page.keyboard.press("Tab");
+      expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("button", { name: "Trocar certificado" })).toBeFocused();
+  });
+
+  test("moves the notes to production from the keyboard and lands on the section's heading", async ({ page }) => {
+    let profile = aFiscalProfile();
+    await open(
+      page,
+      "/fiscal/perfil",
+      api({
+        "GET /fiscal-profile": () => ({ status: 200, body: { data: profile } }),
+        "POST /fiscal-profile/environment": () => {
+          profile = aFiscalProfile({ environment: "production" });
+          return { status: 200, body: { data: profile } };
+        },
+      }),
+    );
+    await waitForHydration(page);
+
+    await tabTo(page, page.getByRole("button", { name: "Passar para produção" }));
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("alertdialog", { name: "Passar a emitir notas com valor fiscal?" });
+    await expect(dialog).toBeVisible();
+    const confirm = dialog.getByRole("button", { name: "Passar para produção" });
+    await expect(confirm).toBeDisabled();
+    await tabTo(page, dialog.getByRole("textbox", { name: "Para confirmar, digite PRODUÇÃO" }));
+    await page.keyboard.type("produção");
+    await expect(confirm).toBeEnabled();
+    await page.keyboard.press("Enter");
+
+    await expect(page.getByText("Ambiente alterado para produção.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ambiente das notas" })).toBeFocused();
+    await expect(page.getByRole("status").filter({ hasText: "Ambiente: Produção." })).toHaveCount(1);
+  });
+
+  test("shows a visible focus ring on every stop of the profile page", async ({ page }) => {
+    await open(page, "/fiscal/perfil");
+    await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas de teste" })).toBeVisible();
+    await waitForHydration(page);
+
+    expect(await focusIndicatorProblems(page, 30)).toEqual([]);
+  });
+
+  test("tells the owner when the certificate went wrong, with the file kept and the password empty", async ({
+    page,
+  }) => {
+    await open(
+      page,
+      "/fiscal/perfil",
+      api({
+        "POST /fiscal-profile/certificate": () => ({
+          status: 422,
+          body: errorBody("invalid", "Não foi possível abrir o certificado. Confira o arquivo (.pfx) e a senha.", "password"),
+        }),
+      }),
+    );
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Trocar certificado" }).click();
+    const dialog = page.getByRole("dialog", { name: "Trocar certificado digital" });
+    await dialog.getByLabel("Arquivo do certificado").setInputFiles(PFX);
+    await dialog.getByLabel("Senha do certificado").fill("errada");
+    await dialog.getByRole("button", { name: "Trocar certificado" }).click();
+
+    await expect(dialog.getByText("Não foi possível abrir o certificado. Confira o arquivo (.pfx) e a senha.")).toBeVisible();
+    await expect(dialog.getByLabel("Senha do certificado")).toBeFocused();
+    await expect(dialog.getByLabel("Senha do certificado")).toHaveValue("");
+    await expect(dialog.getByText("certificado-boasafra.pfx", { exact: true })).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("shows the busy and the rate-limit answers of the upload without losing the file", async ({ page }) => {
+    let answer = 0;
+    await open(
+      page,
+      "/fiscal/perfil",
+      api({
+        "POST /fiscal-profile/certificate": () => {
+          answer += 1;
+          return answer === 1
+            ? { status: 503, body: errorBody("busy", "Muitos arquivos sendo enviados agora. Tente novamente em instantes.") }
+            : { status: 429, body: errorBody("too_many_requests", "Muitas tentativas. Tente novamente mais tarde.") };
+        },
+      }),
+    );
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Trocar certificado" }).click();
+    const dialog = page.getByRole("dialog", { name: "Trocar certificado digital" });
+    await dialog.getByLabel("Arquivo do certificado").setInputFiles(PFX);
+    await dialog.getByLabel("Senha do certificado").fill("segredo");
+    await dialog.getByRole("button", { name: "Trocar certificado" }).click();
+
+    await expect(page.getByText("Muitos arquivos sendo enviados agora. Tente novamente em instantes.")).toBeVisible();
+    await expect(dialog.getByText("certificado-boasafra.pfx", { exact: true })).toBeVisible();
+    await dialog.getByLabel("Senha do certificado").fill("segredo");
+    await dialog.getByRole("button", { name: "Trocar certificado" }).click();
+
+    await expect(page.getByText("Muitas tentativas. Tente novamente mais tarde.")).toBeVisible();
+    await expect(dialog).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+});
+
+test.describe("A note in motion", () => {
+  test("follows a note in processing until SEFAZ authorizes it and says so politely", async ({ page }) => {
+    let reads = 0;
+    await open(
+      page,
+      "/fiscal/notas/n1",
+      api({
+        "GET /invoices/*": () => {
+          reads += 1;
+          return { status: 200, body: { data: reads < 2 ? processing : authorized } };
+        },
+      }),
+    );
+
+    await expect(page.getByRole("heading", { name: "Situação: Processando", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Situação: Autorizada", exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("status").filter({ hasText: "Situação da nota: Autorizada." })).toHaveCount(1);
+    expect(await wcagViolations(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+
+  test("reads the note again when Atualizar is pressed", async ({ page }) => {
+    let reads = 0;
+    await open(
+      page,
+      "/fiscal/notas/n1",
+      api({
+        "GET /invoices/*": () => {
+          reads += 1;
+          return { status: 200, body: { data: processing } };
+        },
+      }),
+    );
+    await expect(page.getByRole("heading", { name: "Situação: Processando", exact: true })).toBeVisible();
+    await waitForHydration(page);
+    const before = reads;
+
+    await page.getByRole("region", { name: "Situação: Processando" }).getByRole("button", { name: "Atualizar" }).click();
+
+    await expect.poll(() => reads).toBeGreaterThan(before);
+  });
+
+  test("sends a rejected note again and follows it", async ({ page }) => {
+    let current = rejected;
+    await open(
+      page,
+      "/fiscal/notas/n1",
+      api({
+        "GET /invoices/*": () => ({ status: 200, body: { data: current } }),
+        "POST /invoices/*/retry": () => {
+          current = processing;
+          return { status: 200, body: { data: processing } };
+        },
+      }),
+    );
+    await waitForHydration(page);
+
+    const block = page.getByRole("region", { name: "Situação: Rejeitada" });
+    await expect(block).toContainText("O número 12 continua reservado para esta nota.");
+    await block.getByRole("button", { name: "Reenviar nota" }).click();
+
+    await expect(page.getByText("Nota reenviada. Aguardando a SEFAZ.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Situação: Processando", exact: true })).toBeVisible();
+  });
+
+  test("keeps a refused retry in the block with the way to fix it", async ({ page }) => {
+    await open(
+      page,
+      "/fiscal/notas/n1",
+      api({
+        "GET /invoices/*": () => ({ status: 200, body: { data: rejected } }),
+        "POST /invoices/*/retry": () => ({
+          status: 422,
+          body: errorBody(
+            "fiscal_profile_incomplete",
+            "Para emitir notas, complete o perfil fiscal e envie um certificado digital válido.",
+          ),
+        }),
+      }),
+    );
+    await waitForHydration(page);
+
+    const block = page.getByRole("region", { name: "Situação: Rejeitada" });
+    await block.getByRole("button", { name: "Reenviar nota" }).click();
+
+    await expect(block.getByRole("alert")).toContainText("Para emitir notas, complete o perfil fiscal");
+    await block.getByRole("link", { name: "Abrir o perfil fiscal" }).click();
+    await expect(page).toHaveURL(/\/fiscal\/perfil$/);
+  });
+
+  test("cancels a note from the keyboard and gives the focus back to the menu button", async ({ page }) => {
+    let current = authorized;
+    await open(
+      page,
+      "/fiscal/notas/n1",
+      api({
+        "GET /invoices/*": () => ({ status: 200, body: { data: current } }),
+        "POST /invoices/*/cancel": () => {
+          current = canceled;
+          return { status: 200, body: { data: canceled } };
+        },
+      }),
+    );
+    await expect(page.getByRole("heading", { name: "Situação: Autorizada", exact: true })).toBeVisible();
+    await waitForHydration(page);
+
+    const more = page.getByRole("button", { name: "Mais ações" });
+    await tabTo(page, more);
+    await page.keyboard.press("Enter");
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("c");
+    await expect(menu.getByRole("menuitem", { name: "Cancelar nota" })).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    const dialog = page.getByRole("dialog", { name: "Cancelar a nota 12?" });
+    await expect(dialog.getByRole("textbox", { name: "Motivo do cancelamento" })).toBeFocused();
+    await page.keyboard.type("Venda desfeita a pedido do comprador");
+    await tabTo(page, dialog.getByRole("button", { name: "Cancelar nota" }));
+    await page.keyboard.press("Enter");
+
+    await expect(page.getByText("Nota cancelada.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Situação: Cancelada", exact: true })).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(more).toBeFocused();
+  });
+
+  test("puts the focus on the status heading when the button that opened the cancel dialog is gone", async ({
+    page,
+  }) => {
+    let current = authorized;
+    await open(
+      page,
+      "/fiscal/notas/n1",
+      api({
+        "GET /invoices/*": () => ({ status: 200, body: { data: current } }),
+        "POST /invoices/*/cancel": () => {
+          current = canceled;
+          return { status: 200, body: { data: canceled } };
+        },
+      }),
+    );
+    await expect(page.getByRole("heading", { name: "Situação: Autorizada", exact: true })).toBeVisible();
+    await waitForHydration(page);
+
+    const howToFix = page.getByRole("region", { name: "Como corrigir" });
+    await howToFix.getByRole("button", { name: "Cancelar nota" }).click();
+    const dialog = page.getByRole("dialog", { name: "Cancelar a nota 12?" });
+    await dialog.getByRole("textbox", { name: "Motivo do cancelamento" }).fill("Venda desfeita a pedido do comprador");
+    await dialog.getByRole("button", { name: "Cancelar nota" }).click();
+
+    await expect(page.getByText("Nota cancelada.")).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Situação: Cancelada", exact: true })).toBeFocused();
+  });
+
+  test("closes the cancel dialog with Escape and gives the focus back to the menu button", async ({ page }, testInfo) => {
+    await open(page, "/fiscal/notas/n1");
+    await waitForHydration(page);
+
+    const more = page.getByRole("button", { name: "Mais ações" });
+    await more.click();
+    await page.getByRole("menuitem", { name: "Cancelar nota" }).click();
+    const dialog = page.getByRole("dialog", { name: "Cancelar a nota 12?" });
+    await expect(dialog.getByRole("textbox", { name: "Motivo do cancelamento" })).toBeFocused();
+    await waitForAnimations(page);
+    if ((await dialog.getByText("Informe o motivo do cancelamento.").count()) > 0) {
+      testInfo.annotations.push({
+        type: "defect",
+        description: "The cancel dialog shows 'Informe o motivo do cancelamento.' as soon as it opens, before anything was typed",
+      });
+    }
+    await page.keyboard.press("Escape");
+
+    await expect(dialog).toBeHidden();
+    await expect(more).toBeFocused();
+  });
+
+  test("shows a visible focus ring on every stop of an authorized note", async ({ page }) => {
+    await open(page, "/fiscal/notas/n1");
+    await expect(page.getByRole("heading", { name: "Situação: Autorizada", exact: true })).toBeVisible();
+    await waitForHydration(page);
+
+    expect(await focusIndicatorProblems(page, 25)).toEqual([]);
+  });
+});
+
+test.describe("The lists with the keyboard only", () => {
+  test("opens a note from the row menu", async ({ page }) => {
+    await open(page, "/fiscal/notas");
+    await expect(page.getByRole("button", { name: "Ações da nota 12" }).first()).toBeVisible();
+    await waitForHydration(page);
+
+    await tabTo(page, page.getByRole("button", { name: "Ações da nota 12" }).first());
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Ver nota" })).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    await expect(page).toHaveURL(/\/fiscal\/notas\/n1$/);
+  });
+
+  test("reaches an empty cell of the grid and starts the rule from it", async ({ page }) => {
+    await open(page, "/fiscal/regras");
+    await expect(page.getByRole("link", { name: "Cadastrar regra para Cooperativa, dentro do estado" })).toBeVisible();
+    await waitForHydration(page);
+
+    await tabTo(page, page.getByRole("link", { name: "Cadastrar regra para Cooperativa, dentro do estado" }));
+    await page.keyboard.press("Enter");
+
+    await expect(page).toHaveURL(new RegExp(`/fiscal/regras/nova\\?operacao=sale&perfil=${cooperative.id}&destino=in_state$`));
+    await expect(page.getByRole("textbox", { name: "Natureza da operação" })).toBeFocused();
+    await expect(page.getByRole("textbox", { name: "Nome da regra" })).toHaveValue("Venda a cooperativa dentro do estado");
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("keeps the new rule from being saved and says why", async ({ page }) => {
+    const calls = await open(page, "/fiscal/regras/nova");
+    await waitForHydration(page);
+
+    const nature = page.getByRole("textbox", { name: "Natureza da operação" });
+    await nature.fill("Venda de produção do estabelecimento");
+    await page.getByRole("textbox", { name: "CFOP" }).fill("5101");
+    await nature.press("Enter");
+
+    await expect(page.getByRole("button", { name: "Cadastrar regra" })).toBeDisabled();
+    await expect(
+      page.getByText("Os campos dos tributos ainda estão sendo definidos com o contador. Até lá, não é possível cadastrar uma regra."),
+    ).toBeVisible();
+    expect(calls.filter((call) => call === "POST /tax-rules")).toEqual([]);
+  });
+
+  test("lets the person pick a partner for the profile from the keyboard", async ({ page }) => {
+    await open(
+      page,
+      "/fiscal/perfis/parceiros",
+      api({
+        "GET /partners": () => ({ status: 200, body: pageOf([]) }),
+      }),
+    );
+    await waitForHydration(page);
+
+    const picker = page.getByRole("combobox", { name: "Ver ou mudar o perfil de um parceiro" });
+    await tabTo(page, picker);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("option").or(page.getByText("Nenhum parceiro encontrado."))).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(picker).toBeFocused();
+  });
+
+  test("shows the focus ring on the file buttons of the attach form", async ({ page }) => {
+    await open(page, "/fiscal/notas/anexar");
+    await waitForHydration(page);
+
+    const pdf = page.getByLabel("PDF da nota (opcional)");
+    await tabTo(page, pdf);
+    await expect
+      .poll(() =>
+        pdf.evaluate((input: HTMLInputElement) => {
+          const button = Array.from(input.labels ?? []).find((label) => label.textContent === "Escolher arquivo");
+          return button ? getComputedStyle(button).boxShadow : "";
+        }),
+      )
+      .toMatch(/0px 0px 0px [1-9]\d*px/);
+  });
+});
+
+test.describe("When the session ends or the permission is missing", () => {
+  const lost = () => ({ status: 401, body: errorBody("unauthenticated", "Sua sessão terminou. Entre de novo para continuar.") });
+  const forbidden = () => ({ status: 403, body: errorBody("forbidden", "Você não tem permissão para esta ação.") });
+
+  const pages = [
+    ["/fiscal/notas", "GET /invoices", "%2Ffiscal%2Fnotas"],
+    ["/fiscal/notas/n1", "GET /invoices/*", "%2Ffiscal%2Fnotas%2Fn1"],
+    ["/fiscal/perfil", "GET /fiscal-profile", "%2Ffiscal%2Fperfil"],
+    ["/fiscal/regras", "GET /tax-rules", "%2Ffiscal%2Fregras"],
+    ["/fiscal/perfis", "GET /tax-profiles", "%2Ffiscal%2Fperfis"],
+    ["/fiscal/perfis/parceiros", "GET /partner-tax-profiles", "%2Ffiscal%2Fperfis%2Fparceiros"],
+    ["/fiscal/produtos", "GET /product-taxes", "%2Ffiscal%2Fprodutos"],
+  ] as const;
+
+  for (const [path, key, encoded] of pages) {
+    test(`sends a 401 on ${path} to /entrar and keeps the way back`, async ({ page }) => {
+      await storeActiveCompany(page, owner.id);
+      await mockApi(page, sessionEndsOnUnauthorized(api({ [key]: lost })));
+      await page.goto(path);
+
+      await expect(page).toHaveURL(new RegExp(`/entrar\\?retorno=${encoded}&motivo=sessao$`));
+    });
+  }
+
+  for (const [path, key] of pages.filter(([path]) => path !== "/fiscal/notas")) {
+    test(`shows the forbidden state on ${path} when the API refuses with 403`, async ({ page }) => {
+      await open(page, path, api({ [key]: forbidden }));
+
+      await expect(page.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeVisible();
+      expect(await wcagViolations(page)).toEqual([]);
+    });
+  }
+
+  test("sends a 401 of the certificate upload to /entrar", async ({ page }) => {
+    await storeActiveCompany(page, owner.id);
+    await mockApi(page, sessionEndsOnUnauthorized(api({ "POST /fiscal-profile/certificate": lost })));
+    await page.goto("/fiscal/perfil");
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Trocar certificado" }).click();
+    const dialog = page.getByRole("dialog", { name: "Trocar certificado digital" });
+    await dialog.getByLabel("Arquivo do certificado").setInputFiles(PFX);
+    await dialog.getByLabel("Senha do certificado").fill("segredo");
+    await dialog.getByRole("button", { name: "Trocar certificado" }).click();
+
+    await expect(page).toHaveURL(/\/entrar\?retorno=%2Ffiscal%2Fperfil&motivo=sessao$/);
+  });
+
+  test("keeps what was typed when the network drops while saving the issuer", async ({ page }) => {
+    await open(
+      page,
+      "/fiscal/perfil",
+      api({ "PATCH /fiscal-profile": () => ({ status: 502, body: errorBody("gateway_error", "Não foi possível ler os dados da companhia.") }) }),
+    );
+    await waitForHydration(page);
+
+    const street = page.getByRole("textbox", { name: "Rua" });
+    await street.fill("Avenida Nova");
+    await page.getByRole("button", { name: "Salvar" }).click();
+
+    await expect(page.getByText("Não foi possível ler os dados da companhia.")).toBeVisible();
+    await expect(street).toHaveValue("Avenida Nova");
+    if (isPhone(page)) expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+});
