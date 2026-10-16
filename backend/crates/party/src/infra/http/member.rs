@@ -131,6 +131,7 @@ impl From<&MemberDetails> for MemberDetailsData {
         (status = 404, description = "The company does not exist (`not_found`)", body = ErrorBody),
         (status = 409, description = "The person is already a member (`member_already_exists`)", body = ErrorBody),
         (status = 422, description = "No confirmed account with this contact (`user_not_found`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 429, description = "Too many requests from this IP, sharing the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`, or more than 20 members added by this user in an hour (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

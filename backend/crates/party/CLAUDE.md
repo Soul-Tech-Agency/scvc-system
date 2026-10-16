@@ -225,6 +225,7 @@ Users and companies don't follow the standard routes, because they act on the lo
 - `GET /members` and `GET /members/{id}` embed each member's user `name`, `email`, and `phone`. The member writes answer the member without them.
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. In `PATCH /partners/{id}`, `address: null` and `state_registration: null` clear them.
 - `POST /company/purge` and `POST /companies/{id}/purge` send a code, so, like `POST /me/contact-changes`, they share the per-IP budget of `/auth/*` and `POST /users` (429 `too_many_requests`) and the `Origin` check (403 `forbidden`), both applied by `app`.
+- `POST /members` tells the person by e-mail and WhatsApp, so `app` limits it too: it shares the same per-IP budget, and each user adds at most 20 members per hour (429 `too_many_requests`, "Muitas tentativas. Tente novamente mais tarde.").
 - `POST /me/contact-changes` takes `{ "email": ... }` or `{ "phone": ... }`; neither, both, or any other field answers 400 `bad_request`. It answers the pending change: `id`, `channel` (`email` or `whatsapp`), `destination` (normalized), and `created_at`. There is no route to read a pending change.
 - An update that changes nothing writes nothing and records no `ActionPerformed`.
 
