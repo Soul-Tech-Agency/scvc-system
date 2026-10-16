@@ -14,6 +14,14 @@ impl From<sqlx::Error> for RepositoryError {
                         .to_string(),
                 )
             }
+            sqlx::Error::Database(database) if database.is_foreign_key_violation() => {
+                RepositoryError::Conflict(
+                    database
+                        .constraint()
+                        .unwrap_or("foreign_key_violation")
+                        .to_string(),
+                )
+            }
             _ => RepositoryError::Unexpected(Box::new(error)),
         }
     }
@@ -112,6 +120,41 @@ mod tests {
 
         assert!(matches!(not_null, RepositoryError::Unexpected(_)));
         assert!(matches!(check, RepositoryError::Unexpected(_)));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn foreign_key_violation_becomes_conflict_with_the_constraint(pool: PgPool) {
+        sqlx::raw_sql(
+            "CREATE TABLE public.scales (id INT PRIMARY KEY);
+             CREATE TABLE public.tickets (
+               id       INT PRIMARY KEY,
+               scale_id INT NOT NULL CONSTRAINT tickets_scale_id_fkey REFERENCES public.scales (id)
+             );
+             INSERT INTO public.scales (id) VALUES (1);
+             INSERT INTO public.tickets (id, scale_id) VALUES (1, 1);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let missing: RepositoryError =
+            sqlx::query("INSERT INTO public.tickets (id, scale_id) VALUES (2, 9)")
+                .execute(&pool)
+                .await
+                .unwrap_err()
+                .into();
+        let referenced: RepositoryError = sqlx::query("DELETE FROM public.scales WHERE id = 1")
+            .execute(&pool)
+            .await
+            .unwrap_err()
+            .into();
+
+        assert!(
+            matches!(missing, RepositoryError::Conflict(constraint) if constraint == "tickets_scale_id_fkey")
+        );
+        assert!(
+            matches!(referenced, RepositoryError::Conflict(constraint) if constraint == "tickets_scale_id_fkey")
+        );
     }
 
     #[sqlx::test(migrations = false)]

@@ -1,4 +1,5 @@
 use axum::Json;
+use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
@@ -132,6 +133,27 @@ where
             .await
             .map(|Json(value)| Self(value))
             .map_err(|_| bad_request())
+    }
+}
+
+impl<S, T> axum::extract::OptionalFromRequest<S> for ApiJson<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request(request: Request, state: &S) -> Result<Option<Self>, Self::Rejection> {
+        let (parts, body) = request.into_parts();
+        let bytes = Bytes::from_request(Request::from_parts(parts.clone(), body), state)
+            .await
+            .map_err(|_| bad_request())?;
+        if bytes.is_empty() {
+            return Ok(None);
+        }
+        <Self as FromRequest<S>>::from_request(Request::from_parts(parts, Body::from(bytes)), state)
+            .await
+            .map(Some)
     }
 }
 
@@ -360,6 +382,10 @@ mod tests {
         Json(input)
     }
 
+    async fn echo_optional_json(input: Option<ApiJson<Input>>) -> String {
+        input.map_or_else(|| "none".to_string(), |ApiJson(input)| input.name)
+    }
+
     async fn echo_query(ApiQuery(filters): ApiQuery<Filters>) -> String {
         filters.page.to_string()
     }
@@ -379,6 +405,7 @@ mod tests {
     fn router() -> Router {
         Router::new()
             .route("/json", post(echo_json))
+            .route("/optional-json", post(echo_optional_json))
             .route("/query", get(echo_query))
             .route("/path/{id}", get(echo_path))
             .route("/caller", get(caller_kind))
@@ -471,6 +498,99 @@ mod tests {
                 .unwrap(),
         )
         .await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await, bad_request_body());
+    }
+
+    async fn text_of(response: Response) -> String {
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_optional_api_json_reads_a_valid_body() {
+        let response = send(
+            HttpRequest::post("/optional-json")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"name":"Maria"}"#))
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(text_of(response).await, "Maria");
+    }
+
+    #[tokio::test]
+    async fn an_optional_api_json_without_a_body_is_none() {
+        let response = send(
+            HttpRequest::post("/optional-json")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(text_of(response).await, "none");
+    }
+
+    #[tokio::test]
+    async fn an_optional_api_json_with_a_json_content_type_and_an_empty_body_is_none() {
+        let response = send(
+            HttpRequest::post("/optional-json")
+                .header("content-type", "application/json")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(text_of(response).await, "none");
+    }
+
+    #[tokio::test]
+    async fn an_optional_api_json_rejects_malformed_json_with_bad_request() {
+        let response = send(
+            HttpRequest::post("/optional-json")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"name":"#))
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await, bad_request_body());
+    }
+
+    #[tokio::test]
+    async fn an_optional_api_json_rejects_a_body_without_a_json_content_type_with_bad_request() {
+        let response = send(
+            HttpRequest::post("/optional-json")
+                .body(Body::from(r#"{"name":"Maria"}"#))
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await, bad_request_body());
+    }
+
+    #[tokio::test]
+    async fn an_optional_api_json_keeps_the_body_limit_of_the_route() {
+        let router = Router::new().route(
+            "/optional-json",
+            post(echo_optional_json).layer(axum::extract::DefaultBodyLimit::max(8)),
+        );
+        let response = router
+            .oneshot(
+                HttpRequest::post("/optional-json")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"name":"Maria"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
 
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         assert_eq!(body_of(response).await, bad_request_body());

@@ -1,6 +1,8 @@
 mod actor;
 mod error;
 pub mod events;
+#[cfg(feature = "export")]
+pub mod export;
 #[cfg(feature = "http")]
 pub mod http;
 mod pagination;

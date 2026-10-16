@@ -9,11 +9,14 @@ publish.workspace = true
 default = []
 postgres = ["dep:sqlx"]
 http = ["dep:axum", "dep:tracing", "dep:utoipa"]
+export = ["dep:chrono-tz", "dep:rust_decimal"]
 
 [dependencies]
 async-trait.workspace = true
 axum = { workspace = true, optional = true }
 chrono.workspace = true
+chrono-tz = { workspace = true, optional = true }
+rust_decimal = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sqlx = { workspace = true, optional = true }
@@ -23,7 +26,7 @@ utoipa = { workspace = true, optional = true }
 uuid.workspace = true
 
 [dev-dependencies]
-shared_kernel = { path = ".", features = ["http", "postgres"] }
+shared_kernel = { path = ".", features = ["export", "http", "postgres"] }
 sqlx.workspace = true
 tokio.workspace = true
 tower.workspace = true
