@@ -2,7 +2,7 @@
 
 **Routes:** `/financeiro/contas-a-pagar` and `/financeiro/contas-a-receber` (one screen, two routes; `{tipo}` below) · **Layout:** App · **Users:** the financial clerk (what falls due, gives the baixa), the owner or manager (what is overdue, what comes in and goes out); read-only for anyone with only `title:read` · **Permission to open:** owner or `title:read`; the actions need `title:create`, `title:update`, `title:delete`, and `settlement:create` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Title, Installment, Settlement, Category, Title usecases, Settlement usecases, Routes), `backend/crates/finance/docs/stock-and-pricing.md` (Titles). Contract: the module as built (`backend/crates/finance/src/infra/http/title.rs`, operation ids `finance_title_*`), which is in `backend/openapi.json`. Patterns: `design-system.md` 6.1, 6.2 (due-date presets), 6.6, 6.9 (finance situations), 6.16 (attention strip), 7.1, 7.4, 8.
+Rules: `backend/crates/finance/docs/titles-and-settlements.md` (Title, Installment, Settlement, Title usecases, Settlement usecases, Routes), `backend/crates/finance/docs/categories-and-report.md` (Category), `backend/crates/finance/docs/stock-and-pricing.md` (Titles). Contract: the module as built (`backend/crates/finance/src/infra/http/title.rs`, operation ids `finance_title_*`), which is in `backend/openapi.json`. Patterns: `design-system.md` 6.1, 6.2 (due-date presets), 6.6, 6.9 (finance situations), 6.16 (attention strip), 7.1, 7.4, 8.
 
 ## Purpose
 

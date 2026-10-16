@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/categorias` · **Layout:** App · **Users:** the owner or manager (decides the sectors the money is told by), the financial clerk; read-only for anyone with only `category:read` · **Permission to open:** owner or `category:read`; the actions need `category:create`, `category:update`, `category:delete` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Category, Category and report usecases, Errors). Contract: `src/infra/http/category.rs` (`finance_category_*`). Patterns: `design-system.md` 6.1, 6.4, 6.5, 6.6, 6.9 (categories), 8.
+Rules: `backend/crates/finance/docs/categories-and-report.md` (Category, Category and report usecases, Errors). Contract: `src/infra/http/category.rs` (`finance_category_*`). Patterns: `design-system.md` 6.1, 6.4, 6.5, 6.6, 6.9 (categories), 8.
 
 ## Purpose
 

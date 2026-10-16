@@ -2,7 +2,7 @@
 
 **Status:** ready · **Modules:** `party`, `notification`, `shared_kernel` · **Company kinds:** all
 
-Rules: [party, Member usecases](../../../backend/crates/party/CLAUDE.md#member-1), [notification, How a message is sent](../../../backend/crates/notification/CLAUDE.md#how-a-message-is-sent) and [Templates](../../../backend/crates/notification/CLAUDE.md#templates), [shared_kernel, Catalog](../../../backend/crates/shared_kernel/CLAUDE.md#catalog) (`MemberAdded`).
+Rules: [party, Member usecases](../../../backend/crates/party/docs/companies-and-members.md#member-1), [notification, How a message is sent](../../../backend/crates/notification/CLAUDE.md#how-a-message-is-sent) and [Templates](../../../backend/crates/notification/CLAUDE.md#templates), [shared_kernel, Catalog](../../../backend/crates/shared_kernel/docs/events.md#catalog) (`MemberAdded`).
 
 ## Problem
 
@@ -16,7 +16,7 @@ An owner needs to give an employee, a partner in the business, or an accountant 
 
 ## Acceptance criteria
 
-Each points to [party, Member usecases](../../../backend/crates/party/CLAUDE.md#member-1) unless noted.
+Each points to [party, Member usecases](../../../backend/crates/party/docs/companies-and-members.md#member-1) unless noted.
 
 - **AC-1** Given a confirmed user with e-mail `ana@example.com`, when the owner adds a member with contact `ana@example.com`, role `restricted`, and permissions `ticket:read`, then Ana becomes a member with exactly that permission (201).
 - **AC-2** Given a confirmed user with phone `+5514999999999`, when the owner types `(14) 99999-9999`, then the contact is normalized and Ana is found.

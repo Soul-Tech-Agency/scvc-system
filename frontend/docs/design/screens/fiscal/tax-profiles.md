@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/perfis` · **Layout:** App · **Users:** the owner (adds a kind of customer the system does not have), the clerk who issues notes (reads); read-only for anyone with only `tax_profile:read` · **Permission to open:** owner or `tax_profile:read`; the actions need `tax_profile:create`, `tax_profile:update`, and `tax_profile:delete` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (CustomerTaxProfile, Choosing a note's tax rule, Usecases: tax profile register / get / list / update / remove, Routes, Errors). Contract: `src/infra/http/tax_profile.rs` (`fiscal_tax_profile_*`). Feature: `docs/product/features/tax-rules.md` (AC-1, AC-2, AC-3, AC-4). Patterns: `design-system.md` 6.1, 6.4, 6.5, 6.6, 6.9 (fiscal), 8. Same shape as `screens/finance/categories.md`.
+Rules: `backend/crates/fiscal/docs/tax-rules.md` (CustomerTaxProfile, Choosing a note's tax rule, Usecases: tax profile register / get / list / update / remove, Routes, Errors). Contract: `src/infra/http/tax_profile.rs` (`fiscal_tax_profile_*`). Feature: `docs/product/features/tax-rules.md` (AC-1, AC-2, AC-3, AC-4). Patterns: `design-system.md` 6.1, 6.4, 6.5, 6.6, 6.9 (fiscal), 8. Same shape as `screens/finance/categories.md`.
 
 ## Purpose
 

@@ -2,7 +2,7 @@
 
 **Route:** `/companhias` (page) and `CompanyPickerDialog` (the same list in a dialog) · **Layout:** Bare · **Users:** every logged-in person · **Permission:** none (any authenticated user)
 
-Rules: `backend/crates/party/CLAUDE.md` (Company, list), `backend/CLAUDE.md` (Company kinds), `frontend/CLAUDE.md` (Active company). Patterns: `design-system.md` 3, 3.3, 6.6, 9.
+Rules: `backend/crates/party/docs/companies-and-members.md` (Company, list), `backend/docs/authorization.md` (Company kinds), `frontend/CLAUDE.md` (Active company). Patterns: `design-system.md` 3, 3.3, 6.6, 9.
 
 ## Purpose
 

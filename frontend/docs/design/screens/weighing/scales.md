@@ -2,7 +2,7 @@
 
 **Route:** `/balanca/balancas` · **Layout:** App · **Users:** the owner or manager (sets up the weighing), the office clerk; read-only for anyone with only `scale:read` · **Permission to open:** owner or `scale:read` · **Company kind:** grain merchant only
 
-Rules: `backend/crates/weighing/CLAUDE.md` (Scale, Import, Alerts, Usecases: Scale register / get / list / update / remove, Routes, Errors). Routes: the module's `utoipa` annotations (`backend/crates/weighing/src/infra/http/scale.rs`). Patterns: `design-system.md` 6.1, 6.5, 6.6, 7.4, 8, 9.
+Rules: `backend/crates/weighing/docs/scales-and-import.md` (Scale, Import, Usecases: Scale register / get / list / update / remove, Routes, Errors), `backend/crates/weighing/docs/stock.md` (Alerts). Routes: the module's `utoipa` annotations (`backend/crates/weighing/src/infra/http/scale.rs`). Patterns: `design-system.md` 6.1, 6.5, 6.6, 7.4, 8, 9.
 
 ## Purpose
 

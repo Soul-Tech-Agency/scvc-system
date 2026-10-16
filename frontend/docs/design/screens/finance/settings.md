@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/configuracoes` · **Layout:** App · **Users:** the owner (sets the fee and the acréscimo), the grain buyer and the clerk (see them); every member may open it · **Permission to open:** any member of the company (the module lets any member read the settings); only an owner changes them · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Settings, BoardPrice and Settings usecases, Withdrawal), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement, Pricing). Contract: `src/infra/http/settings.rs` (`finance_settings_get`, `finance_settings_update`). Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.5, 7.1, 8, 9.
+Rules: `backend/crates/finance/docs/board-price-and-settings.md` (Settings, BoardPrice and Settings usecases), `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Withdrawal), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement, Pricing). Contract: `src/infra/http/settings.rs` (`finance_settings_get`, `finance_settings_update`). Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.5, 7.1, 8, 9.
 
 ## Purpose
 
@@ -52,7 +52,7 @@ The page says what each number does and what saving it will cause, because setti
 
 - **The fee can be changed to R$ 0,00 but not cleared once set:** the API's `PATCH` takes a number or nothing for `drying_cleaning_fee_per_sack`, with no `null` to say "not set" again, so the helper under the field says "Use R$ 0,00 para não cobrar." When it was never set the field is empty and optional.
 - **A change of the fee is explained under the field** when the company has no fee yet and retiradas wait: "{n} retiradas estão esperando a taxa. Ao salvar, elas são cobradas com essa taxa." ("1 retirada está esperando a taxa. Ao salvar, ela é cobrada com essa taxa."; "essa taxa" and not "ela" twice, because the second "ela" would read as the retirada again). The count is `GET /withdrawals?status=pending&per_page=1`, with `withdrawal:read`; without that permission the line is "As retiradas que estão esperando serão cobradas com essa taxa." With no retirada waiting there is no line.
-- **The old values stay where they were used:** the sentence at the end says so (`backend/CLAUDE.md`: rules change forward).
+- **The old values stay where they were used:** the sentence at the end says so (`backend/docs/production-data.md`: rules change forward).
 
 ## Actions
 

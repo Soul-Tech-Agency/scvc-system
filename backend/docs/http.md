@@ -1,0 +1,50 @@
+# Errors, HTTP, pagination, and OpenAPI
+
+## Errors
+
+Errors are only `shared_kernel` types, written with `thiserror`. Modules never define error enums.
+
+| Error | Use for | HTTP |
+|---|---|---|
+| `DomainError::Invalid { field, message }` | invalid data in a value object or entity | 422 `invalid` |
+| `DomainError::Rule { code, message }` | a broken business rule (`code` e.g. `insufficient_stock`) | 422, the rule's `code` |
+| `UseCaseError::Unauthenticated` | a `&Caller` usecase that needs a user got an anonymous caller | 401 `unauthenticated` |
+| `UseCaseError::Forbidden(_)` | a missing permission (returned by `require`) | 403 `forbidden` |
+| `UseCaseError::NotFound(entity)` | a record, or a reference to another module, that doesn't exist in the company | 404 `not_found` |
+| `UseCaseError::Conflict { code, message }` | a conflict the usecase detects (e.g., a ticket resent with other data) | 409, the conflict's `code` |
+| `UseCaseError::RateLimited { code, message }` | a per-user limit the usecase detects | 429, the limit's `code` |
+| `UseCaseError::Gateway { service, source }` | an external service failed | 502 `gateway_error` |
+| `RepositoryError::Conflict(_)` | a unique or foreign key violation, or a version mismatch | 409 `conflict` |
+| `RepositoryError::Unexpected(source)` | any other database error | 500 `internal` |
+
+- Entities and value objects return `DomainError`, repositories `RepositoryError`, and usecases `UseCaseError`; `?` converts.
+- A repository returns `Option` when the record may not exist, and the usecase turns `None` into `NotFound`.
+- In `infra/database`, a unique or foreign key violation becomes `RepositoryError::Conflict`, and any other sqlx error becomes `Unexpected`, keeping it as the source.
+- `message` is shown to users, so it is in pt-BR (`"Saldo insuficiente."`); `code` and `field` are English snake_case.
+
+## Pagination
+
+Every `list` is paginated.
+
+- The `Request` has a `PageRequest` (`page` from 1; `per_page` from 1 to 100, default 20; anything else is `DomainError::Invalid`). Repository `list` methods take it and return `Page<Entity>` (`items`, `total`).
+- The `Response` is `{ data: Vec<Entity>, meta: PageMeta }`, with `page`, `per_page`, and `total` in `meta`.
+- Every list has a deterministic order that ends with a unique column (by default `created_at DESC, id DESC`); otherwise rows repeat or vanish between pages.
+
+## HTTP
+
+- Routes: register `POST /partners` (201); list `GET /partners?page=1&per_page=20&<filters>`; get `GET /partners/{id}`; update `PATCH /partners/{id}` with only the fields that change; remove `DELETE /partners/{id}`; purge `POST /partners/{id}/purge`; any other usecase `POST /partners/{id}/<action>`, unless the module's `CLAUDE.md` says otherwise. Everything else answers 200.
+- Resources are plural kebab-case (`/participant-aliases`). The company never goes in the path: it is the active company, resolved by `app`.
+- A free-text search filter is always named `search`, and a filter by CPF or CNPJ `document`: the audit records their values as `[anonymized]` (see `app/docs/middleware.md`, RequestHandled).
+- Bodies are `{ "data": ... }`, plus `"meta"` for lists; errors are `{ "error": { "code", "message", "field" } }`, with `field` only for `invalid`. JSON fields are snake_case, dates ISO 8601 with offset, quantities integers.
+- Handlers get the caller with the kernel's `Actor` or `Caller` extractor, read input only with the kernel's `ApiJson`, `ApiQuery`, and `ApiPath` (so malformed input gets the same error body), and return `Result<_, UseCaseError>`. File uploads are the one exception: axum's `Multipart`, with its errors turned into 400 `bad_request`.
+- Every route is documented in the OpenAPI spec (see OpenAPI).
+
+## OpenAPI
+
+The API's contract is an OpenAPI spec generated from the code with `utoipa`; the frontend generates its types from it.
+
+- Every handler has `#[utoipa::path]` with its method, path, parameters, request body, every response it can give (the success, and each error status with the kernel's `ErrorBody`), the security it needs, and a `tag` with the module's name.
+- Every operation has an explicit `operation_id`, unique across the whole API and stable: `<module>_<entity>_<usecase>` in snake_case, where `<entity>` is the entity whose Usecases table in the module's `CLAUDE.md` lists the usecase, and `<usecase>` is the usecase's name in that table (`party_user_register`, `party_user_request_contact_change`, `party_partner_list`, `auth_login_code_confirm_contact_change`, `audit_change_record_list`). When two routes serve the same usecase, the second adds what tells it apart (`auth_session_remove` and `auth_session_remove_current`). `app`'s own routes have no Usecases table and use `app_<resource>_<action>` (`app_health_get`, `app_permission_list`). utoipa's default, the function's name, repeats across modules and breaks the frontend's generated types; `app` has a test that fails when two operations share an id.
+- Request and response types derive `ToSchema` (and `IntoParams` for query strings and paths) next to `Serialize`/`Deserialize`, in `infra/http`. Enums keep their snake_case values; money and quantities are integers, ids `uuid`, times `date-time`, and dates `date`.
+- Each module's `infra/http` has a `#[derive(OpenApi)] pub struct ApiDoc` listing its paths and schemas, exported in `lib.rs`; `app` merges them (see `app/docs/openapi.md`).
+- The spec is committed in `backend/openapi.json`. After changing a route or a request or response type, regenerate it with `cargo run -p app -- export-openapi`. A spec out of date is a defect.

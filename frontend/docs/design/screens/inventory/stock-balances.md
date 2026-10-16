@@ -2,7 +2,7 @@
 
 **Route:** `/estoque/saldos` · **Layout:** App · **Users:** the owner or manager (how much there is, whose it is, what it is worth), the office clerk, the farm manager (checks what is left before using it); read-only for everyone · **Permission to open:** owner or `stock_balance:read`
 
-Rules: `backend/crates/inventory/CLAUDE.md` (Stock and owners, StockBalance, Harvests, Average cost, StockBalance usecases). Patterns: `design-system.md` 6.1, 6.2, 6.6, 6.12, 7.1, 7.2, 8.
+Rules: `backend/crates/inventory/CLAUDE.md` (Stock and owners), `backend/crates/inventory/docs/stock-balances.md` (StockBalance, Average cost, StockBalance usecases), `backend/crates/inventory/docs/products-and-harvests.md` (Harvests). Patterns: `design-system.md` 6.1, 6.2, 6.6, 6.12, 7.1, 7.2, 8.
 
 ## Purpose
 

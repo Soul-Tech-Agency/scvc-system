@@ -2,7 +2,7 @@
 
 **Route:** `/confirmar` · **Layout:** Public · **Users:** a person finishing a sign-up or a login · **Permission:** none
 
-Rules: `backend/crates/auth/CLAUDE.md` (How login works, Sign-up, Security rules, Session register). Patterns: `design-system.md` 3.6, 7.9, 9.
+Rules: `backend/crates/auth/docs/login-and-sessions.md` (How login works, Sign-up, Session register), `backend/crates/auth/docs/codes-and-security.md` (Security rules). Patterns: `design-system.md` 3.6, 7.9, 9.
 
 ## Purpose
 

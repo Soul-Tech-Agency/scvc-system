@@ -2,7 +2,7 @@
 
 **Route:** `/estoque/safras/{id}/custos` · **Layout:** App · **Users:** the owner or manager (what did this harvest cost), the farm manager (checks what was used) · **Permission to open:** owner or `harvest:read`
 
-Rules: `backend/crates/inventory/CLAUDE.md` (Average cost, Harvests, Harvest usecases: costs). Patterns: `design-system.md` 3.5 (Detail), 6.1, 6.6, 7.1, 7.2, 8.
+Rules: `backend/crates/inventory/docs/stock-balances.md` (Average cost), `backend/crates/inventory/docs/products-and-harvests.md` (Harvests, Harvest usecases: costs). Patterns: `design-system.md` 3.5 (Detail), 6.1, 6.6, 7.1, 7.2, 8.
 
 ## Purpose
 

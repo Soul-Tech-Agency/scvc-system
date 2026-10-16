@@ -2,7 +2,7 @@
 
 **Route:** `/companhias/nova` · **Layout:** Bare (no active company) or App (when creating another one) · **Users:** every confirmed, logged-in person · **Permission:** none
 
-Rules: `backend/crates/party/CLAUDE.md` (Company, register), `backend/CLAUDE.md` (Company kinds). Patterns: `design-system.md` 6.3, 7.6, 9.
+Rules: `backend/crates/party/docs/companies-and-members.md` (Company, register), `backend/docs/authorization.md` (Company kinds). Patterns: `design-system.md` 6.3, 7.6, 9.
 
 ## Purpose
 
@@ -90,5 +90,5 @@ None (no feature spec). Derived: the document is unique in the whole system; the
 
 ## Open points
 
-- The descriptions of the two kinds are the designer's wording from the module table in `backend/CLAUDE.md`; the product owner can adjust them.
+- The descriptions of the two kinds are the designer's wording from the module table in `backend/docs/authorization.md`; the product owner can adjust them.
 - A 409 on the document is an exact duplicate in the whole system. How a person who finds their own CNPJ already registered gets it back is "Document dispute" (Pending in `party/CLAUDE.md`): the screen offers no path for it. See Q12 in `design-system.md`, section 14, about the support contact.

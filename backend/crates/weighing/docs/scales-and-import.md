@@ -1,0 +1,64 @@
+# weighing: scales and import
+
+## Scale
+
+A scale of the company. Each scale has its own automation and its own registrations, so ticket ids and codes can repeat between scales.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| name | `String` | required; unique within the company among scales not removed (e.g., "Balança da matriz") |
+| responsible_user_id | `Uuid` | required; the member who receives the scale's alerts (see `docs/stock.md`); must be able to read the company's tickets, checked with `MembershipDirectory` for `ticket:read` (`DomainError::Rule` with code `invalid_responsible`) |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove`; a removed scale accepts no tickets |
+
+## Import
+
+Tickets are sent by a local automation running next to each scale, through this module's API.
+
+- The automation authenticates with an integration key of the company that has `ticket:create` (see Authorization in `backend/docs/authorization.md`), and sends the `scale_id` of the scale it reads. It must be a scale of the company that isn't removed; otherwise `register` returns `NotFound`.
+- It sends only finished tickets, with both weighings done.
+- The API receives weights in whole kilograms. If the scale works in tons with decimals, the automation converts them.
+- The scale usually has two identifiers for a ticket: its internal id (`external_id`) and the code given to the producer (`scale_code`). Both are stored. If the scale has only one of them, the automation sends it in both fields.
+- The automation sends `third_party` as `true` for a pesagem avulsa (a third party's truck the company weighs, which never moves the stock; see `docs/stock.md`); absent means `false`. A user can change it later (see `docs/corrections.md`). The company charges nothing for it: a pesagem avulsa generates nothing in `finance`.
+- Resending is safe: if the scale already has a ticket with the same `external_id` and the data is identical to what the scale sent the first time (`sent_fingerprint`) or to the ticket's current data, `register` returns the existing ticket, as it is now, without an error. Otherwise, it returns `UseCaseError::Conflict` with code `ticket_conflict` and changes nothing: a resend never changes a ticket, and a ticket the scale sent wrong is corrected by a user (see `docs/corrections.md`).
+- `external_id` stays unique within the scale even among removed tickets, so a resend can't bring back a ticket someone removed: it gets the conflict. Purging the ticket frees the id.
+- Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights, and the two weighing times are required. Everything else is optional, so a ticket is never rejected because the scale left a field blank:
+  - a product, participant, or discount with a code but a blank name keeps its code, with no name (the screens show the code);
+  - one with a name but a blank code is dropped, because it can't be linked; one with both blank is ignored;
+  - a plate keeps only its letters and digits (see `Plate` in `docs/tickets.md`); one left empty is treated as absent.
+- Dates and times come in ISO 8601 with the UTC offset (e.g., `2026-10-13T14:20:00-03:00`) and are stored as `TIMESTAMPTZ`.
+- **Retroactive import:** tickets weighed before the company started using the system come through the same route. The automation sends them oldest first, and they move the stock like any other ticket (see `docs/stock.md`).
+
+## Usecases
+
+### Scale
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | owner or `scale:create` | name unique within the company; see `responsible_user_id` in Scale |
+| get / list | owner or `scale:read` | `list` is ordered by `name, id` |
+| update | owner or `scale:update` | only the name and the responsible can change |
+| remove | owner or `scale:delete` | the scale stops accepting tickets; its tickets and aliases stay |
+| purge | owner only | only for a scale without tickets (`DomainError::Rule` with code `scale_has_tickets`); also deletes its aliases |
+
+## Routes
+
+- `POST /tickets` is the import (see Import): it answers 201 with the new ticket, or 200 with the existing one when the resend is identical. `third_party`, the plates, the product, the participants (`partner_type`, `external_id`, `name`), and the discounts (`external_id`, `name`, `measured_value`, `discount_percentage`, `weight_kg`) may be absent or `null`, and so may each entry's `external_id` and `name` (see Import for blank codes, names, and plates); a product, participant, or discount without a name is answered with `name` `null`. `measured_value` and `discount_percentage` come as numbers or strings.
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `scale_name_in_use` | 409 | Já existe uma balança com este nome nesta companhia. | scale `register` or `update` with the name of another scale of the company, not removed |
+| `invalid_responsible` | 422 | O responsável precisa ser membro da companhia e poder ver os tickets. | scale `register` or `update` with a responsible who isn't the owner or a member with `ticket:read` |
+| `scale_has_tickets` | 422 | A balança tem tickets e não pode ser apagada. Apague os tickets dela antes. | scale `purge` of a scale with tickets, removed or not |
+| `ticket_conflict` | 409 | A balança já enviou este ticket com outros dados. Um ticket enviado errado é corrigido no sistema. | a resend that matches neither the first send nor the ticket as it is now |
+| `ticket_conflict` | 409 | Este ticket foi removido do sistema e não pode ser recebido de novo. | a resend of a removed ticket |
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `weighing.scales` | scales; unique `(company_id, name)` among those not removed |

@@ -23,7 +23,7 @@ You are a senior product owner who knows Brazilian agribusiness: grain warehouse
    - the acceptance criteria, numbered (`AC-1`, `AC-2`...), in Given/When/Then, testable, each pointing to the module doc section that holds its rule; texts users read go in pt-BR;
    - what is out of scope;
    - the open questions.
-3. When the task brings the user's decisions: write them into the module's `CLAUDE.md` in the same change (rules, glossary, events, tables), remove the resolved items from its "Pending", and update the feature spec. Keep the docs' style: English, dense, tables.
+3. When the task brings the user's decisions: write them into the module's topic file in its `docs/` (or its `CLAUDE.md` index, for the rules every task needs, the glossary, and Pending) in the same change (rules, glossary, events, tables), remove the resolved items from its "Pending", and update the feature spec. Keep the docs' style: English, dense, tables.
 
 ## Rules
 

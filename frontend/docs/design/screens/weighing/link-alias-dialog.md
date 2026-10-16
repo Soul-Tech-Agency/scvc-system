@@ -2,7 +2,7 @@
 
 **Route:** none of its own: a `Dialog` opened from the participants list (`participant-aliases.md`), the products list (`product-aliases.md`), and the ticket page (`ticket.md`: the block "Aguardando vínculo", the refusals that ask for a link, and the table "Produto e participantes") · **Layout:** App · **Users:** the office clerk (all day, in the season), the owner, the manager who sets up a new scale · **Permission:** owner or `participant_alias:update` (participants) or `product_alias:update` (products); the picker needs `partner:read` or `product:read` · **Company kind:** grain merchant only
 
-Rules: `backend/crates/weighing/CLAUDE.md` (ParticipantAlias, ProductAlias, Stock, Usecases: ParticipantAlias update and ProductAlias update, Linking scale codes to the system), `backend/crates/party/CLAUDE.md` (partners as seen by `weighing`), `backend/crates/inventory/CLAUDE.md` (Product units), the module's Routes and Errors sections, and its `utoipa` annotations (`backend/crates/weighing/src/infra/http/participant_alias.rs`, `product_alias.rs`). Patterns: `design-system.md` 6.4, 6.5, 6.12, 7.10, 9.
+Rules: `backend/crates/weighing/docs/linking.md` (ParticipantAlias, ProductAlias, Usecases: ParticipantAlias update and ProductAlias update, Linking scale codes to the system, Routes, Errors), `backend/crates/weighing/docs/stock.md` (Stock), `backend/crates/party/docs/integration.md` (partners as seen by `weighing`), `backend/crates/inventory/docs/products-and-harvests.md` (Product units), and the weighing module's `utoipa` annotations (`backend/crates/weighing/src/infra/http/participant_alias.rs`, `product_alias.rs`). Patterns: `design-system.md` 6.4, 6.5, 6.12, 7.10, 9.
 
 ## Purpose
 

@@ -2,7 +2,7 @@
 
 **Routes:** `/comercial/contratos/novo` (register; optional `tipo`, `parceiro`, `produto`, `safra` in the URL) and `/comercial/contratos/{id}/editar` (edit) · **Layout:** App · **Users:** the grain buyer and the office clerk, the owner · **Permission to open:** owner or `contract:create` (new); owner or `contract:read` (edit), where the page is read-only without `contract:update` and for a closed contract; choosing partners, products, and harvests needs `partner:read`, `product:read`, and `harvest:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Contract, Value objects: Pricing and PaymentModality, Contract usecases), `docs/product/features/contract-payment-modalities.md` (How each combination works; AC-1 to AC-3, AC-11), `backend/crates/finance/docs/stock-and-pricing.md` (Titles). Contract: `src/infra/http/contract.rs` (`finance_contract_register`, `finance_contract_update`). Patterns: `design-system.md` 6.3, 6.12, 7.1, 7.2, 7.5, 8, 9.
+Rules: `backend/crates/finance/docs/contracts.md` (Contract, Value objects: Pricing and PaymentModality, Contract usecases), `docs/product/features/contract-payment-modalities.md` (How each combination works; AC-1 to AC-3, AC-11), `backend/crates/finance/docs/stock-and-pricing.md` (Titles). Contract: `src/infra/http/contract.rs` (`finance_contract_register`, `finance_contract_update`). Patterns: `design-system.md` 6.3, 6.12, 7.1, 7.2, 7.5, 8, 9.
 
 ## Purpose
 

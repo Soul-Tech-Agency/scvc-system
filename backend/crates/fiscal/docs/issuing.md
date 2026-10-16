@@ -1,0 +1,66 @@
+# fiscal: issuing an NF-e
+
+## Issuing engine
+
+- The usecases build an `NfeDocument`, this module's own struct (emitter, recipient, items, taxes, transport, payment, and additional information), and hand it to the `NfeGateway` trait (see Gateways in `backend/docs/gateways-and-audit.md`). No type of the `fiscal` crate appears outside `infra/gateways/`.
+- `NfeGateway`:
+  - `validate(document)`: whether the engine can build the note, checked before a number is taken (`nfe_data_pending` while the accountant's data is pending, `nfe_not_buildable` otherwise). It also refuses any text over its NF-e limit, never cutting legal data: the names and address fields of the emitter, the recipient, and the carrier (and the carrier's `xEnder`, street and number), and the natureza da operação, 60 characters; the product's name (`xProd`) 120; its unit 6; the additional information (`infCpl`, the rule's text plus the user's) 5,000. The message says which text and its limit (e.g., "O nome do cliente passa de 60 caracteres, o limite da NF-e. Corrija antes de emitir a nota."). Any other failure of the engine answers "Não foi possível montar a nota com estes dados.", and the engine's detail goes only to the log, without values (only the kind of error and, when there is one, the tag's name);
+  - `sign(certificate, environment, document)`: the signed XML and its access key;
+  - `transmit(certificate, environment, signed_xml)`: `Authorized` (protocol and the authorized XML, `nfeProc`), `Rejected` (code and message), `Denied` (code and message), or `Processing` (receipt);
+  - `query(certificate, environment, access_key, signed_xml)`: the same results, for a note left processing, or "unknown" when SEFAZ doesn't have the note (cStat 217), which is then transmitted again;
+  - `cancel(certificate, environment, issuer_document, access_key, protocol, reason)`: `Canceled` (protocol and the event's XML) or `Rejected`;
+  - `danfe(authorized_xml)`: the DANFE in PDF.
+- SEFAZ answers that mean the service is unavailable (cStat 108, 109, 656, 999) are gateway failures, never a rejection: the note stays `Processing`.
+- An authorization (cStat 100 or 150) without its protocol (`nProt`), or whose authorized XML (`nfeProc`) can't be assembled, is never taken as `Authorized`: it is treated as not answered yet, so the note stays `Processing` and the check queries it again.
+- The implementation, built by `app`, is `FiscalCrateGateway`, with the fiscal-rs crates, a Rust port of sped-nfe: `fiscal-core` builds the XML (with IBS and CBS), `fiscal-crypto` opens the A1 certificate and signs the XML, and `fiscal-sefaz` gives SEFAZ's URLs, request builders, and response parsers. The `fiscal` package that re-exports them can't be used: its name is this crate's, and depending on it makes `cargo ... -p fiscal` ambiguous.
+- The SEFAZ client is this gateway's own: `reqwest` (rustls with ring), with the company's A1 certificate as the client identity and SEFAZ's server verified against the ICP-Brasil root certificates, never accepting an invalid certificate. An answer over 10 MB, or not in UTF-8, is a gateway failure: it is read in chunks and dropped past the limit. `fiscal-sefaz`'s own client (its `client` feature, turned off) accepts any server certificate, which would let a man in the middle read the notes and fake SEFAZ's answers. Its SOAP envelope builder is private, so this gateway builds the envelope itself.
+- The ICP-Brasil certificates the client trusts are the PEM files in `certs/icp-brasil/`, embedded at build time; no system or webpki root is used, and the gateway refuses to start without them. How to add or update them is in that folder's `README.md`.
+- It doesn't make the DANFE, so this gateway renders it with `krilla`, following the official DANFE layout (portrait, with the barcode of the access key in Code 128-C), with a stroke font of its own (capitals, accents folded), so no font file is needed. There is no other engine.
+
+## Issuing a note for a sale
+
+`IssueInvoiceUseCase` receives a `finance` sale:
+
+1. Checks: the profile is complete, with a valid certificate (`fiscal_profile_incomplete`); the sale exists and is `Priced` (`FinanceDirectory`); it has no issued note `Processing` or `Authorized` (`sale_already_invoiced`); the buyer has a name, a document, and an address, plus a state registration if he has one (`PartnerDirectory`, `recipient_incomplete`); the product has a `ProductTax` (`product_without_ncm`); and there is a rule for it (see Choosing a note's tax rule in `docs/tax-rules.md`, `tax_rule_missing`).
+2. Builds the `NfeDocument`:
+   - emitter: the profile, with the company's document (CNPJ or CPF);
+   - recipient: the buyer, with `indIEDest`;
+   - one item per sale item: the product's name, NCM, and unit; the rule's CFOP; the quantity in kg; the unit price, the price per saca divided by 60; the item's value; the rule's taxes;
+   - transport: when the sale has a freight, `modFrete` by its terms (`Cif`: by the issuer, `Fob`: by the recipient) and the carrier; otherwise, no freight. The ticket's plates (`TicketDirectory`) are read but left out of the XML for now (see `docs/pending.md`);
+   - payment: the installments of the sale's receivable;
+   - additional information: the rule's text plus the user's (each up to 5,000 characters, and together within the NF-e's 5,000).
+3. In one transaction, takes the series' next number (`UPDATE ... SET next_number = next_number + 1 WHERE next_number = <the number read>`, tried again up to 3 times when another note took it) and saves the invoice as `Processing`, with the rule used, the environment the note was built for, and the user's text. Right after the numbering `UPDATE`, which serializes a company's notes, it checks again that the sale has no note `Processing` or `Authorized` (`sale_already_invoiced`, with the number given back); a partial unique index on the sale of the notes `Processing` or `Authorized` guards the same rule in the database, also for a retry.
+4. Signs it (`sign`) and saves the signed XML and the access key; then transmits it (`transmit`), saves SEFAZ's answer in its `answers`, and sets its status: `Authorized` (also saving the authorized XML and the DANFE from `danfe`), `Rejected`, `Denied`, or still `Processing` (the answer's reference is the receipt). The SEFAZ calls are never inside a database transaction.
+
+- A `Rejected` note can be sent again after the data is fixed, with the same number (`RetryInvoiceUseCase`), choosing its rule again. A `Denied` note keeps its number and can't be sent again.
+- Every 5 minutes, `app` runs `CheckProcessingInvoicesUseCase`, which resolves the notes `Processing` for more than 3 minutes: with a signed XML, through `query`; without one, by signing and transmitting again. The wait is longer than a request's SEFAZ task usually runs (about 150 seconds, see below); a task that outlives it anyway is protected by the save's check of the status (see the last point of this section): of the task and the check, the one that saves second gets a conflict and writes nothing.
+- `CancelInvoiceUseCase` cancels an `Authorized` note with a reason, through `cancel`, saving the answer and, when accepted, the `cancellation` and the event's XML. If SEFAZ refuses (e.g., past the deadline), the note stays `Authorized` with the refusal in its `answers`, and the usecase returns `DomainError::Rule` with code `cancel_rejected` and SEFAZ's message.
+- The SEFAZ calls of a request and the saves of their answers run in a task of their own (`tokio::spawn`), which the request awaits: when the request ends first (`app`'s timeout, or the client going away), the task goes on, so what SEFAZ answered is saved even if the request has ended, with its files and its audit record, and the note shows it on the next read. Cancel runs `cancel` and its save this way; issue and retry run everything from signing on (sign, save the signed XML, transmit, and save the answer), which can take about 150 seconds. The issue's numbering and first save, and the retry's first save, happen before the task, in the request: a request that ends between that save and the task leaves the note `Processing` without a signed XML, which the check resolves by signing and sending it. A panic in the task, or the runtime shutting down while it runs, answers 500 `internal`.
+- Saving an invoice compares its stored status with the one the change was made from: the save locks the invoice's row, then reads that status from `fiscal.issued_invoices` with a lock of its own, so a save that waited for another one sees the status that one left. When they differ, it answers `RepositoryError::Conflict` and writes nothing. So two retries at once send the note to SEFAZ once, and a refused cancellation (e.g., the second of two at once) never writes `authorized` over a note already `canceled`.
+
+## Usecases
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| invoice issue / retry | owner or `invoice:create` | see Issuing a note for a sale |
+| invoice cancel | owner or `invoice:update` | see Issuing a note for a sale |
+| check_processing | `System` only | `CheckProcessingInvoicesUseCase`, run every 5 minutes by `app` |
+
+## Routes
+
+- The retry's body is read with `ApiJson` like the other routes; an empty body is a retry without a new text.
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `series_exhausted` | 422 | A série chegou ao último número. Mude a série no perfil fiscal. | issue when the series is at 999999999 |
+| `sale_not_priced` | 422 | A nota só é emitida para uma venda com todo o preço definido. Esta venda está {sem preço / cancelada / estornada / com preço parcial}. | issue or retry of a sale not `priced` or not fully priced |
+| `sale_already_invoiced` | 422 | Esta venda já tem uma nota emitida em processamento ou autorizada. | issue, or retry while another note of the sale is processing or authorized |
+| `recipient_incomplete` | 422 | O cadastro do cliente está incompleto: {o que falta}. Complete-o antes de emitir a nota. | no buyer, no address, or a state registration neither numeric nor ISENTO |
+| `product_without_ncm` | 422 | O produto da venda não tem NCM. Informe os dados fiscais do produto. | issue or retry |
+| `nfe_data_pending` | 422 | Os impostos da regra fiscal (...) e o meio de pagamento das parcelas ainda não foram definidos com o contador. A nota não pode ser montada. | issue or retry while Pending 1 (`docs/pending.md`) is open; no number is taken |
+| `nfe_not_buildable` | 422 | a text over its NF-e limit: which one and the limit (see Issuing engine); the MEI regime: O motor de NF-e ainda não emite pelo regime MEI (CRT 4).; anything else the engine can't build: Não foi possível montar a nota com estes dados. | issue or retry |
+| `invoice_not_rejected` | 422 | Só uma nota rejeitada pela SEFAZ pode ser enviada de novo. Uma nota denegada mantém o número e não é reenviada. | retry |
+| `invoice_not_authorized` | 422 | Só uma nota autorizada pela SEFAZ pode ser cancelada. | cancel |
+| `cancel_rejected` | 422 | SEFAZ's message | cancel refused by SEFAZ |

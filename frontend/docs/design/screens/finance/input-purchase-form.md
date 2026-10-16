@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/compras-de-insumos/nova` · **Layout:** App · **Users:** the office clerk, typing the supplier's nota fiscal; the owner · **Permission to open:** owner or `input_purchase:create`; the pickers need `partner:read`, `product:read`, `category:read`, and, for a purchase already paid, `account:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Input purchases, InputPurchase, Category, InputPurchase usecases: register), `backend/crates/inventory/CLAUDE.md` (Input purchases, Average cost). Contract: `src/infra/http/input_purchase.rs` (`finance_input_purchase_register`). Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 6.14, 7.1, 7.2, 7.5, 8, 9.
+Rules: `backend/crates/finance/docs/input-purchases.md` (Input purchases, InputPurchase, InputPurchase usecases: register), `backend/crates/finance/docs/categories-and-report.md` (Category), `backend/crates/inventory/docs/tickets-and-purchases.md` (Input purchases), `backend/crates/inventory/docs/stock-balances.md` (Average cost). Contract: `src/infra/http/input_purchase.rs` (`finance_input_purchase_register`). Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 6.14, 7.1, 7.2, 7.5, 8, 9.
 
 ## Purpose
 
@@ -77,7 +77,7 @@ A clerk types many notas a day, so the form is a short header and a table of ite
 
 - **At least one item,** and **the total must be above zero** ("O total da compra precisa ser maior que zero."); an item's cost may be zero (a free sample), but not all of them.
 - **The cost is the whole item's, not per unit.** The helper under "Custo total" says "O valor de toda a quantidade, não o preço de uma unidade." and the live line under the quantity shows "R$ 6,00 / L" (cost divided by quantity, display only, 7.1).
-- **The description of the conta is told before it is made** (`CLAUDE.md`, Input purchases): "A conta a pagar será descrita como «Compra de insumos em 14/10/2026»", or with a nota "«Compra de insumos (NF 123456) em 14/10/2026»". It updates with the date and the nota.
+- **The description of the conta is told before it is made** (`backend/crates/finance/docs/input-purchases.md`, Input purchases): "A conta a pagar será descrita como «Compra de insumos em 14/10/2026»", or with a nota "«Compra de insumos (NF 123456) em 14/10/2026»". It updates with the date and the nota.
 - **The items table:** a row is added with "Adicionar item" and focus moves to its product; "Remover" (a `ghost` `sm` button, "Remover o item 2") exists while there is more than one row. Tab crosses product, quantity, and cost, then the next row; Enter inside a field still submits the form (6.3).
 - **Already paid:** with "Já foi pago" the purchase has one parcela, due and settled on the date of the payment, and the payment leaves the chosen account in the same step. The payment's date can not be before the account's opening (the API says so).
 - **The total of the parcelas** must equal the items' total: while the items change, the `InstallmentsField` keeps its single parcela in step with the total (automatic mode).

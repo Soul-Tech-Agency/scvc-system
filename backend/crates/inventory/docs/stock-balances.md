@@ -1,0 +1,48 @@
+# Stock balances and average cost
+
+## StockBalance
+
+The current quantity of a product for an owner and, for grain, a harvest. It is maintained by the movement lines, in the same transaction, and never written any other way.
+
+| Field | Type | Rules |
+|---|---|---|
+| company_id | `Uuid` | |
+| product_id | `Uuid` | |
+| owner_id | `Option<Uuid>` | `None` = the company's own stock |
+| harvest_id | `Option<Uuid>` | only for `Grain` products: the harvest; `None` = sem safra, and always `None` for other products |
+| quantity | `i64` | greater than or equal to 0 |
+| value | `i64` | only for products outside `Grain`: the stock's value in cents, for the average cost (see Average cost); always 0 for grain |
+
+## Average cost
+
+Products outside `Grain` (fuel, fertilizer, seeds, parts...) are valued at the weighted average cost (custo médio): each balance keeps its `value` in cents next to its `quantity`, and the average cost is `value / quantity`. Grain isn't valued here: its prices are in `finance`.
+
+- A positive line of an `Entry` adds its `cost` to the value: its item's cost, for an input purchase's entry (see Input purchases in `docs/tickets-and-purchases.md`); the cost the user types, for a manual one (e.g., the opening stock; it can be 0). An `Adjustment` increase does the same, with the cost the user types.
+- A negative line (an `Exit`, a `Loss`, an `Adjustment` decrease, a `Transfer`'s origin) takes `round(value × moved quantity / quantity)` out of its balance (half up, computed in `i128`); that is the line's `cost`, and a `Transfer`'s destination line adds the same amount to its balance.
+- A `Reversal`'s lines carry the reversed lines' costs with their signs flipped: the reversal of an `Entry` takes the entry's cost out, and that of an `Exit` puts its cost back.
+- When a balance's quantity reaches 0, its value becomes 0, so rounding leftovers don't pile up. The value is never negative: a reversal that would take out more than there is leaves it at 0.
+- The cost of an `Exit` or a `Loss` with a `used_in_harvest_id` is what that harvest spent on the item (see the harvest `costs` usecase in `docs/products-and-harvests.md`).
+
+Example: the company buys 2,000 L of diesel for R$ 12.000,00, then 1,000 L for R$ 6.300,00: 3,000 L worth R$ 18.300,00, an average of R$ 6,10 per liter. An exit of 1,200 L used in Soja 2025/26 costs R$ 7.320,00, which goes to that harvest, and 1,800 L worth R$ 10.980,00 remain.
+
+## Usecases
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| list | owner or `stock_balance:read` | each balance with its `value` and average cost; filters: `product_id`, `owner_id`, `harvest_id`, and the product's `category` and `subcategory` |
+| get / register / update / remove / purge | — | not exposed |
+
+## Routes
+
+- Stock responses embed what the screens show: each movement line and each balance carries its product's `product_name`, `category`, `subcategory`, and `unit`, the owner's `owner_name` (`PartnerDirectory.names`), and the `harvest_name`; a movement also carries `counterparty_name` and `used_in_harvest_name`. Names come only for the lines of the active company: a line in another company carries only its ids. The API keeps those ids for now, while the data export leaves out the other company's product, owner, and harvest ids (see `export_company` in Public queries in `docs/integration.md`); hiding them in the API too is an open question (see Pending in `CLAUDE.md`). A removed product or harvest keeps its name; a partner `party` no longer finds has `owner_name` `null`.
+- Balances at zero are hidden unless `include_zero=true`. A balance shows whatever the removal of its product or harvest (e.g., the stock an input purchase puts into a product removed since), with their names. Each balance has its `value` in cents and its `average_cost` in cents per kilogram, liter, or unit (rounded half up), `null` for grain and for an empty balance. They are ordered by product name, then product, owner, and harvest (`None` first).
+
+The filters `GET /stock-balances` shares with `GET /movements` (`company_stock`, `without_harvest`) are in Routes in `docs/movements.md`.
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `inventory.stock_balances` | current balances; unique `(company_id, product_id, owner_id, harvest_id)` with `NULLS NOT DISTINCT` (PostgreSQL 15+), because `owner_id` is `NULL` for the company's own stock and `harvest_id` for stock without harvest; `CHECK (quantity >= 0)` and `CHECK (value >= 0)` |
+
+How each line updates its balance, atomically, is in Concurrency in `docs/integration.md`.

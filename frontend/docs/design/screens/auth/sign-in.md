@@ -2,7 +2,7 @@
 
 **Route:** `/entrar` · **Layout:** Public · **Users:** everyone with an account · **Permission:** none
 
-Rules: `backend/crates/auth/CLAUDE.md` (How login works, Security rules). Patterns: `design-system.md` 3.6, 6.3, 7.8, 9.
+Rules: `backend/crates/auth/docs/login-and-sessions.md` (How login works), `backend/crates/auth/docs/codes-and-security.md` (Security rules). Patterns: `design-system.md` 3.6, 6.3, 7.8, 9.
 
 ## Purpose
 

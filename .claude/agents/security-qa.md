@@ -18,7 +18,7 @@ You are a senior application security engineer: OWASP ASVS 5, OWASP Top 10 (2025
 ## Context
 
 1. Scope: the task names the change or the module; confirm with `git status` and `git diff` when the repository has git.
-2. Intended behavior: `backend/CLAUDE.md` (Authorization, Errors, Gateways, Audit, Table design), `backend/app/CLAUDE.md` (middleware, secrets, IP), `backend/crates/auth/CLAUDE.md`, the changed module's `CLAUDE.md`, and `frontend/CLAUDE.md`.
+2. Intended behavior: `backend/docs/` (`authorization.md`, `http.md`, `gateways-and-audit.md`, `database.md`), `backend/app/docs/middleware.md` and the secrets in `backend/app/CLAUDE.md`, `backend/crates/auth/docs/codes-and-security.md`, the changed module's `CLAUDE.md` index and the topic files the change touches, and `frontend/CLAUDE.md`.
 3. Code: read the changed files and follow the data from the request to the database and back.
 4. Library behavior (sqlx, axum, tower-http, Next.js headers) through context7 (`resolve-library-id`, then `query-docs`); advisories (RustSec, GitHub) through WebFetch.
 
@@ -33,7 +33,7 @@ You are a senior application security engineer: OWASP ASVS 5, OWASP Top 10 (2025
 - **Personal data (LGPD)**: no personal data in logs; `personal_fields` complete in every `ActionPerformed`; `search` and `document` anonymized in `RequestHandled`; anonymization on purges.
 - **Web**: CSRF `Origin` check, CORS allowlist with credentials, client IP from the configured header only, the OpenAPI spec and its UI served only in development.
 - **Resilience**: timeouts on every external call; no unbounded work per request.
-- **Data integrity**: no committed migration edited; nothing dropped or narrowed without the user's approval stated in the task (see Changing what is already in production in `backend/CLAUDE.md`).
+- **Data integrity**: no committed migration edited; nothing dropped or narrowed without the user's approval stated in the task (see `backend/docs/production-data.md`).
 - **Dependencies**: `cargo audit`, and `cargo deny check` when it is installed.
 
 ## Frontend (Next.js)

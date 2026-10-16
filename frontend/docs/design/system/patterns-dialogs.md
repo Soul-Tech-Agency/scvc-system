@@ -1,0 +1,43 @@
+# Patterns: dialogs, sheets, and confirmations (sections 6.4 and 6.5)
+
+### 6.4 Dialogs and sheets
+
+| Use | Component |
+|---|---|
+| Confirm a destructive or irreversible step | `AlertDialog` (6.5) |
+| One short task or a result the user must read (a new key) | `Dialog` |
+| Filters and pickers on phones | `Sheet` side `bottom` |
+| Everything else (long forms, anything with a permissions matrix or an address) | its own page |
+
+- Every dialog has a title, a one-line description (`DialogDescription`), content, and a footer. Footer buttons: the dismiss on the left or top (`outline`), the confirm on the right or bottom (`default`, or `destructive`). Below 640 px the footer stacks and the confirm is on top.
+- Esc and the close button close a `Dialog`; an `AlertDialog` closes only by its buttons and Esc. A dialog whose closing loses something that cannot be recovered (the new integration key) closes only by its explicit button.
+- Focus goes to the first control (or to `Cancelar` in an `AlertDialog`, which is Radix's default), stays inside, and returns to the button that opened it.
+- A dialog never opens another dialog.
+- **Two steps in one dialog** are allowed when the second step needs the first one's answer and both are short (type a contact, then the code that arrived). The title names the step ("Alterar e-mail", then "Confirme o novo e-mail"); the footer changes with the step; focus moves to the first control of the new step; a visually hidden `aria-live="polite"` text announces "Passo 2 de 2". A link inside the second step ("Corrigir o e-mail") goes back to the first. Never more than two steps: a longer flow is a page. Closing the dialog (Esc, the close button, "Cancelar") is allowed in any step and asks nothing, as long as what was typed can be typed again.
+
+### 6.5 Confirmations
+
+Two variants of `ConfirmDialog`:
+
+**simple**: for removals the system can live with.
+
+```
++------------------------------------------+
+| Remover o parceiro João da Silva?        |
+| Ele sai da lista de parceiros. Esta ação |
+| não pode ser desfeita.                   |
+|                                          |
+|              [ Cancelar ] [ Remover ]    |
++------------------------------------------+
+```
+
+- Title: the verb as a question + the object's name. Body: the consequence, in one or two sentences, and "Esta ação não pode ser desfeita." only when it is true. Buttons are named by the action (`Cancelar` and `Remover`), never "Sim" and "Não" or "OK".
+- While the request runs: the confirm button shows `Spinner` + "Removendo…", both buttons disabled. On success the dialog closes and a toast says "{Objeto} removido." On error the dialog stays open (section 9): the business-rule codes its spec names (`category_in_use`, `last_owner`...) show as an `Alert` inside it with the API's message; any other error is a toast.
+
+**strong**: for the steps that end a company's access or an account. The same, plus a field: "Para confirmar, digite {texto}" with an `Input`; the confirm button stays disabled until the text matches exactly (case-insensitive, trimmed). The text is the company's name or the word shown in the spec.
+
+**Estorno** (reversing a posted record; used by later modules): a `simple` `ConfirmDialog` titled "Estornar {registro}?", explaining that the original stays in the history and a reversing record is created, with the consequence written in the body and the confirm button "Estornar" (`destructive`). It has no field: the API's estorno of a movement takes no body and so no reason (`POST /movements/{id}/reverse`, decided in Q20), and the baixa's takes none either (`screens/finance/settlement-dialog.md`); the audit record still holds who did it and when. The result is shown by a toast "{Registro} estornado." and the original row gains the `Estornado` badge.
+
+If a module's API ever takes a reason, the estorno becomes a `Dialog` (not an `AlertDialog`, because it has a field) with a `Textarea` "Motivo" whose rules come from that module's spec. No module does today.
+
+Where a confirmation has a button that is also called "Cancelar" in the business (cancel a sale, cancel a withdrawal), the dismiss button is "Voltar", so the two words never sit side by side.

@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/notas/anexar` (attach) and `/fiscal/notas/{id}/editar` (edit); the attach route takes `operacao`, `operacao_id`, and `retorno` (a relative path to go back to) · **Layout:** App · **Users:** the office clerk, with the supplier's XML or PDF in hand; the owner · **Permission to open:** owner or `invoice:create` (attach) and `invoice:update` (edit); the operation picker needs the read permission of the operation it lists (`purchase:read`, `input_purchase:read`, `freight:read`, or `sale:read`) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (Invoice, Keeping a note issued elsewhere, Usecases: invoice attach, invoice update, Routes, Errors). Contract: `src/infra/http/invoice.rs` (`fiscal_invoice_attach`, `fiscal_invoice_update`). Patterns: `design-system.md` 3.5 (Form), 6.3, 6.12 (fiscal pickers), 6.17 (`FileInput`), 7.1, 7.6, 7.11, 9.
+Rules: `backend/crates/fiscal/docs/invoices.md` (Invoice, Keeping a note issued elsewhere, Usecases: invoice attach, invoice update, Routes, Errors). Contract: `src/infra/http/invoice.rs` (`fiscal_invoice_attach`, `fiscal_invoice_update`). Patterns: `design-system.md` 3.5 (Form), 6.3, 6.12 (fiscal pickers), 6.17 (`FileInput`), 7.1, 7.6, 7.11, 9.
 
 ## Purpose
 

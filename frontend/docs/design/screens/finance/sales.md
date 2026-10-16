@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/vendas` · **Layout:** App · **Users:** the grain buyer and the office clerk (price the sales that wait, check what was sold), the owner or manager (what was sold, to whom, at what price); read-only for anyone with only `sale:read` · **Permission to open:** owner or `sale:read`; the actions need `sale:update` and `movement:create` (estorno) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Sale, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement, Pricing, Items, Later, Titles). Contract: `src/infra/http/sale.rs` (`finance_sale_*`). Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 6.16 (attention strip), 7.1, 7.2, 7.4, 8.
+Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Sale, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement, Pricing, Items, Later, Titles). Contract: `src/infra/http/sale.rs` (`finance_sale_*`). Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 6.16 (attention strip), 7.1, 7.2, 7.4, 8.
 
 ## Purpose
 

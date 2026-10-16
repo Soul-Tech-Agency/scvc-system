@@ -1,0 +1,75 @@
+# auth: login, sign-up, and sessions
+
+## How login works
+
+1. The user types an e-mail or a phone (`POST /auth/codes`). `auth` looks the user up in `party` through the `UserDirectory` port, after normalizing the contact with the kernel's `Email` or `Phone`.
+2. If the user exists, `auth` creates a 6-digit code and publishes `LoginCodeRequested`, and `notification` sends it: by e-mail when the user typed an e-mail, by WhatsApp when they typed a phone. For a user who isn't confirmed yet, it is a `SignUp` code; otherwise, a `Login` code.
+3. The response is always `202` with the same body, whether the contact exists or not, so nobody can find out who is registered.
+4. The user sends the contact and the code (`POST /auth/sessions`). If they match, `auth` marks the code as used, creates a session, and sets the session cookie. A `SignUp` code also publishes `UserConfirmed`, and `party` confirms the account.
+   - The contact may be either one of the user's (the e-mail or the phone), whichever the code went to; only the user's newest usable `SignUp` or `Login` code is checked.
+   - Every try is counted on that code before it is compared, atomically, so parallel guesses can never get more than 5 tries, and is audited as `auth.login_code.attempt` (the code never goes there).
+   - Every try also counts towards the user's cap of wrong tries (see Security rules in `docs/codes-and-security.md`). While the user is capped, the answer is exactly the one of a wrong code.
+5. On every request, `app` authenticates through `auth`'s public queries (see Public queries in `docs/integration.md`).
+
+## Sign-up
+
+1. `party` registers the user as unconfirmed and publishes `UserRegistered`, with the channel the user chose for the confirmation (`email` or `whatsapp`).
+2. `auth` consumes it and sends a `SignUp` code through that channel.
+3. Confirming the code confirms the account and logs the user in (step 4 above).
+4. Asking for a new code (`POST /auth/codes`) for an unconfirmed user sends a new `SignUp` code.
+5. A user who doesn't confirm within 24 hours is purged by `party`, which frees the e-mail, phone, and document.
+
+## Entities
+
+### Session
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| user_id | `Uuid` | |
+| token_hash | `String` | SHA-256 of the token; the token itself is never stored |
+| ip | `Option<String>` | personal data; trimmed, with control characters stripped |
+| user_agent | `Option<String>` | personal data; trimmed, with control characters stripped, and cut at 500 characters (a technical guard) |
+| created_at | `DateTime<Utc>` | set in `new` |
+| expires_at | `DateTime<Utc>` | 30 days after creation; never extended |
+| ended_at | `Option<DateTime<Utc>>` | set by logout, by "end all sessions", when the user is removed, or when the user confirms a new contact (every session but the current one) |
+
+## Usecases
+
+### LoginCode
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | anyone | `POST /auth/codes`; see How login works and Security rules in `docs/codes-and-security.md`; always answers `202` |
+| send_sign_up_code | `System` only | `SendSignUpCodeUseCase`, called by the `UserRegistered` subscriber: a `SignUp` code through the channel the user chose; the Security rules (`docs/codes-and-security.md`) apply (above the limits it sends nothing and records only the inbox entry) |
+| get / list / update / remove / purge | — | not exposed |
+
+### Session
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | anyone with a valid code | `POST /auth/sessions`; confirms the code (`SignUp` or `Login` only), creates the session, and sets the cookie; a `SignUp` code also publishes `UserConfirmed` |
+| list | the user themselves | their active sessions (not ended, not expired), never the token; paginated (`page`, `per_page`), newest first |
+| remove | the user themselves | ends one of their sessions; `DELETE /auth/sessions/current` ends the current one (logout) |
+| remove_all | the user themselves | ends all of their sessions ("sair de todos os dispositivos"); a usecase of its own, `RemoveAllSessionsUseCase` |
+| end_of_user | `System` only | `EndUserSessionsUseCase`, called by the `UserRemoved` subscriber: ends all of the user's active sessions; one `ActionPerformed` (`auth.user_removed`) with the count |
+| purge_user_credentials | `System` only | `PurgeUserCredentialsUseCase`, called by the `UserPurged` subscriber: deletes the user's sessions, codes, and tries; one `ActionPerformed` (`auth.user_purged`) with the counts |
+| get / update / purge | — | not exposed |
+
+## Routes
+
+| Usecases | Routes |
+|---|---|
+| login code register | `POST /auth/codes` (202, always the same body) |
+| session register (log in) | `POST /auth/sessions` (201, sets the `session` cookie) |
+| session list | `GET /auth/sessions`; each item has `current: true` when it is the session of the request |
+| session remove | `DELETE /auth/sessions/{id}`; `DELETE /auth/sessions/current` ends the session of the request (logout); both clear the cookie when they end the session of the request |
+| session remove_all | `DELETE /auth/sessions`: ends every session of the user, the one of the request included, and clears the cookie |
+
+## Tables
+
+All tables live in the `auth` schema (see Migrations in `backend/docs/database.md`) and follow Table design in `backend/docs/database.md`.
+
+| Table | Description |
+|---|---|
+| `auth.sessions` | sessions; unique `token_hash` |

@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/notas` · **Layout:** App · **Users:** the office clerk (finds a note, sees which ones were rejected, attaches the ones received), the owner or manager (what was issued, to whom); read-only for anyone with only `invoice:read` · **Permission to open:** owner or `invoice:read`; the actions need `invoice:create` (attach a received note, send a rejected one again), `invoice:update` (cancel, edit a received note), and `invoice:delete` (remove a received note) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (Invoice, IssueData, Keeping a note issued elsewhere, Issuing a note for a sale, Usecases: invoice get / list / download, Routes, Errors). Contract: `src/infra/http/invoice.rs` (`fiscal_invoice_list`, `fiscal_invoice_remove`, `fiscal_invoice_download`, `fiscal_invoice_download_pdf`). Patterns: `design-system.md` 6.1, 6.2 (period, with "Todo o período"), 6.6, 6.9 (fiscal), 6.13, 6.16 (attention strip), 6.18, 7.1, 7.4, 7.11, 8.
+Rules: `backend/crates/fiscal/docs/invoices.md` (Invoice, IssueData, Keeping a note issued elsewhere, Usecases: invoice get / list / download, Routes, Errors), `backend/crates/fiscal/docs/issuing.md` (Issuing a note for a sale). Contract: `src/infra/http/invoice.rs` (`fiscal_invoice_list`, `fiscal_invoice_remove`, `fiscal_invoice_download`, `fiscal_invoice_download_pdf`). Patterns: `design-system.md` 6.1, 6.2 (period, with "Todo o período"), 6.6, 6.9 (fiscal), 6.13, 6.16 (attention strip), 6.18, 7.1, 7.4, 7.11, 8.
 
 ## Purpose
 

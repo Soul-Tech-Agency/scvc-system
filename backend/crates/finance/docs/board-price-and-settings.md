@@ -1,0 +1,59 @@
+# Board price (lousa) and settings
+
+## Entities
+
+### BoardPrice
+
+The lousa: the price the company posts for a grain. It can change several times in the same day, so it is a price history per product: each entry is the price from a moment on.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| product_id | `Uuid` | a `Grain` product of the company |
+| effective_at | `DateTime<Utc>` | when the price takes effect; defaults to now; not in the future; unique together with `company_id` and `product_id` |
+| price_per_sack | `i64` | cents; greater than 0 |
+| created_at | `DateTime<Utc>` | set in `new` |
+
+- **The lousa in effect at a moment** is the product's entry with the latest `effective_at` at or before that moment. For an operation that has only a date (a purchase's `purchased_on`), it is the entry in effect at the end of that date in Brasília time (for today, the one in effect now), unless the request names another entry in effect at some moment of that date (`DomainError::Rule` with code `board_price_not_in_effect` otherwise). With no entry in effect: `DomainError::Rule` with code `board_price_missing` ("Não há lousa de {produto} em vigor nesse momento.").
+- An entry never changes: a new price is a new entry. Every purchase or sale priced by the lousa keeps the entry it used (`board_price_id`) and a copy of its price, so a later entry never changes it.
+- The lousa isn't per harvest: one history per product. A lousa per harvest (old and new crop priced differently) may come later as an optional harvest on an entry, which only adds a column.
+
+### Settings
+
+One per company. Until the owner first changes it, `get` answers the defaults (below) without writing a row; the first `update` writes the row.
+
+| Field | Type | Rules |
+|---|---|---|
+| company_id | `Uuid` | the primary key |
+| withdrawal_markup_per_sack | `i64` | cents, greater than or equal to 0; what a producer pays above the lousa for grain he buys to withdraw; default `1000` (R$ 10,00) |
+| drying_cleaning_fee_per_sack | `Option<i64>` | cents, greater than or equal to 0; the default drying and cleaning fee of a withdrawal; while it isn't set, withdrawals wait as `Pending` |
+
+## Usecases
+
+### BoardPrice and Settings
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| board price register | owner or `board_price:create` | see BoardPrice; then prices the sales waiting for a lousa in effect at their moment (see `docs/stock-and-pricing.md`) |
+| board price get / list | owner or `board_price:read` | filters: `product_id`, a period by `effective_at`, and `in_effect_at` (a moment: for each product, only the entry in effect then); ordered by `effective_at DESC, id DESC` |
+| board price update | — | not exposed: a new price is a new entry |
+| board price remove | owner or `board_price:delete` | only an entry no purchase or sale used (`board_price_in_use`); a hard delete |
+| settings get | any member of the company | |
+| settings update | owner only | writes only the fields the request changes, so two updates of different fields at the same time both land; setting `drying_cleaning_fee_per_sack` values the `Pending` withdrawals; answers the settings as stored after the change |
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `board_price_exists` | 409 | Já existe uma lousa deste produto valendo a partir desse momento. | board price `register` at a moment another entry of the product already takes effect |
+| `board_price_missing` | 422 | Não há lousa de {produto} em vigor nesse momento. | pricing by the lousa with no entry in effect |
+| `board_price_not_in_effect` | 422 | Essa lousa não estava em vigor nessa data para este produto. | a purchase naming an entry not in effect at any moment of its date, or of another product |
+| `board_price_in_use` | 422 | Esta lousa já foi usada em compras ou vendas e não pode ser apagada. | board price `remove` of an entry a purchase or sale used |
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `finance.board_prices` | the lousa's history; unique `(company_id, product_id, effective_at)`, which also serves the "in effect at" lookup |
+| `finance.settings` | one row per company |

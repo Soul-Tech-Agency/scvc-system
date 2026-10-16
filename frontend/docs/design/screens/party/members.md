@@ -2,7 +2,7 @@
 
 **Route:** `/membros` · **Layout:** App · **Users:** owners and members with `member:read` (managers, accountants' access) · **Permission to open:** owner or `member:read`
 
-Rules: `backend/crates/party/CLAUDE.md` (Member entity, Member usecases, This module's permissions, Concurrency). Patterns: `design-system.md` 6.1, 6.5, 6.9, 8, 9.
+Rules: `backend/crates/party/docs/companies-and-members.md` (Member entity, Member usecases), `backend/crates/party/CLAUDE.md` (This module's permissions), `backend/crates/party/docs/integration.md` (Concurrency). Patterns: `design-system.md` 6.1, 6.5, 6.9, 8, 9.
 
 ## Purpose
 

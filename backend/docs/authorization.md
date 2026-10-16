@@ -1,0 +1,23 @@
+# Authorization and company kinds
+
+## Authorization
+
+- Permissions are `resource:action`: the resource is the entity in snake_case (`partner`), and the action is `create` (`register`), `read` (`get` and `list`), `update` (`update`), or `delete` (`remove`). `purge` has no permission: only the company owner runs it. The module's `CLAUDE.md` gives the permission of any other usecase.
+- Each module exports its permissions in `pub const PERMISSIONS: &[&str]`.
+- `Owner` has every permission; `Restricted` only those granted to it. Integration keys (programs such as the scale automation) carry a fixed list and are never owners. `System` (subscribers and jobs) passes every check.
+- A usecase on a company's data starts with `actor.require("partner:create")?`, or `actor.require_owner()?` when only the owner can run it. A usecase with a `&Caller` that needs a logged-in user starts with `let user_id = caller.require_user()?;`.
+- Every table with a company's data has a `company_id`. Usecases always filter by `actor.company_id()`, never by a company id received in the `Request`.
+
+## Company kinds
+
+Each company has a kind (`CompanyKind`, from `shared_kernel`), and each module serves some kinds. A module that doesn't serve the active company's kind doesn't exist for it: the scale is only for grain merchants, and a future livestock module will be only for farms.
+
+- Each module exports the kinds it serves in `pub const COMPANY_KINDS: &[CompanyKind]`.
+- `app` answers 404 `not_found` to a module's routes when the active company's kind isn't in its `COMPANY_KINDS` (see `app/docs/middleware.md`). Usecases never check the kind.
+
+| Module | `COMPANY_KINDS` |
+|---|---|
+| `party`, `auth`, `notification`, `audit`, `inventory`, `finance`, `fiscal`, `data_export` | `Farm`, `GrainMerchant` |
+| `weighing` | `GrainMerchant` |
+
+A new kind means a `CompanyKind` variant, a migration that updates the `CHECK` constraint on `party.companies`, and adding it to the `COMPANY_KINDS` of each module that serves it.

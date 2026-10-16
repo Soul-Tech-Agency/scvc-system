@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/compras/nova` (optional `contrato`, `produtor`, `produto`, `safra` in the URL) · **Layout:** App · **Users:** the grain buyer and the office clerk, at the counter and by phone (a producer calls to fix part of a contract), the owner · **Permission to open:** owner or `purchase:create`; the pickers need `partner:read`, `product:read`, `harvest:read`, and, for the price, `board_price:read` and `contract:read`; the installments' conta needs nothing more · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Purchase, BoardPrice, Contract, Purchase and Sale usecases), `backend/crates/finance/docs/stock-and-pricing.md` (A producer's grain is one balance, Registering a purchase, Pricing, Titles, Examples), `docs/product/features/contract-payment-modalities.md` (AC-2, AC-4 to AC-6, AC-8, AC-11). Contract: `src/infra/http/purchase.rs` (`finance_purchase_register`) and `board_price.rs` (`finance_board_price_list`). Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 6.13, 6.14, 7.1, 7.2, 7.5, 8, 9.
+Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Purchase, Purchase and Sale usecases), `backend/crates/finance/docs/board-price-and-settings.md` (BoardPrice), `backend/crates/finance/docs/contracts.md` (Contract), `backend/crates/finance/docs/stock-and-pricing.md` (A producer's grain is one balance, Registering a purchase, Pricing, Titles, Examples), `docs/product/features/contract-payment-modalities.md` (AC-2, AC-4 to AC-6, AC-8, AC-11). Contract: `src/infra/http/purchase.rs` (`finance_purchase_register`) and `board_price.rs` (`finance_board_price_list`). Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 6.13, 6.14, 7.1, 7.2, 7.5, 8, 9.
 
 ## Purpose
 

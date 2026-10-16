@@ -2,7 +2,7 @@
 
 **Route:** none: a banner in the shell's banner slot (`design-system.md` 3.4), on every page of the App layout while a purge is scheduled · **Users:** every member of the company sees it; only the owners have the button to cancel · **Permission:** none to see it (every member); owner only to cancel · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/party/CLAUDE.md` (Company get, Purging a company, steps 3 and 4), `backend/crates/notification/CLAUDE.md` (Templates `CompanyPurgeScheduled`, `CompanyPurgeCanceled`). Feature: `docs/product/features/company-data-export.md` (AC-5, AC-6, AC-9). Patterns: `design-system.md` 3.4, 6.5, 6.8, 8.
+Rules: `backend/crates/party/docs/companies-and-members.md` (Company get), `backend/crates/party/docs/company-purge.md` (Purging a company, steps 3 and 4), `backend/crates/notification/CLAUDE.md` (Templates `CompanyPurgeScheduled`, `CompanyPurgeCanceled`). Feature: `docs/product/features/company-data-export.md` (AC-5, AC-6, AC-9). Patterns: `design-system.md` 3.4, 6.5, 6.8, 8.
 
 ## Purpose
 

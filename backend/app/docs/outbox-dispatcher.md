@@ -1,0 +1,25 @@
+# Outbox dispatcher
+
+```sql
+CREATE TABLE outbox.events (
+  id              UUID PRIMARY KEY,
+  event_type      TEXT NOT NULL,
+  payload         JSONB NOT NULL,
+  sensitive       BOOLEAN NOT NULL DEFAULT false,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  attempts        INT NOT NULL DEFAULT 0,
+  next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_error      TEXT,
+  failed_at       TIMESTAMPTZ
+);
+
+CREATE INDEX events_pending_idx ON outbox.events (created_at, id) WHERE failed_at IS NULL;
+```
+
+- Every module's subscribers are registered at startup. The dispatcher only takes event types that have at least one subscriber, so an event published before its subscriber exists waits until it does.
+- It wakes up on `LISTEN outbox`, and every 5 seconds as a fallback. Then, while there are events: it opens a transaction, takes up to 20 with `outbox::claim`, hands each one to every subscriber of its type, one after the other, and commits.
+- Each subscriber call has 30 seconds. A call that takes longer is canceled and counts as a failure, as does a panic, so a stuck subscriber never holds the batch's row locks for good.
+- When all of an event's subscribers succeed, the event is deleted (`outbox::delete`). When one fails, `outbox::retry` records the error and schedules a new attempt with exponential backoff; after the 10th attempt, the event gets `failed_at` and stays in the table to be investigated, with its payload cleared if it is sensitive. A failed event is never deleted automatically.
+- An event that fails for good is logged at `error` level, with its id and type. The operator puts failed events back in the queue with the binary's `requeue-failed` command, in the server's console (EasyPanel): `requeue-failed --id <uuid>` for one event, or `requeue-failed --type <EventType>` for every failed event of a type. It calls the kernel's `outbox::requeue`, prints how many events went back, and exits. Sensitive events, whose payload was cleared, never go back: a login code has expired by then anyway.
+- A retried event goes to all of its subscribers again; their inboxes make that harmless.
+- Logs never include payloads, only the event's id and type.

@@ -1,0 +1,49 @@
+# Freights
+
+## Entities
+
+### Freight
+
+The freight of a trip.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| ticket_id | `Option<Uuid>` | the trip's ticket, checked with `TicketDirectory` |
+| carrier_id | `Uuid` | a partner of the company (`PartnerDirectory`); defaults to the partner linked to the ticket's `Carrier` |
+| terms | `FreightTerms` | `Cif` (the seller pays) or `Fob` (the buyer pays) |
+| company_pays | `bool` | with a ticket: true for an outbound ticket with `Cif` or an inbound one with `Fob`; without a ticket, chosen by the user |
+| payment | `Option<FreightPayment>` | required when `company_pays`, absent otherwise: `method` (`PerKm`, `PerTon`, `PerHour`, or `Fixed`), `rate` (cents per km, per ton, or per hour, or the whole amount for `Fixed`), `measure` (the km or the hours, `rust_decimal`, `NUMERIC(12,3)`; for `PerTon`, the ticket's net weight in tons when not typed; absent for `Fixed`), `value` (cents: `rate × measure` rounded half up, or `rate` for `Fixed`), and `due_on` (the payable's due date). The payable to the carrier is a title with this freight as origin |
+| informed_value | `Option<i64>` | only when the company doesn't pay: the value the carrier informed, in cents, if any |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+
+### Value objects
+
+- `FreightTerms`: `Cif` or `Fob`. Stored as `cif` / `fob`.
+- `FreightMethod`: `PerKm`, `PerTon`, `PerHour`, or `Fixed`. Stored as `per_km` / `per_ton` / `per_hour` / `fixed`.
+
+## Usecases
+
+### Freight
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | owner or `freight:create` | see Freight; when `company_pays`, generates the payable to the carrier in the same transaction |
+| get / list | owner or `freight:read` | filters: `ticket_id`, `carrier_id`, `company_pays`, a period |
+| update | owner or `freight:update` | any field but `ticket_id`; when `company_pays`, recalculates the value; the payable changes only when the value, the due date, or the carrier changes, and then only while it has no settlement (`title_has_settlements`); a change that keeps them (e.g., only `terms`, without a ticket) is allowed with a settled payable, which stays as it is |
+| remove | owner or `freight:delete` | only while its payable has no settlement; removes the payable too |
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `freight_payer_fixed` | 422 | Quem paga o frete não muda depois de registrado. Remova o frete e registre de novo. | freight `update` that would change `company_pays` |
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `finance.freights` | freights; with `version`; index on `ticket_id` |
+| `finance.freight_payments` | the payment of each freight the company pays, 1:1 (primary key `freight_id`) |

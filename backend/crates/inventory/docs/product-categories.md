@@ -1,6 +1,6 @@
 # Product sub-items
 
-Sub-item lists of `ProductCategory`. The categories, their allowed units, and the rules are in this module's `CLAUDE.md`.
+Sub-item lists of `ProductCategory`. The categories, their allowed units, and the rules are in `docs/products-and-harvests.md`.
 
 - Every list is fixed in code. Adding a sub-item means adding a variant and a migration that updates the `CHECK` constraint on `inventory.products`.
 - Every list except `Crop` ends with `Other`, so a product never gets stuck for lack of a sub-item.

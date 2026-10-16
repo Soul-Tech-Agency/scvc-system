@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/compras/{id}` · **Layout:** App · **Users:** the grain buyer and the office clerk (checks the price and the conta, defines a missing price, undoes a mistake), the owner or manager · **Permission to open:** owner or `purchase:read`; the actions need `purchase:update` (define the price) and `movement:create` (estornar) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Purchase, BoardPrice, Contract, Purchase and Sale usecases, Events), `backend/crates/finance/docs/stock-and-pricing.md` (Registering a purchase, Applying a movement step 2 and 5, Pricing, Titles), `backend/crates/inventory/CLAUDE.md` (Purchases, Reversing a movement). Contract: `src/infra/http/purchase.rs` (`finance_purchase_get`, `finance_purchase_update`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.13, 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
+Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Purchase, Purchase and Sale usecases), `backend/crates/finance/docs/board-price-and-settings.md` (BoardPrice), `backend/crates/finance/docs/contracts.md` (Contract), `backend/crates/finance/docs/integration.md` (Events), `backend/crates/finance/docs/stock-and-pricing.md` (Registering a purchase, Applying a movement step 2 and 5, Pricing, Titles), `backend/crates/inventory/docs/tickets-and-purchases.md` (Purchases), `backend/crates/inventory/docs/transfers-and-reversals.md` (Reversing a movement). Contract: `src/infra/http/purchase.rs` (`finance_purchase_get`, `finance_purchase_update`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.13, 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
 
 ## Purpose
 

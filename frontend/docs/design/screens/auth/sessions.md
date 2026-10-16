@@ -2,7 +2,7 @@
 
 **Route:** `/perfil/sessoes` · **Layout:** App (or Bare when there is no active company) · **Users:** every logged-in person · **Permission:** none (the person's own sessions)
 
-Rules: `backend/crates/auth/CLAUDE.md` (Session entity, Session usecases: list, remove, remove_all; Security rules). Patterns: `design-system.md` 3.5, 6.1, 6.5, 6.9, 9.
+Rules: `backend/crates/auth/docs/login-and-sessions.md` (Session entity, Session usecases: list, remove, remove_all), `backend/crates/auth/docs/codes-and-security.md` (Security rules). Patterns: `design-system.md` 3.5, 6.1, 6.5, 6.9, 9.
 
 ## Purpose
 

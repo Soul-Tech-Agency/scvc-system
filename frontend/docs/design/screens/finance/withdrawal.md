@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/retiradas/{id}` · **Layout:** App · **Users:** the office clerk and the grain buyer (set the fee, say a retirada is not charged), the owner or manager · **Permission to open:** owner or `withdrawal:read`; the actions need `withdrawal:update` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Withdrawal, Settings, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement step 4 and 5, Titles), `backend/crates/inventory/CLAUDE.md` (Reversing a movement). Contract: `src/infra/http/withdrawal.rs` (`finance_withdrawal_get`, `finance_withdrawal_update`, `finance_withdrawal_cancel`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
+Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Withdrawal, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/board-price-and-settings.md` (Settings), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement step 4 and 5, Titles), `backend/crates/inventory/docs/transfers-and-reversals.md` (Reversing a movement). Contract: `src/infra/http/withdrawal.rs` (`finance_withdrawal_get`, `finance_withdrawal_update`, `finance_withdrawal_cancel`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
 
 ## Purpose
 

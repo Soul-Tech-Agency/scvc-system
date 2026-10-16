@@ -2,7 +2,7 @@
 
 **Route:** `/cadastro` · **Layout:** Public · **Users:** a person without an account · **Permission:** none
 
-Rules: `backend/crates/party/CLAUDE.md` (User, register; Unconfirmed users), `backend/crates/auth/CLAUDE.md` (Sign-up). Patterns: `design-system.md` 3.6, 6.3, 7.6 to 7.8, 9.
+Rules: `backend/crates/party/docs/users.md` (User, register; Unconfirmed users), `backend/crates/auth/docs/login-and-sessions.md` (Sign-up). Patterns: `design-system.md` 3.6, 6.3, 7.6 to 7.8, 9.
 
 ## Purpose
 

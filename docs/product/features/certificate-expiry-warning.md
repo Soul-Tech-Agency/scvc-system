@@ -2,7 +2,7 @@
 
 **Status:** ready · **Modules:** `fiscal`, `notification`, `shared_kernel`, `app` (the job) · **Company kinds:** `Farm`, `GrainMerchant`
 
-Rules: [fiscal, Certificate expiry warning](../../../backend/crates/fiscal/CLAUDE.md#certificate-expiry-warning), [notification, How a message is sent](../../../backend/crates/notification/CLAUDE.md#how-a-message-is-sent) and [Templates](../../../backend/crates/notification/CLAUDE.md#templates), [shared_kernel, Catalog](../../../backend/crates/shared_kernel/CLAUDE.md#catalog).
+Rules: [fiscal, Certificate expiry warning](../../../backend/crates/fiscal/docs/profile-and-certificate.md#certificate-expiry-warning), [notification, How a message is sent](../../../backend/crates/notification/CLAUDE.md#how-a-message-is-sent) and [Templates](../../../backend/crates/notification/CLAUDE.md#templates), [shared_kernel, Catalog](../../../backend/crates/shared_kernel/docs/events.md#catalog).
 
 ## Problem
 
@@ -14,7 +14,7 @@ The A1 certificate lasts one year. When it expires, the company can't issue note
 
 ## Acceptance criteria
 
-All point to [fiscal, Certificate expiry warning](../../../backend/crates/fiscal/CLAUDE.md#certificate-expiry-warning) unless noted.
+All point to [fiscal, Certificate expiry warning](../../../backend/crates/fiscal/docs/profile-and-certificate.md#certificate-expiry-warning) unless noted.
 
 - **AC-1** Given a certificate that expires on 13/11/2026, when the daily job runs on 14/10/2026 (Brasília), then every owner of the company gets an e-mail with subject "Certificado digital vence em 30 dias" and a WhatsApp: "O certificado digital A1 da companhia {company_name} vence em 30 dias (13/11/2026). Sem um certificado válido, não é possível emitir notas fiscais. Envie o novo certificado no {app_name}." ([notification, Templates](../../../backend/crates/notification/CLAUDE.md#templates)).
 - **AC-2** The same happens at 15, 7, and 1 day before ("vence amanhã") and on the day ("vence hoje").
@@ -36,4 +36,4 @@ All point to [fiscal, Certificate expiry warning](../../../backend/crates/fiscal
 ## Notes
 
 - The thresholds (30, 15, 7, and 1 day before, and on the day) are as written; the user didn't change them.
-- The job is daily; at 00:05 a WhatsApp message is unwelcome, so it should run at 08:00 Brasília (a change to the jobs in `backend/app/CLAUDE.md`).
+- The job is daily; at 00:05 a WhatsApp message is unwelcome, so it should run at 08:00 Brasília (a change to the jobs in `backend/app/docs/jobs.md`).

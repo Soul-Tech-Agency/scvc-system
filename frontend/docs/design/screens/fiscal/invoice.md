@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/notas/{id}` · **Layout:** App · **Users:** the office clerk (checks what SEFAZ answered, sends a rejected note again, downloads the XML and the DANFE), the owner or manager (cancels a note) · **Permission to open:** owner or `invoice:read`; the actions need `invoice:create` (send again), `invoice:update` (cancel; edit a received note), and `invoice:delete` (remove a received note) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (Invoice, IssueData, Keeping a note issued elsewhere, Issuing a note for a sale including retry, the 5-minute check, and cancel; Usecases: invoice get / retry / cancel / download / update / remove; Routes; Errors). Contract: `src/infra/http/invoice.rs` (`fiscal_invoice_get`, `fiscal_invoice_retry`, `fiscal_invoice_cancel`, `fiscal_invoice_remove`, `fiscal_invoice_download`, `fiscal_invoice_download_pdf`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (fiscal), 6.13, 6.15 (the status block), 6.18, 7.1, 7.4, 7.11, 8, 9.
+Rules: `backend/crates/fiscal/docs/invoices.md` (Invoice, IssueData, Keeping a note issued elsewhere, Usecases: invoice get / retry / cancel / download / update / remove; Routes; Errors), `backend/crates/fiscal/docs/issuing.md` (Issuing a note for a sale including retry, the 5-minute check, and cancel). Contract: `src/infra/http/invoice.rs` (`fiscal_invoice_get`, `fiscal_invoice_retry`, `fiscal_invoice_cancel`, `fiscal_invoice_remove`, `fiscal_invoice_download`, `fiscal_invoice_download_pdf`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (fiscal), 6.13, 6.15 (the status block), 6.18, 7.1, 7.4, 7.11, 8, 9.
 
 ## Purpose
 

@@ -9,18 +9,22 @@ System for managing grain storage and trading (armazenagem e comercialização d
 ## How to work here
 
 - Talk to the user in Brazilian Portuguese. Code, identifiers, and docs (`.md`) are in English; texts the system's users read (screens, messages, errors) are in pt-BR.
-- Business rules live in each module's `CLAUDE.md`. When the user decides a rule, update that doc in the same change, and remove the item from "Pending" when it is resolved.
+- Business rules live in each module's docs: its `CLAUDE.md` and the topic files it links in its `docs/` folder. When the user decides a rule, update the topic file in the same change, and remove the item from "Pending" when it is resolved.
 - Items under "Pending" are never implemented: ask the user.
-- A release never loses or changes data that exists in production (see Changing what is already in production in `backend/CLAUDE.md`). A change that drops or narrows anything in the database needs the user's explicit approval: ask first, and state the approval in the agent's task.
+- A release never loses or changes data that exists in production (see `backend/docs/production-data.md`). A change that drops or narrows anything in the database needs the user's explicit approval: ask first, and state the approval in the agent's task.
 - Minimal changes: do what was asked and nothing else. No inline comments in code.
+
+## Docs layout
+
+Claude Code loads a folder's whole `CLAUDE.md` whenever a file in that folder is read, so every `CLAUDE.md` is a short index (at most about 8 KB): what the area is, the rules every task in it needs, "Pending", and a table of its topic files saying when to read each one. The detailed rules live in those topic files (`backend/docs/`, `backend/crates/<module>/docs/`, `backend/app/docs/`, `frontend/docs/design/system/`), one subject each, read only when the task touches that subject. A new rule goes into its topic file; the index changes only when a topic file is added or renamed.
 
 ## Agents
 
-Hand the work to the agents in `.claude/agents/`, each with a self-contained task: what to do, where, the feature spec when there is one, and every decision the user made in this conversation. Don't read code to prepare a task: the agent reads what it needs. Agents don't talk to the user: their questions come back in their report, and you ask the user.
+Hand the work to the agents in `.claude/agents/`, each with a self-contained task built with the `feature` skill (`.claude/skills/feature/`): what to do, where, the feature spec when there is one, and every decision the user made in this conversation. Don't read code to prepare a task: the agent reads what it needs. Agents don't talk to the user: their questions come back in their report, and you ask the user.
 
 | Agent | Does |
 |---|---|
-| `product-owner` | turns a request into user stories and acceptance criteria in `docs/product/`, checks them against the module docs, lists the questions for the user, and writes the rules the user decided into the module's `CLAUDE.md` |
+| `product-owner` | turns a request into user stories and acceptance criteria in `docs/product/`, checks them against the module docs, lists the questions for the user, and writes the rules the user decided into the module's docs |
 | `ux-ui-designer` | designs flows and screens: the design system and the screen specs in `frontend/docs/design/` |
 | `backend-dev` | implements the backend in `backend/` |
 | `backend-qa` | checks backend work against the module docs and the acceptance criteria, writes the missing tests, and reports defects |
@@ -34,6 +38,8 @@ A feature goes in this order, each step starting only when the previous one is d
 2. `ux-ui-designer`, when the feature has a screen.
 3. `backend-dev`, then `backend-qa`. Defects go back to `backend-dev` until `backend-qa` approves.
 4. `frontend-dev`, then `frontend-qa`. Defects go back to `frontend-dev` until `frontend-qa` approves.
+
+Rounds of defects reuse the same instances: send the defects to the dev agent that built the change, and the fix back to the QA agent that found them, with SendMessage, so they keep their context instead of reading the docs again. The QA's new round checks only the reported defects and the code the fix touched, then reruns its validation. Start a new instance only when the old one is gone.
 5. `security-qa` on the whole change. Findings go back to the dev agent of their area.
 
 A bug or a small change skips the steps it doesn't need, but code always goes through its QA agent. Two agents never edit the same files at the same time.

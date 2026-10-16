@@ -2,7 +2,7 @@
 
 **Route:** none of its own: a `Dialog` opened from the tickets list (`tickets.md`, row menu) and from the ticket page (`ticket.md`, menu "Mais ações"); the long form (`ticket-correction.md`) has the same flag as a checkbox · **Layout:** App · **Users:** the office clerk (fixes the scale's mistake), the scale operator with `ticket:update` · **Permission:** owner or `ticket:update`, a person only · **Company kind:** grain merchant only
 
-Rules: `docs/product/features/third-party-weighing.md` (#8), `docs/product/features/ticket-correction.md` (#7: marking is a correction, so it needs a reason and leaves the "Corrigido" mark), `backend/crates/weighing/CLAUDE.md` (Import, Stock, Correcting a ticket, Routes, Errors); routes in `backend/crates/weighing/src/infra/http/ticket.rs`. Patterns: `design-system.md` 6.4, 6.9, 9.
+Rules: `docs/product/features/third-party-weighing.md` (#8), `docs/product/features/ticket-correction.md` (#7: marking is a correction, so it needs a reason and leaves the "Corrigido" mark), `backend/crates/weighing/docs/scales-and-import.md` (Import), `backend/crates/weighing/docs/stock.md` (Stock), `backend/crates/weighing/docs/corrections.md` (Correcting a ticket, Routes, Errors); routes in `backend/crates/weighing/src/infra/http/ticket.rs`. Patterns: `design-system.md` 6.4, 6.9, 9.
 
 ## Purpose
 

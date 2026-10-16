@@ -2,7 +2,7 @@
 
 **Route:** `/parceiros` · **Layout:** App · **Users:** the office clerk (all day), the owner or manager; read-only for anyone with only `partner:read` · **Permission to open:** owner or `partner:read`
 
-Rules: `backend/crates/party/CLAUDE.md` (Partner entity, Partner usecases, Value objects), `backend/crates/shared_kernel/CLAUDE.md` (PartnerType, Document). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 8.
+Rules: `backend/crates/party/docs/partners.md` (Partner entity, Partner usecases, Value objects), `backend/crates/shared_kernel/docs/value-objects.md` (PartnerType, Document). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 8.
 
 ## Purpose
 

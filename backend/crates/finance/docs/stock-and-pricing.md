@@ -1,6 +1,6 @@
 # Stock and pricing
 
-How `finance` follows the stock and prices purchases and sales. The entities are in this module's `CLAUDE.md`.
+How `finance` follows the stock and prices purchases and sales. The entities are in this module's topic files: `docs/purchases-sales-withdrawals.md`, `docs/contracts.md`, `docs/board-price-and-settings.md`, and `docs/input-purchases.md`.
 
 ## A producer's grain is one balance
 
@@ -11,8 +11,8 @@ A producer's grain of a product is just his balance in `inventory`, not split by
 The company buys a producer's grain in one step, with `RegisterPurchaseUseCase` (`POST /purchases`):
 
 - The request has the producer, the product (a `Grain` product, checked with `ProductCatalog`), the harvest the grain comes from (a harvest of the company of the product's crop, checked with `HarvestCatalog`, or none for grain sem safra), the quantity, the date (not in the future), and the price, one of:
-  - a spot price ("pela lousa do dia"): the lousa entry in effect on that date (see BoardPrice in this module's `CLAUDE.md`; the request may name another entry in effect on that date) and the adicional, typed;
-  - an open purchase contract of the producer for the product and the purchase's harvest (see Contract): with `Fixed`, the contract's price; with `ToBeFixed`, the lousa in effect, chosen the same way, plus the contract's `premium`. This is how a producer fixes part of a contract a fixar: he chooses the moment, and the grain becomes the company's then;
+  - a spot price ("pela lousa do dia"): the lousa entry in effect on that date (see BoardPrice in `docs/board-price-and-settings.md`; the request may name another entry in effect on that date) and the adicional, typed;
+  - an open purchase contract of the producer for the product and the purchase's harvest (see Contract in `docs/contracts.md`): with `Fixed`, the contract's price; with `ToBeFixed`, the lousa in effect, chosen the same way, plus the contract's `premium`. This is how a producer fixes part of a contract a fixar: he chooses the moment, and the grain becomes the company's then;
   - neither, to price it later with `purchase update`.
 - It may also have the payable's installments.
 - It checks with `StockDirectory` that the producer has that quantity in that harvest (`DomainError::Rule` with code `insufficient_stock`).
@@ -24,7 +24,7 @@ The company buys a producer's grain in one step, with `RegisterPurchaseUseCase` 
 
 `ApplyMovementUseCase` handles each `MovementRegistered`, whose payload has `movement_id`, `company_id`, `product_id`, `category`, `kind`, `transfer_purpose`, `counterparty_id`, `source_ticket_id`, `input_purchase_id`, `purchase_id`, `reverses_id`, `occurred_at`, and `changes`: each balance the movement changed, with `company_id`, `product_id`, `owner_id`, `harvest_id`, and the signed `delta` in grams.
 
-1. Movements whose `category` isn't `grain` are ignored, except the `Reversal` of an input purchase's entry (with `input_purchase_id`), which cancels that input purchase (see Input purchases in this module's `CLAUDE.md`); the reversals of its other entries change nothing more. The category comes in the event, so a product removed before the event arrives doesn't change the result.
+1. Movements whose `category` isn't `grain` are ignored, except the `Reversal` of an input purchase's entry (with `input_purchase_id`), which cancels that input purchase (see Input purchases in `docs/input-purchases.md`); the reversals of its other entries change nothing more. The category comes in the event, so a product removed before the event arrives doesn't change the result.
 2. A `Transfer` with purpose `Purchase` carries out a `Purchase` already registered here (its `purchase_id`; see Registering a purchase): it records the movement on the purchase (`stock_movement_id`) and changes nothing else.
 3. A sale:
    - an `Exit` whose change is on the company's own stock: a `Sale` with `buyer_id` = `counterparty_id`, created `Pending` and unpriced; it is priced later, when the user sets its price or its sale contract (see Later);

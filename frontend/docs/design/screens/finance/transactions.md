@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/lancamentos` · **Layout:** App · **Users:** the financial clerk (what went in and out of each account, typed entries), the owner or manager (the extrato); read-only for anyone with only `transaction:read` · **Permission to open:** owner or `transaction:read`; the actions need `transaction:create` and `transaction:delete`; the account filter needs `account:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Account, Transaction, Settlement, Transaction usecases, Account usecases: transfer, Routes). Contract: `src/infra/http/transaction.rs` (`finance_transaction_*`) and `account.rs` (`finance_account_transfer`). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.12 (finance pickers), 7.1, 7.4, 8.
+Rules: `backend/crates/finance/docs/accounts-and-transactions.md` (Account, Transaction, Transaction usecases, Account usecases: transfer, Routes), `backend/crates/finance/docs/titles-and-settlements.md` (Settlement). Contract: `src/infra/http/transaction.rs` (`finance_transaction_*`) and `account.rs` (`finance_account_transfer`). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.12 (finance pickers), 7.1, 7.4, 8.
 
 ## Purpose
 

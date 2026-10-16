@@ -1,6 +1,6 @@
 [advisories]
 ignore = [
-    # rsa 0.9 (through fiscal-crypto), Marvin timing attack with no fixed release; the key only signs XML inside the process, accepted in crates/fiscal/CLAUDE.md
+    # rsa 0.9 (through fiscal-crypto), Marvin timing attack with no fixed release; the key only signs XML inside the process, accepted in crates/fiscal/docs/profile-and-certificate.md
     "RUSTSEC-2023-0071",
     # rustybuzz is unmaintained; it only shapes the fixed fonts of the DANFE PDF (krilla), never text from outside
     "RUSTSEC-2026-0206",

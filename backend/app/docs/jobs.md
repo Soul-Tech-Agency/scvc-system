@@ -1,0 +1,16 @@
+# Jobs
+
+Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory_lock` with the job's own key on a dedicated connection and skips the run if another instance holds it, so only one instance runs each job at a time. A job first runs one minute after startup, then at its interval (the next run waits the interval after the previous one ends); the audit partitions run at startup, and the certificate expiry first runs at the next 08:00 in Brasília, then every 24 hours. Each run executes in its own task: a panic is caught and logged at `error` level like a failure, the lock is released, and the next run stays scheduled.
+
+| Job | Runs | Calls |
+|---|---|---|
+| Audit partitions | at startup and daily | `audit`'s `EnsurePartitionsUseCase`: the partitions of the current month and the next two |
+| Unconfirmed users | daily | `party`'s `PurgeUnconfirmedUsersUseCase`: users not confirmed within 24 hours |
+| Auth cleanup | daily | `auth`'s `CleanUpUseCase`: old codes and sessions |
+| Ticket stock | every minute | `weighing`'s `RequestTicketStockUseCase`: tickets whose links are now complete |
+| Ticket alerts | every hour | `weighing`'s `AlertAwaitingTicketsUseCase`: tickets more than 24 hours without reaching the stock |
+| Notes in processing | every 5 minutes, only when the NF-e gateway started (see `app/docs/startup.md`) | `fiscal`'s `CheckProcessingInvoicesUseCase`: notes SEFAZ hasn't answered yet |
+| Certificate expiry | daily, at 08:00 Brasília time | `fiscal`'s `AlertExpiringCertificatesUseCase`: warns the owners before the A1 certificate expires |
+| Scheduled company purges | every minute | `party`'s `StartScheduledCompanyPurgesUseCase`: purge requests whose 24 hours have passed |
+| Company exports | every minute | `data_export`'s `BuildCompanyExportsUseCase`: builds the .zip of the exports waiting |
+| Expired exports | daily | `data_export`'s `ExpireCompanyExportsUseCase`: deletes the files whose 30 days have passed |

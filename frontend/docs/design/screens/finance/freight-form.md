@@ -2,7 +2,7 @@
 
 **Routes:** `/financeiro/fretes/novo` (register; optional `ticket` in the URL) and `/financeiro/fretes/{id}` (edit; also the read-only view) · **Layout:** App · **Users:** the office clerk and the owner · **Permission to open:** `freight:create` (new), `freight:read` (view), `freight:update` (edit), `freight:delete` (remove); the ticket and the carrier need `ticket:read` and `partner:read` · **Company kinds:** farm and grain merchant (the ticket field exists only for a grain merchant)
 
-Rules: `backend/crates/finance/CLAUDE.md` (Freight, Value objects: FreightTerms and FreightMethod, Money, prices, and quantities, Freight usecases, Errors). Contract: `src/infra/http/freight.rs` (`finance_freight_*`). Patterns: `design-system.md` 6.3, 6.5, 6.12, 7.1, 7.5, 8, 9.
+Rules: `backend/crates/finance/docs/freights.md` (Freight, Value objects: FreightTerms and FreightMethod, Freight usecases, Errors), `backend/crates/finance/CLAUDE.md` (Money, prices, and quantities). Contract: `src/infra/http/freight.rs` (`finance_freight_*`). Patterns: `design-system.md` 6.3, 6.5, 6.12, 7.1, 7.5, 8, 9.
 
 ## Purpose
 

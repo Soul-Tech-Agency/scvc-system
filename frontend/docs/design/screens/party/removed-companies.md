@@ -2,7 +2,7 @@
 
 **Route:** `/companhias/removidas` · **Layout:** Bare (always, see `design-system.md` 3.7) · **Users:** the owners of a company that was removed; nobody else sees a row · **Permission to open:** any logged-in person (the list shows only the removed companies the user is an owner of) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/party/CLAUDE.md` (Company list with `removed=true`, Purging a company: A removed company, Routes, Errors). Contract: `src/infra/http/company.rs` (`party_company_list`, `party_company_cancel_purge_removed`). Backlog #22; feature `docs/product/features/company-data-export.md` (decided after review, item 2). Patterns: `design-system.md` 3.7, 6.1, 6.5, 6.6, 6.9 (purge), 9.
+Rules: `backend/crates/party/docs/companies-and-members.md` (Company list with `removed=true`), `backend/crates/party/docs/company-purge.md` (Purging a company: A removed company, Routes, Errors). Contract: `src/infra/http/company.rs` (`party_company_list`, `party_company_cancel_purge_removed`). Backlog #22; feature `docs/product/features/company-data-export.md` (decided after review, item 2). Patterns: `design-system.md` 3.7, 6.1, 6.5, 6.6, 6.9 (purge), 9.
 
 ## Purpose
 

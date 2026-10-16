@@ -2,7 +2,7 @@
 
 **Route:** none of its own: a `Dialog` opened from the lists of contas (`titles.md`, row menu) and from the conta's page (`title.md`, header and parcelas table), and a `ConfirmDialog` for the estorno, opened from the baixas table of the conta · **Layout:** App · **Users:** the financial clerk, the owner · **Permission:** owner or `settlement:create` (dar baixa), owner or `settlement:delete` (estornar); choosing the account also needs `account:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Settlement, Transaction, Installment, Settlement usecases, Errors, Concurrency in `backend/CLAUDE.md`). Contract: `src/infra/http/settlement.rs` (`finance_settlement_register`, `finance_settlement_remove`). Patterns: `design-system.md` 6.4, 6.5, 6.12 (finance pickers), 7.1, 7.5, 9.
+Rules: `backend/crates/finance/docs/titles-and-settlements.md` (Settlement, Installment, Settlement usecases, Errors), `backend/crates/finance/docs/accounts-and-transactions.md` (Transaction), Concurrency in `backend/docs/database.md`. Contract: `src/infra/http/settlement.rs` (`finance_settlement_register`, `finance_settlement_remove`). Patterns: `design-system.md` 6.4, 6.5, 6.12 (finance pickers), 7.1, 7.5, 9.
 
 ## Purpose
 

@@ -1,0 +1,176 @@
+# App shell (section 3)
+
+## 3. App shell
+
+Three layouts exist. Nothing else is allowed.
+
+| Layout | Used by | Contains |
+|---|---|---|
+| **Public** | `/entrar`, `/cadastro`, `/confirmar` | brand mark, one centered card |
+| **Bare** | `/companhias`, `/companhias/nova`, and `/perfil*` while there is no active company; `/companhias/removidas`, `/companhias/removidas/{id}/apagar`, and `/companhias/exportacoes` always (3.7) | header with brand mark and user menu; no sidebar, no company switcher; the connection banner (3.4) |
+| **App** | everything else, with an active company | sidebar, header with company switcher and user menu, banner slot, content |
+
+The shell decides which one to render from `GET /me` and the active company: no session is a redirect to `/entrar?retorno={path}`; a session without an active company in a company page opens the picker (`/companhias`).
+
+### 3.1 App layout
+
+```
++-----------------------------------------------------------------------------+
+| [=] [ Cerealista Boa Safra  Cerealista v ]                     (LD) Luan v   |  header, h-14
++------------------+----------------------------------------------------------+
+| [M] Management   | (banner slot: company-wide notices; empty when none)     |
+|                  |                                                          |
+| Balança          | Parceiros                         [ + Novo parceiro ]    |
+|   (grain only)   | 134 parceiros                                            |
+| Estoque          |                                                          |
+| Financeiro       | [ Buscar por nome ou documento ] [ Tipo: Todos v ]       |
+| Fiscal           | +------------------------------------------------------+ |
+| Cadastros        | | table / form / settings                               | |
+| |Parceiros       | +------------------------------------------------------+ |
+| Companhia        |                                                          |
+|   Dados          |                                                          |
+|   Membros        |                                                          |
+|   Chaves         |                                                          |
+| Auditoria        |                                                          |
++------------------+----------------------------------------------------------+
+   sidebar            content, p-6
+```
+
+(`|Parceiros` is the active item: `bg-sidebar-accent`, semibold (600) against 400 for the others, a 4 px `sidebar-primary` bar on its left edge for the full height of the item (3:1 against both the sidebar and the tinted item, so the active state does not depend on the faint tint), `aria-current="page"`. Groups of modules that do not exist yet or do not serve the company are simply absent. The sidebar shows only the groups of modules that exist; the wireframe lists them all to show the order.)
+
+Below 768 px:
+
+```
++--------------------------------+
+| [=] [Cerealista Boa Safra v] (LD)|  header, h-14
++--------------------------------+
+| Parceiros        [ + Novo ]    |  PageHeader (primary full width if it does not fit)
+| 134 parceiros                  |
+| [ Buscar...                  ] |
+| [ Tipo: Todos              v ] |
+| +----------------------------+ |
+| | João da Silva         [..] | |  list rows instead of table
+| | 123.456.789-09             | |
+| | (14) 99999-9999  [Cliente] | |
+| +----------------------------+ |
++--------------------------------+
+```
+
+The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does this by itself below 768 px). Tapping a link closes it. The sheet's accessible title is "Menu" and its description "Menu de navegação da companhia." (visually hidden, for assistive technology).
+
+### 3.2 Sidebar
+
+`Sidebar` (collapsible `icon`) from shadcn, composed in `AppSidebar` (`components/shared`). `ui/sidebar.tsx` is not edited; the amber marker is applied in `AppSidebar` with a `before:` pseudo-element class on the active `SidebarMenuButton`: `before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-sidebar-primary`, with `data-[active=true]:font-semibold` on the label. In the icon rail (no label) the same bar and the `aria-current` carry the state, and the tooltip names the item.
+
+- **Initial state:** expanded from 1024 px; icon rail between 768 and 1023 px; sheet below 768 px. The user's choice is kept in the `sidebar_state` cookie (shadcn's own). `Ctrl/Cmd+B` toggles it (shadcn's own shortcut).
+- **Header:** the brand mark and `APP_NAME`. In the rail, only the mark.
+- **Groups:** `SidebarGroup` with a `SidebarGroupLabel` (sentence case, `text-xs`, `text-muted-foreground`), one per module area. Items are `SidebarMenuButton` with a 20 px icon and a label; in the rail, the label becomes a tooltip.
+- **Active item:** the route starts with the item's `href`.
+- **No footer.** The user menu is in the header.
+- **Navigation is data**, a registry in `lib/navigation.ts`; each module's specs add rows. A row:
+
+| Field | Meaning |
+|---|---|
+| `group` | one of the groups below |
+| `label` | pt-BR text |
+| `href` | pt-BR path |
+| `icon` | lucide icon |
+| `kinds` | company kinds that see it (`farm`, `grain_merchant`), copied from the module's `COMPANY_KINDS` |
+| `requires` | the permission that makes it visible (`partner:read`), or none when every member sees it; a list means any one of them is enough; the word `owner` means only an owner sees it (the fiscal profile) |
+
+An item shows only when the active company's `kind` is in `kinds` **and** the member is an owner or holds `requires` (any of them, when it is a list); with `requires: owner`, only an owner. A group with no visible item is not rendered.
+
+### 3.3 Header
+
+`h-14`, `border-b`, `bg-background`, sticky. From left to right:
+
+1. `SidebarTrigger` (icon button, `aria-label` "Abrir ou fechar o menu").
+2. `CompanySwitcher`.
+3. Space.
+4. `UserMenu`.
+
+**CompanySwitcher** (`Popover` + `Command`). The trigger is an outline `Button` showing the company name (truncated at 240 px, full name in `title`) and a `ChevronsUpDown` icon; from 768 px a small neutral `Badge` with the kind ("Fazenda" or "Cerealista") sits between. The popover lists the user's companies (`GET /companies`): name, kind, and the document masked in `text-muted-foreground`; the active one has a `Check`. With more than 5 companies, a search field appears at the top ("Buscar companhia"). At the bottom, after a `Separator`, the item "Criar companhia" (`Plus`) goes to `/companhias/nova`. Under it, "Companhias removidas" (`Archive`) goes to `/companhias/removidas`; it is shown only when the user owns at least one removed company (3.7).
+
+Choosing another company: store its id in `localStorage` (`active_company_id`), clear the query cache, go to `/`, and announce "Companhia ativa: {nome}" in a polite live region. No confirmation, no toast. Choosing the active one only closes the popover. With a single company the switcher still opens (to offer "Criar companhia").
+
+The same list is used by the `CompanyPickerDialog` that opens on `400 company_required` (see `screens/party/company-picker.md`).
+
+**UserMenu** (`DropdownMenu`). The trigger is a ghost button with an `Avatar` (the name's initials, `bg-secondary`) and, from 768 px, the first name and a `ChevronDown`. The content:
+
+| Item | Does |
+|---|---|
+| (label block) | full name, and the e-mail below in `text-muted-foreground`, truncated |
+| Meu perfil | `/perfil` |
+| Minhas sessões | `/perfil/sessoes` |
+| Dados exportados | `/companhias/exportacoes`; shown only when the user has an export being built or ready (3.7) |
+| Sair | ends the current session (`DELETE /auth/sessions/current`), clears the cache and `active_company_id`, goes to `/entrar`. A 401 or a 404 `not_found` ("the session is no longer active") means it was already over, so it is handled as done |
+
+There is no theme item: the colors follow the system (see 2.1).
+
+### 3.4 Banner slot
+
+A region right under the header, above the page, for notices that concern the whole company and every screen (for example, a company scheduled to be erased). Empty in the foundation: nothing renders and it takes no space. A banner is an `Alert` (`role="status"`), full width, with an icon, one sentence, and at most one action. Later specs add banners to this slot; a screen never draws its own company-wide banner.
+
+The only banner the shell owns is the connection one: when the browser goes offline, `Alert` (`warning`) "Sem conexão com a internet. Você pode ver o que já carregou, mas não pode salvar." It disappears when the connection returns. It shows in the Bare layout too (the company picker, creating a company, the profile with no active company), right under its header, not only in the App layout.
+
+**Catalog and order.** Several banners can show at once. They stack with 8 px between them, in this order, and none of them can be dismissed: each goes away when its cause does. A banner's action is an `outline` `sm` `Button` inside the `Alert` (to the right of the sentence on desktop; under it, full width at 44 px, on phones).
+
+| Order | Banner | Who sees it | Variant | Spec |
+|---|---|---|---|---|
+| 1 | Connection | everyone, in both layouts | `warning` | this section |
+| 2 | Company to be erased | every member of the company (App layout); the owners also get the button | `warning` | `screens/party/purge-banner.md` |
+| 3 | Digital certificate expiring or expired | the owners of the company (App layout) | `info`, `warning`, or `destructive` | `screens/fiscal/certificate-expiry-notice.md` |
+
+### 3.5 Page templates
+
+All pages inside the App and Bare layouts start with `PageHeader`. Pages are one of these:
+
+| Template | Anatomy | Width |
+|---|---|---|
+| **List** | `PageHeader` (title, count, primary action) > `FilterBar` > `DataTable` > pagination | full |
+| **Form** | `PageHeader` with breadcrumb > form sections > sticky `FormActions` | `max-w-2xl` or `max-w-3xl` |
+| **Settings** | `PageHeader` > stacked sections, each with its own heading and its own save button | `max-w-2xl` |
+| **Choose** | `PageHeader` > list of options as large rows | `max-w-2xl` |
+| **Detail** | `PageHeader` with breadcrumb (title, status badges, actions) > sections of `LabeledValue`s (`h2`, a `dl` each) > related tables; the actions are what the record allows (estornar, ver histórico), never a form | `max-w-3xl`; a related table may use the full width |
+| **Auth** | brand mark > `Card` with title, one form, links | `max-w-sm` |
+
+`PageHeader`: title (h1), optional description (`text-muted-foreground`, `max-w-prose`), optional count under the title ("134 parceiros"), and actions on the right. The primary action is a `Button` with a leading icon (`Plus` for creating). Below 640 px the actions go under the title and the primary one is full width. There is at most one primary button per screen.
+
+`SectionNav` (when a page belongs to a group of sibling routes, such as Perfil and Sessões) sits right under the `PageHeader`, before the content. Each page keeps its own h1 and `<title>`.
+
+Breadcrumb (`Breadcrumb`) only on pages that sit below a list (`Parceiros / Novo parceiro`); below 640 px it becomes a single `ghost` link with `ChevronLeft` and the parent's name ("Parceiros"). Its `nav` is named "Trilha de navegação" (`aria-label`), not shadcn's English default.
+
+The `<title>` of each page is "{Page} · {APP_NAME}". Each page has exactly one h1, and it is the same text as the `<title>` before the dot.
+
+### 3.6 Public layout
+
+```
++--------------------------------+
+|                                |
+|          [M] Management        |  brand mark, centered
+|                                |
+|  +--------------------------+  |
+|  | Entrar                   |  |  Card, max-w-sm
+|  | Informe seu e-mail ou... |  |
+|  |                          |  |
+|  | [ field                ] |  |
+|  | [ Receber código       ] |  |
+|  +--------------------------+  |
+|   Ainda não tem conta? Criar   |
++--------------------------------+
+```
+
+Background `bg-background`. The card has `border` and no shadow from 640 px; below 640 px the card has no border and no background (the form sits on the page) with 16 px padding, and the content starts at the top, not vertically centered, so the on-screen keyboard never hides the field. From 1024 px the card is centered both ways.
+
+### 3.7 Pages about companies that are not in use
+
+Three pages concern companies the person does not work in now, so they always use the **Bare** layout, even when there is an active company: `/companhias/removidas` and `/companhias/removidas/{id}/apagar` (the removed companies the user owns, and the request to erase one's data; `screens/party/removed-companies.md`, `company-purge.md`) and `/companhias/exportacoes` (the .zip of a company that was erased; `screens/data_export/company-exports.md`). Their `Breadcrumb` follows 3.5, the path to the page's parent: the list of removed companies is `Companhias / Removidas` and the data export is `Companhias / Dados exportados` (their parent is the picker, `/companhias`); the page that asks to erase a removed company's data sits below its list, so it is `Companhias removidas / Apagar os dados`, with the list (`/companhias/removidas`) as the first item. Below 640 px it is the single link of the parent, as 3.5 says. When there is an active company, the Bare header also shows the `ghost` link "Voltar para {nome da companhia}" (`/`), so the person is never stranded without a sidebar.
+
+The shell offers the way into them only when they have something to show, so most people never see them:
+
+- **"Companhias removidas"** (in the company switcher and as a link on the company picker) when `GET /companies?removed=true&per_page=1` has a total above 0. The `removed` parameter is the API as built (the removed companies the user owns, newest removal first) and is in `openapi.json`; the entry stays hidden on any error.
+- **"Dados exportados"** (in the user menu and as a link on the company picker) when `GET /company-exports` has at least one export `building` or `ready`.
+
+Both reads happen once after the first paint, with `staleTime` 5 minutes, refreshed after the person removes a company, asks for a purge, or opens either page. An error or a slow answer hides the entry and shows nothing: the pages are also reachable by their address.
+
+---

@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/perfis/parceiros` · **Layout:** App · **Users:** the owner and the clerk who prepares the sales for invoicing; read-only for anyone with only `partner_tax_profile:read` · **Permission to open:** owner or `partner_tax_profile:read`; "Mudar perfil" needs `partner_tax_profile:update`, and the profiles to choose from need `tax_profile:read`; finding a partner to look up needs `partner:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (PartnerTaxProfile, CustomerTaxProfile, Choosing a note's tax rule, Usecases: partner tax profile get / list / update, Routes). Contract: `src/infra/http/partner_tax_profile.rs` (`fiscal_partner_tax_profile_list`, `fiscal_partner_tax_profile_get`, `fiscal_partner_tax_profile_update`). Feature: `docs/product/features/tax-rules.md` (AC-2, AC-4). Patterns: `design-system.md` 6.1, 6.2, 6.4, 6.9 (fiscal), 6.12, 8.
+Rules: `backend/crates/fiscal/docs/tax-rules.md` (PartnerTaxProfile, CustomerTaxProfile, Choosing a note's tax rule, Usecases: partner tax profile get / list / update, Routes). Contract: `src/infra/http/partner_tax_profile.rs` (`fiscal_partner_tax_profile_list`, `fiscal_partner_tax_profile_get`, `fiscal_partner_tax_profile_update`). Feature: `docs/product/features/tax-rules.md` (AC-2, AC-4). Patterns: `design-system.md` 6.1, 6.2, 6.4, 6.9 (fiscal), 6.12, 8.
 
 ## Purpose
 

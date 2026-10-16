@@ -2,7 +2,7 @@
 
 **Routes:** `/chaves-de-integracao/nova` (create) and `/chaves-de-integracao/{id}` (edit; also the read-only view) · **Layout:** App · **Users:** the owner and members with `integration_key:create` or `integration_key:update` · **Permission to open:** the one for the mode; `integration_key:read` sees it read-only
 
-Rules: `backend/crates/auth/CLAUDE.md` (IntegrationKey entity and the rules for a key's permissions, IntegrationKey usecases). Patterns: `design-system.md` 6.3, 6.4, 6.10, 8, 9.
+Rules: `backend/crates/auth/docs/integration-keys.md` (IntegrationKey entity and the rules for a key's permissions, IntegrationKey usecases). Patterns: `design-system.md` 6.3, 6.4, 6.10, 8, 9.
 
 ## Purpose
 

@@ -1,0 +1,51 @@
+# Categories and the report
+
+## Entities
+
+### Category
+
+What a payable, a receivable, or a manual transaction is for (the sector of the spending), so the company sees how much goes to each one.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| name | `String` | required; unique within the company among categories not removed |
+| kind | `CategoryKind` | `Expense` or `Income` |
+| system_key | `Option<SystemCategory>` | marks the category the system uses for its own titles; at most one per key in the company; such a category can be renamed but not removed |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+
+The company's categories are created the first time they are read: the system ones, `Compra de grão` (`GrainPurchase`, expense), `Venda de grão` (`GrainSale`, income), `Frete` (`Freight`, expense), and `Taxa de secagem e limpeza` (`DryingCleaningFee`, income), and these suggestions: `Energia`, `Salários`, `Combustível`, `Manutenção`, `Impostos`, and `Outras despesas` (expenses), and `Outras receitas` (income).
+
+### Value objects
+
+- `CategoryKind`: `Expense` or `Income`. Stored as `expense` / `income`.
+- `SystemCategory`: `GrainPurchase`, `GrainSale`, `Freight`, or `DryingCleaningFee`. Stored as `grain_purchase` / `grain_sale` / `freight` / `drying_cleaning_fee`.
+
+## Usecases
+
+### Category and report
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | owner or `category:create` | see Category |
+| get / list | owner or `category:read` | ordered by `kind, name, id`; filter: `kind` |
+| update | owner or `category:update` | only the name |
+| remove | owner or `category:delete` | not a system category (`system_category`), and only while no title or transaction not removed uses it (`category_in_use`) |
+| report | owner or `finance_report:read` | `CategoryReportUseCase`, `GET /finance/reports/categories?from=&to=`: for each category, `due` (its titles' installments due in the period) and `done` (what was settled in the period on its titles, `amount + interest - discount`, plus its manual transactions in the period) |
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `category_name_in_use` | 409 | Já existe uma categoria com este nome nesta companhia. | category `register` or `update` with the name of another category not removed |
+| `category_kind_mismatch` | 422 | Use uma categoria de despesa para saídas e contas a pagar, e uma de receita para entradas e contas a receber. | a title, transaction, or input purchase with a category of the other kind |
+| `system_category` | 422 | Esta categoria é usada pelo sistema e não pode ser removida. | category `remove` of a system category |
+| `category_in_use` | 422 | A categoria está em uso em contas ou lançamentos e não pode ser removida. | category `remove` while a title or manual transaction not removed uses it |
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `finance.categories` | categories; unique `(company_id, name)` among those not removed, and `(company_id, system_key)` where `system_key` is set |

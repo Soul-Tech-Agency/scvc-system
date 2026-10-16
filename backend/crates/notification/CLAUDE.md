@@ -102,7 +102,7 @@ Implementations in `infra/gateways/`, built by `app`:
 
 ## Ports
 
-Reads this module needs from other modules (see Queries between modules in `backend/CLAUDE.md`).
+Reads this module needs from other modules (see Queries between modules in `backend/docs/events-and-queries.md`).
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
@@ -149,12 +149,12 @@ Every delivery saved records an `ActionPerformed` (`notification.delivery.regist
 
 ## Tables
 
-All tables live in the `notification` schema (see Migrations in `backend/CLAUDE.md`) and follow Table design in `backend/CLAUDE.md`.
+All tables live in the `notification` schema (see Migrations in `backend/docs/database.md`) and follow Table design in `backend/docs/database.md`.
 
 | Table | Description |
 |---|---|
 | `notification.deliveries` | deliveries; unique `(event_id, user_id, channel)`; index on `user_id` |
-| `notification.inbox` | events already processed (see Events in `backend/CLAUDE.md`) |
+| `notification.inbox` | events already processed (see Events in `backend/docs/events-and-queries.md`) |
 
 ## Pending (do not implement until defined)
 

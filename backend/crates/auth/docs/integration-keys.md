@@ -1,0 +1,76 @@
+# auth: integration keys
+
+## Entities
+
+### IntegrationKey
+
+The credential of a program that calls the API with no person behind it, such as the scale automation. It belongs to one company and carries a fixed list of permissions.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new`; also the public part of the key |
+| company_id | `Uuid` | |
+| name | `String` | required; at most 200 characters, without control characters, with party's messages for names (a technical guard); unique within the company among keys not revoked (e.g., "Automação da balança") |
+| secret_hash | `String` | SHA-256 of the secret; the secret itself is never stored |
+| last_four | `String` | the last 4 characters of the secret, to tell keys apart on screen |
+| permissions | `Vec<Permission>` (shared_kernel) | at least one; each must exist in the catalog; see the rules below |
+| created_by | `Uuid` | the user who created it |
+| created_at | `DateTime<Utc>` | set in `new` |
+| revoked_at | `Option<DateTime<Utc>>` | set by `remove`; a revoked key stops working at once, and is never changed again (an update read before the revocation is refused) |
+
+- The full key is `<id>.<secret>`, where the secret is 32 random bytes in base64url. It is returned only once, in the `register` response, and can't be recovered: a lost key is revoked and replaced.
+- When a key was last used is in the `audit` request records (actor `Integration`), so `auth` doesn't track it.
+
+Rules for a key's permissions:
+- A key can never carry `integration_key:*` permissions, so a program can't manage keys.
+- A `Restricted` member can only create or update a key whose permissions are all among their own. The owner has no such limit.
+- Owner-only operations can't be given to a key, because they aren't permissions.
+
+## This module's permissions
+
+Exported in `pub const PERMISSIONS`:
+
+```
+integration_key:create  integration_key:read  integration_key:update  integration_key:delete
+```
+
+## Usecases
+
+### IntegrationKey
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | owner or `integration_key:create` | name unique within the company; see the rules for a key's permissions; the response has `data` (the key without the secret) and `key` (the full key, the only time it is shown) |
+| get / list | owner or `integration_key:read` | never returns the secret |
+| update | owner or `integration_key:update` | only the name and the permissions can change; see the rules for a key's permissions |
+| remove | owner or `integration_key:delete` | revokes the key |
+| revoke_of_company | `System` only | `RevokeCompanyKeysUseCase`, called by the `CompanyRemoved` subscriber: revokes every key of the company; one `ActionPerformed` (`auth.company_removed`) with the count |
+| purge_of_company | `System` only | `PurgeCompanyKeysUseCase`, called by the `CompanyPurged` subscriber: deletes every key of the company, revoked ones included (the keys are all `auth` keeps of a company); one `ActionPerformed` (`auth.company_purged`) with the count; without keys it records only the inbox entry |
+| purge | — | not exposed; keys are purged together with the company |
+
+## Routes
+
+| Usecases | Routes |
+|---|---|
+| integration key register, list, get, update, remove | `POST /integration-keys` (201, `data` and `key`), `GET /integration-keys`, `GET /integration-keys/{id}`, `PATCH /integration-keys/{id}`, `DELETE /integration-keys/{id}`; they act on the active company |
+
+- `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. An update that changes nothing writes nothing and records no `ActionPerformed`.
+
+## Errors
+
+The codes this module answers besides the kernel's (see Errors in `backend/docs/http.md`):
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `integration_key_name_in_use` | 409 | Já existe uma chave de integração com este nome nesta companhia. | integration key `register` or `update` with the name of another key of the company, not revoked |
+
+- The 409 answers carry no `field`. Two requests at the same time can still get the kernel's generic 409 `conflict` from the database's unique index.
+- A `Restricted` member breaking the rules for a key's permissions gets 403 `forbidden`.
+
+## Tables
+
+All tables live in the `auth` schema (see Migrations in `backend/docs/database.md`) and follow Table design in `backend/docs/database.md`.
+
+| Table | Description |
+|---|---|
+| `auth.integration_keys` | keys; unique `(company_id, name)` among keys not revoked |

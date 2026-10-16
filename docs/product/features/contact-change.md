@@ -2,7 +2,7 @@
 
 **Status:** ready · **Modules:** `party`, `auth`, `notification`, `shared_kernel` · **Company kinds:** not company data (the user's own profile)
 
-Rules: [party, Contact change](../../../backend/crates/party/CLAUDE.md#contact-change), [auth, Contact change](../../../backend/crates/auth/CLAUDE.md#contact-change), [notification, Templates](../../../backend/crates/notification/CLAUDE.md#templates), [shared_kernel, Catalog](../../../backend/crates/shared_kernel/CLAUDE.md#catalog).
+Rules: [party, Contact change](../../../backend/crates/party/docs/users.md#contact-change), [auth, Contact change](../../../backend/crates/auth/docs/confirmations.md#contact-change), [notification, Templates](../../../backend/crates/notification/CLAUDE.md#templates), [shared_kernel, Catalog](../../../backend/crates/shared_kernel/docs/events.md#catalog).
 
 ## Problem
 
@@ -22,12 +22,12 @@ Login has no password: a code goes to the user's e-mail or WhatsApp. So the cont
 
 ## Acceptance criteria
 
-- **AC-1** Given a logged-in user, when they ask to change their e-mail to a free one, then the answer is 202, the profile still shows the old e-mail, and an e-mail with "Confirme seu novo e-mail: {code}" goes to the new address ([party](../../../backend/crates/party/CLAUDE.md#contact-change), [notification](../../../backend/crates/notification/CLAUDE.md#templates)).
+- **AC-1** Given a logged-in user, when they ask to change their e-mail to a free one, then the answer is 202, the profile still shows the old e-mail, and an e-mail with "Confirme seu novo e-mail: {code}" goes to the new address ([party](../../../backend/crates/party/docs/users.md#contact-change), [notification](../../../backend/crates/notification/CLAUDE.md#templates)).
 - **AC-2** Given a phone change, then the code goes by WhatsApp to the new number: "{code} é o seu código para confirmar este número na sua conta do {app_name}. Vale por 10 minutos. Não compartilhe este código."
-- **AC-3** Given an e-mail or phone of another user not removed, when the user asks for it, then 422 `contact_in_use` "Este e-mail ou telefone já está em uso por outra conta.", and no code is sent ([party](../../../backend/crates/party/CLAUDE.md#contact-change)).
+- **AC-3** Given an e-mail or phone of another user not removed, when the user asks for it, then 422 `contact_in_use` "Este e-mail ou telefone já está em uso por outra conta.", and no code is sent ([party](../../../backend/crates/party/docs/users.md#contact-change)).
 - **AC-4** Given the user's current e-mail, when they ask for it, then 422 `contact_unchanged` "Este já é o seu contato atual.".
-- **AC-5** Given a code sent less than 10 minutes ago, when the user sends the new contact and that code, then the answer is 200, every other session of the user ends, the current one stays, and the profile shows the new contact shortly after ([auth](../../../backend/crates/auth/CLAUDE.md#contact-change)).
-- **AC-6** Given a wrong or expired code, then 422 `invalid_code`; after 5 wrong attempts the code stops working ([auth, Security rules](../../../backend/crates/auth/CLAUDE.md#security-rules)).
+- **AC-5** Given a code sent less than 10 minutes ago, when the user sends the new contact and that code, then the answer is 200, every other session of the user ends, the current one stays, and the profile shows the new contact shortly after ([auth](../../../backend/crates/auth/docs/confirmations.md#contact-change)).
+- **AC-6** Given a wrong or expired code, then 422 `invalid_code`; after 5 wrong attempts the code stops working ([auth, Security rules](../../../backend/crates/auth/docs/codes-and-security.md#security-rules)).
 - **AC-7** Given a `ContactChange` code, when someone tries to log in with it (`POST /auth/sessions`), then `invalid_code`.
 - **AC-8** Given two requests for the e-mail (first A, then B), then only B's code works, and confirming it changes the e-mail to B.
 - **AC-9** Given the new contact was taken by someone else between the request and the confirmation, then the change is dropped and the user keeps the old contact.

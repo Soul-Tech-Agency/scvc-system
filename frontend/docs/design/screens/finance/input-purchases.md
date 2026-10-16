@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/compras-de-insumos` · **Layout:** App · **Users:** the office clerk (registers the supplier's nota), the owner or manager (what was bought and what it cost); read-only for anyone with only `input_purchase:read` · **Permission to open:** owner or `input_purchase:read`; the actions need `input_purchase:create` and `movement:create` (estorno) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Input purchases, InputPurchase, InputPurchase usecases), `backend/crates/inventory/CLAUDE.md` (Input purchases, Average cost, Reversing a movement). Contract: `src/infra/http/input_purchase.rs` (`finance_input_purchase_*`). Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 7.1, 7.2, 7.4, 8.
+Rules: `backend/crates/finance/docs/input-purchases.md` (Input purchases, InputPurchase, InputPurchase usecases), `backend/crates/inventory/docs/tickets-and-purchases.md` (Input purchases), `backend/crates/inventory/docs/stock-balances.md` (Average cost), `backend/crates/inventory/docs/transfers-and-reversals.md` (Reversing a movement). Contract: `src/infra/http/input_purchase.rs` (`finance_input_purchase_*`). Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 7.1, 7.2, 7.4, 8.
 
 ## Purpose
 

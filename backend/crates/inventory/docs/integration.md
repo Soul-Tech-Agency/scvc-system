@@ -1,0 +1,75 @@
+# Integration
+
+What other modules see of `inventory`, and how balances are written safely when several requests and events run at once.
+
+## Ports
+
+Reads this module needs from other modules (see Queries between modules in `backend/docs/events-and-queries.md`).
+
+| Port | Methods | `app` implements it with |
+|---|---|---|
+| `PartnerDirectory` | `exists(company_id, partner_id)`, `names(company_id, ids)` | `party::find_partners` |
+| `MembershipDirectory` | `allows(company_id, user_id, permission)`: whether the user is the owner of that company, or a member with that permission | `party::find_membership` |
+| `CompanyDirectory` | `documents(ids)`: the document of each company that exists and isn't removed | `party::find_companies` |
+
+## Public queries
+
+| Query | Returns | Used by |
+|---|---|---|
+| `find_products(company_id, ids)` | `Vec<ProductSummary>` (`id`, `name`, and `category`, `subcategory`, and `unit` as stored, e.g., `grain`, `corn`, `kilogram`) of the products that exist and are not removed | `weighing`, `finance`, and `fiscal`, through their `ProductCatalog` ports |
+| `find_harvests(company_id, ids)` | `Vec<HarvestSummary>` (`id`, `name`, `crop` as stored, `starts_on`, `ends_on`) of the harvests that exist and are not removed | `weighing` and `finance`, through their `HarvestCatalog` ports |
+| `find_balances(company_id, keys)` | the `quantity` of each balance asked for, by `(product_id, owner_id, harvest_id)`; 0 when there is none | `finance`, through its `StockDirectory` port |
+| `export_company(company_id)` | the company's files for its data export, in `estoque/`: `produtos.csv`, `safras.csv`, `movimentos.csv`, `linhas_dos_movimentos.csv` (with each line's cost), and `saldos.csv` (on the day of the export, with the value and the average cost), in the format of `crates/data_export/docs/contents-and-format.md`; it reads a removed company. It carries what the company sees on its own screens: the line of a transfer between companies that is in the other company keeps that company's id, its quantity, and its cost (the company's own line's, with the opposite sign), and leaves the other company's product, owner, and harvest ids empty | `data_export`, through its `CompanyDataSource` port |
+
+## Events
+
+**Publishes**
+
+| Event | When | Payload | Consumed by |
+|---|---|---|---|
+| `ProductPurged` | after product `purge` | `product_id`, `company_id` | `weighing` (unlinks product aliases) |
+| `MovementRegistered` | every movement, in the same transaction: `register`, `post_ticket_stock`, `reverse_ticket_stock`, `reverse`, `register_input_purchase_entries`, and `register_purchase_transfer` | `movement_id`, `company_id`, `product_id` (the first line's), `category` (the product's, as stored, e.g., `grain`), `kind`, `transfer_purpose`, `counterparty_id`, `source_ticket_id`, `input_purchase_id`, `purchase_id`, `reverses_id`, `occurred_at`, and `changes`: its lines, with `company_id`, `product_id`, `owner_id`, `harvest_id`, and the signed `delta`. The ids come from `origin`; for a `Reversal`, `reverses_id` is its origin, and `source_ticket_id`, `input_purchase_id`, and `purchase_id` are those of the movement it reverses | `finance` (purchases, sales, and withdrawals) |
+| `TicketStockPosted` | a ticket's movement exists (see Tickets in `docs/tickets-and-purchases.md`) | `ticket_id`, `company_id`, `movement_id` | `weighing` (marks the ticket `Posted`) |
+| `TicketStockRejected` | a ticket's movement was refused (see Tickets in `docs/tickets-and-purchases.md`) | `ticket_id`, `company_id`, `code` | `weighing` (marks the ticket `Rejected`) |
+| `TicketStockReversed` | a ticket's movement was reversed (see Tickets in `docs/tickets-and-purchases.md`) | `ticket_id`, `company_id`, `movement_id` (the reversal) | `weighing` (marks the ticket `Reverted`) |
+| `TicketStockReversalRejected` | a ticket's reversal was refused (see Tickets in `docs/tickets-and-purchases.md`) | `ticket_id`, `company_id`, `code` | `weighing` (puts the ticket back in `Posted`) |
+| `PurchaseRejected` | a purchase's transfer was refused (see Purchases in `docs/tickets-and-purchases.md`) | `purchase_id`, `company_id`, `code` | `finance` (cancels the purchase) |
+
+**Consumes**
+
+| Event | Source module | What it does |
+|---|---|---|
+| `TicketStockRequested` | `weighing` | records the ticket's entry or exit (see Tickets in `docs/tickets-and-purchases.md`); payload: `ticket_id`, `company_id`, `kind` (`Entry` or `Exit`), `product_id`, `owner_id`, `counterparty_id`, `harvest_id` (the harvest a user chose for the ticket, if any), `quantity_grams`, `occurred_at` |
+| `TicketStockReversalRequested` | `weighing` | reverses the ticket's movement (see Tickets in `docs/tickets-and-purchases.md`); payload: `ticket_id`, `company_id`, `movement_id` |
+| `InputPurchaseRegistered` | `finance` | registers the purchase's entries (see Input purchases in `docs/tickets-and-purchases.md`); payload: `input_purchase_id`, `company_id`, `occurred_at`, and `items` (`product_id`, `quantity`, `cost`) |
+| `PurchaseRegistered` | `finance` | moves the purchased grain (see Purchases in `docs/tickets-and-purchases.md`); payload: `purchase_id`, `company_id`, `producer_id`, `product_id`, `harvest_id`, `quantity`, `occurred_at` |
+| `CompanyPurged` | `party` | purges the company's products, harvests, balances, and movements (already in its data export); a transfer to or from another company stays unchanged while that company exists, and is deleted with all its lines by the purge of the last of its companies (see Transfer between companies in `docs/transfers-and-reversals.md`) |
+
+`PartnerPurged` is not consumed: movements and balances keep the partner id as history.
+
+### Errors in the answers
+
+The answers to `weighing` and `finance` (`TicketStockRejected`, `TicketStockReversalRejected`, `PurchaseRejected`) carry the codes of Tickets and Purchases (in `docs/tickets-and-purchases.md`), plus `invalid` for an event whose quantity isn't positive or would take a balance past that limit. An input purchase that would take a balance past it fails with its fixed error (see Input purchases in `docs/tickets-and-purchases.md`). Two requests at the same time can still get the kernel's generic 409 `conflict` from a unique index, the harvests' exclusion constraint (also when writers of the same crop deadlock on it), a removal that finds the stock a movement just put in, or a purge that finds a movement that just used the product or harvest (instead of `product_in_use` or `harvest_in_use`, which the usecase answers before; see Concurrency).
+
+For that limit, see Errors in `docs/movements.md`.
+
+## Concurrency
+
+Each line updates its balance with a single atomic SQL statement, never read and then written:
+
+- Increase: `INSERT ... ON CONFLICT (company_id, product_id, owner_id, harvest_id) DO UPDATE SET quantity = stock_balances.quantity + EXCLUDED.quantity`, with a `WHERE` that writes only while the new quantity and value fit in a `BIGINT`. If no row is affected, roll back the whole movement and answer `invalid` (see Errors in `docs/movements.md`).
+- Decrease: `UPDATE ... SET quantity = quantity - $q WHERE ... AND quantity >= $q`. If no row is affected, the stock is insufficient: return `DomainError::Rule` with code `insufficient_stock` and roll back the whole movement.
+- To match the company's own stock (`owner_id` is `NULL`), compare with `owner_id IS NOT DISTINCT FROM $n`, never with `=`, which is never true for `NULL`. The same goes for `harvest_id`, which is `NULL` for grain without harvest and for every other product.
+- A movement with two lines touches two balances. Update them in a consistent order, by `(company_id, product_id, owner_id, harvest_id)` with `None` first, so that two opposite transfers can't deadlock.
+- For a product outside `Grain`, the same statements update `value`: an increase adds the cost; a decrease computes the cost from the row's `quantity` and `value` before the update, takes it out (setting `value` to 0 when the quantity reaches 0), and returns it.
+- `stock_balances` also has `CHECK (quantity >= 0)` and `CHECK (value >= 0)` as a safety net.
+- Removing a product or a harvest locks its row (`FOR UPDATE`) and checks its balances in the same transaction. Purging one locks its row the same way, then checks in a separate statement that no movement uses it, and only then deletes it. A movement locks the rows of its lines' products and harvests, and of its `used_in_harvest_id` (`FOR SHARE`, in id order), before touching the balances. It writes nothing when one of them was purged meanwhile, or, unless it is an input purchase's entry or a reversal, removed: a request answers `not_found`; a ticket or a purchase answers `product_not_found` or `harvest_not_found` (a ticket's reversal, `product_not_found`); an input purchase fails the event as for a product that doesn't exist. So a product or harvest with stock is never removed, one a movement uses is never purged by the product or harvest `purge`, and no movement points to a purged one, whatever runs at the same time. The company purge is the exception: a transfer between companies kept as the other company's history keeps its line in the purged company, pointing to that company's purged product and harvest (see Transfer between companies in `docs/transfers-and-reversals.md`). A removed product can still gain stock afterwards from an input purchase's entry or a reversal (see Input purchases in `docs/tickets-and-purchases.md`).
+- Purging a company first locks its movements that have a line in another company (`FOR UPDATE`, in id order), then deletes, in a separate statement, the movements whose other companies were all purged, with the company's balances, harvests, and products, and counts what that statement deleted. So when the two ends of a transfer are purged at the same time, the second waits for the first and deletes the transfer, instead of both keeping it, and the counts in the purge's audit record are the rows actually deleted.
+
+The advisory lock on harvests of the same crop is in Concurrency in `docs/products-and-harvests.md`.
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `inventory.inbox` | events already processed (see Events in `backend/docs/events-and-queries.md`) |

@@ -2,7 +2,7 @@
 
 **Routes:** `/estoque/produtos/novo` (register) and `/estoque/produtos/{id}` (edit; also the read-only view) · **Layout:** App · **Users:** the office clerk and the owner · **Permission to open:** `product:create` (new), `product:read` (view), `product:update` (edit), `product:delete` (remove)
 
-Rules: `backend/crates/inventory/CLAUDE.md` (Product entity and invariants, ProductCategory, MeasurementUnit, Product usecases), `backend/crates/inventory/docs/product-categories.md`. Patterns: `design-system.md` 6.3, 6.5, 6.12, 8, 9.
+Rules: `backend/crates/inventory/docs/products-and-harvests.md` (Product entity and invariants, ProductCategory, MeasurementUnit, Product usecases), `backend/crates/inventory/docs/product-categories.md`. Patterns: `design-system.md` 6.3, 6.5, 6.12, 8, 9.
 
 ## Purpose
 

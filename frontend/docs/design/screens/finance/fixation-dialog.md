@@ -2,7 +2,7 @@
 
 **Route:** none of its own: a `Dialog` opened from the contract's page (`contract.md`, header and "Fixações") and from the contracts list (`contracts.md`, row menu), only for a **sale contract a fixar** that is open · **Layout:** App · **Users:** the grain buyer and the office clerk · **Permission:** owner or `fixation:create` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Contract, Fixation, Contract, Fixation, and ContractLink usecases), `docs/product/features/contract-payment-modalities.md` (AC-9, AC-10), `backend/crates/finance/docs/stock-and-pricing.md` (Items, Later, Titles). Contract: `src/infra/http/fixation.rs` (`finance_fixation_register`). Patterns: `design-system.md` 6.4, 7.1, 7.2, 7.5, 9.
+Rules: `backend/crates/finance/docs/contracts.md` (Contract, Fixation, Contract, Fixation, and ContractLink usecases), `docs/product/features/contract-payment-modalities.md` (AC-9, AC-10), `backend/crates/finance/docs/stock-and-pricing.md` (Items, Later, Titles). Contract: `src/infra/http/fixation.rs` (`finance_fixation_register`). Patterns: `design-system.md` 6.4, 7.1, 7.2, 7.5, 9.
 
 ## Purpose
 

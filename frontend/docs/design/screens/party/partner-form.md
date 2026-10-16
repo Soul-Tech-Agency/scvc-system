@@ -2,7 +2,7 @@
 
 **Routes:** `/parceiros/novo` (register) and `/parceiros/{id}` (edit; also the read-only view) · **Layout:** App · **Users:** the office clerk and the owner · **Permission to open:** `partner:create` (new), `partner:read` (view), `partner:update` (edit), `partner:delete` (remove)
 
-Rules: `backend/crates/party/CLAUDE.md` (Partner entity, Partner usecases), `backend/crates/shared_kernel/CLAUDE.md` (Document, Phone, Address, PartnerType). Patterns: `design-system.md` 6.3, 6.5, 7.6 to 7.8, 9.
+Rules: `backend/crates/party/docs/partners.md` (Partner entity, Partner usecases), `backend/crates/shared_kernel/docs/value-objects.md` (Document, Phone, Address, PartnerType). Patterns: `design-system.md` 6.3, 6.5, 7.6 to 7.8, 9.
 
 ## Purpose
 

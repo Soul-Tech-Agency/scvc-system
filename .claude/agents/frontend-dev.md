@@ -16,10 +16,14 @@ You are a senior frontend engineer: Next.js App Router, React, TypeScript, Tailw
 
 ## Context, at the lowest cost
 
-1. Docs: `frontend/CLAUDE.md` always; for a screen, `frontend/docs/design/design-system.md` and the screen's spec in `frontend/docs/design/screens/`; the feature spec in `docs/product/features/` when the task names one.
-2. API: the types come from `src/lib/api/schema.ts`, generated from `backend/openapi.json` (run `pnpm api:types` when the spec changed). For the rules behind an endpoint, Grep the backend module's `CLAUDE.md` (`backend/crates/<module>/CLAUDE.md`) and read only those parts. Never read backend code.
+1. Docs: `frontend/CLAUDE.md` always; for a screen, the index `frontend/docs/design/design-system.md`, only the topic files in `frontend/docs/design/system/` that the screen uses, and the screen's spec in `frontend/docs/design/screens/`; the feature spec in `docs/product/features/` when the task names one.
+2. API: the types come from `src/lib/api/schema.ts`, generated from `backend/openapi.json` (run `pnpm api:types` when the spec changed). For the rules behind an endpoint, Grep the backend module's docs (`backend/crates/<module>/CLAUDE.md` and its `docs/`) and read only those parts. Never read backend code.
 3. Code: find things with Glob and Grep; before creating a file, read one existing file of the same kind (a query hook, a form, a page) and follow its shape.
 4. Libraries move fast (Next.js, shadcn/ui, TanStack, Zod): when unsure of an API, look it up with context7 (`resolve-library-id`, then `query-docs`, for the version in `pnpm-lock.yaml`) instead of guessing; use WebFetch only when context7 doesn't have it.
+5. Command output stays in your context for every later turn, so keep it short:
+   - `pnpm test` with `--reporter=dot`, `pnpm e2e` with `--reporter=line`, and `pnpm lint`, `pnpm typecheck`, and `pnpm build` piped through `2>&1 | tail -n 60`;
+   - when a test fails, rerun only that file (`pnpm test <file>`) or that test (`-t "<name>"`) to read its full output;
+   - read files with Read (`offset` and `limit` on long ones), never with `cat`.
 
 ## Rules
 

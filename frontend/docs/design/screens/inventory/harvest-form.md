@@ -2,7 +2,7 @@
 
 **Routes:** `/estoque/safras/nova` (register) and `/estoque/safras/{id}` (edit; also the read-only view) · **Layout:** App · **Users:** the owner, the manager, and the office clerk · **Permission to open:** `harvest:create` (new), `harvest:read` (view), `harvest:update` (edit), `harvest:delete` (remove)
 
-Rules: `backend/crates/inventory/CLAUDE.md` (Harvest entity and invariant, Harvests, Harvest usecases), `backend/crates/inventory/docs/product-categories.md` (Crop). Patterns: `design-system.md` 6.3, 6.5, 7.5, 8, 9.
+Rules: `backend/crates/inventory/docs/products-and-harvests.md` (Harvest entity and invariant, Harvests, Harvest usecases), `backend/crates/inventory/docs/product-categories.md` (Crop). Patterns: `design-system.md` 6.3, 6.5, 7.5, 8, 9.
 
 ## Purpose
 

@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/contas` · **Layout:** App · **Users:** the owner or manager (where the money is), the financial clerk; read-only for anyone with only `account:read` · **Permission to open:** owner or `account:read`; the actions need `account:create`, `account:update`, `account:delete`, and `transaction:create` (transfer) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Account, Transaction, Account usecases, Routes). Contract: `src/infra/http/account.rs` (`finance_account_*`). Patterns: `design-system.md` 6.1, 6.5, 6.6, 6.9 (accounts), 7.1, 8.
+Rules: `backend/crates/finance/docs/accounts-and-transactions.md` (Account, Transaction, Account usecases, Routes). Contract: `src/infra/http/account.rs` (`finance_account_*`). Patterns: `design-system.md` 6.1, 6.5, 6.6, 6.9 (accounts), 7.1, 8.
 
 ## Purpose
 

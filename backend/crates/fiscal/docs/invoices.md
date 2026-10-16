@@ -1,0 +1,89 @@
+# fiscal: invoices, issued and received
+
+## Invoice
+
+Aggregate: the fields every note has, issued or received, plus the operation it belongs to and, for an issued note, its issue data.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| direction | `InvoiceDirection` | `Issued` or `Received` |
+| kind | `InvoiceKind` | `Nfe` (modelo 55, the producer's included), `Cte` (freight), or `Other` (paper notes and others); only `Nfe` is issued |
+| access_key | `Option<String>` | the chave de acesso: 44 digits, the last one a check digit (modulo 11 of the first 43, weights 2 to 9 from the right, repeating; remainder 0 or 1 gives 0, otherwise 11 minus the remainder); required for `Nfe` and `Cte` (for `Issued`, once signed); unique within the company among invoices not removed |
+| number | `String` | required |
+| series | `Option<String>` | required for `Issued` |
+| issuer_document | `Document` (shared_kernel) | for `Issued`, the company's (CNPJ or CPF) |
+| issuer_name | `String` | required |
+| recipient_document | `Option<Document>` | |
+| issued_on | `NaiveDate` | |
+| total | `i64` | cents |
+| operation | `Option<InvoiceOperation>` | the `finance` operation it belongs to: `Sale(id)`, `Purchase(id)`, `Freight(id)`, or `InputPurchase(id)`, checked with `FinanceDirectory`; required for `Issued`, always a `Sale` |
+| issue | `Option<IssueData>` | present for `Issued` and absent for `Received` (see IssueData) |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove`; only for `Received` |
+
+- An operation can have several invoices.
+- Its files are in `fiscal.invoice_files`: for `Issued`, the signed XML, then the authorized one, the DANFE, and, once canceled, the cancellation event's XML (`procEventoNFe`), which the law also requires keeping; for `Received`, the uploaded XML (up to 1 MB), PDF (up to 5 MB), or both.
+- Its audit records mark as personal fields the issuer's document and name, the recipient's document, and, as free text that can hold personal data, the user's `additional_info` (`/issue/additional_info`) and the cancellation reason (`/issue/cancellation/reason`).
+
+## IssueData
+
+What only an issued note has. Exists only inside an `Invoice`.
+
+| Field | Type | Rules |
+|---|---|---|
+| status | `IssueStatus` | the current status |
+| environment | `NfeEnvironment` | where it was sent; a retry and the 5-minute check build the note again in this environment, with the recipient's name of this environment (see Homologation first in `docs/profile-and-certificate.md`), whatever the profile's environment is now |
+| tax_rule_id | `Uuid` | the rule used |
+| processing_since | `DateTime<Utc>` | when it last became `Processing` (issued or sent again), for the 5-minute check |
+| answers | `Vec<SefazAnswer>` | every answer SEFAZ gave, in order: the `step` (`Transmission`, `Query`, or `Cancellation`), the `result` (an `IssueStatus`), the `code` (cStat) and the `message` (xMotivo), the `reference` it gave, if any (the authorization or cancellation protocol, or the receipt of a note still processing), and `answered_at`. The latest one holds the current protocol, receipt, or rejection |
+| cancellation | `Option<Cancellation>` | once canceled: the `reason` (15 to 255 characters), the `protocol`, and `canceled_at` |
+| additional_info | `Option<String>` | the user's text (up to 5,000 characters), kept so a note signed again carries it: the check uses it, and a retry uses it unless the request brings a new text, which replaces it |
+
+## Value objects
+
+- `InvoiceDirection`: `Issued` or `Received`. Stored as `issued` / `received`.
+- `InvoiceKind`: `Nfe`, `Cte`, or `Other`. Stored as `nfe` / `cte` / `other`.
+- `IssueStatus`: `Processing`, `Authorized`, `Rejected`, `Denied`, or `Canceled`. Stored as `processing` / `authorized` / `rejected` / `denied` / `canceled`.
+- `SefazStep`: `Transmission`, `Query`, or `Cancellation`. Stored as `transmission` / `query` / `cancellation`.
+- `InvoiceOperation`: `Sale(id)`, `Purchase(id)`, `Freight(id)`, or `InputPurchase(id)`. Stored as `operation` (`sale` / `purchase` / `freight` / `input_purchase`) and `operation_id`.
+
+## Keeping a note issued elsewhere
+
+- The user uploads the XML, the PDF, or both, and may link it to a purchase, a sale, a freight, or an input purchase. The producer issues the note of what he sells, and not every purchase has one.
+- With an NF-e or CT-e XML, the fields are read from it (`roxmltree` or `quick-xml`) and must match what the user sent, if anything; with only a PDF, the user types them.
+- Before any parse, the XML's nesting is measured with a linear scan of its bytes: deeper than 64 levels (an NF-e or a CT-e is about 20 deep), a document type declaration, or markup left open is refused as `invalid` on `xml`, because a deep XML would overflow the parser's stack and abort the whole process. The DANFE checks the stored authorized XML the same way before reading it.
+
+## Usecases
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| invoice attach | owner or `invoice:create` | `AttachInvoiceUseCase`: see Keeping a note issued elsewhere; a repeated `access_key` is `RepositoryError::Conflict` |
+| invoice get / list | owner or `invoice:read` | an issued note with its answers and cancellation; filters: `direction`, `kind`, `status`, `operation` with `operation_id`, `document`, a period by `issued_on` |
+| invoice download | owner or `invoice:read` | `GET /invoices/{id}/xml` and `GET /invoices/{id}/pdf` |
+| invoice update | owner or `invoice:update` | only a `Received` one: the linked operation, and the typed fields when there is no XML |
+| invoice remove | owner or `invoice:delete` | only a `Received` one |
+| invoice purge | owner only | only a `Received` one; issued notes are never deleted while the company exists |
+
+## Routes
+
+- Invoices: `POST /invoices` (attach, `multipart/form-data`: `xml`, `pdf`, and the typed fields `kind`, `access_key`, `number`, `series`, `issuer_name`, `issuer_document`, `recipient_document`, `issued_on`, `total`, `operation`, `operation_id`), `POST /invoices/issue` `{ sale_id, additional_info }` (201, synchronous: signed and sent in the request), `POST /invoices/{id}/retry` (optional `{ additional_info }`), `POST /invoices/{id}/cancel` `{ reason }`, `GET /invoices/{id}/xml` and `/pdf` (the file named after the access key; a DANFE missing is rendered from the authorized XML), and the standard get, list (newest first; `from` and `to` on `issued_on`), update, remove, and purge. A note carries the `recipient_name` (the buyer, for an issued note), `issue.tax_rule_name`, and its `files` (kind, content type, size).
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `invoice_issued` | 422 | Uma nota emitida não muda nem é removida. Para desfazê-la, cancele-a. | update, remove, or purge of an issued note |
+| `invoice_read_from_xml` | 422 | Os dados desta nota vieram do XML e não mudam. Para trocar, remova a nota e anexe de novo. | update of the typed fields of a note with an XML |
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `fiscal.invoices` | the fields every note has; unique `(company_id, access_key)` among those not removed; unique `(company_id, series, number)` for `issued` |
+| `fiscal.invoice_operations` | the operation of each invoice linked to one, 1:1 (primary key `invoice_id`): `operation` and `operation_id`; index on `(operation, operation_id)` |
+| `fiscal.issued_invoices` | the issue data of each issued note, 1:1 (primary key `invoice_id`): `sale_id` (the note's sale, also in `invoice_operations`, kept here for the index below), `status`, `environment`, `tax_rule_id`, `processing_since`, and `additional_info` (the user's text, its only nullable column); unique `sale_id` among the notes `processing` or `authorized` |
+| `fiscal.sefaz_answers` | every answer SEFAZ gave about an issued note, in order; primary key `(invoice_id, answered_at)`; `reference` is the only nullable column |
+| `fiscal.invoice_cancellations` | the cancellation of each canceled note, 1:1 (primary key `invoice_id`) |
+| `fiscal.invoice_files` | the files of each invoice (`BYTEA`), with content type, size, and SHA-256; primary key `(invoice_id, kind)`; `kind` is `signed_xml`, `authorized_xml`, `danfe`, `cancellation_xml`, `received_xml`, or `received_pdf` |

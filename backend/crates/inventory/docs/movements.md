@@ -1,0 +1,110 @@
+# Movements
+
+## Movement
+
+An entry in the stock ledger. Aggregate: a header and its lines, one per balance it changes. Movements are never edited or deleted: a mistake is corrected with a new movement (a `Correction` transfer to the right owner or harvest, an adjustment, or a reversal; see Reversing a movement in `docs/transfers-and-reversals.md` and Tickets in `docs/tickets-and-purchases.md`). The one exception is the company purge (`CompanyPurged`), which deletes the purged company's movements (see Transfer between companies in `docs/transfers-and-reversals.md`).
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | the active company where it was registered; for a transfer between companies, the origin |
+| kind | `MovementKind` | required |
+| origin | `MovementOrigin` | where it comes from (see Value objects) |
+| transfer_purpose | `Option<TransferPurpose>` | required for a `Transfer` inside one company; absent for the other kinds and for a transfer between companies; must match the lines (see Transfer purposes in `docs/transfers-and-reversals.md`) |
+| reason | `Option<String>` | required for `Adjustment` and `Loss`; optional for the other kinds |
+| counterparty_id | `Option<Uuid>` | only for `Exit`: the buyer, when the exit is a sale; must exist in the company (checked with `PartnerDirectory`); from a ticket, the event's `counterparty_id` |
+| used_in_harvest_id | `Option<Uuid>` | only for an `Exit` or a `Loss` of a product outside `Grain`: the harvest the item was used in, of any crop (see Harvests in `docs/products-and-harvests.md`) |
+| occurred_at | `DateTime<Utc>` | when the movement happened; defaults to now; cannot be in the future |
+| created_at | `DateTime<Utc>` | set in `new` |
+| lines | `Vec<MovementLine>` | the balances it changes: two for a `Transfer` (and its reversal), one for the other kinds |
+
+## MovementLine
+
+One balance a movement changes. Exists only inside a `Movement`.
+
+| Field | Type | Rules |
+|---|---|---|
+| company_id | `Uuid` | the balance's company: the movement's, except on the destination line of a transfer between companies |
+| product_id | `Uuid` | a product of that company, not removed (except an input purchase's entry, see Input purchases in `docs/tickets-and-purchases.md`) |
+| owner_id | `Option<Uuid>` | whose stock it is; `None` = the company's own stock; a partner must exist in the line's company (`PartnerDirectory`) |
+| harvest_id | `Option<Uuid>` | for a `Grain` product: the balance's harvest, a harvest of the line's company of the product's crop, or `None` (sem safra); always `None` for other products (see Harvests in `docs/products-and-harvests.md`) |
+| quantity | `i64` | never 0; positive adds to the balance, negative takes out |
+| cost | `i64` | for a product outside `Grain`: the value in cents it adds to or takes out of the balance, with the sign of `quantity` (see Average cost in `docs/stock-balances.md`); 0 for grain |
+
+The lines of each kind:
+
+| Kind | Lines |
+|---|---|
+| `Entry` | one, positive |
+| `Exit` | one, negative |
+| `Transfer` | two with opposite quantities: the origin (negative), then the destination (positive): another owner, another harvest, or both in the same company, or a balance of another company |
+| `Adjustment` | one, positive for an increase and negative for a decrease (the request says `direction`) |
+| `Loss` | one, negative |
+| `Reversal` | the lines of the movement it reverses, with their signs flipped |
+
+## Value objects
+
+- `MovementKind`: from `shared_kernel`, because `finance` reads it in `MovementRegistered`: `Entry`, `Exit`, `Transfer`, `Adjustment`, `Loss`, or `Reversal`, stored as `entry` / `exit` / `transfer` / `adjustment` / `loss` / `reversal`.
+- `MovementOrigin`: an enum with data, stored as two columns, `origin` and `origin_id`:
+
+| Variant | `origin` | `origin_id` | Kinds |
+|---|---|---|---|
+| `Manual` | `manual` | `NULL` | any but `Reversal`; registered through the API |
+| `Ticket(ticket_id)` | `ticket` | the `weighing` ticket | `Entry` and `Exit` (see Tickets in `docs/tickets-and-purchases.md`); not unique, because a ticket can be posted, reversed, and posted again |
+| `Purchase(purchase_id)` | `purchase` | the `finance` purchase | a `Transfer` with purpose `Purchase` (see Purchases in `docs/tickets-and-purchases.md`); unique |
+| `InputPurchase(input_purchase_id)` | `input_purchase` | the `finance` input purchase | `Entry`, one per item (see Input purchases in `docs/tickets-and-purchases.md`) |
+| `Reversal(movement_id)` | `reversal` | the movement it reverses, in the same company | `Reversal`; unique, so a movement is reversed at most once |
+
+- `AdjustmentDirection`: `Increase` or `Decrease`; only in an adjustment's request, to set its line's sign.
+- `TransferPurpose`: from `shared_kernel`, because `finance` reads it in `MovementRegistered`: `Purchase`, `Sale`, or `Correction`, stored as `purchase` / `sale` / `correction` (see Transfer purposes in `docs/transfers-and-reversals.md`).
+
+## Usecases
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | owner or `movement:create` | origin `Manual`; see Movement, Stock and owners in `CLAUDE.md`, and Transfer between companies in `docs/transfers-and-reversals.md`; a `Reversal` never comes in its request (see `docs/tickets-and-purchases.md` and `docs/transfers-and-reversals.md`), nor a `Purchase` transfer, which comes only from `finance` (see Purchases in `docs/tickets-and-purchases.md`); for a product outside `Grain`, a manual `Entry` and an `Adjustment` increase carry the `cost` the user types (see Average cost in `docs/stock-balances.md`); updates the balances in the same transaction (see Concurrency in `docs/integration.md`) |
+| get / list | owner or `movement:read` | with its lines; see Transfer between companies in `docs/transfers-and-reversals.md` for what each company sees; `list` filters: `product_id`, `owner_id`, and `harvest_id` (in any line of the active company), `kind`, `used_in_harvest_id`, `origin` with `origin_id` (e.g., the movements of a ticket or of an input purchase), and a period by `occurred_at` |
+| post_ticket_stock | `System` only | `PostTicketStockUseCase`; see Tickets in `docs/tickets-and-purchases.md` |
+| reverse_ticket_stock | `System` only | `ReverseTicketStockUseCase`; see Tickets in `docs/tickets-and-purchases.md` |
+| reverse | owner or `movement:create` | `ReverseMovementUseCase`; see Reversing a movement in `docs/transfers-and-reversals.md` |
+| register_input_purchase_entries | `System` only | `RegisterInputPurchaseEntriesUseCase`, called by the `InputPurchaseRegistered` subscriber; see Input purchases in `docs/tickets-and-purchases.md` |
+| register_purchase_transfer | `System` only | `RegisterPurchaseTransferUseCase`, called by the `PurchaseRegistered` subscriber; see Purchases in `docs/tickets-and-purchases.md` |
+| update / remove / purge | — | not exposed: the ledger is never changed (see Movement) |
+
+## Routes
+
+The standard routes (`/products`, `/harvests`, `/movements`, `/stock-balances`), plus `GET /harvests/{id}/costs` and `POST /movements/{id}/reverse`. Movements have no update, remove, or purge route, and balances only `GET /stock-balances`.
+
+- `GET /stock-balances` and `GET /movements` take `company_stock=true` (only the company's own stock) and `without_harvest=true` (only stock without harvest) besides `owner_id` and `harvest_id`; an `owner_id` with `company_stock`, or a `harvest_id` with `without_harvest`, is `invalid`. In movements, `product_id`, the owner, and the harvest match one same line of the active company; `from` and `to` are ISO 8601 times with an offset on `occurred_at`, both included; `origin_id` needs `origin`.
+- Movements are ordered by `created_at DESC, id DESC`. A movement carries `reversed_by_id`, the reversal that undid it; a reversal's `origin_id` is the movement it undid.
+- `POST /movements` takes `kind`, `transfer_purpose`, `direction`, `reason`, `counterparty_id`, `used_in_harvest_id`, `occurred_at`, and `lines`: one line, or two for a transfer (the origin, then the destination), each with `company_id` (only on a destination in another company), `product_id`, `owner_id`, `harvest_id`, a positive `quantity`, and `cost` (only on an entry or an increase of a product outside `Grain`). The kind and `direction` give the signs. An `invalid` error on a line names its field as `lines.<index>.<field>` (`lines.1.quantity`).
+
+The names each line and balance carries are in Routes in `docs/stock-balances.md`; the `reason`'s guard, in Routes in `docs/products-and-harvests.md`.
+
+## Errors
+
+The codes this module answers besides the kernel's (see Errors in `backend/docs/http.md`):
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `insufficient_stock` | 422 | Saldo insuficiente. | a movement that would make a balance negative |
+
+The other codes are in Errors in `docs/products-and-harvests.md` and `docs/transfers-and-reversals.md`.
+
+A product, harvest, or partner that doesn't exist where the request says answers 404 `not_found`. A destination company that doesn't exist, or where the user lacks `movement:create`, answers 403 `forbidden`, so the answer never tells whether a company exists.
+
+A movement whose line would take a balance's quantity or value past the largest number a `BIGINT` holds writes nothing and answers 422 `invalid` on that line's quantity (`lines.<index>.quantity`; for `reverse`, the index of the reversal's line).
+
+## Audit
+
+Every movement's `ActionPerformed` (`inventory.movement.<usecase>`, see Audit in `backend/docs/gateways-and-audit.md`) has the movement in `after`, with its lines:
+
+- `personal_fields` is `["/reason"]`: the reason is free text the user types, and may name people.
+- `subject_ids` are the partners it names: the owners of its lines, in either company, and the buyer (`counterparty_id`), so a partner's purge anonymizes them.
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `inventory.movements` | the ledger's headers; rows are only inserted, and deleted only by the company purge; `origin` and `origin_id` (`NULL` only for `manual`), with a `CHECK` tying the origin to the kind; `CHECK` constraints tying `transfer_purpose`, `reason`, `counterparty_id`, and `used_in_harvest_id` to the kind; unique `origin_id` among the `purchase` origins and among the `reversal` origins (partial unique indexes); indexes on `(company_id, occurred_at)`, `(origin, origin_id)`, and `used_in_harvest_id` |
+| `inventory.movement_lines` | one row per balance a movement changes; primary key `(movement_id, line)`, where `line` is 1 for the origin and 2 for a transfer's destination; `CHECK (quantity <> 0)`; indexes on `(company_id, product_id)`, `owner_id`, and `harvest_id` |

@@ -2,7 +2,7 @@
 
 **Routes:** `/financeiro/contas-a-pagar/nova`, `/financeiro/contas-a-receber/nova` (register) and `/financeiro/contas-a-pagar/{id}/editar`, `/financeiro/contas-a-receber/{id}/editar` (edit) · **Layout:** App · **Users:** the financial clerk (bills that come without an operation: energy, salaries, taxes, a sale outside the system), the owner · **Permission to open:** owner or `title:create` (new), `title:update` (edit) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Title, Installment, Category, Title usecases: register, update, Routes). Contract: `src/infra/http/title.rs`. Patterns: `design-system.md` 6.3, 6.14 (parcelas), 6.12 (finance pickers), 7.1, 7.5, 8, 9.
+Rules: `backend/crates/finance/docs/titles-and-settlements.md` (Title, Installment, Title usecases: register, update, Routes), `backend/crates/finance/docs/categories-and-report.md` (Category). Contract: `src/infra/http/title.rs`. Patterns: `design-system.md` 6.3, 6.14 (parcelas), 6.12 (finance pickers), 7.1, 7.5, 8, 9.
 
 ## Purpose
 

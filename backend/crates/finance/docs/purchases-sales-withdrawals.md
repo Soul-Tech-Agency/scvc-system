@@ -1,0 +1,123 @@
+# Purchases, sales, and withdrawals
+
+## The stock and the money
+
+`finance` follows every stock movement through `inventory`'s `MovementRegistered` event. **The rules are in `docs/stock-and-pricing.md` (in this module): read it when working on purchases, sales, contracts, or fixations.** In short:
+
+- A producer's grain is just his balance in `inventory`, never split by ticket: he can sell or withdraw up to what he has.
+- A `Purchase` (the company buying a producer's grain) is registered here, in one step, with its price (the lousa in effect plus an adicional, or the producer's purchase contract) and, optionally, the installments of its payable. A fixation of a purchase contract a fixar is such a purchase: the grain becomes the company's when the producer fixes. `inventory` then moves the grain from the producer to the company's own stock with a `Purchase` transfer; if the producer no longer has it, the purchase is canceled.
+- An exit from a producer's balance is a `Withdrawal`: he takes his own grain and pays the drying and cleaning fee per saca (`drying_cleaning_fee_per_sack`), a receivable.
+- An exit from the company's own stock is a `Sale` to the movement's buyer: priced by a typed price (the buyer's) or by the buyer's sale contract, it generates the receivable (for a sale contract a fixar, one receivable per fixation).
+- A transfer with purpose `Sale` (from the company's own stock to a producer) is also a `Sale`, to that producer: the grain he buys when he wants to withdraw more than he has, at the lousa in effect at that moment (`BoardPrice`) plus `withdrawal_markup_per_sack`.
+- A transfer with purpose `Correction` is neither a purchase nor a sale: it only fixes whose grain it is.
+- A reversal (of a ticket's movement, or of a `Purchase` or `Sale` transfer) cancels the withdrawal, sale, or purchase it undoes and removes its title.
+- A purchase or sale without all its prices waits (`Pending`) and generates its title once the prices arrive.
+
+## Entities
+
+### Purchase
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| producer_id | `Uuid` | a partner of the company (`PartnerDirectory`) |
+| product_id | `Uuid` | a `Grain` product of the company |
+| quantity | `i64` | grams; greater than 0 |
+| purchased_on | `NaiveDate` | not in the future |
+| harvest_id | `Option<Uuid>` | the `inventory` harvest the grain comes from; `None` = sem safra |
+| spot_price | `Option<SpotPrice>` | the lousa entry it used (`board_price_id`, with its price copied into `board_price`) and the adicional (`premium`, typed, 0 when there is none), in cents per saca; not together with `contract_id` |
+| contract_id | `Option<Uuid>` | a purchase contract of the producer for this product and this purchase's harvest (see Contract in `docs/contracts.md`); not together with a spot price |
+| items | `Vec<PurchaseItem>` | one item once priced: `quantity`, `price_per_sack` (`None` while unpriced), `board_price_id` (the lousa entry, when the price came from the lousa: a spot price or a `ToBeFixed` contract), and `value` |
+| status | `CommercialStatus` | `Pending`, `Priced`, `Canceled`, or `Reverted`; once `Priced`, it has a payable (a title with this purchase as origin) |
+| stock_movement_id | `Option<Uuid>` | the `Purchase` transfer that moved the grain, recorded when its `MovementRegistered` arrives; `None` until then |
+| rejection_code | `Option<String>` | the code of the `PurchaseRejected` that canceled it, if any |
+
+### Sale
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| movement_id | `Uuid` | the exit from the company's own stock |
+| movement_kind | `MovementKind` | `Exit` (an exit from the company's own stock) or `Transfer` (a `Sale` transfer to a producer) |
+| ticket_id | `Option<Uuid>` | the ticket, when the movement came from one |
+| buyer_id | `Option<Uuid>` | starts as the movement's `counterparty_id`; can be set while `Pending` |
+| product_id | `Uuid` | |
+| quantity | `i64` | grams |
+| sold_on | `NaiveDate` | the date of the movement's `occurred_at` |
+| occurred_at | `DateTime<Utc>` | the movement's `occurred_at`, the moment whose lousa prices a sale to a producer |
+| harvest_id | `Option<Uuid>` | the `inventory` harvest of the grain, from the movement; `None` = sem safra |
+| price_per_sack | `Option<i64>` | a typed price (the buyer's); not together with `contract_id` |
+| contract_id | `Option<Uuid>` | a sale contract of the buyer for this product and this sale's harvest (see Contract in `docs/contracts.md`) |
+| items | `Vec<SaleItem>` | the priced portions: `quantity`, `price_per_sack` (`None` while unpriced), `fixation_id`, `board_price_id` (the lousa entry, for a sale to a producer priced at the lousa), and `value` |
+| status | `CommercialStatus` | `Pending`, `Priced`, `Canceled`, or `Reverted`; once `Priced`, it has a receivable (a title with this sale as origin), except a sale of a `ToBeFixed` contract, whose value is in the receivables of the fixations that priced it |
+
+### Withdrawal
+
+A producer taking his own grain out of the warehouse. He pays only the drying and cleaning fee.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| movement_id | `Uuid` | the exit from the producer's balance |
+| ticket_id | `Option<Uuid>` | the ticket, when the movement came from one |
+| producer_id | `Uuid` | |
+| product_id | `Uuid` | |
+| quantity | `i64` | grams |
+| withdrawn_on | `NaiveDate` | the date of the movement's `occurred_at` |
+| harvest_id | `Option<Uuid>` | the `inventory` harvest of the grain, from the movement; `None` = sem safra |
+| charge | `Option<WithdrawalCharge>` | the fee, once there is one: `fee_per_sack` (cents; starts as `drying_cleaning_fee_per_sack` from Settings, and can be changed while the receivable has no settlement, e.g., to leave out the grain he bought to withdraw) and `value` (the value of `quantity` at that fee) |
+| status | `CommercialStatus` | `Pending` (no fee yet), `Priced`, `Canceled`, or `Reverted`; once `Priced` with a value above 0, it has a receivable from the producer (a title with this withdrawal as origin) |
+
+### Value objects
+
+- `CommercialStatus`: `Pending`, `Priced`, `Canceled`, or `Reverted`. Stored as `pending` / `priced` / `canceled` / `reverted`.
+
+## Usecases
+
+### Purchase and Sale
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| purchase register | owner or `purchase:create` | `RegisterPurchaseUseCase`; see Registering a purchase in `docs/stock-and-pricing.md` |
+| purchase get / list | owner or `purchase:read` | filters: `producer_id`, `product_id`, `harvest_id`, status, a period |
+| purchase update | owner or `purchase:update` | sets the spot price (the lousa entry, by default the one in effect on `purchased_on`, and the adicional) or allocates the purchase to an open purchase contract of the producer for the product and the purchase's harvest, which prices it and generates its payable; only while `Pending` (`purchase_not_pending`), so a priced purchase's spot price or contract never changes; a request with neither changes nothing, and one with both is `invalid` on `contract` |
+| sale get / list | owner or `sale:read` | filters: `buyer_id`, `product_id`, `harvest_id`, status, a period |
+| sale update | owner or `sale:update` | sets the buyer, the typed price, or the sale contract (of the sale's harvest); only while `Pending` (`sale_not_pending`) |
+| sale cancel | owner or `sale:update` | `CancelSaleUseCase`: a `Pending` sale that isn't a sale (an exit for another reason) becomes `Canceled` |
+| withdrawal get / list | owner or `withdrawal:read` | filters: `producer_id`, `product_id`, `harvest_id`, status, a period |
+| withdrawal update | owner or `withdrawal:update` | sets `fee_per_sack`; then values the withdrawal and creates or updates its receivable, only while it has no settlement (`title_has_settlements`) |
+| withdrawal cancel | owner or `withdrawal:update` | `CancelWithdrawalUseCase`: a withdrawal that shouldn't be charged becomes `Canceled`, and its receivable is removed, if it has no settlement |
+| apply_movement | `System` only | `ApplyMovementUseCase`, called by the `MovementRegistered` subscriber (see `docs/stock-and-pricing.md`) |
+
+Sales and withdrawals are never created through the API: they follow the stock. Purchases, sales, and withdrawals are never removed or purged: a mistake is undone by reversing their movement in `inventory`.
+
+## Routes
+
+- A purchase or sale carries its contract as `contract_id`, `contract_kind`, `contract_partner_name`, `contract_quantity`, `contract_pricing`, `contract_price_per_sack`, `contract_premium`, and `contract_payment_modality`; a purchase, sale, withdrawal, input purchase, or freight carries its generated title as `title_id`, `title_description`, `title_amount`, `title_status` (`open`, `partial`, or `settled`), `title_overdue`, `title_next_due_on`, `title_installments_count`, and `title_has_settlements`, all `null` when it has none. A purchase also carries `stock_movement_id` and `rejection_code`; its spot price and each item carry the lousa entry's price and `effective_at`. A sale's items carry their fixation's `fixed_on` and its receivable.
+- `GET /purchases` takes `contract_id`; `GET /sales` takes `contract_id`, `ticket_id`, and `movement_id`; `GET /withdrawals` takes `ticket_id` and `movement_id`. Their `from` and `to` are dates on `purchased_on`, `sold_on`, or `withdrawn_on`. `GET /freights` filters `from` and `to` by the registration date in Brasília time. `GET /board-prices` takes `from` and `to` (moments, on `effective_at`), `in_effect_at` (a moment: for each product, the entry in effect then), and `in_effect_on` (a date: the entries in effect at some moment of that date in Brasília time, the one in effect when the day starts and those that took effect during it, the ones a purchase of that date may name). Lists of purchases, sales, withdrawals, and input purchases are ordered by their date, then `created_at DESC, id DESC`; settlements by `settled_on`, then `created_at DESC, id DESC`; fixations by `fixed_on`, then `created_at DESC, id DESC`; contracts, links, and freights by `created_at DESC, id DESC`.
+- `POST /purchases` takes `spot_price: { board_price_id, premium }` (both optional: the entry in effect at the end of `purchased_on` and no premium) or `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar), and optional `installments` (`due_on`, `amount`). `PATCH /purchases/{id}` takes the same `spot_price` or `contract`. `PATCH /sales/{id}` takes `buyer_id`, `price_per_sack`, or `contract_id`. `PATCH /withdrawals/{id}` takes `fee_per_sack`. `POST /input-purchases` takes `items` (`product_id`, `quantity`, `cost`) and either `installments` or `paid_from: { account_id, settled_on }`. `POST /freights` takes `payment: { method, rate, measure, due_on }`, where `measure` is a decimal string with up to 3 places.
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `insufficient_stock` | 422 | O produtor não tem essa quantidade desse grão e dessa safra no armazém. | purchase `register` above the producer's balance (`StockDirectory`) |
+| `installments_total_mismatch` | 422 | O total das parcelas deve ser igual ao valor da compra. / O total das parcelas deve ser igual ao total dos itens. | purchase or input purchase `register` whose installments don't add up |
+| `purchase_not_pending` | 422 | Esta compra já tem preço ou foi cancelada. | purchase `update` of a purchase not `Pending` |
+| `sale_not_pending` | 422 | Esta venda já tem preço ou foi cancelada. | sale `update` or `cancel` of a sale not `Pending` |
+| `withdrawal_undone` | 422 | Esta retirada foi cancelada ou desfeita. | withdrawal `update` or `cancel` of a canceled or reverted withdrawal |
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `finance.purchases` | purchases; with `version`, `stock_movement_id`, and `rejection_code` (only on a canceled or reverted purchase) |
+| `finance.purchase_spot_prices` | the spot price of each purchase that has one, 1:1 (primary key `purchase_id`): `board_price_id`, the copied `board_price`, and `premium` |
+| `finance.purchase_items` | the items of each purchase |
+| `finance.sales` | sales; with `version`, `movement_kind`, and `occurred_at`; unique `(company_id, movement_id)` |
+| `finance.sale_items` | the items of each sale |
+| `finance.withdrawals` | withdrawals; with `version`; unique `(company_id, movement_id)` |
+| `finance.withdrawal_charges` | the fee of each withdrawal that has one, 1:1 (primary key `withdrawal_id`) |

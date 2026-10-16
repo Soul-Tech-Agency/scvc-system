@@ -2,7 +2,7 @@
 
 **Status:** ready · **Modules:** `finance` (reads `inventory` through `HarvestCatalog`, `ProductCatalog`, `StockDirectory`) · **Company kinds:** `Farm`, `GrainMerchant`
 
-Rules: [finance, Contract](../../../backend/crates/finance/CLAUDE.md#contract), [Fixation](../../../backend/crates/finance/CLAUDE.md#fixation), [ContractLink](../../../backend/crates/finance/CLAUDE.md#contractlink), [BoardPrice](../../../backend/crates/finance/CLAUDE.md#boardprice), [Stock and pricing](../../../backend/crates/finance/docs/stock-and-pricing.md) (Pricing, Titles, and the examples).
+Rules: [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [Fixation](../../../backend/crates/finance/docs/contracts.md#fixation), [ContractLink](../../../backend/crates/finance/docs/contracts.md#contractlink), [BoardPrice](../../../backend/crates/finance/docs/board-price-and-settings.md#boardprice), [Stock and pricing](../../../backend/crates/finance/docs/stock-and-pricing.md) (Pricing, Titles, and the examples).
 
 ## Problem
 
@@ -53,7 +53,7 @@ The user described how grain is traded:
 
 ## Acceptance criteria
 
-- **AC-1** Given a contract without a harvest, or with a harvest of another crop, then it is refused (`harvest_crop_mismatch` for the crop) ([Contract](../../../backend/crates/finance/CLAUDE.md#contract)).
+- **AC-1** Given a contract without a harvest, or with a harvest of another crop, then it is refused (`harvest_crop_mismatch` for the crop) ([Contract](../../../backend/crates/finance/docs/contracts.md#contract)).
 - **AC-2** Given a purchase of Soja 2024/25, when it is allocated to a contract of Soja 2025/26, then 422 `contract_harvest_mismatch`.
 - **AC-3** Given a contract `Fixed` with payment `OnFixation`, then 422 `invalid` on `payment_modality`; a `Term` contract needs exactly one of `payment_term_days` and `payment_due_on`.
 - **AC-4** Given soybean lousa entries of R$ 120,00 from 08:00 and R$ 121,50 from 14:00 on 10/03/2026, and a `ToBeFixed` purchase contract with an adicional of R$ 1,00, when a fixation of 200 sacas is registered at 11:00, then it is a purchase of 200 sacas at R$ 121,00 (R$ 24.200,00), keeping the 08:00 entry ([Stock and pricing, Examples](../../../backend/crates/finance/docs/stock-and-pricing.md#examples)).
@@ -64,7 +64,7 @@ The user described how grain is traded:
 - **AC-9** Given a `ToBeFixed` sale contract, when a fixation of 1,000 sacas at R$ 130,00 is registered and 600 sacas were already delivered, then the 600 sacas are priced and one receivable of their value is generated, due by the modality; a later delivery of 400 sacas raises that receivable.
 - **AC-10** Given a fixation on a purchase contract, then 422 `fixation_not_allowed`: a purchase contract's fixation is a purchase.
 - **AC-11** Given a delivery on 10/03/2026 under a `Fixed` sobre rodas contract, then its title is due on 10/03/2026; under a `Fixed` a prazo contract of 30 days, on 09/04/2026; with `payment_due_on` 30/04/2026, on 30/04/2026.
-- **AC-12** Given Produtor A's purchase contract (500 sacas of Soja 2025/26 at R$ 60,00) and Empresa B's sale contract (10,000 sacas of Soja 2025/26 at R$ 65,00), when a 500-saca link is created, then the sale contract shows covered 500, uncovered 9,500, margin R$ 5,00 per saca and R$ 2.500,00 in total, and the purchase contract has nothing left without destination ([ContractLink](../../../backend/crates/finance/CLAUDE.md#contractlink)).
+- **AC-12** Given Produtor A's purchase contract (500 sacas of Soja 2025/26 at R$ 60,00) and Empresa B's sale contract (10,000 sacas of Soja 2025/26 at R$ 65,00), when a 500-saca link is created, then the sale contract shows covered 500, uncovered 9,500, margin R$ 5,00 per saca and R$ 2.500,00 in total, and the purchase contract has nothing left without destination ([ContractLink](../../../backend/crates/finance/docs/contracts.md#contractlink)).
 - **AC-13** Given that purchase contract fully linked, when another link of 1 saca is created, then 422 `link_exceeds_contract`.
 - **AC-14** Given contracts of different products or harvests, then 422 `contracts_not_linkable`.
 - **AC-15** Given a `ToBeFixed` sale contract with half of its linked quantity fixed, then the margin uses the fixed half and is marked partial; with nothing fixed, there is no margin ("preço a fixar").
@@ -85,4 +85,4 @@ The user described how grain is traded:
 
 ## Still open
 
-1. **A sale a fixar and its note:** the grain of a `ToBeFixed` sale contract leaves before it is priced, but `fiscal` issues a note only for a priced sale. To define with the accountant (an estimated price, then a complementary note?); see [fiscal, Pending 3](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined). It doesn't block building contracts, but such a sale can't get its note until then.
+1. **A sale a fixar and its note:** the grain of a `ToBeFixed` sale contract leaves before it is priced, but `fiscal` issues a note only for a priced sale. To define with the accountant (an estimated price, then a complementary note?); see [fiscal, Pending 3](../../../backend/crates/fiscal/docs/pending.md). It doesn't block building contracts, but such a sale can't get its note until then.

@@ -1,0 +1,102 @@
+# Titles, installments, and settlements
+
+## Entities
+
+### Title
+
+Aggregate: loaded and saved together with its installments, with a `version` (see Concurrency in `backend/docs/database.md`).
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| kind | `TitleKind` | `Payable` or `Receivable` |
+| partner_id | `Uuid` | who pays or gets paid; must exist in the company (`PartnerDirectory`) |
+| description | `String` | required |
+| category_id | `Uuid` | an `Expense` category for a payable, an `Income` one for a receivable (`DomainError::Rule` with code `category_kind_mismatch`); a generated title gets its system category (see Category in `docs/categories-and-report.md`) |
+| origin | `TitleOrigin` | `Manual`, or the operation that generated it: `Purchase(id)`, `Sale(id)`, `Withdrawal(id)`, `Freight(id)`, or `InputPurchase(id)` |
+| installments | `Vec<Installment>` | at least one |
+| version | `i64` | concurrency control |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+
+`amount()` is the sum of the installments. A title whose origin isn't `Manual` is a generated title; an operation generates at most one title, and the operation doesn't keep the title's id: it is found by its origin.
+
+### Installment
+
+Exists only inside a `Title`.
+
+| Field | Type | Rules |
+|---|---|---|
+| number | `i16` | 1, 2, 3... in due date order |
+| due_on | `NaiveDate` | |
+| amount | `i64` | cents; greater than 0 |
+| settled | `i64` | the sum of its settlements not removed; never above `amount` |
+
+Its status is computed: `Open` (nothing settled), `Partial`, or `Settled`; it is overdue when not settled and `due_on` is before today.
+
+### Settlement
+
+A payment of an installment (baixa).
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| title_id | `Uuid` | |
+| installment_number | `i16` | |
+| account_id | `Uuid` | an account of the company, not removed |
+| amount | `i64` | cents; greater than 0; at most what the installment still owes |
+| interest | `i64` | cents (juros e multa); greater than or equal to 0 |
+| discount | `i64` | cents; greater than or equal to 0 |
+| settled_on | `NaiveDate` | |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove` (estorno da baixa), which also removes its transaction |
+
+Each settlement creates one transaction, with origin `Settlement`: `In` for a receivable, `Out` for a payable, of `amount + interest - discount`, which must be greater than 0.
+
+### Value objects
+
+- `TitleKind`: `Payable` or `Receivable`. Stored as `payable` / `receivable`.
+- `TitleOrigin`: `Manual`, `Purchase(id)`, `Sale(id)`, `Fixation(id)`, `Withdrawal(id)`, `Freight(id)`, or `InputPurchase(id)`. Stored as `origin` (`manual` / `purchase` / `sale` / `fixation` / `withdrawal` / `freight` / `input_purchase`) and `origin_id` (`NULL` for `manual`).
+
+## Usecases
+
+### Title
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | owner or `title:create` | a manual title, with its category and installments |
+| get / list | owner or `title:read` | `list` is ordered by the next open due date; filters: `kind`, `partner_id`, `category_id`, status (open, overdue, settled), a due period, and the origin |
+| update | owner or `title:update` | the description and the category, and the installments while none has a settlement; a generated title keeps its total (`DomainError::Rule` with code `title_total_fixed`) |
+| remove | owner or `title:delete` | only a manual title without settlements (`title_generated`, `title_has_settlements`) |
+| purge | owner only | same rule as `remove` |
+
+### Settlement
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | owner or `settlement:create` | see Settlement; saves the title and the transaction in one transaction, with the title's version |
+| get / list | owner or `settlement:read` | filters: `title_id`, `account_id`, a period |
+| remove | owner or `settlement:delete` | estorno da baixa: also removes its transaction |
+
+## Routes
+
+- A title carries `amount`, `settled_amount`, `open_amount`, `status`, `overdue`, `has_settlements`, `next_due_on`, `version`, each installment's `open`, `status`, and `overdue`, and, for a generated title, the operation's status (`origin_status`). `GET`, `POST`, and `PATCH /titles` answer the title with its settlements not removed. `GET /titles` is ordered by the next open due date (settled titles last), then `created_at DESC, id DESC`; `status=open` keeps the titles with anything left to settle (partial and overdue included), `overdue` those with an open installment past its due date (Brasília's today), and `settled` the rest; `from` and `to` keep the titles with an installment due in the period; `origin` and `origin_id` filter by the operation. Its `meta` adds `totals`: `open_amount` and `overdue_amount` of the whole filtered set. `PATCH /titles/{id}` and `POST /settlements` take an optional `version`, the title's version the client read; a different one answers 409 `conflict`.
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `title_generated` | 422 | Esta conta foi gerada por uma operação e não pode ser removida por aqui. Desfaça a operação. | title `remove` or `purge` of a generated title |
+| `title_has_settlements` | 422 | A conta já tem baixas. Estorne as baixas antes. | changing the installments, removing, or revaluing a title with settlements (title, withdrawal, freight, fixation, and sale usecases) |
+| `title_total_fixed` | 422 | O total de uma conta gerada por uma operação não pode mudar. | title `update` changing a generated title's total |
+| `settlement_exceeds_installment` | 422 | O valor passa do que falta pagar desta parcela. | settlement `register` above what the installment still owes |
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `finance.titles` | titles; with `version`; `origin` and `origin_id`, unique `(origin, origin_id)` where `origin_id` is set and the title isn't removed (an operation's removed title doesn't block a new one) |
+| `finance.installments` | installments; primary key `(title_id, number)` |
+| `finance.settlements` | settlements |

@@ -2,7 +2,7 @@
 
 **Route:** `/estoque/produtos` · **Layout:** App · **Users:** the office clerk (registers what the company keeps or uses), the owner or manager; read-only for anyone with only `product:read` · **Permission to open:** owner or `product:read`
 
-Rules: `backend/crates/inventory/CLAUDE.md` (Product entity and invariants, Value objects, Product usecases), `backend/crates/inventory/docs/product-categories.md` (the sub-item lists). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 8.
+Rules: `backend/crates/inventory/docs/products-and-harvests.md` (Product entity and invariants, Value objects, Product usecases), `backend/crates/inventory/docs/product-categories.md` (the sub-item lists). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 8.
 
 ## Purpose
 

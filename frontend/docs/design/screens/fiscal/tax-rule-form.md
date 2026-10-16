@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/regras/nova` (with `operacao`, `perfil`, and `destino` to start from a cell of the grid) and `/fiscal/regras/{id}` · **Layout:** App · **Users:** the owner, with the accountant at his side · **Permission to open:** owner or `tax_rule:create` (new) and `tax_rule:update` (edit); with only `tax_rule:read` the same page is read-only; the profile field needs `tax_profile:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (TaxRule, CustomerTaxProfile, Choosing a note's tax rule, Usecases: tax rule register / update / get; Routes; Errors; Pending 1). Contract: `src/infra/http/tax_rule.rs` (`fiscal_tax_rule_register`, `fiscal_tax_rule_update`, `fiscal_tax_rule_get`). Feature: `docs/product/features/tax-rules.md` (AC-5 to AC-8). Patterns: `design-system.md` 3.5 (Form), 6.3, 6.5, 6.12 (fiscal pickers), 7.11, 9.
+Rules: `backend/crates/fiscal/docs/tax-rules.md` (TaxRule, CustomerTaxProfile, Choosing a note's tax rule, Usecases: tax rule register / update / get; Routes; Errors), `backend/crates/fiscal/docs/pending.md` (Pending 1). Contract: `src/infra/http/tax_rule.rs` (`fiscal_tax_rule_register`, `fiscal_tax_rule_update`, `fiscal_tax_rule_get`). Feature: `docs/product/features/tax-rules.md` (AC-5 to AC-8). Patterns: `design-system.md` 3.5 (Form), 6.3, 6.5, 6.12 (fiscal pickers), 7.11, 9.
 
 ## Purpose
 

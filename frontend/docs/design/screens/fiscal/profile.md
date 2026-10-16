@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/perfil` · **Layout:** App · **Users:** the owner, who sets up the company as an issuer of notes, sends the A1 certificate, and moves the notes to production. Nobody else: the module makes the profile and the certificate owner only · **Permission to open:** owner only (the menu item is hidden from everyone else, and a direct link shows `ForbiddenState`) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (FiscalProfile, Certificate, Homologation first, This module's permissions, Usecases: profile get / update, set certificate, set environment, Routes, Errors). Contract: `src/infra/http/profile.rs` (`fiscal_profile_get`, `fiscal_profile_update`, `fiscal_profile_set_certificate`, `fiscal_profile_set_environment`). Features: `docs/product/features/tax-rules.md` (AC-10, a CPF issuer), `docs/product/features/certificate-expiry-warning.md`. Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.5, 6.9 (fiscal), 6.15 (the status block), 6.17, 7.6, 7.11, 8, 9.
+Rules: `backend/crates/fiscal/docs/profile-and-certificate.md` (FiscalProfile, Certificate, Homologation first, Usecases: profile get / update, set certificate, set environment, Routes, Errors), `backend/crates/fiscal/CLAUDE.md` (This module's permissions). Contract: `src/infra/http/profile.rs` (`fiscal_profile_get`, `fiscal_profile_update`, `fiscal_profile_set_certificate`, `fiscal_profile_set_environment`). Features: `docs/product/features/tax-rules.md` (AC-10, a CPF issuer), `docs/product/features/certificate-expiry-warning.md`. Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.5, 6.9 (fiscal), 6.15 (the status block), 6.17, 7.6, 7.11, 8, 9.
 
 ## Purpose
 

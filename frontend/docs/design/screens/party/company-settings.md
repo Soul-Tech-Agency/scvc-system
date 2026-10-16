@@ -2,7 +2,7 @@
 
 **Route:** `/companhia` · **Layout:** App · **Users:** every member to see; the owner or `company:update` to rename; the owner to remove · **Permission to open:** any member of the company
 
-Rules: `backend/crates/party/CLAUDE.md` (Company: get, update, remove; Member: remove; Concurrency). Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.5, 8, 9.
+Rules: `backend/crates/party/docs/companies-and-members.md` (Company: get, update, remove; Member: remove), `backend/crates/party/docs/integration.md` (Concurrency). Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.5, 8, 9.
 
 ## Purpose
 

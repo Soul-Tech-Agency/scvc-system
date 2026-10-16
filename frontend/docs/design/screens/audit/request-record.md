@@ -2,7 +2,7 @@
 
 **Route:** `/auditoria/requisicoes/{id}` · **Layout:** App · **Users:** the owner and the manager looking into one request · **Permission to open:** owner or `request_record:read`
 
-Rules: `backend/crates/audit/CLAUDE.md` (RequestRecord, Anonymization, Usecases: get), `backend/app/CLAUDE.md` (RequestHandled). Patterns: `design-system.md` 3.5 (Detail), 6.7, 7.4, 8, 9. The list that leads here is `request-records.md`.
+Rules: `backend/crates/audit/CLAUDE.md` (RequestRecord, Anonymization, Usecases: get), `backend/app/docs/middleware.md` (RequestHandled). Patterns: `design-system.md` 3.5 (Detail), 6.7, 7.4, 8, 9. The list that leads here is `request-records.md`.
 
 ## Purpose
 

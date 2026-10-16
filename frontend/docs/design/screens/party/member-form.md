@@ -2,7 +2,7 @@
 
 **Routes:** `/membros/novo` (add) and `/membros/{id}` (edit) · **Layout:** App · **Users:** owners, and members with `member:create` (add) or `member:update` (edit) · **Permission to open:** the one for the mode; a member with only `member:read` sees the edit page read-only
 
-Rules: `backend/crates/party/CLAUDE.md` (Member register, update; This module's permissions, Against privilege escalation), `docs/product/features/add-member.md`. Patterns: `design-system.md` 6.3, 6.10, 7.8, 8, 9.
+Rules: `backend/crates/party/docs/companies-and-members.md` (Member register, update), `backend/crates/party/CLAUDE.md` (This module's permissions, Against privilege escalation), `docs/product/features/add-member.md`. Patterns: `design-system.md` 6.3, 6.10, 7.8, 8, 9.
 
 ## Purpose
 

@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/resumo-por-categoria` · **Layout:** App · **Users:** the owner or manager (how much goes to each sector, how much comes from each), the financial clerk · **Permission to open:** owner or `finance_report:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Category, Category and report usecases: report). Contract: `src/infra/http/category.rs`. Patterns: `design-system.md` 6.2, 6.6, 7.1, 8.
+Rules: `backend/crates/finance/docs/categories-and-report.md` (Category, Category and report usecases: report). Contract: `src/infra/http/category.rs`. Patterns: `design-system.md` 6.2, 6.6, 7.1, 8.
 
 ## Purpose
 

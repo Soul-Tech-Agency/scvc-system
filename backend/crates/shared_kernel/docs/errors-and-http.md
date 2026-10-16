@@ -1,0 +1,106 @@
+# Errors, HTTP extractors, and pagination
+
+## Errors
+
+```rust
+#[derive(Debug, thiserror::Error)]
+pub enum DomainError {
+    #[error("invalid {field}: {message}")]
+    Invalid { field: &'static str, message: String },
+    #[error("{message}")]
+    Rule { code: &'static str, message: String },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RepositoryError {
+    #[error("conflict: {0}")]
+    Conflict(String),
+    #[error("unexpected repository error")]
+    Unexpected(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum UseCaseError {
+    #[error(transparent)]
+    Domain(#[from] DomainError),
+    #[error(transparent)]
+    Repository(#[from] RepositoryError),
+    #[error("unauthenticated")]
+    Unauthenticated,
+    #[error("missing permission: {0}")]
+    Forbidden(&'static str),
+    #[error("{0} not found")]
+    NotFound(&'static str),
+    #[error("{message}")]
+    Conflict { code: &'static str, message: String },
+    #[error("{message}")]
+    RateLimited { code: &'static str, message: String },
+    #[error("{service} failed")]
+    Gateway {
+        service: &'static str,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+}
+```
+
+With the `postgres` feature, the kernel implements `From<sqlx::Error> for RepositoryError` (modules can't, because of the orphan rule), so `?` converts sqlx errors in `infra/database`: a unique or foreign key violation becomes `Conflict` with the constraint's name, and any other error becomes `Unexpected`, keeping it as the source.
+
+With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (modules can't, because of the orphan rule). The body is `{ "error": { "code": "...", "message": "...", "field": "..." } }`, with `field` only for `Invalid`. For 500 and 502, the details go only to the log. The body's type is `ErrorBody { error: ErrorDetail { code, message, field: Option<String> } }`, which derives `ToSchema`, so every module's OpenAPI can reference it. `ErrorBody::new(code, message)` builds one without `field`, and `http::error_response(status, code, message)` turns one into a response, for errors that aren't a `UseCaseError` (`app`'s 405, 429, and 503).
+
+| Error | Status | `code` | `message` |
+|---|---|---|---|
+| `DomainError::Invalid` | 422 | `invalid` | its own |
+| `DomainError::Rule` | 422 | its own | its own |
+| `UseCaseError::Unauthenticated` | 401 | `unauthenticated` | Faça login para continuar. |
+| `UseCaseError::Forbidden` | 403 | `forbidden` | Você não tem permissão para esta ação. |
+| `UseCaseError::NotFound` | 404 | `not_found` | Registro não encontrado. |
+| `UseCaseError::Conflict` | 409 | its own | its own |
+| `UseCaseError::RateLimited` | 429 | its own | its own |
+| `UseCaseError::Gateway` | 502 | `gateway_error` | Serviço externo indisponível. Tente novamente em instantes. |
+| `RepositoryError::Conflict` | 409 | `conflict` | Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente. |
+| `RepositoryError::Unexpected` | 500 | `internal` | Erro interno. Tente novamente. |
+| input rejected by an extractor | 400 | `bad_request` | Requisição inválida. |
+| no active company (`Actor` extractor) | 400 | `company_required` | Selecione uma companhia. |
+
+## HTTP extractors (feature `http`)
+
+- `ApiJson<T>`, `ApiQuery<T>`, and `ApiPath<T>` work like axum's `Json`, `Query`, and `Path`, but a rejection answers 400 `bad_request` with the error body.
+- `Option<ApiJson<T>>` is for an optional body: an empty body (with or without a `Content-Type`) is `None`; any other body is read as `ApiJson<T>`, with the same 400 and the route's body limit.
+- `Caller` and `Actor` implement `FromRequestParts`, reading what `app`'s middleware puts in the request extensions. `Caller` is always there. `Actor` is there only when the request has an active company; without it, the extractor answers 401 `unauthenticated` for an anonymous caller and 400 `company_required` otherwise.
+- `http::CompanyRejection` (`MalformedHeader` or `NotAMember`) is what `app` puts in the extensions instead of an `Actor` when the `X-Company-Id` header can't give one. Only the `Actor` extractor answers it (400 `bad_request` or 403 `forbidden`), so a route that takes only the `Caller` ignores the header.
+- `http::ActorUse` is a flag `app` puts in the extensions next to an `Actor`; the `Actor` extractor sets it when it hands the `Actor` to a handler (`is_used()`), so `app` knows the request acted on a company (see RequestHandled in `app/docs/middleware.md`). Cloning it shares the flag.
+
+## Pagination
+
+```rust
+pub struct PageRequest {
+    page: u32,
+    per_page: u32,
+}
+
+impl PageRequest {
+    pub fn new(page: Option<u32>, per_page: Option<u32>) -> Result<Self, DomainError>;
+    pub fn page(&self) -> u32;
+    pub fn per_page(&self) -> u32;
+    pub fn limit(&self) -> i64;
+    pub fn offset(&self) -> i64;
+}
+
+pub struct Page<T> {
+    pub items: Vec<T>,
+    pub total: i64,
+}
+
+pub struct PageMeta {
+    pub page: u32,
+    pub per_page: u32,
+    pub total: i64,
+}
+
+impl PageMeta {
+    pub fn new(request: &PageRequest, total: i64) -> Self;
+}
+```
+
+`page` defaults to 1 and `per_page` to 20; `page` below 1 or `per_page` outside 1–100 is `DomainError::Invalid`.

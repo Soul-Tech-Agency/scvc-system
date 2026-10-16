@@ -1,0 +1,119 @@
+# fiscal: tax rules, tax profiles, and product tax data
+
+## ProductTax
+
+The fiscal data of a product.
+
+| Field | Type | Rules |
+|---|---|---|
+| product_id | `Uuid` | a product of the company (`ProductCatalog`); the primary key with `company_id` |
+| company_id | `Uuid` | |
+| ncm | `String` | 8 digits |
+| unit | `String` | the commercial unit on the note; default `KG` |
+
+## CustomerTaxProfile
+
+A kind of customer for taxes: a registry each company manages, so a new kind is a new record, never a code change.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| name | `String` | required; unique within the company among profiles not removed |
+| system_key | `Option<SystemTaxProfile>` | marks the three the system derives from a partner's data (see Choosing a note's tax rule); at most one per key in the company; such a profile can be renamed but not removed |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+
+The company's profiles are created the first time they are read: `Produtor rural` (`RuralProducer`), `Empresa contribuinte do ICMS` (`Taxpayer`), and `Não contribuinte` (`NonTaxpayer`). A profile the company adds (e.g., `Cooperativa`) reaches a partner only through a `PartnerTaxProfile`.
+
+## PartnerTaxProfile
+
+The profile a partner gets instead of the derived one.
+
+| Field | Type | Rules |
+|---|---|---|
+| company_id | `Uuid` | |
+| partner_id | `Uuid` | a partner of the company (`PartnerDirectory`, `NotFound` otherwise); the primary key with `company_id` |
+| profile_id | `Uuid` | a `CustomerTaxProfile` of the company, not removed |
+
+## TaxRule
+
+The taxes of one kind of operation, for one kind of customer, in or out of the state, filled with the accountant. Each issued note uses one rule, chosen by the system (see Choosing a note's tax rule).
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| name | `String` | required; unique within the company among rules not removed (e.g., "Venda a produtor rural dentro do estado") |
+| operation | `FiscalOperation` | required |
+| profile_id | `Uuid` | a `CustomerTaxProfile` of the company, not removed |
+| destination | `Destination` | `InState` or `OutOfState` |
+| ncm | `Option<String>` | 8 digits: a rule only for that NCM (e.g., corn), when the accountant says a crop differs; `None` = every product |
+| nature | `String` | the natureza da operação |
+| cfop | `String` | 4 digits |
+| taxes | `serde_json::Value` (`JSONB`) | the CST or CSOSN and the rates of ICMS (including deferral), PIS, COFINS, IBS, and CBS, and the IBS/CBS classification; its exact shape is set with the accountant (see `docs/pending.md`) |
+| additional_info | `Option<String>` | the legal text the note must carry; up to 5,000 characters, the NF-e's limit for `infCpl` |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+
+- One rule per scope (`operation`, `profile_id`, `destination`, `ncm`) among the rules not removed; another one is `RepositoryError::Conflict`.
+- Tax values are always data from the accountant: never invent a CFOP, a CST, or a rate in code, and never create a rule with values on the company's behalf.
+
+## Value objects
+
+- `FiscalOperation`: `Sale` for now; the notes in the backlog add theirs. Stored as `sale`.
+- `Destination`: `InState` or `OutOfState`. Stored as `in_state` / `out_of_state`.
+- `SystemTaxProfile`: `RuralProducer`, `Taxpayer`, or `NonTaxpayer`. Stored as `rural_producer` / `taxpayer` / `non_taxpayer`.
+
+## Choosing a note's tax rule
+
+The user never picks a rule: the note's rule is chosen from the recipient and the operation.
+
+1. **Operation:** `Sale`, for a sale.
+2. **Recipient's profile:** the partner's `PartnerTaxProfile`, when there is one. Otherwise it is derived from the partner's data (`PartnerDirectory`): a CPF with a numeric state registration is `RuralProducer`; a CNPJ with a numeric state registration is `Taxpayer`; no state registration, or `ISENTO`, is `NonTaxpayer`. The derived profile is the company's profile with that `system_key`.
+3. **Destination:** `InState` when the recipient's address is in the issuer's state, `OutOfState` otherwise.
+4. **Rule:** the rule of that operation, profile, and destination with the product's NCM; without one, the rule of that scope with no NCM. With neither, `DomainError::Rule` with code `tax_rule_missing`: "Não há regra fiscal para {operação} a {perfil} {dentro do estado / fora do estado}. Cadastre-a com o seu contador.".
+
+The note's `indIEDest` comes from the recipient's state registration, not from the profile: a numeric one is 1 (contribuinte), `ISENTO` is 2, none is 9.
+
+## Usecases
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| product tax get / list | owner or `product_tax:read` | |
+| product tax update | owner or `product_tax:update` | creates or changes it |
+| tax profile register | owner or `tax_profile:create` | see CustomerTaxProfile |
+| tax profile get / list | owner or `tax_profile:read` | ordered by `name, id` |
+| tax profile update | owner or `tax_profile:update` | only the name |
+| tax profile remove | owner or `tax_profile:delete` | not a system profile (`system_tax_profile`), and only while no rule or partner not removed uses it (`tax_profile_in_use`) |
+| partner tax profile get / list | owner or `partner_tax_profile:read` | each partner's profile: the one set, or the derived one, marked as such |
+| partner tax profile update | owner or `partner_tax_profile:update` | sets the partner's profile, or clears it (back to the derived one) |
+| tax rule register / update | owner or `tax_rule:create` / `tax_rule:update` | see TaxRule; a rule used by a note keeps its id, and a note keeps what was issued |
+| tax rule get / list | owner or `tax_rule:read` | filters: `operation`, `profile_id`, `destination`, `ncm`; the frontend shows them as a grid per operation (profiles by destination), with the empty cells |
+| tax rule remove | owner or `tax_rule:delete` | |
+
+## Routes
+
+- `GET /product-taxes`, `GET /product-taxes/{product_id}`, and `PATCH /product-taxes/{product_id}` (creates or changes `ncm` and `unit`), each with `product_name`, `category`, and `subcategory` from `inventory`. The list has only the products with fiscal data, ordered by product id.
+- The standard routes for `/tax-profiles` and `/tax-rules`, without purge. A rule carries its `profile_name`.
+- `GET /partner-tax-profiles` (the partners with a profile set, ordered by partner id; filter `profile_id`), `GET /partner-tax-profiles/{partner_id}` (the set or the derived profile, with `source` `set` or `derived`), and `PATCH /partner-tax-profiles/{partner_id}` `{ profile_id }` (`null` goes back to the derived one). Each carries `partner_name`, `partner_document`, `state_registration`, `profile_name`, and the `derived_profile_id` and `derived_profile_name`.
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `tax_profile_name_in_use` | 409 | Já existe um perfil fiscal com este nome nesta companhia. | tax profile `register` or `update` |
+| `system_tax_profile` | 422 | Este perfil é do sistema: pode ser renomeado, mas não removido. | tax profile `remove` of a system profile |
+| `tax_profile_in_use` | 422 | Este perfil é usado por uma regra fiscal ou por um parceiro e não pode ser removido. | tax profile `remove` |
+| `tax_rule_name_in_use` | 409 | Já existe uma regra fiscal com este nome nesta companhia. | tax rule `register` or `update` |
+| `tax_rule_scope_in_use` | 409 | Já existe uma regra fiscal para esta operação, perfil, destino e NCM. Altere a que existe. | tax rule `register` or `update` onto the scope of another rule |
+| `tax_rule_missing` | 422 | see Choosing a note's tax rule | issue or retry |
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `fiscal.product_taxes` | primary key `(company_id, product_id)` |
+| `fiscal.customer_tax_profiles` | the companies' customer tax profiles; unique `(company_id, name)` among those not removed, and `(company_id, system_key)` where `system_key` is set |
+| `fiscal.partner_tax_profiles` | primary key `(company_id, partner_id)` |
+| `fiscal.tax_rules` | unique `(company_id, name)` among those not removed; unique `(company_id, operation, profile_id, destination, ncm)` among those not removed, with `NULLS NOT DISTINCT` |

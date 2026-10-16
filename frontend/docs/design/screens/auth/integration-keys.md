@@ -2,7 +2,7 @@
 
 **Route:** `/chaves-de-integracao` · **Layout:** App · **Users:** the owner and members with `integration_key:read` (the manager who sets up the scale automation) · **Permission to open:** owner or `integration_key:read`
 
-Rules: `backend/crates/auth/CLAUDE.md` (IntegrationKey entity, IntegrationKey usecases, Security rules, This module's permissions). Patterns: `design-system.md` 6.1, 6.5, 6.6, 8, 9.
+Rules: `backend/crates/auth/docs/integration-keys.md` (IntegrationKey entity, IntegrationKey usecases, This module's permissions), `backend/crates/auth/docs/codes-and-security.md` (Security rules). Patterns: `design-system.md` 6.1, 6.5, 6.6, 8, 9.
 
 ## Purpose
 

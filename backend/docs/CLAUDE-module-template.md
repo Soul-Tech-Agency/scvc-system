@@ -1,8 +1,9 @@
 # Module: <module>
 
 <!--
-TEMPLATE. Copy to backend/crates/<module>/CLAUDE.md and fill it in.
-Architecture rules live in backend/CLAUDE.md. Only this module's business rules go here.
+TEMPLATE. A module's docs follow the Docs layout of the root CLAUDE.md: a short index in backend/crates/<module>/CLAUDE.md (at most about 8 KB: purpose, the rules every task needs, the Topics table, and Pending), plus topic files in backend/crates/<module>/docs/, one subject each.
+Copy the index part below to backend/crates/<module>/CLAUDE.md, and the topic files part into the files of backend/crates/<module>/docs/ listed in Topics, then fill them in.
+Architecture rules live in backend/CLAUDE.md and backend/docs/. Only this module's business rules go here.
 "Person" and "Role" are examples: replace them with the module's own and delete the sections that don't apply.
 -->
 
@@ -12,6 +13,15 @@ Architecture rules live in backend/CLAUDE.md. Only this module's business rules 
 
 **Not this module's responsibility:** <what belongs to other modules>
 
+This file is the module's index: the rules every task here needs are below, and the rest live in the topic files in `docs/`, one subject each.
+
+## Topics
+
+| File | What it covers | Read it when |
+|---|---|---|
+| `docs/<subject>.md` | <the entities, usecases, routes, errors, and tables of one subject> | <the tasks that need it> |
+| `docs/integration.md` | <ports, gateways, public queries, events, and the inbox> | <changing what other modules read or receive from this module, or what it needs from them> |
+
 ## Glossary
 
 Business terms (as users say them, in Portuguese) and their names in code.
@@ -20,6 +30,22 @@ Business terms (as users say them, in Portuguese) and their names in code.
 |---|---|
 | Pessoa | `Person` |
 | Perfil de acesso | `Role` |
+
+## This module's permissions
+
+Exported in `pub const PERMISSIONS` (see `backend/docs/authorization.md`):
+
+```
+person:create  person:read  person:update  person:delete
+```
+
+## Pending (do not implement until defined)
+
+1. <open questions about business rules>
+
+<!--
+TOPIC FILES. Each section below goes into the topic file of its subject in backend/crates/<module>/docs/ (e.g., docs/people.md for Person, and docs/integration.md for Ports, Gateways, Public queries, Events, and Tables shared by several subjects), listed in the Topics table above.
+-->
 
 ## Entities
 
@@ -41,14 +67,6 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 - `Role`: <possible values and how to validate them>
 
-## This module's permissions
-
-Exported in `pub const PERMISSIONS` (see Authorization in `backend/CLAUDE.md`):
-
-```
-person:create  person:read  person:update  person:delete
-```
-
 ## Usecases
 
 | Usecase | Who can | Rules specific to this module |
@@ -62,7 +80,7 @@ person:create  person:read  person:update  person:delete
 
 ## Ports
 
-Reads this module needs from other modules (see Queries between modules in `backend/CLAUDE.md`). Delete this section if there are none.
+Reads this module needs from other modules (see Queries between modules in `backend/docs/events-and-queries.md`). Delete this section if there are none.
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
@@ -70,7 +88,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 ## Gateways
 
-External services this module calls (see Gateways in `backend/CLAUDE.md`). Delete this section if there are none.
+External services this module calls (see Gateways in `backend/docs/gateways-and-audit.md`). Delete this section if there are none.
 
 | Gateway | Service | Configuration |
 |---|---|---|
@@ -86,7 +104,7 @@ Read-only queries this module offers to other modules. Delete this section if th
 
 ## Events
 
-**Publishes** (every event also goes into the catalog in `crates/shared_kernel/CLAUDE.md`)
+**Publishes** (every event also goes into the catalog in `crates/shared_kernel/docs/events.md`)
 
 | Event | When | Payload | Consumed by |
 |---|---|---|---|
@@ -100,13 +118,9 @@ Read-only queries this module offers to other modules. Delete this section if th
 
 ## Tables
 
-All tables live in the `<module>` schema (see Migrations in `backend/CLAUDE.md`) and follow Table design in `backend/CLAUDE.md`.
+All tables live in the `<module>` schema (see Migrations in `backend/docs/database.md`) and follow Table design in `backend/docs/database.md`.
 
 | Table | Description |
 |---|---|
 | `<module>.people` | |
-| `<module>.inbox` | events already processed (see Events in `backend/CLAUDE.md`); only if the module consumes events |
-
-## Pending (do not implement until defined)
-
-1. <open questions about business rules>
+| `<module>.inbox` | events already processed (see Events in `backend/docs/events-and-queries.md`); only if the module consumes events |

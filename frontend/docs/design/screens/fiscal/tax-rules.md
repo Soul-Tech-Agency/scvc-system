@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/regras` · **Layout:** App · **Users:** the owner (sets the rules up with the accountant and sees at once what is missing), the clerk who issues notes (reads); read-only for anyone with only `tax_rule:read` · **Permission to open:** owner or `tax_rule:read`; the actions need `tax_rule:create`, `tax_rule:update`, and `tax_rule:delete`; the rows of the grid need `tax_profile:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (TaxRule, CustomerTaxProfile, Choosing a note's tax rule, Usecases: tax rule register / update / get / list / remove, Routes). Contract: `src/infra/http/tax_rule.rs` (`fiscal_tax_rule_*`). Feature: `docs/product/features/tax-rules.md` (#12). Patterns: `design-system.md` 6.1, 6.5, 6.6, 6.9 (fiscal), 8.
+Rules: `backend/crates/fiscal/docs/tax-rules.md` (TaxRule, CustomerTaxProfile, Choosing a note's tax rule, Usecases: tax rule register / update / get / list / remove, Routes). Contract: `src/infra/http/tax_rule.rs` (`fiscal_tax_rule_*`). Feature: `docs/product/features/tax-rules.md` (#12). Patterns: `design-system.md` 6.1, 6.5, 6.6, 6.9 (fiscal), 8.
 
 ## Purpose
 

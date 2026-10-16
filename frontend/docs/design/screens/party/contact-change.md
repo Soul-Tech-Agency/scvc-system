@@ -2,7 +2,7 @@
 
 **Route:** none of its own: a `Dialog` opened from `/perfil` (see `profile.md`) · **Layout:** App (or Bare) · **Users:** every logged-in person · **Permission:** none (actions on one's own user do not depend on company permissions)
 
-Rules: `docs/product/features/contact-change.md` (#2), `backend/crates/party/CLAUDE.md` (Contact change), `backend/crates/auth/CLAUDE.md` (Contact change, Security rules), `backend/crates/notification/CLAUDE.md` (Templates `ContactChangeCode`). Patterns: `design-system.md` 6.4 (two steps in one dialog), 6.11 (`CodeConfirmation`), 7.7, 7.8, 9.
+Rules: `docs/product/features/contact-change.md` (#2), `backend/crates/party/docs/users.md` (Contact change), `backend/crates/auth/docs/confirmations.md` (Contact change), `backend/crates/auth/docs/codes-and-security.md` (Security rules), `backend/crates/notification/CLAUDE.md` (Templates `ContactChangeCode`). Patterns: `design-system.md` 6.4 (two steps in one dialog), 6.11 (`CodeConfirmation`), 7.7, 7.8, 9.
 
 ## Purpose
 

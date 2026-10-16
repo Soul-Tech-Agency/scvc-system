@@ -365,7 +365,7 @@ mod tests {
 
     #[test]
     fn names_every_category_and_sub_item_as_the_module_docs_list_them() {
-        let categories = include_str!("../../../../CLAUDE.md");
+        let categories = include_str!("../../../../docs/products-and-harvests.md");
         let sub_items = include_str!("../../../../docs/product-categories.md");
 
         for value in ProductCategory::all() {

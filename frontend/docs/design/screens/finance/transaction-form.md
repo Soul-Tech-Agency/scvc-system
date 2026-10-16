@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/lancamentos/novo` (optional `tipo` = `entrada`, `saida`, or `transferencia`, and `conta` = an account's id) · **Layout:** App · **Users:** the financial clerk, the owner · **Permission to open:** owner or `transaction:create` (it covers the transfer too); choosing accounts and categories needs `account:read` and `category:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Account, Transaction, Category, Account usecases: transfer, Transaction usecases: register, Routes). Contract: `src/infra/http/transaction.rs` and `account.rs`. Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 7.1, 7.5, 8, 9.
+Rules: `backend/crates/finance/docs/accounts-and-transactions.md` (Account, Transaction, Account usecases: transfer, Transaction usecases: register, Routes), `backend/crates/finance/docs/categories-and-report.md` (Category). Contract: `src/infra/http/transaction.rs` and `account.rs`. Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 7.1, 7.5, 8, 9.
 
 ## Purpose
 

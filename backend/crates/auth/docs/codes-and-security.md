@@ -1,0 +1,62 @@
+# auth: codes and security rules
+
+## Entities
+
+### LoginCode
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| user_id | `Uuid` | |
+| purpose | `LoginCodePurpose` | `SignUp`, `Login`, `ContactChange`, or `CompanyPurge` |
+| purge_request_id | `Option<Uuid>` | only for `CompanyPurge`: the `party` purge request it confirms |
+| channel | `Channel` (shared_kernel) | `Email` or `WhatsApp` |
+| destination | `String` | the e-mail or phone it was sent to (for `ContactChange`, the new one); personal data |
+| code_hash | `String` | HMAC-SHA256 of the code with the secret `AUTH_CODE_SECRET`; the code itself is never stored |
+| attempts | `i16` | tries, each counted before the code is compared; at 5 the code stops working, so five wrong tries invalidate it (a right try uses the code) |
+| expires_at | `DateTime<Utc>` | 10 minutes after the code is generated |
+| used_at | `Option<DateTime<Utc>>` | set when the code is confirmed; a code works only once |
+| created_at | `DateTime<Utc>` | set in `new`; for a `ContactChange` or `CompanyPurge` code, the `occurred_at` of its `ContactChangeRequested` or `CompanyPurgeRequested` (never later than when the code is generated), which decides which code is the newest (see Contact change and Company purge confirmation in `docs/confirmations.md`) |
+
+### Value objects
+
+- `LoginCodePurpose`, `Channel`, and `Permission`: from `shared_kernel` (`notification` also uses the first two).
+
+## Security rules
+
+- Codes have 6 digits, drawn uniformly from the operating system's random generator (`OsRng`), keeping leading zeros.
+- A code is valid for 10 minutes and works once. Five wrong attempts invalidate it. Asking for a new code invalidates the user's previous unused codes of the same purpose: only the newest code of a user and purpose can be confirmed. For `CompanyPurge`, the newest code is per purge request (user, purpose, and `purge_request_id`), so the codes of two requests don't replace each other.
+- At most 1 code per minute and 5 per hour for the same destination. The limit counts the codes of every purpose sent to that destination (`SignUp`, `Login`, `ContactChange`, and `CompanyPurge` together). Above that, `POST /auth/codes` still answers `202` but sends nothing, and the subscribers send nothing and record only the inbox entry.
+- On top of that, at most 20 codes per user in any rolling 24 hours, across destinations and purposes, with the same outcome above it. Like the limits per destination, it is checked under locks taken in a fixed order (the destination, the user, then the user's tries), so parallel requests can't pass it.
+- At most 20 wrong tries per user in any rolling 24 hours, across the codes of every purpose. Every try is recorded in `auth.login_code_attempts` (user, code, and time) in the same transaction that counts it on the code, under a lock per user, so parallel tries can't pass the cap. When a code is used, every try recorded for it is removed in the transaction that uses it, so neither the right try nor parallel submissions of the right code count. This also forgives the user's wrong tries on that same code, which is accepted: whoever holds the right code is done anyway, so it can't be used to reset the count. Once the user has 20 in the last 24 hours, every confirmation of that user is refused without comparing the code and without counting a try on it, until the oldest of them is more than 24 hours old.
+- While the user is at either cap (20 codes or 20 wrong tries in the last 24 hours), code requests send nothing, for every purpose: `POST /auth/codes` answers the uniform `202`, and the subscribers record only the inbox entry. The check takes the same locks in the same order (the destination, the user, then the user's tries), so a code is never sent past a cap.
+- What a capped user sees:
+  - `POST /auth/sessions` (no login yet): exactly the answer of a wrong code (`invalid_code`), so the cap never tells whether a contact has an account. `POST /auth/codes` keeps the uniform `202` and sends nothing.
+  - `POST /auth/contact-changes` and `POST /auth/company-purge-confirmations` (logged in, so not an oracle): `too_many_attempts` when the user reached the cap of wrong tries, and also when the user reached the cap of codes and has no code to check: the code of the last request was never sent, or, for a contact change, the user typed a contact other than the one their valid code went to. A code sent before the cap of codes was reached can still be confirmed with its own contact.
+- Reaching a cap sends no notification to the user for now: it would need a new notification template. Known risk, open in Pending: an anonymous outsider who knows a user's e-mail or phone can lock that user out of every code confirmation for 24 hours with about 25 requests (asking for codes for that contact and sending wrong ones until the user has 20 wrong tries), and repeat it every day. The limits per destination never did this: they only hold back new codes for up to an hour.
+- A wrong code, an expired code, and a contact that doesn't exist all get the same answer: `DomainError::Rule` with code `invalid_code`.
+- Session tokens are 32 random bytes from `OsRng`. Codes, tokens, and key secrets are compared in constant time.
+- Codes, tokens, and key secrets never appear in logs, in audit records, or in any event other than `LoginCodeRequested`. The `Debug` of every request or response body that carries one (`POST /auth/sessions`, `/auth/contact-changes`, `/auth/company-purge-confirmations`, and the new key of `POST /integration-keys`) shows it as `[redacted]`, and leaves out the contact. The only exception: when `APP_ENV=development`, the code is also printed in the log, so `auth` can be used before `notification` exists.
+- The session cookie is named `session`, with `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, and a `Max-Age` of 30 days.
+- An answer that carries a key secret or sets the session cookie (`POST /integration-keys`, `POST /auth/sessions`) has `Cache-Control: no-store` and `Pragma: no-cache`, so no cache keeps it.
+- A daily job (`CleanUpUseCase`, actor `System`) deletes codes and tries older than 24 hours and sessions that ended or expired more than 30 days ago.
+
+## Errors
+
+The codes this module answers besides the kernel's (see Errors in `backend/docs/http.md`):
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `invalid_code` | 422 | Código incorreto ou vencido. Confira os números ou peça um novo código. | `POST /auth/sessions` with a wrong, expired, used, or replaced code, a code of another purpose, or a contact without an account (see Security rules); `POST /auth/contact-changes` with a wrong, expired, used, or replaced `ContactChange` code, or a contact other than the one the user's newest `ContactChange` code went to; `POST /auth/company-purge-confirmations` with a wrong, expired, used, or replaced `CompanyPurge` code, or a request for which the user has no `CompanyPurge` code |
+| `too_many_attempts` | 429 | Muitas tentativas. Tente de novo mais tarde. | `POST /auth/contact-changes` and `POST /auth/company-purge-confirmations` while the user has 20 wrong tries in the last 24 hours, or 20 codes in the last 24 hours and no code to check (see Security rules); never on `POST /auth/sessions`, which answers `invalid_code` |
+
+- `too_many_attempts` is the kernel's `UseCaseError::RateLimited`, so it answers 429 with its own code, unlike the 429 `too_many_requests` of `app`'s limit per IP.
+
+## Tables
+
+All tables live in the `auth` schema (see Migrations in `backend/docs/database.md`) and follow Table design in `backend/docs/database.md`.
+
+| Table | Description |
+|---|---|
+| `auth.login_codes` | codes; indexes on `(user_id, created_at)` and `(destination, created_at)` for the limits per user and per destination; a `CHECK` that `purge_request_id` is set only, and always, for `company_purge` |
+| `auth.login_code_attempts` | the tries of every code (user, code, and time), for the cap of wrong tries; the tries of a code are removed when the code is used; index on `(user_id, attempted_at)`; no foreign key to `auth.login_codes`, because a try counts for 24 hours from when it was made and may outlive its code |

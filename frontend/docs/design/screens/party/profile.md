@@ -2,7 +2,7 @@
 
 **Route:** `/perfil` · **Layout:** App (or Bare when there is no active company) · **Users:** every logged-in person · **Permission:** none (actions on one's own user do not depend on company permissions)
 
-Rules: `backend/crates/party/CLAUDE.md` (User entity, User usecases: get, update, remove, request_contact_change; Contact change; Routes), `docs/product/features/contact-change.md`. Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.4, 6.5, 7.6, 7.7, 9.
+Rules: `backend/crates/party/docs/users.md` (User entity, User usecases: get, update, remove, request_contact_change; Contact change; Routes), `docs/product/features/contact-change.md`. Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.4, 6.5, 7.6, 7.7, 9.
 
 ## Purpose
 

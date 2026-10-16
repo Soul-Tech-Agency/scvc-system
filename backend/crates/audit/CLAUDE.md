@@ -3,7 +3,7 @@
 Records everything that happens in the system: every request that reaches the API, reads included, and every change to data, with who did it, when, and what changed.
 
 **Not this module's responsibility:**
-- Producing the records: `app` produces the request records and each module produces its change records (see Audit in `backend/CLAUDE.md`)
+- Producing the records: `app` produces the request records and each module produces its change records (see Audit in `backend/docs/gateways-and-audit.md`)
 
 ## Glossary
 
@@ -138,7 +138,7 @@ Two more usecases, both `System` only:
 
 ## Ports
 
-Reads this module needs from other modules (see Queries between modules in `backend/CLAUDE.md`).
+Reads this module needs from other modules (see Queries between modules in `backend/docs/events-and-queries.md`).
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
@@ -148,7 +148,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Query | Returns | Used by |
 |---|---|---|
-| `export_company(company_id)` | The company's change records for its data export, one file per month of `occurred_at` in Brasília time, oldest month first: `auditoria/alteracoes-AAAA-MM.csv`, with `id`, `occurred_at` (with seconds), `request_id`, `actor_kind` (in the screens' words: Pessoa, Chave de integração, Sistema, Sem login), `actor_id`, `action` and `entity` (the stored codes), `entity_id`, and `before` and `after` as JSON text (as stored, anonymized values included), oldest first, in the format of `crates/data_export/CLAUDE.md`. A month without change records has no file; a company without any gets one file with the header only, `auditoria/alteracoes.csv`. Request records aren't exported. It reads every month from one snapshot | none: `data_export` uses `export_company_page`, which holds one month at a time |
+| `export_company(company_id)` | The company's change records for its data export, one file per month of `occurred_at` in Brasília time, oldest month first: `auditoria/alteracoes-AAAA-MM.csv`, with `id`, `occurred_at` (with seconds), `request_id`, `actor_kind` (in the screens' words: Pessoa, Chave de integração, Sistema, Sem login), `actor_id`, `action` and `entity` (the stored codes), `entity_id`, and `before` and `after` as JSON text (as stored, anonymized values included), oldest first, in the format of `crates/data_export/docs/contents-and-format.md`. A month without change records has no file; a company without any gets one file with the header only, `auditoria/alteracoes.csv`. Request records aren't exported. It reads every month from one snapshot | none: `data_export` uses `export_company_page`, which holds one month at a time |
 | `export_company_page(company_id, page)` | The same files, one month per page, so memory holds one month at a time: page 1 is the month of the company's first change record, and each next page the next calendar month (a month without records is an empty page), with `has_more` while a later month has records; a company without records gets the header-only file on page 1. Page 0 is an error | `data_export`, through its `CompanyDataSource` port |
 
 - Each page of `export_company_page` reads its month from one snapshot (`REPEATABLE READ, READ ONLY`), and the pages are separate transactions. Records are only added, and anonymization keeps the rows, so a month already handed out loses nothing. But a record registered between two pages (events arrive late) with an `occurred_at` in a month already handed out is not in the export, and an anonymization (`UserPurged`, `PartnerPurged`) between two pages shows only in the months handed out after it.
@@ -169,14 +169,14 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 ## Tables
 
-All tables live in the `audit` schema (see Migrations in `backend/CLAUDE.md`) and follow Table design in `backend/CLAUDE.md`.
+All tables live in the `audit` schema (see Migrations in `backend/docs/database.md`) and follow Table design in `backend/docs/database.md`.
 
 | Table | Description |
 |---|---|
 | `audit.request_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at)` and `(actor_id)` |
 | `audit.change_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at)`, `(entity, entity_id)`, `(actor_id)`, and a GIN index on `subject_ids` |
 | `audit.purged_subjects` | who was purged; primary key `subject_hash` (see Records that arrive late) |
-| `audit.inbox` | events already processed (see Events in `backend/CLAUDE.md`); also what makes registering idempotent, since a partitioned table can't have a unique id alone |
+| `audit.inbox` | events already processed (see Events in `backend/docs/events-and-queries.md`); also what makes registering idempotent, since a partitioned table can't have a unique id alone |
 
 - Partitioning: `PARTITION BY RANGE (occurred_at)`, with the partitions created by `EnsurePartitionsUseCase`.
 - Volume: every request becomes a row, so these tables grow fast. Partitions make it cheap to archive old months later.

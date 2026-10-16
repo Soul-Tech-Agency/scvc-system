@@ -2,7 +2,7 @@
 
 **Route:** `/balanca/codigos/descontos` · **Layout:** App · **Users:** the owner or manager and the office clerk who want to know which discounts the scale applies; read-only for everyone · **Permission to open:** owner or `discount_alias:read` · **Company kind:** grain merchant only
 
-Rules: `backend/crates/weighing/CLAUDE.md` (DiscountAlias, Usecases: DiscountAlias get / list, Linking scale codes to the system, rule 6). Routes: the module's Routes section and its `utoipa` annotations (`backend/crates/weighing/src/infra/http/discount_alias.rs`). Patterns: `design-system.md` 3.5 (`SectionNav`), 6.1, 6.2, 6.6, 7.10, 8. The page follows `participant-aliases.md` without the link.
+Rules: `backend/crates/weighing/docs/linking.md` (DiscountAlias, Usecases: DiscountAlias get / list, Linking scale codes to the system, rule 6). Routes: the module's Routes section and its `utoipa` annotations (`backend/crates/weighing/src/infra/http/discount_alias.rs`). Patterns: `design-system.md` 3.5 (`SectionNav`), 6.1, 6.2, 6.6, 7.10, 8. The page follows `participant-aliases.md` without the link.
 
 ## Purpose
 

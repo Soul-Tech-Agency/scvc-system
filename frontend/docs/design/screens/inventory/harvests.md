@@ -2,7 +2,7 @@
 
 **Route:** `/estoque/safras` · **Layout:** App · **Users:** the owner or manager, the office clerk, the farm manager (to find the harvest and see its costs); read-only for anyone with only `harvest:read` · **Permission to open:** owner or `harvest:read`
 
-Rules: `backend/crates/inventory/CLAUDE.md` (Harvest entity and invariant, Harvests, Harvest usecases). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 7.4, 8.
+Rules: `backend/crates/inventory/docs/products-and-harvests.md` (Harvest entity and invariant, Harvests, Harvest usecases). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 7.4, 8.
 
 ## Purpose
 

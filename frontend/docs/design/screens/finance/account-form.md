@@ -2,7 +2,7 @@
 
 **Routes:** `/financeiro/contas/nova` (register) and `/financeiro/contas/{id}` (edit; also the read-only view) · **Layout:** App · **Users:** the owner and the financial clerk · **Permission to open:** `account:create` (new), `account:read` (view), `account:update` (edit), `account:delete` (remove) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Account, Account usecases: register, update, remove, Errors). Contract: `src/infra/http/account.rs`. Patterns: `design-system.md` 6.3, 6.5, 7.1, 7.5, 8, 9.
+Rules: `backend/crates/finance/docs/accounts-and-transactions.md` (Account, Account usecases: register, update, remove, Errors). Contract: `src/infra/http/account.rs`. Patterns: `design-system.md` 6.3, 6.5, 7.1, 7.5, 8, 9.
 
 ## Purpose
 

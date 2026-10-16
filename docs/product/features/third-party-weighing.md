@@ -2,7 +2,7 @@
 
 **Status:** ready · **Modules:** `weighing` (and the scale automation, outside this repository) · **Company kinds:** `GrainMerchant`
 
-Rules: [weighing, Import](../../../backend/crates/weighing/CLAUDE.md#import), [Stock](../../../backend/crates/weighing/CLAUDE.md#stock), [Correcting a ticket](../../../backend/crates/weighing/CLAUDE.md#correcting-a-ticket).
+Rules: [weighing, Import](../../../backend/crates/weighing/docs/scales-and-import.md#import), [Stock](../../../backend/crates/weighing/docs/stock.md#stock), [Correcting a ticket](../../../backend/crates/weighing/docs/corrections.md#correcting-a-ticket).
 
 ## Problem
 
@@ -24,12 +24,12 @@ A cerealista also weighs trucks that have nothing to do with its warehouse: a ne
 
 ## Acceptance criteria
 
-- **AC-1** Given the automation sends a ticket with `third_party: true`, a product, and a net weight above 0, then the ticket is `Skipped` and no `TicketStockRequested` is published ([Stock](../../../backend/crates/weighing/CLAUDE.md#stock)).
+- **AC-1** Given the automation sends a ticket with `third_party: true`, a product, and a net weight above 0, then the ticket is `Skipped` and no `TicketStockRequested` is published ([Stock](../../../backend/crates/weighing/docs/stock.md#stock)).
 - **AC-2** Given a ticket sent without `third_party`, then it is `false`, and the ticket goes to the stock as before.
-- **AC-3** Given a `Posted` ticket, when a user marks it avulsa, then 422 `ticket_in_stock` ([Correcting a ticket](../../../backend/crates/weighing/CLAUDE.md#correcting-a-ticket)).
+- **AC-3** Given a `Posted` ticket, when a user marks it avulsa, then 422 `ticket_in_stock` ([Correcting a ticket](../../../backend/crates/weighing/docs/corrections.md#correcting-a-ticket)).
 - **AC-4** Given a `Reverted` or `Rejected` ticket, when a user marks it avulsa, then it becomes `Skipped` and `stock_rejection` is cleared.
 - **AC-5** Given an avulsa ticket with a linked product and producer, when a user unmarks it, then it becomes `Requested` in the same request; without the links, `AwaitingLinks`.
-- **AC-6** Given an avulsa ticket waiting more than 24 hours, then no alert goes out ([Alerts](../../../backend/crates/weighing/CLAUDE.md#alerts)).
+- **AC-6** Given an avulsa ticket waiting more than 24 hours, then no alert goes out ([Alerts](../../../backend/crates/weighing/docs/stock.md#alerts)).
 - **AC-7** The ticket list filters by `third_party`.
 - **AC-8** A resend of an avulsa ticket with `third_party` changed is `ticket_conflict`: the scale doesn't unmark a ticket; a user does.
 - **AC-9** Marking and unmarking are audited as `weighing.ticket.update`, before and after.

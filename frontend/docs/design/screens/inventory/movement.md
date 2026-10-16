@@ -2,7 +2,7 @@
 
 **Route:** `/estoque/movimentos/{id}` · **Layout:** App · **Users:** the office clerk and the owner or manager (to check a movement and, when it was a mistake, to reverse it) · **Permission to open:** owner or `movement:read`; to reverse, owner or `movement:create`
 
-Rules: `backend/crates/inventory/CLAUDE.md` (Movement, MovementLine, Value objects, Average cost, Purchases, Input purchases, Transfer purposes, Reversing a movement, Transfer between companies, Tickets). Patterns: `design-system.md` 3.5 (Detail), 6.5 (estorno), 6.7, 6.9, 7.1, 7.2, 8, 9.
+Rules: `backend/crates/inventory/docs/movements.md` (Movement, MovementLine, Value objects), `backend/crates/inventory/docs/stock-balances.md` (Average cost), `backend/crates/inventory/docs/tickets-and-purchases.md` (Purchases, Input purchases, Tickets), `backend/crates/inventory/docs/transfers-and-reversals.md` (Transfer purposes, Reversing a movement, Transfer between companies). Patterns: `design-system.md` 3.5 (Detail), 6.5 (estorno), 6.7, 6.9, 7.1, 7.2, 8, 9.
 
 ## Purpose
 
@@ -162,5 +162,5 @@ None (no feature spec). Derived from the inventory rules: a movement is never ed
 ## Open points
 
 - The reason (Q20: none) and the reversed mark (Q21: `reversed_by_id`) were answered by the API (`design-system.md`, 14.1). The finance pages (`purchase.md`, `sale.md`, `input-purchase.md`) reuse this component and describe no reason field, so their specs needed no change.
-- The sentences about what `finance` does on an estorno are settled with the finance screens (#9): the purchase, the sale, and the purchase of supplies are canceled and their conta is removed, or both are kept as «Desfeita» when the conta has a baixa; the finance pages say the same in their "Como corrigir" blocks. What a person does with a conta kept that way is Q38 in `design-system.md`. The warning about a baixa on this page is now specified (above); the sentences about what `finance` does were checked against the built module (`crates/finance/CLAUDE.md`, Input purchases and The stock and the money) and hold.
+- The sentences about what `finance` does on an estorno are settled with the finance screens (#9): the purchase, the sale, and the purchase of supplies are canceled and their conta is removed, or both are kept as «Desfeita» when the conta has a baixa; the finance pages say the same in their "Como corrigir" blocks. What a person does with a conta kept that way is Q38 in `design-system.md`. The warning about a baixa on this page is now specified (above); the sentences about what `finance` does were checked against the built module (`crates/finance/docs/input-purchases.md`, Input purchases, and `crates/finance/docs/purchases-sales-withdrawals.md`, The stock and the money) and hold.
 - A movement of a ticket links to the ticket page (`screens/weighing/ticket.md`), where "Desfazer lançamento" reverses it through `weighing`.

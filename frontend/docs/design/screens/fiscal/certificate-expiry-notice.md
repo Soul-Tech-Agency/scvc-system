@@ -2,7 +2,7 @@
 
 **Route:** none: a banner in the shell's banner slot (`design-system.md` 3.4), on every page of the App layout · **Users:** the owners of the company (the certificate is owner only, so only they are told, by e-mail and WhatsApp and here) · **Permission:** owner only · **Company kinds:** farm and grain merchant
 
-Rules: `docs/product/features/certificate-expiry-warning.md` (#13), `backend/crates/fiscal/CLAUDE.md` (Certificate, Certificate expiry warning). Patterns: `design-system.md` 3.4 (banner slot), 6.8 (alerts), 6.9 (fiscal), 8.
+Rules: `docs/product/features/certificate-expiry-warning.md` (#13), `backend/crates/fiscal/docs/profile-and-certificate.md` (Certificate, Certificate expiry warning). Patterns: `design-system.md` 3.4 (banner slot), 6.8 (alerts), 6.9 (fiscal), 8.
 
 ## Purpose
 

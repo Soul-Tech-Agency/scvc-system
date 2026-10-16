@@ -2,7 +2,7 @@
 
 **Route:** `/estoque/movimentos/novo` · **Layout:** App · **Users:** the office clerk (opening stock, adjustments, corrections), the farm manager on a phone (what was used in each harvest), the owner · **Permission to open:** owner or `movement:create`; a transfer to another company also needs `movement:create` (or ownership) in that company
 
-Rules: `backend/crates/inventory/CLAUDE.md` (Quantities, Stock and owners, Movement, MovementLine, Harvests, Average cost, Transfer purposes, Transfer between companies, Movement register, Concurrency). Patterns: `design-system.md` 6.3, 6.12, 7.1, 7.2, 7.5, 8, 9.
+Rules: `backend/crates/inventory/CLAUDE.md` (Quantities, Stock and owners), `backend/crates/inventory/docs/movements.md` (Movement, MovementLine, Movement register), `backend/crates/inventory/docs/products-and-harvests.md` (Harvests), `backend/crates/inventory/docs/stock-balances.md` (Average cost), `backend/crates/inventory/docs/transfers-and-reversals.md` (Transfer purposes, Transfer between companies), `backend/crates/inventory/docs/integration.md` (Concurrency). Patterns: `design-system.md` 6.3, 6.12, 7.1, 7.2, 7.5, 8, 9.
 
 ## Purpose
 
@@ -214,6 +214,6 @@ None (no feature spec). Derived from the inventory rules: the five manual kinds;
 ## Open points
 
 - The request's body is confirmed in `openapi.json` (see Actions). Names and units (Q15) were answered by the API. How the form reads the destination's catalogs is Q23, still open in `design-system.md`, 14.2: the API accepts the destination's id in `X-Company-Id` for a user who belongs to both companies, and has no route for the destination's choices.
-- The "Sale" transfer stays here: with the finance screens designed (#9, #10), it is the way a producer buys, at the lousa plus the acréscimo, the grain he wants to withdraw above his balance (`crates/finance/CLAUDE.md`, The stock and the money). The finance screens do not create sales; they price the ones the stock makes (`screens/finance/sale.md`).
+- The "Sale" transfer stays here: with the finance screens designed (#9, #10), it is the way a producer buys, at the lousa plus the acréscimo, the grain he wants to withdraw above his balance (`crates/finance/docs/purchases-sales-withdrawals.md`, The stock and the money). The finance screens do not create sales; they price the ones the stock makes (`screens/finance/sale.md`).
 - A date cleared while the time is still filled sends no `occurred_at` at all (the API uses the moment of registration), so the time is ignored without a message. Whether the form should ask for the date instead ("Informe a data.") is open (Q74 in `design-system.md`, 14.2).
 - The suggestion of the harvest for an exit asks the owner's balances by harvest; with many harvests it is one request (`GET /stock-balances?product_id=&owner_id=`, or `company_stock=true` for the company's own stock). The API hides balances at zero, so a harvest with no row has nothing available: "Disponível" reads 0 there, and the option shows "0 kg".

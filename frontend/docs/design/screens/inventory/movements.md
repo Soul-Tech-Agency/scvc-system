@@ -2,7 +2,7 @@
 
 **Route:** `/estoque/movimentos` · **Layout:** App · **Users:** the office clerk (registers and checks), the owner or manager (follows what moved), the farm manager (confirms what was registered); read-only for anyone with only `movement:read` · **Permission to open:** owner or `movement:read`
 
-Rules: `backend/crates/inventory/CLAUDE.md` (Movement, MovementLine, Value objects: MovementKind, MovementOrigin, TransferPurpose; Harvests; Reversing a movement; Transfer between companies; Movement usecases). Patterns: `design-system.md` 6.1, 6.2 (period), 6.9 (movement kinds), 6.12, 7.2, 8.
+Rules: `backend/crates/inventory/docs/movements.md` (Movement, MovementLine, Value objects: MovementKind, MovementOrigin, TransferPurpose; Movement usecases), `backend/crates/inventory/docs/products-and-harvests.md` (Harvests), `backend/crates/inventory/docs/transfers-and-reversals.md` (Reversing a movement; Transfer between companies). Patterns: `design-system.md` 6.1, 6.2 (period), 6.9 (movement kinds), 6.12, 7.2, 8.
 
 ## Purpose
 

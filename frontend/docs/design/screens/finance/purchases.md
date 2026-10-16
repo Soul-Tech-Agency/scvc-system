@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/compras` · **Layout:** App · **Users:** the grain buyer and the office clerk (registers and checks purchases, prices the ones that wait), the owner or manager (what was bought, at what price); read-only for anyone with only `purchase:read` · **Permission to open:** owner or `purchase:read`; the actions need `purchase:create`, `purchase:update`, and `movement:create` (estorno) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Purchase, BoardPrice, Purchase and Sale usecases), `backend/crates/finance/docs/stock-and-pricing.md` (A producer's grain is one balance, Registering a purchase, Pricing, Titles). Contract: `src/infra/http/purchase.rs` (`finance_purchase_*`). Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 6.16 (attention strip), 7.1, 7.2, 7.4, 8.
+Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Purchase, Purchase and Sale usecases), `backend/crates/finance/docs/board-price-and-settings.md` (BoardPrice), `backend/crates/finance/docs/stock-and-pricing.md` (A producer's grain is one balance, Registering a purchase, Pricing, Titles). Contract: `src/infra/http/purchase.rs` (`finance_purchase_*`). Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 6.16 (attention strip), 7.1, 7.2, 7.4, 8.
 
 ## Purpose
 

@@ -2,7 +2,7 @@
 
 **Routes:** `/financeiro/contas-a-pagar/{id}` and `/financeiro/contas-a-receber/{id}` (the conta's own kind decides; opening one with the other route redirects to the right one) · **Layout:** App · **Users:** the financial clerk (checks the parcelas, gives and estorna a baixa), the owner or manager · **Permission to open:** owner or `title:read`; the actions need `settlement:create`, `settlement:delete`, `title:update`, `title:delete` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Title, Installment, Settlement, Transaction, Title usecases, Settlement usecases, Routes), `backend/crates/finance/docs/stock-and-pricing.md` (Titles; Applying a movement, step 5). Contract: the module as built (`src/infra/http/title.rs` and `settlement.rs`, operation ids `finance_title_*` and `finance_settlement_*`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance situations), 7.1, 7.4, 8, 9.
+Rules: `backend/crates/finance/docs/titles-and-settlements.md` (Title, Installment, Settlement, Title usecases, Settlement usecases, Routes), `backend/crates/finance/docs/accounts-and-transactions.md` (Transaction), `backend/crates/finance/docs/stock-and-pricing.md` (Titles; Applying a movement, step 5). Contract: the module as built (`src/infra/http/title.rs` and `settlement.rs`, operation ids `finance_title_*` and `finance_settlement_*`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance situations), 7.1, 7.4, 8, 9.
 
 ## Purpose
 

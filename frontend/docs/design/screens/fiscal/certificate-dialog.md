@@ -2,7 +2,7 @@
 
 **Route:** none of its own: a `Dialog` opened from `/fiscal/perfil` (see `profile.md`) and, by the link in the banner, from `/fiscal/perfil?certificado=enviar` · **Layout:** App · **Users:** the owner · **Permission:** owner only (the profile and the certificate are owner only in the module)
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (Certificate, Usecases: profile set certificate, Routes, Errors). Contract: `src/infra/http/profile.rs` (`fiscal_profile_set_certificate`) and `application/usecases/profile/set_certificate.rs` (the messages). Patterns: `design-system.md` 6.3, 6.4, 6.17 (`FileInput`), 7.11, 9.
+Rules: `backend/crates/fiscal/docs/profile-and-certificate.md` (Certificate, Usecases: profile set certificate, Routes, Errors). Contract: `src/infra/http/profile.rs` (`fiscal_profile_set_certificate`) and `application/usecases/profile/set_certificate.rs` (the messages). Patterns: `design-system.md` 6.3, 6.4, 6.17 (`FileInput`), 7.11, 9.
 
 ## Purpose
 

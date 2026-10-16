@@ -2,7 +2,7 @@
 
 **Status:** ready to build; production needs the accountant's values · **Modules:** `fiscal` (reads `party` through `PartnerDirectory`) · **Company kinds:** `Farm`, `GrainMerchant`
 
-Rules: [fiscal, CustomerTaxProfile](../../../backend/crates/fiscal/CLAUDE.md#customertaxprofile), [PartnerTaxProfile](../../../backend/crates/fiscal/CLAUDE.md#partnertaxprofile), [TaxRule](../../../backend/crates/fiscal/CLAUDE.md#taxrule), [Choosing a note's tax rule](../../../backend/crates/fiscal/CLAUDE.md#choosing-a-notes-tax-rule), [Issuing a note for a sale](../../../backend/crates/fiscal/CLAUDE.md#issuing-a-note-for-a-sale). Still pending: [fiscal, Pending 1 (tax data)](../../../backend/crates/fiscal/CLAUDE.md#pending-do-not-implement-until-defined).
+Rules: [fiscal, CustomerTaxProfile](../../../backend/crates/fiscal/docs/tax-rules.md#customertaxprofile), [PartnerTaxProfile](../../../backend/crates/fiscal/docs/tax-rules.md#partnertaxprofile), [TaxRule](../../../backend/crates/fiscal/docs/tax-rules.md#taxrule), [Choosing a note's tax rule](../../../backend/crates/fiscal/docs/tax-rules.md#choosing-a-notes-tax-rule), [Issuing a note for a sale](../../../backend/crates/fiscal/docs/issuing.md#issuing-a-note-for-a-sale). Still pending: [fiscal, Pending 1 (tax data)](../../../backend/crates/fiscal/docs/pending.md).
 
 ## Problem
 
@@ -36,7 +36,7 @@ The same sale of corn has different taxes depending on who buys it: a rural prod
 - **AC-7** Given no rule for the scope, then 422 `tax_rule_missing` with the message above, and no number is taken.
 - **AC-8** Given a second rule for the same scope, then 409.
 - **AC-9** The note's `indIEDest` is 1 for a numeric state registration, 2 for `ISENTO`, and 9 for none, whatever the profile.
-- **AC-10** Given a farm whose company document is a CPF, then its certificate must belong to that CPF, and its notes carry the CPF as the issuer's document ([fiscal, Certificate](../../../backend/crates/fiscal/CLAUDE.md#certificate)).
+- **AC-10** Given a farm whose company document is a CPF, then its certificate must belong to that CPF, and its notes carry the CPF as the issuer's document ([fiscal, Certificate](../../../backend/crates/fiscal/docs/profile-and-certificate.md#certificate)).
 
 ## Out of scope
 

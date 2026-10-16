@@ -2,7 +2,7 @@
 
 **Routes:** `/balanca/balancas/nova` (register) and `/balanca/balancas/{id}` (edit; also the read-only view) · **Layout:** App · **Users:** the owner or manager (sets up a scale), the office clerk with the permission · **Permission to open:** `scale:create` (new), `scale:read` (view), `scale:update` (edit), `scale:delete` (remove) · **Company kind:** grain merchant only
 
-Rules: `backend/crates/weighing/CLAUDE.md` (Scale, Import, Alerts, Usecases: Scale register / get / update / remove, Routes, Errors, Ports: `MembershipDirectory`). Routes: the module's `utoipa` annotations (`backend/crates/weighing/src/infra/http/scale.rs`). Patterns: `design-system.md` 6.3, 6.5, 8, 9. The list is `scales.md`.
+Rules: `backend/crates/weighing/docs/scales-and-import.md` (Scale, Import, Usecases: Scale register / get / update / remove, Routes, Errors), `backend/crates/weighing/docs/stock.md` (Alerts), `backend/crates/weighing/docs/integration.md` (Ports: `MembershipDirectory`). Routes: the module's `utoipa` annotations (`backend/crates/weighing/src/infra/http/scale.rs`). Patterns: `design-system.md` 6.3, 6.5, 8, 9. The list is `scales.md`.
 
 ## Purpose
 

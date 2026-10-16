@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/vendas/{id}` · **Layout:** App · **Users:** the grain buyer and the office clerk (defines the buyer and the price of a sale that waits, checks the receivables), the owner or manager · **Permission to open:** owner or `sale:read`; the actions need `sale:update` (define the buyer and the price, cancel the sale) and `movement:create` (estornar) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Sale, Fixation, Contract, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement, Pricing, Items, Later, Titles), `backend/crates/inventory/CLAUDE.md` (Reversing a movement, Transfer purposes). Contract: `src/infra/http/sale.rs` (`finance_sale_get`, `finance_sale_update`, `finance_sale_cancel`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.13, 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
+Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Sale, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/contracts.md` (Fixation, Contract), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement, Pricing, Items, Later, Titles), `backend/crates/inventory/docs/transfers-and-reversals.md` (Reversing a movement, Transfer purposes). Contract: `src/infra/http/sale.rs` (`finance_sale_get`, `finance_sale_update`, `finance_sale_cancel`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.13, 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
 
 ## Purpose
 

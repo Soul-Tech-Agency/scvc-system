@@ -1,0 +1,98 @@
+# party: companies and members
+
+## Entities
+
+### Company
+
+Aggregate: loaded and saved together with its members (see Concurrency in `docs/integration.md`).
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| name | `String` | required, cannot be empty; at most 200 characters, without control characters (see Text fields) |
+| document | `Document` | required; CPF or CNPJ; unique in the system; cannot be changed after creation |
+| kind | `CompanyKind` | required; cannot be changed after creation; decides which modules the company uses (see Company kinds in `backend/docs/authorization.md`) |
+| version | `i64` | concurrency control |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+
+**Invariant:** every company has at least one member with the `Owner` role.
+
+### Member
+
+The link between a user and a company. Exists only inside a `Company`. Every member is a user, and a user can be a member of several companies.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| user_id | `Uuid` | a user can be a member of the same company only once |
+| role | `Role` | `Owner` or `Restricted` |
+| permissions | `Vec<Permission>` | only for `Restricted`; empty for `Owner`, which has all of them |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+
+### Value objects
+
+- `Role`: `Owner` or `Restricted`. Stored as `owner` / `restricted`.
+- `Permission`: from `shared_kernel`; only permissions in the catalog `app` builds can be granted.
+- `CompanyKind`: from `shared_kernel`, because every module declares the kinds it serves; stored as `farm` or `grain_merchant`.
+- `Contact`: the e-mail or phone that identifies a user when adding a member. An input with `@` is an e-mail (the kernel's `Email`); anything else is a phone (`Phone`). An invalid one is `DomainError::Invalid` on `contact` ("Informe um e-mail ou telefone válido.").
+
+## Usecases
+
+### Company
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | any authenticated user | document unique in the system; the request carries the `kind`; creates the company and the creator as an `Owner` member in the same transaction |
+| get | any member of the company | with its purge request `Scheduled`, if any (`purge_at`, `requested_by`, and `requested_by_name`, the name of that user, `null` if the user was removed), for the frontend's banner |
+| list | any authenticated user | lists only the companies the user is a member of; with `removed=true`, the removed companies the user is an owner of, newest removal first (`deleted_at DESC, id DESC`), so they can ask for their purge (see `docs/company-purge.md`) |
+| update | owner or `company:update` | only the name can change; the document and the kind are immutable |
+| remove | owner only | publishes `CompanyRemoved` |
+
+### Member
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | owner or `member:create` | adds a user who already has a confirmed account; there is no invitation, so a person without one signs up first. The request identifies the user by `contact` (an e-mail or a phone, normalized with the kernel's `Email` or `Phone`), with the `role` and the `permissions`. A contact that matches no user, or only a removed or unconfirmed one, gets `DomainError::Rule` with code `user_not_found` ("Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar primeiro."). Publishes `MemberAdded`, and `notification` tells the person, by e-mail and WhatsApp |
+| get / list | owner or `member:read` | |
+| update | owner or `member:update` | changes role and permissions, following the privilege-escalation rules |
+| remove | owner or `member:delete` | cannot leave the company without an owner; any member can remove their own membership (leave the company), as long as they aren't the last owner. Without `member:delete`, removing another member answers 403, even for an id that doesn't exist, so the answer doesn't reveal which members exist |
+| purge | owner only | same rules as `remove`; also works on a removed member |
+
+## Routes
+
+| Usecases | Routes |
+|---|---|
+| company register, list (the user's companies) | `POST /companies`, `GET /companies` |
+| company get, update, remove (the active company) | `GET /company`, `PATCH /company`, `DELETE /company` |
+
+- `GET /company` and each item of `GET /companies` carry `membership: { member_id, role, permissions }`, the calling user's membership (`null` for an integration key).
+- They also carry `purge: { status, purge_at, requested_by, requested_by_name }`, the company's purge request while it is `scheduled` or `exporting`, and `null` when there is none or it is `awaiting_code` or `canceled`. `requested_by_name` is that user's name, `null` if the user was removed. An active company only shows `scheduled` (once a purge starts, the company is removed); the items of `GET /companies?removed=true` show `scheduled` or `exporting`.
+- `GET /members` and `GET /members/{id}` embed each member's user `name`, `email`, and `phone`. The member writes answer the member without them.
+- `POST /members` tells the person by e-mail and WhatsApp, so `app` limits it too: it shares the same per-IP budget, and each user adds at most 20 members per hour (429 `too_many_requests`, "Muitas tentativas. Tente novamente mais tarde.").
+
+## Errors
+
+The codes this module answers besides the kernel's (see Errors in `backend/docs/http.md`):
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `company_document_in_use` | 409 | Já existe uma companhia com este CPF ou CNPJ. | company `register` with the document of a company not removed |
+| `member_already_exists` | 409 | Esta pessoa já é membro da companhia. | member `register` for a user who is already a member |
+| `user_not_found` | 422 | Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar primeiro. | member `register` with a contact of no confirmed user (see Member) |
+| `last_owner` | 422 | A companhia precisa ter pelo menos um dono. | a change that would leave a company without an owner: member `update`, `remove`, or `purge`, and user `remove` or `purge` |
+| `member_not_found` | 422 | Membro não encontrado. | the `Company` entity's guard for a member it doesn't hold; the usecases answer 404 `not_found` before reaching it |
+
+The 409 answers carry no `field`. Two requests at the same time can still get the kernel's generic 409 `conflict` from the database's unique index.
+
+## Tables
+
+All tables live in the `party` schema (see Migrations in `backend/docs/database.md`) and follow Table design in `backend/docs/database.md`.
+
+| Table | Description |
+|---|---|
+| `party.companies` | companies; `kind` restricted by a `CHECK` constraint to the `CompanyKind` values |
+| `party.members` | links between users and companies |
+| `party.member_permissions` | permissions of each `Restricted` member |

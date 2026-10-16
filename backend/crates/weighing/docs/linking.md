@@ -1,0 +1,107 @@
+# weighing: linking scale codes to the system
+
+## Linking scale codes to the system
+
+Each scale identifies participants, products, and discounts by its own code (`external_id`) and sends a name that can change and can be duplicated. The same person can have two registrations in the scale, such as "Marco" with code 15 and "Marco Antonio" with code 87.
+
+1. When a ticket is registered, each participant is looked up among its scale's participant aliases by `(partner_type, external_id)`, the product among its scale's product aliases by `external_id`, and each discount among its scale's discount aliases by `external_id`. If there is none, a new alias is created. If it exists and the ticket brings a different name, the alias takes the new name; a ticket without a name leaves it as it is. This must be safe under concurrent requests: unique index plus `INSERT ... ON CONFLICT`, then read the alias.
+2. Each registration in a scale is one alias. Two registrations of the same person ("Marco" and "Marco Antonio") are two aliases: the user links both to the same partner, and from then on their tickets come together when filtering by that partner. Products work the same way: two scale codes for the same product ("MILHO" and "MILHO EM GRAO") are two product aliases, both linked to the same `inventory` product.
+3. Aliases belong to one scale, because each scale has its own registries: code 15 in one scale and code 15 in another are different aliases. The same person in two scales means two aliases, both linked to the same partner.
+4. Participant aliases are also per partner type, because a scale's codes can repeat between its registries (code 15 can be a customer and also a different driver). If the same person appears under two types, both aliases are linked to the same partner.
+5. Linking or unlinking takes effect immediately in every search and filter, for past and future tickets (for the stock, see `docs/stock.md`). Linking never changes a ticket: it keeps the names as they came (only a correction changes a ticket; see `docs/corrections.md`).
+6. Discount aliases have nothing to link to. They exist so that every discount kind the scale uses is known to the system, and so that discounts can be totaled by kind.
+7. `normalized_name` exists only for searching, so that "marco antonio" finds "MARCO ANTÔNIO": lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation removed, spaces trimmed and collapsed. An alias list's search also matches the code (`external_id`), normalized the same way, so a code the scale sent without a name is found by typing it ("prd087" finds "PRD-087").
+8. `weighing` stores only the `partner_id` and the `product_id`, and never reads `party`'s or `inventory`'s tables. It checks them through its ports (see `docs/integration.md`); the frontend gets names and lists from `party`'s and `inventory`'s APIs.
+
+## Entities
+
+### ParticipantAlias
+
+A participant as registered in one scale's software, identified by that scale's code for one partner type.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| scale_id | `Uuid` | the scale whose registry this code belongs to |
+| partner_type | `PartnerType` (shared_kernel) | |
+| external_id | `String` | the participant's code in the scale; unique together with `scale_id` and `partner_type` |
+| name | `Option<String>` | the latest name received for this code; `None` until a ticket brings one, and a ticket without a name never erases it |
+| normalized_name | `String` | used only for searching (see Linking) |
+| partner_id | `Option<Uuid>` | the `party` partner this alias is linked to; `None` while unlinked |
+| own_stock | `bool` | only for a `Producer` alias: linked to the company itself, for tickets of the company's own grain (e.g., its sales); never together with `partner_id` |
+| created_at | `DateTime<Utc>` | set in `new` |
+
+### ProductAlias
+
+A product as registered in one scale's software, identified by that scale's code. It is linked to a product of the `inventory` module.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| scale_id | `Uuid` | the scale whose registry this code belongs to |
+| external_id | `String` | the product's code in the scale; unique within the scale |
+| name | `Option<String>` | the latest name received for this code; `None` until a ticket brings one, and a ticket without a name never erases it |
+| normalized_name | `String` | used only for searching (see Linking) |
+| product_id | `Option<Uuid>` | the `inventory` product this alias is linked to; `None` while unlinked |
+| created_at | `DateTime<Utc>` | set in `new` |
+
+### DiscountAlias
+
+A discount kind as registered in one scale's software (moisture, impurity, shrinkage, damaged grains, and any other the scale uses), identified by that scale's code. Discount kinds are not a fixed list: a new kind appears in the system the first time the scale sends it, with no code change.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| scale_id | `Uuid` | the scale whose registry this code belongs to |
+| external_id | `String` | the discount's code in the scale; unique within the scale |
+| name | `Option<String>` | the latest name received for this code; `None` until a ticket brings one, and a ticket without a name never erases it |
+| normalized_name | `String` | used only for searching (see Linking) |
+| created_at | `DateTime<Utc>` | set in `new` |
+
+## Usecases
+
+### ParticipantAlias
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| get / list | owner or `participant_alias:read` | `list` filters: `scale_id`, `partner_type`, linked or unlinked (`own_stock` counts as linked), `partner_id`, and a search by name or code |
+| update | owner or `participant_alias:update` | links the alias to a partner (sets `partner_id`; the partner must exist in the company, checked with `PartnerDirectory`), or a `Producer` alias to the company's own stock (sets `own_stock`), or unlinks it; nothing else changes |
+| register / remove / purge | — | not exposed: aliases are created by ticket `register` and deleted only with their scale or company |
+
+### ProductAlias
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| get / list | owner or `product_alias:read` | `list` filters: `scale_id`, linked or unlinked, `product_id`, and a search by name or code |
+| update | owner or `product_alias:update` | links the alias to an `inventory` product (sets `product_id`) or unlinks it (sets `None`); nothing else changes. The product is checked with `ProductCatalog`: it must exist in the company (`NotFound`) and be measured in kilograms (`DomainError::Rule` with code `product_not_in_kilograms`), because tickets weigh in kilograms |
+| register / remove / purge | — | not exposed: aliases are created by ticket `register` and deleted only with their scale or company |
+
+### DiscountAlias
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| get / list | owner or `discount_alias:read` | `list` filters: `scale_id` and a search by name or code |
+| register / update / remove / purge | — | not exposed: aliases are created by ticket `register` and deleted only with their scale or company |
+
+## Routes
+
+- `PATCH /participant-aliases/{id}` takes `{ partner_id }` (a partner), `{ own_stock: true }` (a producer to the company's own stock), or `{ partner_id: null, own_stock: false }` (unlink); a field left out keeps its side of the link. `PATCH /product-aliases/{id}` takes `{ product_id }` or `{ product_id: null }`.
+- Scales are listed by `name, id`; aliases newest first (`created_at DESC, id DESC`), with `linked` (`own_stock` counts as linked) and a `search` by part of the name or of the code (`external_id`), without accents, capitals, or punctuation (see Linking).
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `own_stock_not_producer` | 422 | Só um produtor pode ser vinculado ao estoque da companhia. | participant alias `update` to the own stock on an alias that isn't a `Producer` |
+| `product_not_in_kilograms` | 422 | Só um produto medido em quilos pode ser vinculado, porque a balança pesa em quilos. | product alias `update` to a product not measured in kilograms |
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `weighing.participant_aliases` | participants as registered in each scale; unique `(scale_id, partner_type, external_id)` |
+| `weighing.product_aliases` | products as registered in each scale; unique `(scale_id, external_id)` |
+| `weighing.discount_aliases` | discount kinds as registered in each scale; unique `(scale_id, external_id)` |

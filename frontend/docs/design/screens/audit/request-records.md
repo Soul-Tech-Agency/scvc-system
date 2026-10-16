@@ -2,7 +2,7 @@
 
 **Route:** `/auditoria/requisicoes` · **Layout:** App · **Users:** the owner and the manager who need to know who opened or sent what, including people and programs that only looked; read-only for everyone · **Permission to open:** owner or `request_record:read`
 
-Rules: `backend/crates/audit/CLAUDE.md` (RequestRecord, Records are never edited or deleted, Anonymization, Usecases: get / list), `backend/app/CLAUDE.md` (RequestHandled). Patterns: `design-system.md` 6.1, 6.2 (period), 6.6, 7.4 (seconds), 8, 9.
+Rules: `backend/crates/audit/CLAUDE.md` (RequestRecord, Records are never edited or deleted, Anonymization, Usecases: get / list), `backend/app/docs/middleware.md` (RequestHandled). Patterns: `design-system.md` 6.1, 6.2 (period), 6.6, 7.4 (seconds), 8, 9.
 
 ## Purpose
 

@@ -1,0 +1,60 @@
+# Data export (feature `export`)
+
+What every module's `export_company` query needs to hand its files to `data_export`, written in the Format of `crates/data_export/docs/contents-and-format.md`.
+
+```rust
+pub struct ExportEntry {
+    path: String,
+    bytes: Vec<u8>,
+}
+
+impl ExportEntry {
+    pub fn new(path: impl Into<String>, bytes: Vec<u8>) -> Result<Self, DomainError>;
+    pub fn path(&self) -> &str;
+    pub fn bytes(&self) -> &[u8];
+    pub fn into_parts(self) -> (String, Vec<u8>);
+}
+
+pub struct CsvField<'a>(Cow<'a, str>);
+
+impl<'a> CsvField<'a> {
+    pub fn empty() -> Self;
+    pub fn text(value: impl Into<Cow<'a, str>>) -> Self;
+    pub fn uuid(value: Uuid) -> Self;
+    pub fn integer(value: i64) -> Self;
+    pub fn money(cents: i64) -> Self;
+    pub fn quantity(value: i64, decimals: u8) -> Self;
+    pub fn decimal(value: Decimal) -> Self;
+    pub fn date(value: NaiveDate) -> Self;
+    pub fn date_time(value: DateTime<Utc>) -> Self;
+    pub fn date_time_seconds(value: DateTime<Utc>) -> Self;
+    pub fn boolean(value: bool) -> Self;
+    pub fn as_str(&self) -> &str;
+}
+
+pub struct CsvWriter<const N: usize> { .. }
+
+impl<const N: usize> CsvWriter<N> {
+    pub fn new(header: [&str; N]) -> Self;
+    pub fn row(&mut self, fields: [CsvField<'_>; N]);
+    pub fn finish(self, path: impl Into<String>) -> Result<ExportEntry, DomainError>;
+}
+```
+
+- `ExportEntry` is one file inside the .zip: its path, with the module's folder (`balanca/tickets.csv`, `fiscal/notas/emitidas/<access_key>.xml`), and its bytes. The path is relative, with `/` between folders; an empty path, a leading `/`, an empty, `.`, or `..` segment, a `\`, a `:`, or a control character is `DomainError::Invalid` on `path` ("O caminho do arquivo da exportação é inválido."). Its `Debug` shows the path and the size, never the bytes. Files that aren't CSV (the notes' XML and PDF) go into an `ExportEntry` exactly as stored.
+- `CsvWriter::new` writes the UTF-8 BOM and the header line (in pt-BR); each `row` takes exactly one field per column, checked by the compiler, and a writer needs at least one column. Fields are separated by `;` and each line ends with CRLF (RFC 4180). A value with `;`, `"`, CR, or LF is quoted with `"`, doubling its `"`; the header is quoted the same way. In a file of one column, an empty value is written as `""`, so its row isn't read as a blank line.
+- `CsvField` turns each value into its text. Only `text` is guarded against formulas: the other constructors write numbers, dates, ids, and fixed words, never guarded (a negative amount stays `-0,50`).
+
+| Constructor | For | Example |
+|---|---|---|
+| `empty()`, `CsvField::default()` | no value; an `Option` is `value.map(CsvField::uuid).unwrap_or_default()` | (an empty field) |
+| `text` | text as stored, and enum values already turned into the pt-BR words users read (`Entrada`, `Saída`, `A prazo`); a value that starts with `=`, `+`, `-`, `@`, a tab, or a carriage return gets a `'` in front, so a spreadsheet never runs it as a formula (OWASP CSV injection) | `Saída`, `'=SOMA(A1)` |
+| `uuid` | ids and the ids they point to, lowercase with hyphens | `0192f1c2-7a3b-7c4d-8e5f-60718293a4b5` |
+| `integer` | counts and whole numbers (weights in whole kilograms) | `18000` |
+| `money` | money kept in cents: reais with two decimals after a comma, no thousands separator | `1234,56`, `-0,50` |
+| `quantity(value, decimals)` | an integer kept in the smallest unit, shown in the product's unit: `decimals` is 3 for grams to kg and milliliters to L, 0 for units; trailing zeros are dropped | `18000,5`, `18000`, `0,001` |
+| `decimal` | percentages and measured values kept as `rust_decimal`, with a comma and no trailing zeros | `3,125`, `18` |
+| `date` | a business date (`NaiveDate`) | `07/03/2026` |
+| `date_time` | a time, in Brasília (`America/Sao_Paulo`) | `15/10/2026 10:05` |
+| `date_time_seconds` | a time with its seconds, in Brasília, where the seconds matter (audit's `occurred_at`) | `15/10/2026 10:05:59` |
+| `boolean` | yes or no, as users read it | `Sim`, `Não` |

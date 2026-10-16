@@ -2,7 +2,7 @@
 
 **Route:** `/balanca/codigos/produtos` · **Layout:** App · **Users:** the office clerk, the owner or manager (sets up a new scale); read-only for anyone with only `product_alias:read` · **Permission to open:** owner or `product_alias:read`; linking needs `product_alias:update` · **Company kind:** grain merchant only
 
-Rules: `backend/crates/weighing/CLAUDE.md` (ProductAlias, Stock, Usecases: ProductAlias get / list / update, Linking scale codes to the system, Ports: `ProductCatalog`), `backend/crates/inventory/CLAUDE.md` (Product, MeasurementUnit). Routes: the module's Routes section and its `utoipa` annotations (`backend/crates/weighing/src/infra/http/product_alias.rs`). Patterns: `design-system.md` 3.5 (`SectionNav`), 6.1, 6.2, 6.6, 6.9, 6.12, 7.10, 8. The dialog that links is `link-alias-dialog.md`. The page follows `participant-aliases.md`; what differs is written here.
+Rules: `backend/crates/weighing/docs/linking.md` (ProductAlias, Usecases: ProductAlias get / list / update, Linking scale codes to the system), `backend/crates/weighing/docs/stock.md` (Stock), `backend/crates/weighing/docs/integration.md` (Ports: `ProductCatalog`), `backend/crates/inventory/docs/products-and-harvests.md` (Product, MeasurementUnit). Routes: the module's Routes section and its `utoipa` annotations (`backend/crates/weighing/src/infra/http/product_alias.rs`). Patterns: `design-system.md` 3.5 (`SectionNav`), 6.1, 6.2, 6.6, 6.9, 6.12, 7.10, 8. The dialog that links is `link-alias-dialog.md`. The page follows `participant-aliases.md`; what differs is written here.
 
 ## Purpose
 

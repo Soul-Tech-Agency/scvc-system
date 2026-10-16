@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/contratos` · **Layout:** App · **Users:** the grain buyer and the office clerk (what was agreed, what is missing), the owner or manager (what is covered and what the margin is); read-only for anyone with only `contract:read` · **Permission to open:** owner or `contract:read`; the actions need `contract:create`, `contract:update`, `contract:delete`, `fixation:create`, `purchase:create`, `contract_link:create` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Contract, Fixation, ContractLink, Contract, Fixation, and ContractLink usecases), `docs/product/features/contract-payment-modalities.md`, `backend/crates/finance/docs/stock-and-pricing.md` (Pricing, Titles). Contract: `src/infra/http/contract.rs` (`finance_contract_*`). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.9 (contracts), 6.12, 7.1, 7.2, 7.12, 8.
+Rules: `backend/crates/finance/docs/contracts.md` (Contract, Fixation, ContractLink, Contract, Fixation, and ContractLink usecases), `docs/product/features/contract-payment-modalities.md`, `backend/crates/finance/docs/stock-and-pricing.md` (Pricing, Titles). Contract: `src/infra/http/contract.rs` (`finance_contract_*`). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.9 (contracts), 6.12, 7.1, 7.2, 7.12, 8.
 
 ## Purpose
 

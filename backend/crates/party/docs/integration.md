@@ -1,0 +1,60 @@
+# party: integration
+
+## Concurrency
+
+- There is no `MemberRepository` for writes. Members are saved by the `CompanyRepository`, together with the company.
+- Operations that change members (add, change role, remove, purge) load the `Company` with its members, apply the change through the entity's methods, which enforce the owner rule, and save with version control (see Concurrency in `backend/docs/database.md`).
+- Removing or purging a user checks all of the user's companies before writing anything, and writes everything in a single transaction.
+
+## Public queries
+
+Read-only queries this module offers to other modules and to `app` (see Queries between modules in `backend/docs/events-and-queries.md`).
+
+| Query | Returns | Used by |
+|---|---|---|
+| `find_partners(company_id, ids)` | `Vec<PartnerSummary>` (`id`, `name`, `types`) of the partners that exist and are not removed | `weighing`, `inventory`, and `finance`, through their `PartnerDirectory` ports |
+| `find_partner_details(company_id, ids)` | `Vec<PartnerDetails>` (`id`, `name`, `document`, `state_registration`, `address`) of the partners that exist and are not removed | `fiscal`, through its `PartnerDirectory` port |
+| `find_membership(company_id, user_id)` | the member's role and permissions and the company's `kind`, or `None` if the user is not a member or the company is removed | `app`, to build the `Actor`, and `inventory` and `weighing`, through their `MembershipDirectory` ports |
+| `find_member_contacts(company_id)` | `Vec<MemberContact>` (`user_id`, `name`, `email`, `phone`, `owner`) of the company's members, users not removed; empty if the company is removed | `notification`, through its `RecipientDirectory` port |
+| `find_companies(ids)` | `Vec<CompanySummary>` (`id`, `name`, `document`, `kind`) of the companies that exist and are not removed | `app`, for the kind of an integration key's company, and `inventory` and `fiscal`, through their `CompanyDirectory` ports |
+| `find_user_by_contact(contact)` | `Option<UserSummary>` (`id`, `email`, `phone`, `confirmed`) of a user that is not removed, found by e-mail or phone | `auth`, through its `UserDirectory` port |
+| `find_user_contacts(ids)` | `Vec<UserContact>` (`user_id`, `name`, `email`, `phone`) of the users that exist and are not removed | `notification`, through its `RecipientDirectory` port, for messages about a company already removed; `audit`, through its `ActorDirectory` port, for the users' names only |
+| `find_owner_contacts(company_id)` | `Vec<UserContact>` (`user_id`, `name`, `email`, `phone`) of the company's owners (memberships and users not removed), even when the company is removed | `notification`, through its `RecipientDirectory` port, to tell the owners of a removed company about its purge |
+| `find_company_document(company_id)` | `Option<Document>` of the company, removed or not; `None` once it is purged | `data_export`, for the .zip's name and `LEIA-ME.txt` |
+| `export_company(company_id)` | the company's files for its data export, in `companhia/`: `companhia.csv` (id, name, document, kind, created at, removed at), `membros.csv` (member id, user id, name, e-mail, phone, role, permissions, created at, removed at), and `parceiros.csv` (id, name, document, phone, types, state registration, the address in one column per field, created at, removed at), in the format of `crates/data_export/docs/contents-and-format.md`, read in one `REPEATABLE READ` transaction; removed members and partners are included with the date they were removed; documents, phones, and CEPs as the screens show them (CPF `000.000.000-00`, CNPJ `00.000.000/0000-00`, alphanumeric too; a Brazilian phone as `(14) 99999-9999` or `(14) 3333-2222`, a foreign one as stored, so it keeps the formula guard's `'` in front (`'+12025550123`); CEP `00000-000`), so a spreadsheet keeps their leading zeros; permissions as the screens show them ("Todas" for an owner, "Nenhuma", or "Parceiros: Ver, Criar; Tickets: Ver", with the code for a resource without a label); it reads a removed company | `data_export`, through its `CompanyDataSource` port |
+
+## Events
+
+**Publishes**
+
+| Event | When | Payload | Consumed by |
+|---|---|---|---|
+| `UserRegistered` | after user `register` | `user_id`, `email`, `phone`, `confirmation_channel` | `auth` (sends the sign-up code) |
+| `ContactChangeRequested` | after `request_contact_change` | `user_id`, `channel`, `destination` (the new contact) | `auth` (sends the code to the new contact) |
+| `UserRemoved` | after user `remove` | `user_id` | `auth` (ends sessions) |
+| `UserPurged` | after user `purge` and `purge_unconfirmed` | `user_id` | `auth` (deletes sessions and codes), `notification` (deletes deliveries), `audit` (anonymizes), and `data_export` (expires the user's exports) |
+| `MemberAdded` | after member `register` | `company_id`, `company_name`, `user_id` | `notification` (tells the person) |
+| `CompanyRemoved` | after company `remove`, and when a scheduled purge starts | `company_id` | `auth` (revokes the company's integration keys) |
+| `CompanyPurgeRequested` | after `request_purge` | `purge_request_id`, `company_id`, `user_id`, `channel`, `destination` (the owner's e-mail or phone) | `auth` (sends the confirmation code) |
+| `CompanyPurgeScheduled` | after `confirm_purge` | `company_id`, `company_name`, `requested_by`, `purge_at` | `notification` (tells the owners) |
+| `CompanyPurgeCanceled` | after `cancel_purge` of a scheduled request, or when `start_scheduled_purges` cancels it | `company_id`, `company_name`, `canceled_by: Option<Uuid>` | `notification` (tells the owners) |
+| `CompanyExportRequested` | when a scheduled purge starts | `purge_request_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>` | `data_export` (builds the .zip) |
+| `CompanyPurged` | after company `purge` | `company_id` | `weighing`, `inventory`, `finance`, `fiscal`, and `auth` (purge the company's data) and `audit` (clears the company's change records) |
+| `PartnerPurged` | after partner `purge` | `partner_id`, `company_id` | `weighing` (unlinks aliases) and `audit` (anonymizes) |
+
+**Consumes**
+
+| Event | Source module | What it does |
+|---|---|---|
+| `UserConfirmed` | `auth` | sets the user's `confirmed_at` |
+| `ContactChangeConfirmed` | `auth` | applies the pending contact change (see Contact change in `docs/users.md`) |
+| `CompanyPurgeConfirmed` | `auth` | schedules the purge (see `docs/company-purge.md`) |
+| `CompanyExportReady` | `data_export` | purges the company (see `docs/company-purge.md`) |
+
+## Tables
+
+All tables live in the `party` schema (see Migrations in `backend/docs/database.md`) and follow Table design in `backend/docs/database.md`.
+
+| Table | Description |
+|---|---|
+| `party.inbox` | events already processed (see Events in `backend/docs/events-and-queries.md`) |

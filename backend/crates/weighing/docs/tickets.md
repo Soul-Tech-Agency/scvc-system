@@ -1,0 +1,115 @@
+# weighing: tickets
+
+## Ticket
+
+Aggregate: loaded and saved together with its product, participants, discounts, corrections, and stock state. What the scale sent changes only through a user's correction (see `docs/corrections.md`); the stock fields (`stock_status` to `alerted_at`) change as the ticket goes to the stock, and are kept in their own table (see `docs/stock.md`).
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| scale_id | `Uuid` | the `Scale` that weighed it |
+| external_id | `String` | required; the ticket's internal id in the scale; unique within the scale, including removed tickets (see `docs/scales-and-import.md`) |
+| scale_code | `String` | required; the ticket code given to the producer |
+| direction | `Direction` | required |
+| tare_weight_kg | `i32` | required; greater than 0 |
+| gross_weight_kg | `i32` | required; greater than or equal to `tare_weight_kg` |
+| first_weighing_at | `DateTime<Utc>` | required; when the first weighing happened |
+| second_weighing_at | `DateTime<Utc>` | required; when the second weighing happened; not before `first_weighing_at` |
+| tractor_plate | `Option<Plate>` | |
+| trailer_plates | `Vec<Plate>` | in the order they came; can be empty |
+| product | `Option<TicketProduct>` | |
+| participants | `Vec<Participant>` | at most one per partner type |
+| discounts | `Vec<Discount>` | at most one per discount alias; their total `weight_kg` cannot exceed `net_weight_kg` |
+| third_party | `bool` | a pesagem avulsa, which never moves the stock (see `docs/stock.md`); sent by the automation, `false` when absent; a user can change it (see `docs/corrections.md`) |
+| sent_fingerprint | `String` | SHA-256 (hex) of the ticket's data as the scale sent it the first time, after normalization: every field `register` receives, in a fixed order; set in `new`, never changed; compared with a resend's (see `docs/scales-and-import.md`) |
+| corrections | `Vec<TicketCorrection>` | every correction, oldest first (see `docs/corrections.md`); a ticket with at least one is "Corrigido" |
+| stock_status | `StockStatus` | see `docs/stock.md` |
+| stock_movement_id | `Option<Uuid>` | the `inventory` movement, once `Posted` |
+| stock_rejection | `Option<String>` | the code of `inventory`'s last refusal (see `docs/stock.md`) |
+| harvest_id | `Option<Uuid>` | the harvest a user chose for the ticket's stock (see `docs/stock.md`); `None` = `inventory` picks it |
+| alerted_at | `Option<DateTime<Utc>>` | when the last alert about this ticket went out (see `docs/stock.md`) |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+
+Computed, never received from outside:
+- `net_weight_kg()` = `gross_weight_kg - tare_weight_kg`
+- `final_weight_kg()` = `net_weight_kg` minus the sum of the discounts' `weight_kg`
+
+The scale calculates the discounts. `weighing` stores them as received and never recalculates them.
+
+### TicketProduct
+
+The ticket's product. Exists only inside a `Ticket`.
+
+| Field | Type | Rules |
+|---|---|---|
+| name | `Option<String>` | exactly as it came on this ticket (`None` when the scale sent the code without a name), or the alias's name when a correction chose the alias |
+| alias_id | `Uuid` | the product alias for the scale's product code (see `docs/linking.md`) |
+
+### Participant
+
+A person or company that took part in the ticket. Exists only inside a `Ticket`.
+
+| Field | Type | Rules |
+|---|---|---|
+| partner_type | `PartnerType` (shared_kernel) | the participant's role in this ticket |
+| name | `Option<String>` | exactly as it came on this ticket (`None` when the scale sent the code without a name), or the alias's name when a correction chose the alias |
+| alias_id | `Uuid` | the participant alias for the scale's participant code (see `docs/linking.md`) |
+
+### Discount
+
+A discount the scale applied to the ticket. Exists only inside a `Ticket`.
+
+| Field | Type | Rules |
+|---|---|---|
+| name | `Option<String>` | exactly as it came on this ticket (`None` when the scale sent the code without a name) |
+| alias_id | `Uuid` | the discount alias for the scale's discount code (see `docs/linking.md`) |
+| measured_value | `Option<Decimal>` | the analysis result as the scale reports it (e.g., `18.0` for 18% moisture); greater than or equal to 0; `rust_decimal`, `NUMERIC(9,3)` in the database |
+| discount_percentage | `Option<Decimal>` | the discount rate applied; between 0 and 100; `NUMERIC(6,3)` in the database |
+| weight_kg | `i32` | required; greater than or equal to 0; the kilograms discounted |
+
+### Value objects
+
+- `Direction`: `Inbound` (entrada) or `Outbound` (saída). Stored as `inbound` / `outbound`.
+- `Plate`: a vehicle plate. Normalized to uppercase letters and digits only: every other character (spaces, hyphens, dots...) is dropped, and a plate left empty is absent. There is no country format check, because trucks from other Mercosur countries use other formats.
+- `StockStatus`: `Skipped`, `AwaitingLinks`, `Requested`, `Posted`, `Rejected`, `ReversalRequested`, or `Reverted` (see `docs/stock.md`). Stored as `skipped` / `awaiting_links` / `requested` / `posted` / `rejected` / `reversal_requested` / `reverted`.
+- `PartnerType` and `TicketStockKind`: from `shared_kernel`. `PartnerType` is stored as `customer`, `producer`, `carrier`, `grain_merchant`, or `driver`.
+
+## Usecases
+
+### Ticket
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | owner or `ticket:create` (in practice, the scale automation's key) | see `docs/scales-and-import.md` and `docs/stock.md`; resolves the product, each participant, and each discount to the scale's aliases (see `docs/linking.md`) in the same transaction |
+| get / list | owner or `ticket:read` | `list` is ordered by `second_weighing_at DESC, id DESC`; filters: `scale_id`, a period by `second_weighing_at`, `scale_code`, `direction`, `third_party`, `corrected`, `stock_status`, `product_alias_id`, `participant_alias_id`, `product_id` (tickets whose product alias is linked to that `inventory` product), and `partner_id` (tickets where any participant's alias is linked to that partner, optionally only for one `partner_type`) |
+| repost | owner or `ticket:update` | `RepostTicketUseCase`; only for a `Rejected` or `Reverted` ticket (`DomainError::Rule` with code `ticket_not_repostable`); takes an optional `harvest_id`, which must be a harvest of the company (`HarvestCatalog`, `NotFound` otherwise); see `docs/stock.md` |
+| revert | owner or `ticket:update` | `RevertTicketUseCase`; only for a `Posted` ticket (`DomainError::Rule` with code `ticket_not_posted`); see `docs/stock.md` |
+| update | owner or `ticket:update`, users only | `UpdateTicketUseCase`; see `docs/corrections.md` |
+| remove | owner or `ticket:delete` | blocked while `Requested`, `Posted`, or `ReversalRequested` (`DomainError::Rule` with code `ticket_in_stock`) |
+| purge | owner only | same block as `remove`; frees the `external_id` |
+| request_stock | `System` only | `RequestTicketStockUseCase`, run every minute by `app` (see `docs/stock.md`) |
+| alert_awaiting | `System` only | `AlertAwaitingTicketsUseCase`, run every hour by `app` (see `docs/stock.md`) |
+| apply_stock_result | `System` only | `ApplyStockResultUseCase`, called by the `TicketStockPosted`, `TicketStockRejected`, `TicketStockReversed`, and `TicketStockReversalRejected` subscribers (see `docs/stock.md`) |
+
+## Routes
+
+- Responses embed the names the screens show as flat fields. A ticket carries `scale_name`, `scale_responsible_user_id`, and `scale_responsible_name`; its product, the alias's code (`external_id`) and the linked `product_id`, `product_name`, `product_category`, `product_subcategory`, and `product_unit` (so a member with only `ticket:read` sees them); each participant, the alias's `external_id`, `partner_id`, `partner_name`, and `own_stock`; each discount, the alias's `external_id`; `harvest_name`; `corrected`; and each correction's `user_name`. A scale carries `responsible_name` and `last_ticket_at` (when its latest ticket arrived, removed or not). Aliases carry `scale_name`, and `partner_name` or `product_name`; a product alias also carries `product_category`, `product_subcategory`, and `product_unit`. Names come through the ports, only for the active company: a partner, product, or harvest no longer found, or a user who is no longer a member, gives `null` (and so do the product's category, subcategory, and unit).
+- Weights are whole kilograms; `net_weight_kg`, `discount_weight_kg`, and `final_weight_kg` are computed. `measured_value` and `discount_percentage` are answered as decimal strings without trailing zeros (`"18"`, `"3.125"`).
+- `GET /tickets` takes the filters of the Usecases table, plus `from` and `to` (ISO 8601 with an offset, on `second_weighing_at`, both included) and `search`: part of the ticket code, of the scale's ticket id, of a plate (letters and digits), or of a participant's or the product's name, as it came on the ticket or as its code is named now (without accents or capitals). `scale_code` matches the whole code; `partner_type` needs `partner_id`. `GET /tickets/{id}` and the list return the same ticket, with its corrections oldest first.
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `ticket_in_stock` | 422 | Desfaça o lançamento do ticket no estoque antes de removê-lo. | ticket `remove` or `purge` while `Requested`, `Posted`, or `ReversalRequested` |
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `weighing.tickets` | what the scale sent, changed only by a user's correction, with `third_party`, `sent_fingerprint`, and the aggregate's `version` (see Concurrency in `backend/docs/database.md`); unique `(scale_id, external_id)` including removed tickets; index on `(company_id, scale_code)`; `trailer_plates` is a `TEXT[]` in the original order; `discount_weight_kg` holds the sum of the discounts; `net_weight_kg` and `final_weight_kg` are generated columns, for totals in SQL; `tractor_plate` and `deleted_at` are the only nullable columns |
+| `weighing.ticket_products` | the product of each ticket that has one, 1:1 (primary key `ticket_id`): `name` and `alias_id`; index on `alias_id` |
+| `weighing.ticket_participants` | participants of each ticket; primary key `(ticket_id, partner_type)` |
+| `weighing.ticket_discounts` | discounts of each ticket, with their `position` in the order they came; primary key `(ticket_id, alias_id)` |

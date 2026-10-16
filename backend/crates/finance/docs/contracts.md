@@ -1,0 +1,130 @@
+# Contracts, fixations, and contract links
+
+## Entities
+
+### Contract
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| kind | `ContractKind` | `Purchase` (with a producer) or `Sale` (with a buyer) |
+| partner_id | `Uuid` | must exist in the company (`PartnerDirectory`) |
+| product_id | `Uuid` | a `Grain` product of the company |
+| harvest_id | `Uuid` | required: every contract is for one harvest (e.g., 500 sacas of Soja 2025/26); an `inventory` harvest of the company (`HarvestCatalog`, `NotFound` otherwise) of the product's crop (`DomainError::Rule` with code `harvest_crop_mismatch`) |
+| quantity | `i64` | grams; greater than 0 |
+| pricing | `Pricing` | `Fixed(price_per_sack)`: the contract's price; or `ToBeFixed`: a purchase contract's purchases take the lousa in effect when each one is registered, plus `premium`; a sale contract's sales take the prices of its fixations (the buyer's, typed) |
+| premium | `Option<i64>` | only for a `ToBeFixed` purchase contract, where it is required: the adicional over the lousa, in cents per saca; greater than or equal to 0; default 0 |
+| payment_modality | `PaymentModality` | `Term` (a prazo), `OnFixation` (por fixação), or `OnDelivery` (sobre rodas); independent of the pricing, except that `OnFixation` needs `ToBeFixed` (`DomainError::Invalid` with field `payment_modality`). The due dates are in Titles in `docs/stock-and-pricing.md` |
+| payment_term_days | `Option<i32>` | greater than or equal to 0; for `Term`, the days after each purchase or sale (after each fixation, for a `ToBeFixed` sale contract), unless `payment_due_on` is set; for `OnFixation`, the days after each fixation (default 0); absent for `OnDelivery` |
+| payment_due_on | `Option<NaiveDate>` | only for `Term`: one due date for every purchase or sale (never before the purchase, sale, or fixation it pays); a `Term` contract has exactly one of `payment_term_days` and `payment_due_on` |
+| delivery_from | `NaiveDate` | start of the delivery period |
+| delivery_until | `NaiveDate` | end of the delivery period; not before `delivery_from` |
+| notes | `Option<String>` | |
+| closed_at | `Option<DateTime<Utc>>` | set by `close`; a closed contract takes no new allocations, fixations, or links |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+
+Computed in `get` and `list`: `delivered` (the quantity of the purchases or sales allocated to it that aren't `Canceled`: `Pending`, `Priced`, and `Reverted` ones count), `fixed` (for a sale contract, the sum of its fixations; for a purchase contract, the same as `delivered`, since each purchase is priced when registered), and, from its links, `covered`, `uncovered`, and the margin (see ContractLink).
+
+Only purchases and sales of the contract's harvest are allocated to it: one of another harvest, or sem safra, is `DomainError::Rule` with code `contract_harvest_mismatch` ("A safra da compra ou da venda não é a safra do contrato."). A sale whose grain left from another harvest is fixed in `inventory` or `weighing` (a ticket is reverted and reposted with the contract's harvest).
+
+### Fixation
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| contract_id | `Uuid` | an open sale contract with `ToBeFixed` pricing; a purchase contract has no fixations, because each of its purchases is priced when registered (`DomainError::Rule` with code `fixation_not_allowed`) |
+| quantity | `i64` | grams; greater than 0; the contract's fixations together can't exceed its quantity |
+| price_per_sack | `i64` | cents; greater than 0; the buyer's price, typed |
+| fixed_on | `NaiveDate` | not in the future |
+| created_at | `DateTime<Utc>` | set in `new` |
+
+A fixation generates one receivable from the buyer (a title with the fixation as origin), for the value of the sale items it prices, due by the contract's payment modality (see Titles in `docs/stock-and-pricing.md`).
+
+### ContractLink
+
+Which purchase contract covers which sale contract, and for how much: for planning and margin only. A link never moves stock or money, never allocates purchases or sales, and never creates or changes a title.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| sale_contract_id | `Uuid` | a sale contract of the company, open and not removed |
+| purchase_contract_id | `Uuid` | a purchase contract of the company, open and not removed, of the same product and the same harvest as the sale contract (`DomainError::Rule` with code `contracts_not_linkable`, "Só é possível ligar contratos abertos do mesmo produto e da mesma safra."); one link per pair |
+| quantity | `i64` | grams; greater than 0; a contract's links together never exceed its quantity, on either side (`DomainError::Rule` with code `link_exceeds_contract`, "A quantidade ligada passa do que o contrato ainda tem livre.") |
+| created_at | `DateTime<Utc>` | set in `new` |
+
+- A sale contract can be linked to several purchase contracts, and a purchase contract to several sale contracts.
+- Closing a contract keeps its links as history; removing a contract removes its links.
+- Computed in a contract's `get` and `list`:
+
+| Figure | pt-BR | How |
+|---|---|---|
+| `covered` | Coberto | the sum of its links' quantities |
+| `uncovered` | Descoberto (sem destino, for a purchase contract) | its quantity minus `covered` |
+| `average_linked_price` | Preço médio do outro lado | the linked contracts' prices, weighted by each link's quantity |
+| `margin_per_sack` | Margem por saca | the sale price minus the average purchase price |
+| `margin_total` | Margem total | the sum, over the links, of the value of the link's quantity at (sale price minus purchase price), with the money rules in Money, prices, and quantities (the module's `CLAUDE.md`) |
+| `margin_partial` | Parcial | true while a side's price isn't known for all of the linked quantity |
+
+- A contract's price for the margin: `Fixed`, its price; a `ToBeFixed` purchase contract, the average price of its purchases; a `ToBeFixed` sale contract, the average price of its fixations. While part of it isn't priced yet, the margin uses what is priced and is marked partial; with nothing priced on a side, there is no margin ("preço a fixar").
+- The margin is gross: no freight, drying, taxes, or the cost of the payment terms.
+- A `margin_total` too large to compute in a 64-bit integer of cents (only with absurd quantities, around 10^17 grams or more) is `null`, with `margin_per_sack` still shown; the quantities themselves are never refused for it.
+
+### Value objects
+
+- `ContractKind`: `Purchase` or `Sale`. Stored as `purchase` / `sale`.
+- `Pricing`: `Fixed(price_per_sack)` or `ToBeFixed`. Stored as two columns: `pricing` (`fixed` / `to_be_fixed`) and `price_per_sack` (`NULL` for `to_be_fixed`).
+- `PaymentModality`: `Term` (a prazo), `OnFixation` (por fixação), or `OnDelivery` (sobre rodas). Stored as `term` / `on_fixation` / `on_delivery`.
+
+## Usecases
+
+### Contract, Fixation, and ContractLink
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| contract register | owner or `contract:create` | see Contract; a non-`Grain` product is `DomainError::Rule` with code `product_not_grain` |
+| contract get / list | owner or `contract:read` | with the computed figures (see Contract and ContractLink); filters: `kind`, `partner_id`, `product_id`, `harvest_id`, `payment_modality`, open or closed |
+| contract update | owner or `contract:update` | the notes, the delivery period, and the payment term (`payment_term_days` or `payment_due_on`, for purchases and sales from then on); the quantity, if not below what is delivered, fixed, or linked; the pricing, the `premium`, the payment modality, and the harvest only before any allocation or fixation |
+| contract close | owner or `contract:update` | `CloseContractUseCase`: sets `closed_at` |
+| contract remove | owner or `contract:delete` | only without allocations and fixations; also removes its links |
+| fixation register | owner or `fixation:create` | see Fixation (`fixation_exceeds_contract`); then prices what waits for it and generates its receivable (see `docs/stock-and-pricing.md`). A purchase contract's fixation is a purchase register |
+| fixation get / list | owner or `fixation:read` | filter: `contract_id` |
+| fixation remove | owner or `fixation:delete` | only while no sale item uses it (`fixation_in_use`); a hard delete, with its receivable |
+| contract link register | owner or `contract_link:create` | see ContractLink |
+| contract link get / list | owner or `contract_link:read` | filters: `sale_contract_id`, `purchase_contract_id` |
+| contract link update | owner or `contract_link:update` | only the quantity, with the same limits |
+| contract link remove | owner or `contract_link:delete` | a hard delete |
+
+## Routes
+
+- A contract carries `status` (`open` or `closed`), its figures (`delivered`, `fixed`, `covered`, `uncovered`, `average_linked_price`, `margin_per_sack`, `margin_total`, `margin_partial`), `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations, rounded to the cent; `null` while nothing is priced), and `unpriced_delivered` (only for a sale contract a fixar: the delivered grams no fixation priced yet; `null` otherwise). `GET /contracts` takes `status=open|closed`. A link carries both contracts (partner, quantity, pricing, price, `effective_price`, `covered`, `uncovered`, `status`) and their product and harvest. A fixation carries `used_quantity`, `free_quantity`, and its receivable.
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `product_not_grain` | 422 | A lousa e os contratos são só para produtos da categoria Grão. | a board price, contract, or purchase of a product outside `Grain` |
+| `harvest_crop_mismatch` | 422 | A safra é de outra cultura, não da cultura do produto. | a contract or purchase with a harvest of another crop |
+| `contract_closed` | 422 | O contrato está encerrado e não recebe novas entregas, fixações ou ligações. | allocating a purchase or sale to, or fixing, a closed contract |
+| `contract_mismatch` | 422 | O contrato não é deste parceiro e deste produto, ou não é do tipo desta operação. | allocating a purchase or sale to a contract of another partner, product, or kind |
+| `contract_harvest_mismatch` | 422 | A safra da compra ou da venda não é a safra do contrato. | allocating a purchase or sale of another harvest, or sem safra |
+| `contract_in_use` | 422 | O contrato já tem compras, vendas ou fixações: o preço, o adicional, a modalidade de pagamento e a safra não mudam mais. / O contrato já tem compras, vendas ou fixações e não pode ser removido. | contract `update` of the terms, or `remove`, after an allocation or fixation |
+| `contract_linked` | 422 | A safra não pode mudar enquanto o contrato tem ligações com outros contratos. | contract `update` of the harvest while it has links |
+| `contract_quantity_below_used` | 422 | A quantidade não pode ficar abaixo do que já foi entregue, fixado ou ligado. | contract `update` of the quantity below what is delivered, fixed, or linked |
+| `fixation_not_allowed` | 422 | Num contrato de compra, cada fixação é uma compra: registre a compra pelo contrato. / Só contratos de venda a fixar recebem fixações. | fixation `register` on a purchase contract or a fixed sale contract |
+| `fixation_exceeds_contract` | 422 | As fixações passam da quantidade do contrato. | fixation `register` past the contract's quantity |
+| `fixation_in_use` | 422 | Esta fixação já precificou vendas e não pode ser apagada. | fixation `remove` while an item of a sale not canceled uses it |
+| `contracts_not_linkable` | 422 | Só é possível ligar contratos abertos do mesmo produto e da mesma safra. | contract link `register` of contracts that aren't an open sale and an open purchase contract of the same product and harvest |
+| `link_exceeds_contract` | 422 | A quantidade ligada passa do que o contrato ainda tem livre. | contract link `register` or `update` past a contract's quantity |
+| `contract_link_exists` | 409 | Esses contratos já estão ligados. Altere a quantidade da ligação. | contract link `register` of a pair already linked |
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `finance.contracts` | contracts; with `version`; `CHECK` constraints tying `price_per_sack` and `premium` to `pricing`, `on_fixation` to `to_be_fixed`, and `payment_term_days` and `payment_due_on` to `payment_modality` |
+| `finance.fixations` | fixations |
+| `finance.contract_links` | links between a sale contract and a purchase contract; unique `(sale_contract_id, purchase_contract_id)`; index on `purchase_contract_id` |

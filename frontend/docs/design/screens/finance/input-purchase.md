@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/compras-de-insumos/{id}` · **Layout:** App · **Users:** the office clerk (checks what was typed, undoes a mistake), the owner or manager · **Permission to open:** owner or `input_purchase:read`; the estorno needs `movement:create` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Input purchases, InputPurchase, InputPurchase usecases, Events), `backend/crates/inventory/CLAUDE.md` (Input purchases, Average cost, Reversing a movement). Contract: `src/infra/http/input_purchase.rs` (`finance_input_purchase_get`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.13, 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
+Rules: `backend/crates/finance/docs/input-purchases.md` (Input purchases, InputPurchase, InputPurchase usecases), `backend/crates/finance/docs/integration.md` (Events), `backend/crates/inventory/docs/tickets-and-purchases.md` (Input purchases), `backend/crates/inventory/docs/stock-balances.md` (Average cost), `backend/crates/inventory/docs/transfers-and-reversals.md` (Reversing a movement). Contract: `src/infra/http/input_purchase.rs` (`finance_input_purchase_get`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.13, 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
 
 ## Purpose
 

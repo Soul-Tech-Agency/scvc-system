@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/fretes` · **Layout:** App · **Users:** the office clerk (registers the freight of each trip), the owner or manager (what freight costs); read-only for anyone with only `freight:read` · **Permission to open:** owner or `freight:read`; the actions need `freight:create`, `freight:update`, `freight:delete` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Freight, Value objects: FreightTerms and FreightMethod, Freight usecases, Routes). Contract: `src/infra/http/freight.rs` (`finance_freight_*`). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.9 (finance), 7.1, 7.4, 8.
+Rules: `backend/crates/finance/docs/freights.md` (Freight, Value objects: FreightTerms and FreightMethod, Freight usecases), `backend/crates/finance/CLAUDE.md` (Routes). Contract: `src/infra/http/freight.rs` (`finance_freight_*`). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.9 (finance), 7.1, 7.4, 8.
 
 ## Purpose
 

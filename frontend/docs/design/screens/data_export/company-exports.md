@@ -2,7 +2,7 @@
 
 **Route:** `/companhias/exportacoes` · **Layout:** Bare (always, see `design-system.md` 3.7) · **Users:** the owner who asked for a company to be erased: the only person who can list and download its export · **Permission to open:** any logged-in person (the list is the user's own exports; there is no company and no permission) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/data_export/CLAUDE.md` (How an export works, Contents, Format, CompanyExport, Usecases: list and download, Errors). Contract: `src/infra/http/company_export.rs` (`data_export_company_export_list`, `data_export_company_export_download`). `backend/crates/notification/CLAUDE.md` (Templates `CompanyExportReady`). Feature: `docs/product/features/company-data-export.md` (AC-10, AC-12 to AC-14, AC-16). Patterns: `design-system.md` 3.7, 6.1, 6.6, 6.9 (purge and export), 6.13, 6.18, 7.4, 7.11, 9.
+Rules: `backend/crates/data_export/docs/building.md` (How an export works, CompanyExport), `backend/crates/data_export/docs/contents-and-format.md` (Contents, Format), `backend/crates/data_export/docs/downloads.md` (Usecases: list and download, Errors). Contract: `src/infra/http/company_export.rs` (`data_export_company_export_list`, `data_export_company_export_download`). `backend/crates/notification/CLAUDE.md` (Templates `CompanyExportReady`). Feature: `docs/product/features/company-data-export.md` (AC-10, AC-12 to AC-14, AC-16). Patterns: `design-system.md` 3.7, 6.1, 6.6, 6.9 (purge and export), 6.13, 6.18, 7.4, 7.11, 9.
 
 ## Purpose
 

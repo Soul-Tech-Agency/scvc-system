@@ -2,7 +2,7 @@
 
 **Route:** none of its own: the block "Notas fiscais" (`OperationInvoices`) on the pages of a sale, a purchase of grain, a purchase of supplies, and a freight, and the dialog `IssueInvoiceDialog` it opens from a sale · **Layout:** App · **Users:** the office clerk (issues the note of a sale, attaches a received one), the owner or manager · **Permission:** the block needs owner or `invoice:read`; "Emitir nota fiscal" and "Anexar nota" need owner or `invoice:create`; the page that hosts it needs the permission of its own record · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (Choosing a note's tax rule, Issuing a note for a sale, Homologation first, Usecases: invoice issue / retry / list, Routes, Errors). Contract: `src/infra/http/invoice.rs` (`fiscal_invoice_issue`, `fiscal_invoice_list`). Feature: `docs/product/features/tax-rules.md` (AC-5, AC-7: the user never picks the rule). Patterns: `design-system.md` 6.4, 6.9 (fiscal), 6.13, 8, 9.
+Rules: `backend/crates/fiscal/docs/tax-rules.md` (Choosing a note's tax rule), `backend/crates/fiscal/docs/issuing.md` (Issuing a note for a sale, Usecases: invoice issue / retry, Routes, Errors), `backend/crates/fiscal/docs/profile-and-certificate.md` (Homologation first), `backend/crates/fiscal/docs/invoices.md` (Usecases: invoice list). Contract: `src/infra/http/invoice.rs` (`fiscal_invoice_issue`, `fiscal_invoice_list`). Feature: `docs/product/features/tax-rules.md` (AC-5, AC-7: the user never picks the rule). Patterns: `design-system.md` 6.4, 6.9 (fiscal), 6.13, 8, 9.
 
 ## Purpose
 

@@ -1,0 +1,56 @@
+# weighing: integration with other modules
+
+## Ports
+
+Reads this module needs from other modules (see Queries between modules in `backend/docs/events-and-queries.md`).
+
+| Port | Methods | `app` implements it with |
+|---|---|---|
+| `PartnerDirectory` | `exists(company_id, partner_id)`, `names(company_id, ids)` | `party::find_partners` |
+| `ProductCatalog` | `find(company_id, ids)`: the `id`, `name`, `measured_in_kilograms`, `category`, `subcategory` (`None` when the product has none), and `unit` of the products that exist and aren't removed | `inventory::find_products` |
+| `MembershipDirectory` | `allows(company_id, user_id, permission)`: whether the user is the owner of that company, or a member with that permission; `names(company_id, user_ids)`: the names of those users who are members of that company | `party::find_membership`, `party::find_member_contacts` |
+| `HarvestCatalog` | `exists(company_id, harvest_id)`: whether the harvest exists in the company and isn't removed; `names(company_id, ids)`: the names of those that do | `inventory::find_harvests` |
+
+## Public queries
+
+| Query | Returns | Used by |
+|---|---|---|
+| `find_tickets(company_id, ids)` | `Vec<TicketSummary>` (`id`, `scale_code`, `direction` (`inbound` or `outbound`), `net_weight_kg`, `carrier_id`: the partner linked to the `Carrier` participant, if any, `tractor_plate`, `trailer_plates`, and `second_weighing_at`) of the tickets that exist and are not removed | `finance` and `fiscal`, through their `TicketDirectory` ports |
+| `export_company(company_id)` | the company's files for its data export, in `balanca/`: `balancas.csv`, `tickets.csv` (with `third_party`, the stock status, and whether it was corrected), `participantes_dos_tickets.csv`, `descontos_dos_tickets.csv`, `correcoes_dos_tickets.csv`, and `codigos_da_balanca.csv` (the participant, product, and discount aliases), in the format of `crates/data_export/docs/contents-and-format.md`; it reads a removed company; none for a company without scales. In `tickets.csv`, `stock_rejection` is written in short words: `insufficient_stock` "Saldo insuficiente", `product_not_found` "Produto não encontrado", `owner_not_found` "Dono não encontrado", `harvest_not_found` "Safra não encontrada", `invalid` "Dados inválidos", `product_unit_not_kilogram` "Produto não está em quilos", `movement_not_found` "Movimento não encontrado", and any other code as it came; in `correcoes_dos_tickets.csv`, `corrected_at` has its seconds (`dd/mm/aaaa HH:mm:ss`) | `data_export`, through its `CompanyDataSource` port |
+
+## Events
+
+**Publishes**
+
+| Event | When | Payload | Consumed by |
+|---|---|---|---|
+| `TicketStockRequested` | a ticket becomes `Requested` (`register`, `request_stock`, or `repost`) | `ticket_id`, `company_id`, `kind`, `product_id`, `owner_id`, `counterparty_id`, `harvest_id`, `quantity_grams`, `occurred_at` (see `docs/stock.md`) | `inventory` (records the entry or exit) |
+| `TicketStockReversalRequested` | after `revert` | `ticket_id`, `company_id`, `movement_id` | `inventory` (reverses the movement) |
+| `TicketsAwaitingStockDetected` | `alert_awaiting`, once per scale | `company_id`, `scale_id`, `scale_name`, `responsible_user_id`, `ticket_count` | `notification` (sends the alert) |
+
+**Consumes**
+
+| Event | Source module | What it does |
+|---|---|---|
+| `CompanyPurged` | `party` | purges all of the company's scales, tickets, and aliases (already in its data export) |
+| `PartnerPurged` | `party` | unlinks every participant alias linked to that partner (`partner_id` back to `None`) |
+| `ProductPurged` | `inventory` | unlinks every product alias linked to that product (`product_id` back to `None`) |
+| `TicketStockPosted` | `inventory` | `Requested` → `Posted`, keeping `movement_id` in `stock_movement_id` |
+| `TicketStockRejected` | `inventory` | `Requested` → `Rejected`, keeping `code` in `stock_rejection` |
+| `TicketStockReversed` | `inventory` | `ReversalRequested` → `Reverted`, clearing `stock_movement_id` |
+| `TicketStockReversalRejected` | `inventory` | `ReversalRequested` → `Posted`, keeping `code` in `stock_rejection` |
+
+## Audit
+
+Personal data in this module's audit records (see Audit in `backend/docs/gateways-and-audit.md`):
+
+- `personal_fields`: the plates (`/tractor_plate`, `/trailer_plates/0`...), the participants' names (`/participants/0/name`...), a participant alias's `/external_id` (a scale may use a CPF or CNPJ as the participant's code) and `/name`, and every free text a user writes (notes, descriptions, reasons). Today the only free text is each correction's `reason` (`/corrections/0/reason`...), in the records that carry a corrected ticket (`update`, `remove`, `purge`; a `register` record never has a correction); a free-text field added later to a ticket or a scale goes in `personal_fields` too.
+- `subject_ids`: every partner the record is about. A record that carries the whole ticket lists the partners linked to its participants' aliases at the time of the record, whatever their role (producer, customer, carrier, driver, grain merchant); `update` lists them before and after. A participant alias's `update` lists its partner before and after, and `weighing.partner_purged` the purged partner.
+- Deliberately not marked: the scale's name, the product and discount names and codes (labels, not free text); the stock records (`repost`, `revert`, `request_stock`, `apply_stock_result`), which hold only the stock state and have no `personal_fields` or `subject_ids`; and users (the correction's `user_id`, the scale's `responsible_user_id`), which are not in `subject_ids`.
+- A partner's purge anonymizes every personal field of each record that lists it in `subject_ids`, including the other participants' names and the plates of the same ticket (the `audit` module's design).
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `weighing.inbox` | events already processed (see Events in `backend/docs/events-and-queries.md`) |

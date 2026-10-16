@@ -2,7 +2,7 @@
 
 **Route:** `/balanca/codigos/participantes` · **Layout:** App · **Users:** the office clerk (links producers all day in the season), the owner or manager (sets up a new scale); read-only for anyone with only `participant_alias:read` · **Permission to open:** owner or `participant_alias:read`; linking needs `participant_alias:update` · **Company kind:** grain merchant only
 
-Rules: `backend/crates/weighing/CLAUDE.md` (ParticipantAlias, Stock, Usecases: ParticipantAlias get / list / update, Linking scale codes to the system). Routes: the module's Routes section and its `utoipa` annotations (`backend/crates/weighing/src/infra/http/participant_alias.rs`). Patterns: `design-system.md` 3.5 (`SectionNav`), 6.1, 6.2, 6.6, 6.9, 6.12, 7.10, 8. The dialog that links is `link-alias-dialog.md`.
+Rules: `backend/crates/weighing/docs/linking.md` (ParticipantAlias, Usecases: ParticipantAlias get / list / update, Linking scale codes to the system), `backend/crates/weighing/docs/stock.md` (Stock). Routes: the module's Routes section and its `utoipa` annotations (`backend/crates/weighing/src/infra/http/participant_alias.rs`). Patterns: `design-system.md` 3.5 (`SectionNav`), 6.1, 6.2, 6.6, 6.9, 6.12, 7.10, 8. The dialog that links is `link-alias-dialog.md`.
 
 ## Purpose
 

@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/produtos` · **Layout:** App · **Users:** the owner and whoever prepares the products for invoicing (the clerk who registers products, the accountant's contact); read-only for anyone with only `product_tax:read` · **Permission to open:** owner or `product_tax:read`; "Editar dados fiscais" needs `product_tax:update`; listing the products that still have no NCM needs `product:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/CLAUDE.md` (ProductTax, Issuing a note for a sale: `product_without_ncm`, Usecases: product tax get / list / update, Routes). Contract: `src/infra/http/product_tax.rs` (`fiscal_product_tax_list`, `fiscal_product_tax_get`, `fiscal_product_tax_update`) and `inventory_product_list`. Patterns: `design-system.md` 6.1, 6.2, 6.4, 6.9 (fiscal), 7.11, 8.
+Rules: `backend/crates/fiscal/docs/tax-rules.md` (ProductTax, Usecases: product tax get / list / update, Routes), `backend/crates/fiscal/docs/issuing.md` (Issuing a note for a sale: `product_without_ncm`). Contract: `src/infra/http/product_tax.rs` (`fiscal_product_tax_list`, `fiscal_product_tax_get`, `fiscal_product_tax_update`) and `inventory_product_list`. Patterns: `design-system.md` 6.1, 6.2, 6.4, 6.9 (fiscal), 7.11, 8.
 
 ## Purpose
 

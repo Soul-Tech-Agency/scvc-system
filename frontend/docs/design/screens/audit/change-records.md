@@ -2,7 +2,7 @@
 
 **Route:** `/auditoria/alteracoes` · **Layout:** App · **Users:** the owner and the manager who need to know who changed what; read-only for everyone · **Permission to open:** owner or `change_record:read`
 
-Rules: `backend/crates/audit/CLAUDE.md` (ChangeRecord, Records are never edited or deleted, Anonymization, Usecases: get / list, Retention), `backend/CLAUDE.md` (Audit). Patterns: `design-system.md` 6.1, 6.2 (period), 6.6, 7.4 (seconds), 8, 9.
+Rules: `backend/crates/audit/CLAUDE.md` (ChangeRecord, Records are never edited or deleted, Anonymization, Usecases: get / list, Retention), `backend/docs/gateways-and-audit.md` (Audit). Patterns: `design-system.md` 6.1, 6.2 (period), 6.6, 7.4 (seconds), 8, 9.
 
 ## Purpose
 
