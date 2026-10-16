@@ -1,0 +1,249 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useFormContext, useWatch } from "react-hook-form";
+
+import { FormField } from "@/components/shared/form-field";
+import { MoneyInput } from "@/components/shared/money-input";
+import { Button } from "@/components/ui/button";
+import { useCan } from "@/lib/account/active-company-context";
+import { formatMoney } from "@/lib/formatters";
+
+import { contractQueryOptions, type Contract } from "../api/contracts";
+import { isPricing } from "../lib/contracts";
+import { sacksText } from "../lib/commercial";
+import { productBoardPricesPath } from "../lib/paths";
+import { needsBoardPrice, type PurchasePriceInput, type PurchasePricing } from "../schemas/purchase-schema";
+import { BoardPriceDialog } from "./board-price-dialog";
+import { BOARD_PRICE_SELECT_TEXTS, BoardPriceSelect } from "./board-price-select";
+import { ContractSelect, toDeliverOf } from "./contract-select";
+import { RadioField } from "./radio-field";
+import { TextLink } from "./text-link";
+
+export const PURCHASE_PRICE_TEXTS = {
+  pricing: "Preço",
+  spot: "Pela lousa do dia",
+  contract: "Por um contrato",
+  later: "Definir depois",
+  boardPrice: "Lousa usada",
+  premium: "Adicional por saca",
+  perSack: "por saca",
+  contractField: "Contrato",
+  oneHarvest: "Contratos são de uma safra. Escolha a safra da compra.",
+  oneHarvestDialog: "Contratos são de uma safra, e esta compra não tem safra.",
+  otherBoardPrice: "Escolha outra lousa.",
+  spotShown: "Campos da lousa mostrados",
+  contractShown: "Campos do contrato mostrados",
+  priceHidden: "Campos do preço ocultos",
+};
+
+export function contractPriceLine(contract: Pick<Contract, "pricing" | "price_per_sack" | "premium" | "quantity" | "delivered">): string {
+  if (contract.pricing === "fixed") return `Preço do contrato: ${formatMoney(contract.price_per_sack)} / sc.`;
+  return `Falta entregar ${sacksText(toDeliverOf(contract))}. Adicional do contrato: ${formatMoney(contract.premium ?? 0)} / sc.`;
+}
+
+export function exceedsContractLine(remaining: number): string {
+  return `Esta compra passa do que falta no contrato: ${sacksText(remaining)}.`;
+}
+
+export function useChosenContract(id: string | null) {
+  const canRead = useCan("contract:read");
+  return useQuery({ ...contractQueryOptions(id ?? ""), enabled: canRead && id !== null, retry: false });
+}
+
+export function announcementFor(pricing: PurchasePricing | null): string {
+  if (pricing === "spot") return PURCHASE_PRICE_TEXTS.spotShown;
+  if (pricing === "contract") return PURCHASE_PRICE_TEXTS.contractShown;
+  return PURCHASE_PRICE_TEXTS.priceHidden;
+}
+
+export type PurchasePriceFieldsProps = {
+  producerId: string | null;
+  productId: string | null;
+  productName: string | null;
+  harvestId: string | null;
+  withoutHarvest: boolean;
+  date: string | null;
+  quantity: number | null;
+  allowLater: boolean;
+  insideDialog: boolean;
+  onPricingChange?: (pricing: PurchasePricing) => void;
+};
+
+export function PurchasePriceFields({
+  producerId,
+  productId,
+  productName,
+  harvestId,
+  withoutHarvest,
+  date,
+  quantity,
+  allowLater,
+  insideDialog,
+  onPricingChange,
+}: PurchasePriceFieldsProps) {
+  const form = useFormContext<PurchasePriceInput>();
+  const canPost = useCan("board_price:create");
+  const [posting, setPosting] = useState(false);
+  const pricing = useWatch({ control: form.control, name: "pricing" });
+  const contractId = useWatch({ control: form.control, name: "contract" });
+  const contractPricing = useWatch({ control: form.control, name: "contractPricing" });
+  const contract = useChosenContract(pricing === "contract" ? contractId : null);
+  const chosen = contract.data ?? null;
+
+  useEffect(() => {
+    if (!chosen) return;
+    const kind = isPricing(chosen.pricing) ? chosen.pricing : null;
+    if (form.getValues("contractPricing") !== kind) form.setValue("contractPricing", kind);
+    if (form.getValues("contractPrice") !== chosen.price_per_sack) form.setValue("contractPrice", chosen.price_per_sack);
+    if (form.getValues("contractPremium") !== chosen.premium) form.setValue("contractPremium", chosen.premium);
+  }, [chosen, form]);
+
+  const remaining = chosen ? toDeliverOf(chosen) : null;
+  const exceeds = remaining !== null && quantity !== null && quantity > remaining;
+  const boardPriceShown = needsBoardPrice({ pricing, contractPricing });
+
+  const postAction = (
+    <>
+      {insideDialog && productId ? (
+        <TextLink href={productBoardPricesPath(productId)}>{BOARD_PRICE_SELECT_TEXTS.post}</TextLink>
+      ) : (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setPosting(true)}
+          className="max-md:h-11"
+        >
+          {BOARD_PRICE_SELECT_TEXTS.post}
+        </Button>
+      )}
+    </>
+  );
+
+  return (
+    <>
+      <RadioField
+        control={form.control}
+        name="pricing"
+        legend={PURCHASE_PRICE_TEXTS.pricing}
+        options={[
+          { value: "spot", label: PURCHASE_PRICE_TEXTS.spot },
+          { value: "contract", label: PURCHASE_PRICE_TEXTS.contract, disabled: withoutHarvest },
+          ...(allowLater ? [{ value: "later", label: PURCHASE_PRICE_TEXTS.later }] : []),
+        ]}
+        note={
+          withoutHarvest
+            ? insideDialog
+              ? PURCHASE_PRICE_TEXTS.oneHarvestDialog
+              : PURCHASE_PRICE_TEXTS.oneHarvest
+            : undefined
+        }
+        onValueChange={(value) => {
+          if (value !== "spot" && value !== "contract" && value !== "later") return;
+          if (value !== "contract") {
+            form.setValue("contract", null);
+            form.setValue("contractPricing", null);
+            form.setValue("contractPrice", null);
+            form.setValue("contractPremium", null);
+          }
+          onPricingChange?.(value);
+        }}
+        className={allowLater ? "md:grid-cols-3" : "sm:grid-cols-2"}
+      />
+      {pricing === "contract" ? (
+        <FormField
+          control={form.control}
+          name="contract"
+          label={PURCHASE_PRICE_TEXTS.contractField}
+          note={
+            chosen ? (
+              <span className="flex flex-col gap-1">
+                <span className="tabular-nums">{contractPriceLine(chosen)}</span>
+                {exceeds && remaining !== null ? (
+                  <span className="tabular-nums">{exceedsContractLine(remaining)}</span>
+                ) : null}
+              </span>
+            ) : undefined
+          }
+          render={({ field, controlProps }) => (
+            <ContractSelect
+              {...controlProps}
+              ref={field.ref}
+              kind="purchase"
+              preselectOnly
+              partnerId={producerId}
+              productId={productId}
+              harvestId={harvestId}
+              value={field.value}
+              onChange={(next, picked) => {
+                field.onChange(next);
+                const kind = picked && isPricing(picked.pricing) ? picked.pricing : null;
+                form.setValue("contractPricing", kind);
+                form.setValue("contractPrice", picked?.price_per_sack ?? null);
+                form.setValue("contractPremium", picked?.premium ?? null);
+              }}
+              onBlur={field.onBlur}
+            />
+          )}
+        />
+      ) : null}
+      {boardPriceShown ? (
+        <FormField
+          control={form.control}
+          name="boardPrice"
+          label={PURCHASE_PRICE_TEXTS.boardPrice}
+          errorHint={(type) => {
+            if (type === "board_price_not_in_effect") return PURCHASE_PRICE_TEXTS.otherBoardPrice;
+            if (type === "board_price_missing" && canPost) return postAction;
+            return null;
+          }}
+          render={({ field, controlProps }) => (
+            <BoardPriceSelect
+              {...controlProps}
+              ref={field.ref}
+              productId={productId}
+              productName={productName}
+              date={date}
+              value={field.value}
+              postHref={insideDialog && productId ? productBoardPricesPath(productId) : undefined}
+              onChange={(next, entry) => {
+                field.onChange(next);
+                form.setValue("boardPricePrice", entry?.price_per_sack ?? null);
+              }}
+              onBlur={field.onBlur}
+            />
+          )}
+        />
+      ) : null}
+      {pricing === "spot" ? (
+        <FormField
+          control={form.control}
+          name="premium"
+          label={PURCHASE_PRICE_TEXTS.premium}
+          render={({ field, controlProps }) => (
+            <MoneyInput
+              {...controlProps}
+              ref={field.ref}
+              name={field.name}
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              suffix={PURCHASE_PRICE_TEXTS.perSack}
+              className="sm:max-w-60"
+            />
+          )}
+        />
+      ) : null}
+      {insideDialog ? null : (
+        <BoardPriceDialog
+          open={posting}
+          onOpenChange={setPosting}
+          productId={productId}
+          onPosted={() => form.clearErrors("boardPrice")}
+        />
+      )}
+    </>
+  );
+}

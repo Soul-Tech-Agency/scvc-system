@@ -1,0 +1,325 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import { notify } from "@/lib/notify";
+import { periodDateParams, todayInBrasilia } from "@/lib/period";
+import { errorBody } from "@/test/factories";
+import { setViewportWidth } from "@/test/match-media";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { restrictedTo } from "@/test/render";
+
+import {
+  ACCOUNT_ID,
+  CASH_ID,
+  aCashBox,
+  aCategory,
+  aTransaction,
+  anAccount,
+} from "../test/factories";
+import {
+  lastQuery,
+  renderPage,
+  serveAccounts,
+  serveCategories,
+  serveTransactions,
+} from "../test/helpers";
+import { TransactionsPage } from "./transactions-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+const fee = aTransaction();
+const deposit = aTransaction({
+  id: "01960000-0000-7000-8000-0000000000d2",
+  direction: "in",
+  amount: 230_000,
+  occurred_on: "2026-10-05",
+  description: "Depósito de venda no balcão",
+  category_id: "c2",
+  category_name: "Outras receitas",
+});
+const settlement = aTransaction({
+  id: "01960000-0000-7000-8000-0000000000d3",
+  amount: 1_098_000,
+  occurred_on: "2026-10-13",
+  description: "Pagamento Compra de Soja",
+  origin: "settlement",
+  origin_id: "s1",
+  category_id: "c3",
+  category_name: "Compra de grão",
+  title_id: "t1",
+});
+const transferOut = aTransaction({
+  id: "01960000-0000-7000-8000-0000000000d4",
+  amount: 500_000,
+  occurred_on: "2026-10-10",
+  description: "Transferência para o caixa",
+  origin: "transfer",
+  origin_id: "tr1",
+  category_id: null,
+  category_name: null,
+  counterpart_account_id: CASH_ID,
+  counterpart_account_name: "Caixa da balança",
+});
+
+const month = periodDateParams({ preset: "mes", from: null, to: null }, todayInBrasilia());
+
+function setup(rows = [settlement, transferOut, fee, deposit], accounts = [anAccount(), aCashBox()]) {
+  serveAccounts(accounts);
+  serveCategories([aCategory(), aCategory({ id: "c2", name: "Outras receitas", kind: "income" })]);
+  return serveTransactions(() => rows);
+}
+
+async function openMenu(description: string) {
+  await userEvent.click(await screen.findByRole("button", { name: `Ações do lançamento ${description}` }));
+  return screen.findByRole("menu");
+}
+
+describe("TransactionsPage", () => {
+  it("shows this month's extrato of every account, newest first", async () => {
+    const served = setup();
+    renderPage(<TransactionsPage />);
+
+    const table = await screen.findByRole("table", { name: "Lançamentos das contas" });
+    const query = lastQuery(served);
+    expect(query.get("from")).toBe(month.from);
+    expect(query.get("to")).toBe(month.to);
+    expect(query.get("page")).toBe("1");
+    expect(query.get("per_page")).toBe("20");
+    expect(query.has("account_id")).toBe(false);
+    expect(screen.getByText("4 lançamentos")).toBeInTheDocument();
+    const rows = within(table).getAllByRole("row");
+    expect(within(rows[0]).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+      "Data",
+      "Descrição",
+      "Conta",
+      "Entrada",
+      "Saída",
+      "Ações",
+    ]);
+    expect(within(rows[1]).getByRole("link", { name: "Baixa de conta a pagar" })).toHaveAttribute(
+      "href",
+      "/financeiro/contas-a-pagar/t1",
+    );
+    expect(within(rows[1]).getByText("não se aplica")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("R$ 10.980,00")).toBeInTheDocument();
+    expect(within(rows[2]).getByRole("link", { name: "Transferência para Caixa da balança" })).toHaveAttribute(
+      "href",
+      `/financeiro/lancamentos?conta=${CASH_ID}`,
+    );
+    expect(within(rows[3]).getByText("Manual · Outras despesas")).toBeInTheDocument();
+    expect(within(rows[4]).getByText("R$ 2.300,00")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Novo lançamento" })).toHaveAttribute(
+      "href",
+      "/financeiro/lancamentos/novo",
+    );
+    expect(screen.getByRole("link", { name: "Transferir" })).toHaveAttribute(
+      "href",
+      "/financeiro/lancamentos/novo?tipo=transferencia",
+    );
+  });
+
+  it("becomes the extrato of one account with its balance", async () => {
+    const served = setup([fee]);
+    renderPage(<TransactionsPage />, { searchParams: `?conta=${ACCOUNT_ID}` });
+
+    const table = await screen.findByRole("table");
+    expect(lastQuery(served).get("account_id")).toBe(ACCOUNT_ID);
+    expect(await screen.findByText(/Conta: Sicredi Principal · Saldo atual/)).toHaveTextContent(
+      "Conta: Sicredi Principal · Saldo atual R$ 120.000,00",
+    );
+    const headers = within(table).getAllByRole("columnheader").map((cell) => cell.textContent);
+    expect(headers).toContain("Saldo");
+    expect(within(table).getByText("R$ 119.962,00")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Novo lançamento" })).toHaveAttribute(
+      "href",
+      `/financeiro/lancamentos/novo?conta=${ACCOUNT_ID}`,
+    );
+  });
+
+  it("filters by direction and category, and by the whole history", async () => {
+    const served = setup([fee]);
+    const updates: URLSearchParams[] = [];
+    renderPage(<TransactionsPage />, {
+      searchParams: "?pagina=2",
+      onUrlUpdate: (event) => updates.push(event.searchParams),
+    });
+    await screen.findByRole("table");
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Sentido: Todos" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Saídas" }));
+    await waitFor(() => expect(lastQuery(served).get("direction")).toBe("out"));
+    expect(lastQuery(served).get("page")).toBe("1");
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Categoria: Todas" }));
+    expect(await screen.findByText("Despesas")).toBeInTheDocument();
+    expect(screen.getByText("Receitas")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("option", { name: "Energia" }));
+    await waitFor(() => expect(lastQuery(served).get("category_id")).toBe(aCategory().id));
+    expect(updates.at(-1)?.get("categoria")).toBe(aCategory().id);
+
+    await userEvent.click(screen.getByRole("button", { name: /Período/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Todo o período" }));
+    await waitFor(() => expect(lastQuery(served).has("from")).toBe(false));
+    expect(lastQuery(served).has("to")).toBe(false);
+  });
+
+  it("hides the account filter and the transfer when the company has one account", async () => {
+    setup([fee], [anAccount()]);
+    renderPage(<TransactionsPage />);
+    await screen.findByRole("table");
+    expect(screen.queryByRole("combobox", { name: /^Conta:/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Transferir" })).not.toBeInTheDocument();
+  });
+
+  it("says which picker the member may not read and keeps the others", async () => {
+    serveTransactions(() => [fee]);
+    serveCategories([aCategory()]);
+    renderPage(<TransactionsPage />, {
+      membership: restrictedTo("transaction:read", "category:read"),
+    });
+    await screen.findByRole("table");
+    expect(screen.getByText("Você não tem permissão para ver as contas.")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Categoria: Todas" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Novo lançamento" })).not.toBeInTheDocument();
+  });
+
+  it("invites to change the period when the month is empty", async () => {
+    setup([]);
+    renderPage(<TransactionsPage />);
+    expect(await screen.findByRole("heading", { name: "Nenhum lançamento neste período" })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Cada baixa, transferência e lançamento manual aparece aqui. Escolha um período maior para ver mais.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Novo lançamento" })).toHaveLength(2);
+    await userEvent.click(screen.getByRole("button", { name: "Mudar o período" }));
+    expect(await screen.findByRole("radio", { name: "Este mês" })).toBeInTheDocument();
+  });
+
+  it("offers to clear the filters when nothing matches them", async () => {
+    const served = setup([]);
+    renderPage(<TransactionsPage />, { searchParams: "?sentido=in" });
+    expect(await screen.findByRole("heading", { name: "Nada encontrado" })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Nenhum lançamento corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("button", { name: "Limpar filtros" })[0]);
+    await waitFor(() => expect(lastQuery(served).has("direction")).toBe(false));
+  });
+
+  it("explains why a baixa's lançamento is not removed here", async () => {
+    setup([settlement]);
+    renderPage(<TransactionsPage />);
+    const menu = await openMenu("Pagamento Compra de Soja");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Ver a conta",
+      "Ver histórico",
+      "RemoverVem de uma baixa: estorne a baixa na conta.",
+    ]);
+    const remove = within(menu).getByRole("menuitem", { name: /Remover/ });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("opens the other account's extrato from a transfer", async () => {
+    const served = setup([transferOut]);
+    renderPage(<TransactionsPage />);
+    const menu = await openMenu("Transferência para o caixa");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Ver o extrato de Caixa da balança" }));
+    await waitFor(() => expect(lastQuery(served).get("account_id")).toBe(CASH_ID));
+  });
+
+  it("removes a manual lançamento and returns the focus to the heading", async () => {
+    let removed = false;
+    serveAccounts([anAccount(), aCashBox()]);
+    server.use(
+      http.get("/transactions", ({ response }) =>
+        response(200).json({
+          data: removed ? [] : [fee],
+          meta: { page: 1, per_page: 20, total: removed ? 0 : 1 },
+        }),
+      ),
+      http.delete("/transactions/{id}", ({ response }) => {
+        removed = true;
+        return response(200).json({ data: fee });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    renderPage(<TransactionsPage />);
+    const menu = await openMenu("Tarifa bancária");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Remover o lançamento «Tarifa bancária»?",
+    });
+    expect(
+      within(dialog).getByText(
+        "Ele sai do extrato e o saldo da conta volta ao que era. Esta ação não pode ser desfeita.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Lançamento removido."));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
+  });
+
+  it("names both sides when removing a transfer", async () => {
+    setup([transferOut]);
+    server.use(http.delete("/transactions/{id}", ({ response }) => response(200).json({ data: transferOut })));
+    const success = vi.spyOn(notify, "success");
+    renderPage(<TransactionsPage />);
+    const menu = await openMenu("Transferência para o caixa");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover a transferência?" });
+    expect(
+      within(dialog).getByText(
+        "Os dois lados saem: a saída de Sicredi Principal e a entrada em Caixa da balança. Os dois saldos voltam ao que eram. Esta ação não pode ser desfeita.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Transferência removida."));
+  });
+
+  it("shows the refusal of a baixa's lançamento inside the dialog", async () => {
+    setup([fee]);
+    server.use(
+      http.delete("/transactions/{id}", ({ response }) =>
+        response(422).json(
+          errorBody("transaction_from_settlement", "Este lançamento é de uma baixa: estorne a baixa para removê-lo."),
+        ),
+      ),
+    );
+    renderPage(<TransactionsPage />);
+    const menu = await openMenu("Tarifa bancária");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Este lançamento é de uma baixa: estorne a baixa para removê-lo.");
+    expect(alert).toHaveTextContent("Para desfazer este lançamento, estorne a baixa na página da conta.");
+  });
+
+  it("closes the page without transaction:read", () => {
+    renderPage(<TransactionsPage />, { membership: restrictedTo("account:read") });
+    expect(screen.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
+  });
+
+  it("writes the sign of each amount on a phone and keeps two filters inline", async () => {
+    setViewportWidth(360);
+    setup([fee, deposit]);
+    renderPage(<TransactionsPage />, { searchParams: `?conta=${ACCOUNT_ID}` });
+    const list = await screen.findByRole("list", { name: "Lançamentos das contas" });
+    const items = within(list).getAllByRole("listitem");
+    expect(within(items[0]).getByText("−R$ 38,00")).toBeInTheDocument();
+    expect(within(items[1]).getByText("+R$ 2.300,00")).toBeInTheDocument();
+    expect(within(items[0]).getByText(/^Saldo/)).toHaveTextContent("Saldo R$ 119.962,00");
+    expect(screen.getByRole("combobox", { name: /^Conta: Sicredi Principal/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Filtros" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Sentido: Todos" })).not.toBeInTheDocument();
+  });
+});

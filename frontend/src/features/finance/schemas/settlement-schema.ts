@@ -1,0 +1,103 @@
+import { z } from "zod";
+
+import {
+  dateSchema,
+  moneySchema,
+  optionalMoneySchema,
+  type NumberFieldValue,
+} from "@/lib/form-schemas";
+import { formatMoney } from "@/lib/formatters";
+
+export const SETTLEMENT_MESSAGES = {
+  installment: "Escolha a parcela.",
+  account: "Escolha a conta.",
+  amount: "Informe o valor.",
+  date: "Informe a data da baixa.",
+  exceeds: (owed: number) => `O valor não pode passar do que falta: ${formatMoney(owed)}.`,
+  netOut: "O valor que sai da conta precisa ser maior que zero.",
+  netIn: "O valor que entra na conta precisa ser maior que zero.",
+};
+
+export type SettlementFormInput = {
+  installment: string | null;
+  account: string | null;
+  amount: NumberFieldValue;
+  date: string;
+  interest: NumberFieldValue;
+  discount: NumberFieldValue;
+};
+
+export type SettlementFormValues = {
+  installment: number;
+  account: string;
+  amount: number;
+  date: string;
+  interest: number;
+  discount: number;
+};
+
+const amountSchema = moneySchema({ requiredMessage: SETTLEMENT_MESSAGES.amount });
+const extraSchema = optionalMoneySchema({ positive: false });
+const dateOfSettlement = dateSchema({ requiredMessage: SETTLEMENT_MESSAGES.date });
+
+export function settlementNet(amount: number, interest: number, discount: number): number {
+  return amount + interest - discount;
+}
+
+export function settlementFormSchema({
+  owedOf,
+  direction,
+}: {
+  owedOf: (installment: number) => number | null;
+  direction: "in" | "out";
+}) {
+  return z
+    .object({
+      installment: z.string().nullable(),
+      account: z.string().nullable(),
+      amount: z.custom<NumberFieldValue>(),
+      date: z.string(),
+      interest: z.custom<NumberFieldValue>(),
+      discount: z.custom<NumberFieldValue>(),
+    })
+    .transform((values, context): SettlementFormValues => {
+      let failed = false;
+      const add = (path: keyof SettlementFormInput, message: string) => {
+        failed = true;
+        context.addIssue({ code: "custom", message, path: [path], input: values[path] });
+      };
+      const installment = values.installment === null ? null : Number(values.installment);
+      if (installment === null) add("installment", SETTLEMENT_MESSAGES.installment);
+      if (values.account === null) add("account", SETTLEMENT_MESSAGES.account);
+      const amount = amountSchema.safeParse(values.amount);
+      const interest = extraSchema.safeParse(values.interest);
+      const discount = extraSchema.safeParse(values.discount);
+      if (!interest.success) add("interest", interest.error.issues[0]?.message ?? "");
+      if (!discount.success) add("discount", discount.error.issues[0]?.message ?? "");
+      if (!amount.success) {
+        add("amount", amount.error.issues[0]?.message ?? SETTLEMENT_MESSAGES.amount);
+      } else {
+        const owed = installment === null ? null : owedOf(installment);
+        const net = settlementNet(
+          amount.data,
+          interest.success ? (interest.data ?? 0) : 0,
+          discount.success ? (discount.data ?? 0) : 0,
+        );
+        if (owed !== null && amount.data > owed) add("amount", SETTLEMENT_MESSAGES.exceeds(owed));
+        else if (interest.success && discount.success && net <= 0) {
+          add("amount", direction === "in" ? SETTLEMENT_MESSAGES.netIn : SETTLEMENT_MESSAGES.netOut);
+        }
+      }
+      const date = dateOfSettlement.safeParse(values.date);
+      if (!date.success) add("date", date.error.issues[0]?.message ?? SETTLEMENT_MESSAGES.date);
+      if (failed || installment === null || !amount.success || !date.success) return z.NEVER;
+      return {
+        installment,
+        account: values.account ?? "",
+        amount: amount.data,
+        date: date.data,
+        interest: interest.success ? (interest.data ?? 0) : 0,
+        discount: discount.success ? (discount.data ?? 0) : 0,
+      };
+    });
+}

@@ -1,0 +1,589 @@
+import type { components } from "@/lib/api/schema";
+
+type AccountData = components["schemas"]["AccountData"];
+type TransactionData = components["schemas"]["TransactionData"];
+type CategoryData = components["schemas"]["CategoryData"];
+type CategoryReportLineData = components["schemas"]["CategoryReportLineData"];
+type SettingsData = components["schemas"]["SettingsData"];
+type TitleDetailData = components["schemas"]["TitleDetailData"];
+type InstallmentData = components["schemas"]["InstallmentData"];
+type SettlementData = components["schemas"]["SettlementData"];
+type FreightData = components["schemas"]["FreightData"];
+type InputPurchaseData = components["schemas"]["InputPurchaseData"];
+type InputPurchaseItemData = components["schemas"]["InputPurchaseItemData"];
+type TicketData = components["schemas"]["TicketData"];
+type BoardPriceData = components["schemas"]["BoardPriceData"];
+type ContractData = components["schemas"]["ContractData"];
+type FixationData = components["schemas"]["FixationData"];
+type ContractLinkData = components["schemas"]["ContractLinkData"];
+type LinkedContractData = components["schemas"]["LinkedContractData"];
+type PurchaseData = components["schemas"]["PurchaseData"];
+type SaleData = components["schemas"]["SaleData"];
+type WithdrawalData = components["schemas"]["WithdrawalData"];
+
+export const ACCOUNT_ID = "01960000-0000-7000-8000-0000000000f1";
+export const CASH_ID = "01960000-0000-7000-8000-0000000000f2";
+export const EXPENSE_ID = "01960000-0000-7000-8000-0000000000e1";
+export const INCOME_ID = "01960000-0000-7000-8000-0000000000e2";
+
+export function anAccount(overrides: Partial<AccountData> = {}): AccountData {
+  return {
+    id: ACCOUNT_ID,
+    name: "Sicredi Principal",
+    kind: "bank",
+    bank: { bank_code: "748", branch: "0101", number: "12345-6" },
+    opening_balance: 10_000_000,
+    opening_on: "2026-10-01",
+    balance: 12_000_000,
+    has_transactions: true,
+    created_at: "2026-10-01T12:00:00Z",
+    deleted_at: null,
+    ...overrides,
+  };
+}
+
+export function aCashBox(overrides: Partial<AccountData> = {}): AccountData {
+  return anAccount({
+    id: CASH_ID,
+    name: "Caixa da balança",
+    kind: "cash",
+    bank: null,
+    opening_balance: 1_320_000,
+    balance: 1_320_000,
+    has_transactions: false,
+    ...overrides,
+  });
+}
+
+export function aTransaction(overrides: Partial<TransactionData> = {}): TransactionData {
+  return {
+    id: "01960000-0000-7000-8000-0000000000d1",
+    account_id: ACCOUNT_ID,
+    account_name: "Sicredi Principal",
+    direction: "out",
+    amount: 3_800,
+    occurred_on: "2026-10-09",
+    description: "Tarifa bancária",
+    origin: "manual",
+    origin_id: null,
+    category_id: EXPENSE_ID,
+    category_name: "Outras despesas",
+    counterpart_account_id: null,
+    counterpart_account_name: null,
+    title_id: null,
+    balance_after: 11_996_200,
+    created_at: "2026-10-09T12:00:00Z",
+    deleted_at: null,
+    ...overrides,
+  };
+}
+
+export function aCategory(overrides: Partial<CategoryData> = {}): CategoryData {
+  return {
+    id: EXPENSE_ID,
+    name: "Energia",
+    kind: "expense",
+    system_key: null,
+    created_at: "2026-10-01T12:00:00Z",
+    deleted_at: null,
+    ...overrides,
+  };
+}
+
+export function aReportLine(overrides: Partial<CategoryReportLineData> = {}): CategoryReportLineData {
+  return {
+    category_id: EXPENSE_ID,
+    category_name: "Energia",
+    kind: "expense",
+    system_key: null,
+    due: 184_000,
+    done: 0,
+    ...overrides,
+  };
+}
+
+export function someSettings(overrides: Partial<SettingsData> = {}): SettingsData {
+  return {
+    drying_cleaning_fee_per_sack: 300,
+    withdrawal_markup_per_sack: 1_000,
+    ...overrides,
+  };
+}
+
+export const TITLE_ID = "01960000-0000-7000-8000-0000000001a1";
+export const PARTNER_ID = "01960000-0000-7000-8000-0000000000b1";
+export const SETTLEMENT_ID = "01960000-0000-7000-8000-0000000001b1";
+export const FREIGHT_ID = "01960000-0000-7000-8000-0000000001c1";
+export const INPUT_PURCHASE_ID = "01960000-0000-7000-8000-0000000001d1";
+export const TICKET_ID = "01960000-0000-7000-8000-0000000001e1";
+export const CARRIER_ID = "01960000-0000-7000-8000-0000000000b2";
+export const DIESEL_ID = "01960000-0000-7000-8000-0000000000d2";
+
+export function anInstallment(overrides: Partial<InstallmentData> = {}): InstallmentData {
+  return {
+    number: 1,
+    due_on: "2026-11-02",
+    amount: 184_000,
+    settled: 0,
+    open: 184_000,
+    status: "open",
+    overdue: false,
+    ...overrides,
+  };
+}
+
+export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailData {
+  return {
+    id: TITLE_ID,
+    kind: "payable",
+    description: "Energia de setembro",
+    partner_id: PARTNER_ID,
+    partner_name: "CPFL",
+    category_id: EXPENSE_ID,
+    category_name: "Energia",
+    category_system_key: null,
+    origin: "manual",
+    origin_id: null,
+    origin_status: null,
+    amount: 184_000,
+    settled_amount: 0,
+    open_amount: 184_000,
+    status: "open",
+    overdue: false,
+    has_settlements: false,
+    next_due_on: "2026-11-02",
+    version: 3,
+    installments: [anInstallment()],
+    settlements: [],
+    created_at: "2026-10-01T12:00:00Z",
+    deleted_at: null,
+    ...overrides,
+  };
+}
+
+export function aSettlement(overrides: Partial<SettlementData> = {}): SettlementData {
+  return {
+    id: SETTLEMENT_ID,
+    title_id: TITLE_ID,
+    installment_number: 1,
+    account_id: ACCOUNT_ID,
+    account_name: "Sicredi Principal",
+    amount: 1_098_000,
+    interest: 0,
+    discount: 0,
+    net: 1_098_000,
+    settled_on: "2026-11-13",
+    created_at: "2026-11-13T12:00:00Z",
+    deleted_at: null,
+    ...overrides,
+  };
+}
+
+const NO_TITLE = {
+  title_id: null,
+  title_description: null,
+  title_amount: null,
+  title_status: null,
+  title_overdue: null,
+  title_next_due_on: null,
+  title_installments_count: null,
+  title_has_settlements: null,
+};
+
+export function aFreight(overrides: Partial<FreightData> = {}): FreightData {
+  return {
+    id: FREIGHT_ID,
+    ticket_id: TICKET_ID,
+    ticket_scale_code: "48213",
+    carrier_id: CARRIER_ID,
+    carrier_name: "Transp. Alfa",
+    terms: "cif",
+    company_pays: true,
+    payment: { method: "per_ton", rate: 30_000, measure: "18", value: 540_000, due_on: "2026-11-20" },
+    informed_value: null,
+    created_at: "2026-10-14T13:00:00Z",
+    deleted_at: null,
+    ...NO_TITLE,
+    title_id: TITLE_ID,
+    title_description: "Frete do ticket 48213",
+    title_amount: 540_000,
+    title_status: "open",
+    title_overdue: false,
+    title_next_due_on: "2026-11-20",
+    title_installments_count: 1,
+    title_has_settlements: false,
+    ...overrides,
+  };
+}
+
+export function anInputPurchaseItem(overrides: Partial<InputPurchaseItemData> = {}): InputPurchaseItemData {
+  return {
+    product_id: DIESEL_ID,
+    product_name: "Diesel S10",
+    product_category: "fuel",
+    product_subcategory: "diesel_s10",
+    product_unit: "liter",
+    quantity: 2_000_000,
+    cost: 1_200_000,
+    ...overrides,
+  };
+}
+
+export function anInputPurchase(overrides: Partial<InputPurchaseData> = {}): InputPurchaseData {
+  return {
+    id: INPUT_PURCHASE_ID,
+    supplier_id: PARTNER_ID,
+    supplier_name: "Posto Boa Estrada",
+    invoice_number: "123456",
+    purchased_on: "2026-10-14",
+    category_id: EXPENSE_ID,
+    category_name: "Combustível",
+    status: "registered",
+    total: 1_200_000,
+    items: [anInputPurchaseItem()],
+    created_at: "2026-10-14T12:00:00Z",
+    ...NO_TITLE,
+    title_id: TITLE_ID,
+    title_description: "Compra de insumos (NF 123456) em 14/10/2026",
+    title_amount: 1_200_000,
+    title_status: "open",
+    title_overdue: false,
+    title_next_due_on: "2026-10-14",
+    title_installments_count: 1,
+    title_has_settlements: false,
+    ...overrides,
+  };
+}
+
+export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
+  return {
+    id: TICKET_ID,
+    alerted_at: null,
+    corrected: false,
+    corrections: [],
+    created_at: "2026-10-14T13:00:00Z",
+    deleted_at: null,
+    direction: "outbound",
+    discount_weight_kg: 0,
+    discounts: [],
+    external_id: "9001",
+    final_weight_kg: 18_000,
+    first_weighing_at: "2026-10-14T12:00:00Z",
+    gross_weight_kg: 33_000,
+    harvest_id: null,
+    harvest_name: null,
+    net_weight_kg: 18_000,
+    participants: [
+      {
+        alias_id: "01960000-0000-7000-8000-0000000001f1",
+        external_id: "7",
+        name: "ALFA",
+        own_stock: false,
+        partner_id: CARRIER_ID,
+        partner_name: "Transp. Alfa",
+        partner_type: "carrier",
+      },
+    ],
+    product: {
+      alias_id: "01960000-0000-7000-8000-0000000001f2",
+      external_id: "3",
+      name: "SOJA",
+      product_category: "grain",
+      product_id: "01960000-0000-7000-8000-0000000000d1",
+      product_name: "Soja",
+      product_subcategory: "soybean",
+      product_unit: "kilogram",
+    },
+    scale_code: "48213",
+    scale_id: "01960000-0000-7000-8000-0000000001f3",
+    scale_name: "Balança da matriz",
+    scale_responsible_name: null,
+    scale_responsible_user_id: null,
+    second_weighing_at: "2026-10-14T13:00:00Z",
+    stock_movement_id: null,
+    stock_rejection: null,
+    stock_status: "skipped",
+    tare_weight_kg: 15_000,
+    third_party: false,
+    tractor_plate: null,
+    trailer_plates: [],
+    ...overrides,
+  };
+}
+
+export const SOY_ID = "01960000-0000-7000-8000-0000000000d1";
+export const CORN_ID = "01960000-0000-7000-8000-0000000000d3";
+export const HARVEST_ID = "01960000-0000-7000-8000-0000000000f1";
+export const PRODUCER_ID = "01960000-0000-7000-8000-0000000000b3";
+export const BUYER_ID = "01960000-0000-7000-8000-0000000000b4";
+export const BOARD_PRICE_ID = "01960000-0000-7000-8000-0000000002b1";
+export const CONTRACT_ID = "01960000-0000-7000-8000-0000000002a1";
+export const SALE_CONTRACT_ID = "01960000-0000-7000-8000-0000000002a2";
+export const FIXATION_ID = "01960000-0000-7000-8000-0000000002c1";
+export const LINK_ID = "01960000-0000-7000-8000-0000000002d1";
+export const PURCHASE_ID = "01960000-0000-7000-8000-0000000002e1";
+export const SALE_ID = "01960000-0000-7000-8000-0000000002f1";
+export const WITHDRAWAL_ID = "01960000-0000-7000-8000-0000000003b1";
+export const MOVEMENT_ID = "01960000-0000-7000-8000-0000000003a1";
+
+export const SACK = 60_000;
+
+export function sacks(count: number): number {
+  return Math.round(count * 100) * (SACK / 100);
+}
+
+export function aBoardPrice(overrides: Partial<BoardPriceData> = {}): BoardPriceData {
+  return {
+    id: BOARD_PRICE_ID,
+    product_id: SOY_ID,
+    product_name: "Soja",
+    price_per_sack: 12_000,
+    effective_at: "2026-03-10T11:00:00Z",
+    created_at: "2026-03-10T10:58:00Z",
+    ...overrides,
+  };
+}
+
+export function aContract(overrides: Partial<ContractData> = {}): ContractData {
+  return {
+    id: CONTRACT_ID,
+    kind: "purchase",
+    partner_id: PRODUCER_ID,
+    partner_name: "Produtor A",
+    product_id: SOY_ID,
+    product_name: "Soja",
+    harvest_id: HARVEST_ID,
+    harvest_name: "Soja 2025/26",
+    quantity: sacks(500),
+    pricing: "fixed",
+    price_per_sack: 6_000,
+    premium: null,
+    payment_modality: "term",
+    payment_term_days: 30,
+    payment_due_on: null,
+    delivery_from: "2026-03-01",
+    delivery_until: "2026-04-30",
+    notes: null,
+    status: "open",
+    closed_at: null,
+    created_at: "2026-03-01T12:00:00Z",
+    deleted_at: null,
+    delivered: 0,
+    fixed: 0,
+    covered: 0,
+    uncovered: sacks(500),
+    effective_price: 6_000,
+    unpriced_delivered: null,
+    average_linked_price: null,
+    margin_per_sack: null,
+    margin_total: null,
+    margin_partial: false,
+    ...overrides,
+  };
+}
+
+export function aSaleContract(overrides: Partial<ContractData> = {}): ContractData {
+  return aContract({
+    id: SALE_CONTRACT_ID,
+    kind: "sale",
+    partner_id: BUYER_ID,
+    partner_name: "Empresa B",
+    quantity: sacks(10_000),
+    pricing: "to_be_fixed",
+    price_per_sack: null,
+    payment_modality: "on_fixation",
+    payment_term_days: 10,
+    uncovered: sacks(10_000),
+    effective_price: null,
+    unpriced_delivered: 0,
+    ...overrides,
+  });
+}
+
+export function aFixation(overrides: Partial<FixationData> = {}): FixationData {
+  return {
+    id: FIXATION_ID,
+    contract_id: SALE_CONTRACT_ID,
+    fixed_on: "2026-03-10",
+    quantity: sacks(1_000),
+    price_per_sack: 13_000,
+    used_quantity: sacks(600),
+    free_quantity: sacks(400),
+    receivable_id: TITLE_ID,
+    receivable_amount: 7_800_000,
+    receivable_status: "open",
+    created_at: "2026-03-10T13:00:00Z",
+    ...overrides,
+  };
+}
+
+export function aLinkedContract(overrides: Partial<LinkedContractData> = {}): LinkedContractData {
+  return {
+    id: CONTRACT_ID,
+    partner_id: PRODUCER_ID,
+    partner_name: "Produtor A",
+    quantity: sacks(500),
+    pricing: "fixed",
+    price_per_sack: 6_000,
+    effective_price: 6_000,
+    covered: sacks(500),
+    uncovered: 0,
+    status: "open",
+    ...overrides,
+  };
+}
+
+export function aContractLink(overrides: Partial<ContractLinkData> = {}): ContractLinkData {
+  return {
+    id: LINK_ID,
+    sale_contract_id: SALE_CONTRACT_ID,
+    purchase_contract_id: CONTRACT_ID,
+    product_id: SOY_ID,
+    product_name: "Soja",
+    harvest_id: HARVEST_ID,
+    harvest_name: "Soja 2025/26",
+    quantity: sacks(500),
+    created_at: "2026-03-11T12:00:00Z",
+    purchase_contract: aLinkedContract(),
+    sale_contract: aLinkedContract({
+      id: SALE_CONTRACT_ID,
+      partner_id: BUYER_ID,
+      partner_name: "Empresa B",
+      quantity: sacks(10_000),
+      pricing: "to_be_fixed",
+      price_per_sack: null,
+      effective_price: 13_000,
+      covered: sacks(500),
+      uncovered: sacks(9_500),
+    }),
+    ...overrides,
+  };
+}
+
+const NO_CONTRACT = {
+  contract_id: null,
+  contract_kind: null,
+  contract_partner_name: null,
+  contract_payment_modality: null,
+  contract_premium: null,
+  contract_price_per_sack: null,
+  contract_pricing: null,
+  contract_quantity: null,
+};
+
+export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
+  return {
+    ...NO_CONTRACT,
+    ...NO_TITLE,
+    contract_id: CONTRACT_ID,
+    contract_kind: "purchase",
+    contract_partner_name: "Produtor A",
+    contract_pricing: "fixed",
+    contract_price_per_sack: 6_000,
+    contract_quantity: sacks(500),
+    contract_payment_modality: "term",
+    id: PURCHASE_ID,
+    producer_id: PRODUCER_ID,
+    producer_name: "Produtor A",
+    product_id: SOY_ID,
+    product_name: "Soja",
+    harvest_id: HARVEST_ID,
+    harvest_name: "Soja 2025/26",
+    purchased_on: "2026-03-12",
+    quantity: sacks(200),
+    status: "priced",
+    value: 1_200_000,
+    items: [
+      {
+        quantity: sacks(200),
+        price_per_sack: 6_000,
+        value: 1_200_000,
+        board_price: null,
+        board_price_effective_at: null,
+        board_price_id: null,
+      },
+    ],
+    spot_price: null,
+    rejection_code: null,
+    stock_movement_id: null,
+    created_at: "2026-03-12T12:00:00Z",
+    ...overrides,
+  };
+}
+
+export function aSale(overrides: Partial<SaleData> = {}): SaleData {
+  return {
+    ...NO_CONTRACT,
+    ...NO_TITLE,
+    contract_id: SALE_CONTRACT_ID,
+    contract_kind: "sale",
+    contract_partner_name: "Empresa B",
+    contract_pricing: "to_be_fixed",
+    contract_quantity: sacks(10_000),
+    contract_payment_modality: "on_fixation",
+    id: SALE_ID,
+    buyer_id: BUYER_ID,
+    buyer_name: "Empresa B",
+    product_id: SOY_ID,
+    product_name: "Soja",
+    harvest_id: HARVEST_ID,
+    harvest_name: "Soja 2025/26",
+    sold_on: "2026-03-12",
+    quantity: sacks(600),
+    status: "priced",
+    price_per_sack: null,
+    value: 7_800_000,
+    unpriced_quantity: 0,
+    items: [
+      {
+        quantity: sacks(600),
+        price_per_sack: 13_000,
+        value: 7_800_000,
+        board_price: null,
+        board_price_effective_at: null,
+        board_price_id: null,
+        fixation_id: FIXATION_ID,
+        fixation_fixed_on: "2026-03-10",
+        fixation_receivable_id: TITLE_ID,
+        fixation_receivable_amount: 7_800_000,
+        fixation_receivable_status: "open",
+      },
+    ],
+    movement_id: "01960000-0000-7000-8000-0000000003a1",
+    movement_kind: "exit",
+    ticket_id: null,
+    ticket_scale_code: null,
+    created_at: "2026-03-12T12:00:00Z",
+    ...overrides,
+  };
+}
+
+export function aWithdrawal(overrides: Partial<WithdrawalData> = {}): WithdrawalData {
+  return {
+    ...NO_TITLE,
+    id: WITHDRAWAL_ID,
+    movement_id: MOVEMENT_ID,
+    ticket_id: TICKET_ID,
+    ticket_scale_code: "48213",
+    producer_id: PRODUCER_ID,
+    producer_name: "João da Silva",
+    product_id: CORN_ID,
+    product_name: "Milho",
+    harvest_id: HARVEST_ID,
+    harvest_name: "Milho 2025",
+    quantity: sacks(300),
+    withdrawn_on: "2026-10-14",
+    status: "priced",
+    charge: { fee_per_sack: 300, value: 90_000 },
+    created_at: "2026-10-14T13:00:00Z",
+    title_id: TITLE_ID,
+    title_description: "Taxa de secagem e limpeza de Milho em 14/10/2026",
+    title_amount: 90_000,
+    title_status: "open",
+    title_overdue: false,
+    title_next_due_on: "2026-10-14",
+    title_installments_count: 1,
+    title_has_settlements: false,
+    ...overrides,
+  };
+}

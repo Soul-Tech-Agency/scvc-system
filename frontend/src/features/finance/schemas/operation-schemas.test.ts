@@ -1,0 +1,191 @@
+import { describe, expect, it } from "vitest";
+
+import { CONTRACT_ID, HARVEST_ID, PRODUCER_ID, SOY_ID, sacks } from "../test/factories";
+import { INSTALLMENT_MESSAGES } from "./installments-schema";
+import {
+  EMPTY_PRICE,
+  WITHOUT_HARVEST,
+  pricePerSackOf,
+  purchaseFormSchema,
+  purchasePriceSchema,
+  purchaseValueOf,
+  type PurchaseFormInput,
+} from "./purchase-schema";
+import { changedSaleBody, salePriceSchema } from "./sale-price-schema";
+import { withdrawalFeeSchema } from "./withdrawal-fee-schema";
+
+const TODAY = "2026-03-10";
+
+function input(overrides: Partial<PurchaseFormInput> = {}): PurchaseFormInput {
+  return {
+    ...EMPTY_PRICE,
+    producer: PRODUCER_ID,
+    product: SOY_ID,
+    harvest: HARVEST_ID,
+    quantity: sacks(200),
+    unit: "sc",
+    date: TODAY,
+    pricing: "spot",
+    boardPrice: "bp1",
+    boardPricePrice: 12_000,
+    premium: 100,
+    payment: "single",
+    installments: [{ due_on: TODAY, amount: null }],
+    ...overrides,
+  };
+}
+
+function issues(result: { success: boolean; error?: { issues: { path: PropertyKey[]; message: string }[] } }) {
+  return Object.fromEntries((result.error?.issues ?? []).map((issue) => [issue.path.join("."), issue.message]));
+}
+
+describe("purchaseFormSchema", () => {
+  const schema = purchaseFormSchema(TODAY);
+
+  it("asks for what is missing with the spec's words", () => {
+    const result = schema.safeParse(
+      input({ producer: null, product: null, harvest: null, quantity: null, date: "", pricing: null }),
+    );
+    expect(issues(result)).toEqual({
+      producer: "Escolha o produtor.",
+      product: "Escolha o produto.",
+      harvest: "Escolha a safra ou marque Sem safra.",
+      quantity: "Informe a quantidade.",
+      date: "Informe a data da compra.",
+      pricing: "Escolha como a compra será precificada.",
+    });
+    expect(issues(schema.safeParse(input({ quantity: 0, date: "2026-03-11" })))).toEqual({
+      quantity: "A quantidade deve ser maior que zero.",
+      date: "A data não pode ser no futuro.",
+    });
+    expect(issues(schema.safeParse(input({ boardPrice: null, premium: null })))).toEqual({
+      boardPrice: "Escolha a lousa.",
+      premium: "Informe o adicional. Use R$ 0,00 se não houver.",
+    });
+    expect(issues(schema.safeParse(input({ pricing: "contract", contract: null })))).toEqual({
+      contract: "Escolha o contrato.",
+    });
+    expect(
+      issues(schema.safeParse(input({ pricing: "contract", contract: CONTRACT_ID, contractPricing: "to_be_fixed", boardPrice: null }))),
+    ).toEqual({ boardPrice: "Escolha a lousa." });
+  });
+
+  it("sends a spot purchase with the lousa used and the adicional", () => {
+    const result = schema.safeParse(input());
+    expect(result.data).toEqual({
+      producer_id: PRODUCER_ID,
+      product_id: SOY_ID,
+      harvest_id: HARVEST_ID,
+      quantity: sacks(200),
+      purchased_on: TODAY,
+      spot_price: { board_price_id: "bp1", premium: 100 },
+    });
+  });
+
+  it("sends the contract, the lousa only a fixar, and sem safra as null", () => {
+    expect(
+      schema.safeParse(
+        input({ pricing: "contract", contract: CONTRACT_ID, contractPricing: "fixed", contractPrice: 6_000, boardPrice: null }),
+      ).data,
+    ).toMatchObject({ contract: { contract_id: CONTRACT_ID } });
+    expect(
+      schema.safeParse(input({ pricing: "contract", contract: CONTRACT_ID, contractPricing: "to_be_fixed", contractPremium: 100 }))
+        .data,
+    ).toMatchObject({ contract: { contract_id: CONTRACT_ID, board_price_id: "bp1" } });
+    const later = schema.safeParse(input({ pricing: "later", harvest: WITHOUT_HARVEST, boardPrice: null }));
+    expect(later.data).toEqual({
+      producer_id: PRODUCER_ID,
+      product_id: SOY_ID,
+      harvest_id: null,
+      quantity: sacks(200),
+      purchased_on: TODAY,
+    });
+  });
+
+  it("checks the installments against the value of the purchase", () => {
+    const wrong = schema.safeParse(
+      input({ payment: "installments", installments: [{ due_on: "2026-04-10", amount: 100 }] }),
+    );
+    expect(issues(wrong)).toEqual({ "installments.root": INSTALLMENT_MESSAGES.sum(2_420_000) });
+    const right = schema.safeParse(
+      input({
+        payment: "installments",
+        installments: [
+          { due_on: "2026-04-10", amount: 1_210_000 },
+          { due_on: "2026-05-10", amount: 1_210_000 },
+        ],
+      }),
+    );
+    expect(right.data?.installments).toEqual([
+      { due_on: "2026-04-10", amount: 1_210_000 },
+      { due_on: "2026-05-10", amount: 1_210_000 },
+    ]);
+  });
+
+  it("computes the price and the value as the backend does", () => {
+    expect(pricePerSackOf(input())).toBe(12_100);
+    expect(purchaseValueOf(sacks(200), 12_100)).toBe(2_420_000);
+    expect(pricePerSackOf(input({ pricing: "contract", contractPricing: "fixed", contractPrice: 6_000 }))).toBe(6_000);
+    expect(pricePerSackOf(input({ pricing: "later" }))).toBeNull();
+    expect(purchaseValueOf(null, 100)).toBeNull();
+  });
+});
+
+describe("purchasePriceSchema", () => {
+  it("sends one of the two prices", () => {
+    expect(
+      purchasePriceSchema.safeParse({ ...EMPTY_PRICE, pricing: "spot", boardPrice: "bp1", boardPricePrice: 12_000 }).data,
+    ).toEqual({ spot_price: { board_price_id: "bp1", premium: 0 } });
+    expect(
+      purchasePriceSchema.safeParse({ ...EMPTY_PRICE, pricing: "contract", contract: CONTRACT_ID, contractPricing: "fixed" })
+        .data,
+    ).toEqual({ contract: { contract_id: CONTRACT_ID } });
+    expect(issues(purchasePriceSchema.safeParse({ ...EMPTY_PRICE, pricing: "spot" }))).toEqual({
+      boardPrice: "Escolha a lousa.",
+    });
+  });
+});
+
+describe("salePriceSchema", () => {
+  it("validates the buyer and the price", () => {
+    expect(issues(salePriceSchema.safeParse({ buyer: null, mode: "typed", price: null, contract: null }))).toEqual({
+      buyer: "Escolha o comprador.",
+      price: "Informe o preço por saca.",
+    });
+    expect(issues(salePriceSchema.safeParse({ buyer: "b1", mode: "typed", price: 0, contract: null }))).toEqual({
+      price: "Informe um valor maior que zero.",
+    });
+    expect(issues(salePriceSchema.safeParse({ buyer: "b1", mode: "contract", price: null, contract: null }))).toEqual({
+      contract: "Escolha o contrato.",
+    });
+    expect(issues(salePriceSchema.safeParse({ buyer: "b1", mode: null, price: null, contract: null }))).toEqual({
+      mode: "Escolha como cobrar.",
+    });
+  });
+
+  it("sends the buyer with a price or a contract, and nothing when unchanged", () => {
+    expect(salePriceSchema.safeParse({ buyer: "b1", mode: "typed", price: 5_800, contract: "c1" }).data).toEqual({
+      buyer_id: "b1",
+      price_per_sack: 5_800,
+    });
+    const contract = salePriceSchema.safeParse({ buyer: "b1", mode: "contract", price: 5_800, contract: "c1" }).data;
+    expect(contract).toEqual({ buyer_id: "b1", contract_id: "c1" });
+    expect(changedSaleBody({ buyer_id: "b1", contract_id: "c1" }, { buyer_id: "b1", price_per_sack: null, contract_id: "c1" })).toBeNull();
+    expect(
+      changedSaleBody({ buyer_id: "b2", contract_id: "c1" }, { buyer_id: "b1", price_per_sack: null, contract_id: "c1" }),
+    ).toEqual({ buyer_id: "b2", contract_id: "c1" });
+  });
+});
+
+describe("withdrawalFeeSchema", () => {
+  it("takes zero and asks for an empty fee", () => {
+    expect(withdrawalFeeSchema.safeParse({ fee: 0 }).data).toEqual({ fee_per_sack: 0 });
+    expect(withdrawalFeeSchema.safeParse({ fee: 300 }).data).toEqual({ fee_per_sack: 300 });
+    expect(issues(withdrawalFeeSchema.safeParse({ fee: null }))).toEqual({
+      fee: "Informe a taxa. Use R$ 0,00 para não cobrar.",
+    });
+    expect(issues(withdrawalFeeSchema.safeParse({ fee: { invalid: "Valor grande demais. Confira o número." } }))).toEqual({
+      fee: "Valor grande demais. Confira o número.",
+    });
+  });
+});

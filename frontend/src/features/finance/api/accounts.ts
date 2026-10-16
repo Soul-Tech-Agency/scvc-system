@@ -1,0 +1,130 @@
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+
+import { api, dataOf } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
+
+import {
+  categoryReportKeys,
+  financeAccountKeys,
+  transactionKeys,
+  type AccountListParams,
+} from "./keys";
+import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
+
+export type Account = components["schemas"]["AccountData"];
+export type AccountPage = components["schemas"]["AccountListBody"];
+export type RegisterAccountBody = components["schemas"]["RegisterAccountBody"];
+export type UpdateAccountBody = components["schemas"]["UpdateAccountBody"];
+export type TransferBody = components["schemas"]["TransferBody"];
+export type Transfer = components["schemas"]["TransferData"];
+
+export const ACCOUNT_PAGE_SIZE = 100;
+
+export const ALL_ACCOUNTS_PARAMS: AccountListParams = { page: 1, per_page: ACCOUNT_PAGE_SIZE };
+
+export async function fetchAccounts(
+  params: AccountListParams,
+  signal?: AbortSignal,
+): Promise<AccountPage> {
+  return dataOf(await api.GET("/accounts", { params: { query: params }, signal }));
+}
+
+export async function fetchAccount(id: string, signal?: AbortSignal): Promise<Account> {
+  return dataOf(await api.GET("/accounts/{id}", { params: { path: { id } }, signal })).data;
+}
+
+export async function registerAccount(body: RegisterAccountBody): Promise<Account> {
+  return dataOf(await api.POST("/accounts", { body })).data;
+}
+
+export async function updateAccount(id: string, body: UpdateAccountBody): Promise<Account> {
+  return dataOf(await api.PATCH("/accounts/{id}", { params: { path: { id } }, body })).data;
+}
+
+export async function removeAccount(id: string): Promise<Account> {
+  return dataOf(await api.DELETE("/accounts/{id}", { params: { path: { id } } })).data;
+}
+
+export async function transferBetweenAccounts(id: string, body: TransferBody): Promise<Transfer> {
+  const result = await api.POST("/accounts/{id}/transfer", { params: { path: { id } }, body });
+  return dataOf(result).data;
+}
+
+export function accountListQueryOptions(params: AccountListParams = ALL_ACCOUNTS_PARAMS) {
+  return queryOptions({
+    queryKey: financeAccountKeys.list(params),
+    queryFn: ({ signal }) => fetchAccounts(params, signal),
+  });
+}
+
+export function accountQueryOptions(id: string) {
+  return queryOptions({
+    queryKey: financeAccountKeys.detail(id),
+    queryFn: ({ signal }) => fetchAccount(id, signal),
+  });
+}
+
+export function useAccounts(
+  params: AccountListParams = ALL_ACCOUNTS_PARAMS,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({ ...accountListQueryOptions(params), placeholderData: keepPreviousData, enabled });
+}
+
+export function useAccount(id: string | null, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ ...accountQueryOptions(id ?? ""), enabled: enabled && id !== null });
+}
+
+export function useRegisterAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: registerAccount,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: financeAccountKeys.lists() }),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+  });
+}
+
+export function useUpdateAccount(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UpdateAccountBody) => updateAccount(id, body),
+    onSuccess: (account) => {
+      queryClient.setQueryData(financeAccountKeys.detail(id), account);
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: financeAccountKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: transactionKeys.lists() }),
+      ]);
+    },
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+  });
+}
+
+export function useRemoveAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: removeAccount,
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: financeAccountKeys.lists() }),
+  });
+}
+
+export function useTransfer() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ from, body }: { from: string; body: TransferBody }) =>
+      transferBetweenAccounts(from, body),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
+        queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+        queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
+      ]),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+  });
+}

@@ -1,0 +1,524 @@
+"use client";
+
+import { BookText } from "lucide-react";
+import Link from "next/link";
+import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useRef, useState, type ReactNode } from "react";
+
+import {
+  DataTable,
+  createDataTableColumnHelper,
+} from "@/components/shared/data-table";
+import { EmptyState } from "@/components/shared/empty-state";
+import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterSelect } from "@/components/shared/filter-select";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
+import { PageHeader } from "@/components/shared/page-header";
+import { PeriodFilter } from "@/components/shared/period-filter";
+import { Button } from "@/components/ui/button";
+import { useCan } from "@/lib/account/active-company-context";
+import { focusPageHeading } from "@/lib/focus-page-heading";
+import { MINUS_SIGN, formatMoney, isBeyondSafeInteger } from "@/lib/formatters";
+import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { periodDateParams, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
+import { useMediaQuery } from "@/lib/use-media-query";
+
+import { useAccount, useAccounts } from "../api/accounts";
+import type { TransactionListParams } from "../api/keys";
+import { useTransactions, type Transaction } from "../api/transactions";
+import {
+  DIRECTIONS,
+  NOT_APPLICABLE_TEXT,
+  REMOVED_ACCOUNT_LABEL,
+  REMOVED_CATEGORY_LABEL,
+  transactionCountText,
+  type Direction,
+} from "../lib/labels";
+import { isForbidden } from "../lib/page-errors";
+import { FINANCE_PATHS, historyPath, titlePath } from "../lib/paths";
+import { AccountSelect } from "./account-select";
+import { CategorySelect } from "./category-select";
+import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { RemoveTransactionDialog } from "./remove-transaction-dialog";
+import { RowActions, type RowAction } from "./row-actions";
+import { TextLink } from "./text-link";
+
+export const DEFAULT_PERIOD = "mes";
+
+export const TRANSACTIONS_TEXTS = {
+  title: "Lançamentos",
+  caption: "Lançamentos das contas",
+  emptyTitle: "Nenhum lançamento neste período",
+  emptyDescription:
+    "Cada baixa, transferência e lançamento manual aparece aqui. Escolha um período maior para ver mais.",
+  filteredDescription:
+    "Nenhum lançamento corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
+  fromSettlement: "Vem de uma baixa: estorne a baixa na conta.",
+  payableSettlement: "Baixa de conta a pagar",
+  receivableSettlement: "Baixa de conta a receber",
+  removedAccountInText: "uma conta removida",
+};
+
+const DIRECTION_OPTIONS = [
+  { value: "in", label: "Entradas" },
+  { value: "out", label: "Saídas" },
+] as const;
+
+const transactionFilters = {
+  conta: parseAsString,
+  sentido: parseAsStringLiteral(DIRECTIONS),
+  categoria: parseAsString,
+};
+
+const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
+
+type FilterValues = {
+  period: PeriodValue;
+  conta: string | null;
+  sentido: Direction | null;
+  categoria: string | null;
+};
+
+function directionOf(transaction: Transaction): Direction {
+  return transaction.direction === "in" ? "in" : "out";
+}
+
+export function statementHref(accountId: string, period: PeriodValue): string {
+  const params = new URLSearchParams({ conta: accountId });
+  if (period.preset !== DEFAULT_PERIOD) params.set("periodo", period.preset);
+  if (period.preset === "personalizado" && period.from && period.to) {
+    params.set("de", period.from);
+    params.set("ate", period.to);
+  }
+  return `${FINANCE_PATHS.transactions}?${params.toString()}`;
+}
+
+export function transferText(transaction: Transaction): string {
+  const name = transaction.counterpart_account_name ?? TRANSACTIONS_TEXTS.removedAccountInText;
+  return directionOf(transaction) === "out"
+    ? `Transferência para ${name}`
+    : `Transferência de ${name}`;
+}
+
+function OriginLine({
+  transaction,
+  period,
+}: {
+  transaction: Transaction;
+  period: PeriodValue;
+}) {
+  const canSeeTitles = useCan("title:read");
+  if (transaction.origin === "settlement") {
+    const label =
+      directionOf(transaction) === "out"
+        ? TRANSACTIONS_TEXTS.payableSettlement
+        : TRANSACTIONS_TEXTS.receivableSettlement;
+    if (canSeeTitles && transaction.title_id) {
+      return (
+        <TextLink href={titlePath(transaction.title_id, directionOf(transaction))}>{label}</TextLink>
+      );
+    }
+    return <>{label}</>;
+  }
+  if (transaction.origin === "transfer") {
+    const text = transferText(transaction);
+    if (transaction.counterpart_account_id && transaction.counterpart_account_name) {
+      return (
+        <TextLink href={statementHref(transaction.counterpart_account_id, period)}>{text}</TextLink>
+      );
+    }
+    return <>{text}</>;
+  }
+  return <>{`Manual · ${transaction.category_name ?? REMOVED_CATEGORY_LABEL}`}</>;
+}
+
+function AmountIn({ transaction }: { transaction: Transaction }) {
+  if (directionOf(transaction) !== "in") return <EmptyValue hiddenText={NOT_APPLICABLE_TEXT} />;
+  return <Money value={transaction.amount} />;
+}
+
+function AmountOut({ transaction }: { transaction: Transaction }) {
+  if (directionOf(transaction) !== "out") return <EmptyValue hiddenText={NOT_APPLICABLE_TEXT} />;
+  return <Money value={transaction.amount} />;
+}
+
+export function SignedAmount({ transaction }: { transaction: Transaction }) {
+  if (isBeyondSafeInteger(transaction.amount)) return <Money value={transaction.amount} />;
+  const sign = directionOf(transaction) === "in" ? "+" : MINUS_SIGN;
+  return <span className="tabular-nums">{`${sign}${formatMoney(transaction.amount)}`}</span>;
+}
+
+function openPeriod(container: HTMLElement | null): void {
+  const button = container?.querySelector("button");
+  button?.focus();
+  button?.click();
+}
+
+function AccountLine({ accountId }: { accountId: string }) {
+  const canReadAccounts = useCan("account:read");
+  const account = useAccount(accountId, { enabled: canReadAccounts });
+  if (!account.data) return null;
+  return (
+    <span>
+      {`Conta: ${account.data.name} · Saldo atual `}
+      <Money value={account.data.balance} />
+    </span>
+  );
+}
+
+function useTransactionActions(selectAccount: (id: string) => void) {
+  const canSeeTitles = useCan("title:read");
+  const canSeeHistory = useCan("change_record:read");
+  const canDelete = useCan("transaction:delete");
+  return (transaction: Transaction, onRemove: () => void): RowAction[] => {
+    const counterpart = transaction.counterpart_account_id;
+    return [
+      ...(transaction.origin === "settlement" && transaction.title_id && canSeeTitles
+        ? [
+            {
+              kind: "link" as const,
+              label: "Ver a conta",
+              href: titlePath(transaction.title_id, directionOf(transaction)),
+            },
+          ]
+        : []),
+      ...(transaction.origin === "transfer" && counterpart && transaction.counterpart_account_name
+        ? [
+            {
+              kind: "select" as const,
+              label: `Ver o extrato de ${transaction.counterpart_account_name}`,
+              onSelect: () => selectAccount(counterpart),
+            },
+          ]
+        : []),
+      ...(canSeeHistory
+        ? [
+            {
+              kind: "link" as const,
+              label: "Ver histórico",
+              href: historyPath("transaction", transaction.id),
+            },
+          ]
+        : []),
+      ...(canDelete
+        ? [
+            {
+              kind: "destructive" as const,
+              label: "Remover",
+              onSelect: onRemove,
+              disabledHint:
+                transaction.origin === "settlement" ? TRANSACTIONS_TEXTS.fromSettlement : null,
+            },
+          ]
+        : []),
+    ];
+  };
+}
+
+function TransactionsList() {
+  const canCreate = useCan("transaction:create");
+  const canReadAccounts = useCan("account:read");
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const periodRef = useRef<HTMLDivElement>(null);
+  const pagination = usePaginationParams();
+  const { filters, setFilters, clearFilters, activeKeys } = useListFilters(transactionFilters);
+  const [, setPeriodKeys] = useQueryStates(periodKeys);
+  const period = usePeriodParams({ defaultPreset: DEFAULT_PERIOD, allowAll: true });
+  const [today] = useState(() => todayInBrasilia());
+  const accounts = useAccounts(undefined, { enabled: canReadAccounts });
+  const accountCount = accounts.data?.meta.total;
+  const params: TransactionListParams = {
+    ...pagination.apiParams,
+    ...periodDateParams(period.value, today),
+    ...(filters.conta ? { account_id: filters.conta } : {}),
+    ...(filters.sentido ? { direction: filters.sentido } : {}),
+    ...(filters.categoria ? { category_id: filters.categoria } : {}),
+  };
+  const transactions = useTransactions(params);
+  const actionsFor = useTransactionActions((conta) => setFilters({ conta }));
+  const [removing, setRemoving] = useState<Transaction | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [removed, setRemoved] = useState(false);
+
+  if (isForbidden(transactions.error)) return <ForbiddenState />;
+
+  const periodChanged = period.value.preset !== DEFAULT_PERIOD;
+  const isFiltered = activeKeys.length > 0 || periodChanged;
+  const showAccount = !(accountCount === 1 && !filters.conta);
+  const withBalance = filters.conta !== null;
+
+  const clearAll = () => {
+    clearFilters();
+    void setPeriodKeys(null);
+  };
+
+  const askRemove = (transaction: Transaction) => {
+    setRemoved(false);
+    setRemoving(transaction);
+    setConfirming(true);
+  };
+
+  const menuLabel = (transaction: Transaction) => `Ações do lançamento ${transaction.description}`;
+  const newHref = filters.conta
+    ? `${FINANCE_PATHS.newTransaction}?conta=${filters.conta}`
+    : FINANCE_PATHS.newTransaction;
+
+  const helper = createDataTableColumnHelper<Transaction>();
+  const columns = helper.columns([
+    helper.display({
+      id: "date",
+      header: "Data",
+      meta: { className: "whitespace-normal wrap-anywhere max-lg:max-w-40" },
+      cell: (info) => (
+        <span className="flex flex-col">
+          <DateTime value={info.row.original.occurred_on} format="date" />
+          <span className="text-muted-foreground wrap-anywhere lg:hidden">
+            {info.row.original.account_name ?? REMOVED_ACCOUNT_LABEL}
+          </span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "description",
+      header: "Descrição",
+      meta: { className: "whitespace-normal wrap-anywhere" },
+      cell: (info) => (
+        <span className="flex flex-col">
+          <span>{info.row.original.description}</span>
+          <span className="text-sm text-muted-foreground">
+            <OriginLine transaction={info.row.original} period={period.value} />
+          </span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "account",
+      header: "Conta",
+      meta: { className: "whitespace-normal wrap-anywhere max-lg:hidden" },
+      cell: (info) => info.row.original.account_name ?? REMOVED_ACCOUNT_LABEL,
+    }),
+    helper.display({
+      id: "in",
+      header: "Entrada",
+      meta: { align: "right" },
+      cell: (info) => <AmountIn transaction={info.row.original} />,
+    }),
+    helper.display({
+      id: "out",
+      header: "Saída",
+      meta: { align: "right" },
+      cell: (info) => <AmountOut transaction={info.row.original} />,
+    }),
+    ...(withBalance
+      ? [
+          helper.display({
+            id: "balance",
+            header: "Saldo",
+            meta: { align: "right" },
+            cell: (info) => <Money value={info.row.original.balance_after} />,
+          }),
+        ]
+      : []),
+    helper.display({
+      id: "actions",
+      header: "Ações",
+      meta: { align: "right", hiddenHeader: true },
+      cell: (info) => (
+        <RowActions
+          label={menuLabel(info.row.original)}
+          actions={actionsFor(info.row.original, () => askRemove(info.row.original))}
+        />
+      ),
+    }),
+  ]);
+
+  const total = transactions.data?.meta.total;
+  const empty = isFiltered ? (
+    <FilteredEmpty description={TRANSACTIONS_TEXTS.filteredDescription} onClear={clearAll} />
+  ) : (
+    <EmptyState
+      icon={BookText}
+      title={TRANSACTIONS_TEXTS.emptyTitle}
+      description={TRANSACTIONS_TEXTS.emptyDescription}
+      action={
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button type="button" variant="outline" onClick={() => openPeriod(periodRef.current)}>
+            Mudar o período
+          </Button>
+          {canCreate ? <CreateLink href={newHref}>Novo lançamento</CreateLink> : null}
+        </div>
+      }
+    />
+  );
+
+  const values: FilterValues = {
+    period: period.value,
+    conta: filters.conta,
+    sentido: filters.sentido,
+    categoria: filters.categoria,
+  };
+
+  const apply = ({ period: nextPeriod, ...rest }: FilterValues) => {
+    setFilters(rest);
+    if (nextPeriod !== period.value) period.setValue(nextPeriod);
+  };
+
+  const periodControl = (value: PeriodValue, change: (next: PeriodValue) => void) => (
+    <div ref={periodRef} className="max-md:w-full">
+      <PeriodFilter value={value} allowAll onChange={change} />
+    </div>
+  );
+
+  const accountControl = (value: string | null, change: (next: string | null) => void) =>
+    showAccount ? (
+      <AccountSelect variant="filter" value={value} onChange={(next) => change(next)} />
+    ) : null;
+
+  const directionControl = (value: Direction | null, change: (next: Direction | null) => void) => (
+    <FilterSelect
+      label="Sentido"
+      allOptionLabel="Todos"
+      options={DIRECTION_OPTIONS}
+      value={value}
+      onChange={(next) =>
+        change(DIRECTION_OPTIONS.find((option) => option.value === next)?.value ?? null)
+      }
+    />
+  );
+
+  const categoryControl = (value: string | null, change: (next: string | null) => void) => (
+    <CategorySelect variant="filter" value={value} onChange={(next) => change(next)} />
+  );
+
+  let filterArea: ReactNode;
+  if (isDesktop) {
+    filterArea = (
+      <FilterBar<FilterValues>
+        values={values}
+        onChange={apply}
+        renderFilters={(draft, change) => (
+          <>
+            {accountControl(draft.conta, (conta) => change({ conta }))}
+            {periodControl(draft.period, (next) => change({ period: next }))}
+            {directionControl(draft.sentido, (sentido) => change({ sentido }))}
+            {categoryControl(draft.categoria, (categoria) => change({ categoria }))}
+          </>
+        )}
+        filterCount={4}
+        activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
+        isFiltered={isFiltered}
+        onClear={clearAll}
+      />
+    );
+  } else {
+    filterArea = (
+      <div className="flex flex-col gap-3">
+        {periodControl(period.value, (next) => period.setValue(next))}
+        {accountControl(filters.conta, (conta) => setFilters({ conta }))}
+        <FilterBar<FilterValues>
+          values={values}
+          onChange={apply}
+          renderFilters={(draft, change) => (
+            <>
+              {directionControl(draft.sentido, (sentido) => change({ sentido }))}
+              {categoryControl(draft.categoria, (categoria) => change({ categoria }))}
+            </>
+          )}
+          filterCount={4}
+          activeCount={activeKeys.filter((key) => key !== "conta").length}
+          isFiltered={isFiltered}
+          onClear={clearAll}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col">
+      <PageHeader
+        title={TRANSACTIONS_TEXTS.title}
+        count={<ListCount text={total === undefined ? null : transactionCountText(total)} />}
+        description={filters.conta ? <AccountLine accountId={filters.conta} /> : undefined}
+        actions={
+          canCreate && (accountCount ?? 0) >= 2 ? (
+            <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+              <Link href={`${FINANCE_PATHS.newTransaction}?tipo=transferencia`}>Transferir</Link>
+            </Button>
+          ) : null
+        }
+        primaryAction={canCreate ? <CreateLink href={newHref}>Novo lançamento</CreateLink> : null}
+      />
+      <div className="mb-4">{filterArea}</div>
+      <DataTable<Transaction>
+        caption={TRANSACTIONS_TEXTS.caption}
+        columns={columns}
+        data={transactions.data?.data}
+        total={total}
+        getRowId={(transaction) => transaction.id}
+        isPending={transactions.isPending}
+        isFetching={transactions.isFetching}
+        error={transactions.error}
+        onRetry={() => void transactions.refetch()}
+        empty={empty}
+        pagination={{
+          page: pagination.page,
+          perPage: pagination.perPage,
+          onPageChange: pagination.setPage,
+          onPerPageChange: pagination.setPerPage,
+        }}
+        mobileRow={(transaction) => (
+          <div className="flex flex-col gap-1">
+            <div className="flex items-start justify-between gap-3">
+              <span className="min-w-0 pt-2.5 font-medium wrap-anywhere">
+                {transaction.description}
+              </span>
+              <div className="flex shrink-0 items-start gap-1">
+                <span className="pt-2.5">
+                  <SignedAmount transaction={transaction} />
+                </span>
+                <RowActions
+                  label={menuLabel(transaction)}
+                  actions={actionsFor(transaction, () => askRemove(transaction))}
+                />
+              </div>
+            </div>
+            <span className="text-sm text-muted-foreground">
+              <DateTime value={transaction.occurred_on} format="date" />
+              {` · ${transaction.account_name ?? REMOVED_ACCOUNT_LABEL}`}
+            </span>
+            <span className="text-sm">
+              <OriginLine transaction={transaction} period={period.value} />
+            </span>
+            {withBalance ? (
+              <span className="text-sm">
+                {"Saldo "}
+                <Money value={transaction.balance_after} />
+              </span>
+            ) : null}
+          </div>
+        )}
+      />
+      <RemoveTransactionDialog
+        target={removing}
+        open={confirming}
+        onOpenChange={setConfirming}
+        onRemoved={() => setRemoved(true)}
+        onGone={() => {
+          setConfirming(false);
+          void transactions.refetch();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!removed) return;
+          event.preventDefault();
+          focusPageHeading();
+        }}
+      />
+    </div>
+  );
+}
+
+export function TransactionsPage() {
+  const canRead = useCan("transaction:read");
+  return canRead ? <TransactionsList /> : <ForbiddenState />;
+}

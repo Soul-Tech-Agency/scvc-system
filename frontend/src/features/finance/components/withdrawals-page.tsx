@@ -1,0 +1,310 @@
+"use client";
+
+import { useQueryClient } from "@tanstack/react-query";
+import { PackageOpen } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+
+import { AttentionButton, AttentionStrip, type AttentionLine } from "@/components/shared/attention-strip";
+import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
+import { EmptyState } from "@/components/shared/empty-state";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { DateTime, Money, Quantity } from "@/components/shared/formatted-values";
+import { PageHeader } from "@/components/shared/page-header";
+import { Button } from "@/components/ui/button";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { formatCount } from "@/lib/formatters";
+
+import { withdrawalKeys, type WithdrawalListParams } from "../api/keys";
+import { useFinanceSettings, usePendingWithdrawalCount } from "../api/settings";
+import { useWithdrawals, type Withdrawal } from "../api/withdrawals";
+import { producerName, productAndHarvest } from "../lib/commercial";
+import { withdrawalCountText } from "../lib/labels";
+import { isForbidden } from "../lib/page-errors";
+import { FINANCE_PATHS, historyPath, movementPath, ticketPath, titleHref, withdrawalPath } from "../lib/paths";
+import { NotChargeDialog } from "./commercial-dialogs";
+import { useChipLabels, useCommercialFilters, useTicketLinks } from "./commercial-filters";
+import { CommercialStatusBadge } from "./finance-badges";
+import { FilteredEmpty, ListCount } from "./list-parts";
+import { RowActions, type RowAction } from "./row-actions";
+import { TextLink } from "./text-link";
+import { WithdrawalFeeDialog } from "./withdrawal-fee-dialog";
+
+export const WITHDRAWALS_TEXTS = {
+  title: "Retiradas",
+  description:
+    "O produtor que tira do armazém o grão que é dele paga a taxa de secagem e limpeza por saca. A taxa vira uma conta a receber dele.",
+  caption: "Lista de retiradas",
+  stripTitle: "Retiradas que precisam de você",
+  seePending: "Ver retiradas",
+  noDefault: "A taxa de secagem e limpeza ainda não foi definida.",
+  defineFee: "Definir taxa",
+  askOwner: "Peça a um dono da companhia para definir a taxa em Configurações.",
+  emptyTitle: "Nenhuma retirada neste período",
+  emptyText:
+    "Quando um produtor tira do armazém o grão que é dele, a saída aparece aqui com a taxa de secagem e limpeza a cobrar. Escolha um período maior para ver mais.",
+  changePeriod: "Mudar o período",
+  filteredText:
+    "Nenhuma retirada corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
+  noPending: "Nenhuma retirada está sem taxa.",
+  settledHint: "A cobrança já tem baixa.",
+};
+
+export function pendingWithdrawalsLine(count: number): string {
+  return count === 1
+    ? "1 retirada está sem taxa e ainda não gerou conta a receber."
+    : `${formatCount(count)} retiradas estão sem taxa e ainda não geraram conta a receber.`;
+}
+
+function useWithdrawalActions() {
+  const canUpdate = useCan("withdrawal:update");
+  const canSeeTitles = useCan("title:read");
+  const canOpenTickets = useTicketLinks();
+  const canSeeMovements = useCan("movement:read");
+  const canSeeHistory = useCan("change_record:read");
+  return (withdrawal: Withdrawal, handlers: { fee: () => void; notCharge: () => void }): RowAction[] => {
+    const open = withdrawal.status === "pending" || withdrawal.status === "priced";
+    const hint = withdrawal.title_has_settlements ? WITHDRAWALS_TEXTS.settledHint : null;
+    return [
+      { kind: "link", label: "Ver retirada", href: withdrawalPath(withdrawal.id) },
+      ...(canUpdate && open
+        ? [{ kind: "select" as const, label: "Definir taxa", onSelect: handlers.fee, disabledHint: hint }]
+        : []),
+      ...(canSeeTitles && withdrawal.title_id
+        ? [{ kind: "link" as const, label: "Ver conta a receber", href: titleHref(withdrawal.title_id, "receivable") }]
+        : []),
+      ...(canOpenTickets && withdrawal.ticket_id
+        ? [{ kind: "link" as const, label: "Ver ticket", href: ticketPath(withdrawal.ticket_id) }]
+        : []),
+      ...(canSeeMovements
+        ? [{ kind: "link" as const, label: "Ver movimento", href: movementPath(withdrawal.movement_id) }]
+        : []),
+      ...(canSeeHistory
+        ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("withdrawal", withdrawal.id) }]
+        : []),
+      ...(canUpdate && open
+        ? [{ kind: "destructive" as const, label: "Não cobrar", onSelect: handlers.notCharge, disabledHint: hint }]
+        : []),
+    ];
+  };
+}
+
+type WithdrawalDialog = { kind: "fee" | "not-charge"; withdrawal: Withdrawal };
+
+function WithdrawalsList() {
+  const isOwner = useIsOwner();
+  const queryClient = useQueryClient();
+  const list = useCommercialFilters("withdrawal");
+  const { partner, ...rest } = list.params;
+  const params: WithdrawalListParams = { ...rest, ...(partner ? { producer_id: partner } : {}) };
+  const withdrawals = useWithdrawals(params);
+  const pending = usePendingWithdrawalCount();
+  const settings = useFinanceSettings();
+  const actionsFor = useWithdrawalActions();
+  const [dialog, setDialog] = useState<WithdrawalDialog | null>(null);
+  const [open, setOpen] = useState(false);
+  const rows = withdrawals.data?.data;
+  const labels = useChipLabels(list.chipIds, {
+    ticket: rows?.find((row) => row.ticket_id === list.chipIds.ticket)?.ticket_scale_code,
+  });
+
+  if (isForbidden(withdrawals.error)) return <ForbiddenState />;
+
+  const pendingCount = pending.data ?? 0;
+  const stripLines: AttentionLine[] = [
+    ...(pending.data !== undefined && pendingCount > 0 && list.status !== "pending"
+      ? [
+          {
+            id: "pending",
+            text: pendingWithdrawalsLine(pendingCount),
+            actions: <AttentionButton onClick={list.showPending}>{WITHDRAWALS_TEXTS.seePending}</AttentionButton>,
+          },
+        ]
+      : []),
+    ...(settings.data && settings.data.drying_cleaning_fee_per_sack === null
+      ? [
+          {
+            id: "no-default",
+            text: isOwner ? WITHDRAWALS_TEXTS.noDefault : `${WITHDRAWALS_TEXTS.noDefault} ${WITHDRAWALS_TEXTS.askOwner}`,
+            actions: isOwner ? (
+              <AttentionButton asChild>
+                <Link href={FINANCE_PATHS.settings}>{WITHDRAWALS_TEXTS.defineFee}</Link>
+              </AttentionButton>
+            ) : null,
+          },
+        ]
+      : []),
+  ];
+  const stripReady = (!pending.isPending || pending.isError) && (!settings.isPending || settings.isError);
+  const firstId = rows?.[0]?.id;
+
+  const openDialog = (next: WithdrawalDialog) => {
+    setDialog(next);
+    setOpen(true);
+  };
+  const menuLabel = (withdrawal: Withdrawal) => `Ações da retirada de ${producerName(withdrawal)}`;
+  const actions = (withdrawal: Withdrawal) =>
+    actionsFor(withdrawal, {
+      fee: () => openDialog({ kind: "fee", withdrawal }),
+      notCharge: () => openDialog({ kind: "not-charge", withdrawal }),
+    });
+
+  const helper = createDataTableColumnHelper<Withdrawal>();
+  const columns = helper.columns([
+    helper.display({
+      id: "withdrawal",
+      header: "Retirada",
+      meta: { className: "whitespace-normal wrap-anywhere" },
+      cell: (info) => (
+        <span className="flex flex-col">
+          <TextLink href={withdrawalPath(info.row.original.id)} className="wrap-anywhere">
+            {producerName(info.row.original)}
+          </TextLink>
+          <span className="text-sm text-muted-foreground">
+            <DateTime value={info.row.original.withdrawn_on} format="date" />
+          </span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "product",
+      header: "Produto · Safra",
+      meta: { className: "whitespace-normal wrap-anywhere" },
+      cell: (info) => productAndHarvest(info.row.original),
+    }),
+    helper.display({
+      id: "quantity",
+      header: "Quantidade",
+      meta: { align: "right" },
+      cell: (info) => (
+        <span className="flex flex-col items-end">
+          <Quantity value={info.row.original.quantity} unit="sc" also="kg" abbr={info.row.original.id === firstId} />
+          <span className="lg:hidden">
+            <Money value={info.row.original.charge?.value ?? null} />
+          </span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "fee",
+      header: "Taxa",
+      meta: { align: "right" },
+      cell: (info) => <Money value={info.row.original.charge?.fee_per_sack ?? null} per="sc" />,
+    }),
+    helper.display({
+      id: "value",
+      header: "Valor",
+      meta: { align: "right", className: "max-lg:hidden" },
+      cell: (info) => <Money value={info.row.original.charge?.value ?? null} />,
+    }),
+    helper.display({
+      id: "status",
+      header: "Situação",
+      cell: (info) => <CommercialStatusBadge status={info.row.original.status} record="withdrawal" />,
+    }),
+    helper.display({
+      id: "actions",
+      header: "Ações",
+      meta: { align: "right", hiddenHeader: true },
+      cell: (info) => <RowActions label={menuLabel(info.row.original)} actions={actions(info.row.original)} />,
+    }),
+  ]);
+
+  const total = withdrawals.data?.meta.total;
+  const empty = list.isFiltered ? (
+    <FilteredEmpty
+      description={list.status === "pending" ? WITHDRAWALS_TEXTS.noPending : WITHDRAWALS_TEXTS.filteredText}
+      onClear={list.clearAll}
+    />
+  ) : (
+    <EmptyState
+      icon={PackageOpen}
+      title={WITHDRAWALS_TEXTS.emptyTitle}
+      description={WITHDRAWALS_TEXTS.emptyText}
+      action={
+        <Button type="button" variant="outline" onClick={list.openPeriod}>
+          {WITHDRAWALS_TEXTS.changePeriod}
+        </Button>
+      }
+    />
+  );
+
+  const refreshAll = () => void queryClient.invalidateQueries({ queryKey: withdrawalKeys.all });
+
+  return (
+    <div className="flex min-w-0 flex-col">
+      <PageHeader
+        title={WITHDRAWALS_TEXTS.title}
+        count={<ListCount text={total === undefined ? null : withdrawalCountText(total)} />}
+        description={WITHDRAWALS_TEXTS.description}
+      />
+      <AttentionStrip title={WITHDRAWALS_TEXTS.stripTitle} lines={stripLines} className="mb-4" />
+      <div className="mb-4 flex min-w-0 flex-col gap-3">
+        {list.filterArea}
+        {list.chips(labels)}
+      </div>
+      <DataTable<Withdrawal>
+        caption={WITHDRAWALS_TEXTS.caption}
+        columns={columns}
+        data={stripReady ? rows : undefined}
+        total={total}
+        getRowId={(withdrawal) => withdrawal.id}
+        isPending={withdrawals.isPending || !stripReady}
+        isFetching={withdrawals.isFetching}
+        error={withdrawals.error}
+        onRetry={() => void withdrawals.refetch()}
+        empty={empty}
+        pagination={{
+          page: list.pagination.page,
+          perPage: list.pagination.perPage,
+          onPageChange: list.pagination.setPage,
+          onPerPageChange: list.pagination.setPerPage,
+        }}
+        mobileRow={(withdrawal) => (
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex items-start justify-between gap-3">
+              <TextLink href={withdrawalPath(withdrawal.id)} className="min-h-11 min-w-0 pt-2.5 wrap-anywhere">
+                {producerName(withdrawal)}
+              </TextLink>
+              <div className="flex shrink-0 items-start gap-1">
+                <span className="pt-2">
+                  <CommercialStatusBadge status={withdrawal.status} record="withdrawal" />
+                </span>
+                <RowActions label={menuLabel(withdrawal)} actions={actions(withdrawal)} />
+              </div>
+            </div>
+            <span className="text-sm text-muted-foreground">
+              <DateTime value={withdrawal.withdrawn_on} format="date" />
+            </span>
+            <span className="text-sm wrap-anywhere">{productAndHarvest(withdrawal)}</span>
+            <span className="text-sm">
+              <Quantity value={withdrawal.quantity} unit="sc" also="kg" layout="inline" abbr={withdrawal.id === firstId} />
+            </span>
+            <span className="flex flex-wrap gap-x-1 text-sm tabular-nums">
+              <Money value={withdrawal.charge?.fee_per_sack ?? null} per="sc" />
+              <span aria-hidden="true">·</span>
+              <Money value={withdrawal.charge?.value ?? null} />
+            </span>
+          </div>
+        )}
+      />
+      <WithdrawalFeeDialog
+        open={open && dialog?.kind === "fee"}
+        onOpenChange={setOpen}
+        withdrawal={dialog?.kind === "fee" ? dialog.withdrawal : null}
+        onDone={refreshAll}
+      />
+      <NotChargeDialog
+        withdrawal={dialog?.kind === "not-charge" ? dialog.withdrawal : null}
+        open={open && dialog?.kind === "not-charge"}
+        onOpenChange={setOpen}
+        onDone={refreshAll}
+      />
+    </div>
+  );
+}
+
+export function WithdrawalsPage() {
+  const canRead = useCan("withdrawal:read");
+  return canRead ? <WithdrawalsList /> : <ForbiddenState />;
+}

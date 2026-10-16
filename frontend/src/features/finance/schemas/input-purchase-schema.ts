@@ -1,0 +1,144 @@
+import { z } from "zod";
+
+import {
+  DATE_MESSAGES,
+  QUANTITY_MESSAGES,
+  dateSchema,
+  isInvalidNumber,
+  type NumberFieldValue,
+} from "@/lib/form-schemas";
+import type { QuantityUnit } from "@/lib/units";
+
+import type { InstallmentInput } from "../lib/installments";
+import {
+  INSTALLMENTS_ROOT,
+  installmentIssues,
+  installmentValues,
+  type InstallmentValue,
+} from "./installments-schema";
+
+export const INPUT_PURCHASE_MESSAGES = {
+  supplier: "Escolha o fornecedor.",
+  date: "Informe a data da compra.",
+  future: "A data não pode ser no futuro.",
+  category: "Escolha a categoria.",
+  product: "Escolha o produto.",
+  cost: "Informe o custo. Use R$ 0,00 se não houver.",
+  total: "O total da compra precisa ser maior que zero.",
+  account: "Escolha a conta.",
+  paidOn: "Informe a data do pagamento.",
+};
+
+export const PAYMENT_MODES = ["installments", "paid"] as const;
+export type PaymentMode = (typeof PAYMENT_MODES)[number];
+
+export type InputPurchaseItemInput = {
+  product: string | null;
+  unit: QuantityUnit | null;
+  quantity: NumberFieldValue;
+  cost: NumberFieldValue;
+};
+
+export type InputPurchaseFormInput = {
+  supplier: string | null;
+  date: string;
+  invoice: string;
+  category: string | null;
+  items: InputPurchaseItemInput[];
+  payment: PaymentMode;
+  installments: InstallmentInput[];
+  paidAccount: string | null;
+  paidOn: string;
+};
+
+export type InputPurchaseItemValue = { product_id: string; quantity: number; cost: number };
+
+export type InputPurchaseFormValues = {
+  supplier: string;
+  date: string;
+  invoice: string | null;
+  category: string;
+  items: InputPurchaseItemValue[];
+  payment:
+    | { mode: "installments"; installments: InstallmentValue[] }
+    | { mode: "paid"; account: string; paidOn: string };
+};
+
+export function itemsTotal(items: readonly InputPurchaseItemInput[]): number {
+  return items.reduce(
+    (sum, item) => sum + (typeof item.cost === "number" && !isInvalidNumber(item.cost) ? item.cost : 0),
+    0,
+  );
+}
+
+const purchaseDate = dateSchema({ requiredMessage: INPUT_PURCHASE_MESSAGES.date });
+const paymentDate = dateSchema({ requiredMessage: INPUT_PURCHASE_MESSAGES.paidOn });
+
+function numberIssue(value: NumberFieldValue, required: string, positive: string | null): string | null {
+  if (value === null) return required;
+  if (isInvalidNumber(value)) return value.invalid;
+  if (value < 0 || (positive !== null && value === 0)) return positive ?? required;
+  return null;
+}
+
+export function inputPurchaseFormSchema(today: string) {
+  return z
+    .object({
+      supplier: z.string().nullable(),
+      date: z.string(),
+      invoice: z.string(),
+      category: z.string().nullable(),
+      items: z.array(z.custom<InputPurchaseItemInput>()),
+      payment: z.enum(PAYMENT_MODES),
+      installments: z.array(z.custom<InstallmentInput>()),
+      paidAccount: z.string().nullable(),
+      paidOn: z.string(),
+    })
+    .transform((values, context): InputPurchaseFormValues => {
+      let failed = false;
+      const add = (path: (string | number)[], message: string) => {
+        failed = true;
+        context.addIssue({ code: "custom", message, path, input: values });
+      };
+      if (values.supplier === null) add(["supplier"], INPUT_PURCHASE_MESSAGES.supplier);
+      const date = purchaseDate.safeParse(values.date);
+      if (!date.success) add(["date"], date.error.issues[0]?.message ?? DATE_MESSAGES.invalid);
+      else if (date.data > today) add(["date"], INPUT_PURCHASE_MESSAGES.future);
+      if (values.category === null) add(["category"], INPUT_PURCHASE_MESSAGES.category);
+      values.items.forEach((item, index) => {
+        if (item.product === null) add(["items", index, "product"], INPUT_PURCHASE_MESSAGES.product);
+        const quantity = numberIssue(item.quantity, QUANTITY_MESSAGES.required, QUANTITY_MESSAGES.positive);
+        if (quantity) add(["items", index, "quantity"], quantity);
+        const cost = numberIssue(item.cost, INPUT_PURCHASE_MESSAGES.cost, null);
+        if (cost) add(["items", index, "cost"], cost);
+      });
+      const total = itemsTotal(values.items);
+      if (total <= 0) add(["items", INSTALLMENTS_ROOT], INPUT_PURCHASE_MESSAGES.total);
+      let payment: InputPurchaseFormValues["payment"] | null = null;
+      if (values.payment === "installments") {
+        for (const issue of installmentIssues(values.installments, total > 0 ? total : null)) {
+          add(["installments", ...issue.path], issue.message);
+        }
+        payment = { mode: "installments", installments: installmentValues(values.installments) };
+      } else {
+        if (values.paidAccount === null) add(["paidAccount"], INPUT_PURCHASE_MESSAGES.account);
+        const paidOn = paymentDate.safeParse(values.paidOn);
+        if (!paidOn.success) add(["paidOn"], paidOn.error.issues[0]?.message ?? DATE_MESSAGES.invalid);
+        else payment = { mode: "paid", account: values.paidAccount ?? "", paidOn: paidOn.data };
+      }
+      if (failed || !date.success || payment === null) return z.NEVER;
+      const invoice = values.invoice.trim();
+      return {
+        supplier: values.supplier ?? "",
+        date: date.data,
+        invoice: invoice === "" ? null : invoice,
+        category: values.category ?? "",
+        items: values.items.map((item) => ({
+          product_id: item.product ?? "",
+          quantity: typeof item.quantity === "number" ? item.quantity : 0,
+          cost: typeof item.cost === "number" ? item.cost : 0,
+        })),
+        payment,
+      };
+    });
+}

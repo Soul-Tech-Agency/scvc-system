@@ -1,0 +1,157 @@
+"use client";
+
+import { useQueryClient } from "@tanstack/react-query";
+
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { Button } from "@/components/ui/button";
+import { useCan } from "@/lib/account/active-company-context";
+import { notify } from "@/lib/notify";
+
+import { saleKeys, withdrawalKeys } from "../api/keys";
+import { useCancelSale, type Sale } from "../api/sales";
+import { useCancelWithdrawal, type Withdrawal } from "../api/withdrawals";
+import { sacksText } from "../lib/commercial";
+import { isNotFound } from "../lib/page-errors";
+import { titleHref } from "../lib/paths";
+import { TextLink } from "./text-link";
+
+export const CANCEL_SALE_TEXTS = {
+  title: "Cancelar esta venda?",
+  back: "Voltar",
+  confirm: "Cancelar venda",
+  pending: "Cancelando…",
+  done: "Venda cancelada.",
+  refresh: "Atualizar",
+};
+
+export const NOT_CHARGE_TEXTS = {
+  title: "Não cobrar esta retirada?",
+  description:
+    "A retirada fica marcada como não cobrada e a conta a receber dela é removida. O estoque não muda. Só é possível enquanto a conta não tem baixa.",
+  confirm: "Não cobrar",
+  pending: "Salvando…",
+  done: "Retirada não cobrada.",
+  settled: "Estorne a baixa da conta a receber antes de mudar a taxa.",
+  seeTitle: "Ver a conta a receber",
+  refresh: "Atualizar",
+};
+
+export function cancelSaleDescription(sale: Pick<Sale, "quantity" | "product_name">): string {
+  const product = sale.product_name ? ` de ${sale.product_name}` : "";
+  return `A saída de ${sacksText(sale.quantity)}${product} não foi uma venda. A venda é cancelada e não gera conta a receber. O estoque não muda.`;
+}
+
+export function CancelSaleDialog({
+  sale,
+  open,
+  onOpenChange,
+  onDone,
+  onCloseAutoFocus,
+}: {
+  sale: Pick<Sale, "id" | "quantity" | "product_name"> | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDone?: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
+}) {
+  const queryClient = useQueryClient();
+  const cancel = useCancelSale();
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: saleKeys.all });
+    onOpenChange(false);
+  };
+  const refreshButton = (
+    <Button type="button" variant="outline" size="sm" onClick={refresh} className="mt-2 text-foreground max-md:h-11">
+      {CANCEL_SALE_TEXTS.refresh}
+    </Button>
+  );
+  return (
+    <ConfirmDialog
+      open={open && sale !== null}
+      onOpenChange={onOpenChange}
+      title={CANCEL_SALE_TEXTS.title}
+      description={<span className="wrap-anywhere">{sale ? cancelSaleDescription(sale) : ""}</span>}
+      confirmLabel={CANCEL_SALE_TEXTS.confirm}
+      pendingLabel={CANCEL_SALE_TEXTS.pending}
+      cancelLabel={CANCEL_SALE_TEXTS.back}
+      codes={["sale_not_pending", "title_has_settlements"]}
+      codeHints={{ sale_not_pending: refreshButton, title_has_settlements: refreshButton }}
+      onConfirm={async () => {
+        if (!sale) return;
+        try {
+          await cancel.mutateAsync(sale.id);
+        } catch (error) {
+          if (!isNotFound(error)) throw error;
+          void queryClient.invalidateQueries({ queryKey: saleKeys.all });
+          return;
+        }
+        notify.success(CANCEL_SALE_TEXTS.done);
+        onDone?.();
+      }}
+      onCloseAutoFocus={onCloseAutoFocus}
+    />
+  );
+}
+
+export function NotChargeDialog({
+  withdrawal,
+  open,
+  onOpenChange,
+  onDone,
+  onCloseAutoFocus,
+}: {
+  withdrawal: Pick<Withdrawal, "id" | "title_id"> | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDone?: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
+}) {
+  const queryClient = useQueryClient();
+  const canSeeTitles = useCan("title:read");
+  const cancel = useCancelWithdrawal();
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: withdrawalKeys.all });
+    onOpenChange(false);
+  };
+  return (
+    <ConfirmDialog
+      open={open && withdrawal !== null}
+      onOpenChange={onOpenChange}
+      title={NOT_CHARGE_TEXTS.title}
+      description={NOT_CHARGE_TEXTS.description}
+      confirmLabel={NOT_CHARGE_TEXTS.confirm}
+      pendingLabel={NOT_CHARGE_TEXTS.pending}
+      codes={["title_has_settlements", "withdrawal_undone"]}
+      codeHints={{
+        title_has_settlements: (
+          <span className="mt-1 flex flex-col items-start gap-1">
+            <span>{NOT_CHARGE_TEXTS.settled}</span>
+            {canSeeTitles && withdrawal?.title_id ? (
+              <TextLink href={titleHref(withdrawal.title_id, "receivable")} className="text-current underline">
+                {NOT_CHARGE_TEXTS.seeTitle}
+              </TextLink>
+            ) : null}
+          </span>
+        ),
+        withdrawal_undone: (
+          <Button type="button" variant="outline" size="sm" onClick={refresh} className="mt-2 text-foreground max-md:h-11">
+            {NOT_CHARGE_TEXTS.refresh}
+          </Button>
+        ),
+      }}
+      onConfirm={async () => {
+        if (!withdrawal) return;
+        try {
+          await cancel.mutateAsync(withdrawal.id);
+        } catch (error) {
+          if (!isNotFound(error)) throw error;
+          void queryClient.invalidateQueries({ queryKey: withdrawalKeys.all });
+          return;
+        }
+        notify.success(NOT_CHARGE_TEXTS.done);
+        onDone?.();
+      }}
+      onCloseAutoFocus={onCloseAutoFocus}
+    />
+  );
+}

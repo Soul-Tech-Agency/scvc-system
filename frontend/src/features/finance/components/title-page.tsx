@@ -1,0 +1,616 @@
+"use client";
+
+import { Info, TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type RefObject } from "react";
+
+import { DocumentTitle } from "@/components/shared/document-title";
+import { ErrorAlert } from "@/components/shared/error-state";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { DateTime, Money } from "@/components/shared/formatted-values";
+import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { NotFoundState } from "@/components/shared/not-found-state";
+import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
+import { PageHeader } from "@/components/shared/page-header";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useCan } from "@/lib/account/active-company-context";
+import { errorMessage } from "@/lib/api/api-error";
+import { formatCalendarDate } from "@/lib/formatters";
+import { useMediaQuery } from "@/lib/use-media-query";
+import { cn } from "@/lib/utils";
+
+import type { Settlement } from "../api/settlements";
+import { useTitle, type Installment, type TitleDetail } from "../api/titles";
+import {
+  REMOVED_ACCOUNT_LABEL,
+  REMOVED_CATEGORY_LABEL,
+  REMOVED_PARTNER_LABEL,
+  TITLE_KIND_TEXTS,
+  capitalizedOrigin,
+  generatedTitleHint,
+  isTitleKind,
+  originWords,
+  type TitleKind,
+} from "../lib/labels";
+import { isForbidden, isNotFound } from "../lib/page-errors";
+import {
+  historyPath,
+  partnerPath,
+  statementPath,
+  titleEditPath,
+  titleHref,
+  titleListPath,
+} from "../lib/paths";
+import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
+import { OverdueBadge, SystemCategoryBadge, TitleKindBadge, TitleStatusBadge } from "./finance-badges";
+import { RemoveTitleDialog } from "./remove-title-dialog";
+import { RowActions, type RowAction } from "./row-actions";
+import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
+import { TextLink } from "./text-link";
+import { TitleOrigin, useOriginHref } from "./title-origin";
+
+export const TITLE_PAGE_TEXTS = {
+  about: "A conta",
+  installments: "Parcelas",
+  settlements: "Baixas",
+  installmentsCaption: "Parcelas da conta",
+  settlementsCaption: "Baixas da conta",
+  noSettlements: "Nenhuma baixa nesta conta.",
+  history: "Ver o histórico desta conta",
+  settle: "Dar baixa",
+  edit: "Editar",
+  more: "Mais ações",
+  hasSettlements: "Estorne as baixas antes.",
+};
+
+const NET_EXPLAINED: Readonly<Record<TitleKind, string>> = {
+  payable: "O que sai da conta é o valor, mais juros e multa, menos o desconto.",
+  receivable: "O que entra na conta é o valor, mais juros e multa, menos o desconto.",
+};
+
+function SectionHeading({
+  id,
+  headingRef,
+  children,
+}: {
+  id: string;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
+  children: string;
+}) {
+  return (
+    <h2
+      id={id}
+      ref={headingRef}
+      tabIndex={-1}
+      className="rounded-sm text-lg font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+    >
+      {children}
+    </h2>
+  );
+}
+
+function OriginNotices({ title }: { title: TitleDetail }) {
+  const href = useOriginHref(title);
+  if (title.origin_status === "reverted") {
+    const words = originWords(title.origin);
+    return (
+      <Alert variant="warning" role="status">
+        <TriangleAlert aria-hidden="true" />
+        <AlertDescription className="flex flex-col items-start gap-1">
+          <p>
+            {`${capitalizedOrigin(title.origin)} foi desfeita no estoque, mas esta conta já tinha baixa e foi mantida. Estorne as baixas dela para fechar a conta.`}
+          </p>
+          {href ? (
+            <Link href={href} className="font-medium">
+              {`Ver ${words.definite}`}
+            </Link>
+          ) : null}
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (title.origin_status === "canceled") {
+    return (
+      <Alert variant="info" role="status">
+        <Info aria-hidden="true" />
+        <AlertDescription>{`${capitalizedOrigin(title.origin)} foi cancelada.`}</AlertDescription>
+      </Alert>
+    );
+  }
+  return null;
+}
+
+function PartnerValue({ title }: { title: TitleDetail }) {
+  const canRead = useCan("partner:read");
+  if (title.partner_name === null) return <>{REMOVED_PARTNER_LABEL}</>;
+  if (!canRead) return <>{title.partner_name}</>;
+  return <TextLink href={partnerPath(title.partner_id)}>{title.partner_name}</TextLink>;
+}
+
+function InstallmentStatus({ installment, kind }: { installment: Installment; kind: TitleKind }) {
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      <TitleStatusBadge status={installment.status} kind={kind} />
+      {installment.overdue ? <OverdueBadge /> : null}
+    </span>
+  );
+}
+
+function InstallmentsSection({
+  title,
+  kind,
+  canSettle,
+  headingRef,
+  onSettle,
+}: {
+  title: TitleDetail;
+  kind: TitleKind;
+  canSettle: boolean;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+  onSettle: (number: number) => void;
+}) {
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const settledLabel = TITLE_KIND_TEXTS[kind].settledAmount;
+  const settleButton = (installment: Installment, wide: boolean) =>
+    canSettle && installment.open > 0 ? (
+      <Button
+        type="button"
+        variant="outline"
+        size={wide ? "default" : "sm"}
+        aria-label={`Dar baixa na parcela ${installment.number}`}
+        onClick={() => onSettle(installment.number)}
+        className={cn(wide && "h-11 w-full")}
+      >
+        {TITLE_PAGE_TEXTS.settle}
+      </Button>
+    ) : null;
+  return (
+    <section aria-labelledby="parcelas" className="flex flex-col gap-3">
+      <SectionHeading id="parcelas" headingRef={headingRef}>
+        {TITLE_PAGE_TEXTS.installments}
+      </SectionHeading>
+      {isDesktop ? (
+        <div className="rounded-lg border">
+          <Table>
+            <caption className="sr-only">{TITLE_PAGE_TEXTS.installmentsCaption}</caption>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead scope="col" className="rounded-tl-lg bg-muted px-3 text-right">
+                  Nº
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3 text-right">
+                  Vencimento
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3 text-right">
+                  Valor
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3 text-right">
+                  {settledLabel}
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3 text-right">
+                  Em aberto
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3">
+                  Situação
+                </TableHead>
+                <TableHead scope="col" className="rounded-tr-lg bg-muted px-3">
+                  <span className="sr-only">Ações</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {title.installments.map((installment) => (
+                <TableRow key={installment.number} className="h-10 hover:bg-transparent">
+                  <TableCell className="px-3 text-right tabular-nums">{installment.number}</TableCell>
+                  <TableCell className={cn("px-3 text-right", installment.overdue && "text-destructive")}>
+                    <DateTime value={installment.due_on} format="date" />
+                  </TableCell>
+                  <TableCell className="px-3 text-right">
+                    <Money value={installment.amount} />
+                  </TableCell>
+                  <TableCell className="px-3 text-right">
+                    <Money value={installment.settled} />
+                  </TableCell>
+                  <TableCell className="px-3 text-right">
+                    <Money value={installment.open} />
+                  </TableCell>
+                  <TableCell className="px-3">
+                    <InstallmentStatus installment={installment} kind={kind} />
+                  </TableCell>
+                  <TableCell className="px-3 text-right">{settleButton(installment, false)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <ul aria-label={TITLE_PAGE_TEXTS.installmentsCaption} className="flex flex-col gap-3">
+          {title.installments.map((installment) => (
+            <li key={installment.number} className="flex flex-col gap-2 rounded-lg border p-3">
+              <h3 className={cn("font-medium", installment.overdue && "text-destructive")}>
+                {`${installment.number} · `}
+                <DateTime value={installment.due_on} format="date" />
+              </h3>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                <dt className="text-muted-foreground">Valor</dt>
+                <dd className="text-right">
+                  <Money value={installment.amount} />
+                </dd>
+                <dt className="text-muted-foreground">{settledLabel}</dt>
+                <dd className="text-right">
+                  <Money value={installment.settled} />
+                </dd>
+                <dt className="text-muted-foreground">Em aberto</dt>
+                <dd className="text-right">
+                  <Money value={installment.open} />
+                </dd>
+              </dl>
+              <InstallmentStatus installment={installment} kind={kind} />
+              {settleButton(installment, true)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AccountName({ settlement }: { settlement: Settlement }) {
+  const canRead = useCan("transaction:read");
+  if (settlement.account_name === null) return <>{REMOVED_ACCOUNT_LABEL}</>;
+  if (!canRead) return <>{settlement.account_name}</>;
+  return <TextLink href={statementPath(settlement.account_id)}>{settlement.account_name}</TextLink>;
+}
+
+function SettlementsSection({
+  title,
+  kind,
+  canReverse,
+  headingRef,
+  onReverse,
+}: {
+  title: TitleDetail;
+  kind: TitleKind;
+  canReverse: boolean;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+  onReverse: (settlement: Settlement) => void;
+}) {
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const moved = TITLE_KIND_TEXTS[kind].moved;
+  const reverseButton = (settlement: Settlement, wide: boolean) =>
+    canReverse ? (
+      <Button
+        type="button"
+        variant="outline"
+        size={wide ? "default" : "sm"}
+        aria-label={`Estornar a baixa de ${formatCalendarDate(settlement.settled_on)}`}
+        onClick={() => onReverse(settlement)}
+        className={cn(wide && "h-11 w-full")}
+      >
+        Estornar
+      </Button>
+    ) : null;
+  return (
+    <section aria-labelledby="baixas" className="flex flex-col gap-3">
+      <SectionHeading id="baixas" headingRef={headingRef}>
+        {TITLE_PAGE_TEXTS.settlements}
+      </SectionHeading>
+      {title.settlements.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{TITLE_PAGE_TEXTS.noSettlements}</p>
+      ) : isDesktop ? (
+        <div className="rounded-lg border">
+          <Table>
+            <caption className="sr-only">{TITLE_PAGE_TEXTS.settlementsCaption}</caption>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead scope="col" className="rounded-tl-lg bg-muted px-3 text-right">
+                  Data
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3 text-right">
+                  Parcela
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3">
+                  Conta
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3 text-right">
+                  Valor
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3 text-right">
+                  Juros e multa
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3 text-right">
+                  Desconto
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3 text-right">
+                  {moved}
+                </TableHead>
+                <TableHead scope="col" className="rounded-tr-lg bg-muted px-3">
+                  <span className="sr-only">Ações</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {title.settlements.map((settlement) => (
+                <TableRow key={settlement.id} className="h-10 hover:bg-transparent">
+                  <TableCell className="px-3 text-right">
+                    <DateTime value={settlement.settled_on} format="date" />
+                  </TableCell>
+                  <TableCell className="px-3 text-right tabular-nums">{settlement.installment_number}</TableCell>
+                  <TableCell className="px-3 whitespace-normal wrap-anywhere">
+                    <AccountName settlement={settlement} />
+                  </TableCell>
+                  <TableCell className="px-3 text-right">
+                    <Money value={settlement.amount} />
+                  </TableCell>
+                  <TableCell className="px-3 text-right">
+                    <Money value={settlement.interest} />
+                  </TableCell>
+                  <TableCell className="px-3 text-right">
+                    <Money value={settlement.discount} />
+                  </TableCell>
+                  <TableCell className="px-3 text-right">
+                    <Money value={settlement.net} />
+                  </TableCell>
+                  <TableCell className="px-3 text-right">{reverseButton(settlement, false)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <ul aria-label={TITLE_PAGE_TEXTS.settlementsCaption} className="flex flex-col gap-3">
+          {title.settlements.map((settlement) => (
+            <li key={settlement.id} className="flex flex-col gap-2 rounded-lg border p-3">
+              <h3 className="font-medium">
+                <DateTime value={settlement.settled_on} format="date" />
+                {` · Parcela ${settlement.installment_number}`}
+              </h3>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                <dt className="text-muted-foreground">Conta</dt>
+                <dd className="text-right">
+                  <AccountName settlement={settlement} />
+                </dd>
+                <dt className="text-muted-foreground">Valor</dt>
+                <dd className="text-right">
+                  <Money value={settlement.amount} />
+                </dd>
+                <dt className="text-muted-foreground">Juros e multa</dt>
+                <dd className="text-right">
+                  <Money value={settlement.interest} />
+                </dd>
+                <dt className="text-muted-foreground">Desconto</dt>
+                <dd className="text-right">
+                  <Money value={settlement.discount} />
+                </dd>
+                <dt className="text-muted-foreground">{moved}</dt>
+                <dd className="text-right">
+                  <Money value={settlement.net} />
+                </dd>
+              </dl>
+              {reverseButton(settlement, true)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {title.settlements.length > 0 ? (
+        <p className="text-sm text-muted-foreground">{NET_EXPLAINED[kind]}</p>
+      ) : null}
+    </section>
+  );
+}
+
+function TitleView({ title, kind }: { title: TitleDetail; kind: TitleKind }) {
+  const router = useRouter();
+  const canSettle = useCan("settlement:create");
+  const canReverse = useCan("settlement:delete");
+  const canUpdate = useCan("title:update");
+  const canDelete = useCan("title:delete");
+  const canSeeHistory = useCan("change_record:read");
+  const texts = TITLE_KIND_TEXTS[kind];
+  const installmentsHeading = useRef<HTMLHeadingElement>(null);
+  const settlementsHeading = useRef<HTMLHeadingElement>(null);
+  const settled = useRef(false);
+  const reversed = useRef(false);
+  const [settling, setSettling] = useState<{ number: number | null } | null>(null);
+  const [reversing, setReversing] = useState<Settlement | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const listPath = titleListPath(kind);
+
+  const removeHint =
+    title.origin !== "manual"
+      ? generatedTitleHint(title.origin)
+      : title.has_settlements
+        ? TITLE_PAGE_TEXTS.hasSettlements
+        : null;
+
+  const menu: RowAction[] = [
+    ...(canSeeHistory
+      ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("title", title.id) }]
+      : []),
+    ...(canDelete
+      ? [
+          {
+            kind: "destructive" as const,
+            label: "Remover",
+            onSelect: () => setRemoving(true),
+            disabledHint: removeHint,
+          },
+        ]
+      : []),
+  ];
+
+  const leave = () => router.push(listPath);
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
+      <DocumentTitle title={title.description} />
+      <PageHeader
+        className="pb-0"
+        title={title.description}
+        breadcrumb={<PageBreadcrumb trail={[{ label: texts.list, href: listPath }]} current={title.description} />}
+        badges={
+          <>
+            <TitleKindBadge kind={kind} />
+            <TitleStatusBadge status={title.status} kind={kind} />
+            {title.overdue ? <OverdueBadge /> : null}
+          </>
+        }
+        actions={
+          <div className="flex flex-wrap gap-2 max-sm:w-full">
+            {canSettle && title.status !== "settled" ? (
+              <Button
+                type="button"
+                className="max-sm:h-11 max-sm:w-full"
+                onClick={() => setSettling({ number: null })}
+              >
+                {TITLE_PAGE_TEXTS.settle}
+              </Button>
+            ) : null}
+            {canUpdate ? (
+              <Button asChild variant="outline" className="max-sm:h-11">
+                <Link href={titleEditPath(title.id, kind)}>{TITLE_PAGE_TEXTS.edit}</Link>
+              </Button>
+            ) : null}
+            <RowActions label={TITLE_PAGE_TEXTS.more} actions={menu} visibleLabel />
+          </div>
+        }
+      />
+      <OriginNotices title={title} />
+      <section aria-labelledby="a-conta" className="flex flex-col gap-3">
+        <SectionHeading id="a-conta">{TITLE_PAGE_TEXTS.about}</SectionHeading>
+        <LabeledValueList>
+          <LabeledValue label={texts.partnerLabel} value={<PartnerValue title={title} />} />
+          <LabeledValue
+            label="Categoria"
+            value={
+              <span className="flex flex-wrap items-center gap-2">
+                {title.category_name ?? REMOVED_CATEGORY_LABEL}
+                {title.category_system_key ? <SystemCategoryBadge /> : null}
+              </span>
+            }
+          />
+          <LabeledValue label="Origem" value={<TitleOrigin title={title} withFixation />} />
+          <LabeledValue label="Total" value={<Money value={title.amount} />} />
+          <LabeledValue label={texts.settledAmount} value={<Money value={title.settled_amount} />} />
+          <LabeledValue label="Em aberto" value={<Money value={title.open_amount} />} />
+        </LabeledValueList>
+      </section>
+      <InstallmentsSection
+        title={title}
+        kind={kind}
+        canSettle={canSettle}
+        headingRef={installmentsHeading}
+        onSettle={(number) => setSettling({ number })}
+      />
+      <SettlementsSection
+        title={title}
+        kind={kind}
+        canReverse={canReverse}
+        headingRef={settlementsHeading}
+        onReverse={setReversing}
+      />
+      {canSeeHistory ? (
+        <TextLink href={historyPath("title", title.id)} className="self-start">
+          {TITLE_PAGE_TEXTS.history}
+        </TextLink>
+      ) : null}
+      <SettlementDialog
+        open={settling !== null}
+        onOpenChange={(open) => {
+          if (!open) setSettling(null);
+        }}
+        title={settling ? title : null}
+        installmentNumber={settling?.number ?? null}
+        onSettled={() => {
+          settled.current = true;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!settled.current) return;
+          settled.current = false;
+          event.preventDefault();
+          installmentsHeading.current?.focus();
+        }}
+      />
+      <ReverseSettlementDialog
+        settlement={reversing}
+        open={reversing !== null}
+        onOpenChange={(open) => {
+          if (!open) setReversing(null);
+        }}
+        undone={title.origin_status === "reverted"}
+        onReversed={() => {
+          reversed.current = true;
+        }}
+        onRefresh={() => setReversing(null)}
+        onCloseAutoFocus={(event) => {
+          if (!reversed.current) return;
+          reversed.current = false;
+          event.preventDefault();
+          settlementsHeading.current?.focus();
+        }}
+      />
+      <RemoveTitleDialog
+        target={title}
+        open={removing}
+        onOpenChange={setRemoving}
+        onRemoved={leave}
+        onGone={leave}
+      />
+    </div>
+  );
+}
+
+function LoadingTitle({ kind }: { kind: TitleKind }) {
+  const texts = TITLE_KIND_TEXTS[kind];
+  return (
+    <div className="mx-auto w-full max-w-3xl">
+      <div className="pb-3">
+        <PageBreadcrumb trail={[{ label: texts.list, href: titleListPath(kind) }]} current="Conta" />
+      </div>
+      <TitleSkeleton />
+      <BlocksSkeleton blocks={3} />
+      <Skeleton className="mt-8 h-32" />
+      <Skeleton className="mt-8 h-24" />
+    </div>
+  );
+}
+
+function TitleLoader({ id, kind }: { id: string; kind: TitleKind }) {
+  const router = useRouter();
+  const title = useTitle(id);
+  const actual = title.data && isTitleKind(title.data.kind) ? title.data.kind : null;
+  const mismatch = actual !== null && actual !== kind;
+
+  useEffect(() => {
+    if (mismatch && actual) router.replace(titleHref(id, actual));
+  }, [mismatch, actual, id, router]);
+
+  if (title.isPending || mismatch) return <LoadingTitle kind={kind} />;
+  if (isForbidden(title.error)) return <ForbiddenState />;
+  if (isNotFound(title.error)) {
+    return <NotFoundState listName={TITLE_KIND_TEXTS[kind].listLower} listHref={titleListPath(kind)} />;
+  }
+  if (!title.data) {
+    return (
+      <div className="mx-auto w-full max-w-3xl">
+        <PageHeader
+          title="Conta"
+          breadcrumb={
+            <PageBreadcrumb trail={[{ label: TITLE_KIND_TEXTS[kind].list, href: titleListPath(kind) }]} current="Conta" />
+          }
+        />
+        <ErrorAlert message={errorMessage(title.error)} onRetry={() => void title.refetch()} />
+      </div>
+    );
+  }
+  return <TitleView title={title.data} kind={kind} />;
+}
+
+export function TitlePage({ id, kind }: { id: string; kind: TitleKind }) {
+  const canRead = useCan("title:read");
+  return canRead ? <TitleLoader id={id} kind={kind} /> : <ForbiddenState />;
+}

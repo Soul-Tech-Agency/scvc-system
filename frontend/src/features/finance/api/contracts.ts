@@ -1,0 +1,149 @@
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
+
+import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
+import { api, dataOf } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
+
+import { contractKeys, contractLinkKeys, type ContractListParams } from "./keys";
+
+export type Contract = components["schemas"]["ContractData"];
+export type ContractPage = components["schemas"]["ContractListBody"];
+export type RegisterContractBody = components["schemas"]["RegisterContractBody"];
+export type UpdateContractBody = components["schemas"]["UpdateContractBody"];
+
+export const CANDIDATES_PAGE_SIZE = 100;
+
+export async function fetchContracts(params: ContractListParams, signal?: AbortSignal): Promise<ContractPage> {
+  return dataOf(await api.GET("/contracts", { params: { query: params }, signal }));
+}
+
+export async function fetchContract(id: string, signal?: AbortSignal): Promise<Contract> {
+  return dataOf(await api.GET("/contracts/{id}", { params: { path: { id } }, signal })).data;
+}
+
+export async function registerContract(body: RegisterContractBody): Promise<Contract> {
+  return dataOf(await api.POST("/contracts", { body })).data;
+}
+
+export async function updateContract(id: string, body: UpdateContractBody): Promise<Contract> {
+  return dataOf(await api.PATCH("/contracts/{id}", { params: { path: { id } }, body })).data;
+}
+
+export async function closeContract(id: string): Promise<Contract> {
+  return dataOf(await api.POST("/contracts/{id}/close", { params: { path: { id } } })).data;
+}
+
+export async function removeContract(id: string): Promise<Contract> {
+  return dataOf(await api.DELETE("/contracts/{id}", { params: { path: { id } } })).data;
+}
+
+export function contractListQueryOptions(params: ContractListParams) {
+  return queryOptions({
+    queryKey: contractKeys.list(params),
+    queryFn: ({ signal }) => fetchContracts(params, signal),
+  });
+}
+
+export function contractQueryOptions(id: string) {
+  return queryOptions({
+    queryKey: contractKeys.detail(id),
+    queryFn: ({ signal }) => fetchContract(id, signal),
+  });
+}
+
+export function useContracts(params: ContractListParams) {
+  return useQuery({ ...contractListQueryOptions(params), placeholderData: keepPreviousData });
+}
+
+export function useContract(id: string) {
+  return useQuery(contractQueryOptions(id));
+}
+
+export type CandidateFilters = {
+  kind: "purchase" | "sale";
+  partnerId?: string | null;
+  productId?: string | null;
+  harvestId?: string | null;
+};
+
+export function candidateParams(filters: CandidateFilters): ContractListParams {
+  return {
+    kind: filters.kind,
+    status: "open",
+    per_page: CANDIDATES_PAGE_SIZE,
+    ...(filters.partnerId ? { partner_id: filters.partnerId } : {}),
+    ...(filters.productId ? { product_id: filters.productId } : {}),
+    ...(filters.harvestId ? { harvest_id: filters.harvestId } : {}),
+  };
+}
+
+export function useContractCandidates(filters: CandidateFilters, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ ...contractListQueryOptions(candidateParams(filters)), enabled });
+}
+
+function refreshContracts(queryClient: QueryClient) {
+  return queryClient.invalidateQueries({ queryKey: contractKeys.all });
+}
+
+export function useRegisterContract() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: registerContract,
+    onSuccess: (contract) => {
+      queryClient.setQueryData(contractKeys.detail(contract.id), contract);
+      return queryClient.invalidateQueries({ queryKey: contractKeys.lists() });
+    },
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+  });
+}
+
+export function useUpdateContract(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UpdateContractBody) => updateContract(id, body),
+    onSuccess: (contract) => {
+      queryClient.setQueryData(contractKeys.detail(id), contract);
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: contractKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: contractLinkKeys.all }),
+      ]);
+    },
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+  });
+}
+
+export function useCloseContract() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: closeContract,
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () =>
+      Promise.all([
+        refreshContracts(queryClient),
+        queryClient.invalidateQueries({ queryKey: contractLinkKeys.all }),
+      ]),
+  });
+}
+
+export function useRemoveContract() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: removeContract,
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: (_contract, _error, id) =>
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: contractKeys.all,
+          predicate: (query) => query.queryKey[3] !== id,
+        }),
+        queryClient.invalidateQueries({ queryKey: contractLinkKeys.all }),
+      ]),
+  });
+}

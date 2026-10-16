@@ -1,0 +1,105 @@
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+
+import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
+import { api, dataOf } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
+import { movementKeys } from "@/lib/records/movements";
+import { stockBalanceKeys } from "@/lib/records/stock-balances";
+
+import {
+  categoryReportKeys,
+  contractKeys,
+  purchaseKeys,
+  titleKeys,
+  type PurchaseListParams,
+} from "./keys";
+
+export type Purchase = components["schemas"]["PurchaseData"];
+export type PurchaseItem = components["schemas"]["PurchaseItemData"];
+export type PurchasePage = components["schemas"]["PurchaseListBody"];
+export type RegisterPurchaseBody = components["schemas"]["RegisterPurchaseBody"];
+export type UpdatePurchaseBody = components["schemas"]["UpdatePurchaseBody"];
+
+export const LATEST_DELIVERIES = 10;
+
+export const PENDING_PURCHASES_PARAMS: PurchaseListParams = { status: "pending", page: 1, per_page: 1 };
+
+export async function fetchPurchases(params: PurchaseListParams, signal?: AbortSignal): Promise<PurchasePage> {
+  return dataOf(await api.GET("/purchases", { params: { query: params }, signal }));
+}
+
+export async function fetchPurchase(id: string, signal?: AbortSignal): Promise<Purchase> {
+  return dataOf(await api.GET("/purchases/{id}", { params: { path: { id } }, signal })).data;
+}
+
+export async function registerPurchase(body: RegisterPurchaseBody): Promise<Purchase> {
+  return dataOf(await api.POST("/purchases", { body })).data;
+}
+
+export async function updatePurchase(id: string, body: UpdatePurchaseBody): Promise<Purchase> {
+  return dataOf(await api.PATCH("/purchases/{id}", { params: { path: { id } }, body })).data;
+}
+
+export function purchaseListQueryOptions(params: PurchaseListParams) {
+  return queryOptions({
+    queryKey: purchaseKeys.list(params),
+    queryFn: ({ signal }) => fetchPurchases(params, signal),
+  });
+}
+
+export function purchaseQueryOptions(id: string) {
+  return queryOptions({
+    queryKey: purchaseKeys.detail(id),
+    queryFn: ({ signal }) => fetchPurchase(id, signal),
+  });
+}
+
+export function usePurchases(params: PurchaseListParams, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ ...purchaseListQueryOptions(params), placeholderData: keepPreviousData, enabled });
+}
+
+export function usePendingPurchaseCount({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: [...purchaseKeys.list(PENDING_PURCHASES_PARAMS), "count"] as const,
+    queryFn: async ({ signal }) => (await fetchPurchases(PENDING_PURCHASES_PARAMS, signal)).meta.total,
+    enabled,
+  });
+}
+
+function refreshAfterPurchase(queryClient: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: purchaseKeys.all }),
+    queryClient.invalidateQueries({ queryKey: titleKeys.all }),
+    queryClient.invalidateQueries({ queryKey: contractKeys.all }),
+    queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
+    queryClient.invalidateQueries({ queryKey: movementKeys.all }),
+    queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
+  ]);
+}
+
+export function useRegisterPurchase() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: registerPurchase,
+    onSuccess: (purchase) => {
+      queryClient.setQueryData(purchaseKeys.detail(purchase.id), purchase);
+      return refreshAfterPurchase(queryClient);
+    },
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+  });
+}
+
+export function useUpdatePurchase(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UpdatePurchaseBody) => updatePurchase(id, body),
+    onSuccess: () => refreshAfterPurchase(queryClient),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+  });
+}

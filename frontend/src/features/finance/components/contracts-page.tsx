@@ -1,0 +1,563 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { FileSignature } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { parseAsString, parseAsStringLiteral } from "nuqs";
+import { useEffect, useState, type ReactNode } from "react";
+
+import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
+import { EmptyState } from "@/components/shared/empty-state";
+import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterSelect } from "@/components/shared/filter-select";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { HarvestSelect } from "@/components/shared/harvest-select";
+import { LoadingState } from "@/components/shared/loading-state";
+import { PageHeader } from "@/components/shared/page-header";
+import { PartnerCombobox } from "@/components/shared/partner-combobox";
+import { ProductCombobox } from "@/components/shared/product-combobox";
+import { useCan } from "@/lib/account/active-company-context";
+import { focusPageHeading } from "@/lib/focus-page-heading";
+import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { GRAIN_CATEGORY } from "@/lib/product-categories";
+import { useMediaQuery } from "@/lib/use-media-query";
+
+import { contractListQueryOptions, useContracts, type Contract } from "../api/contracts";
+import type { ContractListParams } from "../api/keys";
+import {
+  CONTRACT_HAS_DELIVERIES,
+  CONTRACT_KIND_TEXTS,
+  MODALITY_TEXTS,
+  PAYMENT_MODALITIES,
+  contractCountText,
+  contractPaymentShort,
+  kindOfContract,
+  otherKind,
+} from "../lib/contracts";
+import { REMOVED_PARTNER_LABEL } from "../lib/labels";
+import {
+  MISSING_PARTNER_LABEL,
+  MISSING_PRODUCT_LABEL,
+  useMissingHarvest,
+  useMissingPartner,
+  useMissingProduct,
+} from "../lib/missing-records";
+import { isForbidden } from "../lib/page-errors";
+import {
+  COMMERCIAL_PATHS,
+  contractEditPath,
+  contractPath,
+  contractPurchasePath,
+  historyPath,
+} from "../lib/paths";
+import { CloseContractDialog, RemoveContractDialog } from "./contract-dialogs";
+import { ContractLinkDialog } from "./contract-link-dialog";
+import {
+  ContractPrice,
+  CoverageText,
+  DeliveredText,
+  MarginCell,
+  ProgressBar,
+  sacks,
+} from "./contract-parts";
+import { ContractKindBadge, ContractStatusBadge } from "./finance-badges";
+import { FixationDialog } from "./fixation-dialog";
+import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { RowActions, type RowAction } from "./row-actions";
+import { TextLink } from "./text-link";
+
+export const CONTRACTS_TEXTS = {
+  title: "Contratos",
+  description:
+    "Compras e vendas de grão combinadas para uma safra. O contrato define o preço e quando cada entrega é paga ou cobrada.",
+  create: "Novo contrato",
+  register: "Cadastrar contrato",
+  caption: "Lista de contratos de compra e venda",
+  noneTitle: "Nenhum contrato cadastrado",
+  noneText:
+    "Cadastre os contratos de compra e de venda de grão, cada um para uma safra. Eles definem o preço e quando cada entrega é paga ou cobrada.",
+  noOpenTitle: "Nenhum contrato aberto",
+  noOpenText: "Os contratos encerrados aparecem em «Situação: Todos».",
+  filteredText:
+    "Nenhum contrato corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
+};
+
+const SITUATIONS = ["closed", "todos"] as const;
+const KINDS = ["purchase", "sale"] as const;
+
+const contractFilters = {
+  situacao: parseAsStringLiteral(SITUATIONS),
+  tipo: parseAsStringLiteral(KINDS),
+  safra: parseAsString,
+  produto: parseAsString,
+  parceiro: parseAsString,
+  pagamento: parseAsStringLiteral(PAYMENT_MODALITIES),
+};
+
+type FilterValues = {
+  situacao: (typeof SITUATIONS)[number] | null;
+  tipo: (typeof KINDS)[number] | null;
+  safra: string | null;
+  produto: string | null;
+  parceiro: string | null;
+  pagamento: (typeof PAYMENT_MODALITIES)[number] | null;
+};
+
+const SITUATION_OPTIONS = [
+  { value: "closed", label: "Encerrados" },
+  { value: "todos", label: "Todos" },
+] as const;
+
+const KIND_OPTIONS = [
+  { value: "purchase", label: CONTRACT_KIND_TEXTS.purchase.badge },
+  { value: "sale", label: CONTRACT_KIND_TEXTS.sale.badge },
+] as const;
+
+const MODALITY_OPTIONS = PAYMENT_MODALITIES.map((modality) => ({
+  value: modality,
+  label: MODALITY_TEXTS[modality].label,
+}));
+
+export function partnerOf(contract: Pick<Contract, "partner_name">): string {
+  return contract.partner_name ?? REMOVED_PARTNER_LABEL;
+}
+
+function productLine(contract: Contract): string {
+  return [contract.product_name, contract.harvest_name].filter(Boolean).join(" · ");
+}
+
+function statusParam(situacao: FilterValues["situacao"]): Pick<ContractListParams, "status"> {
+  if (situacao === "todos") return {};
+  return { status: situacao === "closed" ? "closed" : "open" };
+}
+
+export function useContractActions() {
+  const canFix = useCan("fixation:create");
+  const canBuy = useCan("purchase:create");
+  const canLink = useCan("contract_link:create");
+  const canUpdate = useCan("contract:update");
+  const canDelete = useCan("contract:delete");
+  const canSeeHistory = useCan("change_record:read");
+  return (
+    contract: Contract,
+    handlers: { fix: () => void; link: () => void; close: () => void; remove: () => void },
+  ): RowAction[] => {
+    const kind = kindOfContract(contract.kind);
+    const open = contract.status === "open";
+    const toBeFixed = contract.pricing === "to_be_fixed";
+    const actions: RowAction[] = [{ kind: "link", label: "Ver contrato", href: contractPath(contract.id) }];
+    if (canFix && open && kind === "sale" && toBeFixed) {
+      actions.push({ kind: "select", label: "Registrar fixação", onSelect: handlers.fix });
+    }
+    if (canBuy && open && kind === "purchase") {
+      actions.push({
+        kind: "link",
+        label: toBeFixed ? "Registrar fixação" : "Registrar compra neste contrato",
+        href: contractPurchasePath(contract.id),
+      });
+    }
+    if (canLink && open) {
+      actions.push({
+        kind: "select",
+        label: `Ligar a contrato de ${CONTRACT_KIND_TEXTS[otherKind(kind)].word}`,
+        onSelect: handlers.link,
+      });
+    }
+    if (canUpdate && open) actions.push({ kind: "link", label: "Editar", href: contractEditPath(contract.id) });
+    if (canUpdate && open) actions.push({ kind: "select", label: "Encerrar contrato", onSelect: handlers.close });
+    if (canSeeHistory) {
+      actions.push({ kind: "link", label: "Ver histórico", href: historyPath("contract", contract.id) });
+    }
+    if (canDelete) {
+      actions.push({
+        kind: "destructive",
+        label: "Remover",
+        onSelect: handlers.remove,
+        disabledHint: contract.delivered > 0 || contract.fixed > 0 ? CONTRACT_HAS_DELIVERIES : null,
+      });
+    }
+    return actions;
+  };
+}
+
+function PaymentShort({ contract, className }: { contract: Contract; className?: string }) {
+  const text = contractPaymentShort(contract);
+  return text ? <span className={className}>{text}</span> : null;
+}
+
+function DeliveredCell({ contract, first }: { contract: Contract; first: boolean }) {
+  return (
+    <span className="flex flex-col items-end gap-1">
+      <DeliveredText contract={contract} abbr={first} />
+      <ProgressBar value={contract.delivered} max={contract.quantity} className="w-28" />
+      {contract.pricing === "to_be_fixed" ? (
+        <span className="text-sm text-muted-foreground tabular-nums">{`Fixado ${sacks(contract.fixed)}`}</span>
+      ) : null}
+      <PaymentShort contract={contract} className="text-sm text-muted-foreground xl:hidden" />
+    </span>
+  );
+}
+
+type Dialog =
+  | { kind: "fix"; contract: Contract }
+  | { kind: "link"; contract: Contract }
+  | { kind: "close"; contract: Contract }
+  | { kind: "remove"; contract: Contract };
+
+function ContractsList() {
+  const router = useRouter();
+  const canCreate = useCan("contract:create");
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const pagination = usePaginationParams();
+  const { filters, setFilters, clearFilters, activeKeys } = useListFilters(contractFilters);
+  const params: ContractListParams = {
+    ...pagination.apiParams,
+    ...statusParam(filters.situacao),
+    ...(filters.tipo ? { kind: filters.tipo } : {}),
+    ...(filters.safra ? { harvest_id: filters.safra } : {}),
+    ...(filters.produto ? { product_id: filters.produto } : {}),
+    ...(filters.parceiro ? { partner_id: filters.parceiro } : {}),
+    ...(filters.pagamento ? { payment_modality: filters.pagamento } : {}),
+  };
+  const contracts = useContracts(params);
+  const partnerMissing = useMissingPartner(filters.parceiro);
+  const productMissing = useMissingProduct(filters.produto);
+  const harvestMissing = useMissingHarvest(filters.safra);
+
+  useEffect(() => {
+    if (harvestMissing) setFilters({ safra: null });
+  }, [harvestMissing, setFilters]);
+  const otherFilters = activeKeys.filter((key) => key !== "situacao");
+  const defaultView = activeKeys.length === 0;
+  const emptyDefault = defaultView && contracts.data?.meta.total === 0;
+  const anyContract = useQuery({
+    ...contractListQueryOptions({ per_page: 1 }),
+    enabled: emptyDefault,
+  });
+  const actionsFor = useContractActions();
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [finished, setFinished] = useState(false);
+
+  if (isForbidden(contracts.error)) return <ForbiddenState />;
+
+  const isFiltered = activeKeys.length > 0;
+  const total = contracts.data?.meta.total;
+  const createLink = canCreate ? <CreateLink href={COMMERCIAL_PATHS.newContract}>{CONTRACTS_TEXTS.create}</CreateLink> : null;
+  const registerLink = canCreate ? (
+    <CreateLink href={COMMERCIAL_PATHS.newContract}>{CONTRACTS_TEXTS.register}</CreateLink>
+  ) : undefined;
+
+  const openDialog = (next: Dialog) => {
+    setFinished(false);
+    setDialog(next);
+    setConfirming(true);
+  };
+  const actions = (contract: Contract) =>
+    actionsFor(contract, {
+      fix: () => openDialog({ kind: "fix", contract }),
+      link: () => openDialog({ kind: "link", contract }),
+      close: () => openDialog({ kind: "close", contract }),
+      remove: () => openDialog({ kind: "remove", contract }),
+    });
+  const menuLabel = (contract: Contract) => `Ações do contrato com ${partnerOf(contract)}`;
+
+  const helper = createDataTableColumnHelper<Contract>();
+  const columns = helper.columns([
+    helper.display({
+      id: "contract",
+      header: "Contrato",
+      meta: { className: "whitespace-normal wrap-anywhere" },
+      cell: (info) => (
+        <span className="flex flex-col items-start gap-1">
+          <TextLink href={contractPath(info.row.original.id)} className="wrap-anywhere">
+            {partnerOf(info.row.original)}
+          </TextLink>
+          <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+            <ContractKindBadge kind={info.row.original.kind} />
+            <span className="xl:hidden">
+              <ContractStatusBadge status={info.row.original.status} />
+            </span>
+            <span className="wrap-anywhere">{productLine(info.row.original)}</span>
+          </span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "price",
+      header: "Preço",
+      meta: { className: "whitespace-normal" },
+      cell: (info) => (
+        <span className="flex flex-col items-start gap-1">
+          <ContractPrice contract={info.row.original} />
+          <PaymentShort contract={info.row.original} className="text-sm text-muted-foreground max-xl:hidden" />
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "delivered",
+      header: "Entregue",
+      meta: { align: "right", className: "whitespace-normal" },
+      cell: (info) => <DeliveredCell contract={info.row.original} first={info.row.index === 0} />,
+    }),
+    helper.display({
+      id: "coverage",
+      header: "Cobertura",
+      meta: { align: "right", className: "whitespace-normal" },
+      cell: (info) => (
+        <span className="flex flex-col items-end gap-2">
+          <CoverageText contract={info.row.original} />
+          <span className="xl:hidden">
+            <MarginCell contract={info.row.original} />
+          </span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "margin",
+      header: "Margem",
+      meta: { align: "right", className: "max-xl:hidden" },
+      cell: (info) => <MarginCell contract={info.row.original} />,
+    }),
+    helper.display({
+      id: "status",
+      header: "Situação",
+      meta: { className: "max-xl:hidden" },
+      cell: (info) => <ContractStatusBadge status={info.row.original.status} />,
+    }),
+    helper.display({
+      id: "actions",
+      header: "Ações",
+      meta: { align: "right", hiddenHeader: true },
+      cell: (info) => <RowActions label={menuLabel(info.row.original)} actions={actions(info.row.original)} />,
+    }),
+  ]);
+
+  let empty: ReactNode;
+  if (otherFilters.length > 0 || filters.situacao === "closed") {
+    empty = <FilteredEmpty description={CONTRACTS_TEXTS.filteredText} onClear={clearFilters} />;
+  } else if (emptyDefault && anyContract.isPending) {
+    empty = <LoadingState rows={3} mobileRows={3} />;
+  } else if (filters.situacao === "todos" || (emptyDefault && anyContract.data?.meta.total === 0)) {
+    empty = (
+      <EmptyState
+        icon={FileSignature}
+        title={CONTRACTS_TEXTS.noneTitle}
+        description={CONTRACTS_TEXTS.noneText}
+        action={registerLink}
+      />
+    );
+  } else {
+    empty = (
+      <EmptyState
+        icon={FileSignature}
+        title={CONTRACTS_TEXTS.noOpenTitle}
+        description={CONTRACTS_TEXTS.noOpenText}
+        action={registerLink}
+      />
+    );
+  }
+
+  const values: FilterValues = {
+    situacao: filters.situacao,
+    tipo: filters.tipo,
+    safra: filters.safra,
+    produto: filters.produto,
+    parceiro: filters.parceiro,
+    pagamento: filters.pagamento,
+  };
+
+  const situationControl = (value: FilterValues["situacao"], change: (next: FilterValues["situacao"]) => void) => (
+    <FilterSelect
+      label="Situação"
+      allLabel="Abertos"
+      options={SITUATION_OPTIONS}
+      value={value}
+      onChange={(next) => change(SITUATIONS.find((each) => each === next) ?? null)}
+    />
+  );
+  const otherControls = (draft: FilterValues, change: (patch: Partial<FilterValues>) => void) => (
+    <>
+      <FilterSelect
+        label="Tipo"
+        options={KIND_OPTIONS}
+        value={draft.tipo}
+        onChange={(next) => change({ tipo: KINDS.find((each) => each === next) ?? null })}
+      />
+      <HarvestSelect
+        variant="filter"
+        label="Safra"
+        allLabel="Todas"
+        allOptionLabel="Todas as safras"
+        value={draft.safra}
+        onChange={(safra) => change({ safra })}
+      />
+      <ProductCombobox
+        variant="filter"
+        label="Produto"
+        allLabel={productMissing && draft.produto === filters.produto ? MISSING_PRODUCT_LABEL : undefined}
+        allOptionLabel="Todos os produtos"
+        category={GRAIN_CATEGORY}
+        value={draft.produto}
+        onChange={(produto) => change({ produto })}
+      />
+      <PartnerCombobox
+        variant="filter"
+        label="Parceiro"
+        allLabel={partnerMissing && draft.parceiro === filters.parceiro ? MISSING_PARTNER_LABEL : undefined}
+        allOptionLabel="Todos os parceiros"
+        value={draft.parceiro}
+        onChange={(parceiro) => change({ parceiro })}
+      />
+      <FilterSelect
+        label="Pagamento"
+        options={MODALITY_OPTIONS}
+        value={draft.pagamento}
+        onChange={(next) => change({ pagamento: PAYMENT_MODALITIES.find((each) => each === next) ?? null })}
+      />
+    </>
+  );
+
+  const filterArea = isDesktop ? (
+    <FilterBar<FilterValues>
+      values={values}
+      onChange={setFilters}
+      renderFilters={(draft, change) => (
+        <>
+          {situationControl(draft.situacao, (situacao) => change({ situacao }))}
+          {otherControls(draft, change)}
+        </>
+      )}
+      filterCount={6}
+      activeCount={activeKeys.length}
+      isFiltered={isFiltered}
+      onClear={clearFilters}
+    />
+  ) : (
+    <div className="flex flex-col gap-3">
+      {situationControl(filters.situacao, (situacao) => setFilters({ situacao }))}
+      <FilterBar<FilterValues>
+        values={values}
+        onChange={setFilters}
+        renderFilters={otherControls}
+        filterCount={6}
+        activeCount={otherFilters.length}
+        isFiltered={isFiltered}
+        onClear={clearFilters}
+      />
+    </div>
+  );
+
+  const closeDialog = (open: boolean) => setConfirming(open);
+  const focusHeadingAfter = (event: Event) => {
+    if (!finished) return;
+    setFinished(false);
+    event.preventDefault();
+    focusPageHeading();
+  };
+  const gone = () => {
+    setConfirming(false);
+    void contracts.refetch();
+  };
+
+  return (
+    <div className="flex flex-col">
+      <PageHeader
+        title={CONTRACTS_TEXTS.title}
+        count={<ListCount text={total === undefined ? null : contractCountText(total)} />}
+        description={CONTRACTS_TEXTS.description}
+        primaryAction={createLink}
+      />
+      <div className="mb-4">{filterArea}</div>
+      <DataTable<Contract>
+        caption={CONTRACTS_TEXTS.caption}
+        columns={columns}
+        data={contracts.data?.data}
+        total={total}
+        getRowId={(contract) => contract.id}
+        isPending={contracts.isPending}
+        isFetching={contracts.isFetching}
+        error={contracts.error}
+        onRetry={() => void contracts.refetch()}
+        empty={empty}
+        pagination={{
+          page: pagination.page,
+          perPage: pagination.perPage,
+          onPageChange: pagination.setPage,
+          onPerPageChange: pagination.setPerPage,
+        }}
+        mobileRow={(contract) => (
+          <div className="flex flex-col gap-1">
+            <div className="flex items-start justify-between gap-2">
+              <TextLink href={contractPath(contract.id)} className="min-h-11 min-w-0 pt-2.5 wrap-anywhere">
+                {partnerOf(contract)}
+              </TextLink>
+              <div className="flex shrink-0 items-start gap-1">
+                <span className="flex flex-wrap justify-end gap-1 pt-2">
+                  <ContractKindBadge kind={contract.kind} />
+                  <ContractStatusBadge status={contract.status} />
+                </span>
+                <RowActions label={menuLabel(contract)} actions={actions(contract)} />
+              </div>
+            </div>
+            <span className="text-sm text-muted-foreground wrap-anywhere">{productLine(contract)}</span>
+            <span className="flex flex-wrap items-center gap-1.5 text-sm tabular-nums">
+              <span>{`${sacks(contract.quantity)} · `}</span>
+              <ContractPrice contract={contract} />
+            </span>
+            <PaymentShort contract={contract} className="text-sm text-muted-foreground" />
+            <span className="text-sm tabular-nums">
+              {"Entregue "}
+              <DeliveredText contract={contract} abbr={contract.id === contracts.data?.data[0]?.id} />
+            </span>
+            <span className="text-sm tabular-nums">
+              {`${CONTRACT_KIND_TEXTS[kindOfContract(contract.kind)].covered} ${sacks(contract.covered)}`}
+            </span>
+            <span className="flex flex-wrap items-center gap-1.5 text-sm">
+              {"Margem "}
+              <MarginCell contract={contract} align="start" />
+            </span>
+          </div>
+        )}
+      />
+      <FixationDialog
+        open={confirming && dialog?.kind === "fix"}
+        onOpenChange={closeDialog}
+        contract={dialog?.kind === "fix" ? dialog.contract : null}
+      />
+      <ContractLinkDialog
+        open={confirming && dialog?.kind === "link"}
+        onOpenChange={closeDialog}
+        contract={dialog?.kind === "link" ? dialog.contract : null}
+        onShowLinks={() => {
+          if (dialog) router.push(`${contractPath(dialog.contract.id)}#ligacoes`);
+        }}
+      />
+      <CloseContractDialog
+        target={dialog?.kind === "close" ? dialog.contract : null}
+        open={confirming && dialog?.kind === "close"}
+        onOpenChange={closeDialog}
+        onDone={() => {
+          setFinished(true);
+        }}
+        onGone={gone}
+        onCloseAutoFocus={focusHeadingAfter}
+      />
+      <RemoveContractDialog
+        target={dialog?.kind === "remove" ? dialog.contract : null}
+        open={confirming && dialog?.kind === "remove"}
+        onOpenChange={closeDialog}
+        onDone={() => {
+          setFinished(true);
+        }}
+        onGone={gone}
+        onCloseAutoFocus={focusHeadingAfter}
+      />
+    </div>
+  );
+}
+
+export function ContractsPage() {
+  const canRead = useCan("contract:read");
+  return canRead ? <ContractsList /> : <ForbiddenState />;
+}

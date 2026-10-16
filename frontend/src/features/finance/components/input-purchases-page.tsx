@@ -1,0 +1,382 @@
+"use client";
+
+import { PackagePlus } from "lucide-react";
+import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useRef, useState, type ReactNode } from "react";
+
+import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
+import { EmptyState } from "@/components/shared/empty-state";
+import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterSelect } from "@/components/shared/filter-select";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { DateTime, Money } from "@/components/shared/formatted-values";
+import { PageHeader } from "@/components/shared/page-header";
+import { PartnerCombobox } from "@/components/shared/partner-combobox";
+import { PeriodFilter } from "@/components/shared/period-filter";
+import { ProductCombobox } from "@/components/shared/product-combobox";
+import { Button } from "@/components/ui/button";
+import { useCan } from "@/lib/account/active-company-context";
+import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { periodDateParams, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
+import { useMediaQuery } from "@/lib/use-media-query";
+
+import { useInputPurchases, type InputPurchase } from "../api/input-purchases";
+import type { InputPurchaseListParams } from "../api/keys";
+import {
+  INPUT_PURCHASE_STATUSES,
+  REMOVED_PRODUCT_LABEL,
+  REMOVED_SUPPLIER_LABEL,
+  inputPurchaseCountText,
+  type InputPurchaseStatus,
+} from "../lib/labels";
+import { isForbidden } from "../lib/page-errors";
+import {
+  OPERATION_PATHS,
+  historyPath,
+  inputPurchasePath,
+  operationMovementsPath,
+  titleHref,
+} from "../lib/paths";
+import { InputPurchaseStatusBadge } from "./finance-badges";
+import { InputPurchaseReverse } from "./input-purchase-reverse";
+import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { RowActions, type RowAction } from "./row-actions";
+import { TextLink } from "./text-link";
+
+export const DEFAULT_INPUT_PURCHASE_PERIOD = "30d";
+
+export const INPUT_PURCHASES_TEXTS = {
+  title: "Compras de insumos",
+  description:
+    "Diesel, adubo, sementes e peças que a companhia compra. Cada compra entra no estoque com o custo e gera a conta a pagar ao fornecedor.",
+  create: "Registrar compra de insumos",
+  caption: "Lista de compras de insumos",
+  emptyTitle: "Nenhuma compra de insumos neste período",
+  emptyText:
+    "Registre aqui o diesel, o adubo, as sementes e as peças que a companhia compra. Cada compra entra no estoque com o custo e gera a conta a pagar.",
+  filteredText:
+    "Nenhuma compra corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
+  noInvoice: "sem nota",
+};
+
+const STATUS_OPTIONS = [
+  { value: "registered", label: "Registradas" },
+  { value: "canceled", label: "Canceladas" },
+  { value: "reverted", label: "Desfeitas" },
+] as const;
+
+const purchaseFilters = {
+  fornecedor: parseAsString,
+  produto: parseAsString,
+  situacao: parseAsStringLiteral(INPUT_PURCHASE_STATUSES),
+};
+
+const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
+
+type FilterValues = {
+  period: PeriodValue;
+  fornecedor: string | null;
+  produto: string | null;
+  situacao: InputPurchaseStatus | null;
+};
+
+export function invoiceText(invoiceNumber: string | null): string {
+  return invoiceNumber ? `NF ${invoiceNumber}` : INPUT_PURCHASES_TEXTS.noInvoice;
+}
+
+export function itemsText(purchase: Pick<InputPurchase, "items">): string {
+  const [first, ...rest] = purchase.items;
+  if (!first) return "";
+  const name = first.product_name ?? REMOVED_PRODUCT_LABEL;
+  if (rest.length === 0) return name;
+  return `${name} e mais ${rest.length} ${rest.length === 1 ? "item" : "itens"}`;
+}
+
+function openPeriod(container: HTMLElement | null): void {
+  const button = container?.querySelector("button");
+  button?.focus();
+  button?.click();
+}
+
+function useInputPurchaseActions() {
+  const canSeeTitles = useCan("title:read");
+  const canSeeMovements = useCan("movement:read");
+  const canReverse = useCan("movement:create");
+  const canSeeHistory = useCan("change_record:read");
+  return (purchase: InputPurchase, reverse: () => void): RowAction[] => [
+    { kind: "link", label: "Ver compra", href: inputPurchasePath(purchase.id) },
+    ...(canSeeTitles && purchase.title_id
+      ? [{ kind: "link" as const, label: "Ver conta a pagar", href: titleHref(purchase.title_id, "payable") }]
+      : []),
+    ...(canSeeMovements
+      ? [
+          {
+            kind: "link" as const,
+            label: "Ver movimentos",
+            href: operationMovementsPath("input_purchase", purchase.id),
+          },
+        ]
+      : []),
+    ...(canReverse && purchase.status === "registered"
+      ? [{ kind: "select" as const, label: "Estornar compra", onSelect: reverse }]
+      : []),
+    ...(canSeeHistory
+      ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("input_purchase", purchase.id) }]
+      : []),
+  ];
+}
+
+function InputPurchasesList() {
+  const canCreate = useCan("input_purchase:create");
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const periodRef = useRef<HTMLDivElement>(null);
+  const pagination = usePaginationParams();
+  const { filters, setFilters, clearFilters, activeKeys } = useListFilters(purchaseFilters);
+  const [, setPeriodKeys] = useQueryStates(periodKeys);
+  const period = usePeriodParams({ defaultPreset: DEFAULT_INPUT_PURCHASE_PERIOD, allowAll: true });
+  const [today] = useState(() => todayInBrasilia());
+  const params: InputPurchaseListParams = {
+    ...pagination.apiParams,
+    ...periodDateParams(period.value, today),
+    ...(filters.fornecedor ? { supplier_id: filters.fornecedor } : {}),
+    ...(filters.produto ? { product_id: filters.produto } : {}),
+    ...(filters.situacao ? { status: filters.situacao } : {}),
+  };
+  const purchases = useInputPurchases(params);
+  const actionsFor = useInputPurchaseActions();
+  const [reversing, setReversing] = useState<InputPurchase | null>(null);
+
+  if (isForbidden(purchases.error)) return <ForbiddenState />;
+
+  const periodChanged = period.value.preset !== DEFAULT_INPUT_PURCHASE_PERIOD;
+  const isFiltered = activeKeys.length > 0 || periodChanged;
+
+  const clearAll = () => {
+    clearFilters();
+    void setPeriodKeys(null);
+  };
+
+  const supplierName = (purchase: InputPurchase) => purchase.supplier_name ?? REMOVED_SUPPLIER_LABEL;
+  const menuLabel = (purchase: InputPurchase) => `Ações da compra de insumos de ${supplierName(purchase)}`;
+  const actions = (purchase: InputPurchase) => actionsFor(purchase, () => setReversing(purchase));
+  const createLink = canCreate ? (
+    <CreateLink href={OPERATION_PATHS.newInputPurchase}>{INPUT_PURCHASES_TEXTS.create}</CreateLink>
+  ) : null;
+
+  const helper = createDataTableColumnHelper<InputPurchase>();
+  const columns = helper.columns([
+    helper.display({
+      id: "purchase",
+      header: "Compra",
+      meta: { className: "whitespace-normal wrap-anywhere" },
+      cell: (info) => (
+        <span className="flex flex-col">
+          <TextLink href={inputPurchasePath(info.row.original.id)} className="wrap-anywhere">
+            {supplierName(info.row.original)}
+          </TextLink>
+          <span className="text-sm text-muted-foreground">
+            <DateTime value={info.row.original.purchased_on} format="date" />
+            {` · ${invoiceText(info.row.original.invoice_number)}`}
+          </span>
+          <span className="text-sm lg:hidden">{itemsText(info.row.original)}</span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "items",
+      header: "Itens",
+      meta: { className: "whitespace-normal wrap-anywhere max-lg:hidden" },
+      cell: (info) => itemsText(info.row.original),
+    }),
+    helper.display({
+      id: "total",
+      header: "Total",
+      meta: { align: "right" },
+      cell: (info) => <Money value={info.row.original.total} />,
+    }),
+    helper.display({
+      id: "status",
+      header: "Situação",
+      cell: (info) => <InputPurchaseStatusBadge status={info.row.original.status} />,
+    }),
+    helper.display({
+      id: "actions",
+      header: "Ações",
+      meta: { align: "right", hiddenHeader: true },
+      cell: (info) => <RowActions label={menuLabel(info.row.original)} actions={actions(info.row.original)} />,
+    }),
+  ]);
+
+  const total = purchases.data?.meta.total;
+  const empty = isFiltered ? (
+    <FilteredEmpty description={INPUT_PURCHASES_TEXTS.filteredText} onClear={clearAll} />
+  ) : (
+    <EmptyState
+      icon={PackagePlus}
+      title={INPUT_PURCHASES_TEXTS.emptyTitle}
+      description={INPUT_PURCHASES_TEXTS.emptyText}
+      action={
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button type="button" variant="outline" onClick={() => openPeriod(periodRef.current)}>
+            Mudar o período
+          </Button>
+          {createLink}
+        </div>
+      }
+    />
+  );
+
+  const values: FilterValues = {
+    period: period.value,
+    fornecedor: filters.fornecedor,
+    produto: filters.produto,
+    situacao: filters.situacao,
+  };
+
+  const apply = ({ period: nextPeriod, ...rest }: FilterValues) => {
+    setFilters(rest);
+    if (nextPeriod !== period.value) period.setValue(nextPeriod);
+  };
+
+  const periodControl = (value: PeriodValue, change: (next: PeriodValue) => void) => (
+    <div ref={periodRef} className="max-md:w-full">
+      <PeriodFilter value={value} allowAll onChange={change} />
+    </div>
+  );
+  const supplierControl = (value: string | null, change: (next: string | null) => void) => (
+    <PartnerCombobox
+      variant="filter"
+      label="Fornecedor"
+      allOptionLabel="Todos os fornecedores"
+      value={value}
+      onChange={(next) => change(next)}
+    />
+  );
+  const productControl = (value: string | null, change: (next: string | null) => void) => (
+    <ProductCombobox
+      variant="filter"
+      label="Produto"
+      allOptionLabel="Todos os produtos"
+      value={value}
+      onChange={(next) => change(next)}
+    />
+  );
+  const statusControl = (
+    value: InputPurchaseStatus | null,
+    change: (next: InputPurchaseStatus | null) => void,
+  ) => (
+    <FilterSelect
+      label="Situação"
+      allLabel="Todas"
+      options={STATUS_OPTIONS}
+      value={value}
+      onChange={(next) => change(INPUT_PURCHASE_STATUSES.find((each) => each === next) ?? null)}
+    />
+  );
+
+  let filterArea: ReactNode;
+  if (isDesktop) {
+    filterArea = (
+      <FilterBar<FilterValues>
+        values={values}
+        onChange={apply}
+        renderFilters={(draft, change) => (
+          <>
+            {periodControl(draft.period, (next) => change({ period: next }))}
+            {supplierControl(draft.fornecedor, (fornecedor) => change({ fornecedor }))}
+            {productControl(draft.produto, (produto) => change({ produto }))}
+            {statusControl(draft.situacao, (situacao) => change({ situacao }))}
+          </>
+        )}
+        filterCount={4}
+        activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
+        isFiltered={isFiltered}
+        onClear={clearAll}
+      />
+    );
+  } else {
+    filterArea = (
+      <div className="flex flex-col gap-3">
+        {periodControl(period.value, (next) => period.setValue(next))}
+        {statusControl(filters.situacao, (situacao) => setFilters({ situacao }))}
+        <FilterBar<FilterValues>
+          values={values}
+          onChange={apply}
+          renderFilters={(draft, change) => (
+            <>
+              {supplierControl(draft.fornecedor, (fornecedor) => change({ fornecedor }))}
+              {productControl(draft.produto, (produto) => change({ produto }))}
+            </>
+          )}
+          filterCount={4}
+          activeCount={activeKeys.filter((key) => key !== "situacao").length}
+          isFiltered={isFiltered}
+          onClear={clearAll}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col">
+      <PageHeader
+        title={INPUT_PURCHASES_TEXTS.title}
+        count={<ListCount text={total === undefined ? null : inputPurchaseCountText(total)} />}
+        description={INPUT_PURCHASES_TEXTS.description}
+        primaryAction={createLink}
+      />
+      <div className="mb-4">{filterArea}</div>
+      <DataTable<InputPurchase>
+        caption={INPUT_PURCHASES_TEXTS.caption}
+        columns={columns}
+        data={purchases.data?.data}
+        total={total}
+        getRowId={(purchase) => purchase.id}
+        isPending={purchases.isPending}
+        isFetching={purchases.isFetching}
+        error={purchases.error}
+        onRetry={() => void purchases.refetch()}
+        empty={empty}
+        pagination={{
+          page: pagination.page,
+          perPage: pagination.perPage,
+          onPageChange: pagination.setPage,
+          onPerPageChange: pagination.setPerPage,
+        }}
+        mobileRow={(purchase) => (
+          <div className="flex flex-col gap-1">
+            <div className="flex items-start justify-between gap-3">
+              <TextLink href={inputPurchasePath(purchase.id)} className="min-h-11 min-w-0 pt-2.5 wrap-anywhere">
+                {supplierName(purchase)}
+              </TextLink>
+              <div className="flex shrink-0 items-start gap-1">
+                <span className="pt-2">
+                  <InputPurchaseStatusBadge status={purchase.status} />
+                </span>
+                <RowActions label={menuLabel(purchase)} actions={actions(purchase)} />
+              </div>
+            </div>
+            <span className="text-sm text-muted-foreground">
+              <DateTime value={purchase.purchased_on} format="date" />
+              {` · ${invoiceText(purchase.invoice_number)}`}
+            </span>
+            <span className="text-sm wrap-anywhere">{itemsText(purchase)}</span>
+            <span className="text-sm">
+              <Money value={purchase.total} />
+            </span>
+          </div>
+        )}
+      />
+      <InputPurchaseReverse
+        purchase={reversing}
+        onClose={() => setReversing(null)}
+        onReversed={() => void purchases.refetch()}
+      />
+    </div>
+  );
+}
+
+export function InputPurchasesPage() {
+  const canRead = useCan("input_purchase:read");
+  return canRead ? <InputPurchasesList /> : <ForbiddenState />;
+}

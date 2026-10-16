@@ -1,0 +1,156 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import { aMovement, aMovementLine, errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { restrictedTo } from "@/test/render";
+
+import { INPUT_PURCHASE_ID, TITLE_ID, anInputPurchase, anInputPurchaseItem } from "../test/factories";
+import { renderPage, serveInputPurchase, serveMovements } from "../test/helpers";
+import { InputPurchasePage } from "./input-purchase-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+const entry = aMovement({
+  id: "01960000-0000-7000-8000-000000000301",
+  kind: "entry",
+  origin: "input_purchase",
+  origin_id: INPUT_PURCHASE_ID,
+  transfer_purpose: null,
+  lines: [aMovementLine({ product_name: "Diesel S10", quantity: 2_000_000 })],
+});
+
+function plain(element: HTMLElement): string {
+  return (element.textContent ?? "").replace(/ /g, " ");
+}
+
+function serveNoInvoices() {
+  server.use(
+    http.get("/invoices", ({ response }) =>
+      response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } }),
+    ),
+  );
+}
+
+describe("InputPurchasePage", () => {
+  it("shows a registered purchase whose entries the stock already made", async () => {
+    serveNoInvoices();
+    serveInputPurchase(() => anInputPurchase());
+    serveMovements(() => [entry]);
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Compra de insumos" })).toBeInTheDocument();
+    expect(screen.getByText("Posto Boa Estrada · 14/10/2026 · NF 123456")).toBeInTheDocument();
+    const block = await screen.findByRole("heading", { level: 2, name: "Situação: Registrada" });
+    expect(block).toBeInTheDocument();
+    expect(
+      plain(screen.getByText(/^A compra está registrada/)),
+    ).toBe("A compra está registrada: R$ 12.000,00 a pagar a Posto Boa Estrada. O estoque registrou as entradas.");
+    expect(screen.getAllByRole("link", { name: "Ver a conta a pagar" })[0]).toHaveAttribute(
+      "href",
+      `/financeiro/contas-a-pagar/${TITLE_ID}`,
+    );
+    const items = screen.getByRole("table", { name: "Itens da compra" });
+    expect(plain(within(items).getByText(/^2\.000/))).toBe("2.000 L");
+    expect(plain(within(items).getByText(/\/ L$/))).toBe("R$ 6,00 / L");
+    expect(screen.getByRole("heading", { level: 2, name: "Notas fiscais" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Estornar compra" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Editar a conta" })).toHaveAttribute(
+      "href",
+      `/financeiro/contas-a-pagar/${TITLE_ID}/editar`,
+    );
+  });
+
+  it("waits for the stock while the entries do not exist", async () => {
+    serveNoInvoices();
+    serveInputPurchase(() => anInputPurchase({ invoice_number: null }));
+    const movements = serveMovements(() => []);
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    expect(
+      await screen.findByText(
+        "Aguardando o estoque: as entradas ainda não foram registradas. Costuma levar poucos segundos.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Estornar compra" })).not.toBeInTheDocument();
+    expect(movements.queries[0]?.get("origin")).toBe("input_purchase");
+    expect(movements.queries[0]?.get("origin_id")).toBe(INPUT_PURCHASE_ID);
+  });
+
+  it("warns that a baixa keeps the conta when the purchase is reversed", async () => {
+    serveNoInvoices();
+    serveInputPurchase(() => anInputPurchase({ title_has_settlements: true, title_status: "partial" }));
+    serveMovements(() => [entry]);
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    expect(
+      await screen.findByText(
+        "A conta a pagar desta compra tem baixa. Estorne a baixa antes, para a conta sair junto: senão a compra fica como «Desfeita» e a conta é mantida.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar compra" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Estornar a compra de insumos?" });
+    expect(dialog).toHaveTextContent("A conta a pagar desta compra tem baixa.");
+  });
+
+  it("explains a canceled and an undone purchase", async () => {
+    serveNoInvoices();
+    serveMovements(() => [{ ...entry, reversed_by_id: "r1" }]);
+    serveInputPurchase(() => anInputPurchase({ status: "reverted" }));
+    const { unmount } = renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    expect(await screen.findByRole("heading", { level: 2, name: "Situação: Desfeita" })).toBeInTheDocument();
+    expect(screen.getByText("Estorne as baixas da conta a pagar.")).toBeInTheDocument();
+    unmount();
+
+    serveInputPurchase(() => anInputPurchase({ status: "canceled", items: [anInputPurchaseItem({ product_unit: null, product_name: null })] }));
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    expect(await screen.findByRole("heading", { level: 2, name: "Situação: Cancelada" })).toBeInTheDocument();
+    expect(screen.getByText("Nada a corrigir: esta compra não vale.")).toBeInTheDocument();
+    expect(screen.getByText("Produto removido")).toBeInTheDocument();
+    expect(screen.getByText("2.000.000 (unidade desconhecida)")).toBeInTheDocument();
+  });
+
+  it("does not claim to wait for the stock when the member may not read the movements", async () => {
+    serveNoInvoices();
+    serveInputPurchase(() => anInputPurchase());
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />, {
+      membership: restrictedTo("input_purchase:read", "title:read"),
+    });
+    expect(await screen.findByRole("heading", { level: 2, name: "Situação: Registrada" })).toBeInTheDocument();
+    expect(screen.queryByText(/Aguardando o estoque/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver os movimentos" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Ver a conta a pagar" }).length).toBeGreaterThan(0);
+  });
+
+  it("shows the not-found state", async () => {
+    server.use(
+      http.get("/input-purchases/{id}", ({ response }) =>
+        response(404).json(errorBody("not_found", "Registro não encontrado.")),
+      ),
+    );
+    serveMovements(() => []);
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    expect(await screen.findByRole("link", { name: "Voltar para compras de insumos" })).toBeInTheDocument();
+  });
+
+  it("shows the forbidden state without input_purchase:read", () => {
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />, { membership: restrictedTo("title:read") });
+    expect(screen.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
+  });
+
+  it("refreshes the purchase while it waits", async () => {
+    serveNoInvoices();
+    let reads = 0;
+    serveInputPurchase(() => {
+      reads += 1;
+      return anInputPurchase();
+    });
+    serveMovements(() => []);
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    await screen.findByText(/Aguardando o estoque/);
+    await waitFor(() => expect(reads).toBeGreaterThan(1), { timeout: 8_000 });
+  });
+});

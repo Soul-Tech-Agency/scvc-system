@@ -1,0 +1,97 @@
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+
+import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
+import { api, dataOf } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
+
+import {
+  categoryReportKeys,
+  contractKeys,
+  fixationKeys,
+  saleKeys,
+  titleKeys,
+  type SaleListParams,
+} from "./keys";
+
+export type Sale = components["schemas"]["SaleData"];
+export type SaleItem = components["schemas"]["SaleItemData"];
+export type SalePage = components["schemas"]["SaleListBody"];
+export type UpdateSaleBody = components["schemas"]["UpdateSaleBody"];
+
+export const PENDING_SALES_PARAMS: SaleListParams = { status: "pending", page: 1, per_page: 1 };
+
+export async function fetchSales(params: SaleListParams, signal?: AbortSignal): Promise<SalePage> {
+  return dataOf(await api.GET("/sales", { params: { query: params }, signal }));
+}
+
+export async function fetchSale(id: string, signal?: AbortSignal): Promise<Sale> {
+  return dataOf(await api.GET("/sales/{id}", { params: { path: { id } }, signal })).data;
+}
+
+export async function updateSale(id: string, body: UpdateSaleBody): Promise<Sale> {
+  return dataOf(await api.PATCH("/sales/{id}", { params: { path: { id } }, body })).data;
+}
+
+export async function cancelSale(id: string): Promise<Sale> {
+  return dataOf(await api.POST("/sales/{id}/cancel", { params: { path: { id } } })).data;
+}
+
+export function saleListQueryOptions(params: SaleListParams) {
+  return queryOptions({
+    queryKey: saleKeys.list(params),
+    queryFn: ({ signal }) => fetchSales(params, signal),
+  });
+}
+
+export function saleQueryOptions(id: string) {
+  return queryOptions({
+    queryKey: saleKeys.detail(id),
+    queryFn: ({ signal }) => fetchSale(id, signal),
+  });
+}
+
+export function useSales(params: SaleListParams, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ ...saleListQueryOptions(params), placeholderData: keepPreviousData, enabled });
+}
+
+export function usePendingSaleCount({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: [...saleKeys.list(PENDING_SALES_PARAMS), "count"] as const,
+    queryFn: async ({ signal }) => (await fetchSales(PENDING_SALES_PARAMS, signal)).meta.total,
+    enabled,
+  });
+}
+
+function refreshAfterSale(queryClient: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: saleKeys.all }),
+    queryClient.invalidateQueries({ queryKey: titleKeys.all }),
+    queryClient.invalidateQueries({ queryKey: contractKeys.all }),
+    queryClient.invalidateQueries({ queryKey: fixationKeys.all }),
+    queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
+  ]);
+}
+
+export function useUpdateSale(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UpdateSaleBody) => updateSale(id, body),
+    onSuccess: () => refreshAfterSale(queryClient),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+  });
+}
+
+export function useCancelSale() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: cancelSale,
+    onSuccess: () => refreshAfterSale(queryClient),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+  });
+}

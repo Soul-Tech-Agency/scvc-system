@@ -1,0 +1,69 @@
+import type { operations } from "@/lib/api/schema";
+
+export const FINANCE_SCOPE = "finance";
+
+type ListParams<TOperation extends keyof operations> = NonNullable<
+  operations[TOperation]["parameters"]["query"]
+>;
+
+export type AccountListParams = ListParams<"finance_account_list">;
+export type TransactionListParams = ListParams<"finance_transaction_list">;
+export type CategoryListParams = ListParams<"finance_category_list">;
+export type CategoryReportParams = ListParams<"finance_category_report">;
+export type TitleListParams = ListParams<"finance_title_list">;
+export type SettlementListParams = ListParams<"finance_settlement_list">;
+export type BoardPriceListParams = ListParams<"finance_board_price_list">;
+export type ContractListParams = ListParams<"finance_contract_list">;
+export type ContractLinkListParams = ListParams<"finance_contract_link_list">;
+export type FixationListParams = ListParams<"finance_fixation_list">;
+export type PurchaseListParams = ListParams<"finance_purchase_list">;
+export type SaleListParams = ListParams<"finance_sale_list">;
+export type WithdrawalListParams = ListParams<"finance_withdrawal_list">;
+export type InputPurchaseListParams = ListParams<"finance_input_purchase_list">;
+export type FreightListParams = ListParams<"finance_freight_list">;
+
+function resourceKeys<TParams>(resource: string) {
+  const all = [FINANCE_SCOPE, resource] as const;
+  return {
+    all,
+    lists: () => [...all, "list"] as const,
+    list: (params: TParams) => [...all, "list", params] as const,
+    details: () => [...all, "detail"] as const,
+    detail: (id: string) => [...all, "detail", id] as const,
+  };
+}
+
+export const financeKeys = {
+  all: [FINANCE_SCOPE] as const,
+};
+
+export const financeAccountKeys = resourceKeys<AccountListParams>("accounts");
+export const transactionKeys = resourceKeys<TransactionListParams>("transactions");
+export const categoryKeys = resourceKeys<CategoryListParams>("categories");
+export const titleKeys = resourceKeys<TitleListParams>("titles");
+export const settlementKeys = resourceKeys<SettlementListParams>("settlements");
+export const boardPriceKeys = resourceKeys<BoardPriceListParams>("board-prices");
+export const contractKeys = resourceKeys<ContractListParams>("contracts");
+export const contractLinkKeys = resourceKeys<ContractLinkListParams>("contract-links");
+export const fixationKeys = resourceKeys<FixationListParams>("fixations");
+export const purchaseKeys = resourceKeys<PurchaseListParams>("purchases");
+export const saleKeys = resourceKeys<SaleListParams>("sales");
+export const withdrawalKeys = resourceKeys<WithdrawalListParams>("withdrawals");
+export const inputPurchaseKeys = resourceKeys<InputPurchaseListParams>("input-purchases");
+export const freightKeys = resourceKeys<FreightListParams>("freights");
+
+export const categoryReportKeys = {
+  all: [FINANCE_SCOPE, "category-report"] as const,
+  report: (params: CategoryReportParams) => [FINANCE_SCOPE, "category-report", params] as const,
+};
+
+export const financeSettingsKeys = {
+  all: [FINANCE_SCOPE, "settings"] as const,
+  detail: () => [FINANCE_SCOPE, "settings", "detail"] as const,
+};
+
+export const financeTicketKeys = {
+  all: [FINANCE_SCOPE, "tickets"] as const,
+  byCode: (code: string) => [FINANCE_SCOPE, "tickets", "code", code] as const,
+  detail: (id: string) => [FINANCE_SCOPE, "tickets", "detail", id] as const,
+};

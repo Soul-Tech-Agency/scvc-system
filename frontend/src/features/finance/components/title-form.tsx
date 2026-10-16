@@ -1,0 +1,563 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
+import { CircleAlert, Info } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { parseAsString, useQueryStates } from "nuqs";
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useForm, useWatch } from "react-hook-form";
+
+import { DocumentTitle } from "@/components/shared/document-title";
+import { ErrorAlert } from "@/components/shared/error-state";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { Form } from "@/components/shared/form";
+import { FormActions } from "@/components/shared/form-actions";
+import { FormField } from "@/components/shared/form-field";
+import { Money } from "@/components/shared/formatted-values";
+import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { MoneyInput } from "@/components/shared/money-input";
+import { NotFoundState } from "@/components/shared/not-found-state";
+import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
+import { PageHeader } from "@/components/shared/page-header";
+import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useCan } from "@/lib/account/active-company-context";
+import { errorMessage, isApiError } from "@/lib/api/api-error";
+import type { ApiErrorOptions } from "@/lib/form-errors";
+import { notify } from "@/lib/notify";
+import { todayInBrasilia } from "@/lib/period";
+import { partnerKeys } from "@/lib/records/partners";
+
+import { categoryKeys } from "../api/keys";
+import {
+  titleQueryOptions,
+  useRegisterTitle,
+  useTitle,
+  useUpdateTitle,
+  type TitleDetail,
+  type UpdateTitleBody,
+} from "../api/titles";
+import {
+  CATEGORIES_NO_PERMISSION,
+  REMOVED_PARTNER_LABEL,
+  TITLE_KIND_TEXTS,
+  originWords,
+  type TitleKind,
+} from "../lib/labels";
+import { isForbidden, isNotFound } from "../lib/page-errors";
+import { titleHref, titleListPath } from "../lib/paths";
+import { sameInstallments } from "../schemas/installments-schema";
+import { titleFormSchema, type TitleFormInput, type TitleFormValues } from "../schemas/title-schema";
+import { CategorySelect } from "./category-select";
+import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
+import { InstallmentsField, InstallmentsTable } from "./installments-field";
+
+export const TITLE_FORM_TEXTS = {
+  descriptionHelp: "Exemplo: Conta de energia de outubro.",
+  total: "Valor total",
+  saved: "Alterações salvas.",
+  cleared: "Formulário limpo.",
+  hasSettlements:
+    "Esta conta já tem baixa, então as parcelas não podem mudar. Para mudá-las, estorne as baixas na página da conta.",
+  seeTitle: "Ver a conta",
+  lostOnRefresh: "Ao atualizar, o que você digitou se perde.",
+};
+
+const KIND_FORM_TEXTS: Readonly<
+  Record<TitleKind, { newTitle: string; submit: string; another: string; done: string }>
+> = {
+  payable: {
+    newTitle: "Nova conta a pagar",
+    submit: "Registrar conta a pagar",
+    another: "Registrar e cadastrar outra",
+    done: "Conta a pagar registrada.",
+  },
+  receivable: {
+    newTitle: "Nova conta a receber",
+    submit: "Registrar conta a receber",
+    another: "Registrar e cadastrar outra",
+    done: "Conta a receber registrada.",
+  },
+};
+
+export function generatedNotice(origin: string): string {
+  return `Esta conta vem de ${originWords(origin).indefinite}. O valor total é o da operação e não muda. Você pode mudar a descrição, a categoria e a divisão em parcelas.`;
+}
+
+const API_ERRORS: ApiErrorOptions<TitleFormInput> = {
+  codes: {
+    category_kind_mismatch: "category",
+    not_found: "alert",
+    forbidden: "alert",
+    conflict: "none",
+    title_total_fixed: "none",
+    title_has_settlements: "none",
+  },
+  fields: { partner_id: "partner", category_id: "category", description: "description" },
+};
+
+type Mode =
+  | { kind: "create" }
+  | { kind: "edit"; title: TitleDetail };
+
+function defaultsOf(mode: Mode, partner: string | null, today: string): TitleFormInput {
+  if (mode.kind === "create") {
+    return {
+      description: "",
+      partner,
+      category: null,
+      total: null,
+      installments: [{ due_on: today, amount: null }],
+    };
+  }
+  const { title } = mode;
+  return {
+    description: title.description,
+    partner: title.partner_id,
+    category: title.category_id,
+    total: title.amount,
+    installments: title.installments.map((installment) => ({
+      due_on: installment.due_on,
+      amount: installment.amount,
+    })),
+  };
+}
+
+function changesOf(title: TitleDetail, values: TitleFormValues): UpdateTitleBody {
+  const body: UpdateTitleBody = {};
+  if (values.description !== title.description) body.description = values.description;
+  if (values.category !== title.category_id) body.category_id = values.category;
+  const original = title.installments.map((installment) => ({
+    due_on: installment.due_on,
+    amount: installment.amount,
+  }));
+  if (values.installments && !sameInstallments(values.installments, original)) {
+    body.installments = values.installments;
+  }
+  return body;
+}
+
+function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const formId = useId();
+  const kindTexts = TITLE_KIND_TEXTS[kind];
+  const formTexts = KIND_FORM_TEXTS[kind];
+  const [url] = useQueryStates({ parceiro: parseAsString });
+  const [today] = useState(() => todayInBrasilia());
+  const [current, setCurrent] = useState<TitleDetail | null>(mode.kind === "edit" ? mode.title : null);
+  const editing = current !== null;
+  const generated = current !== null && current.origin !== "manual";
+  const locked = current?.has_settlements === true;
+  const fixedTotal = generated && current ? current.amount : null;
+  const schema = useMemo(
+    () =>
+      titleFormSchema({
+        requirePartner: !editing,
+        withInstallments: !locked,
+        fixedTotal,
+      }),
+    [editing, locked, fixedTotal],
+  );
+  const form = useForm<TitleFormInput, unknown, TitleFormValues>({
+    resolver: zodResolver(schema),
+    mode: "onTouched",
+    defaultValues: defaultsOf(mode, url.parceiro, today),
+  });
+  const register = useRegisterTitle();
+  const update = useUpdateTitle(current?.id ?? "");
+  const canReadPartners = useCan("partner:read");
+  const canReadCategories = useCan("category:read");
+  const another = useRef(false);
+  const focusAfterSave = useRef(false);
+  const [fieldsKey, setFieldsKey] = useState(0);
+  const [status, setStatus] = useState("");
+  const [blocking, setBlocking] = useState<{ message: string; conflict: boolean } | null>(null);
+  const total = useWatch({ control: form.control, name: "total" });
+  const rows = useWatch({ control: form.control, name: "installments" });
+  const manyFields = !locked && rows.length >= 3;
+  const typedTotal = typeof total === "number" ? total : null;
+  const { isSubmitting } = form.formState;
+
+  const blockers = [
+    ...(!editing && !canReadPartners ? [PARTNERS_NO_PERMISSION] : []),
+    ...(!canReadCategories ? [CATEGORIES_NO_PERMISSION] : []),
+  ];
+
+  useEffect(() => {
+    if (!editing) form.setFocus("description");
+  }, [editing, form]);
+
+  useEffect(() => {
+    if (isSubmitting || !focusAfterSave.current) return;
+    focusAfterSave.current = false;
+    form.setFocus("description");
+  }, [isSubmitting, form]);
+
+  const refreshPickers = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
+      queryClient.invalidateQueries({ queryKey: partnerKeys.all }),
+    ]);
+
+  const refresh = async () => {
+    setBlocking(null);
+    void refreshPickers();
+    if (!current) return;
+    const fresh = await queryClient.fetchQuery({ ...titleQueryOptions(current.id), staleTime: 0 });
+    setCurrent(fresh);
+    form.reset(defaultsOf({ kind: "edit", title: fresh }, null, today));
+    setFieldsKey((key) => key + 1);
+  };
+
+  const handleError = (error: unknown) => {
+    if (!isApiError(error)) return;
+    if (error.code === "category_kind_mismatch" || error.status === 404) void refreshPickers();
+    if (error.code === "conflict") setBlocking({ message: error.message, conflict: true });
+    if (error.code === "title_total_fixed" || error.code === "title_has_settlements") {
+      setBlocking({ message: error.message, conflict: false });
+    }
+  };
+
+  const onSubmit = async (values: TitleFormValues) => {
+    setStatus("");
+    setBlocking(null);
+    const again = another.current;
+    another.current = false;
+    if (blockers.length > 0) return;
+    if (current) {
+      const body = changesOf(current, values);
+      if (Object.keys(body).length > 0) {
+        try {
+          await update.mutateAsync({ ...body, version: current.version });
+        } catch (error) {
+          handleError(error);
+          throw error;
+        }
+      }
+      notify.success(TITLE_FORM_TEXTS.saved);
+      router.push(titleHref(current.id, kind));
+      return;
+    }
+    let created: TitleDetail;
+    try {
+      created = await register.mutateAsync({
+        kind,
+        partner_id: values.partner,
+        description: values.description,
+        category_id: values.category,
+        installments: values.installments ?? [],
+      });
+    } catch (error) {
+      handleError(error);
+      throw error;
+    }
+    notify.success(formTexts.done);
+    if (!again) {
+      router.push(titleHref(created.id, kind));
+      return;
+    }
+    form.reset({
+      description: "",
+      partner: null,
+      category: values.category,
+      total: null,
+      installments: [{ due_on: today, amount: null }],
+    });
+    setFieldsKey((key) => key + 1);
+    focusAfterSave.current = true;
+    setStatus(`${formTexts.done} ${TITLE_FORM_TEXTS.cleared}`);
+  };
+
+  const submitAnother = () => {
+    another.current = true;
+    const element = document.getElementById(formId);
+    if (element instanceof HTMLFormElement) element.requestSubmit();
+  };
+
+  const resetIntent = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.target instanceof Element && event.target.closest('button[type="submit"]')) {
+      another.current = false;
+    }
+  };
+
+  const cancelPath = current ? titleHref(current.id, kind) : titleListPath(kind);
+  const expectedTotal = fixedTotal ?? typedTotal;
+
+  return (
+    <div onClickCapture={resetIntent} className="flex flex-col gap-4">
+      {!editing ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11 w-full md:hidden"
+          disabled={blockers.length > 0}
+          onClick={submitAnother}
+        >
+          {formTexts.another}
+        </Button>
+      ) : null}
+      <p role="status" className="sr-only">
+        {status}
+      </p>
+      <Form
+        id={formId}
+        form={form}
+        onSubmit={onSubmit}
+        apiErrors={API_ERRORS}
+        errorSummary={manyFields}
+        className="gap-4"
+      >
+        {blocking ? (
+          blocking.conflict ? (
+            <RefreshAlert
+              message={`${blocking.message} ${TITLE_FORM_TEXTS.lostOnRefresh}`}
+              onRefresh={() => void refresh()}
+            />
+          ) : (
+            <Alert variant="destructive" role="alert">
+              <CircleAlert aria-hidden="true" />
+              <AlertDescription className="flex flex-col items-start gap-1">
+                <p>{blocking.message}</p>
+                {current ? (
+                  <Link href={titleHref(current.id, kind)} className="font-medium">
+                    {TITLE_FORM_TEXTS.seeTitle}
+                  </Link>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          )
+        ) : null}
+        <InfoNotice messages={blockers} />
+        {generated && !locked && current ? (
+          <Alert variant="info" role="status">
+            <Info aria-hidden="true" />
+            <AlertDescription>{generatedNotice(current.origin)}</AlertDescription>
+          </Alert>
+        ) : null}
+        <FormField
+          control={form.control}
+          name="description"
+          label="Descrição"
+          description={TITLE_FORM_TEXTS.descriptionHelp}
+          render={({ field, controlProps }) => (
+            <Input {...controlProps} {...field} autoComplete="off" maxLength={200} />
+          )}
+        />
+        <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
+          {current ? (
+            <LabeledValueList>
+              <LabeledValue
+                label={kindTexts.partnerLabel}
+                value={current.partner_name ?? REMOVED_PARTNER_LABEL}
+                className="sm:grid-cols-1 sm:gap-1"
+              />
+            </LabeledValueList>
+          ) : (
+            <FormField
+              control={form.control}
+              name="partner"
+              label={kindTexts.partnerLabel}
+              render={({ field, controlProps }) => (
+                <PartnerCombobox
+                  {...controlProps}
+                  ref={field.ref}
+                  value={field.value}
+                  onChange={(next) => field.onChange(next)}
+                  onBlur={field.onBlur}
+                />
+              )}
+            />
+          )}
+          <FormField
+            control={form.control}
+            name="category"
+            label="Categoria"
+            errorHint={(type) =>
+              type === "category_kind_mismatch" ? `Escolha uma categoria de ${kindTexts.categoryWord}.` : null
+            }
+            render={({ field, controlProps }) => (
+              <CategorySelect
+                {...controlProps}
+                ref={field.ref}
+                kind={kindTexts.categoryKind}
+                value={field.value}
+                onChange={(next) => field.onChange(next)}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
+        </div>
+        {locked && current ? (
+          <div className="flex flex-col gap-4">
+            <LabeledValueList>
+              <LabeledValue label={TITLE_FORM_TEXTS.total} value={<Money value={current.amount} />} />
+            </LabeledValueList>
+            <Alert variant="info" role="status">
+              <Info aria-hidden="true" />
+              <AlertDescription className="flex flex-col items-start gap-1">
+                <p>{TITLE_FORM_TEXTS.hasSettlements}</p>
+                <Link href={titleHref(current.id, kind)} className="font-medium">
+                  {TITLE_FORM_TEXTS.seeTitle}
+                </Link>
+              </AlertDescription>
+            </Alert>
+            <InstallmentsTable installments={current.installments} />
+          </div>
+        ) : (
+          <>
+            {generated && current ? (
+              <LabeledValueList>
+                <LabeledValue label={TITLE_FORM_TEXTS.total} value={<Money value={current.amount} />} />
+              </LabeledValueList>
+            ) : (
+              <FormField
+                control={form.control}
+                name="total"
+                label={TITLE_FORM_TEXTS.total}
+                render={({ field, controlProps }) => (
+                  <MoneyInput
+                    {...controlProps}
+                    ref={field.ref}
+                    name={field.name}
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    className="md:max-w-60"
+                  />
+                )}
+              />
+            )}
+            <InstallmentsField
+              key={fieldsKey}
+              expectedTotal={expectedTotal}
+              defaultDueOn={today}
+              initialAutomatic={!editing}
+            />
+          </>
+        )}
+        <FormActions
+          submitLabel={editing ? "Salvar" : formTexts.submit}
+          pendingLabel={editing ? "Salvando…" : "Registrando…"}
+          onCancel={() => router.push(cancelPath)}
+          submitDisabled={blockers.length > 0}
+          secondaryAction={
+            editing ? undefined : (
+              <Button type="button" variant="secondary" disabled={blockers.length > 0} onClick={submitAnother}>
+                {formTexts.another}
+              </Button>
+            )
+          }
+        />
+      </Form>
+    </div>
+  );
+}
+
+function TitleReadOnly({ title, kind }: { title: TitleDetail; kind: TitleKind }) {
+  const router = useRouter();
+  const texts = TITLE_KIND_TEXTS[kind];
+  return (
+    <div className="flex flex-col gap-4">
+      <Alert variant="info" role="status">
+        <Info aria-hidden="true" />
+        <AlertDescription>{READ_ONLY_TEXT}</AlertDescription>
+      </Alert>
+      <LabeledValueList>
+        <LabeledValue label="Descrição" value={title.description} />
+        <LabeledValue label={texts.partnerLabel} value={title.partner_name ?? REMOVED_PARTNER_LABEL} />
+        <LabeledValue label="Categoria" value={title.category_name} />
+        <LabeledValue label={TITLE_FORM_TEXTS.total} value={<Money value={title.amount} />} />
+      </LabeledValueList>
+      <InstallmentsTable installments={title.installments} />
+      <div className="flex md:justify-end">
+        <Button
+          type="button"
+          variant="outline"
+          className="max-md:h-11 max-md:w-full"
+          onClick={() => router.push(titleHref(title.id, kind))}
+        >
+          Voltar
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function TitleEdit({ id, kind }: { id: string; kind: TitleKind }) {
+  const title = useTitle(id);
+  const canUpdate = useCan("title:update");
+  const texts = TITLE_KIND_TEXTS[kind];
+  const listPath = titleListPath(kind);
+
+  if (title.isPending) {
+    return (
+      <div className="mx-auto w-full max-w-3xl">
+        <div className="pb-3">
+          <PageBreadcrumb trail={[{ label: texts.list, href: listPath }]} current="Editar" />
+        </div>
+        <TitleSkeleton />
+        <BlocksSkeleton blocks={5} />
+      </div>
+    );
+  }
+  if (isForbidden(title.error)) return <ForbiddenState />;
+  if (isNotFound(title.error)) return <NotFoundState listName={texts.listLower} listHref={listPath} />;
+  if (!title.data) {
+    return (
+      <div className="mx-auto w-full max-w-3xl">
+        <PageHeader title="Conta" breadcrumb={<PageBreadcrumb trail={[{ label: texts.list, href: listPath }]} current="Editar" />} />
+        <ErrorAlert message={errorMessage(title.error)} onRetry={() => void title.refetch()} />
+      </div>
+    );
+  }
+  const data = title.data;
+  return (
+    <div className="mx-auto w-full max-w-3xl">
+      <DocumentTitle title={data.description} />
+      <PageHeader
+        title={data.description}
+        breadcrumb={
+          <PageBreadcrumb
+            trail={[
+              { label: texts.list, href: listPath },
+              { label: data.description, href: titleHref(data.id, kind) },
+            ]}
+            current="Editar"
+          />
+        }
+      />
+      {canUpdate ? (
+        <TitleFormBody key={data.id} mode={{ kind: "edit", title: data }} kind={kind} />
+      ) : (
+        <TitleReadOnly title={data} kind={kind} />
+      )}
+    </div>
+  );
+}
+
+export function TitleCreatePage({ kind }: { kind: TitleKind }) {
+  const canCreate = useCan("title:create");
+  if (!canCreate) return <ForbiddenState />;
+  const texts = KIND_FORM_TEXTS[kind];
+  return (
+    <div className="mx-auto w-full max-w-3xl">
+      <PageHeader
+        title={texts.newTitle}
+        breadcrumb={
+          <PageBreadcrumb trail={[{ label: TITLE_KIND_TEXTS[kind].list, href: titleListPath(kind) }]} current={texts.newTitle} />
+        }
+      />
+      <TitleFormBody mode={{ kind: "create" }} kind={kind} />
+    </div>
+  );
+}
+
+export function TitleEditPage({ id, kind }: { id: string; kind: TitleKind }) {
+  const canRead = useCan("title:read");
+  return canRead ? <TitleEdit id={id} kind={kind} /> : <ForbiddenState />;
+}

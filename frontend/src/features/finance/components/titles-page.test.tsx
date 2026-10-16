@@ -1,0 +1,207 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import { notify } from "@/lib/notify";
+import { errorBody } from "@/test/factories";
+import { setViewportWidth } from "@/test/match-media";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { restrictedTo } from "@/test/render";
+
+import { aTitle, anAccount, anInstallment, aCategory } from "../test/factories";
+import { lastQuery, renderPage, serveAccounts, serveCategories, serveTitles } from "../test/helpers";
+import { TitlesPage } from "./titles-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+const energy = aTitle({ overdue: true, next_due_on: "2026-10-02", installments: [anInstallment({ due_on: "2026-10-02", overdue: true })] });
+const soy = aTitle({
+  id: "01960000-0000-7000-8000-0000000001a2",
+  description: "Compra de Soja em 14/10/2026",
+  partner_name: "João da Silva",
+  category_name: "Compra de grão",
+  origin: "purchase",
+  origin_id: "01960000-0000-7000-8000-000000000201",
+  origin_status: "priced",
+  amount: 2_196_000,
+  settled_amount: 1_098_000,
+  open_amount: 1_098_000,
+  status: "partial",
+  has_settlements: true,
+  next_due_on: "2026-11-10",
+  installments: [
+    anInstallment({ number: 1, due_on: "2026-10-10", amount: 1_098_000, settled: 1_098_000, open: 0, status: "settled" }),
+    anInstallment({ number: 2, due_on: "2026-11-10", amount: 1_098_000, open: 1_098_000 }),
+  ],
+});
+
+function setup(rows = [energy, soy], overdue = { count: 1, amount: 184_000 }) {
+  serveAccounts([anAccount()]);
+  serveCategories([aCategory()]);
+  return serveTitles(() => rows, { totals: { open_amount: 1_282_000, overdue_amount: 184_000 }, overdue });
+}
+
+function plain(element: HTMLElement): string {
+  return (element.textContent ?? "").replace(/ /g, " ");
+}
+
+async function openMenu(description: string) {
+  await userEvent.click(await screen.findByRole("button", { name: `Ações da conta ${description}` }));
+  return screen.findByRole("menu");
+}
+
+describe("TitlesPage", () => {
+  it("lists what is not settled yet, most urgent first, with the totals and the strip", async () => {
+    const titles = setup();
+    renderPage(<TitlesPage kind="payable" />);
+
+    expect(screen.getByRole("heading", { level: 1, name: "Contas a pagar" })).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Lista de contas a pagar" });
+    expect(within(table).getByRole("link", { name: "Energia de setembro" })).toHaveAttribute(
+      "href",
+      "/financeiro/contas-a-pagar/01960000-0000-7000-8000-0000000001a1",
+    );
+    expect(within(table).getByText("CPFL · Energia")).toBeInTheDocument();
+    expect(within(table).getByText("Parcela 2 de 2")).toBeInTheDocument();
+    expect(within(table).getByText("Vencida")).toBeInTheDocument();
+    expect(within(table).getByText("Parcial")).toBeInTheDocument();
+    expect(screen.getByText("2 contas")).toBeInTheDocument();
+    expect(plain(screen.getByText(/^Em aberto R\$/))).toBe(
+      "Em aberto R$ 12.820,00 · Vencido R$ 1.840,00 (nas 2 contas do filtro)",
+    );
+    expect(screen.getByRole("heading", { level: 2, name: "Contas que precisam de você" })).toBeInTheDocument();
+    expect(plain(screen.getByText(/está vencida/))).toBe("1 conta a pagar está vencida, num total de R$ 1.840,00.");
+
+    const list = titles.queries.find((query) => query.get("per_page") === "20");
+    expect(list?.get("kind")).toBe("payable");
+    expect(list?.get("status")).toBe("open");
+    expect(list?.has("from")).toBe(false);
+
+    await userEvent.click(screen.getByRole("button", { name: "Ver vencidas" }));
+    await waitFor(() => expect(lastQuery(titles).get("status")).toBe("overdue"));
+    expect(screen.queryByText(/está vencida/)).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Situação: Vencidas" })).toBeInTheDocument();
+  });
+
+  it("says why a generated conta or one with a baixa cannot be removed and offers the baixa", async () => {
+    setup();
+    renderPage(<TitlesPage kind="payable" />);
+
+    const menu = await openMenu("Compra de Soja em 14/10/2026");
+    const remove = within(menu).getByRole("menuitem", { name: /Remover/ });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    expect(remove).toHaveAccessibleDescription("Vem de uma compra: desfaça a compra.");
+    expect(within(menu).getByRole("menuitem", { name: "Ver origem" })).toHaveAttribute(
+      "href",
+      "/comercial/compras/01960000-0000-7000-8000-000000000201",
+    );
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Dar baixa em Compra de Soja em 14/10/2026" }));
+    const dialog = await screen.findByRole("dialog", { name: "Dar baixa em Compra de Soja em 14/10/2026" });
+    expect(within(dialog).getByText(/^Parcela 2 de 2 · vence 10\/11\/2026/)).toBeInTheDocument();
+  });
+
+  it("removes a manual conta and reloads the list", async () => {
+    const success = vi.spyOn(notify, "success");
+    let removed = false;
+    serveAccounts([anAccount()]);
+    serveCategories([aCategory()]);
+    serveTitles(() => (removed ? [] : [aTitle()]));
+    server.use(
+      http.delete("/titles/{id}", ({ response }) => {
+        removed = true;
+        return response(200).json({ data: aTitle() });
+      }),
+    );
+    renderPage(<TitlesPage kind="payable" />);
+
+    const menu = await openMenu("Energia de setembro");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover a conta Energia de setembro?" });
+    expect(dialog).toHaveTextContent("Ela sai da lista de contas. Só é possível enquanto não tem baixa.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Conta removida."));
+    expect(await screen.findByRole("heading", { name: "Nenhuma conta a pagar ainda" })).toBeInTheDocument();
+  });
+
+  it("shows the API's refusal inside the removal dialog", async () => {
+    setup([aTitle()]);
+    server.use(
+      http.delete("/titles/{id}", ({ response }) =>
+        response(422).json(errorBody("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes.")),
+      ),
+    );
+    renderPage(<TitlesPage kind="payable" />);
+    const menu = await openMenu("Energia de setembro");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    expect(await within(dialog).findByText("A conta já tem baixas. Estorne as baixas antes.")).toBeInTheDocument();
+  });
+
+  it("tells an empty open list apart from a company with no conta at all", async () => {
+    serveAccounts([anAccount()]);
+    serveCategories([aCategory()]);
+    serveTitles((query) => (query.get("per_page") === "1" && !query.get("status") ? [aTitle()] : []), {
+      total: undefined,
+    });
+    server.use(
+      http.get("/titles", ({ request, response }) => {
+        const query = new URL(request.url).searchParams;
+        const total = query.get("per_page") === "1" && !query.get("status") ? 3 : 0;
+        return response(200).json({
+          data: [],
+          meta: { page: 1, per_page: Number(query.get("per_page")), total, totals: { open_amount: 0, overdue_amount: 0 } },
+        });
+      }),
+    );
+    renderPage(<TitlesPage kind="receivable" />, { membership: restrictedTo("title:read") });
+
+    expect(await screen.findByRole("heading", { name: "Nenhuma conta em aberto" })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Tudo o que a companhia tinha para receber foi recebido. As contas já recebidas aparecem em «Situação: Recebidas».",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Nova conta a receber/ })).not.toBeInTheDocument();
+  });
+
+  it("offers to clear the filters when nothing matches", async () => {
+    setup([]);
+    renderPage(<TitlesPage kind="payable" />, { searchParams: "?situacao=settled" });
+    expect(await screen.findByRole("heading", { name: "Nada encontrado" })).toBeInTheDocument();
+    expect(screen.queryByText(/^Em aberto R\$/)).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Situação: Pagas" })).toBeInTheDocument();
+  });
+
+  it("filters by one origin with a chip that can be taken off", async () => {
+    const titles = setup([energy]);
+    renderPage(<TitlesPage kind="payable" />, {
+      searchParams: "?origem=freight&origem_id=f1&situacao=todas",
+    });
+    await screen.findByRole("table");
+    const list = titles.queries.find((query) => query.get("per_page") === "20");
+    expect(list?.get("origin")).toBe("freight");
+    expect(list?.get("origin_id")).toBe("f1");
+    expect(list?.has("status")).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: /Só esta origem: Frete/ }));
+    await waitFor(() => expect(lastQuery(titles).has("origin_id")).toBe(false));
+  });
+
+  it("lists each conta as a block on a phone", async () => {
+    setViewportWidth(360);
+    setup();
+    renderPage(<TitlesPage kind="payable" />);
+    expect(await screen.findByRole("link", { name: "Compra de Soja em 14/10/2026" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Filtros/ })).toBeInTheDocument();
+    expect(plain(screen.getByText(/^Vence\s+· Parcela 2 de 2$/))).toBe("Vence 10/11/2026 · Parcela 2 de 2");
+  });
+
+  it("shows the forbidden state without title:read", () => {
+    renderPage(<TitlesPage kind="payable" />, { membership: restrictedTo("account:read") });
+    expect(screen.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
+  });
+});

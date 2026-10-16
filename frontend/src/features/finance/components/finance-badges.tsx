@@ -1,0 +1,202 @@
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  BadgeDollarSign,
+  Ban,
+  CalendarX2,
+  CircleCheck,
+  CircleDashed,
+  CircleDot,
+  CircleDotDashed,
+  CircleHelp,
+  Clock,
+  Coins,
+  HandCoins,
+  Landmark,
+  Lock,
+  ShoppingCart,
+  TriangleAlert,
+  Truck,
+  Undo2,
+  Wallet,
+} from "lucide-react";
+
+import { StatusBadge } from "@/components/shared/status-badge";
+
+import {
+  CONTRACT_KIND_TEXTS,
+  CONTRACT_STATUS_TEXTS,
+  TO_BE_FIXED_LABEL,
+  kindOfContract,
+} from "../lib/contracts";
+import {
+  FREIGHT_TERMS_TEXTS,
+  SYSTEM_CATEGORY_LABEL,
+  TITLE_KIND_TEXTS,
+  accountKindLabel,
+  categoryKindLabel,
+  freightTermsTitle,
+  isFreightTerms,
+  type TitleKind,
+} from "../lib/labels";
+
+export function AccountKindBadge({ kind }: { kind: string }) {
+  return (
+    <StatusBadge
+      variant="outline"
+      icon={kind === "cash" ? Wallet : Landmark}
+      label={accountKindLabel(kind)}
+    />
+  );
+}
+
+export function CategoryKindBadge({ kind }: { kind: string }) {
+  return (
+    <StatusBadge
+      variant="outline"
+      icon={kind === "income" ? ArrowDownToLine : ArrowUpFromLine}
+      label={categoryKindLabel(kind)}
+    />
+  );
+}
+
+export function SystemCategoryBadge() {
+  return <StatusBadge variant="secondary" icon={Lock} label={SYSTEM_CATEGORY_LABEL} />;
+}
+
+export function TitleKindBadge({ kind }: { kind: TitleKind }) {
+  return (
+    <StatusBadge
+      variant="outline"
+      icon={kind === "payable" ? HandCoins : Coins}
+      label={TITLE_KIND_TEXTS[kind].badge}
+    />
+  );
+}
+
+export function TitleStatusBadge({ status, kind }: { status: string; kind: TitleKind }) {
+  if (status === "settled") {
+    return <StatusBadge variant="success" icon={CircleCheck} label={TITLE_KIND_TEXTS[kind].settled} />;
+  }
+  if (status === "partial") return <StatusBadge variant="info" icon={CircleDotDashed} label="Parcial" />;
+  return <StatusBadge variant="outline" icon={CircleDashed} label="Em aberto" />;
+}
+
+export function OverdueBadge() {
+  return <StatusBadge variant="destructive" icon={CalendarX2} label="Vencida" />;
+}
+
+export function RevertedBadge() {
+  return <StatusBadge variant="secondary" icon={Undo2} label="Desfeita" />;
+}
+
+export function TitleBadges({
+  status,
+  overdue,
+  kind,
+  reverted = false,
+}: {
+  status: string;
+  overdue: boolean;
+  kind: TitleKind;
+  reverted?: boolean;
+}) {
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      <TitleStatusBadge status={status} kind={kind} />
+      {overdue ? <OverdueBadge /> : null}
+      {reverted ? <RevertedBadge /> : null}
+    </span>
+  );
+}
+
+export function InputPurchaseStatusBadge({ status }: { status: string }) {
+  if (status === "canceled") return <StatusBadge variant="outline" icon={Ban} label="Cancelada" />;
+  if (status === "reverted") return <RevertedBadge />;
+  return <StatusBadge variant="success" icon={CircleCheck} label="Registrada" />;
+}
+
+export function FreightTermsBadge({ terms }: { terms: string }) {
+  if (!isFreightTerms(terms)) return <StatusBadge variant="outline" icon={Truck} label={terms} />;
+  return (
+    <StatusBadge
+      variant="outline"
+      icon={Truck}
+      label={FREIGHT_TERMS_TEXTS[terms].label}
+      title={freightTermsTitle(terms)}
+    />
+  );
+}
+
+export const PARTIAL_MARGIN_TITLE = "A margem usa só a parte que já tem preço.";
+
+export function ContractKindBadge({ kind }: { kind: string }) {
+  const known = kindOfContract(kind);
+  return (
+    <StatusBadge
+      variant="outline"
+      icon={known === "sale" ? BadgeDollarSign : ShoppingCart}
+      label={CONTRACT_KIND_TEXTS[known].badge}
+    />
+  );
+}
+
+export function ContractStatusBadge({ status }: { status: string }) {
+  if (status === "closed") return <StatusBadge variant="secondary" icon={Lock} label={CONTRACT_STATUS_TEXTS.closed} />;
+  return <StatusBadge variant="success" icon={CircleDot} label={CONTRACT_STATUS_TEXTS.open} />;
+}
+
+export function ToBeFixedBadge() {
+  return <StatusBadge variant="info" icon={CircleHelp} label={TO_BE_FIXED_LABEL} />;
+}
+
+export function PartialMarginBadge({ withTitle = false }: { withTitle?: boolean }) {
+  return (
+    <StatusBadge
+      variant="warning"
+      icon={TriangleAlert}
+      label="Parcial"
+      title={withTitle ? PARTIAL_MARGIN_TITLE : undefined}
+    />
+  );
+}
+
+export function UnpricedMarginBadge() {
+  return <StatusBadge variant="info" icon={CircleHelp} label="Preço a fixar" />;
+}
+
+const PENDING_WORDS: Readonly<Record<"purchase" | "sale" | "withdrawal", string>> = {
+  purchase: "Sem preço",
+  sale: "Pendente",
+  withdrawal: "Sem taxa",
+};
+
+const PRICED_WORDS: Readonly<Record<"purchase" | "sale" | "withdrawal", string>> = {
+  purchase: "Precificada",
+  sale: "Precificada",
+  withdrawal: "Taxa definida",
+};
+
+export function commercialStatusLabel(status: string, record: "purchase" | "sale" | "withdrawal"): string {
+  if (status === "pending") return PENDING_WORDS[record];
+  if (status === "priced") return PRICED_WORDS[record];
+  if (status === "canceled") return record === "withdrawal" ? "Não cobrada" : "Cancelada";
+  if (status === "reverted") return "Desfeita";
+  return status;
+}
+
+export function CommercialStatusBadge({
+  status,
+  record,
+}: {
+  status: string;
+  record: "purchase" | "sale" | "withdrawal";
+}) {
+  if (status === "pending") return <StatusBadge variant="warning" icon={Clock} label={PENDING_WORDS[record]} />;
+  if (status === "priced") return <StatusBadge variant="success" icon={CircleCheck} label={PRICED_WORDS[record]} />;
+  if (status === "canceled") {
+    return <StatusBadge variant="outline" icon={Ban} label={record === "withdrawal" ? "Não cobrada" : "Cancelada"} />;
+  }
+  if (status === "reverted") return <RevertedBadge />;
+  return <StatusBadge variant="outline" icon={CircleDashed} label={status} />;
+}

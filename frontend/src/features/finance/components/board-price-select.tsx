@@ -1,0 +1,247 @@
+"use client";
+
+import { TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useId, useState, type Ref } from "react";
+
+import { NoPermissionText } from "@/components/shared/record-combobox";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useCan } from "@/lib/account/active-company-context";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { todayInBrasilia } from "@/lib/period";
+import { cn } from "@/lib/utils";
+
+import { useBoardPricesOfDay, type BoardPrice } from "../api/board-prices";
+import { brasiliaParts } from "../lib/moment";
+import { BoardPriceDialog } from "./board-price-dialog";
+import { PICKER_LOAD_ERROR, type PickerAriaProps } from "./picker-select";
+
+export const BOARD_PRICE_SELECT_TEXTS = {
+  placeholder: "Escolha a lousa",
+  noPermission: "Você não tem permissão para ver a lousa.",
+  otherTime: "Se o preço foi combinado em outro horário do dia, escolha a lousa daquele horário.",
+  post: "Lançar lousa",
+  askSomeone: "Peça a quem lança a lousa.",
+  now: "(em vigor agora)",
+  lastOfDay: "(a última do dia)",
+  fromDayBefore: "(vinda do dia anterior)",
+};
+
+export function missingBoardPriceText(productName: string | null): string {
+  const product = productName ? `de ${productName}` : "deste produto";
+  return `Não há lousa ${product} em vigor nesse momento.`;
+}
+
+export type BoardPriceOption = { entry: BoardPrice; price: string; range: string; note: string | null };
+
+export function boardPriceOptions(entries: readonly BoardPrice[], date: string, today: string): BoardPriceOption[] {
+  const ordered = [...entries].sort((a, b) => a.effective_at.localeCompare(b.effective_at));
+  return ordered.map((entry, index) => {
+    const start = brasiliaParts(entry.effective_at);
+    const next = ordered[index + 1];
+    const end = next ? brasiliaParts(next.effective_at).time : null;
+    const carried = start.date < date;
+    const price = formatMoney(entry.price_per_sack);
+    if (!end) {
+      return { entry, price, range: `desde ${start.time}`, note: date === today ? BOARD_PRICE_SELECT_TEXTS.now : BOARD_PRICE_SELECT_TEXTS.lastOfDay };
+    }
+    if (carried) return { entry, price, range: `até ${end}`, note: BOARD_PRICE_SELECT_TEXTS.fromDayBefore };
+    return { entry, price, range: `das ${start.time} às ${end}`, note: null };
+  });
+}
+
+export function singleBoardPriceText(entry: BoardPrice): string {
+  const { date, time } = brasiliaParts(entry.effective_at);
+  return `Lousa usada: ${formatMoney(entry.price_per_sack)} · desde ${time} de ${formatCalendarDate(date)}`;
+}
+
+function OptionText({ option }: { option: BoardPriceOption }) {
+  return (
+    <span>
+      {option.price}
+      <span aria-hidden="true"> · </span>
+      <span className="sr-only">, </span>
+      {option.range}
+      {option.note ? ` ${option.note}` : null}
+    </span>
+  );
+}
+
+export type BoardPriceSelectProps = PickerAriaProps & {
+  id?: string;
+  productId: string | null;
+  productName: string | null;
+  date: string | null;
+  value: string | null;
+  onChange: (value: string | null, entry: BoardPrice | null) => void;
+  postHref?: string;
+  disabled?: boolean;
+  className?: string;
+  ref?: Ref<HTMLButtonElement>;
+  onBlur?: () => void;
+};
+
+export function BoardPriceSelect({
+  id,
+  productId,
+  productName,
+  date,
+  value,
+  onChange,
+  postHref,
+  disabled,
+  className,
+  ref,
+  onBlur,
+  ...aria
+}: BoardPriceSelectProps) {
+  const helpId = useId();
+  const canRead = useCan("board_price:read");
+  const canPost = useCan("board_price:create");
+  const [today] = useState(() => todayInBrasilia());
+  const [posting, setPosting] = useState(false);
+  const [posted, setPosted] = useState<string | null>(null);
+  const ready = canRead && productId !== null && date !== null;
+  const list = useBoardPricesOfDay(ready ? productId : null, ready ? date : null);
+  const entries = list.data?.data ?? [];
+  const options = date ? boardPriceOptions(entries, date, today) : [];
+  const last = options.at(-1)?.entry ?? null;
+  const known = options.some((option) => option.entry.id === value);
+  const preferred = entries.find((entry) => entry.id === posted) ?? last;
+  const loaded = list.data !== undefined;
+
+  useEffect(() => {
+    if (!loaded || known) return;
+    if (preferred) onChange(preferred.id, preferred);
+    else if (value !== null) onChange(null, null);
+  }, [loaded, known, preferred, value, onChange]);
+
+  if (!canRead) return <NoPermissionText id={id} text={BOARD_PRICE_SELECT_TEXTS.noPermission} />;
+
+  if (!ready) {
+    return (
+      <Select disabled>
+        <SelectTrigger id={id} ref={ref} className={cn("w-full max-md:h-11", className)} {...aria}>
+          <SelectValue placeholder={BOARD_PRICE_SELECT_TEXTS.placeholder} />
+        </SelectTrigger>
+      </Select>
+    );
+  }
+
+  if (list.isPending) {
+    return (
+      <div role="status" aria-busy="true" className={className}>
+        <span className="sr-only">Carregando…</span>
+        <Skeleton className="h-9 max-md:h-11" />
+      </div>
+    );
+  }
+
+  if (list.isError) {
+    return (
+      <Button
+        id={id}
+        type="button"
+        variant="outline"
+        onClick={() => void list.refetch()}
+        className={cn("w-full justify-start max-md:h-11", className)}
+        {...aria}
+      >
+        {PICKER_LOAD_ERROR}
+      </Button>
+    );
+  }
+
+  const dialog = (
+    <BoardPriceDialog
+      open={posting}
+      onOpenChange={setPosting}
+      productId={productId}
+      onPosted={(entry) => {
+        setPosted(entry.id);
+        void list.refetch();
+      }}
+    />
+  );
+
+  if (options.length === 0) {
+    return (
+      <>
+        <Alert id={id} variant="warning" role="status" className={className}>
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription className="flex min-w-0 flex-col items-start gap-2 wrap-anywhere">
+            <p>{missingBoardPriceText(productName)}</p>
+            {canPost && postHref ? (
+              <Button asChild variant="outline" className="text-foreground max-md:h-11">
+                <Link href={postHref}>{BOARD_PRICE_SELECT_TEXTS.post}</Link>
+              </Button>
+            ) : canPost ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPosting(true)}
+                className="text-foreground max-md:h-11"
+              >
+                {BOARD_PRICE_SELECT_TEXTS.post}
+              </Button>
+            ) : (
+              <p>{BOARD_PRICE_SELECT_TEXTS.askSomeone}</p>
+            )}
+          </AlertDescription>
+        </Alert>
+        {dialog}
+      </>
+    );
+  }
+
+  if (options.length === 1 && last) {
+    return (
+      <>
+        <p id={id} className={cn("text-sm tabular-nums", className)}>
+          {singleBoardPriceText(last)}
+        </p>
+        {dialog}
+      </>
+    );
+  }
+
+  const describedBy = [aria["aria-describedby"], helpId].filter(Boolean).join(" ");
+
+  return (
+    <div className={cn("flex flex-col gap-1.5", className)}>
+      <Select
+        value={known && value ? value : ""}
+        onValueChange={(next) => onChange(next, entries.find((entry) => entry.id === next) ?? null)}
+        disabled={disabled}
+        onOpenChange={(open) => {
+          if (!open) onBlur?.();
+        }}
+      >
+        <SelectTrigger
+          id={id}
+          ref={ref}
+          className="w-full max-md:h-11"
+          aria-invalid={aria["aria-invalid"]}
+          aria-required={aria["aria-required"]}
+          aria-describedby={describedBy}
+        >
+          <SelectValue placeholder={BOARD_PRICE_SELECT_TEXTS.placeholder} />
+        </SelectTrigger>
+        <SelectContent position="popper" align="start">
+          {options.map((option) => (
+            <SelectItem key={option.entry.id} value={option.entry.id}>
+              <OptionText option={option} />
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p id={helpId} className="text-sm text-muted-foreground">
+        {BOARD_PRICE_SELECT_TEXTS.otherTime}
+      </p>
+      {dialog}
+    </div>
+  );
+}

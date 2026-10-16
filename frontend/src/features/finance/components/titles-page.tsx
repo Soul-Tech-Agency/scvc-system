@@ -1,0 +1,616 @@
+"use client";
+
+import { Coins, HandCoins, X } from "lucide-react";
+import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useState, type ReactNode } from "react";
+
+import { AttentionButton, AttentionStrip } from "@/components/shared/attention-strip";
+import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
+import { EmptyState } from "@/components/shared/empty-state";
+import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterSelect } from "@/components/shared/filter-select";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
+import { PageHeader } from "@/components/shared/page-header";
+import { PartnerCombobox } from "@/components/shared/partner-combobox";
+import { PeriodFilter } from "@/components/shared/period-filter";
+import { Button } from "@/components/ui/button";
+import { useCan } from "@/lib/account/active-company-context";
+import { focusPageHeading } from "@/lib/focus-page-heading";
+import { formatCount, formatMoney } from "@/lib/formatters";
+import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { periodDateParams, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
+import { useMediaQuery } from "@/lib/use-media-query";
+import { cn } from "@/lib/utils";
+
+import type { TitleListParams } from "../api/keys";
+import { useOverdueTitles, useTitles, type Title } from "../api/titles";
+import {
+  REMOVED_CATEGORY_LABEL,
+  REMOVED_PARTNER_LABEL,
+  TITLE_KIND_TEXTS,
+  generatedTitleHint,
+  titleCountText,
+  titleOriginLabel,
+  type TitleKind,
+} from "../lib/labels";
+import { isForbidden } from "../lib/page-errors";
+import { historyPath, newTitlePath, originPath, titleEditPath, titleHref } from "../lib/paths";
+import { CategorySelect } from "./category-select";
+import { TitleBadges } from "./finance-badges";
+import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { RemoveTitleDialog } from "./remove-title-dialog";
+import { RowActions, type RowAction } from "./row-actions";
+import { SettlementDialog } from "./settlement-dialog";
+import { TextLink } from "./text-link";
+import { TitleOrigin, useOriginHref } from "./title-origin";
+
+export const DEFAULT_TITLE_PERIOD = "todos";
+
+const STATUSES = ["open", "overdue", "settled", "todas"] as const;
+type StatusFilter = (typeof STATUSES)[number];
+
+const ORIGINS: Readonly<Record<TitleKind, readonly string[]>> = {
+  payable: ["manual", "purchase", "freight", "input_purchase"],
+  receivable: ["manual", "sale", "fixation", "withdrawal"],
+};
+
+type KindTexts = {
+  description: string;
+  newLabel: string;
+  caption: string;
+  emptyOpenText: string;
+  emptyNoneTitle: string;
+  emptyNoneText: string;
+  icon: typeof HandCoins;
+};
+
+export const TITLES_TEXTS: Readonly<Record<TitleKind, KindTexts>> = {
+  payable: {
+    description:
+      "O que a companhia tem a pagar, a mais urgente primeiro. Cada compra, insumo e frete gera uma conta aqui; você também registra as suas.",
+    newLabel: "Nova conta a pagar",
+    caption: "Lista de contas a pagar",
+    emptyOpenText:
+      "Tudo o que a companhia tinha para pagar foi pago. As contas já pagas aparecem em «Situação: Pagas».",
+    emptyNoneTitle: "Nenhuma conta a pagar ainda",
+    emptyNoneText:
+      "As contas a pagar nascem das compras de grão, dos insumos e dos fretes, ou você registra uma à mão.",
+    icon: HandCoins,
+  },
+  receivable: {
+    description:
+      "O que a companhia tem a receber, a mais urgente primeiro. Cada venda, fixação e retirada gera uma conta aqui; você também registra as suas.",
+    newLabel: "Nova conta a receber",
+    caption: "Lista de contas a receber",
+    emptyOpenText:
+      "Tudo o que a companhia tinha para receber foi recebido. As contas já recebidas aparecem em «Situação: Recebidas».",
+    emptyNoneTitle: "Nenhuma conta a receber ainda",
+    emptyNoneText:
+      "As contas a receber nascem das vendas, das fixações e das retiradas, ou você registra uma à mão.",
+    icon: Coins,
+  },
+};
+
+export const TITLES_COMMON_TEXTS = {
+  stripTitle: "Contas que precisam de você",
+  seeOverdue: "Ver vencidas",
+  emptyOpenTitle: "Nenhuma conta em aberto",
+  filteredText:
+    "Nenhuma conta corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
+  hasSettlements: "Estorne as baixas antes.",
+  periodLabel: "Vencimento",
+  periodHelp: "Mostra as contas com alguma parcela que vence no período.",
+};
+
+export function overdueLine(kind: TitleKind, count: number, amount: number): string {
+  const single = TITLE_KIND_TEXTS[kind].single;
+  if (count === 1) return `1 ${single} está vencida, num total de ${formatMoney(amount)}.`;
+  return `${formatCount(count)} ${TITLE_KIND_TEXTS[kind].listLower} estão vencidas, num total de ${formatMoney(amount)}.`;
+}
+
+export function totalsLine(open: number, overdue: number, total: number): string {
+  const where = total === 1 ? "(na única conta do filtro)" : `(nas ${formatCount(total)} contas do filtro)`;
+  const overduePart = overdue > 0 ? ` · Vencido ${formatMoney(overdue)}` : "";
+  return `Em aberto ${formatMoney(open)}${overduePart} ${where}`;
+}
+
+const titleFilters = {
+  situacao: parseAsStringLiteral(STATUSES),
+  parceiro: parseAsString,
+  categoria: parseAsString,
+  origem: parseAsString,
+  origem_id: parseAsString,
+};
+
+const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
+
+type FilterValues = {
+  period: PeriodValue;
+  situacao: StatusFilter | null;
+  parceiro: string | null;
+  categoria: string | null;
+  origem: string | null;
+};
+
+function nextInstallment(title: Title) {
+  return title.installments.find((installment) => installment.open > 0) ?? null;
+}
+
+function DueCell({ title }: { title: Title }) {
+  const next = nextInstallment(title);
+  if (!next || title.status === "settled") return <EmptyValue />;
+  return (
+    <span className="flex flex-col items-end">
+      <span className={cn(title.overdue && "text-destructive")}>
+        <DateTime value={title.next_due_on ?? next.due_on} format="date" />
+      </span>
+      <span className="text-sm text-muted-foreground">{`Parcela ${next.number} de ${title.installments.length}`}</span>
+    </span>
+  );
+}
+
+function useTitleActions(kind: TitleKind) {
+  const canSettle = useCan("settlement:create");
+  const canUpdate = useCan("title:update");
+  const canDelete = useCan("title:delete");
+  const canSeeHistory = useCan("change_record:read");
+  const canReadPurchase = useCan("purchase:read");
+  const canReadSale = useCan("sale:read");
+  const canReadWithdrawal = useCan("withdrawal:read");
+  const canReadFreight = useCan("freight:read");
+  const canReadInputPurchase = useCan("input_purchase:read");
+  const canReadOrigin: Readonly<Record<string, boolean>> = {
+    purchase: canReadPurchase,
+    sale: canReadSale,
+    withdrawal: canReadWithdrawal,
+    freight: canReadFreight,
+    input_purchase: canReadInputPurchase,
+  };
+  return (title: Title, handlers: { settle: () => void; remove: () => void }): RowAction[] => {
+    const origin = originPath(title.origin, title.origin_id);
+    const removeHint =
+      title.origin !== "manual"
+        ? generatedTitleHint(title.origin)
+        : title.has_settlements
+          ? TITLES_COMMON_TEXTS.hasSettlements
+          : null;
+    return [
+      { kind: "link", label: "Ver conta", href: titleHref(title.id, kind) },
+      ...(canSettle && title.status !== "settled"
+        ? [
+            {
+              kind: "select" as const,
+              label: "Dar baixa",
+              ariaLabel: `Dar baixa em ${title.description}`,
+              onSelect: handlers.settle,
+            },
+          ]
+        : []),
+      ...(canUpdate ? [{ kind: "link" as const, label: "Editar", href: titleEditPath(title.id, kind) }] : []),
+      ...(origin && canReadOrigin[title.origin] ? [{ kind: "link" as const, label: "Ver origem", href: origin }] : []),
+      ...(canSeeHistory
+        ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("title", title.id) }]
+        : []),
+      ...(canDelete
+        ? [
+            {
+              kind: "destructive" as const,
+              label: "Remover",
+              onSelect: handlers.remove,
+              disabledHint: removeHint,
+            },
+          ]
+        : []),
+    ];
+  };
+}
+
+function SecondLine({ title }: { title: Title }) {
+  return (
+    <span className="text-sm text-muted-foreground wrap-anywhere">
+      {`${title.partner_name ?? REMOVED_PARTNER_LABEL} · ${title.category_name ?? REMOVED_CATEGORY_LABEL}`}
+    </span>
+  );
+}
+
+function OriginLine({ title }: { title: Title }) {
+  const href = useOriginHref(title);
+  const label = titleOriginLabel(title.origin);
+  return (
+    <span className="text-sm text-muted-foreground">
+      {href && title.origin !== "fixation" ? <TextLink href={href}>{label}</TextLink> : label}
+    </span>
+  );
+}
+
+function TitlesList({ kind }: { kind: TitleKind }) {
+  const texts = TITLES_TEXTS[kind];
+  const kindTexts = TITLE_KIND_TEXTS[kind];
+  const canCreate = useCan("title:create");
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const pagination = usePaginationParams();
+  const { filters, setFilters, clearFilters, activeKeys } = useListFilters(titleFilters);
+  const [, setPeriodKeys] = useQueryStates(periodKeys);
+  const period = usePeriodParams({ defaultPreset: DEFAULT_TITLE_PERIOD, kind: "due" });
+  const [today] = useState(() => todayInBrasilia());
+  const originOnly = filters.origem !== null && filters.origem_id !== null;
+  const shownStatus: StatusFilter | null = filters.situacao ?? (originOnly ? "todas" : null);
+  const status: StatusFilter = shownStatus ?? "open";
+  const params: TitleListParams = {
+    ...pagination.apiParams,
+    kind,
+    ...periodDateParams(period.value, today),
+    ...(status !== "todas" ? { status } : {}),
+    ...(filters.parceiro ? { partner_id: filters.parceiro } : {}),
+    ...(filters.categoria ? { category_id: filters.categoria } : {}),
+    ...(filters.origem ? { origin: filters.origem } : {}),
+    ...(filters.origem && filters.origem_id ? { origin_id: filters.origem_id } : {}),
+  };
+  const titles = useTitles(params);
+  const overdue = useOverdueTitles(kind);
+  const periodChanged = period.value.preset !== DEFAULT_TITLE_PERIOD;
+  const isFiltered = activeKeys.length > 0 || periodChanged;
+  const rows = titles.data?.data;
+  const anyTitles = useTitles(
+    { kind, page: 1, per_page: 1 },
+    { enabled: !isFiltered && rows !== undefined && rows.length === 0 },
+  );
+  const actionsFor = useTitleActions(kind);
+  const [settling, setSettling] = useState<Title | null>(null);
+  const [removing, setRemoving] = useState<Title | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [removed, setRemoved] = useState(false);
+
+  if (isForbidden(titles.error)) return <ForbiddenState />;
+
+  const clearAll = () => {
+    clearFilters();
+    void setPeriodKeys(null);
+  };
+
+  const showOverdue = () => {
+    setFilters({ situacao: "overdue" });
+    period.setValue({ preset: "todos", from: null, to: null });
+  };
+
+  const overdueCount = overdue.data?.meta.total ?? 0;
+  const stripLines =
+    overdue.data && overdueCount > 0 && status !== "overdue"
+      ? [
+          {
+            id: "overdue",
+            text: overdueLine(kind, overdueCount, overdue.data.meta.totals.overdue_amount),
+            actions: <AttentionButton onClick={showOverdue}>{TITLES_COMMON_TEXTS.seeOverdue}</AttentionButton>,
+          },
+        ]
+      : [];
+
+  const menuLabel = (title: Title) => `Ações da conta ${title.description}`;
+  const actions = (title: Title) =>
+    actionsFor(title, {
+      settle: () => setSettling(title),
+      remove: () => {
+        setRemoved(false);
+        setRemoving(title);
+        setConfirming(true);
+      },
+    });
+
+  const helper = createDataTableColumnHelper<Title>();
+  const columns = helper.columns([
+    helper.display({
+      id: "title",
+      header: "Conta",
+      meta: { className: "whitespace-normal wrap-anywhere" },
+      cell: (info) => (
+        <span className="flex flex-col">
+          <TextLink href={titleHref(info.row.original.id, kind)} className="wrap-anywhere">
+            {info.row.original.description}
+          </TextLink>
+          <SecondLine title={info.row.original} />
+          <span className="xl:hidden">
+            <OriginLine title={info.row.original} />
+          </span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "due",
+      header: "Vencimento",
+      meta: { align: "right" },
+      cell: (info) => <DueCell title={info.row.original} />,
+    }),
+    helper.display({
+      id: "amount",
+      header: "Total",
+      meta: { align: "right" },
+      cell: (info) => (
+        <span className="flex flex-col items-end">
+          <Money value={info.row.original.amount} />
+          <span className="text-sm text-muted-foreground lg:hidden">
+            <Money value={info.row.original.open_amount} />
+          </span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "open",
+      header: "Em aberto",
+      meta: { align: "right", className: "max-lg:hidden" },
+      cell: (info) => <Money value={info.row.original.open_amount} />,
+    }),
+    helper.display({
+      id: "status",
+      header: "Situação",
+      cell: (info) => (
+        <TitleBadges
+          kind={kind}
+          status={info.row.original.status}
+          overdue={info.row.original.overdue}
+          reverted={info.row.original.origin_status === "reverted"}
+        />
+      ),
+    }),
+    helper.display({
+      id: "origin",
+      header: "Origem",
+      meta: { className: "max-xl:hidden" },
+      cell: (info) => <TitleOrigin title={info.row.original} />,
+    }),
+    helper.display({
+      id: "actions",
+      header: "Ações",
+      meta: { align: "right", hiddenHeader: true },
+      cell: (info) => <RowActions label={menuLabel(info.row.original)} actions={actions(info.row.original)} />,
+    }),
+  ]);
+
+  const total = titles.data?.meta.total;
+  const totals = titles.data?.meta.totals;
+  const createLink = canCreate ? <CreateLink href={newTitlePath(kind)}>{texts.newLabel}</CreateLink> : null;
+  const neverHad = anyTitles.data?.meta.total === 0;
+  const empty = isFiltered ? (
+    <FilteredEmpty description={TITLES_COMMON_TEXTS.filteredText} onClear={clearAll} />
+  ) : (
+    <EmptyState
+      icon={texts.icon}
+      title={neverHad ? texts.emptyNoneTitle : TITLES_COMMON_TEXTS.emptyOpenTitle}
+      description={neverHad ? texts.emptyNoneText : texts.emptyOpenText}
+      action={createLink}
+    />
+  );
+
+  const values: FilterValues = {
+    period: period.value,
+    situacao: shownStatus,
+    parceiro: filters.parceiro,
+    categoria: filters.categoria,
+    origem: filters.origem,
+  };
+
+  const apply = ({ period: nextPeriod, ...rest }: FilterValues) => {
+    setFilters(rest.origem === filters.origem ? rest : { ...rest, origem_id: null });
+    if (nextPeriod !== period.value) period.setValue(nextPeriod);
+  };
+
+  const statusOptions = [
+    { value: "overdue", label: "Vencidas" },
+    { value: "settled", label: kindTexts.settledPlural },
+    { value: "todas", label: "Todas" },
+  ];
+  const originOptions = ORIGINS[kind].map((origin) => ({ value: origin, label: titleOriginLabel(origin) }));
+
+  const periodControl = (value: PeriodValue, change: (next: PeriodValue) => void) => (
+    <PeriodFilter
+      value={value}
+      kind="due"
+      label={TITLES_COMMON_TEXTS.periodLabel}
+      description={TITLES_COMMON_TEXTS.periodHelp}
+      onChange={change}
+    />
+  );
+  const statusControl = (value: StatusFilter | null, change: (next: StatusFilter | null) => void) => (
+    <FilterSelect
+      label="Situação"
+      allLabel="Em aberto"
+      options={statusOptions}
+      value={value === "open" ? null : value}
+      onChange={(next) => change(STATUSES.find((each) => each === next) ?? null)}
+    />
+  );
+  const partnerControl = (value: string | null, change: (next: string | null) => void) => (
+    <PartnerCombobox
+      variant="filter"
+      label="Parceiro"
+      allOptionLabel="Todos os parceiros"
+      value={value}
+      onChange={(next) => change(next)}
+    />
+  );
+  const categoryControl = (value: string | null, change: (next: string | null) => void) => (
+    <CategorySelect variant="filter" kind={kindTexts.categoryKind} value={value} onChange={(next) => change(next)} />
+  );
+  const originControl = (value: string | null, change: (next: string | null) => void) => (
+    <FilterSelect
+      label="Origem"
+      allLabel="Todas"
+      options={originOptions}
+      value={value}
+      onChange={(next) => change(next)}
+    />
+  );
+
+  const chip =
+    filters.origem && filters.origem_id ? (
+      <div className="flex">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => setFilters({ origem_id: null })}
+          aria-label={`Só esta origem: ${titleOriginLabel(filters.origem)} (remover filtro)`}
+          className="max-md:h-11"
+        >
+          {`Só esta origem: ${titleOriginLabel(filters.origem)}`}
+          <X aria-hidden="true" data-icon="inline-end" />
+        </Button>
+      </div>
+    ) : null;
+
+  let filterArea: ReactNode;
+  if (isDesktop) {
+    filterArea = (
+      <FilterBar<FilterValues>
+        values={values}
+        onChange={apply}
+        renderFilters={(draft, change) => (
+          <>
+            {periodControl(draft.period, (next) => change({ period: next }))}
+            {statusControl(draft.situacao, (situacao) => change({ situacao }))}
+            {partnerControl(draft.parceiro, (parceiro) => change({ parceiro }))}
+            {categoryControl(draft.categoria, (categoria) => change({ categoria }))}
+            {originControl(draft.origem, (origem) => change({ origem }))}
+          </>
+        )}
+        filterCount={5}
+        activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
+        isFiltered={isFiltered}
+        onClear={clearAll}
+      />
+    );
+  } else {
+    filterArea = (
+      <div className="flex flex-col gap-3">
+        {periodControl(period.value, (next) => period.setValue(next))}
+        {statusControl(shownStatus, (situacao) => setFilters({ situacao }))}
+        <FilterBar<FilterValues>
+          values={values}
+          onChange={apply}
+          renderFilters={(draft, change) => (
+            <>
+              {partnerControl(draft.parceiro, (parceiro) => change({ parceiro }))}
+              {categoryControl(draft.categoria, (categoria) => change({ categoria }))}
+              {originControl(draft.origem, (origem) => change({ origem }))}
+            </>
+          )}
+          filterCount={3}
+          activeCount={activeKeys.filter((key) => key !== "situacao" && key !== "origem_id").length}
+          isFiltered={isFiltered}
+          onClear={clearAll}
+        />
+      </div>
+    );
+  }
+
+  const stripReady = !overdue.isPending || overdue.isError;
+
+  return (
+    <div className="flex flex-col">
+      <PageHeader
+        title={kindTexts.list}
+        count={<ListCount text={total === undefined ? null : titleCountText(total)} />}
+        description={texts.description}
+        primaryAction={createLink}
+      />
+      <AttentionStrip title={TITLES_COMMON_TEXTS.stripTitle} lines={stripLines} className="mb-4" />
+      <div className="mb-2 flex flex-col gap-3">
+        {filterArea}
+        {chip}
+      </div>
+      {totals && total !== undefined && status !== "settled" ? (
+        <p
+          className={cn("mb-4 text-sm tabular-nums", titles.isPlaceholderData && "opacity-60")}
+          aria-busy={titles.isPlaceholderData || undefined}
+        >
+          {totalsLine(totals.open_amount, totals.overdue_amount, total)}
+        </p>
+      ) : (
+        <div className="mb-2" />
+      )}
+      <DataTable<Title>
+        caption={texts.caption}
+        columns={columns}
+        data={stripReady ? rows : undefined}
+        total={total}
+        getRowId={(title) => title.id}
+        isPending={titles.isPending || !stripReady}
+        isFetching={titles.isFetching}
+        error={titles.error}
+        onRetry={() => void titles.refetch()}
+        empty={empty}
+        pagination={{
+          page: pagination.page,
+          perPage: pagination.perPage,
+          onPageChange: pagination.setPage,
+          onPerPageChange: pagination.setPerPage,
+        }}
+        mobileRow={(title) => {
+          const next = nextInstallment(title);
+          return (
+            <div className="flex flex-col gap-1">
+              <div className="flex items-start justify-between gap-3">
+                <TextLink
+                  href={titleHref(title.id, kind)}
+                  className="min-h-11 min-w-0 pt-2.5 wrap-anywhere"
+                >
+                  {title.description}
+                </TextLink>
+                <RowActions label={menuLabel(title)} actions={actions(title)} />
+              </div>
+              <SecondLine title={title} />
+              {next && title.status !== "settled" ? (
+                <span className={cn("text-sm", title.overdue && "text-destructive")}>
+                  {"Vence "}
+                  <DateTime value={title.next_due_on ?? next.due_on} format="date" />
+                  {` · Parcela ${next.number} de ${title.installments.length}`}
+                </span>
+              ) : null}
+              <span className="text-sm">
+                {"Em aberto "}
+                <Money value={title.open_amount} />
+              </span>
+              <span className="text-sm text-muted-foreground">
+                {"de "}
+                <Money value={title.amount} />
+              </span>
+              <TitleBadges
+                kind={kind}
+                status={title.status}
+                overdue={title.overdue}
+                reverted={title.origin_status === "reverted"}
+              />
+            </div>
+          );
+        }}
+      />
+      <SettlementDialog
+        open={settling !== null}
+        onOpenChange={(open) => {
+          if (!open) setSettling(null);
+        }}
+        title={settling}
+      />
+      <RemoveTitleDialog
+        target={removing}
+        open={confirming}
+        onOpenChange={setConfirming}
+        onRemoved={() => setRemoved(true)}
+        onGone={() => {
+          setConfirming(false);
+          void titles.refetch();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!removed) return;
+          event.preventDefault();
+          focusPageHeading();
+        }}
+      />
+    </div>
+  );
+}
+
+export function TitlesPage({ kind }: { kind: TitleKind }) {
+  const canRead = useCan("title:read");
+  return canRead ? <TitlesList kind={kind} /> : <ForbiddenState />;
+}

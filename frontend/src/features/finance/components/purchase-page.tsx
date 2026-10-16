@@ -1,0 +1,647 @@
+"use client";
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Ban, CircleCheck, Clock, TriangleAlert, Undo2 } from "lucide-react";
+import Link from "next/link";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
+
+import { DocumentTitle } from "@/components/shared/document-title";
+import { ErrorAlert } from "@/components/shared/error-state";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { DateTime, EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
+import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { NotFoundState } from "@/components/shared/not-found-state";
+import { OperationInvoices } from "@/components/shared/operation-invoices";
+import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
+import { PageHeader } from "@/components/shared/page-header";
+import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useCan } from "@/lib/account/active-company-context";
+import { errorMessage } from "@/lib/api/api-error";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { useMediaQuery } from "@/lib/use-media-query";
+import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
+
+import { purchaseKeys } from "../api/keys";
+import { purchaseQueryOptions, type Purchase } from "../api/purchases";
+import {
+  operationTitle,
+  producerName,
+  purchasePrice,
+  purchasePriceOrigin,
+  purchaseUsedBoardPrice,
+  rejectionCause,
+  sacksText,
+  REMOVED_PRODUCER_LABEL,
+} from "../lib/commercial";
+import { TO_BE_FIXED_LABEL } from "../lib/contracts";
+import { isForbidden, isNotFound } from "../lib/page-errors";
+import {
+  COMMERCIAL_PATHS,
+  contractPath,
+  historyPath,
+  movementPath,
+  newPurchasePath,
+  titleHref,
+} from "../lib/paths";
+import { TitleSkeleton } from "./detail-parts";
+import { CommercialStatusBadge, commercialStatusLabel } from "./finance-badges";
+import {
+  DetailSection,
+  HarvestValue,
+  OperationSkeleton,
+  PartnerValue,
+  ProductValue,
+  SackQuantity,
+  StatusLinks,
+  TitleSummary,
+} from "./operation-parts";
+import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operation-reverse";
+import { PurchasePriceDialog } from "./purchase-price-dialog";
+import { RowActions, type RowAction } from "./row-actions";
+import { StatusBlock } from "./status-block";
+import { TextLink } from "./text-link";
+
+export const PURCHASE_TEXTS = {
+  list: "Compras de grão",
+  listLower: "compras",
+  title: "Compra",
+  definePrice: "Definir preço",
+  more: "Mais ações",
+  pendingText: "A compra ainda não tem preço, então não gerou conta a pagar.",
+  missing: "O que falta:",
+  missingPrice: "O preço: pela lousa do dia ou por um contrato.",
+  awaiting: "Aguardando o estoque: o grão ainda não passou para a companhia. Costuma levar poucos segundos.",
+  stockDone: "O estoque registrou a compra.",
+  refused: "O estoque recusou esta compra.",
+  canceledText: "Esta compra foi cancelada e não gera conta a pagar.",
+  undoneText:
+    "O estoque desfez o movimento desta compra. A conta a pagar foi removida e o grão voltou ao saldo do produtor.",
+  revertedText:
+    "O estoque desfez o movimento desta compra, mas a conta a pagar já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la.",
+  register: "Registrar compra",
+  seeTitle: "Ver a conta a pagar",
+  seeMovement: "Ver o movimento",
+  about: "A compra",
+  values: "Valores",
+  valuesCaption: "Valores da compra",
+  boardPriceKept:
+    "A lousa muda ao longo do dia. Esta compra guarda a que usou: se uma lousa nova for lançada depois, o preço dela não muda.",
+  money: "No financeiro e no estoque",
+  noTitleYet: "Ainda não há: ela nasce quando o preço for definido.",
+  removed: "Removida.",
+  awaitingShort: "Aguardando o estoque",
+  fix: "Como corrigir",
+  fixPending: "Defina o preço para gerar a conta a pagar. Se a compra foi registrada por engano, estorne.",
+  fixPriced:
+    "Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar é removida. Para mudar o preço ou a quantidade, estorne e registre a compra de novo.",
+  fixSettled:
+    "A conta a pagar desta compra tem baixa. Estorne a baixa antes, para a conta sair junto: senão a compra fica como «Desfeita» e a conta é mantida.",
+  fixCanceled: "Nada a corrigir: esta compra não vale. Registre outra, se for o caso.",
+  fixReverted: "Estorne as baixas da conta a pagar.",
+  reverse: "Estornar compra",
+  history: "Ver o histórico desta compra",
+};
+
+export function pricedSentence(purchase: Pick<Purchase, "value" | "producer_name">): string {
+  return `A compra está registrada: ${formatMoney(purchase.value)} a pagar a ${producerName(purchase)}.`;
+}
+
+export function contractText(purchase: Purchase): string | null {
+  if (!purchase.contract_id) return null;
+  const quantity = purchase.contract_quantity === null ? null : sacksText(purchase.contract_quantity);
+  const price =
+    purchase.contract_pricing === "to_be_fixed"
+      ? TO_BE_FIXED_LABEL.toLowerCase()
+      : purchase.contract_price_per_sack === null
+        ? null
+        : `${formatMoney(purchase.contract_price_per_sack)} / sc`;
+  const details = [quantity, price].filter(Boolean).join(", ");
+  const name = `Contrato de compra · ${purchase.contract_partner_name ?? "Parceiro removido"}`;
+  return details ? `${name} (${details})` : name;
+}
+
+function isWaiting(purchase: Pick<Purchase, "status" | "stock_movement_id">): boolean {
+  return (purchase.status === "pending" || purchase.status === "priced") && purchase.stock_movement_id === null;
+}
+
+function canReverse(purchase: Purchase): boolean {
+  return purchase.stock_movement_id !== null && (purchase.status === "pending" || purchase.status === "priced");
+}
+
+function WaitingLine({ timedOut, onRefresh }: { timedOut: boolean; onRefresh: () => void }) {
+  return (
+    <>
+      <p>{PURCHASE_TEXTS.awaiting}</p>
+      {timedOut ? <StillWaitingNotice who="O estoque" onRefresh={onRefresh} /> : null}
+    </>
+  );
+}
+
+function PurchaseStatus({
+  purchase,
+  timedOut,
+  refusedHere,
+  onRefresh,
+  onDefinePrice,
+  headingRef,
+}: {
+  purchase: Purchase;
+  timedOut: boolean;
+  refusedHere: boolean;
+  onRefresh: () => void;
+  onDefinePrice: () => void;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+}) {
+  const canUpdate = useCan("purchase:update");
+  const canCreate = useCan("purchase:create");
+  const canSeeTitles = useCan("title:read");
+  const titleLinks =
+    canSeeTitles && purchase.title_id
+      ? [{ href: titleHref(purchase.title_id, "payable"), label: PURCHASE_TEXTS.seeTitle }]
+      : [];
+  const waiting = isWaiting(purchase) ? <WaitingLine timedOut={timedOut} onRefresh={onRefresh} /> : null;
+
+  if (purchase.status === "pending") {
+    return (
+      <StatusBlock variant="warning" icon={Clock} title={commercialStatusLabel("pending", "purchase")} headingRef={headingRef}>
+        <p>{PURCHASE_TEXTS.pendingText}</p>
+        <p>{PURCHASE_TEXTS.missing}</p>
+        <ul className="list-disc pl-5">
+          <li>{PURCHASE_TEXTS.missingPrice}</li>
+        </ul>
+        {waiting}
+        {canUpdate ? (
+          <Button type="button" onClick={onDefinePrice} className="max-sm:h-11 max-sm:w-full">
+            {PURCHASE_TEXTS.definePrice}
+          </Button>
+        ) : null}
+      </StatusBlock>
+    );
+  }
+  if (purchase.status === "priced") {
+    return (
+      <StatusBlock variant="success" icon={CircleCheck} title={commercialStatusLabel("priced", "purchase")} headingRef={headingRef}>
+        <p>{pricedSentence(purchase)}</p>
+        {waiting}
+        <StatusLinks links={titleLinks} />
+      </StatusBlock>
+    );
+  }
+  if (purchase.status === "reverted") {
+    return (
+      <StatusBlock variant="warning" icon={Undo2} title={commercialStatusLabel("reverted", "purchase")} headingRef={headingRef}>
+        <p>{PURCHASE_TEXTS.revertedText}</p>
+        <StatusLinks links={titleLinks} />
+      </StatusBlock>
+    );
+  }
+  if (purchase.rejection_code) {
+    const cause = rejectionCause(purchase.rejection_code);
+    return (
+      <StatusBlock
+        variant="default"
+        icon={Ban}
+        title={commercialStatusLabel("canceled", "purchase")}
+        headingRef={headingRef}
+        role={refusedHere ? "alert" : "status"}
+      >
+        <p>{`${PURCHASE_TEXTS.refused} ${cause.text}`}</p>
+        {cause.code ? <p className="text-muted-foreground">{`Código: ${cause.code}`}</p> : null}
+        {canCreate ? (
+          <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+            <Link
+              href={newPurchasePath({
+                producer: purchase.producer_id,
+                product: purchase.product_id,
+                harvest: purchase.harvest_id,
+              })}
+            >
+              {PURCHASE_TEXTS.register}
+            </Link>
+          </Button>
+        ) : null}
+      </StatusBlock>
+    );
+  }
+  return (
+    <StatusBlock variant="default" icon={Ban} title={commercialStatusLabel("canceled", "purchase")} headingRef={headingRef}>
+      <p>{purchase.stock_movement_id ? PURCHASE_TEXTS.undoneText : PURCHASE_TEXTS.canceledText}</p>
+    </StatusBlock>
+  );
+}
+
+function ContractValue({ purchase }: { purchase: Purchase }) {
+  const canRead = useCan("contract:read");
+  const text = contractText(purchase);
+  if (!text || !purchase.contract_id) return null;
+  if (!canRead) return <span className="wrap-anywhere">{text}</span>;
+  return (
+    <TextLink href={contractPath(purchase.contract_id)} className="wrap-anywhere">
+      {text}
+    </TextLink>
+  );
+}
+
+function ValuesSection({ purchase }: { purchase: Purchase }) {
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const item = purchase.items[0];
+  const price = purchasePrice(purchase);
+  const origin = purchasePriceOrigin(purchase);
+  const quantity = item?.quantity ?? purchase.quantity;
+  const value = item?.value ?? purchase.value;
+  const originCell = origin ?? <EmptyValue />;
+  return (
+    <DetailSection id="valores" title={PURCHASE_TEXTS.values}>
+      {isDesktop ? (
+        <div className="rounded-lg border">
+          <Table className="text-base">
+            <caption className="sr-only">{PURCHASE_TEXTS.valuesCaption}</caption>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead scope="col" className="rounded-tl-lg bg-muted px-3 text-right">
+                  Quantidade
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3 text-right">
+                  Preço
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3">
+                  De onde vem o preço
+                </TableHead>
+                <TableHead scope="col" className="rounded-tr-lg bg-muted px-3 text-right">
+                  Valor
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <TableRow className="hover:bg-transparent">
+                <TableCell className="px-3 text-right align-top">
+                  <Quantity value={quantity} unit="sc" abbr />
+                </TableCell>
+                <TableCell className="px-3 text-right align-top">
+                  <Money value={price} per="sc" />
+                </TableCell>
+                <TableCell className="px-3 align-top whitespace-normal wrap-anywhere">{originCell}</TableCell>
+                <TableCell className="px-3 text-right align-top">
+                  <Money value={value} />
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <div aria-label={PURCHASE_TEXTS.valuesCaption} role="group" className="flex flex-col gap-2 rounded-lg border p-3 text-base">
+          <p className="flex flex-wrap justify-between gap-2 tabular-nums">
+            <Quantity value={quantity} unit="sc" abbr />
+            <Money value={price} per="sc" />
+          </p>
+          <p className="text-sm text-muted-foreground wrap-anywhere">{originCell}</p>
+          <p className="flex justify-between gap-2 font-semibold">
+            <span>Valor</span>
+            <Money value={value} />
+          </p>
+        </div>
+      )}
+      {purchaseUsedBoardPrice(purchase) ? (
+        <p className="max-w-prose text-sm text-muted-foreground">{PURCHASE_TEXTS.boardPriceKept}</p>
+      ) : null}
+    </DetailSection>
+  );
+}
+
+function MoneyAndStock({ purchase }: { purchase: Purchase }) {
+  const canSeeMovements = useCan("movement:read");
+  let title: ReactNode;
+  if (purchase.status === "canceled") title = PURCHASE_TEXTS.removed;
+  else if (purchase.title_id) title = <TitleSummary record={purchase} kind="payable" reverted={purchase.status === "reverted"} />;
+  else if (purchase.status === "pending") title = PURCHASE_TEXTS.noTitleYet;
+  else title = null;
+  let movement: ReactNode = null;
+  if (purchase.stock_movement_id) {
+    movement = canSeeMovements ? (
+      <TextLink href={movementPath(purchase.stock_movement_id)}>{PURCHASE_TEXTS.seeMovement}</TextLink>
+    ) : null;
+  } else if (isWaiting(purchase)) {
+    movement = PURCHASE_TEXTS.awaitingShort;
+  }
+  return (
+    <DetailSection id="no-financeiro" title={PURCHASE_TEXTS.money}>
+      <LabeledValueList>
+        <LabeledValue label="Conta a pagar" value={title} />
+        {purchase.stock_movement_id && !canSeeMovements ? null : <LabeledValue label="Movimento" value={movement} />}
+      </LabeledValueList>
+    </DetailSection>
+  );
+}
+
+function FixSection({
+  purchase,
+  onDefinePrice,
+  onReverse,
+}: {
+  purchase: Purchase;
+  onDefinePrice: () => void;
+  onReverse: () => void;
+}) {
+  const canUpdate = useCan("purchase:update");
+  const canCreate = useCan("purchase:create");
+  const canReverseMovements = useCan("movement:create");
+  const canSeeTitles = useCan("title:read");
+  const reverseButton =
+    canReverseMovements && canReverse(purchase) ? (
+      <Button
+        type="button"
+        variant="outline"
+        className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+        onClick={onReverse}
+      >
+        {PURCHASE_TEXTS.reverse}
+      </Button>
+    ) : null;
+  let body: ReactNode;
+  if (purchase.status === "pending") {
+    body = (
+      <>
+        <p className="max-w-prose text-sm">{PURCHASE_TEXTS.fixPending}</p>
+        <div className="flex flex-wrap gap-3">
+          {canUpdate ? (
+            <Button type="button" variant="outline" onClick={onDefinePrice} className="max-sm:h-11 max-sm:w-full">
+              {PURCHASE_TEXTS.definePrice}
+            </Button>
+          ) : null}
+          {reverseButton}
+        </div>
+      </>
+    );
+  } else if (purchase.status === "priced") {
+    body = (
+      <>
+        <p className="max-w-prose text-sm">{PURCHASE_TEXTS.fixPriced}</p>
+        {purchase.title_has_settlements ? (
+          <Alert variant="warning" role="status">
+            <TriangleAlert aria-hidden="true" />
+            <AlertDescription className="flex flex-col items-start gap-1">
+              <p>{PURCHASE_TEXTS.fixSettled}</p>
+              {canSeeTitles && purchase.title_id ? (
+                <TextLink href={titleHref(purchase.title_id, "payable")} className="text-current underline">
+                  {PURCHASE_TEXTS.seeTitle}
+                </TextLink>
+              ) : null}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {reverseButton ? <div>{reverseButton}</div> : null}
+      </>
+    );
+  } else if (purchase.status === "reverted") {
+    body = (
+      <div className="flex flex-col items-start gap-1 text-sm">
+        <p>{PURCHASE_TEXTS.fixReverted}</p>
+        {canSeeTitles && purchase.title_id ? (
+          <TextLink href={titleHref(purchase.title_id, "payable")}>{PURCHASE_TEXTS.seeTitle}</TextLink>
+        ) : null}
+      </div>
+    );
+  } else {
+    body = (
+      <div className="flex flex-col items-start gap-3 text-sm">
+        <p>{PURCHASE_TEXTS.fixCanceled}</p>
+        {canCreate ? (
+          <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+            <Link
+              href={newPurchasePath({
+                producer: purchase.producer_id,
+                product: purchase.product_id,
+                harvest: purchase.harvest_id,
+              })}
+            >
+              {PURCHASE_TEXTS.register}
+            </Link>
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+  return (
+    <DetailSection id="como-corrigir" title={PURCHASE_TEXTS.fix}>
+      {body}
+    </DetailSection>
+  );
+}
+
+function PurchaseView({
+  purchase,
+  timedOut,
+  refusedHere,
+  onRefresh,
+  onReversed,
+}: {
+  purchase: Purchase;
+  timedOut: boolean;
+  refusedHere: boolean;
+  onRefresh: () => void;
+  onReversed: () => void;
+}) {
+  const canUpdate = useCan("purchase:update");
+  const canSeeTitles = useCan("title:read");
+  const canSeeMovements = useCan("movement:read");
+  const canReverseMovements = useCan("movement:create");
+  const canSeeHistory = useCan("change_record:read");
+  const statusHeading = useRef<HTMLHeadingElement>(null);
+  const finished = useRef(false);
+  const [pricing, setPricing] = useState(false);
+  const [reversing, setReversing] = useState<ReverseTarget | null>(null);
+  const title = operationTitle("Compra", purchase.product_name);
+  const description = `${purchase.producer_name ?? REMOVED_PRODUCER_LABEL} · ${formatCalendarDate(purchase.purchased_on)}`;
+  const pending = purchase.status === "pending";
+  const reversible = canReverseMovements && canReverse(purchase);
+
+  const openReverse = () => setReversing(reverseTargetOf("purchase", purchase, purchase.stock_movement_id));
+
+  const menu: RowAction[] = [
+    ...(canSeeMovements && purchase.stock_movement_id
+      ? [{ kind: "link" as const, label: PURCHASE_TEXTS.seeMovement, href: movementPath(purchase.stock_movement_id) }]
+      : []),
+    ...(canSeeTitles && purchase.title_id
+      ? [{ kind: "link" as const, label: "Ver conta a pagar", href: titleHref(purchase.title_id, "payable") }]
+      : []),
+    ...(canSeeHistory
+      ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("purchase", purchase.id) }]
+      : []),
+    ...(reversible ? [{ kind: "destructive" as const, label: PURCHASE_TEXTS.reverse, onSelect: openReverse }] : []),
+  ];
+
+  const focusStatus = (event: Event) => {
+    if (!finished.current) return;
+    finished.current = false;
+    event.preventDefault();
+    statusHeading.current?.focus();
+  };
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
+      <DocumentTitle title={title} />
+      <PageHeader
+        className="pb-0"
+        title={title}
+        badges={<CommercialStatusBadge status={purchase.status} record="purchase" />}
+        description={<span className="wrap-anywhere">{description}</span>}
+        breadcrumb={
+          <PageBreadcrumb trail={[{ label: PURCHASE_TEXTS.list, href: COMMERCIAL_PATHS.purchases }]} current={title} />
+        }
+        actions={
+          <>
+            {pending && canUpdate ? (
+              <Button type="button" onClick={() => setPricing(true)} className="max-sm:h-11 md:hidden">
+                {PURCHASE_TEXTS.definePrice}
+              </Button>
+            ) : null}
+            <RowActions label={PURCHASE_TEXTS.more} actions={menu} visibleLabel />
+          </>
+        }
+      />
+      <PurchaseStatus
+        purchase={purchase}
+        timedOut={timedOut}
+        refusedHere={refusedHere}
+        onRefresh={onRefresh}
+        onDefinePrice={() => setPricing(true)}
+        headingRef={statusHeading}
+      />
+      <DetailSection id="a-compra" title={PURCHASE_TEXTS.about}>
+        <LabeledValueList>
+          <LabeledValue
+            label="Produtor"
+            value={<PartnerValue id={purchase.producer_id} name={purchase.producer_name} removed={REMOVED_PRODUCER_LABEL} />}
+          />
+          <LabeledValue label="Produto" value={<ProductValue id={purchase.product_id} name={purchase.product_name} />} />
+          <LabeledValue label="Safra" value={<HarvestValue id={purchase.harvest_id} name={purchase.harvest_name} />} />
+          <LabeledValue label="Quantidade" value={<SackQuantity value={purchase.quantity} abbr />} />
+          <LabeledValue label="Data" value={<DateTime value={purchase.purchased_on} format="date" />} />
+          {purchase.contract_id ? <LabeledValue label="Contrato" value={<ContractValue purchase={purchase} />} /> : null}
+        </LabeledValueList>
+      </DetailSection>
+      <ValuesSection purchase={purchase} />
+      <MoneyAndStock purchase={purchase} />
+      <OperationInvoices operation="purchase" operationId={purchase.id} />
+      <FixSection purchase={purchase} onDefinePrice={() => setPricing(true)} onReverse={openReverse} />
+      {canSeeHistory ? (
+        <TextLink href={historyPath("purchase", purchase.id)} className="self-start">
+          {PURCHASE_TEXTS.history}
+        </TextLink>
+      ) : null}
+      <PurchasePriceDialog
+        open={pricing}
+        onOpenChange={setPricing}
+        purchase={purchase}
+        onPriced={() => {
+          finished.current = true;
+        }}
+        onCloseAutoFocus={focusStatus}
+      />
+      <OperationReverse
+        target={reversing}
+        onClose={() => setReversing(null)}
+        onReversed={() => {
+          finished.current = true;
+          onReversed();
+        }}
+        onCloseAutoFocus={focusStatus}
+      />
+    </div>
+  );
+}
+
+type Track = { waited: boolean; status: string | null; movement: string | null; text: string };
+
+function settledText(track: Track, purchase: Purchase): string {
+  if (track.status === null || !track.waited) return track.text;
+  if (purchase.status !== track.status) {
+    if (purchase.status === "canceled" && purchase.rejection_code) return track.text;
+    return `Situação da compra: ${commercialStatusLabel(purchase.status, "purchase")}.`;
+  }
+  if (track.movement === null && purchase.stock_movement_id) return PURCHASE_TEXTS.stockDone;
+  return track.text;
+}
+
+function PurchaseLoader({ id }: { id: string }) {
+  const queryClient = useQueryClient();
+  const wait = useWaitWindow(ANOTHER_MODULE_WINDOW);
+  const [reversalAsked, setReversalAsked] = useState(false);
+  const [track, setTrack] = useState<Track>({ waited: false, status: null, movement: null, text: "" });
+  const purchase = useQuery({
+    ...purchaseQueryOptions(id),
+    refetchInterval: wait.refetchWhile(
+      (data: Purchase) =>
+        isWaiting(data) || (reversalAsked && (data.status === "pending" || data.status === "priced")),
+    ),
+  });
+  const data = purchase.data;
+
+  if (data && (data.status !== track.status || data.stock_movement_id !== track.movement)) {
+    setTrack({
+      waited: track.waited || isWaiting(data) || reversalAsked,
+      status: data.status,
+      movement: data.stock_movement_id,
+      text: settledText(track, data),
+    });
+  }
+
+  const breadcrumb = (
+    <PageBreadcrumb
+      trail={[{ label: PURCHASE_TEXTS.list, href: COMMERCIAL_PATHS.purchases }]}
+      current={PURCHASE_TEXTS.title}
+    />
+  );
+
+  if (purchase.isPending) {
+    return (
+      <div className="mx-auto w-full max-w-3xl">
+        <div className="pb-3">{breadcrumb}</div>
+        <TitleSkeleton />
+        <OperationSkeleton />
+      </div>
+    );
+  }
+  if (isForbidden(purchase.error)) return <ForbiddenState />;
+  if (isNotFound(purchase.error)) {
+    return <NotFoundState listName={PURCHASE_TEXTS.listLower} listHref={COMMERCIAL_PATHS.purchases} />;
+  }
+  if (!data) {
+    return (
+      <div className="mx-auto w-full max-w-3xl">
+        <PageHeader title={PURCHASE_TEXTS.title} breadcrumb={breadcrumb} />
+        <ErrorAlert message={errorMessage(purchase.error)} onRetry={() => void purchase.refetch()} />
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <p role="status" className="sr-only">
+        {track.text}
+      </p>
+      <PurchaseView
+        purchase={data}
+        timedOut={wait.timedOut}
+        refusedHere={track.waited && data.status === "canceled"}
+        onRefresh={() => {
+          wait.restart();
+          void purchase.refetch();
+        }}
+        onReversed={() => {
+          setReversalAsked(true);
+          wait.restart();
+          void queryClient.invalidateQueries({ queryKey: purchaseKeys.all });
+        }}
+      />
+    </>
+  );
+}
+
+export function PurchasePage({ id }: { id: string }) {
+  const canRead = useCan("purchase:read");
+  return canRead ? <PurchaseLoader id={id} /> : <ForbiddenState />;
+}

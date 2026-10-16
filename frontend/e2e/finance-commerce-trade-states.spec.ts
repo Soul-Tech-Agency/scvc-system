@@ -1,0 +1,534 @@
+import { expect, test } from "@playwright/test";
+
+import { CONTRACT_ID, SALE_ID, TICKET_ID, WITHDRAWAL_ID } from "@/features/finance/test/factories";
+import { anInvoice, errorBody, pageOf } from "@/test/factories";
+
+import {
+  DATASETS,
+  SHORT,
+  expectAccessible,
+  expectReachable,
+  id,
+  memberWith,
+  onPhone,
+  open,
+} from "./finance-commerce-world";
+import { wcagViolations, wcagViolationsWhileSelectIsOpen } from "./support/axe";
+
+for (const dataset of DATASETS) {
+  test.describe(`Compras with ${dataset.name}`, () => {
+    test("says the period is empty and opens the period filter from the empty state", async ({ page }) => {
+      await open(page, "/comercial/compras", dataset, {
+        "GET /purchases": () => ({ status: 200, body: pageOf([]) }),
+      });
+      await expect(page.getByRole("heading", { name: "Nenhuma compra neste período" })).toBeVisible();
+      await expectAccessible(page);
+      await page.getByRole("button", { name: "Mudar o período" }).click();
+      const popover = page.getByRole("dialog");
+      await expectReachable(page, popover);
+      expect(await wcagViolations(page)).toEqual([]);
+    });
+
+    test("says nothing matches a filter and clears it", async ({ page }) => {
+      await open(page, "/comercial/compras?situacao=canceled", dataset, {
+        "GET /purchases": () => ({ status: 200, body: pageOf([]) }),
+      });
+      await expect(page.getByRole("heading", { name: "Nada encontrado" })).toBeVisible();
+      await expectAccessible(page);
+      await page.getByRole("button", { name: "Limpar filtros" }).last().click();
+      await expect(page).not.toHaveURL(/situacao=/);
+    });
+
+    test("lists every kind of purchase and keeps every row menu inside the screen", async ({ page }) => {
+      await open(page, "/comercial/compras", dataset);
+      await expect(page.getByText("9 compras", { exact: true })).toBeVisible();
+      await expectAccessible(page);
+      const menus = page.getByRole("button", { name: `Ações da compra de ${dataset.partner}` });
+      const count = await menus.count();
+      for (let index = 0; index < count; index += 1) {
+        await menus.nth(index).click();
+        await expectReachable(page, page.getByRole("menu"));
+        await page.keyboard.press("Escape");
+      }
+    });
+
+    test("opens the filters of a phone and the chip of a contract", async ({ page }) => {
+      await open(page, `/comercial/compras?contrato=${CONTRACT_ID}`, dataset);
+      await expect(page.getByRole("button", { name: /^Só deste contrato: .* \(remover filtro\)$/ })).toBeVisible();
+      await expectAccessible(page);
+      if (onPhone(page)) {
+        await page.getByRole("button", { name: /^Filtros/ }).click();
+        await expectReachable(page, page.getByRole("dialog"));
+        expect(await wcagViolations(page)).toEqual([]);
+      }
+    });
+
+    for (const [label, purchase, expected] of [
+      ["a priced purchase by the lousa with its origin", id(10), "Situação: Precificada"],
+      ["a purchase without price whose grain already moved", id(11), "Situação: Sem preço"],
+      ["a purchase that waits for the stock", id(12), "Situação: Sem preço"],
+      ["a purchase the stock refused", id(13), "Situação: Cancelada"],
+      ["a purchase refused for an unknown cause", id(14), "Situação: Cancelada"],
+      ["a purchase undone by the stock", id(15), "Situação: Cancelada"],
+      ["a purchase kept as Desfeita", id(16), "Situação: Desfeita"],
+      ["a priced purchase whose conta has a baixa", id(17), "Situação: Precificada"],
+    ] as const) {
+      test(`shows ${label}`, async ({ page }) => {
+        await open(page, `/comercial/compras/${purchase}`, dataset);
+        await expect(page.getByRole("heading", { level: 2, name: expected })).toBeVisible();
+        await expect(page.getByRole("heading", { level: 2, name: "Notas fiscais" })).toBeVisible();
+        await expectAccessible(page);
+      });
+    }
+
+    test("says the cause of a refusal and its code when unknown", async ({ page }) => {
+      await open(page, `/comercial/compras/${id(14)}`, dataset);
+      await expect(
+        page.getByText("O estoque recusou esta compra. O estoque recusou a compra."),
+      ).toBeVisible();
+      await expect(page.getByText("Código: strange_code_from_the_stock_module")).toBeVisible();
+      await page.goto(`/comercial/compras/${id(13)}`);
+      await expect(
+        page.getByText("O estoque recusou esta compra. O produtor não tinha mais essa quantidade no estoque."),
+      ).toBeVisible();
+      await expect(page.getByRole("link", { name: "Registrar compra" }).first()).toBeVisible();
+    });
+
+    test("keeps the price dialog readable in contract mode and with the refusal of a purchase already priced", async ({
+      page,
+    }) => {
+      await open(page, `/comercial/compras/${id(11)}`, dataset, {
+        "PATCH /purchases/*": () => ({
+          status: 422,
+          body: errorBody("purchase_not_pending", "Esta compra já tem preço ou foi cancelada."),
+        }),
+      });
+      await page.getByRole("status").getByRole("button", { name: "Definir preço" }).click();
+      const dialog = page.getByRole("dialog", { name: /^Definir o preço da compra de / });
+      await dialog.getByRole("radio", { name: "Por um contrato" }).check();
+      await dialog.getByRole("combobox", { name: "Contrato" }).click();
+      await expect(page.getByRole("option").first()).toBeVisible();
+      expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
+      await page.getByRole("option").first().click();
+      await expectReachable(page, dialog);
+      expect(await wcagViolations(page)).toEqual([]);
+      await dialog.getByRole("radio", { name: "Pela lousa do dia" }).check();
+      await dialog.getByRole("button", { name: "Definir preço" }).click();
+      await expect(dialog.getByText("Esta compra já tem preço ou foi cancelada.")).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Atualizar" })).toBeVisible();
+      await expectReachable(page, dialog);
+      expect(await wcagViolations(page)).toEqual([]);
+    });
+
+    test("warns about the baixa inside the reverse dialog", async ({ page }) => {
+      await open(page, `/comercial/compras/${id(17)}`, dataset);
+      await expect(
+        page.getByText(
+          "A conta a pagar desta compra tem baixa. Estorne a baixa antes, para a conta sair junto: senão a compra fica como «Desfeita» e a conta é mantida.",
+        ),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Estornar compra" }).click();
+      const confirm = page.getByRole("alertdialog");
+      await expectReachable(page, confirm);
+      expect(await wcagViolations(page)).toEqual([]);
+    });
+
+    test("shows a member who can only read a purchase without the actions", async ({ page }) => {
+      await open(page, `/comercial/compras/${id(11)}`, dataset, {}, { company: memberWith("purchase:read") });
+      await expect(page.getByRole("heading", { level: 2, name: "Situação: Sem preço" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Definir preço" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Estornar compra" })).toHaveCount(0);
+      await expectAccessible(page);
+    });
+  });
+
+  test.describe(`Registrar compra with ${dataset.name}`, () => {
+    test("keeps the form readable in each way of pricing", async ({ page }) => {
+      await open(page, "/comercial/compras/nova", dataset);
+      await expect(page.getByRole("heading", { level: 1, name: "Registrar compra" })).toBeVisible();
+      await expectAccessible(page);
+      await page.getByRole("combobox", { name: "Produtor" }).click();
+      await page.getByRole("option").first().click();
+      await page.getByRole("combobox", { name: "Produto", exact: true }).click();
+      await page.getByRole("option").first().click();
+      await expect(page.getByRole("combobox", { name: "Safra" })).toContainText(`${dataset.product} 2025/26`);
+      await page.getByRole("textbox", { name: "Quantidade" }).fill("360");
+      await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible();
+      await expectAccessible(page);
+
+      await page.getByRole("radio", { name: "Por um contrato" }).check();
+      await page.getByRole("combobox", { name: "Contrato" }).click();
+      await page.getByRole("option").first().click();
+      await expect(page.getByText(/^Falta entregar|^Preço do contrato/).first()).toBeVisible();
+      await expectAccessible(page);
+
+      await page.getByRole("radio", { name: "Parcelar" }).check();
+      await expect(page.getByRole("textbox", { name: "Valor da parcela 1" })).toBeVisible();
+      await expectAccessible(page);
+
+      await page.getByRole("radio", { name: "Definir depois" }).check();
+      await expect(page.getByText("A conta a pagar nasce quando o preço for definido.").first()).toBeVisible();
+      await expectAccessible(page);
+    });
+
+    test("keeps the form readable when no lousa is in effect and the lousa dialog opens over it", async ({ page }) => {
+      await open(page, "/comercial/compras/nova", dataset, {
+        "GET /board-prices": () => ({ status: 200, body: pageOf([]) }),
+      });
+      await page.getByRole("combobox", { name: "Produtor" }).click();
+      await page.getByRole("option").first().click();
+      await page.getByRole("combobox", { name: "Produto", exact: true }).click();
+      await page.getByRole("option").first().click();
+      await expect(page.getByText(/^Não há lousa de .* em vigor nesse momento\.$/)).toBeVisible();
+      await expectAccessible(page);
+      await page.getByRole("button", { name: "Lançar lousa" }).click();
+      const dialog = page.getByRole("dialog", { name: "Lançar lousa" });
+      await expect(dialog.getByRole("textbox", { name: "Preço por saca" })).toBeFocused();
+      await expectReachable(page, dialog);
+      expect(await wcagViolations(page)).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(page.getByRole("button", { name: "Lançar lousa" })).toBeFocused();
+    });
+
+    test("keeps the form readable when the contract came from the URL and when it is dropped", async ({ page }) => {
+      await open(page, `/comercial/compras/nova?contrato=${id(2)}`, dataset);
+      await expect(page.getByRole("button", { name: "Registrar fixação", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Esta compra não é deste contrato? Registrar uma compra comum" })).toBeVisible();
+      await expect(page.getByRole("textbox", { name: "Quantidade" })).toBeFocused();
+      await expectAccessible(page);
+      await page.getByRole("button", { name: "Esta compra não é deste contrato? Registrar uma compra comum" }).click();
+      await expect(page.getByRole("combobox", { name: "Produtor" })).toBeVisible();
+      await expectAccessible(page);
+    });
+
+    test("puts the refusals of the API inside the screen", async ({ page }) => {
+      await open(page, "/comercial/compras/nova", dataset, {
+        "POST /purchases": () => ({
+          status: 422,
+          body: errorBody(
+            "insufficient_stock",
+            "O produtor não tem essa quantidade desse grão e dessa safra no armazém.",
+          ),
+        }),
+      });
+      await page.getByRole("combobox", { name: "Produtor" }).click();
+      await page.getByRole("option").first().click();
+      await page.getByRole("combobox", { name: "Produto", exact: true }).click();
+      await page.getByRole("option").first().click();
+      await page.getByRole("textbox", { name: "Quantidade" }).fill("900");
+      await expect(page.getByText(/^O produtor tem 600,00/)).toBeVisible();
+      await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible();
+      await page.getByRole("button", { name: "Registrar compra", exact: true }).click();
+      await expect(
+        page.getByText("O produtor não tem essa quantidade desse grão e dessa safra no armazém."),
+      ).toBeVisible();
+      await expect(page.getByRole("textbox", { name: "Quantidade" })).toBeFocused();
+      await expectAccessible(page);
+    });
+  });
+
+  test.describe(`Vendas with ${dataset.name}`, () => {
+    test("says there is no sale in the period and offers an exit", async ({ page }) => {
+      await open(page, "/comercial/vendas", dataset, { "GET /sales": () => ({ status: 200, body: pageOf([]) }) });
+      await expect(page.getByRole("heading", { name: "Nenhuma venda neste período" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Registrar saída" })).toHaveAttribute(
+        "href",
+        "/estoque/movimentos/novo?tipo=exit",
+      );
+      await expectAccessible(page);
+    });
+
+    test("says no sale is pending as good news", async ({ page }) => {
+      await open(page, "/comercial/vendas?situacao=pending&periodo=todos", dataset, {
+        "GET /sales": () => ({ status: 200, body: pageOf([]) }),
+      });
+      await expect(page.getByText("Nenhuma venda está pendente. Todas as saídas já têm comprador e preço.")).toBeVisible();
+      await expectAccessible(page);
+    });
+
+    test("lists every kind of sale, with the strip, and keeps every row menu inside the screen", async ({ page }) => {
+      await open(page, "/comercial/vendas", dataset);
+      await expect(page.getByText("9 vendas", { exact: true })).toBeVisible();
+      await expect(page.getByText("4 vendas estão pendentes e ainda não geraram conta a receber.")).toBeVisible();
+      await expect(page.getByText("Sem comprador").first()).toBeVisible();
+      await expectAccessible(page);
+      const menus = page.getByRole("button", { name: /^Ações da venda de / });
+      const count = await menus.count();
+      for (let index = 0; index < count; index += 1) {
+        await menus.nth(index).click();
+        await expectReachable(page, page.getByRole("menu"));
+        await page.keyboard.press("Escape");
+      }
+    });
+
+    test("shows the chips of a ticket and a movement", async ({ page }) => {
+      await open(page, `/comercial/vendas?ticket=${TICKET_ID}&movimento=${id(40)}`, dataset);
+      await expect(page.getByRole("button", { name: /^Só deste ticket: .* \(remover filtro\)$/ })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Só deste movimento (remover filtro)" })).toBeVisible();
+      await expectAccessible(page);
+    });
+
+    for (const [label, sale, expected] of [
+      ["a sale partly priced by a fixation", SALE_ID, "Situação: Pendente"],
+      ["a sale without buyer and price", id(20), "Situação: Pendente"],
+      ["a sale to a producer that found no lousa", id(21), "Situação: Pendente"],
+      ["a sale priced from a ticket", id(22), "Situação: Precificada"],
+      ["a sale priced by the lousa from a transfer", id(23), "Situação: Precificada"],
+      ["a sale priced from a manual exit", id(24), "Situação: Precificada"],
+      ["a sale whose conta has a baixa", id(25), "Situação: Precificada"],
+      ["a sale kept as Desfeita", id(26), "Situação: Desfeita"],
+      ["a canceled sale", id(27), "Situação: Cancelada"],
+    ] as const) {
+      test(`shows ${label}`, async ({ page }) => {
+        await open(page, `/comercial/vendas/${sale}`, dataset);
+        await expect(page.getByRole("heading", { level: 2, name: expected })).toBeVisible();
+        await expectAccessible(page);
+      });
+    }
+
+    test("lists what is missing in a sale without buyer or price", async ({ page }) => {
+      await open(page, `/comercial/vendas/${id(20)}`, dataset);
+      await expect(page.getByText("O comprador.")).toBeVisible();
+      await expect(page.getByText("O preço: digite o preço do comprador, ou escolha um contrato de venda.")).toBeVisible();
+      await expect(page.getByText("Sem comprador").first()).toBeVisible();
+    });
+
+    test("offers the lousa to a sale to a producer that found none, and keeps the dialog over the page", async ({ page }) => {
+      await open(page, `/comercial/vendas/${id(21)}`, dataset);
+      await expect(page.getByText(/^O preço: não havia lousa de .* em vigor naquele momento\.$/)).toBeVisible();
+      await page.getByRole("status").getByRole("button", { name: "Lançar lousa" }).click();
+      const dialog = page.getByRole("dialog", { name: "Lançar lousa" });
+      await expect(dialog.getByRole("textbox", { name: "Preço por saca" })).toBeFocused();
+      await expectReachable(page, dialog);
+      expect(await wcagViolations(page)).toEqual([]);
+    });
+
+    test("keeps the dialog of buyer and price readable in both ways of charging", async ({ page }) => {
+      await open(page, `/comercial/vendas/${id(20)}`, dataset);
+      await page.getByRole("status").getByRole("button", { name: "Definir comprador e preço" }).click();
+      const dialog = page.getByRole("dialog", { name: "Definir o comprador e o preço" });
+      await expect(dialog.getByRole("combobox", { name: "Comprador" })).toBeFocused();
+      await dialog.getByRole("combobox", { name: "Comprador" }).click();
+      await page.getByRole("option").first().click();
+      await dialog.getByRole("textbox", { name: "Preço por saca" }).pressSequentially("5800");
+      await expect(dialog.getByText(/^Valor: R\$/).first()).toBeVisible();
+      await expectReachable(page, dialog);
+      expect(await wcagViolations(page)).toEqual([]);
+      await dialog.getByRole("radio", { name: "Contrato de venda" }).check();
+      await expect(dialog.getByRole("combobox", { name: "Contrato" })).toBeVisible();
+      await expectReachable(page, dialog);
+      expect(await wcagViolations(page)).toEqual([]);
+    });
+
+    test("explains a sale without harvest when choosing a contract", async ({ page }) => {
+      await open(page, `/comercial/vendas/${id(20)}`, dataset, (world) => ({
+        "GET /sales/*": () => ({
+          status: 200,
+          body: { data: { ...world.noBuyerSale, harvest_id: null, harvest_name: null } },
+        }),
+      }));
+      await page.getByRole("status").getByRole("button", { name: "Definir comprador e preço" }).click();
+      const dialog = page.getByRole("dialog", { name: "Definir o comprador e o preço" });
+      await expect(dialog.getByRole("radio", { name: "Contrato de venda" })).toBeDisabled();
+      await expect(dialog.getByText("Esta venda saiu sem safra, e contratos são de uma safra.")).toBeVisible();
+      await expectReachable(page, dialog);
+      expect(await wcagViolations(page)).toEqual([]);
+    });
+
+    test("keeps the cancel confirmation and its refusal inside the screen", async ({ page }) => {
+      await open(page, `/comercial/vendas/${id(20)}`, dataset, {
+        "POST /sales/*/cancel": () => ({
+          status: 422,
+          body: errorBody("sale_not_pending", "Esta venda já tem preço ou foi cancelada."),
+        }),
+      });
+      await page.getByRole("button", { name: "Cancelar venda" }).first().click();
+      const confirm = page.getByRole("alertdialog", { name: "Cancelar esta venda?" });
+      await expect(confirm.getByRole("button", { name: "Voltar" })).toBeVisible();
+      await expectReachable(page, confirm);
+      expect(await wcagViolations(page)).toEqual([]);
+      await confirm.getByRole("button", { name: "Cancelar venda" }).click();
+      await expect(confirm.getByText("Esta venda já tem preço ou foi cancelada.")).toBeVisible();
+      await expect(confirm.getByRole("button", { name: "Atualizar" })).toBeVisible();
+      await expectReachable(page, confirm);
+      expect(await wcagViolations(page)).toEqual([]);
+    });
+
+    test("keeps the notes block of a priced sale readable and the issue button enabled", async ({ page }) => {
+      await open(page, `/comercial/vendas/${id(22)}`, dataset, {
+        "GET /invoices": () => ({ status: 200, body: pageOf([]) }),
+      });
+      await expect(page.getByRole("heading", { level: 2, name: "Notas fiscais" })).toBeVisible();
+      await expect(page.getByText("Esta venda ainda não tem nota fiscal.")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Emitir nota fiscal" })).toBeEnabled();
+      await expectAccessible(page);
+    });
+
+    test("explains why a pending sale cannot be invoiced", async ({ page }) => {
+      await open(page, `/comercial/vendas/${id(20)}`, dataset);
+      const button = page.getByRole("button", { name: "Emitir nota fiscal" });
+      await expect(button).toBeDisabled();
+      await expect(page.getByText("Só uma venda precificada recebe nota fiscal.")).toBeVisible();
+      await expect(button).toHaveAccessibleDescription("Só uma venda precificada recebe nota fiscal.");
+      await expectAccessible(page);
+    });
+
+    test("opens the issue dialog on a priced sale and keeps it inside the screen", async ({ page }) => {
+      await open(page, `/comercial/vendas/${id(22)}`, dataset);
+      const opener = page.getByRole("button", { name: "Emitir nota fiscal" });
+      await opener.click();
+      const dialog = page.getByRole("dialog", { name: "Emitir nota fiscal" });
+      await expect(dialog.getByRole("textbox", { name: "Informações adicionais" })).toBeFocused();
+      await expect(dialog.getByText(/^Venda de 600,00\s+sc de /)).toBeVisible();
+      await expectReachable(page, dialog);
+      expect(await wcagViolations(page)).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(opener).toBeFocused();
+    });
+
+    test("shows the issue refusal of a note in the dialog and the note in the block after issuing", async ({ page }) => {
+      let issued = false;
+      await open(page, `/comercial/vendas/${id(22)}`, dataset, {
+        "POST /invoices/issue": () => {
+          issued = true;
+          return {
+            status: 201,
+            body: { data: anInvoice({ id: id(50), operation_id: id(22), recipient_name: dataset.partner }) },
+          };
+        },
+        "GET /invoices": () => ({
+          status: 200,
+          body: pageOf(issued ? [anInvoice({ id: id(50), operation_id: id(22), recipient_name: dataset.partner })] : []),
+        }),
+      });
+      await page.getByRole("button", { name: "Emitir nota fiscal" }).click();
+      const dialog = page.getByRole("dialog", { name: "Emitir nota fiscal" });
+      await dialog.getByRole("textbox", { name: "Informações adicionais" }).fill(dataset.notes);
+      await expectReachable(page, dialog);
+      await dialog.getByRole("button", { name: "Emitir nota" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(page.getByRole("table", { name: /Notas fiscais/ }).or(page.getByRole("list", { name: /Notas fiscais/ })).first()).toBeVisible();
+      await expectAccessible(page);
+    });
+
+    test("hides the notes block from a member without fiscal permissions", async ({ page }) => {
+      await open(page, `/comercial/vendas/${id(22)}`, dataset, {}, { company: memberWith("sale:read") });
+      await expect(page.getByRole("heading", { level: 2, name: "Situação: Precificada" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 2, name: "Notas fiscais" })).toHaveCount(0);
+      await expectAccessible(page);
+    });
+  });
+
+  test.describe(`Retiradas with ${dataset.name}`, () => {
+    test("says there is no withdrawal in the period", async ({ page }) => {
+      await open(page, "/comercial/retiradas", dataset, { "GET /withdrawals": () => ({ status: 200, body: pageOf([]) }) });
+      await expect(page.getByRole("heading", { name: "Nenhuma retirada neste período" })).toBeVisible();
+      await expectAccessible(page);
+    });
+
+    test("says no withdrawal is without a fee", async ({ page }) => {
+      await open(page, "/comercial/retiradas?situacao=pending&periodo=todos", dataset, {
+        "GET /withdrawals": () => ({ status: 200, body: pageOf([]) }),
+      });
+      await expect(page.getByText("Nenhuma retirada está sem taxa.")).toBeVisible();
+      await expectAccessible(page);
+    });
+
+    test("lists every kind of withdrawal and keeps every row menu inside the screen", async ({ page }) => {
+      await open(page, "/comercial/retiradas", dataset);
+      await expect(page.getByText("5 retiradas", { exact: true })).toBeVisible();
+      await expect(page.getByText("3 retiradas estão sem taxa e ainda não geraram conta a receber.")).toBeVisible();
+      await expectAccessible(page);
+      const menus = page.getByRole("button", { name: /^Ações da retirada de / });
+      const count = await menus.count();
+      for (let index = 0; index < count; index += 1) {
+        await menus.nth(index).click();
+        await expectReachable(page, page.getByRole("menu"));
+        await page.keyboard.press("Escape");
+      }
+    });
+
+    test("tells a member who is not an owner to ask for the default fee", async ({ page }) => {
+      await open(page, "/comercial/retiradas", dataset, {}, { company: memberWith("withdrawal:read") });
+      await expect(
+        page.getByText(
+          "A taxa de secagem e limpeza ainda não foi definida. Peça a um dono da companhia para definir a taxa em Configurações.",
+        ),
+      ).toBeVisible();
+      await expect(page.getByRole("link", { name: "Definir taxa" })).toHaveCount(0);
+      await expectAccessible(page);
+    });
+
+    for (const [label, withdrawal, expected] of [
+      ["a withdrawal with the fee defined", WITHDRAWAL_ID, "Situação: Taxa definida"],
+      ["a withdrawal without fee", id(30), "Situação: Sem taxa"],
+      ["a withdrawal whose conta has a baixa", id(31), "Situação: Taxa definida"],
+      ["a withdrawal that is not charged", id(32), "Situação: Não cobrada"],
+      ["a withdrawal kept as Desfeita", id(33), "Situação: Desfeita"],
+    ] as const) {
+      test(`shows ${label}`, async ({ page }) => {
+        await open(page, `/comercial/retiradas/${withdrawal}`, dataset);
+        await expect(page.getByRole("heading", { level: 2, name: expected })).toBeVisible();
+        await expectAccessible(page);
+      });
+    }
+
+    test("says the fee of a withdrawal with a baixa cannot change", async ({ page }) => {
+      await open(page, `/comercial/retiradas/${id(31)}`, dataset);
+      await expect(
+        page.getByText("A conta a receber já tem baixa. Para mudar a taxa, estorne a baixa antes."),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Mais ações" }).click();
+      await expect(page.getByRole("menuitem", { name: /^Definir taxa/ })).toBeDisabled();
+      await expect(page.getByText("A cobrança já tem baixa.").first()).toBeVisible();
+      await expectReachable(page, page.getByRole("menu"));
+    });
+
+    test("keeps the fee dialog readable with the refusal of a baixa", async ({ page }) => {
+      await open(page, `/comercial/retiradas/${id(30)}`, dataset, {
+        "PATCH /withdrawals/*": () => ({
+          status: 422,
+          body: errorBody("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes."),
+        }),
+      });
+      await page.getByRole("status").getByRole("button", { name: "Definir taxa" }).click();
+      const dialog = page.getByRole("dialog", { name: /^Definir a taxa da retirada de / });
+      await expect(dialog.getByText("A companhia ainda não definiu a taxa padrão.", { exact: false })).toBeVisible();
+      await dialog.getByRole("textbox", { name: "Taxa de secagem e limpeza" }).pressSequentially("300");
+      await expectReachable(page, dialog);
+      expect(await wcagViolations(page)).toEqual([]);
+      await dialog.getByRole("button", { name: "Definir taxa" }).click();
+      await expect(dialog.getByText("A conta já tem baixas. Estorne as baixas antes.")).toBeVisible();
+      await expect(dialog.getByText("Estorne a baixa da conta a receber antes de mudar a taxa.")).toBeVisible();
+      await expectReachable(page, dialog);
+      expect(await wcagViolations(page)).toEqual([]);
+    });
+
+    test("keeps the não cobrar confirmation and its refusal inside the screen", async ({ page }) => {
+      await open(page, `/comercial/retiradas/${id(30)}`, dataset, {
+        "POST /withdrawals/*/cancel": () => ({
+          status: 422,
+          body: errorBody("withdrawal_undone", "Esta retirada foi cancelada ou desfeita."),
+        }),
+      });
+      await page.getByRole("button", { name: "Não cobrar" }).first().click();
+      const confirm = page.getByRole("alertdialog", { name: "Não cobrar esta retirada?" });
+      await expectReachable(page, confirm);
+      expect(await wcagViolations(page)).toEqual([]);
+      await confirm.getByRole("button", { name: "Não cobrar" }).click();
+      await expect(confirm.getByText("Esta retirada foi cancelada ou desfeita.")).toBeVisible();
+      await expect(confirm.getByRole("button", { name: "Atualizar" })).toBeVisible();
+      await expectReachable(page, confirm);
+      expect(await wcagViolations(page)).toEqual([]);
+    });
+  });
+}
+
+test.describe("Comercial: the names of the actions in the lists", () => {
+  test("names the menu of a sale with the date and the buyer", async ({ page }) => {
+    await open(page, "/comercial/vendas", SHORT);
+    await expect(page.getByRole("button", { name: "Ações da venda de 12/03/2026 para Ana", exact: true }).first()).toBeVisible();
+  });
+});

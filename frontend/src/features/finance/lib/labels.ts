@@ -1,0 +1,260 @@
+import { formatCount } from "@/lib/formatters";
+
+export const ACCOUNT_KINDS = ["bank", "cash"] as const;
+export type AccountKind = (typeof ACCOUNT_KINDS)[number];
+
+export const CATEGORY_KINDS = ["expense", "income"] as const;
+export type CategoryKind = (typeof CATEGORY_KINDS)[number];
+
+export const DIRECTIONS = ["in", "out"] as const;
+export type Direction = (typeof DIRECTIONS)[number];
+
+export const ACCOUNT_KIND_LABELS: Readonly<Record<AccountKind, string>> = {
+  bank: "Banco",
+  cash: "Caixa",
+};
+
+export const CATEGORY_KIND_LABELS: Readonly<Record<CategoryKind, string>> = {
+  expense: "Despesa",
+  income: "Receita",
+};
+
+export const CATEGORY_KIND_PLURALS: Readonly<Record<CategoryKind, string>> = {
+  expense: "Despesas",
+  income: "Receitas",
+};
+
+export const SYSTEM_CATEGORY_LABEL = "Do sistema";
+export const REMOVED_ACCOUNT_LABEL = "Conta removida";
+export const REMOVED_CATEGORY_LABEL = "Categoria removida";
+export const NOT_APPLICABLE_TEXT = "não se aplica";
+
+export const ACCOUNTS_NO_PERMISSION = "Você não tem permissão para ver as contas.";
+export const CATEGORIES_NO_PERMISSION = "Você não tem permissão para ver as categorias.";
+
+export function isAccountKind(value: unknown): value is AccountKind {
+  return value === "bank" || value === "cash";
+}
+
+export function isCategoryKind(value: unknown): value is CategoryKind {
+  return value === "expense" || value === "income";
+}
+
+export function isDirection(value: unknown): value is Direction {
+  return value === "in" || value === "out";
+}
+
+export function accountKindLabel(kind: string): string {
+  return isAccountKind(kind) ? ACCOUNT_KIND_LABELS[kind] : kind;
+}
+
+export function categoryKindLabel(kind: string): string {
+  return isCategoryKind(kind) ? CATEGORY_KIND_LABELS[kind] : kind;
+}
+
+type BankFields = { bank_code: string; branch: string; number: string };
+
+export function bankText(bank: BankFields | null): string | null {
+  if (!bank) return null;
+  return `${bank.bank_code} · Ag. ${bank.branch} · ${bank.number}`;
+}
+
+export function accountDetailText(account: { kind: string; bank: BankFields | null }): string {
+  const bank = bankText(account.bank);
+  if (account.kind === "bank" && bank) return `Banco ${bank}`;
+  return accountKindLabel(account.kind);
+}
+
+function plural(count: number, one: string, many: string): string {
+  return count === 1 ? `1 ${one}` : `${formatCount(count)} ${many}`;
+}
+
+export function accountCountText(count: number): string {
+  return plural(count, "conta", "contas");
+}
+
+export function transactionCountText(count: number): string {
+  return plural(count, "lançamento", "lançamentos");
+}
+
+export function categoryCountText(count: number): string {
+  return plural(count, "categoria", "categorias");
+}
+
+export function withdrawalCountText(count: number): string {
+  return plural(count, "retirada", "retiradas");
+}
+
+export const TITLE_KINDS = ["payable", "receivable"] as const;
+export type TitleKind = (typeof TITLE_KINDS)[number];
+
+export function isTitleKind(value: unknown): value is TitleKind {
+  return value === "payable" || value === "receivable";
+}
+
+export const TITLE_ORIGINS = [
+  "manual",
+  "purchase",
+  "sale",
+  "fixation",
+  "withdrawal",
+  "freight",
+  "input_purchase",
+] as const;
+export type TitleOrigin = (typeof TITLE_ORIGINS)[number];
+
+export function isTitleOrigin(value: unknown): value is TitleOrigin {
+  return TITLE_ORIGINS.some((origin) => origin === value);
+}
+
+export const TITLE_ORIGIN_LABELS: Readonly<Record<TitleOrigin, string>> = {
+  manual: "Manual",
+  purchase: "Compra de grão",
+  sale: "Venda",
+  fixation: "Fixação",
+  withdrawal: "Retirada",
+  freight: "Frete",
+  input_purchase: "Compra de insumos",
+};
+
+export function titleOriginLabel(origin: string): string {
+  return isTitleOrigin(origin) ? TITLE_ORIGIN_LABELS[origin] : origin;
+}
+
+type OriginWords = { indefinite: string; definite: string };
+
+const ORIGIN_WORDS: Readonly<Record<Exclude<TitleOrigin, "manual">, OriginWords>> = {
+  purchase: { indefinite: "uma compra", definite: "a compra" },
+  sale: { indefinite: "uma venda", definite: "a venda" },
+  fixation: { indefinite: "uma fixação", definite: "a fixação" },
+  withdrawal: { indefinite: "uma retirada", definite: "a retirada" },
+  freight: { indefinite: "um frete", definite: "o frete" },
+  input_purchase: { indefinite: "uma compra de insumos", definite: "a compra de insumos" },
+};
+
+export function originWords(origin: string): OriginWords {
+  if (isTitleOrigin(origin) && origin !== "manual") return ORIGIN_WORDS[origin];
+  return { indefinite: "uma operação", definite: "a operação" };
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function generatedTitleHint(origin: string): string {
+  const words = originWords(origin);
+  return `Vem de ${words.indefinite}: desfaça ${words.definite}.`;
+}
+
+export function capitalizedOrigin(origin: string): string {
+  return capitalize(originWords(origin).definite);
+}
+
+export const TITLE_KIND_TEXTS: Readonly<
+  Record<
+    TitleKind,
+    {
+      list: string;
+      listLower: string;
+      single: string;
+      badge: string;
+      settled: string;
+      settledPlural: string;
+      partnerLabel: string;
+      settledAmount: string;
+      moved: string;
+      categoryKind: CategoryKind;
+      categoryWord: string;
+    }
+  >
+> = {
+  payable: {
+    list: "Contas a pagar",
+    listLower: "contas a pagar",
+    single: "conta a pagar",
+    badge: "A pagar",
+    settled: "Paga",
+    settledPlural: "Pagas",
+    partnerLabel: "Pagar a",
+    settledAmount: "Pago",
+    moved: "Saiu da conta",
+    categoryKind: "expense",
+    categoryWord: "despesa",
+  },
+  receivable: {
+    list: "Contas a receber",
+    listLower: "contas a receber",
+    single: "conta a receber",
+    badge: "A receber",
+    settled: "Recebida",
+    settledPlural: "Recebidas",
+    partnerLabel: "Receber de",
+    settledAmount: "Recebido",
+    moved: "Entrou na conta",
+    categoryKind: "income",
+    categoryWord: "receita",
+  },
+};
+
+export const INSTALLMENT_STATUSES = ["open", "partial", "settled"] as const;
+export type InstallmentStatus = (typeof INSTALLMENT_STATUSES)[number];
+
+export function isInstallmentStatus(value: unknown): value is InstallmentStatus {
+  return INSTALLMENT_STATUSES.some((status) => status === value);
+}
+
+export const INPUT_PURCHASE_STATUSES = ["registered", "canceled", "reverted"] as const;
+export type InputPurchaseStatus = (typeof INPUT_PURCHASE_STATUSES)[number];
+
+export function isInputPurchaseStatus(value: unknown): value is InputPurchaseStatus {
+  return INPUT_PURCHASE_STATUSES.some((status) => status === value);
+}
+
+export const FREIGHT_TERMS = ["cif", "fob"] as const;
+export type FreightTerms = (typeof FREIGHT_TERMS)[number];
+
+export function isFreightTerms(value: unknown): value is FreightTerms {
+  return value === "cif" || value === "fob";
+}
+
+export const FREIGHT_TERMS_TEXTS: Readonly<Record<FreightTerms, { label: string; meaning: string }>> = {
+  cif: { label: "CIF", meaning: "O vendedor paga o frete." },
+  fob: { label: "FOB", meaning: "O comprador paga o frete." },
+};
+
+export function freightTermsTitle(terms: FreightTerms): string {
+  return terms === "cif" ? "CIF: o vendedor paga o frete" : "FOB: o comprador paga o frete";
+}
+
+export const FREIGHT_METHODS = ["per_km", "per_ton", "per_hour", "fixed"] as const;
+export type FreightMethod = (typeof FREIGHT_METHODS)[number];
+
+export function isFreightMethod(value: unknown): value is FreightMethod {
+  return FREIGHT_METHODS.some((method) => method === value);
+}
+
+export const FREIGHT_METHOD_TEXTS: Readonly<
+  Record<FreightMethod, { label: string; rate: string; per: string | null; measure: string | null; unit: string | null }>
+> = {
+  per_km: { label: "Por km", rate: "Valor por km", per: "por km", measure: "Quilômetros", unit: "km" },
+  per_ton: { label: "Por tonelada", rate: "Valor por tonelada", per: "por tonelada", measure: "Toneladas", unit: "t" },
+  per_hour: { label: "Por hora", rate: "Valor por hora", per: "por hora", measure: "Horas", unit: "h" },
+  fixed: { label: "Valor fixo", rate: "Valor do frete", per: null, measure: null, unit: null },
+};
+
+export const REMOVED_PARTNER_LABEL = "Parceiro removido";
+export const REMOVED_SUPPLIER_LABEL = "Fornecedor removido";
+export const REMOVED_CARRIER_LABEL = "Transportadora removida";
+export const REMOVED_PRODUCT_LABEL = "Produto removido";
+
+export function titleCountText(count: number): string {
+  return plural(count, "conta", "contas");
+}
+
+export function inputPurchaseCountText(count: number): string {
+  return plural(count, "compra", "compras");
+}
+
+export function freightCountText(count: number): string {
+  return plural(count, "frete", "fretes");
+}

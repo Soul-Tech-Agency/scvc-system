@@ -1,0 +1,183 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import { notify } from "@/lib/notify";
+import { errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation, router } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
+
+import { TITLE_ID, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
+import { renderPage, serveAccounts, serveTitle } from "../test/helpers";
+import { TitlePage } from "./title-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+const purchase = aTitle({
+  description: "Compra de Soja em 14/10/2026",
+  partner_name: "João da Silva",
+  category_name: "Compra de grão",
+  category_system_key: "grain_purchase",
+  origin: "purchase",
+  origin_id: "01960000-0000-7000-8000-000000000201",
+  origin_status: "priced",
+  amount: 2_196_000,
+  settled_amount: 1_098_000,
+  open_amount: 1_098_000,
+  status: "partial",
+  overdue: true,
+  has_settlements: true,
+  installments: [
+    anInstallment({ number: 1, due_on: "2026-10-13", amount: 1_098_000, settled: 1_098_000, open: 0, status: "settled" }),
+    anInstallment({ number: 2, due_on: "2026-10-14", amount: 1_098_000, open: 1_098_000, overdue: true }),
+  ],
+  settlements: [aSettlement({ settled_on: "2026-10-13" })],
+});
+
+function plain(element: HTMLElement): string {
+  return (element.textContent ?? "").replace(/ /g, " ");
+}
+
+describe("TitlePage", () => {
+  it("shows the conta, its parcelas and its baixas", async () => {
+    resetNavigation();
+    serveTitle(() => purchase);
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Compra de Soja em 14/10/2026" })).toBeInTheDocument();
+    expect(screen.getByText("A pagar")).toBeInTheDocument();
+    expect(screen.getAllByText("Vencida").length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: "João da Silva" })).toHaveAttribute(
+      "href",
+      "/parceiros/01960000-0000-7000-8000-0000000000b1",
+    );
+    expect(screen.getByText("Do sistema")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Compra de grão" })).toHaveAttribute(
+      "href",
+      "/comercial/compras/01960000-0000-7000-8000-000000000201",
+    );
+    const parcelas = screen.getByRole("table", { name: "Parcelas da conta" });
+    expect(within(parcelas).getByText("Paga")).toBeInTheDocument();
+    expect(within(parcelas).queryByRole("button", { name: "Dar baixa na parcela 1" })).not.toBeInTheDocument();
+    expect(within(parcelas).getByRole("button", { name: "Dar baixa na parcela 2" })).toBeInTheDocument();
+    const baixas = screen.getByRole("table", { name: "Baixas da conta" });
+    expect(within(baixas).getByRole("link", { name: "Sicredi Principal" })).toHaveAttribute(
+      "href",
+      "/financeiro/lancamentos?conta=01960000-0000-7000-8000-0000000000f1",
+    );
+    expect(screen.getByText("O que sai da conta é o valor, mais juros e multa, menos o desconto.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver o histórico desta conta" })).toHaveAttribute(
+      "href",
+      `/auditoria/alteracoes?entidade=title&registro=${TITLE_ID}`,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    const remove = await screen.findByRole("menuitem", { name: /Remover/ });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    expect(remove).toHaveAccessibleDescription("Vem de uma compra: desfaça a compra.");
+  });
+
+  it("gives a baixa on a parcela and moves the focus to the parcelas", async () => {
+    let settled = false;
+    serveAccounts([anAccount()]);
+    serveTitle(() =>
+      settled
+        ? { ...purchase, status: "settled", open_amount: 0, installments: purchase.installments.map((each) => ({ ...each, open: 0, status: "settled", overdue: false })) }
+        : purchase,
+    );
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/settlements", async ({ request, response }) => {
+        bodies.push(await request.json());
+        settled = true;
+        return response(201).json({ data: aSettlement() });
+      }),
+    );
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Dar baixa na parcela 2" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(plain(within(dialog).getByText(/^Parcela 2 de 2/))).toBe(
+      "Parcela 2 de 2 · vence 14/10/2026 · falta R$ 10.980,00",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Parcelas" })).toHaveFocus());
+    expect(bodies).toEqual([expect.objectContaining({ installment_number: 2, amount: 1_098_000, version: 3 })]);
+    expect((await screen.findAllByText("Paga", { selector: "[data-slot=badge]" })).length).toBe(3);
+    expect(screen.queryByRole("button", { name: "Dar baixa" })).not.toBeInTheDocument();
+  });
+
+  it("estorna a baixa after confirming, and says so when it was already gone", async () => {
+    const success = vi.spyOn(notify, "success");
+    const info = vi.spyOn(notify, "info");
+    serveTitle(() => purchase);
+    let calls = 0;
+    server.use(
+      http.delete("/settlements/{id}", ({ response }) => {
+        calls += 1;
+        return calls === 1
+          ? response(200).json({ data: aSettlement() })
+          : response(404).json(errorBody("not_found", "Registro não encontrado."));
+      }),
+    );
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Estornar a baixa de 13/10/2026" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Estornar a baixa de 13/10/2026?" });
+    expect(confirm).toHaveTextContent(
+      "A baixa é desfeita e o lançamento dela sai da conta Sicredi Principal. A parcela 1 volta a ficar em aberto.",
+    );
+    await userEvent.click(within(confirm).getByRole("button", { name: "Estornar baixa" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Baixa estornada."));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Baixas" })).toHaveFocus());
+
+    await userEvent.click(screen.getByRole("button", { name: "Estornar a baixa de 13/10/2026" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Estornar baixa" }));
+    await waitFor(() => expect(info).toHaveBeenCalledWith("Essa baixa não existe mais."));
+  });
+
+  it("explains a conta kept by an operation undone in the stock", async () => {
+    serveTitle(() => ({ ...purchase, origin_status: "reverted" }));
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    expect(
+      await screen.findByText(
+        "A compra foi desfeita no estoque, mas esta conta já tinha baixa e foi mantida. Estorne as baixas dela para fechar a conta.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver a compra" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar a baixa de 13/10/2026" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("Depois do estorno, a conta fica em aberto.");
+  });
+
+  it("redirects a conta opened with the other route", async () => {
+    resetNavigation();
+    serveTitle(() => aTitle({ kind: "receivable" }));
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/financeiro/contas-a-receber/${TITLE_ID}`));
+  });
+
+  it("shows the not-found state and the read-only actions", async () => {
+    server.use(
+      http.get("/titles/{id}", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))),
+    );
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    expect(await screen.findByRole("heading", { name: "Registro não encontrado" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Voltar para contas a receber" })).toBeInTheDocument();
+  });
+
+  it("hides the actions the member may not do", async () => {
+    serveTitle(() => aTitle());
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read") });
+    expect(await screen.findByRole("heading", { level: 1, name: "Energia de setembro" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Dar baixa" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Editar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mais ações" })).not.toBeInTheDocument();
+    expect(screen.getByText("CPFL")).toBeInTheDocument();
+    expect(screen.getByText("Nenhuma baixa nesta conta.")).toBeInTheDocument();
+  });
+});

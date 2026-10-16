@@ -1,0 +1,590 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { notify } from "@/lib/notify";
+import { todayInBrasilia } from "@/lib/period";
+import { aHarvest, aPartner, aProduct, aStockBalance, errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation, router } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
+
+import {
+  BOARD_PRICE_ID,
+  HARVEST_ID,
+  PRODUCER_ID,
+  SOY_ID,
+  aBoardPrice,
+  aContract,
+  aPurchase,
+  sacks,
+} from "../test/factories";
+import {
+  renderPage,
+  serveBoardPrices,
+  serveContract,
+  serveContracts,
+  serveHarvests,
+  servePartners,
+  serveProducts,
+} from "../test/helpers";
+import { PurchaseFormPage } from "./purchase-form";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 60_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+const producer = aPartner({ id: PRODUCER_ID, name: "João da Silva", types: ["producer"] });
+const soy = aProduct({ id: SOY_ID });
+const harvest = aHarvest({ id: HARVEST_ID });
+const OTHER_HARVEST = "01960000-0000-7000-8000-0000000000f9";
+const other = aHarvest({ id: OTHER_HARVEST, name: "Soja 2024/25" });
+
+const fixedContract = aContract({
+  partner_name: "João da Silva",
+  pricing: "fixed",
+  price_per_sack: 6_000,
+  payment_modality: "term",
+  payment_term_days: 30,
+});
+const dateContract = aContract({
+  partner_name: "João da Silva",
+  pricing: "fixed",
+  price_per_sack: 6_000,
+  payment_modality: "term",
+  payment_term_days: null,
+  payment_due_on: "2020-01-01",
+});
+
+function plain(element: HTMLElement): string {
+  return (element.textContent ?? "").replace(/\u00a0/g, " ");
+}
+
+type Options = {
+  balances?: ReturnType<typeof aStockBalance>[];
+  boardPrices?: (query: URLSearchParams) => ReturnType<typeof aBoardPrice>[];
+  contracts?: ReturnType<typeof aContract>[];
+  post?: Parameters<typeof http.post>[1];
+};
+
+function setup({ balances, boardPrices, contracts = [], post }: Options = {}) {
+  servePartners([producer]);
+  serveProducts([soy]);
+  serveHarvests([harvest, other]);
+  const prices = serveBoardPrices(
+    boardPrices ?? (() => [aBoardPrice({ effective_at: `${todayInBrasilia()}T11:00:00Z`, price_per_sack: 12_000 })]),
+  );
+  serveContracts(() => contracts);
+  serveContract((id) => contracts.find((contract) => contract.id === id) ?? null);
+  const bodies: unknown[] = [];
+  server.use(
+    http.get("/stock-balances", ({ response }) => {
+      const data = balances ?? [
+        aStockBalance({ owner_id: PRODUCER_ID, harvest_id: HARVEST_ID, quantity: sacks(600) }),
+        aStockBalance({ owner_id: PRODUCER_ID, harvest_id: OTHER_HARVEST, harvest_name: other.name, quantity: sacks(10) }),
+      ];
+      return response(200).json({ data, meta: { page: 1, per_page: 100, total: data.length } });
+    }),
+    http.post("/purchases", async (info) => {
+      bodies.push(await info.request.clone().json());
+      if (post) return post(info as never);
+      return info.response(201).json({ data: aPurchase({ stock_movement_id: null }) });
+    }),
+  );
+  return { bodies, prices };
+}
+
+async function choose(field: string, option: string) {
+  await userEvent.click(screen.getByRole("combobox", { name: field }));
+  await userEvent.click(await screen.findByRole("option", { name: new RegExp(`^${option}`) }));
+}
+
+async function fillProducerAndProduct() {
+  await choose("Produtor", "João da Silva");
+  await choose("Produto", "Soja");
+}
+
+async function fillPurchase() {
+  await fillProducerAndProduct();
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+}
+
+async function typeQuantity(text: string) {
+  const field = screen.getByRole("textbox", { name: "Quantidade" });
+  await userEvent.clear(field);
+  await userEvent.type(field, text);
+}
+
+function register(): HTMLElement {
+  return screen.getByRole("button", { name: /^Registrar (compra|fixação)$/ });
+}
+
+describe("Registrar compra: the harvest", () => {
+  beforeEach(() => resetNavigation());
+
+  it("shows the producer's balance in each harvest option", async () => {
+    setup();
+    renderPage(<PurchaseFormPage />);
+    await fillProducerAndProduct();
+    await userEvent.click(screen.getByRole("combobox", { name: "Safra" }));
+    const options = await screen.findAllByRole("option");
+    const texts = options.map((option) => plain(option));
+    expect(texts.some((text) => /Soja 2025\/26.*Disponível: 600,00 sc/.test(text))).toBe(true);
+    expect(texts.some((text) => /Soja 2024\/25.*Disponível: 10,00 sc/.test(text))).toBe(true);
+    expect(texts.at(-1)).toMatch(/^Sem safra/);
+  });
+});
+
+describe("Registrar compra: the quantity", () => {
+  beforeEach(() => resetNavigation());
+
+  it("refuses a number the browser cannot keep exact", async () => {
+    const { bodies } = setup();
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("99999999999999999999");
+    await userEvent.tab();
+    expect(await screen.findByText("Quantidade grande demais. Confira o número.")).toBeInTheDocument();
+    await userEvent.click(register());
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveFocus());
+    expect(bodies).toHaveLength(0);
+  });
+
+  it("refuses three decimals in sacas and zero", async () => {
+    const { bodies } = setup();
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("1,234");
+    await userEvent.tab();
+    expect(await screen.findByText("Use até 2 casas decimais.")).toBeInTheDocument();
+    await typeQuantity("0");
+    await userEvent.tab();
+    expect(await screen.findByText("A quantidade deve ser maior que zero.")).toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+  });
+
+  it("sends the grams of a quantity typed in kilos", async () => {
+    const { bodies } = setup();
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await userEvent.click(screen.getByRole("combobox", { name: /unidade/i }));
+    await userEvent.click(await screen.findByRole("option", { name: "kg" }));
+    await typeQuantity("6000");
+    await screen.findByText(/^Lousa usada: R\$/);
+    expect(plain(await screen.findByText(/^\(100,00 sc\)/))).toBe("(100,00 sc)");
+    await userEvent.click(register());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ quantity: sacks(100) });
+  });
+
+  it("totals the summary with half-up rounding as the backend does", async () => {
+    setup();
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("0,01");
+    await screen.findByText(/^Lousa usada: R\$/);
+    const summary = screen.getByRole("heading", { name: "Resumo" }).closest("section") as HTMLElement;
+    await waitFor(() => expect(plain(summary)).toContain("R$ 120,00 / sc"));
+    expect(plain(summary)).toContain("ValorR$ 1,20");
+  });
+});
+
+describe("Registrar compra: the date", () => {
+  beforeEach(() => resetNavigation());
+
+  it("refuses a future, an invalid, and an empty date", async () => {
+    const { bodies } = setup();
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("10");
+    const date = screen.getByRole("textbox", { name: "Data da compra" });
+    await userEvent.clear(date);
+    await userEvent.type(date, "31/12/2099");
+    await userEvent.tab();
+    expect(await screen.findByText("A data não pode ser no futuro.")).toBeInTheDocument();
+    await userEvent.clear(date);
+    await userEvent.type(date, "31/02/2026");
+    await userEvent.tab();
+    expect(await screen.findByText("Data inválida. Use dd/mm/aaaa.")).toBeInTheDocument();
+    await userEvent.clear(date);
+    await userEvent.tab();
+    expect(await screen.findByText("Informe a data da compra.")).toBeInTheDocument();
+    await userEvent.click(register());
+    expect(bodies).toHaveLength(0);
+  });
+});
+
+describe("Registrar compra: the price", () => {
+  beforeEach(() => resetNavigation());
+
+  it("asks for the adicional when it is cleared", async () => {
+    const { bodies } = setup();
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("10");
+    await screen.findByText(/^Lousa usada: R\$/);
+    await userEvent.clear(screen.getByRole("textbox", { name: "Adicional por saca" }));
+    await userEvent.click(register());
+    expect(await screen.findByText("Informe o adicional. Use R$ 0,00 se não houver.")).toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+  });
+
+  it("names the lousa of the day that was in effect on a past date and asks the API for that day", async () => {
+    const { prices } = setup({
+      boardPrices: () => [aBoardPrice({ effective_at: "2026-03-09T17:00:00Z", price_per_sack: 12_150 })],
+    });
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    const date = screen.getByRole("textbox", { name: "Data da compra" });
+    await userEvent.clear(date);
+    await userEvent.type(date, "10/03/2026");
+    await userEvent.tab();
+    expect(plain(await screen.findByText(/^Lousa usada: R\$/))).toBe("Lousa usada: R$ 121,50 · desde 14:00 de 09/03/2026");
+    await waitFor(() => {
+      const query = prices.queries.at(-1);
+      expect(query?.get("in_effect_on")).toBe("2026-03-10");
+      expect(query?.get("product_id")).toBe(SOY_ID);
+    });
+  });
+
+  it("lets the person choose among the entries of a day, oldest first, written in full", async () => {
+    const { bodies } = setup({
+      boardPrices: () => [
+        aBoardPrice({ id: "bp3", effective_at: "2026-03-10T17:00:00Z", price_per_sack: 12_150 }),
+        aBoardPrice({ id: "bp2", effective_at: "2026-03-10T11:00:00Z", price_per_sack: 12_000 }),
+        aBoardPrice({ id: "bp1", effective_at: "2026-03-09T20:00:00Z", price_per_sack: 11_800 }),
+      ],
+    });
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    const date = screen.getByRole("textbox", { name: "Data da compra" });
+    await userEvent.clear(date);
+    await userEvent.type(date, "10/03/2026");
+    await userEvent.tab();
+    await typeQuantity("200");
+    const select = await screen.findByRole("combobox", { name: "Lousa usada" });
+    expect(select).toHaveTextContent(/R\$ 121,50/);
+    expect(screen.getByText("Se o preço foi combinado em outro horário do dia, escolha a lousa daquele horário.")).toBeInTheDocument();
+    await userEvent.click(select);
+    const options = (await screen.findAllByRole("option")).map((option) => plain(option));
+    expect(options[0]).toContain("R$ 118,00");
+    expect(options[0]).toContain("até 08:00");
+    expect(options[0]).toContain("(vinda do dia anterior)");
+    expect(options[1]).toContain("R$ 120,00");
+    expect(options[1]).toContain("das 08:00 às 14:00");
+    expect(options[2]).toContain("R$ 121,50");
+    expect(options[2]).toContain("desde 14:00");
+    expect(options[2]).toContain("(a última do dia)");
+    await userEvent.click(screen.getByRole("option", { name: /R\$\s120,00/ }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Adicional por saca" }), "100");
+    await userEvent.click(register());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({
+      purchased_on: "2026-03-10",
+      spot_price: { board_price_id: "bp2", premium: 100 },
+    });
+  });
+
+  it("blocks the purchase when there is no lousa and lets a member who may post one do it without submitting the purchase", async () => {
+    let posted = false;
+    const { bodies } = setup({
+      boardPrices: () => (posted ? [aBoardPrice({ price_per_sack: 12_000, effective_at: `${todayInBrasilia()}T11:00:00Z` })] : []),
+    });
+    server.use(
+      http.post("/board-prices", ({ response }) => {
+        posted = true;
+        return response(201).json({ data: aBoardPrice({ effective_at: `${todayInBrasilia()}T11:00:00Z` }) });
+      }),
+    );
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("10");
+    expect(await screen.findByText("Não há lousa de Soja em vigor nesse momento.")).toBeInTheDocument();
+    await userEvent.click(register());
+    expect(await screen.findByText("Escolha a lousa.")).toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole("button", { name: "Lançar lousa" }));
+    const dialog = await screen.findByRole("dialog", { name: "Lançar lousa" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "12000");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(posted).toBe(true));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Lançar lousa" })).not.toBeInTheDocument());
+    expect(bodies).toHaveLength(0);
+    expect(router.push).not.toHaveBeenCalled();
+    expect(await screen.findByText(/^Lousa usada: R\$ 120,00/)).toBeInTheDocument();
+    await userEvent.click(register());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ spot_price: { board_price_id: BOARD_PRICE_ID } });
+  });
+
+  it("tells a member who cannot post a lousa to ask whoever does", async () => {
+    setup({ boardPrices: () => [] });
+    renderPage(<PurchaseFormPage />, {
+      membership: restrictedTo(
+        "purchase:create",
+        "partner:read",
+        "product:read",
+        "harvest:read",
+        "board_price:read",
+        "stock_balance:read",
+      ),
+    });
+    await fillPurchase();
+    expect(await screen.findByText("Não há lousa de Soja em vigor nesse momento.")).toBeInTheDocument();
+    expect(screen.getByText("Peça a quem lança a lousa.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Lançar lousa" })).not.toBeInTheDocument();
+  });
+
+  it("registers without a price and sends neither a lousa nor a contract", async () => {
+    const { bodies } = setup();
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("10");
+    await screen.findByText(/^Lousa usada: R\$/);
+    await userEvent.type(screen.getByRole("textbox", { name: "Adicional por saca" }), "100");
+    await userEvent.click(screen.getByRole("radio", { name: "Definir depois" }));
+    expect(screen.queryByRole("textbox", { name: "Adicional por saca" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "O pagamento" })).not.toBeInTheDocument();
+    await userEvent.click(register());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).not.toHaveProperty("spot_price");
+    expect(bodies[0]).not.toHaveProperty("contract");
+    expect(bodies[0]).not.toHaveProperty("installments");
+  });
+});
+
+describe("Registrar compra: the contract and its due date", () => {
+  beforeEach(() => resetNavigation());
+
+  it("preselects the only open contract of the producer, as the field table says", async () => {
+    setup({ contracts: [fixedContract] });
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await userEvent.click(screen.getByRole("radio", { name: "Por um contrato" }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Contrato" })).toHaveTextContent(/Contrato de compra/));
+  });
+
+  async function openWith(contract: ReturnType<typeof aContract>) {
+    const result = setup({ contracts: [contract] });
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("100");
+    await userEvent.click(screen.getByRole("radio", { name: "Por um contrato" }));
+    await choose("Contrato", "Contrato de compra");
+    await screen.findByText(/^Preço do contrato/);
+    return result;
+  }
+
+  it("shows the price of a fixed contract and the due date after the days", async () => {
+    await openWith(fixedContract);
+    expect(plain(screen.getByText(/^Preço do contrato/))).toBe("Preço do contrato: R$ 60,00 / sc.");
+    const date = todayInBrasilia();
+    const [year, month, day] = date.split("-").map(Number);
+    const due = new Date(Date.UTC(year!, month! - 1, day! + 30));
+    const text = `${String(due.getUTCDate()).padStart(2, "0")}/${String(due.getUTCMonth() + 1).padStart(2, "0")}/${due.getUTCFullYear()}`;
+    expect(await screen.findByText(`A conta a pagar vence em ${text}, 30 dias depois da compra.`)).toBeInTheDocument();
+    const summary = screen.getByRole("heading", { name: "Resumo" }).closest("section") as HTMLElement;
+    expect(plain(summary)).toContain("(preço do contrato)");
+    expect(plain(summary)).toContain("ValorR$ 6.000,00");
+  });
+
+  it("says the contract's fixed date has passed and falls back to the purchase date", async () => {
+    await openWith(dateContract);
+    const today = todayInBrasilia().split("-").reverse().join("/");
+    expect(
+      await screen.findByText(`A conta a pagar vence em ${today}: a data do contrato já passou.`),
+    ).toBeInTheDocument();
+  });
+
+  it("tells the parcelas replace the term of the contract", async () => {
+    await openWith(fixedContract);
+    await userEvent.click(screen.getByRole("radio", { name: "Parcelar" }));
+    expect(
+      await screen.findByText("As parcelas que você definir valem no lugar do prazo do contrato."),
+    ).toBeInTheDocument();
+  });
+
+  it("places the refusals of a contract under the contract and refreshes the list", async () => {
+    await openWith(fixedContract);
+    server.use(
+      http.post("/purchases", ({ response }) =>
+        response(422).json(
+          errorBody("contract_harvest_mismatch", "A safra da compra ou da venda não é a safra do contrato."),
+        ),
+      ),
+    );
+    await userEvent.click(register());
+    expect(
+      await screen.findByText("A safra da compra ou da venda não é a safra do contrato."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Contrato" })).toBeInTheDocument();
+  });
+});
+
+describe("Registrar compra: what the API refuses", () => {
+  beforeEach(() => resetNavigation());
+
+  async function submitWith(status: number, code: string, message: string, field: string | null = null) {
+    const result = setup();
+    server.use(
+      http.post("/purchases", ({ response }) =>
+        response(status as 422).json({ error: { code, message, field } } as never),
+      ),
+    );
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("200");
+    await screen.findByText(/^Lousa usada: R\$/);
+    await userEvent.click(register());
+    return result;
+  }
+
+  it("puts a product that is not grain under the product", async () => {
+    await submitWith(422, "product_not_grain", "A lousa e os contratos são só para produtos da categoria Grão.");
+    expect(
+      await screen.findByText("A lousa e os contratos são só para produtos da categoria Grão."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("200");
+  });
+
+  it("puts a harvest of another crop under the harvest", async () => {
+    await submitWith(422, "harvest_crop_mismatch", "A safra não é da cultura deste produto.");
+    expect(await screen.findByText("A safra não é da cultura deste produto.")).toBeInTheDocument();
+  });
+
+  it("shows the message of a board price that is not in effect and asks for another", async () => {
+    await submitWith(422, "board_price_not_in_effect", "A lousa não estava em vigor nesse dia.");
+    expect(await screen.findByText("A lousa não estava em vigor nesse dia.")).toBeInTheDocument();
+    expect(screen.getByText("Escolha outra lousa.")).toBeInTheDocument();
+  });
+
+  it("puts the invalid field where the API says", async () => {
+    await submitWith(422, "invalid", "A quantidade passa do limite.", "quantity");
+    expect(await screen.findByText("A quantidade passa do limite.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveFocus());
+  });
+
+  it("sends a field that is not in the form to an alert at the top", async () => {
+    await submitWith(422, "invalid", "Campo estranho inválido.", "mystery");
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Campo estranho inválido.")).toBeInTheDocument();
+  });
+
+  it("shows the message of a forbidden purchase in an alert", async () => {
+    await submitWith(403, "forbidden", "Você não tem permissão para registrar compras.");
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Você não tem permissão para registrar compras.")).toBeInTheDocument();
+  });
+
+  it("toasts a conflict and keeps what was typed", async () => {
+    const error = vi.spyOn(notify, "error");
+    await submitWith(409, "conflict", "O contrato mudou ao mesmo tempo. Tente de novo.");
+    await waitFor(() => expect(error).toHaveBeenCalledWith("O contrato mudou ao mesmo tempo. Tente de novo."));
+    expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("200");
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("toasts a server error and keeps what was typed", async () => {
+    const error = vi.spyOn(notify, "error");
+    await submitWith(500, "internal", "Erro interno. Tente novamente.");
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Erro interno. Tente novamente."));
+    expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("200");
+    expect(screen.getByRole("combobox", { name: "Produtor" })).toHaveTextContent("João da Silva");
+  });
+
+  it("toasts a lost connection and keeps what was typed", async () => {
+    const error = vi.spyOn(notify, "error");
+    setup();
+    server.use(http.post("/purchases", () => Response.error()));
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("200");
+    await screen.findByText(/^Lousa usada: R\$/);
+    await userEvent.click(register());
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith("Sem conexão com o servidor. Confira a internet e tente de novo."),
+    );
+    expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("200");
+  });
+
+  it("puts the total of the parcelas under the sum line", async () => {
+    setup();
+    server.use(
+      http.post("/purchases", ({ response }) =>
+        response(422).json(
+          errorBody("installments_total_mismatch", "O total das parcelas deve ser igual ao valor da compra."),
+        ),
+      ),
+    );
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("200");
+    await screen.findByText(/^Lousa usada: R\$/);
+    await userEvent.click(screen.getByRole("radio", { name: "Parcelar" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Valor da parcela 1" })).toHaveValue("24.000,00"));
+    await userEvent.click(register());
+    expect(
+      await screen.findByText("O total das parcelas deve ser igual ao valor da compra."),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("Registrar compra: one more", () => {
+  beforeEach(() => resetNavigation());
+
+  it("sends one purchase when the button is pressed twice in a row", async () => {
+    const { bodies } = setup();
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("100");
+    await screen.findByText(/^Lousa usada: R\$/);
+    const button = screen.getAllByRole("button", { name: "Registrar e adicionar outra" })[0] as HTMLElement;
+    await userEvent.dblClick(button);
+    await waitFor(() => expect(bodies.length).toBeGreaterThan(0));
+    await screen.findByText("Compra registrada. Formulário limpo.");
+    expect(bodies).toHaveLength(1);
+  });
+
+  it("keeps the product, the harvest, the date, and the way of pricing, and clears the producer and the adicional", async () => {
+    setup();
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("100");
+    await screen.findByText(/^Lousa usada: R\$/);
+    await userEvent.type(screen.getByRole("textbox", { name: "Adicional por saca" }), "200");
+    const date = screen.getByRole("textbox", { name: "Data da compra" });
+    await userEvent.clear(date);
+    await userEvent.type(date, "10/03/2026");
+    await userEvent.tab();
+    await userEvent.click(screen.getAllByRole("button", { name: "Registrar e adicionar outra" })[0] as HTMLElement);
+    await screen.findByText("Compra registrada. Formulário limpo.");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Produtor" })).toHaveFocus());
+    expect(screen.getByRole("combobox", { name: "Produtor" })).not.toHaveTextContent("João da Silva");
+    expect(screen.getByRole("combobox", { name: "Produto" })).toHaveTextContent("Soja");
+    expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26");
+    expect(screen.getByRole("textbox", { name: "Data da compra" })).toHaveValue("10/03/2026");
+    expect(screen.getByRole("radio", { name: "Pela lousa do dia" })).toBeChecked();
+    expect(screen.getByRole("textbox", { name: "Adicional por saca" })).toHaveValue("0,00");
+    expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("");
+  });
+
+  it("shows a refusal after one more and does not clear what was typed", async () => {
+    setup();
+    server.use(
+      http.post("/purchases", ({ response }) =>
+        response(422).json(errorBody("insufficient_stock", "O produtor não tem essa quantidade.")),
+      ),
+    );
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("100");
+    await screen.findByText(/^Lousa usada: R\$/);
+    await userEvent.click(screen.getAllByRole("button", { name: "Registrar e adicionar outra" })[0] as HTMLElement);
+    expect(await screen.findByText("O produtor não tem essa quantidade.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("100");
+    expect(screen.queryByText("Compra registrada. Formulário limpo.")).not.toBeInTheDocument();
+  });
+});

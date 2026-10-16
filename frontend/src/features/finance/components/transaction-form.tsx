@@ -1,0 +1,505 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
+import { useForm, useWatch } from "react-hook-form";
+
+import { DateInput } from "@/components/shared/date-input";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { Form } from "@/components/shared/form";
+import { FormActions } from "@/components/shared/form-actions";
+import { FormField } from "@/components/shared/form-field";
+import { Money } from "@/components/shared/formatted-values";
+import { MoneyInput } from "@/components/shared/money-input";
+import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
+import { PageHeader } from "@/components/shared/page-header";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useCan } from "@/lib/account/active-company-context";
+import { isApiError } from "@/lib/api/api-error";
+import { formatCalendarDate } from "@/lib/formatters";
+import type { ApiErrorOptions } from "@/lib/form-errors";
+import { notify } from "@/lib/notify";
+import { todayInBrasilia } from "@/lib/period";
+
+import { useAccounts, useTransfer, type Account } from "../api/accounts";
+import { categoryKeys, financeAccountKeys } from "../api/keys";
+import { useRegisterTransaction } from "../api/transactions";
+import { ACCOUNTS_NO_PERMISSION, CATEGORIES_NO_PERMISSION } from "../lib/labels";
+import { FINANCE_PATHS } from "../lib/paths";
+import { monthPeriodQuery } from "../lib/period";
+import {
+  TRANSACTION_KINDS,
+  TRANSFER_DESCRIPTION,
+  transactionFormSchema,
+  type TransactionFormInput,
+  type TransactionFormValues,
+  type TransactionKind,
+} from "../schemas/transaction-schema";
+import { AccountSelect } from "./account-select";
+import { CategorySelect } from "./category-select";
+import { InfoNotice } from "./detail-parts";
+import { RadioField } from "./radio-field";
+import { TextLink } from "./text-link";
+
+const LIST_PATH = FINANCE_PATHS.transactions;
+const TITLE = "Novo lançamento";
+const TRAIL = [{ label: "Lançamentos", href: LIST_PATH }] as const;
+
+type KindText = {
+  label: string;
+  explain: string;
+  submit: string;
+  done: string;
+  shown: string;
+};
+
+export const KIND_TEXT: Readonly<Record<TransactionKind, KindText>> = {
+  entrada: {
+    label: "Entrada",
+    explain: "Dinheiro que entrou na conta: um depósito, por exemplo.",
+    submit: "Registrar entrada",
+    done: "Entrada registrada.",
+    shown: "Campos de entrada mostrados",
+  },
+  saida: {
+    label: "Saída",
+    explain: "Dinheiro que saiu da conta sem uma conta a pagar: uma tarifa, por exemplo.",
+    submit: "Registrar saída",
+    done: "Saída registrada.",
+    shown: "Campos de saída mostrados",
+  },
+  transferencia: {
+    label: "Transferência entre contas",
+    explain: "Tira o dinheiro de uma conta e põe em outra. Os dois lados ficam registrados.",
+    submit: "Transferir",
+    done: "Transferência registrada.",
+    shown: "Campos de transferência mostrados",
+  },
+};
+
+export const TRANSACTION_FORM_TEXTS = {
+  chooseKind: "Escolha o tipo de lançamento para continuar.",
+  oneAccount: "Cadastre outra conta para transferir.",
+  categoryCleared: "Categoria limpa: ela é de outro tipo.",
+  negative: "A conta ficará com saldo negativo.",
+  cleared: "Formulário limpo.",
+};
+
+const API_ERRORS: ApiErrorOptions<TransactionFormInput> = {
+  codes: { category_kind_mismatch: "category", not_found: "alert", forbidden: "alert" },
+  fields: {
+    account_id: "account",
+    to_account_id: "toAccount",
+    occurred_on: "date",
+    category_id: "category",
+    direction: "kind",
+  },
+};
+
+const urlParsers = {
+  tipo: parseAsStringLiteral(TRANSACTION_KINDS),
+  conta: parseAsString,
+};
+
+function isInOut(kind: TransactionKind | null): kind is "entrada" | "saida" {
+  return kind === "entrada" || kind === "saida";
+}
+
+function defaultDescription(kind: TransactionKind | null): string {
+  return kind === "transferencia" ? TRANSFER_DESCRIPTION : "";
+}
+
+function openingText(account: Account | undefined): string | undefined {
+  return account ? `O saldo inicial desta conta é de ${formatCalendarDate(account.opening_on)}.` : undefined;
+}
+
+function BalanceNote({
+  account,
+  amount,
+  takesOut,
+}: {
+  account: Account | undefined;
+  amount: number | null;
+  takesOut: boolean;
+}) {
+  if (!account) return null;
+  const negative = takesOut && amount !== null && account.balance - amount < 0;
+  return (
+    <span className="flex flex-col gap-1">
+      <span>
+        {"Saldo da conta: "}
+        <Money value={account.balance} />
+      </span>
+      {negative ? <span>{TRANSACTION_FORM_TEXTS.negative}</span> : null}
+    </span>
+  );
+}
+
+function TransactionForm() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const formId = useId();
+  const [url] = useQueryStates(urlParsers);
+  const [today] = useState(() => todayInBrasilia());
+  const [initial] = useState<TransactionFormInput>(() => ({
+    kind: url.tipo,
+    account: url.conta,
+    toAccount: null,
+    amount: null,
+    date: today,
+    description: defaultDescription(url.tipo),
+    category: null,
+  }));
+  const canReadAccounts = useCan("account:read");
+  const canReadCategories = useCan("category:read");
+  const canCreateAccounts = useCan("account:create");
+  const accounts = useAccounts(undefined, { enabled: canReadAccounts });
+  const register = useRegisterTransaction();
+  const transfer = useTransfer();
+  const form = useForm<TransactionFormInput, unknown, TransactionFormValues>({
+    resolver: zodResolver(transactionFormSchema),
+    mode: "onTouched",
+    defaultValues: initial,
+  });
+  const another = useRef(false);
+  const focusAfterSave = useRef(false);
+  const autofocused = useRef(false);
+  const accountTouched = useRef(initial.account !== null);
+  const [status, setStatus] = useState("");
+  const [announcement, setAnnouncement] = useState("");
+  const values = useWatch({ control: form.control });
+  const kind = values.kind ?? null;
+  const accountId = values.account ?? null;
+  const amount = typeof values.amount === "number" ? values.amount : null;
+  const list = accounts.data?.data ?? [];
+  const accountCount = accounts.data ? accounts.data.meta.total : null;
+  const account = accountId ? list.find((each) => each.id === accountId) : undefined;
+  const transferring = kind === "transferencia";
+  const { isSubmitting } = form.formState;
+
+  const onlyAccount = accountCount === 1 ? (accounts.data?.data[0]?.id ?? null) : null;
+
+  useEffect(() => {
+    if (accountTouched.current || onlyAccount === null) return;
+    if (form.getValues("account") === null) form.setValue("account", onlyAccount);
+    accountTouched.current = true;
+  }, [onlyAccount, form]);
+
+  useEffect(() => {
+    if (autofocused.current || initial.kind === null) return;
+    if (canReadAccounts && accountCount === null) return;
+    autofocused.current = true;
+    form.setFocus(canReadAccounts && (accountCount ?? 0) > 1 ? "account" : "amount");
+  }, [accountCount, canReadAccounts, initial.kind, form]);
+
+  useEffect(() => {
+    if (isSubmitting || !focusAfterSave.current) return;
+    focusAfterSave.current = false;
+    form.setFocus("amount");
+  }, [isSubmitting, form]);
+
+  const blockers = kind
+    ? [
+        ...(canReadAccounts ? [] : [ACCOUNTS_NO_PERMISSION]),
+        ...(isInOut(kind) && !canReadCategories ? [CATEGORIES_NO_PERMISSION] : []),
+      ]
+    : [];
+
+  const chooseKind = (next: string) => {
+    const chosen = TRANSACTION_KINDS.find((each) => each === next);
+    const previous = kind;
+    if (!chosen || chosen === previous) return;
+    const messages: string[] = [];
+    if (isInOut(previous) && form.getValues("category") !== null) {
+      form.setValue("category", null);
+      if (isInOut(chosen)) messages.push(TRANSACTION_FORM_TEXTS.categoryCleared);
+    }
+    const description = form.getValues("description");
+    if (description === defaultDescription(previous) || description === "") {
+      form.setValue("description", defaultDescription(chosen));
+    }
+    if (chosen !== "transferencia") form.setValue("toAccount", null);
+    form.clearErrors();
+    messages.unshift(KIND_TEXT[chosen].shown);
+    setAnnouncement(messages.join(". "));
+  };
+
+  const refreshPickers = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+      queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
+    ]);
+
+  const onSubmit = async (valid: TransactionFormValues) => {
+    setStatus("");
+    const again = another.current;
+    another.current = false;
+    if (blockers.length > 0) return;
+    try {
+      if (valid.kind === "transferencia") {
+        await transfer.mutateAsync({
+          from: valid.account,
+          body: {
+            to_account_id: valid.toAccount,
+            amount: valid.amount,
+            occurred_on: valid.date,
+            description: valid.description,
+          },
+        });
+      } else {
+        await register.mutateAsync({
+          account_id: valid.account,
+          direction: valid.kind === "entrada" ? "in" : "out",
+          amount: valid.amount,
+          occurred_on: valid.date,
+          description: valid.description,
+          category_id: valid.category,
+        });
+      }
+    } catch (error) {
+      if (
+        isApiError(error) &&
+        (error.status === 404 || error.code === "conflict" || error.code === "category_kind_mismatch")
+      ) {
+        void refreshPickers();
+      }
+      throw error;
+    }
+    const done = KIND_TEXT[valid.kind].done;
+    notify.success(done);
+    if (!again) {
+      const period = monthPeriodQuery(valid.date, today);
+      router.push(`${LIST_PATH}?conta=${valid.account}${period ? `&${period}` : ""}`);
+      return;
+    }
+    form.reset({
+      kind: valid.kind,
+      account: valid.account,
+      toAccount: valid.kind === "transferencia" ? valid.toAccount : null,
+      amount: null,
+      date: valid.date,
+      description: defaultDescription(valid.kind),
+      category: null,
+    });
+    focusAfterSave.current = true;
+    setStatus(`${done} ${TRANSACTION_FORM_TEXTS.cleared}`);
+  };
+
+  const submitAnother = () => {
+    another.current = true;
+    const element = document.getElementById(formId);
+    if (element instanceof HTMLFormElement) element.requestSubmit();
+  };
+
+  const resetIntent = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.target instanceof Element && event.target.closest('button[type="submit"]')) {
+      another.current = false;
+    }
+  };
+
+  const oneAccount = accountCount === 1;
+  const kindNote = oneAccount ? (
+    <span className="flex flex-col items-start gap-1">
+      <span>{TRANSACTION_FORM_TEXTS.oneAccount}</span>
+      {canCreateAccounts ? <TextLink href={FINANCE_PATHS.newAccount}>Cadastrar conta</TextLink> : null}
+    </span>
+  ) : undefined;
+
+  const amountField = (
+    <FormField
+      control={form.control}
+      name="amount"
+      label="Valor"
+      note={
+        canReadAccounts ? (
+          <BalanceNote account={account} amount={amount} takesOut={kind === "saida" || transferring} />
+        ) : undefined
+      }
+      render={({ field, controlProps }) => (
+        <MoneyInput
+          {...controlProps}
+          ref={field.ref}
+          name={field.name}
+          value={field.value}
+          onChange={field.onChange}
+          onBlur={field.onBlur}
+        />
+      )}
+    />
+  );
+
+  const dateField = (
+    <FormField
+      control={form.control}
+      name="date"
+      label="Data"
+      description={openingText(account)}
+      render={({ field, controlProps }) => (
+        <DateInput
+          {...controlProps}
+          ref={field.ref}
+          name={field.name}
+          value={field.value}
+          onChange={field.onChange}
+          onBlur={field.onBlur}
+        />
+      )}
+    />
+  );
+
+  return (
+    <div className="mx-auto w-full max-w-2xl" onClickCapture={resetIntent}>
+      <PageHeader
+        title={TITLE}
+        breadcrumb={<PageBreadcrumb trail={TRAIL} current={TITLE} />}
+        actions={
+          kind ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 w-full md:hidden"
+              disabled={blockers.length > 0}
+              onClick={submitAnother}
+            >
+              Registrar e adicionar outro
+            </Button>
+          ) : null
+        }
+      />
+      <p role="status" className="sr-only">
+        {status}
+      </p>
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+      <Form id={formId} form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} className="gap-4">
+        <InfoNotice messages={blockers} />
+        <RadioField
+          control={form.control}
+          name="kind"
+          legend="Tipo de lançamento"
+          options={TRANSACTION_KINDS.map((each) => ({
+            value: each,
+            label: KIND_TEXT[each].label,
+            disabled: each === "transferencia" && oneAccount,
+          }))}
+          description={kind ? KIND_TEXT[kind].explain : TRANSACTION_FORM_TEXTS.chooseKind}
+          note={kindNote}
+          onValueChange={chooseKind}
+          className="md:grid-cols-3"
+        />
+        {kind ? (
+          <>
+            {transferring ? (
+              <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="account"
+                  label="Sai da conta"
+                  render={({ field, controlProps }) => (
+                    <AccountSelect
+                      {...controlProps}
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={(next) => {
+                        field.onChange(next);
+                        if (next !== null && form.getValues("toAccount") === next) {
+                          form.setValue("toAccount", null);
+                        }
+                      }}
+                      onBlur={field.onBlur}
+                    />
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="toAccount"
+                  label="Entra na conta"
+                  render={({ field, controlProps }) => (
+                    <AccountSelect
+                      {...controlProps}
+                      ref={field.ref}
+                      value={field.value}
+                      exclude={accountId}
+                      onChange={(next) => field.onChange(next)}
+                      onBlur={field.onBlur}
+                    />
+                  )}
+                />
+              </div>
+            ) : (
+              <FormField
+                control={form.control}
+                name="account"
+                label="Conta"
+                render={({ field, controlProps }) => (
+                  <AccountSelect
+                    {...controlProps}
+                    ref={field.ref}
+                    value={field.value}
+                    onChange={(next) => field.onChange(next)}
+                    onBlur={field.onBlur}
+                  />
+                )}
+              />
+            )}
+            <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
+              {amountField}
+              {dateField}
+            </div>
+            <FormField
+              control={form.control}
+              name="description"
+              label="Descrição"
+              render={({ field, controlProps }) => (
+                <Input {...controlProps} {...field} autoComplete="off" maxLength={200} />
+              )}
+            />
+            {isInOut(kind) ? (
+              <FormField
+                control={form.control}
+                name="category"
+                label="Categoria"
+                render={({ field, controlProps }) => (
+                  <CategorySelect
+                    {...controlProps}
+                    ref={field.ref}
+                    kind={kind === "entrada" ? "income" : "expense"}
+                    value={field.value}
+                    onChange={(next) => field.onChange(next)}
+                    onBlur={field.onBlur}
+                  />
+                )}
+              />
+            ) : null}
+            <FormActions
+              submitLabel={KIND_TEXT[kind].submit}
+              pendingLabel="Registrando…"
+              onCancel={() => router.push(LIST_PATH)}
+              submitDisabled={blockers.length > 0}
+              secondaryAction={
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={blockers.length > 0}
+                  onClick={submitAnother}
+                >
+                  Registrar e adicionar outro
+                </Button>
+              }
+            />
+          </>
+        ) : null}
+      </Form>
+    </div>
+  );
+}
+
+export function TransactionFormPage() {
+  const canCreate = useCan("transaction:create");
+  return canCreate ? <TransactionForm /> : <ForbiddenState />;
+}

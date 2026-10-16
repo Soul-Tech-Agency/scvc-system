@@ -1,0 +1,329 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import { notify } from "@/lib/notify";
+import { aPartner, errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { restrictedTo } from "@/test/render";
+
+import {
+  BUYER_ID,
+  SALE_CONTRACT_ID,
+  SALE_ID,
+  TICKET_ID,
+  TITLE_ID,
+  aSale,
+  aSaleContract,
+  sacks,
+} from "../test/factories";
+import { renderPage, serveContract, serveContracts, serveNoInvoices, servePartners, serveSale } from "../test/helpers";
+import { SalePage } from "./sale-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 60_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+function plain(element: HTMLElement): string {
+  return (element.textContent ?? "").replace(/ /g, " ");
+}
+
+const unpriced = {
+  quantity: sacks(400),
+  price_per_sack: null,
+  value: null,
+  board_price: null,
+  board_price_effective_at: null,
+  board_price_id: null,
+  fixation_id: null,
+  fixation_fixed_on: null,
+  fixation_receivable_id: null,
+  fixation_receivable_amount: null,
+  fixation_receivable_status: null,
+};
+
+const partly = aSale({
+  status: "pending",
+  quantity: sacks(1_000),
+  sold_on: "2026-03-14",
+  ticket_id: TICKET_ID,
+  ticket_scale_code: "48230",
+  unpriced_quantity: sacks(400),
+  value: 7_800_000,
+  items: [aSale().items[0]!, unpriced],
+});
+
+const noBuyer = aSale({
+  status: "pending",
+  buyer_id: null,
+  buyer_name: null,
+  product_name: "Milho",
+  harvest_name: "Milho 2025",
+  quantity: sacks(450),
+  sold_on: "2026-03-11",
+  contract_id: null,
+  contract_kind: null,
+  contract_partner_name: null,
+  contract_pricing: null,
+  contract_quantity: null,
+  contract_payment_modality: null,
+  value: null,
+  unpriced_quantity: sacks(450),
+  items: [{ ...unpriced, quantity: sacks(450) }],
+});
+
+const transfer = aSale({
+  buyer_name: "João da Silva",
+  movement_kind: "transfer",
+  contract_id: null,
+  contract_kind: null,
+  contract_partner_name: null,
+  contract_pricing: null,
+  contract_quantity: null,
+  contract_payment_modality: null,
+  quantity: sacks(100),
+  value: 1_315_000,
+  items: [
+    {
+      ...unpriced,
+      quantity: sacks(100),
+      price_per_sack: 13_150,
+      value: 1_315_000,
+      board_price: 12_150,
+      board_price_effective_at: "2026-03-10T17:00:00Z",
+      board_price_id: "bp1",
+    },
+  ],
+  title_id: TITLE_ID,
+  title_description: "Venda de Soja em 10/03/2026",
+  title_amount: 1_315_000,
+  title_status: "open",
+  title_overdue: false,
+  title_next_due_on: "2026-03-10",
+  title_installments_count: 1,
+  title_has_settlements: false,
+});
+
+describe("SalePage", () => {
+  it("shows a sale of a contract a fixar partly priced by a fixation", async () => {
+    serveNoInvoices();
+    serveSale(() => partly);
+    renderPage(<SalePage id={SALE_ID} />);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Venda de Soja" })).toBeInTheDocument();
+    expect(screen.getByText("Empresa B · 14/03/2026")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Situação: Pendente" })).toBeInTheDocument();
+    expect(plain(screen.getByText(/^A venda ainda não tem preço em/))).toBe(
+      "A venda ainda não tem preço em 400,00 sc, então essa parte não gerou conta a receber.",
+    );
+    expect(plain(screen.getByText(/^O preço de 400/))).toBe(
+      "O preço de 400,00 sc: elas esperam uma fixação do contrato com Empresa B.",
+    );
+    expect(screen.getByRole("link", { name: "Registrar fixação no contrato" })).toHaveAttribute(
+      "href",
+      `/comercial/contratos/${SALE_CONTRACT_ID}`,
+    );
+    const values = screen.getByRole("table", { name: "Valores da venda" });
+    expect(within(values).getByRole("link", { name: "Fixação de 10/03/2026" })).toBeInTheDocument();
+    expect(within(values).getByText("Sem preço: espera uma fixação")).toBeInTheDocument();
+    expect(plain(within(values).getByRole("rowheader", { name: "Valor da parte com preço" }).closest("tr")!)).toContain(
+      "R$ 78.000,00",
+    );
+    expect(screen.getByText("O valor está na conta da fixação:")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Fixação de Soja em 10/03/2026" })).toHaveAttribute(
+      "href",
+      `/financeiro/contas-a-receber/${TITLE_ID}`,
+    );
+    expect(screen.getAllByRole("link", { name: "Ticket 48230" })[0]).toHaveAttribute("href", `/balanca/tickets/${TICKET_ID}`);
+    expect(screen.getByRole("link", { name: "Ver o ticket 48230" })).toBeInTheDocument();
+    expect(await screen.findByText("Só uma venda precificada recebe nota fiscal.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Emitir nota fiscal" })).toBeDisabled();
+  });
+
+  it("defines the buyer and a typed price", async () => {
+    serveNoInvoices();
+    servePartners([aPartner({ id: BUYER_ID, name: "Empresa B" })]);
+    const success = vi.spyOn(notify, "success");
+    let current = noBuyer;
+    serveSale(() => current);
+    const bodies: unknown[] = [];
+    server.use(
+      http.patch("/sales/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        current = aSale({ ...noBuyer, status: "priced", buyer_id: BUYER_ID, buyer_name: "Empresa B" });
+        return response(200).json({ data: current });
+      }),
+    );
+    renderPage(<SalePage id={SALE_ID} />);
+    expect(await screen.findByText("Sem comprador · 11/03/2026")).toBeInTheDocument();
+    expect(screen.getByText("O comprador.")).toBeInTheDocument();
+    expect(screen.getByText("O preço: digite o preço do comprador, ou escolha um contrato de venda.")).toBeInTheDocument();
+
+    const status = screen.getByRole("heading", { level: 2, name: "Situação: Pendente" }).closest("[role='status']");
+    await userEvent.click(within(status as HTMLElement).getByRole("button", { name: "Definir comprador e preço" }));
+    const dialog = await screen.findByRole("dialog", { name: "Definir o comprador e o preço" });
+    expect(dialog).toHaveAccessibleDescription(expect.stringMatching(/^450,00\ssc de Milho · Milho 2025 · 11\/03\/2026$/));
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Comprador" })).toHaveFocus());
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+    expect(await within(dialog).findByText("Escolha o comprador.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Informe o preço por saca.")).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Comprador" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Empresa B/ }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "5800");
+    expect(plain(within(dialog).getByText(/^Valor:/, { ignore: "[role=status]" }))).toBe(
+      "Valor: R$ 26.100,00. A conta a receber vence em 11/03/2026.",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Venda precificada."));
+    expect(bodies).toEqual([{ buyer_id: BUYER_ID, price_per_sack: 5_800 }]);
+    expect(await screen.findByRole("heading", { level: 2, name: "Situação: Precificada" })).toHaveFocus();
+  });
+
+  it("sends nothing for an unchanged choice and says the changes are saved", async () => {
+    serveNoInvoices();
+    servePartners([aPartner({ id: BUYER_ID, name: "Empresa B" })]);
+    serveContracts(() => [aSaleContract()]);
+    serveContract(() => aSaleContract());
+    const success = vi.spyOn(notify, "success");
+    serveSale(() => partly);
+    const calls: string[] = [];
+    server.use(
+      http.patch("/sales/{id}", ({ response }) => {
+        calls.push("patch");
+        return response(200).json({ data: partly });
+      }),
+    );
+    renderPage(<SalePage id={SALE_ID} />);
+    const status = (await screen.findByRole("heading", { level: 2, name: "Situação: Pendente" })).closest("[role='status']");
+    await userEvent.click(within(status as HTMLElement).getByRole("button", { name: "Definir comprador e preço" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("radio", { name: "Contrato de venda" })).toBeChecked();
+    expect(
+      await within(dialog).findByText("O preço virá das fixações do contrato. A parte sem fixação continua pendente.", {
+        ignore: "[role=status]",
+      }),
+    ).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
+    expect(calls).toEqual([]);
+  });
+
+  it("cancels a sale that was not a sale, and shows why when it cannot", async () => {
+    serveNoInvoices();
+    const success = vi.spyOn(notify, "success");
+    let current = noBuyer;
+    serveSale(() => current);
+    let fail = true;
+    server.use(
+      http.post("/sales/{id}/cancel", ({ response }) => {
+        if (fail) {
+          fail = false;
+          return response(422).json(errorBody("sale_not_pending", "Esta venda já tem preço ou foi cancelada."));
+        }
+        current = aSale({ ...noBuyer, status: "canceled" });
+        return response(200).json({ data: current });
+      }),
+    );
+    renderPage(<SalePage id={SALE_ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Cancelar venda" }));
+    let dialog = await screen.findByRole("alertdialog", { name: "Cancelar esta venda?" });
+    expect(plain(within(dialog).getByText(/^A saída de/))).toBe(
+      "A saída de 450,00 sc de Milho não foi uma venda. A venda é cancelada e não gera conta a receber. O estoque não muda.",
+    );
+    expect(within(dialog).getByRole("button", { name: "Voltar" })).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar venda" }));
+    expect(await within(dialog).findByText("Esta venda já tem preço ou foi cancelada.")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar venda" }));
+    dialog = await screen.findByRole("alertdialog", { name: "Cancelar esta venda?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar venda" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Venda cancelada."));
+    expect(await screen.findByText("Esta venda foi cancelada e não gera conta a receber.")).toBeInTheDocument();
+    expect(screen.getByText("Nada a corrigir: esta venda não vale.")).toBeInTheDocument();
+  });
+
+  it("shows a sale to a producer priced by the lousa, with its estorno and the note", async () => {
+    serveNoInvoices();
+    serveSale(() => transfer);
+    renderPage(<SalePage id={SALE_ID} />);
+    expect(await screen.findByText("Venda a produtor (transferência no estoque)")).toBeInTheDocument();
+    expect(plain(screen.getByText(/^A venda está registrada/))).toBe(
+      "A venda está registrada: R$ 13.150,00 a receber de João da Silva.",
+    );
+    expect(screen.getByText("A lousa muda ao longo do dia. Esta venda guarda a que usou.")).toBeInTheDocument();
+    expect(plain(screen.getByText(/^Lousa de R\$ 121,50/))).toBe(
+      "Lousa de R$ 121,50 (desde 14:00 de 10/03/2026) mais acréscimo da retirada de R$ 10,00",
+    );
+    expect(screen.getByRole("button", { name: "Estornar venda" })).toBeInTheDocument();
+    expect(await screen.findByText("Esta venda ainda não tem nota fiscal.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Emitir nota fiscal" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar venda" }));
+    expect(await screen.findByRole("alertdialog", { name: "Estornar a venda de Soja?" })).toBeInTheDocument();
+  });
+
+  it("offers to post the lousa when a sale to a producer had none", async () => {
+    serveNoInvoices();
+    serveSale(() =>
+      aSale({
+        ...transfer,
+        status: "pending",
+        value: null,
+        unpriced_quantity: sacks(100),
+        items: [{ ...unpriced, quantity: sacks(100) }],
+        title_id: null,
+      }),
+    );
+    renderPage(<SalePage id={SALE_ID} />);
+    expect(await screen.findByText("O preço: não havia lousa de Soja em vigor naquele momento.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Se o preço é a lousa, lance a lousa de Soja para aquele horário: a venda é precificada sozinha."),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Lançar lousa" }));
+    expect(await screen.findByRole("dialog", { name: "Lançar lousa" })).toBeInTheDocument();
+  });
+
+  it("explains how to fix a manual exit, a Desfeita, and keeps actions from who may not do them", async () => {
+    serveNoInvoices();
+    let current = aSale({ contract_pricing: "fixed", items: [{ ...aSale().items[0]!, fixation_id: null }] });
+    serveSale(() => current);
+    const first = renderPage(<SalePage id={SALE_ID} />);
+    expect(
+      await screen.findByText(
+        "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Registrar ajuste" })).toHaveAttribute("href", "/estoque/movimentos/novo?tipo=adjustment");
+    expect(screen.getByRole("link", { name: "Registrar transferência" })).toHaveAttribute(
+      "href",
+      "/estoque/movimentos/novo?tipo=transfer",
+    );
+    first.unmount();
+
+    current = aSale({ ...transfer, status: "reverted", title_has_settlements: true });
+    const second = renderPage(<SalePage id={SALE_ID} />);
+    expect(await screen.findByRole("heading", { level: 2, name: "Situação: Desfeita" })).toBeInTheDocument();
+    expect(screen.getByText("Estorne as baixas da conta a receber.")).toBeInTheDocument();
+    second.unmount();
+
+    current = noBuyer;
+    renderPage(<SalePage id={SALE_ID} />, { membership: restrictedTo("sale:read") });
+    expect(await screen.findByRole("heading", { level: 2, name: "Situação: Pendente" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Definir comprador e preço" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancelar venda" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Notas fiscais" })).not.toBeInTheDocument();
+  });
+
+  it("shows the page states", async () => {
+    server.use(http.get("/sales/{id}", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))));
+    const first = renderPage(<SalePage id={SALE_ID} />);
+    expect(await screen.findByRole("link", { name: "Voltar para vendas" })).toHaveAttribute("href", "/comercial/vendas");
+    first.unmount();
+    renderPage(<SalePage id={SALE_ID} />, { membership: restrictedTo("purchase:read") });
+    expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
+  });
+});

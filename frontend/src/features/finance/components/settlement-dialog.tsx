@@ -1,0 +1,548 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
+import { ChevronRight, CircleAlert } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useForm, useFormState, useWatch } from "react-hook-form";
+
+import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { DateInput } from "@/components/shared/date-input";
+import { Form } from "@/components/shared/form";
+import { FieldLabelText, FormField } from "@/components/shared/form-field";
+import { MoneyInput } from "@/components/shared/money-input";
+import { SubmitButton } from "@/components/shared/submit-button";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useCan } from "@/lib/account/active-company-context";
+import { isApiError } from "@/lib/api/api-error";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import type { ApiErrorOptions } from "@/lib/form-errors";
+import { notify } from "@/lib/notify";
+import { todayInBrasilia } from "@/lib/period";
+import { useReturnFocus } from "@/lib/use-return-focus";
+import { cn } from "@/lib/utils";
+
+import { useAccounts } from "../api/accounts";
+import { financeAccountKeys, titleKeys } from "../api/keys";
+import { useRegisterSettlement, useRemoveSettlement, type Settlement } from "../api/settlements";
+import type { Installment, Title } from "../api/titles";
+import {
+  ACCOUNTS_NO_PERMISSION,
+  REMOVED_PARTNER_LABEL,
+  TITLE_KIND_TEXTS,
+  isTitleKind,
+  type TitleKind,
+} from "../lib/labels";
+import { isNotFound } from "../lib/page-errors";
+import { usePoliteText } from "../lib/use-polite-text";
+import {
+  settlementFormSchema,
+  settlementNet,
+  type SettlementFormInput,
+  type SettlementFormValues,
+} from "../schemas/settlement-schema";
+import { AccountSelect } from "./account-select";
+import { InfoNotice, RefreshAlert } from "./detail-parts";
+
+export const SETTLEMENT_TEXTS = {
+  submit: "Dar baixa",
+  pending: "Dando baixa…",
+  installment: "Parcela",
+  extras: "Juros, multa ou desconto",
+  interest: "Juros e multa",
+  discount: "Desconto",
+  date: "Data da baixa",
+  done: "Baixa registrada.",
+  conflict: "Esta conta foi alterada por outra pessoa. Atualize e tente de novo.",
+  reverseConfirm: "Estornar baixa",
+  reversePending: "Estornando…",
+  reversed: "Baixa estornada.",
+  gone: "Essa baixa não existe mais.",
+  afterReverseOfUndone: "Depois do estorno, a conta fica em aberto.",
+};
+
+const DIRECTION_TEXTS: Readonly<
+  Record<TitleKind, { account: string; amount: string; net: string; direction: "in" | "out" }>
+> = {
+  payable: { account: "Pagar com a conta", amount: "Valor pago", net: "Sai da conta", direction: "out" },
+  receivable: {
+    account: "Receber na conta",
+    amount: "Valor recebido",
+    net: "Entra na conta",
+    direction: "in",
+  },
+};
+
+const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
+  codes: {
+    settlement_exceeds_installment: "amount",
+    conflict: "none",
+    not_found: "none",
+    forbidden: "alert",
+    network: "alert",
+  },
+  fields: {
+    amount: "amount",
+    settled_on: "date",
+    interest: "interest",
+    discount: "discount",
+    account_id: "account",
+    installment_number: "installment",
+  },
+};
+
+export type SettlementTitle = Pick<
+  Title,
+  "id" | "kind" | "description" | "partner_name" | "version" | "installments"
+>;
+
+export function kindOf(title: Pick<Title, "kind">): TitleKind {
+  return isTitleKind(title.kind) ? title.kind : "payable";
+}
+
+export function openInstallments(title: Pick<Title, "installments">): Installment[] {
+  return title.installments.filter((installment) => installment.open > 0);
+}
+
+export function installmentLine(installment: Installment, count?: number): string {
+  const head = count === undefined ? `${installment.number}` : `Parcela ${installment.number} de ${count}`;
+  return `${head} · vence ${formatCalendarDate(installment.due_on)} · falta ${formatMoney(installment.open)}`;
+}
+
+function stopOuterSubmit(event: FormEvent) {
+  event.stopPropagation();
+}
+
+function NetLine({
+  label,
+  accountName,
+  net,
+}: {
+  label: string;
+  accountName: string | null;
+  net: number;
+}) {
+  const text = `${label}${accountName ? ` ${accountName}` : ""}: ${formatMoney(net)}`;
+  const polite = usePoliteText(text);
+  const wrong = net <= 0;
+  return (
+    <>
+      <p className={cn("flex items-start gap-1.5 text-sm tabular-nums", wrong && "text-destructive")}>
+        {wrong ? <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> : null}
+        <span>{text}</span>
+      </p>
+      <p role="status" className="sr-only">
+        {polite}
+      </p>
+    </>
+  );
+}
+
+function SettlementForm({
+  register,
+  title,
+  startOn,
+  onDone,
+  onCancel,
+}: {
+  register: ReturnType<typeof useRegisterSettlement>;
+  title: SettlementTitle;
+  startOn: number | null;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const kind = kindOf(title);
+  const texts = DIRECTION_TEXTS[kind];
+  const canReadAccounts = useCan("account:read");
+  const accounts = useAccounts(undefined, { enabled: canReadAccounts });
+  const open = openInstallments(title);
+  const first = open.find((installment) => installment.number === startOn) ?? open[0] ?? null;
+  const owedOf = useMemo(() => {
+    const byNumber = new Map(title.installments.map((installment) => [installment.number, installment.open]));
+    return (number: number) => byNumber.get(number) ?? null;
+  }, [title.installments]);
+  const schema = useMemo(
+    () => settlementFormSchema({ owedOf, direction: texts.direction }),
+    [owedOf, texts.direction],
+  );
+  const [today] = useState(() => todayInBrasilia());
+  const form = useForm<SettlementFormInput, unknown, SettlementFormValues>({
+    resolver: zodResolver(schema),
+    mode: "onTouched",
+    defaultValues: {
+      installment: first ? String(first.number) : null,
+      account: null,
+      amount: first?.open ?? null,
+      date: today,
+      interest: 0,
+      discount: 0,
+    },
+  });
+  const values = useWatch({ control: form.control });
+  const { errors } = useFormState({ control: form.control });
+  const typedAmount = useRef(false);
+  const accountTouched = useRef(false);
+  const focused = useRef(false);
+  const [conflict, setConflict] = useState(false);
+  const [extrasOpen, setExtrasOpen] = useState(false);
+  const list = accounts.data?.data ?? [];
+  const accountCount = accounts.data ? accounts.data.meta.total : null;
+  const onlyAccount = accountCount === 1 ? (list[0]?.id ?? null) : null;
+  const chosen = open.find((installment) => String(installment.number) === values.installment) ?? null;
+  const amount = typeof values.amount === "number" ? values.amount : null;
+  const interest = typeof values.interest === "number" ? values.interest : 0;
+  const discount = typeof values.discount === "number" ? values.discount : 0;
+  const net = settlementNet(amount ?? 0, interest, discount);
+  const account = list.find((each) => each.id === values.account) ?? null;
+  const showExtras =
+    extrasOpen || interest > 0 || discount > 0 || Boolean(errors.interest) || Boolean(errors.discount);
+  const missing = chosen && amount !== null && amount > 0 && amount < chosen.open ? chosen.open - amount : null;
+  const pickInstallment = open.length > 1 && startOn === null;
+
+  useEffect(() => {
+    if (accountTouched.current || onlyAccount === null) return;
+    accountTouched.current = true;
+    if (form.getValues("account") === null) form.setValue("account", onlyAccount);
+  }, [onlyAccount, form]);
+
+  useEffect(() => {
+    if (focused.current) return;
+    if (canReadAccounts && accountCount === null) return;
+    focused.current = true;
+    form.setFocus(canReadAccounts && (accountCount ?? 0) > 1 ? "account" : "amount");
+  }, [accountCount, canReadAccounts, form]);
+
+  const changeInstallment = (next: string) => {
+    form.setValue("installment", next, { shouldValidate: form.formState.isSubmitted });
+    const installment = open.find((each) => String(each.number) === next);
+    if (installment && !typedAmount.current) form.setValue("amount", installment.open);
+  };
+
+  const refresh = async () => {
+    setConflict(false);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: titleKeys.all }),
+      queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+    ]);
+  };
+
+  const onSubmit = async (valid: SettlementFormValues) => {
+    setConflict(false);
+    try {
+      await register.mutateAsync({
+        title_id: title.id,
+        installment_number: valid.installment,
+        account_id: valid.account,
+        amount: valid.amount,
+        interest: valid.interest,
+        discount: valid.discount,
+        settled_on: valid.date,
+        version: title.version,
+      });
+    } catch (error) {
+      if (isApiError(error)) {
+        if (error.code === "conflict") setConflict(true);
+        if (error.code === "settlement_exceeds_installment") {
+          void queryClient.invalidateQueries({ queryKey: titleKeys.all });
+        }
+        if (isNotFound(error)) {
+          notify.error(error.message);
+          void refresh();
+          onCancel();
+        }
+      }
+      throw error;
+    }
+    notify.success(SETTLEMENT_TEXTS.done);
+    onDone();
+  };
+
+  const blocked = !canReadAccounts;
+
+  return (
+    <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
+      {conflict ? <RefreshAlert message={SETTLEMENT_TEXTS.conflict} onRefresh={() => void refresh()} /> : null}
+      <InfoNotice messages={blocked ? [ACCOUNTS_NO_PERMISSION] : []} />
+      {pickInstallment ? (
+        <FormField
+          control={form.control}
+          name="installment"
+          label={SETTLEMENT_TEXTS.installment}
+          render={({ field, controlProps }) => (
+            <Select value={field.value ?? ""} onValueChange={changeInstallment}>
+              <SelectTrigger {...controlProps} ref={field.ref} className="w-full max-md:h-11">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper" align="start">
+                {open.map((installment) => (
+                  <SelectItem key={installment.number} value={String(installment.number)}>
+                    {installmentLine(installment)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        />
+      ) : chosen ? (
+        <p className="text-sm tabular-nums">{installmentLine(chosen, title.installments.length)}</p>
+      ) : null}
+      <FormField
+        control={form.control}
+        name="account"
+        label={texts.account}
+        render={({ field, controlProps }) => (
+          <AccountSelect
+            {...controlProps}
+            ref={field.ref}
+            value={field.value}
+            onChange={(next) => {
+              accountTouched.current = true;
+              field.onChange(next);
+            }}
+            onBlur={field.onBlur}
+          />
+        )}
+      />
+      <div className="grid grid-cols-1 gap-4 *:min-w-0 sm:grid-cols-2">
+        <FormField
+          control={form.control}
+          name="amount"
+          label={texts.amount}
+          description={missing !== null ? `Falta ${formatMoney(missing)} nesta parcela.` : undefined}
+          render={({ field, controlProps }) => (
+            <MoneyInput
+              {...controlProps}
+              ref={field.ref}
+              name={field.name}
+              value={field.value}
+              onChange={(next) => {
+                typedAmount.current = true;
+                field.onChange(next);
+              }}
+              onBlur={field.onBlur}
+            />
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="date"
+          label={SETTLEMENT_TEXTS.date}
+          render={({ field, controlProps }) => (
+            <DateInput
+              {...controlProps}
+              ref={field.ref}
+              name={field.name}
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+            />
+          )}
+        />
+      </div>
+      <Collapsible open={showExtras} onOpenChange={setExtrasOpen} className="flex flex-col gap-1">
+        <CollapsibleTrigger asChild>
+          <Button type="button" variant="ghost" className="group -ml-2.5 self-start max-md:h-11">
+            <ChevronRight
+              aria-hidden="true"
+              data-icon="inline-start"
+              className="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+            />
+            <FieldLabelText label={SETTLEMENT_TEXTS.extras} optional />
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="grid grid-cols-1 gap-4 pt-2 *:min-w-0 sm:grid-cols-2">
+          <FormField
+            control={form.control}
+            name="interest"
+            label={SETTLEMENT_TEXTS.interest}
+            render={({ field, controlProps }) => (
+              <MoneyInput
+                {...controlProps}
+                aria-required={undefined}
+                ref={field.ref}
+                name={field.name}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="discount"
+            label={SETTLEMENT_TEXTS.discount}
+            render={({ field, controlProps }) => (
+              <MoneyInput
+                {...controlProps}
+                aria-required={undefined}
+                ref={field.ref}
+                name={field.name}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
+        </CollapsibleContent>
+      </Collapsible>
+      <NetLine label={texts.net} accountName={account?.name ?? null} net={net} />
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          {CANCEL_LABEL}
+        </Button>
+        <SubmitButton pendingLabel={SETTLEMENT_TEXTS.pending} disabled={blocked}>
+          {SETTLEMENT_TEXTS.submit}
+        </SubmitButton>
+      </DialogFooter>
+    </Form>
+  );
+}
+
+export type SettlementDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: SettlementTitle | null;
+  installmentNumber?: number | null;
+  onSettled?: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
+};
+
+export function settlementDialogTitle(title: Pick<Title, "description">): string {
+  return `Dar baixa em ${title.description}`;
+}
+
+export function SettlementDialog({
+  open,
+  onOpenChange,
+  title,
+  installmentNumber = null,
+  onSettled,
+  onCloseAutoFocus,
+}: SettlementDialogProps) {
+  const returnFocus = useReturnFocus(onCloseAutoFocus);
+  const register = useRegisterSettlement();
+  const pending = register.isPending;
+  const kind = title ? kindOf(title) : "payable";
+
+  const changeOpen = (next: boolean) => {
+    if (pending && !next) return;
+    onOpenChange(next);
+  };
+
+  return (
+    <Dialog open={open && title !== null} onOpenChange={changeOpen}>
+      <DialogContent
+        className="sm:max-w-lg"
+        onOpenAutoFocus={returnFocus.onOpenAutoFocus}
+        onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+        onSubmit={stopOuterSubmit}
+      >
+        {title ? (
+          <>
+            <DialogHeader>
+              <DialogTitle className="wrap-anywhere">{settlementDialogTitle(title)}</DialogTitle>
+              <DialogDescription className="wrap-anywhere">
+                {`${title.partner_name ?? REMOVED_PARTNER_LABEL} · ${TITLE_KIND_TEXTS[kind].single}`}
+              </DialogDescription>
+            </DialogHeader>
+            <SettlementForm
+              key={`${title.id}-${installmentNumber ?? "next"}`}
+              register={register}
+              title={title}
+              startOn={installmentNumber}
+              onDone={() => {
+                onOpenChange(false);
+                onSettled?.();
+              }}
+              onCancel={() => onOpenChange(false)}
+            />
+          </>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function reverseSettlementTitle(settlement: Pick<Settlement, "settled_on">): string {
+  return `Estornar a baixa de ${formatCalendarDate(settlement.settled_on)}?`;
+}
+
+export function reverseSettlementDescription(
+  settlement: Pick<Settlement, "account_name" | "installment_number">,
+  undone: boolean,
+): string {
+  const account = settlement.account_name ? `da conta ${settlement.account_name}` : "de uma conta removida";
+  const sentence = `A baixa é desfeita e o lançamento dela sai ${account}. A parcela ${settlement.installment_number} volta a ficar em aberto. A baixa continua no registro de alterações.`;
+  return undone ? `${sentence} ${SETTLEMENT_TEXTS.afterReverseOfUndone}` : sentence;
+}
+
+export function ReverseSettlementDialog({
+  settlement,
+  open,
+  onOpenChange,
+  undone,
+  onReversed,
+  onRefresh,
+  onCloseAutoFocus,
+}: {
+  settlement: Settlement | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  undone: boolean;
+  onReversed: () => void;
+  onRefresh: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
+}) {
+  const remove = useRemoveSettlement();
+  return (
+    <ConfirmDialog
+      open={open && settlement !== null}
+      onOpenChange={onOpenChange}
+      title={settlement ? reverseSettlementTitle(settlement) : ""}
+      description={settlement ? reverseSettlementDescription(settlement, undone) : ""}
+      confirmLabel={SETTLEMENT_TEXTS.reverseConfirm}
+      pendingLabel={SETTLEMENT_TEXTS.reversePending}
+      codes={["conflict"]}
+      codeHints={{
+        conflict: (
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-2 text-foreground"
+            onClick={() => {
+              onOpenChange(false);
+              onRefresh();
+            }}
+          >
+            Atualizar
+          </Button>
+        ),
+      }}
+      onConfirm={async () => {
+        if (!settlement) return;
+        try {
+          await remove.mutateAsync(settlement.id);
+        } catch (error) {
+          if (!isNotFound(error)) throw error;
+          notify.info(SETTLEMENT_TEXTS.gone);
+          onRefresh();
+          return;
+        }
+        notify.success(SETTLEMENT_TEXTS.reversed);
+        onReversed();
+      }}
+      onCloseAutoFocus={onCloseAutoFocus}
+    />
+  );
+}
