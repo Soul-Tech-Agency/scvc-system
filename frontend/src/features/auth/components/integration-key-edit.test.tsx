@@ -1,0 +1,346 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { ActiveCompany } from "@/lib/account/active-company-context";
+import { notify } from "@/lib/notify";
+import { anIntegrationKey, errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation, router } from "@/test/navigation";
+import { renderInCompany, restrictedTo } from "@/test/render";
+
+import { KEY_CATALOG } from "../test/integration-key-factories";
+import { IntegrationKeyEditPage } from "./integration-key-form";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+const scale = anIntegrationKey();
+
+type ErrorStatus = 403 | 404 | 409 | 422 | 500;
+type Failure = { status: ErrorStatus; code: string; message: string; field?: string };
+type RevokeFailure = { status: Exclude<ErrorStatus, 422>; code: string; message: string };
+
+function serveKey(versions = [scale]) {
+  let reads = 0;
+  server.use(
+    http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG })),
+    http.get("/integration-keys/{id}", ({ response }) => {
+      reads += 1;
+      return response(200).json({ data: versions[Math.min(reads, versions.length) - 1] ?? scale });
+    }),
+  );
+  return () => reads;
+}
+
+function serveUpdate(failure?: Failure) {
+  const bodies: unknown[] = [];
+  server.use(
+    http.patch("/integration-keys/{id}", async ({ request, response }) => {
+      bodies.push(await request.json());
+      if (failure) {
+        return response(failure.status).json(errorBody(failure.code, failure.message, failure.field));
+      }
+      return response(200).json({ data: { ...scale, name: "Balança da entrada" } });
+    }),
+  );
+  return bodies;
+}
+
+function serveRevoke(failure?: RevokeFailure) {
+  const ids: string[] = [];
+  server.use(
+    http.delete("/integration-keys/{id}", ({ params, response }) => {
+      ids.push(params.id);
+      if (failure) {
+        return response(failure.status).json(errorBody(failure.code, failure.message));
+      }
+      return response(200).json({ data: { ...scale, revoked_at: "2026-10-15T12:00:00Z" } });
+    }),
+  );
+  return ids;
+}
+
+function renderEdit(membership?: ActiveCompany["membership"]) {
+  return renderInCompany(
+    <IntegrationKeyEditPage id={scale.id} />,
+    membership ? { membership } : {},
+  );
+}
+
+const nameField = () => screen.getByRole("textbox", { name: "Nome da chave" });
+const save = () => screen.getByRole("button", { name: "Salvar" });
+
+describe("IntegrationKeyEditPage", { timeout: 20_000 }, () => {
+  beforeEach(() => resetNavigation());
+
+  it("shows a skeleton, then the key with its ending, date, name, and permissions", async () => {
+    serveKey();
+    renderEdit();
+
+    expect(screen.getByTestId("title-skeleton")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Automação da balança" }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("navigation", { name: "Trilha de navegação" })).getByRole("link", {
+        name: "Chaves de integração",
+      }),
+    ).toHaveAttribute("href", "/chaves-de-integracao");
+    expect(screen.getByText("Final da chave")).toBeInTheDocument();
+    expect(screen.getByText("termina em zA1b")).toBeInTheDocument();
+    expect(screen.getByText("Criada em")).toBeInTheDocument();
+    expect(screen.getByText("10/10/2026 10:30")).toBeInTheDocument();
+    expect(nameField()).toHaveValue("Automação da balança");
+    expect(nameField()).not.toHaveFocus();
+    expect(await screen.findByRole("checkbox", { name: "Ver Tickets" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Criar Tickets" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Editar Tickets" })).not.toBeChecked();
+    expect(screen.queryByRole("checkbox", { name: /Chaves de integração/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Revogar chave" })).toBeInTheDocument();
+    expect(save()).toBeEnabled();
+    await waitFor(() => expect(document.title).toContain("Automação da balança"));
+  });
+
+  it("sends only a changed name", async () => {
+    const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
+    serveKey();
+    const bodies = serveUpdate();
+    renderEdit();
+
+    await screen.findByRole("checkbox", { name: "Ver Tickets" });
+    await userEvent.clear(nameField());
+    await userEvent.type(nameField(), "Balança da entrada");
+    await userEvent.click(save());
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/chaves-de-integracao"));
+    expect(bodies).toEqual([{ name: "Balança da entrada" }]);
+    expect(success).toHaveBeenCalledWith("Alterações salvas.");
+  });
+
+  it("sends only changed permissions", async () => {
+    serveKey();
+    const bodies = serveUpdate();
+    renderEdit();
+
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Criar Tickets" }));
+    await userEvent.click(save());
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/chaves-de-integracao"));
+    expect(bodies).toEqual([{ permissions: ["ticket:read"] }]);
+  });
+
+  it("writes nothing when nothing changed", async () => {
+    const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
+    serveKey();
+    const bodies = serveUpdate();
+    renderEdit();
+
+    await screen.findByRole("checkbox", { name: "Ver Tickets" });
+    await userEvent.click(save());
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/chaves-de-integracao"));
+    expect(bodies).toEqual([]);
+    expect(success).toHaveBeenCalledWith("Alterações salvas.");
+  });
+
+  it("keeps at least one permission", async () => {
+    serveKey();
+    const bodies = serveUpdate();
+    renderEdit();
+
+    await screen.findByRole("checkbox", { name: "Ver Tickets" });
+    await userEvent.click(screen.getByRole("button", { name: "Limpar" }));
+    await userEvent.click(save());
+
+    expect(await screen.findByText("Marque pelo menos uma permissão.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+  });
+
+  it("puts a repeated name under the name field", async () => {
+    const message = "Já existe uma chave de integração com este nome nesta companhia.";
+    serveKey();
+    serveUpdate({ status: 409, code: "integration_key_name_in_use", message });
+    renderEdit();
+
+    await screen.findByRole("checkbox", { name: "Ver Tickets" });
+    await userEvent.type(nameField(), " 2");
+    await userEvent.click(save());
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("shows a key revoked at the same time at the top, with Voltar para chaves", async () => {
+    const message = "O registro foi alterado ao mesmo tempo.";
+    serveKey();
+    serveUpdate({ status: 409, code: "conflict", message });
+    renderEdit();
+
+    await screen.findByRole("checkbox", { name: "Ver Tickets" });
+    await userEvent.type(nameField(), " 2");
+    await userEvent.click(save());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(within(alert).getByRole("link", { name: "Voltar para chaves" })).toHaveAttribute(
+      "href",
+      "/chaves-de-integracao",
+    );
+  });
+
+  it("shows a key revoked before saving (404) at the top, with Voltar para chaves", async () => {
+    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
+    serveKey();
+    serveUpdate({ status: 404, code: "not_found", message: "Registro não encontrado." });
+    renderEdit();
+
+    await screen.findByRole("checkbox", { name: "Ver Tickets" });
+    await userEvent.type(nameField(), " 2");
+    await userEvent.click(save());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Registro não encontrado.");
+    expect(within(alert).getByRole("link", { name: "Voltar para chaves" })).toHaveAttribute(
+      "href",
+      "/chaves-de-integracao",
+    );
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(error).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("shows a 403 at the top and reloads the key from the server", async () => {
+    const message = "Você não tem permissão para esta ação.";
+    const reads = serveKey([scale, anIntegrationKey({ permissions: ["ticket:read"] })]);
+    serveUpdate({ status: 403, code: "forbidden", message });
+    renderEdit(restrictedTo("integration_key:read", "integration_key:update", "ticket:read", "ticket:create"));
+
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Ver Tickets" }));
+    await userEvent.click(save());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    await waitFor(() => expect(reads()).toBe(2));
+    await waitFor(() =>
+      expect(screen.getByRole("checkbox", { name: "Criar Tickets" })).not.toBeChecked(),
+    );
+    expect(screen.getByRole("checkbox", { name: "Ver Tickets" })).toBeChecked();
+  });
+
+  it("keeps a permission the editor lacks checked and disabled", async () => {
+    serveKey();
+    renderEdit(restrictedTo("integration_key:read", "integration_key:update", "ticket:read"));
+
+    const lacking = await screen.findByRole("checkbox", { name: "Criar Tickets" });
+    expect(lacking).toBeChecked();
+    expect(lacking).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Ver Tickets" })).toBeEnabled();
+  });
+
+  it("shows a reader the key as text, without a form", async () => {
+    serveKey();
+    renderEdit(restrictedTo("integration_key:read"));
+
+    expect(
+      await screen.findByText("Você pode ver estes dados, mas não pode alterá-los."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Nome")).toBeInTheDocument();
+    expect(screen.getAllByText("Automação da balança").length).toBeGreaterThan(0);
+    expect(screen.getByText("Tickets: Ver, Criar")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Revogar chave" })).not.toBeInTheDocument();
+  });
+
+  it("revokes the key from the header and goes back to the list", async () => {
+    const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
+    serveKey();
+    const ids = serveRevoke();
+    renderEdit();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Revogar chave" }));
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Revogar a chave Automação da balança?",
+    });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Revogar" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/chaves-de-integracao"));
+    expect(ids).toEqual([scale.id]);
+    expect(success).toHaveBeenCalledWith("Chave revogada.");
+  });
+
+  it("goes back to the list when the key had already been revoked", async () => {
+    const info = vi.spyOn(notify, "info").mockImplementation(() => 1);
+    serveKey();
+    serveRevoke({ status: 404, code: "not_found", message: "Registro não encontrado." });
+    renderEdit(restrictedTo("integration_key:read", "integration_key:delete"));
+
+    await userEvent.click(await screen.findByRole("button", { name: "Revogar chave" }));
+    await userEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Revogar" }),
+    );
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/chaves-de-integracao"));
+    expect(info).toHaveBeenCalledWith("Essa chave já tinha sido revogada.");
+  });
+
+  it("shows the not-found state for a key that does not exist or was revoked", async () => {
+    server.use(
+      http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG })),
+      http.get("/integration-keys/{id}", ({ response }) =>
+        response(404).json(errorBody("not_found", "Registro não encontrado.")),
+      ),
+    );
+    renderEdit();
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Registro não encontrado" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Voltar para chaves" })).toHaveAttribute(
+      "href",
+      "/chaves-de-integracao",
+    );
+  });
+
+  it("shows the forbidden state when the API refuses the key", async () => {
+    server.use(
+      http.get("/integration-keys/{id}", ({ response }) =>
+        response(403).json(errorBody("forbidden", "Você não tem permissão para esta ação.")),
+      ),
+    );
+    renderEdit(restrictedTo("integration_key:update"));
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Sem permissão para ver esta página" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a loading error with Tentar de novo", async () => {
+    let reads = 0;
+    server.use(
+      http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG })),
+      http.get("/integration-keys/{id}", ({ response }) => {
+        reads += 1;
+        return reads === 1
+          ? response(500).json(errorBody("internal", "Erro interno. Tente novamente."))
+          : response(200).json({ data: scale });
+      }),
+    );
+    renderEdit();
+
+    expect(await screen.findByText("Erro interno. Tente novamente.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Automação da balança" }),
+    ).toBeInTheDocument();
+  });
+
+  it("blocks a member with neither integration_key:read nor integration_key:update", () => {
+    renderEdit(restrictedTo("integration_key:create"));
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Sem permissão para ver esta página" }),
+    ).toBeInTheDocument();
+  });
+});
