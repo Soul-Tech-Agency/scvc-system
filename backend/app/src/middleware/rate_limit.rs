@@ -16,6 +16,7 @@ const LIMIT: usize = 20;
 const WINDOW: Duration = Duration::from_secs(60);
 const IPV6_NETWORK_MASK: u128 = u128::MAX << 64;
 const MAX_KEYS: usize = 100_000;
+const PRUNE_BACKOFF: Duration = Duration::from_secs(1);
 
 pub struct RateLimiter<K> {
     limit: usize,
@@ -26,6 +27,7 @@ pub struct RateLimiter<K> {
 
 struct Hits<K> {
     by_key: HashMap<K, VecDeque<Instant>>,
+    fruitless_prune_at: Option<Instant>,
 }
 
 impl<K> Hits<K> {
@@ -46,6 +48,7 @@ impl<K: Eq + Hash> RateLimiter<K> {
             max_keys: MAX_KEYS,
             state: Mutex::new(Hits {
                 by_key: HashMap::new(),
+                fruitless_prune_at: None,
             }),
         }
     }
@@ -68,7 +71,13 @@ impl<K: Eq + Hash> RateLimiter<K> {
         let is_recent = |hit: &Instant| now.saturating_duration_since(*hit) < window;
 
         if hits.by_key.len() >= self.max_keys && !hits.by_key.contains_key(&key) {
-            hits.prune(now, window);
+            let backing_off = hits
+                .fruitless_prune_at
+                .is_some_and(|at| now.saturating_duration_since(at) < PRUNE_BACKOFF);
+            if !backing_off {
+                hits.prune(now, window);
+                hits.fruitless_prune_at = (hits.by_key.len() >= self.max_keys).then_some(now);
+            }
             if hits.by_key.len() >= self.max_keys {
                 return false;
             }
@@ -553,5 +562,88 @@ mod tests {
             assert_eq!(same_network.status(), StatusCode::OK);
             assert_eq!(other_network.status(), StatusCode::TOO_MANY_REQUESTS);
         }
+    }
+
+    #[test]
+    fn after_a_prune_that_frees_nothing_a_full_map_waits_a_second_before_pruning_again() {
+        let start = Instant::now();
+        let limiter = RateLimiter::new(5, WINDOW).with_max_keys(3);
+        for host in 1..=3u8 {
+            limiter.allow(IpAddr::from([203, 0, 113, host]), start);
+        }
+        let fruitless = limiter.allow(ip("198.51.100.4"), start + Duration::from_millis(59_900));
+
+        let during_the_backoff =
+            limiter.allow(ip("198.51.100.5"), start + Duration::from_millis(60_500));
+        let after_the_backoff =
+            limiter.allow(ip("198.51.100.6"), start + Duration::from_millis(61_000));
+
+        assert!(!fruitless);
+        assert!(!during_the_backoff);
+        assert!(after_the_backoff);
+        let hits = limiter.state.lock().unwrap();
+        assert_eq!(hits.by_key.len(), 1);
+        assert!(hits.fruitless_prune_at.is_none());
+    }
+
+    #[test]
+    fn a_known_key_keeps_its_budget_while_the_full_map_backs_off() {
+        let start = Instant::now();
+        let limiter = RateLimiter::new(5, WINDOW).with_max_keys(2);
+        limiter.allow(ip("203.0.113.1"), start);
+        limiter.allow(ip("203.0.113.2"), start);
+        limiter.allow(ip("198.51.100.4"), start + Duration::from_millis(100));
+
+        assert!(limiter.allow(ip("203.0.113.1"), start + Duration::from_millis(200)));
+    }
+
+    #[test]
+    fn the_background_prune_frees_room_for_new_keys_during_the_backoff() {
+        let start = Instant::now();
+        let limiter = RateLimiter::new(5, WINDOW).with_max_keys(2);
+        limiter.allow(ip("203.0.113.1"), start);
+        limiter.allow(ip("203.0.113.2"), start);
+        let fruitless = limiter.allow(ip("198.51.100.4"), start + Duration::from_secs(59));
+        limiter.prune(start + Duration::from_secs(61));
+
+        let new_key = limiter.allow(ip("198.51.100.5"), start + Duration::from_millis(61_100));
+
+        assert!(!fruitless);
+        assert!(new_key);
+    }
+
+    #[test]
+    fn a_flood_of_new_keys_at_the_cap_prunes_at_most_once_a_second() {
+        let start = Instant::now();
+        let limiter = RateLimiter::new(5, WINDOW).with_max_keys(1_000);
+        for host in 0..1_000u32 {
+            limiter.allow(IpAddr::from(host.to_be_bytes()), start);
+        }
+
+        let began = Instant::now();
+        for host in 0..20_000u32 {
+            let refused = limiter.allow(
+                IpAddr::from((host + 1_000_000).to_be_bytes()),
+                start + Duration::from_millis(u64::from(host % 900)),
+            );
+            assert!(!refused);
+        }
+
+        assert!(began.elapsed() < Duration::from_secs(5));
+        let hits = limiter.state.lock().unwrap();
+        assert_eq!(hits.by_key.len(), 1_000);
+        assert_eq!(hits.fruitless_prune_at, Some(start));
+    }
+
+    #[test]
+    fn the_backoff_ends_after_one_second_even_when_nothing_else_changes() {
+        let start = Instant::now();
+        let limiter = RateLimiter::new(5, WINDOW).with_max_keys(1);
+        limiter.allow(ip("203.0.113.1"), start);
+        assert!(!limiter.allow(ip("198.51.100.4"), start + Duration::from_secs(10)));
+
+        assert!(!limiter.allow(ip("198.51.100.5"), start + Duration::from_millis(10_999)));
+        assert!(!limiter.allow(ip("198.51.100.6"), start + Duration::from_secs(11)));
+        assert!(limiter.allow(ip("198.51.100.7"), start + Duration::from_secs(71)));
     }
 }

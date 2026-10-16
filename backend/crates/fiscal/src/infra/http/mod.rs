@@ -1046,6 +1046,245 @@ mod tests {
         }
     }
 
+    async fn answer_to_an_endless_upload(
+        api: &Api,
+        granted: &[&str],
+        uri: &str,
+        part: &str,
+        wait: std::time::Duration,
+    ) -> Option<String> {
+        let actor = Actor::user(
+            None,
+            api.user_id,
+            api.company_id,
+            false,
+            granted
+                .iter()
+                .map(|permission| permission.to_string())
+                .collect(),
+        );
+        let router = api
+            .router
+            .clone()
+            .layer(axum::Extension(actor))
+            .layer(axum::Extension(Caller::new(
+                None,
+                CallerKind::User(api.user_id),
+            )));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, router).await });
+        let connection = tokio::net::TcpStream::connect(address).await.unwrap();
+        let head = format!(
+            "POST {uri} HTTP/1.1\r\nhost: localhost\r\n\
+             content-type: multipart/form-data; boundary={BOUNDARY}\r\n\
+             content-length: 100000\r\n\r\n\
+             --{BOUNDARY}\r\ncontent-disposition: form-data; name=\"{part}\"; \
+             filename=\"{part}.bin\"\r\n\r\n"
+        );
+        let mut sent = 0;
+        while sent < head.len() {
+            connection.writable().await.unwrap();
+            match connection.try_write(&head.as_bytes()[sent..]) {
+                Ok(written) => sent += written,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => panic!("the upload could not be sent: {error}"),
+            }
+        }
+        let answer = tokio::time::timeout(wait, async {
+            let mut answer = vec![0; 4096];
+            loop {
+                connection.readable().await.unwrap();
+                match connection.try_read(&mut answer) {
+                    Ok(read) => return String::from_utf8_lossy(&answer[..read]).into_owned(),
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(error) => panic!("the answer could not be read: {error}"),
+                }
+            }
+        })
+        .await
+        .ok();
+        server.abort();
+        answer
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_member_without_invoice_create_is_refused_before_the_upload_is_read(pool: PgPool) {
+        let api = api(&pool).await;
+
+        let answer = answer_to_an_endless_upload(
+            &api,
+            &["invoice:read", "invoice:update"],
+            "/invoices",
+            "pdf",
+            std::time::Duration::from_secs(5),
+        )
+        .await
+        .expect("no answer while the body was still coming");
+
+        assert!(answer.starts_with("HTTP/1.1 403"), "{answer}");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_member_with_invoice_create_has_the_upload_read_until_it_ends(pool: PgPool) {
+        let api = api(&pool).await;
+
+        let answer = answer_to_an_endless_upload(
+            &api,
+            &["invoice:create"],
+            "/invoices",
+            "pdf",
+            std::time::Duration::from_millis(300),
+        )
+        .await;
+
+        assert_eq!(answer, None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_member_who_is_not_the_owner_is_refused_before_the_certificate_is_read(pool: PgPool) {
+        let api = api(&pool).await;
+
+        let answer = answer_to_an_endless_upload(
+            &api,
+            crate::PERMISSIONS,
+            "/fiscal-profile/certificate",
+            "file",
+            std::time::Duration::from_secs(5),
+        )
+        .await
+        .expect("no answer while the body was still coming");
+
+        assert!(answer.starts_with("HTTP/1.1 403"), "{answer}");
+    }
+
+    fn forbidden_body() -> Value {
+        json!({ "error": {
+            "code": "forbidden",
+            "message": "Você não tem permissão para esta ação."
+        } })
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_caller_without_the_right_gets_403_whatever_the_body_is(pool: PgPool) {
+        let api = api(&pool).await;
+        let form = format!("multipart/form-data; boundary={BOUNDARY}");
+        let bodies = [
+            ("application/json", Body::from("{}")),
+            ("application/json", Body::empty()),
+            ("text/plain", Body::from("not a form")),
+            (form.as_str(), Body::empty()),
+            (
+                form.as_str(),
+                Body::from(multipart(&[("pdf", b"%PDF-1.4")])),
+            ),
+        ];
+
+        for (content_type, body) in bodies {
+            let (status, bytes) = api
+                .send(
+                    Some(&["invoice:read", "invoice:update"]),
+                    Method::POST,
+                    "/invoices",
+                    content_type,
+                    body,
+                )
+                .await;
+
+            assert_eq!(status, StatusCode::FORBIDDEN, "{content_type}");
+            assert_eq!(
+                serde_json::from_slice::<Value>(&bytes).unwrap(),
+                forbidden_body()
+            );
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_caller_who_may_upload_still_gets_400_for_a_body_that_is_not_a_form(pool: PgPool) {
+        let api = api(&pool).await;
+
+        for granted in [Some(&["invoice:create"][..]), None] {
+            let (status, _) = api
+                .send(
+                    granted,
+                    Method::POST,
+                    "/invoices",
+                    "application/json",
+                    Body::from("{}"),
+                )
+                .await;
+
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{granted:?}");
+        }
+        let (owner, _) = api
+            .send(
+                None,
+                Method::POST,
+                "/fiscal-profile/certificate",
+                "application/json",
+                Body::from("{}"),
+            )
+            .await;
+        assert_eq!(owner, StatusCode::BAD_REQUEST);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_member_with_exactly_invoice_create_is_not_stopped_by_the_early_check(pool: PgPool) {
+        let api = api(&pool).await;
+
+        let (status, bytes) = api
+            .send(
+                Some(&["invoice:create"]),
+                Method::POST,
+                "/invoices",
+                &format!("multipart/form-data; boundary={BOUNDARY}"),
+                Body::from(multipart(&[("pdf", b"%PDF-1.4")])),
+            )
+            .await;
+
+        assert_ne!(
+            status,
+            StatusCode::FORBIDDEN,
+            "{}",
+            String::from_utf8_lossy(&bytes)
+        );
+        assert_ne!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn only_the_owner_reaches_the_certificate_whatever_the_body_is(pool: PgPool) {
+        let api = api(&pool).await;
+        let form = format!("multipart/form-data; boundary={BOUNDARY}");
+
+        for (content_type, body) in [
+            ("application/json", Body::from("{}")),
+            (form.as_str(), Body::empty()),
+            (
+                form.as_str(),
+                Body::from(multipart(&[
+                    ("file", b"pfx-bytes"),
+                    ("password", PFX_PASSWORD.as_bytes()),
+                ])),
+            ),
+        ] {
+            let (status, bytes) = api
+                .send(
+                    Some(crate::PERMISSIONS),
+                    Method::POST,
+                    "/fiscal-profile/certificate",
+                    content_type,
+                    body,
+                )
+                .await;
+
+            assert_eq!(status, StatusCode::FORBIDDEN, "{content_type}");
+            assert_eq!(
+                serde_json::from_slice::<Value>(&bytes).unwrap(),
+                forbidden_body()
+            );
+        }
+    }
+
     #[sqlx::test(migrations = false)]
     async fn the_certificate_and_the_purge_stay_with_the_owner_whatever_the_permissions(
         pool: PgPool,

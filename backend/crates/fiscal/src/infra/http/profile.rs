@@ -302,6 +302,9 @@ pub async fn set_certificate(
     actor: Actor,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Response {
+    if let Err(error) = actor.require_owner() {
+        return error.into_response();
+    }
     let Ok(multipart) = multipart else {
         return bad_request();
     };

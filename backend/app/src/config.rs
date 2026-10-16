@@ -219,32 +219,42 @@ fn cloudflare_ranges(
     environment: Environment,
     client_ip_header: ClientIpHeader,
 ) -> Result<Vec<IpRange>, ConfigError> {
-    let Some(value) = optional(lookup, "CLOUDFLARE_IP_RANGES") else {
-        return if environment == Environment::Production
-            && client_ip_header == ClientIpHeader::CfConnectingIp
-        {
-            Err(invalid(
-                "CLOUDFLARE_IP_RANGES",
-                "required in production with CLIENT_IP_HEADER=cf-connecting-ip: Cloudflare's published ranges (https://www.cloudflare.com/ips/), comma-separated, such as 173.245.48.0/20,2400:cb00::/32",
-            ))
-        } else {
-            Ok(Vec::new())
-        };
-    };
-
-    value
+    let ranges = optional(lookup, "CLOUDFLARE_IP_RANGES")
+        .unwrap_or_default()
         .split(',')
         .map(str::trim)
         .filter(|range| !range.is_empty())
-        .map(|range| {
-            IpRange::parse(range).ok_or_else(|| {
-                invalid(
-                    "CLOUDFLARE_IP_RANGES",
-                    format!("{range} is not a range such as 173.245.48.0/20 or 2400:cb00::/32"),
-                )
-            })
-        })
-        .collect()
+        .map(cloudflare_range)
+        .collect::<Result<Vec<_>, _>>()?;
+
+    if ranges.is_empty()
+        && environment == Environment::Production
+        && client_ip_header == ClientIpHeader::CfConnectingIp
+    {
+        return Err(invalid(
+            "CLOUDFLARE_IP_RANGES",
+            "required in production with CLIENT_IP_HEADER=cf-connecting-ip, with at least one range: Cloudflare's published ranges (https://www.cloudflare.com/ips/), comma-separated, such as 173.245.48.0/20,2400:cb00::/32",
+        ));
+    }
+    Ok(ranges)
+}
+
+fn cloudflare_range(range: &str) -> Result<IpRange, ConfigError> {
+    let parsed = IpRange::parse(range).ok_or_else(|| {
+        invalid(
+            "CLOUDFLARE_IP_RANGES",
+            format!("{range} is not a range such as 173.245.48.0/20 or 2400:cb00::/32"),
+        )
+    })?;
+    if parsed.prefix == 0 {
+        return Err(invalid(
+            "CLOUDFLARE_IP_RANGES",
+            format!(
+                "{range} covers every address, so any client could set its own CF-Connecting-IP: list only Cloudflare's published ranges"
+            ),
+        ));
+    }
+    Ok(parsed)
 }
 
 fn bind_address(lookup: &impl Fn(&str) -> Option<String>) -> Result<SocketAddr, ConfigError> {
@@ -620,6 +630,63 @@ mod tests {
         );
         set.insert("APP_ENV".to_string(), "development".to_string());
         assert!(load(set).unwrap().cloudflare_ranges.is_empty());
+    }
+
+    fn cloudflare_in_production(ranges: &str) -> Result<Config, ConfigError> {
+        load(variables(&[
+            ("CLIENT_IP_HEADER", "cf-connecting-ip"),
+            ("CLOUDFLARE_IP_RANGES", ranges),
+        ]))
+    }
+
+    #[test]
+    fn production_behind_cloudflare_refuses_a_list_without_ranges() {
+        for ranges in [",", " , ,", ", "] {
+            match cloudflare_in_production(ranges) {
+                Err(ConfigError::Invalid { variable, reason }) => {
+                    assert_eq!(variable, "CLOUDFLARE_IP_RANGES", "{ranges:?}");
+                    assert!(reason.contains("at least one range"), "{reason}");
+                }
+                _ => panic!("expected {ranges:?} to be refused"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_range_that_covers_every_address_is_refused() {
+        for ranges in [
+            "0.0.0.0/0",
+            "::/0",
+            "173.245.48.0/20, 0.0.0.0/0",
+            "2400:cb00::/32,::/0",
+        ] {
+            match cloudflare_in_production(ranges) {
+                Err(ConfigError::Invalid { variable, reason }) => {
+                    assert_eq!(variable, "CLOUDFLARE_IP_RANGES", "{ranges}");
+                    assert!(reason.contains("covers every address"), "{reason}");
+                }
+                _ => panic!("expected {ranges} to be refused"),
+            }
+        }
+        let mut development = variables(&[("CLOUDFLARE_IP_RANGES", "::/0")]);
+        development.insert("APP_ENV".to_string(), "development".to_string());
+        assert_eq!(
+            match load(development) {
+                Err(ConfigError::Invalid { variable, .. }) => Some(variable),
+                _ => None,
+            },
+            Some("CLOUDFLARE_IP_RANGES")
+        );
+    }
+
+    #[test]
+    fn an_empty_list_is_fine_where_the_ranges_are_not_required() {
+        assert!(
+            load(variables(&[("CLOUDFLARE_IP_RANGES", ",")]))
+                .unwrap()
+                .cloudflare_ranges
+                .is_empty()
+        );
     }
 
     #[test]

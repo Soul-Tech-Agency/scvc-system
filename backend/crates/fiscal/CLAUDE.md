@@ -301,6 +301,7 @@ The fiscal profile and the certificate are owner only.
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. Names are trimmed and refused with a control character or past 200 characters; the names on the note (`legal_name`, `trade_name`, `nature`) have the NF-e's 60, and `additional_info` (the rule's and the user's) the NF-e's 5,000.
 - The retry's body is read with `ApiJson` like the other routes; an empty body is a retry without a new text.
 - An unknown multipart part, or a body that is not multipart, answers 400 `bad_request`.
+- The multipart routes check who is calling before reading any of the body: `POST /invoices` needs `invoice:create`, and `POST /fiscal-profile/certificate` the owner. A caller without it gets 403 `forbidden` at once, so an upload never holds a request open for a caller who can't send it.
 - `app` limits `POST /fiscal-profile/certificate` to 5 per user in 10 minutes, since opening each file costs CPU: above that, 429 `too_many_requests` ("Muitas tentativas. Tente novamente mais tarde.").
 
 ## Errors

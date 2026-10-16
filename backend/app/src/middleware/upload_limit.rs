@@ -1,19 +1,45 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::Response;
 use shared_kernel::http::error_response;
+use shared_kernel::{Caller, CallerKind};
 use tokio::sync::Semaphore;
+use uuid::Uuid;
 
 use crate::middleware::timeout::is_upload;
 
 const MAX_UPLOADS: usize = 8;
+const MAX_UPLOADS_PER_CALLER: usize = 2;
 
 #[derive(Clone)]
 pub struct UploadLimit {
     slots: Arc<Semaphore>,
+    per_caller: usize,
+    by_caller: Arc<Mutex<HashMap<Uuid, usize>>>,
+}
+
+struct CallerSlot {
+    caller: Uuid,
+    by_caller: Arc<Mutex<HashMap<Uuid, usize>>>,
+}
+
+impl Drop for CallerSlot {
+    fn drop(&mut self) {
+        let mut by_caller = self
+            .by_caller
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(uploads) = by_caller.get_mut(&self.caller) {
+            *uploads = uploads.saturating_sub(1);
+            if *uploads == 0 {
+                by_caller.remove(&self.caller);
+            }
+        }
+    }
 }
 
 impl UploadLimit {
@@ -24,8 +50,41 @@ impl UploadLimit {
     fn with_slots(slots: usize) -> Self {
         Self {
             slots: Arc::new(Semaphore::new(slots)),
+            per_caller: MAX_UPLOADS_PER_CALLER,
+            by_caller: Arc::new(Mutex::new(HashMap::new())),
         }
     }
+
+    fn caller_slot(&self, caller: Uuid) -> Option<CallerSlot> {
+        let mut by_caller = self
+            .by_caller
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let uploads = by_caller.entry(caller).or_insert(0);
+        if *uploads >= self.per_caller {
+            return None;
+        }
+        *uploads += 1;
+        Some(CallerSlot {
+            caller,
+            by_caller: Arc::clone(&self.by_caller),
+        })
+    }
+}
+
+fn caller_id(request: &Request) -> Option<Uuid> {
+    match request.extensions().get::<Caller>().map(Caller::kind) {
+        Some(CallerKind::User(id) | CallerKind::Integration(id)) => Some(*id),
+        _ => None,
+    }
+}
+
+fn busy() -> Response {
+    error_response(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "busy",
+        "Muitos arquivos sendo enviados agora. Tente novamente em instantes.",
+    )
 }
 
 pub async fn limit(
@@ -37,13 +96,16 @@ pub async fn limit(
         return next.run(request).await;
     }
 
+    let _caller_slot = match caller_id(&request) {
+        Some(caller) => match upload_limit.caller_slot(caller) {
+            Some(slot) => Some(slot),
+            None => return busy(),
+        },
+        None => None,
+    };
     match Arc::clone(&upload_limit.slots).try_acquire_owned() {
         Ok(_slot) => next.run(request).await,
-        Err(_) => error_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "busy",
-            "Muitos arquivos sendo enviados agora. Tente novamente em instantes.",
-        ),
+        Err(_) => busy(),
     }
 }
 
@@ -288,6 +350,254 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
             panic!("the slot was never freed");
+        }
+    }
+
+    mod per_caller {
+        use super::*;
+
+        fn post_as(path: &str, caller: CallerKind) -> Request {
+            let mut request = post_to(path);
+            request.extensions_mut().insert(Caller::new(None, caller));
+            request
+        }
+
+        #[tokio::test]
+        async fn one_caller_holds_at_most_two_uploads_and_others_still_get_slots() {
+            let upload_limit = UploadLimit::with_slots(8);
+            let release = Arc::new(Semaphore::new(0));
+            let router = router(upload_limit.clone(), Arc::clone(&release));
+            let ana = CallerKind::User(Uuid::now_v7());
+            let held = [
+                tokio::spawn(router.clone().oneshot(post_as("/invoices", ana))),
+                tokio::spawn(
+                    router
+                        .clone()
+                        .oneshot(post_as("/fiscal-profile/certificate", ana)),
+                ),
+            ];
+            wait_until_taken(&upload_limit, 2, 8).await;
+
+            let third = router
+                .clone()
+                .oneshot(post_as("/invoices", ana))
+                .await
+                .unwrap();
+            let bruno = tokio::spawn(
+                router
+                    .clone()
+                    .oneshot(post_as("/invoices", CallerKind::User(Uuid::now_v7()))),
+            );
+            wait_until_taken(&upload_limit, 3, 8).await;
+
+            assert_eq!(third.status(), StatusCode::SERVICE_UNAVAILABLE);
+            let bytes = to_bytes(third.into_body(), usize::MAX).await.unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&bytes).unwrap()["error"]["code"],
+                "busy"
+            );
+            release.add_permits(3);
+            for upload in held {
+                assert_eq!(upload.await.unwrap().unwrap().status(), StatusCode::OK);
+            }
+            assert_eq!(bruno.await.unwrap().unwrap().status(), StatusCode::OK);
+        }
+
+        #[tokio::test]
+        async fn an_integration_key_is_capped_like_a_user() {
+            let upload_limit = UploadLimit::with_slots(8);
+            let release = Arc::new(Semaphore::new(0));
+            let router = router(upload_limit.clone(), Arc::clone(&release));
+            let key = CallerKind::Integration(Uuid::now_v7());
+            let held = [
+                tokio::spawn(router.clone().oneshot(post_as("/invoices", key))),
+                tokio::spawn(router.clone().oneshot(post_as("/invoices", key))),
+            ];
+            wait_until_taken(&upload_limit, 2, 8).await;
+
+            let third = router
+                .clone()
+                .oneshot(post_as("/invoices", key))
+                .await
+                .unwrap();
+
+            assert_eq!(third.status(), StatusCode::SERVICE_UNAVAILABLE);
+            release.add_permits(2);
+            for upload in held {
+                upload.await.unwrap().unwrap();
+            }
+        }
+
+        #[tokio::test]
+        async fn a_finished_upload_gives_the_caller_its_slot_back() {
+            let upload_limit = UploadLimit::with_slots(8);
+            let release = Arc::new(Semaphore::new(2));
+            let router = router(upload_limit.clone(), Arc::clone(&release));
+            let ana = CallerKind::User(Uuid::now_v7());
+            router
+                .clone()
+                .oneshot(post_as("/invoices", ana))
+                .await
+                .unwrap();
+            router
+                .clone()
+                .oneshot(post_as("/invoices", ana))
+                .await
+                .unwrap();
+            release.add_permits(1);
+
+            let again = router
+                .clone()
+                .oneshot(post_as("/invoices", ana))
+                .await
+                .unwrap();
+
+            assert_eq!(again.status(), StatusCode::OK);
+            assert!(upload_limit.by_caller.lock().unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn a_caller_refused_by_the_full_server_keeps_no_caller_slot() {
+            let upload_limit = UploadLimit::with_slots(1);
+            let held = Arc::clone(&upload_limit.slots).try_acquire_owned().unwrap();
+            let router = router(upload_limit.clone(), Arc::new(Semaphore::new(0)));
+
+            let refused = router
+                .clone()
+                .oneshot(post_as("/invoices", CallerKind::User(Uuid::now_v7())))
+                .await
+                .unwrap();
+
+            assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert!(upload_limit.by_caller.lock().unwrap().is_empty());
+            drop(held);
+        }
+
+        #[tokio::test]
+        async fn anonymous_requests_count_only_toward_the_whole_server() {
+            let upload_limit = UploadLimit::with_slots(4);
+            let release = Arc::new(Semaphore::new(0));
+            let router = router(upload_limit.clone(), Arc::clone(&release));
+            let held: Vec<_> = (0..4)
+                .map(|_| {
+                    tokio::spawn(
+                        router
+                            .clone()
+                            .oneshot(post_as("/invoices", CallerKind::Anonymous)),
+                    )
+                })
+                .collect();
+            wait_until_taken(&upload_limit, 4, 4).await;
+
+            let fifth = router
+                .clone()
+                .oneshot(post_as("/invoices", CallerKind::Anonymous))
+                .await
+                .unwrap();
+
+            assert_eq!(fifth.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert!(upload_limit.by_caller.lock().unwrap().is_empty());
+            release.add_permits(4);
+            for upload in held {
+                assert_eq!(upload.await.unwrap().unwrap().status(), StatusCode::OK);
+            }
+        }
+
+        #[tokio::test]
+        async fn a_request_without_a_caller_counts_only_toward_the_whole_server() {
+            let upload_limit = UploadLimit::with_slots(3);
+            let release = Arc::new(Semaphore::new(5));
+            let router = router(upload_limit.clone(), Arc::clone(&release));
+
+            for _ in 0..5 {
+                let response = router.clone().oneshot(post_to("/invoices")).await.unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+            }
+
+            assert!(upload_limit.by_caller.lock().unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn an_upload_dropped_by_the_timeout_gives_the_caller_its_slot_back() {
+            let upload_limit = UploadLimit::with_slots(8);
+            let release = Arc::new(Semaphore::new(0));
+            let router = router(upload_limit.clone(), Arc::clone(&release));
+            let ana = CallerKind::User(Uuid::now_v7());
+
+            let cut = tokio::time::timeout(
+                Duration::from_millis(100),
+                router.clone().oneshot(post_as("/invoices", ana)),
+            )
+            .await;
+
+            assert!(cut.is_err());
+            assert!(upload_limit.by_caller.lock().unwrap().is_empty());
+            assert_eq!(upload_limit.slots.available_permits(), 8);
+        }
+
+        #[tokio::test]
+        async fn at_the_same_moment_exactly_two_of_one_callers_uploads_get_in() {
+            let upload_limit = UploadLimit::with_slots(8);
+            let release = Arc::new(Semaphore::new(0));
+            let router = router(upload_limit.clone(), Arc::clone(&release));
+            let ana = CallerKind::User(Uuid::now_v7());
+            let attempts: Vec<_> = (0..16)
+                .map(|_| tokio::spawn(router.clone().oneshot(post_as("/invoices", ana))))
+                .collect();
+            wait_until_taken(&upload_limit, 2, 8).await;
+            let mut busy = 0;
+            let mut waiting = Vec::new();
+            for attempt in attempts {
+                if attempt.is_finished() {
+                    assert_eq!(
+                        attempt.await.unwrap().unwrap().status(),
+                        StatusCode::SERVICE_UNAVAILABLE
+                    );
+                    busy += 1;
+                } else {
+                    waiting.push(attempt);
+                }
+            }
+
+            assert_eq!(busy, 14);
+            assert_eq!(waiting.len(), 2);
+            assert_eq!(
+                upload_limit
+                    .by_caller
+                    .lock()
+                    .unwrap()
+                    .values()
+                    .sum::<usize>(),
+                2
+            );
+            release.add_permits(2);
+            for attempt in waiting {
+                assert_eq!(attempt.await.unwrap().unwrap().status(), StatusCode::OK);
+            }
+            assert!(upload_limit.by_caller.lock().unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn a_thousand_different_callers_leave_nothing_behind() {
+            let upload_limit = UploadLimit::with_slots(8);
+            let release = Arc::new(Semaphore::new(1000));
+            let router = router(upload_limit.clone(), Arc::clone(&release));
+
+            for _ in 0..1000 {
+                let response = router
+                    .clone()
+                    .oneshot(post_as("/invoices", CallerKind::User(Uuid::now_v7())))
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+            }
+
+            assert!(upload_limit.by_caller.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn each_caller_holds_at_most_two_uploads_at_once() {
+            assert_eq!(UploadLimit::new().per_caller, 2);
         }
     }
 }

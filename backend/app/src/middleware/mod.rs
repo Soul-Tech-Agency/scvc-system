@@ -34,12 +34,12 @@ fn apply_with(
 ) -> Router {
     router
         .layer(from_fn_with_state(
-            upload_limit::UploadLimit::new(),
-            upload_limit::limit,
-        ))
-        .layer(from_fn_with_state(
             user_rate_limit::UserRateLimit::new(),
             user_rate_limit::limit,
+        ))
+        .layer(from_fn_with_state(
+            upload_limit::UploadLimit::new(),
+            upload_limit::limit,
         ))
         .layer(from_fn_with_state(
             caller::Identify::new(pool.clone()),
@@ -1916,11 +1916,12 @@ mod tests {
             }
         }
 
-        async fn hold(&mut self, count: usize, cookie: &str) {
+        async fn hold(&mut self, pool: &PgPool, count: usize) {
             let before = self.inside.load(std::sync::atomic::Ordering::SeqCst);
             for attempt in 0..count {
                 let router = self.router.clone();
-                let request = post_as("/invoices", cookie, &format!("198.51.100.{attempt}"));
+                let cookie = session_cookie(pool).await;
+                let request = post_as("/invoices", &cookie, &format!("198.51.100.{attempt}"));
                 self.holders.push(tokio::spawn(async move {
                     send(&router, request).await.status()
                 }));
@@ -1935,9 +1936,8 @@ mod tests {
         }
 
         async fn fill(pool: &PgPool) -> Self {
-            let cookie = session_cookie(pool).await;
             let mut uploads = Self::new(pool);
-            uploads.hold(8, &cookie).await;
+            uploads.hold(pool, 8).await;
             uploads
         }
 
@@ -1964,14 +1964,14 @@ mod tests {
             .await;
             assert_eq!(done.status(), StatusCode::OK);
         }
-        uploads.hold(7, &other).await;
+        uploads.hold(&pool, 7).await;
 
         let over_budget = send(
             &uploads.router,
             post_as("/fiscal-profile/certificate", &cookie, "203.0.113.50"),
         )
         .await;
-        uploads.hold(1, &other).await;
+        uploads.hold(&pool, 1).await;
         let ninth = send(
             &uploads.router,
             post_as("/invoices", &other, "203.0.113.51"),
@@ -2082,6 +2082,182 @@ mod tests {
             let again = send(&router, post_as("/invoices", &cookie, &ip)).await;
             assert_eq!(again.status(), StatusCode::OK, "{attempt}");
         }
+    }
+
+    impl HeldUploads {
+        async fn hold_as(&mut self, path: &str, credential: (&str, &str), count: usize) {
+            let before = self.inside.load(std::sync::atomic::Ordering::SeqCst);
+            for attempt in 0..count {
+                let router = self.router.clone();
+                let ip = format!("198.51.100.{}", 100 + attempt);
+                let request = call(
+                    "POST",
+                    path,
+                    &[
+                        credential,
+                        ("origin", "https://app.example.com"),
+                        ("x-forwarded-for", ip.as_str()),
+                    ],
+                );
+                self.holders.push(tokio::spawn(async move {
+                    send(&router, request).await.status()
+                }));
+            }
+            for _ in 0..4000 {
+                if self.inside.load(std::sync::atomic::Ordering::SeqCst) == before + count {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            panic!("the uploads never got inside");
+        }
+    }
+
+    #[sqlx::test]
+    async fn one_user_holds_two_uploads_from_any_address_and_the_third_is_busy(pool: PgPool) {
+        let ana = session_cookie(&pool).await;
+        let bruno = session_cookie(&pool).await;
+        let mut uploads = HeldUploads::new(&pool);
+        uploads
+            .hold_as("/invoices", ("cookie", ana.as_str()), 2)
+            .await;
+
+        let third = send(
+            &uploads.router,
+            post_as("/fiscal-profile/certificate", &ana, "192.0.2.77"),
+        )
+        .await;
+        let bruno_upload = send(&uploads.router, post_as("/partners", &bruno, "192.0.2.78")).await;
+        uploads
+            .hold_as("/invoices", ("cookie", bruno.as_str()), 2)
+            .await;
+        let bruno_third = send(&uploads.router, post_as("/invoices", &bruno, "192.0.2.78")).await;
+
+        assert_eq!(third.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body_of(third).await["error"]["code"], "busy");
+        assert_eq!(bruno_upload.status(), StatusCode::OK);
+        assert_eq!(bruno_third.status(), StatusCode::SERVICE_UNAVAILABLE);
+        uploads.let_go().await;
+    }
+
+    #[sqlx::test]
+    async fn a_key_and_a_user_each_have_their_own_two_uploads(pool: PgPool) {
+        let key = integration_key(&pool).await;
+        let ana = session_cookie(&pool).await;
+        let mut uploads = HeldUploads::new(&pool);
+        uploads
+            .hold_as("/invoices", ("authorization", key.as_str()), 2)
+            .await;
+        uploads
+            .hold_as("/invoices", ("cookie", ana.as_str()), 2)
+            .await;
+
+        let key_third = send(
+            &uploads.router,
+            post_with_key("/invoices", &key, "192.0.2.77"),
+        )
+        .await;
+        let user_third = send(&uploads.router, post_as("/invoices", &ana, "192.0.2.78")).await;
+
+        assert_eq!(key_third.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(user_third.status(), StatusCode::SERVICE_UNAVAILABLE);
+        uploads.let_go().await;
+    }
+
+    #[sqlx::test]
+    async fn a_user_at_two_uploads_who_is_told_busy_keeps_the_whole_certificate_budget(
+        pool: PgPool,
+    ) {
+        let ana = session_cookie(&pool).await;
+        let mut uploads = HeldUploads::new(&pool);
+        uploads
+            .hold_as("/invoices", ("cookie", ana.as_str()), 2)
+            .await;
+        for attempt in 0..8 {
+            let ip = format!("203.0.113.{attempt}");
+            let busy = send(
+                &uploads.router,
+                post_as("/fiscal-profile/certificate", &ana, &ip),
+            )
+            .await;
+            assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE, "{attempt}");
+        }
+        uploads.release.add_permits(64);
+        for holder in uploads.holders.drain(..) {
+            assert_eq!(holder.await.unwrap(), StatusCode::OK);
+        }
+
+        for attempt in 0..5 {
+            let ip = format!("203.0.113.{}", 50 + attempt);
+            let done = send(
+                &uploads.router,
+                post_as("/fiscal-profile/certificate", &ana, &ip),
+            )
+            .await;
+            assert_eq!(done.status(), StatusCode::OK, "{attempt}");
+        }
+        let sixth = send(
+            &uploads.router,
+            post_as("/fiscal-profile/certificate", &ana, "203.0.113.99"),
+        )
+        .await;
+        assert_eq!(sixth.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[sqlx::test]
+    async fn busy_uploads_do_not_spend_the_users_certificate_budget(pool: PgPool) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let release = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+        let entered = std::sync::Arc::new(AtomicUsize::new(0));
+        let held = {
+            let (release, entered) = (
+                std::sync::Arc::clone(&release),
+                std::sync::Arc::clone(&entered),
+            );
+            move || {
+                let (release, entered) = (
+                    std::sync::Arc::clone(&release),
+                    std::sync::Arc::clone(&entered),
+                );
+                async move {
+                    entered.fetch_add(1, Ordering::SeqCst);
+                    release.acquire().await.unwrap().forget();
+                    "ok"
+                }
+            }
+        };
+        let router = apply(
+            Router::new().route("/fiscal-profile/certificate", post(held)),
+            &config(),
+            &pool,
+        );
+        let cookie = session_cookie(&pool).await;
+        let upload = || post_as("/fiscal-profile/certificate", &cookie, "203.0.113.7");
+        let holding = [
+            tokio::spawn(router.clone().oneshot(upload())),
+            tokio::spawn(router.clone().oneshot(upload())),
+        ];
+        for _ in 0..1000 {
+            if entered.load(Ordering::SeqCst) == 2 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert_eq!(entered.load(Ordering::SeqCst), 2);
+
+        for _ in 0..6 {
+            let busy = send(&router, upload()).await;
+            assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(body_of(busy).await["error"]["code"], "busy");
+        }
+        release.add_permits(3);
+        for upload in holding {
+            assert_eq!(upload.await.unwrap().unwrap().status(), StatusCode::OK);
+        }
+        let after_the_slots_free = send(&router, upload()).await;
+
+        assert_eq!(after_the_slots_free.status(), StatusCode::OK);
     }
 
     #[sqlx::test]

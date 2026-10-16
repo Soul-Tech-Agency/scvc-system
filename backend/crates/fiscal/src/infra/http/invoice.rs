@@ -353,6 +353,9 @@ pub async fn attach(
     actor: Actor,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Response {
+    if let Err(error) = actor.require("invoice:create") {
+        return error.into_response();
+    }
     let Ok(multipart) = multipart else {
         return bad_request();
     };
