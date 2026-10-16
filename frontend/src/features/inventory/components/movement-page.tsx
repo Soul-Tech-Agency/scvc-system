@@ -49,6 +49,7 @@ import { isBetweenCompanies, movementTitle, primaryLine } from "../lib/movement-
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { MovementBadges } from "./movement-kind-badge";
 import { OriginText, originHref, useOriginLinks } from "./origin-text";
+import { SettledTitleWarning } from "./settled-title-warning";
 import { TextLink } from "./text-link";
 
 const LIST_PATH = "/estoque/movimentos";
@@ -392,6 +393,7 @@ function MovementDetail({ id }: { id: string }) {
           movementId={data.id}
           record={dialogRecord}
           productName={main?.product_name ?? null}
+          notice={<SettledTitleWarning movement={data} record={dialogRecord} />}
           onReversed={(next) => {
             queryClient.setQueryData(movementKeys.detail(data.id), next);
             setReversed(true);

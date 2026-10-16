@@ -1,11 +1,3 @@
-import { GRAMS_PER_KG, MILLILITERS_PER_LITER, type ProductUnit } from "@/lib/units";
-
-const SMALLEST_PER_UNIT: Readonly<Record<ProductUnit, number>> = {
-  kilogram: GRAMS_PER_KG,
-  liter: MILLILITERS_PER_LITER,
-  unit: 1,
-};
-
 const ZERO = BigInt(0);
 const ONE = BigInt(1);
 const TWO = BigInt(2);
@@ -21,22 +13,6 @@ function divideHalfUp(numerator: bigint, denominator: bigint): bigint {
 
 function isPositiveInteger(value: number | null | undefined): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-}
-
-export function costPerUnit(
-  costCents: number | null | undefined,
-  quantity: number | null | undefined,
-  unit: ProductUnit,
-): number | null {
-  if (typeof costCents !== "number" || !Number.isSafeInteger(costCents) || costCents < 0) {
-    return null;
-  }
-  if (!isPositiveInteger(quantity)) return null;
-  const perUnit = divideHalfUp(
-    BigInt(costCents) * BigInt(SMALLEST_PER_UNIT[unit]),
-    BigInt(quantity),
-  );
-  return Number(perUnit);
 }
 
 export function estimatedCost(

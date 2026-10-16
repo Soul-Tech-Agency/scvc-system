@@ -3,6 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, CircleAlert, Info } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useEffect, useId, useRef, useState, type MouseEvent, type Ref } from "react";
@@ -20,11 +21,11 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
 import { QuantityInput } from "@/components/shared/quantity-input";
+import { TimeInput } from "@/components/shared/time-input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -44,15 +45,22 @@ import { fetchHarvest, harvestKeys } from "@/lib/records/harvests";
 import { fetchPartner, partnerKeys } from "@/lib/records/partners";
 import { fetchProduct, productKeys } from "@/lib/records/products";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
-import { formatQuantity, isProductUnit, productUnitSymbol, type QuantityUnit } from "@/lib/units";
+import {
+  costPerUnit,
+  formatQuantity,
+  isProductUnit,
+  productUnitSymbol,
+  type QuantityUnit,
+} from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
+import { useWithdrawalMarkup } from "../api/finance";
 import { useRegisterMovement } from "../api/movements";
 import { balanceIn } from "../api/stock-balances";
 import { COMPANY_STOCK_LABEL, WITHOUT_HARVEST_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
-import { costPerUnit, estimatedCost } from "../lib/stock-math";
+import { estimatedCost } from "../lib/stock-math";
 import { COMPANY_OWNER, WITHOUT_HARVEST, harvestIdOf } from "../lib/stock-params";
 import { useFocusAfterSubmit } from "../lib/use-focus-after-submit";
 import {
@@ -76,6 +84,7 @@ import {
 } from "./movement-form-data";
 import { MOVEMENT_KIND_ICONS } from "./movement-kind-badge";
 import { RadioField } from "./radio-field";
+import { LINK_CLASS } from "./text-link";
 
 const LIST_PATH = "/estoque/movimentos";
 const TRAIL = [{ label: "Movimentos", href: LIST_PATH }] as const;
@@ -139,6 +148,11 @@ const DIRECTION_TEXT = { increase: "Aumentar o saldo", decrease: "Diminuir o sal
 const NO_OTHER_COMPANY = "Você não tem outra companhia do mesmo dono.";
 const COST_HELP =
   "O valor de toda a quantidade, não o preço de uma unidade. Pode ser R$ 0,00 no saldo inicial.";
+const FINANCE_SETTINGS_PATH = "/financeiro/configuracoes";
+
+function salePriceSentence(markup: number): string {
+  return `O financeiro cobra a lousa em vigor mais ${formatMoney(markup)} por saca. Se não houver lousa em vigor, a venda espera até a lousa ser lançada.`;
+}
 
 type FormApi = UseFormReturn<MovementFormInput, unknown, MovementFormValues>;
 
@@ -149,11 +163,6 @@ const urlParsers = {
   safra: parseAsString,
   usada_na_safra: parseAsString,
 };
-
-function maskTime(text: string): string {
-  const digits = text.replace(/\D/g, "").slice(0, 4);
-  return digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits;
-}
 
 function apiErrors(transferType: TransferType | null): ApiErrorOptions<MovementFormInput> {
   const sale = transferType === "sale";
@@ -291,12 +300,30 @@ function OwnerPicker({
   );
 }
 
+function SalePriceLine({ markup }: { markup: number }) {
+  return (
+    <>
+      {salePriceSentence(markup)}{" "}
+      <Link href={FINANCE_SETTINGS_PATH} target="_blank" rel="noopener" className={LINK_CLASS}>
+        Ver as configurações <span className="sr-only">(abre em outra aba)</span>
+      </Link>
+    </>
+  );
+}
+
 function BuyerPicker({ form }: { form: FormApi }) {
+  const markup = useWithdrawalMarkup();
+  const priceLine = markup.isPending ? (
+    <span data-slot="skeleton" className="block h-4 w-48 max-w-full animate-pulse rounded-md bg-muted" />
+  ) : markup.isSuccess ? (
+    <SalePriceLine markup={markup.data} />
+  ) : undefined;
   return (
     <FormField
       control={form.control}
       name="destinationOwner"
       label="Dono"
+      note={priceLine}
       render={({ field, controlProps }) => (
         <PartnerCombobox
           {...controlProps}
@@ -620,7 +647,7 @@ function MovementForm() {
     !grain && takesOut(kind, direction) ? estimatedCost(stock.originBalance, quantity) : null;
   const perUnit =
     !grain && takesCost(kind, direction) && productUnit
-      ? costPerUnit(values.cost ?? null, quantity, productUnit)
+      ? costPerUnit(typeof values.cost === "number" ? values.cost : null, quantity, productUnit)
       : null;
   const harvestNote =
     stock.canSeeBalances && stock.balances && takesOut(kind, direction)
@@ -1046,17 +1073,16 @@ function MovementForm() {
                     name="time"
                     label="Hora"
                     render={({ field, controlProps }) => (
-                      <Input
+                      <TimeInput
                         {...controlProps}
                         aria-required={undefined}
-                        {...field}
-                        inputMode="numeric"
-                        autoComplete="off"
-                        placeholder="00:00"
-                        className="tabular-nums"
-                        onChange={(event) => {
+                        ref={field.ref}
+                        name={field.name}
+                        value={field.value}
+                        onBlur={field.onBlur}
+                        onChange={(next) => {
                           form.setValue("whenChanged", true);
-                          field.onChange(maskTime(event.target.value));
+                          field.onChange(next);
                         }}
                       />
                     )}

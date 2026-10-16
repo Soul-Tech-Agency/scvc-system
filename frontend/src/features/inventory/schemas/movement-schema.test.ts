@@ -74,6 +74,14 @@ describe("movement form validation", () => {
     expect(messages({ kind: "adjustment", direction: "decrease", reason: "Contagem" })).toEqual({});
   });
 
+  it("says a total cost too large to be exact is too large, only where the cost is asked for", () => {
+    const tooLarge = { invalid: "Valor grande demais. Confira o número." };
+    expect(messages({ kind: "entry", cost: tooLarge }).cost).toBe("Valor grande demais. Confira o número.");
+    expect(movementFormSchema.safeParse(input({ kind: "entry", cost: tooLarge })).success).toBe(false);
+    expect(messages({ kind: "exit", cost: tooLarge })).toEqual({});
+    expect(valid({ kind: "exit", cost: tooLarge }).cost).toBeNull();
+  });
+
   it("asks for the direction and the reason of an adjustment, and the reason of a loss", () => {
     expect(messages({ kind: "adjustment" })).toEqual({
       direction: "Escolha se o saldo aumenta ou diminui.",

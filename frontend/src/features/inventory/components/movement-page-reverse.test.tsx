@@ -9,7 +9,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { renderPage } from "../test/helpers";
+import { renderPage, serveFinanceWithoutSettlements } from "../test/helpers";
 import { MovementPage } from "./movement-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -59,7 +59,10 @@ async function openDialog(name: string) {
 }
 
 describe("MovementPage estorno", () => {
-  beforeEach(() => resetNavigation());
+  beforeEach(() => {
+    resetNavigation();
+    serveFinanceWithoutSettlements();
+  });
 
   it("asks about a purchase with the stock sentence and the finance sentence, and starts on Cancelar", async () => {
     serveMovement(purchase);

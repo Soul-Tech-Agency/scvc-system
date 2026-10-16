@@ -18,7 +18,12 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { renderPage, serveBalances, servePartners } from "../test/helpers";
+import {
+  renderPage,
+  serveBalances,
+  serveFinanceWithoutSettlements,
+  servePartners,
+} from "../test/helpers";
 import { MovementFormPage } from "./movement-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -76,6 +81,7 @@ function serveCatalog() {
     }),
   );
   servePartners([joao]);
+  serveFinanceWithoutSettlements();
   serveBalances((query) => (query.get("product_id") === "d1" ? [dieselBalance] : grainBalances));
 }
 

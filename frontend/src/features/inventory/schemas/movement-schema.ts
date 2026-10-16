@@ -6,6 +6,7 @@ import {
   DATE_MESSAGES,
   QUANTITY_MESSAGES,
   isInvalidNumber,
+  optionalMoneySchema,
   type NumberFieldValue,
 } from "@/lib/form-schemas";
 import { TIME_ZONE } from "@/lib/formatters";
@@ -52,7 +53,7 @@ export type MovementFormInput = {
   owner: string;
   harvest: string | null;
   quantity: NumberFieldValue;
-  cost: number | null;
+  cost: NumberFieldValue;
   usedInHarvest: string | null;
   destinationCompany: string | null;
   destinationProduct: string | null;
@@ -65,10 +66,14 @@ export type MovementFormInput = {
   whenChanged: boolean;
 };
 
-export type MovementFormValues = Omit<MovementFormInput, "kind" | "product" | "quantity"> & {
+export type MovementFormValues = Omit<
+  MovementFormInput,
+  "kind" | "product" | "quantity" | "cost"
+> & {
   kind: ManualKind;
   product: string;
   quantity: number;
+  cost: number | null;
   occurredAt: string | null;
 };
 
@@ -103,6 +108,14 @@ export function needsReason(kind: ManualKind | null): boolean {
 }
 
 type Issue = [keyof MovementFormInput, string];
+
+const costSchema = optionalMoneySchema({ positive: false });
+
+function costIssue(cost: NumberFieldValue): string | null {
+  if (cost === null) return MOVEMENT_MESSAGES.cost;
+  const parsed = costSchema.safeParse(cost);
+  return parsed.success ? null : (parsed.error.issues[0]?.message ?? MOVEMENT_MESSAGES.cost);
+}
 
 function quantityIssue(quantity: NumberFieldValue): string | null {
   if (quantity === null) return QUANTITY_MESSAGES.required;
@@ -177,8 +190,9 @@ export function movementIssues(values: MovementFormInput, now: Date = new Date()
   const quantity = quantityIssue(values.quantity);
   if (quantity) issues.push(["quantity", quantity]);
   const outsideGrain = values.productCategory !== null && !grain;
-  if (takesCost(values.kind, values.direction) && outsideGrain && values.cost === null) {
-    issues.push(["cost", MOVEMENT_MESSAGES.cost]);
+  if (takesCost(values.kind, values.direction) && outsideGrain) {
+    const cost = costIssue(values.cost);
+    if (cost) issues.push(["cost", cost]);
   }
   if (values.kind === "transfer") issues.push(...transferIssues(values, grain));
   if (needsReason(values.kind) && values.reason.trim() === "") {
@@ -198,7 +212,7 @@ export const movementFormSchema = z
     owner: z.string(),
     harvest: z.string().nullable(),
     quantity: z.custom<NumberFieldValue>(() => true),
-    cost: z.number().nullable(),
+    cost: z.custom<NumberFieldValue>(() => true),
     usedInHarvest: z.string().nullable(),
     destinationCompany: z.string().nullable(),
     destinationProduct: z.string().nullable(),
@@ -222,7 +236,8 @@ export const movementFormSchema = z
     const date = values.date.trim();
     const occurredAt =
       values.whenChanged && date !== "" ? brasiliaInstant(date, values.time.trim()) : null;
-    return { ...values, kind, product, quantity, occurredAt };
+    const cost = typeof values.cost === "number" ? values.cost : null;
+    return { ...values, kind, product, quantity, cost, occurredAt };
   });
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]+/g;

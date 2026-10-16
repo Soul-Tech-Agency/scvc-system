@@ -3,10 +3,12 @@ import type { ReactElement } from "react";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import type { components } from "@/lib/api/schema";
-import { aCompany } from "@/test/factories";
+import { aCompany, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany } from "@/test/render";
+
+import { aPurchase, aSale, anInputPurchase, financeSettings } from "./finance-factories";
 
 type ProductData = components["schemas"]["ProductData"];
 type HarvestData = components["schemas"]["HarvestData"];
@@ -102,6 +104,15 @@ export function servePartners(rows: PartnerData[]): Served {
     }),
   );
   return served;
+}
+
+export function serveFinanceWithoutSettlements() {
+  server.use(
+    http.get("/finance/settings", ({ response }) => response(200).json({ data: financeSettings() })),
+    http.get("/purchases/{id}", ({ response }) => response(200).json({ data: aPurchase() })),
+    http.get("/input-purchases/{id}", ({ response }) => response(200).json({ data: anInputPurchase() })),
+    http.get("/sales", ({ response }) => response(200).json(pageOf([aSale()], 1))),
+  );
 }
 
 export function lastQuery(served: Served): URLSearchParams {

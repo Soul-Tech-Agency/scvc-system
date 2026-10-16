@@ -16,7 +16,7 @@ import {
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
-import { serveBalances, servePartners } from "./helpers";
+import { serveBalances, serveFinanceWithoutSettlements, servePartners } from "./helpers";
 
 type CompanyData = components["schemas"]["CompanyData"];
 type ProductData = components["schemas"]["ProductData"];
@@ -117,6 +117,7 @@ export function serveMovementForm({
     }),
   );
   servePartners(partners);
+  serveFinanceWithoutSettlements();
   const served = serveBalances((query) => balances(query));
   harness.balanceQueries = served.queries;
   return harness;

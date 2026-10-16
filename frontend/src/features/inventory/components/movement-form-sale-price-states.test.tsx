@@ -1,0 +1,242 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { delay, HttpResponse } from "msw";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { aCompany, errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
+
+import { financeSettings } from "../test/finance-factories";
+import { renderPage } from "../test/helpers";
+import {
+  chooseProduct,
+  quantityBox,
+  serveMovementForm,
+  type FormHarness,
+} from "../test/movement-form-harness";
+import { MovementFormPage } from "./movement-form";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 60_000 });
+configure({ asyncUtilTimeout: 8_000 });
+
+const TAIL = "Se não houver lousa em vigor, a venda espera até a lousa ser lançada.";
+
+let harness: FormHarness;
+let settingsReads: number;
+
+type Reply = { markup: number } | { status: 403 | 404 | 500 } | "network";
+
+function serveSettings(reply: Reply = { markup: 1_000 }, wait = 0) {
+  settingsReads = 0;
+  server.use(
+    http.get("/finance/settings", async () => {
+      settingsReads += 1;
+      if (wait) await delay(wait);
+      if (reply === "network") return HttpResponse.error();
+      if ("status" in reply) {
+        return HttpResponse.json(errorBody("internal", "Falha."), { status: reply.status });
+      }
+      return HttpResponse.json({
+        data: financeSettings({ withdrawal_markup_per_sack: reply.markup }),
+      });
+    }),
+  );
+}
+
+const para = () => screen.getByRole("group", { name: "Para" });
+const buyerBox = () => within(para()).getByRole("combobox", { name: "Dono" });
+
+async function openSale(options: Parameters<typeof renderPage>[1] = {}) {
+  renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer", ...options });
+  await userEvent.click(await screen.findByRole("radio", { name: "Venda" }));
+}
+
+describe("MovementFormPage, the price line of a Venda, with the markup", () => {
+  beforeEach(() => {
+    resetNavigation();
+    harness = serveMovementForm();
+  });
+
+  it.each([
+    [1_000, "R$ 10,00"],
+    [1_550, "R$ 15,50"],
+    [123_456, "R$ 1.234,56"],
+    [0, "R$ 0,00"],
+  ])("writes %i cents as %s", async (markup, shown) => {
+    serveSettings({ markup });
+    await openSale();
+
+    const line = await within(para()).findByText(/O financeiro cobra/);
+
+    expect(line).toHaveTextContent(`O financeiro cobra a lousa em vigor mais ${shown} por saca. ${TAIL}`);
+  });
+
+  it("puts the link to the finance settings right after the sentence", async () => {
+    serveSettings();
+    await openSale();
+
+    const line = await within(para()).findByText(/O financeiro cobra/);
+
+    const link = within(line).getByRole("link", { name: "Ver as configurações (abre em outra aba)" });
+    expect(link).toHaveAttribute("href", "/financeiro/configuracoes");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(line.textContent?.endsWith("Ver as configurações (abre em outra aba)")).toBe(true);
+  });
+});
+
+describe("MovementFormPage, the price line of a Venda, only in a Venda", () => {
+  beforeEach(() => {
+    resetNavigation();
+    harness = serveMovementForm();
+  });
+
+  it.each([
+    ["entry", "Entrada"],
+    ["exit", "Saída"],
+    ["adjustment", "Ajuste"],
+    ["loss", "Perda"],
+  ])("makes no read and draws no line for %s", async (kind) => {
+    serveSettings();
+    renderPage(<MovementFormPage />, { searchParams: `?tipo=${kind}` });
+
+    expect(await screen.findByRole("combobox", { name: "Produto" })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    expect(settingsReads).toBe(0);
+    expect(screen.queryByText(/O financeiro cobra/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Ver as configurações (abre em outra aba)" })).toBeNull();
+  });
+
+  it("makes no read and draws no line for a transfer to another company", async () => {
+    harness = serveMovementForm({
+      companies: [aCompany(), aCompany({ id: "c2", name: "Cerealista Filial", document: "11222333000262" })],
+    });
+    serveSettings();
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer" });
+
+    await userEvent.click(await screen.findByRole("radio", { name: "Para outra companhia" }));
+    expect(await screen.findByRole("combobox", { name: "Companhia de destino" })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    expect(settingsReads).toBe(0);
+    expect(screen.queryByText(/O financeiro cobra/)).toBeNull();
+  });
+
+  it("draws the line only while Venda is the chosen type of transfer", async () => {
+    serveSettings();
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer" });
+
+    await userEvent.click(await screen.findByRole("radio", { name: "Correção de dono ou safra" }));
+    expect(screen.queryByText(/O financeiro cobra/)).toBeNull();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Venda" }));
+    expect(await screen.findByText(/O financeiro cobra/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Correção de dono ou safra" }));
+    await waitFor(() => expect(screen.queryByText(/O financeiro cobra/)).toBeNull());
+    expect(screen.queryByRole("link", { name: "Ver as configurações (abre em outra aba)" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Venda" }));
+    expect(await screen.findByText(/O financeiro cobra/)).toBeInTheDocument();
+  });
+});
+
+describe("MovementFormPage, the price line of a Venda, when the read fails", () => {
+  beforeEach(() => {
+    resetNavigation();
+    harness = serveMovementForm();
+  });
+
+  it.each<[string, Reply]>([
+    ["403", { status: 403 }],
+    ["404", { status: 404 }],
+    ["500", { status: 500 }],
+    ["a network failure", "network"],
+  ])("draws no line, no skeleton, and no description after %s, and the sale registers", async (_name, reply) => {
+    serveSettings(reply);
+    await openSale();
+    await waitFor(() => expect(settingsReads).toBe(1));
+
+    await chooseProduct(/^Diesel S10/);
+    await userEvent.type(quantityBox(), "50");
+    await userEvent.click(buyerBox());
+    await userEvent.click(await screen.findByRole("option", { name: /João da Silva/ }));
+
+    expect(screen.queryByText(/O financeiro cobra/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Ver as configurações (abre em outra aba)" })).toBeNull();
+    expect(para().querySelector('[data-slot="skeleton"]')).toBeNull();
+    expect(buyerBox()).not.toHaveAttribute("aria-describedby");
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
+    await waitFor(() => expect(harness.sent).toHaveLength(1));
+  });
+
+  it("replaces the skeleton with nothing when a slow read finally fails", async () => {
+    serveSettings({ status: 500 }, 250);
+    await openSale();
+
+    expect(para().querySelector('[data-slot="skeleton"]')).not.toBeNull();
+    await waitFor(() => expect(para().querySelector('[data-slot="skeleton"]')).toBeNull());
+    expect(screen.queryByText(/O financeiro cobra/)).toBeNull();
+    expect(buyerBox()).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("does not guess an amount while the read is pending", async () => {
+    serveSettings({ markup: 1_000 }, 300);
+    await openSale();
+
+    expect(screen.queryByText(/O financeiro cobra/)).toBeNull();
+    expect(para()).not.toHaveTextContent("R$");
+    expect(await within(para()).findByText(/O financeiro cobra/)).toBeInTheDocument();
+  });
+});
+
+describe("MovementFormPage, the price line of a Venda, and the buyer field", () => {
+  beforeEach(() => {
+    resetNavigation();
+    harness = serveMovementForm();
+  });
+
+  it("describes the buyer by its error and by the price line together", async () => {
+    serveSettings({ markup: 1_500 });
+    await openSale();
+    await within(para()).findByText(/O financeiro cobra/);
+    await chooseProduct(/^Diesel S10/);
+    await userEvent.type(quantityBox(), "50");
+
+    await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
+
+    expect(await screen.findByText("Escolha o parceiro que comprou.")).toBeInTheDocument();
+    expect(buyerBox()).toHaveAttribute("aria-invalid", "true");
+    expect(buyerBox()).toHaveAccessibleDescription(
+      /Escolha o parceiro que comprou\..*O financeiro cobra a lousa em vigor mais R\$\s15,00 por saca\./,
+    );
+  });
+
+  it("makes the link reachable with Tab right after the buyer", async () => {
+    serveSettings();
+    await openSale();
+    await within(para()).findByText(/O financeiro cobra/);
+
+    buyerBox().focus();
+    await userEvent.tab();
+
+    expect(screen.getByRole("link", { name: "Ver as configurações (abre em outra aba)" })).toHaveFocus();
+  });
+
+  it("keeps the price line when no partner can be listed", async () => {
+    serveSettings();
+    await openSale({
+      membership: restrictedTo("movement:create", "product:read", "stock_balance:read"),
+    });
+
+    expect(await within(para()).findByText(/O financeiro cobra/)).toBeInTheDocument();
+    expect(within(para()).getByText("Você não tem permissão para ver os parceiros.")).toBeInTheDocument();
+  });
+});
