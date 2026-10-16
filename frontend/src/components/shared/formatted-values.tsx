@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 
 import {
   EMPTY_VALUE,
-  TOO_LARGE_VALUE_TEXT,
   formatDate,
   formatDateTime,
   formatDateTimeSeconds,
@@ -12,6 +11,13 @@ import {
   isBeyondSafeInteger,
 } from "@/lib/formatters";
 import { maskDocument, maskPhone } from "@/lib/masks";
+import { formatFileSize } from "@/lib/files";
+import { maskNcm } from "@/lib/fiscal-formats";
+import {
+  TooLargeValue,
+  moneyTooLargeExplanation,
+  quantityTooLargeExplanation,
+} from "@/components/shared/too-large-value";
 import {
   formatQuantity,
   isQuantityTooLarge,
@@ -38,14 +44,6 @@ export function EmptyValue({
   );
 }
 
-export function TooLargeValue({ value, className }: { value: number; className?: string }) {
-  return (
-    <span title={String(value)} className={className}>
-      {TOO_LARGE_VALUE_TEXT}
-    </span>
-  );
-}
-
 export type MoneyProps = {
   value: number | null | undefined;
   per?: string;
@@ -55,7 +53,9 @@ export type MoneyProps = {
 
 export function Money({ value, per, emptyText, className }: MoneyProps) {
   if (value == null) return <EmptyValue hiddenText={emptyText} className={className} />;
-  if (isBeyondSafeInteger(value)) return <TooLargeValue value={value} className={className} />;
+  if (isBeyondSafeInteger(value)) {
+    return <TooLargeValue explanation={moneyTooLargeExplanation(value)} className={className} />;
+  }
   const text = formatMoney(value);
   return (
     <span className={cn("tabular-nums", value < 0 && "text-destructive", className)}>
@@ -107,7 +107,12 @@ export function Quantity({
 }: QuantityProps) {
   if (value == null) return <EmptyValue hiddenText={emptyText} className={className} />;
   if (isQuantityTooLarge(value, { base })) {
-    return <TooLargeValue value={value} className={className} />;
+    return (
+      <TooLargeValue
+        explanation={quantityTooLargeExplanation(value, unit, base)}
+        className={className}
+      />
+    );
   }
   const main = quantityText(value, unit, base, signed, abbr);
   if (!also) return <span className={cn("tabular-nums", className)}>{main}</span>;
@@ -167,4 +172,22 @@ export function Document({ value, emptyText, className }: TextValueProps) {
 export function Phone({ value, emptyText, className }: TextValueProps) {
   if (!value) return <EmptyValue hiddenText={emptyText} className={className} />;
   return <span className={cn("tabular-nums", className)}>{maskPhone(value)}</span>;
+}
+
+export function Ncm({ value, emptyText, className }: TextValueProps) {
+  if (!value) return <EmptyValue hiddenText={emptyText} className={className} />;
+  return <span className={cn("tabular-nums", className)}>{maskNcm(value)}</span>;
+}
+
+export function FileSize({
+  bytes,
+  emptyText,
+  className,
+}: {
+  bytes: number | null | undefined;
+  emptyText?: string;
+  className?: string;
+}) {
+  if (bytes == null) return <EmptyValue hiddenText={emptyText} className={className} />;
+  return <span className={cn("tabular-nums", className)}>{formatFileSize(bytes)}</span>;
 }

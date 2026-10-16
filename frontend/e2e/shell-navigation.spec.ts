@@ -1,0 +1,216 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { aCompany, pageOf } from "@/test/factories";
+
+import { wcagViolations } from "./support/axe";
+import { waitForHydration } from "./support/hydration";
+import { mockApi, signedIn, storeActiveCompany } from "./support/mock-api";
+
+type Group = { name: string; links: { text: string; href: string }[] };
+
+const merchantOwner = aCompany({ id: "k1", name: "Cerealista Dona", kind: "grain_merchant" });
+const farmOwner = aCompany({
+  id: "k2",
+  name: "Fazenda Dona",
+  kind: "farm",
+  document: "52998224725",
+});
+
+function restricted(id: string, kind: "farm" | "grain_merchant", permissions: string[]) {
+  return aCompany({
+    id,
+    name: kind === "farm" ? "Fazenda Restrita" : "Cerealista Restrita",
+    kind,
+    document: kind === "farm" ? "52998224725" : "11222333000181",
+    membership: { member_id: `m-${id}`, role: "restricted", permissions },
+  });
+}
+
+async function openMenu(page: Page) {
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page.getByRole("button", { name: "Abrir ou fechar o menu" }).click();
+  }
+  await expect(page.getByRole("navigation", { name: "Menu principal" })).toBeVisible();
+}
+
+async function groupsOf(page: Page): Promise<Group[]> {
+  return page.locator('nav[aria-label="Menu principal"] ul[aria-labelledby]').evaluateAll((lists) =>
+    lists.map((list) => ({
+      name: document.getElementById(list.getAttribute("aria-labelledby") ?? "")?.textContent?.trim() ?? "",
+      links: [...list.querySelectorAll("a")].map((link) => ({
+        text: link.textContent?.trim() ?? "",
+        href: link.getAttribute("href") ?? "",
+      })),
+    })),
+  );
+}
+
+async function enter(page: Page, company: ReturnType<typeof aCompany>, path: string) {
+  await storeActiveCompany(page, company.id);
+  await mockApi(page, signedIn({ companies: [company] }));
+  await page.goto(path);
+  await waitForHydration(page);
+}
+
+const names = (groups: Group[]) => groups.map((group) => group.name);
+const texts = (groups: Group[], name: string) =>
+  groups.find((group) => group.name === name)?.links.map((link) => link.text) ?? [];
+
+test.describe("Menu and home by kind of company and permission", () => {
+  test("gives a grain merchant owner every group, with Balança first, and starts at the tickets", async ({
+    page,
+  }) => {
+    await enter(page, merchantOwner, "/");
+    await expect(page).toHaveURL(/\/balanca\/tickets$/);
+
+    await openMenu(page);
+    const groups = await groupsOf(page);
+    expect(names(groups)).toEqual([
+      "Balança",
+      "Estoque",
+      "Comercial",
+      "Financeiro",
+      "Fiscal",
+      "Cadastros",
+      "Companhia",
+      "Auditoria",
+    ]);
+    expect(texts(groups, "Balança")).toEqual(["Tickets", "Códigos da balança", "Balanças"]);
+    expect(texts(groups, "Fiscal")).toContain("Perfil fiscal");
+    expect(texts(groups, "Financeiro")).toEqual([
+      "Contas a pagar",
+      "Contas a receber",
+      "Contas e caixa",
+      "Lançamentos",
+      "Compras de insumos",
+      "Fretes",
+      "Categorias",
+      "Resumo por categoria",
+      "Configurações",
+    ]);
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("hides the weighing group from a farm, starts at the balances, and keeps the other modules", async ({
+    page,
+  }) => {
+    await enter(page, farmOwner, "/");
+    await expect(page).toHaveURL(/\/estoque\/saldos$/);
+
+    await openMenu(page);
+    const groups = await groupsOf(page);
+    expect(names(groups)).toEqual([
+      "Estoque",
+      "Comercial",
+      "Financeiro",
+      "Fiscal",
+      "Cadastros",
+      "Companhia",
+      "Auditoria",
+    ]);
+    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Lousa", "Compras de grão", "Vendas", "Retiradas"]);
+  });
+
+  test("tells a farm that the weighing pages are not available, by the address too, and leads it home", async ({
+    page,
+  }) => {
+    await enter(page, farmOwner, "/balanca/tickets");
+
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Esta área não existe para a sua companhia" }),
+    ).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+    await page.goto("/balanca/balancas/nova");
+    await waitForHydration(page);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Esta área não existe para a sua companhia" }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Cadastrar balança" })).toHaveCount(0);
+
+    await page.getByRole("link", { name: "Voltar ao início" }).click();
+    await expect(page).toHaveURL(/\/estoque\/saldos$/);
+  });
+
+  test("changes the menu and the page when the person switches from a grain merchant to a farm", async ({
+    page,
+  }) => {
+    await storeActiveCompany(page, merchantOwner.id);
+    await mockApi(page, {
+      ...signedIn({ companies: [merchantOwner, farmOwner] }),
+      "GET /tickets": () => ({ status: 200, body: pageOf([], 20) }),
+    });
+    await page.goto("/balanca/tickets");
+    await waitForHydration(page);
+    await expect(page.getByRole("heading", { level: 1, name: "Tickets" })).toBeVisible();
+
+    await page.locator("header").getByRole("button", { name: /Cerealista Dona/ }).click();
+    await page.getByRole("button", { name: /^Fazenda Dona/ }).click();
+
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Esta área não existe para a sua companhia" }),
+    ).toBeVisible();
+    await openMenu(page);
+    expect(names(await groupsOf(page))).not.toContain("Balança");
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("shows a restricted person only the groups the permissions open, and starts at the first one", async ({
+    page,
+  }) => {
+    const company = restricted("k3", "farm", ["contract:read", "sale:read"]);
+    await enter(page, company, "/");
+    await expect(page).toHaveURL(/\/comercial\/contratos$/);
+
+    await openMenu(page);
+    const groups = await groupsOf(page);
+    expect(names(groups)).toEqual(["Comercial", "Financeiro", "Companhia"]);
+    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Vendas"]);
+    expect(texts(groups, "Financeiro")).toEqual(["Configurações"]);
+    expect(texts(groups, "Companhia")).toEqual(["Dados da companhia"]);
+  });
+
+  test("opens the finance settings to someone who can read withdrawals only", async ({ page }) => {
+    const company = restricted("k4", "grain_merchant", ["withdrawal:read", "scale:read"]);
+    await enter(page, company, "/");
+    await expect(page).toHaveURL(/\/balanca\/balancas$/);
+
+    await openMenu(page);
+    const groups = await groupsOf(page);
+    expect(names(groups)).toEqual(["Balança", "Comercial", "Financeiro", "Companhia"]);
+    expect(texts(groups, "Balança")).toEqual(["Balanças"]);
+    expect(texts(groups, "Financeiro")).toEqual(["Configurações"]);
+  });
+
+  test("keeps the fiscal profile for owners and offers the fiscal pages by their own permissions", async ({
+    page,
+  }) => {
+    const company = restricted("k5", "farm", ["invoice:read", "tax_rule:read", "partner_tax_profile:read"]);
+    await enter(page, company, "/");
+    await expect(page).toHaveURL(/\/fiscal\/notas$/);
+
+    await openMenu(page);
+    const groups = await groupsOf(page);
+    expect(texts(groups, "Fiscal")).toEqual(["Notas", "Regras fiscais", "Perfis de cliente"]);
+    expect(texts(groups, "Fiscal")).not.toContain("Perfil fiscal");
+  });
+
+  test("starts at the company data when nothing else is allowed", async ({ page }) => {
+    const company = restricted("k6", "grain_merchant", []);
+    await enter(page, company, "/");
+    await expect(page).toHaveURL(/\/companhia$/);
+
+    await openMenu(page);
+    expect(names(await groupsOf(page))).toEqual(["Companhia"]);
+  });
+
+  test("marks the module of the open page in the menu and leaves the other modules unmarked", async ({
+    page,
+  }) => {
+    test.skip((page.viewportSize()?.width ?? 1280) < 768, "the menu is a sheet on a phone");
+    await enter(page, merchantOwner, "/financeiro/contas-a-pagar");
+
+    const current = page.getByRole("navigation", { name: "Menu principal" }).locator('a[aria-current="page"]');
+    await expect(current).toHaveCount(1);
+    await expect(current).toHaveAttribute("href", "/financeiro/contas-a-pagar");
+  });
+});

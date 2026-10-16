@@ -1,0 +1,406 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CircleAlert, TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import { useId, useState, type ReactNode } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+
+import { FieldLabelText } from "@/components/shared/form-field";
+import { useInvoiceRefusalFix } from "@/components/shared/invoice-refusal-fix";
+import { PendingButton } from "@/components/shared/pending-button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/textarea";
+import { useIsOwner } from "@/lib/account/active-company-context";
+import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
+import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
+import { notify } from "@/lib/notify";
+import {
+  FISCAL_PROFILE_STALE_TIME,
+  fetchFiscalProfile,
+  fiscalProfileKeys,
+} from "@/lib/records/fiscal-profile";
+import { invoiceKeys, issueInvoice, issueStatusOf, type Invoice } from "@/lib/records/invoices";
+import { useReturnFocus } from "@/lib/use-return-focus";
+
+export const ISSUE_TEXTS = {
+  title: "Emitir nota fiscal",
+  field: "Informações adicionais",
+  helper: "Saem no corpo da nota, junto com o texto legal da regra fiscal.",
+  plates: "A placa do caminhão ainda não vai na nota.",
+  rule: "O sistema escolhe a regra fiscal pelo tipo do cliente e pelo destino da venda. Você não precisa escolher.",
+  homologation: "Ambiente de homologação: a nota é de teste e não tem valor fiscal.",
+  submit: "Emitir nota",
+  pending: "Enviando para a SEFAZ…",
+  sending: "Enviando a nota para a SEFAZ.",
+  cancel: "Cancelar",
+  authorizedToast: "Nota autorizada.",
+  processingToast: "Nota enviada. Aguardando a SEFAZ.",
+  unknown: "Não sabemos se a nota foi enviada. Confira as notas desta venda antes de tentar de novo.",
+  checkNotes: "Conferir as notas",
+  retry: "Tente de novo.",
+  close: "Fechar",
+  seeNote: "Ver nota",
+} as const;
+
+export const ADDITIONAL_INFO_MAX_LENGTH = 5_000;
+
+const issueInvoiceSchema = z.object({ additional_info: z.string() });
+
+type IssueInvoiceValues = z.infer<typeof issueInvoiceSchema>;
+
+export type IssueInvoiceSale = {
+  id: string;
+  buyerId: string | null;
+  buyerName: string | null;
+  productName: string | null;
+  quantityText: string;
+  fromTicket: boolean;
+};
+
+type Refusal = { message: string; extra: ReactNode };
+
+type Result = { invoice: Invoice; status: "rejected" | "denied" };
+
+function describeSale(sale: IssueInvoiceSale): string {
+  const product = sale.productName ? ` de ${sale.productName}` : "";
+  const buyer = sale.buyerName ? ` para ${sale.buyerName}` : "";
+  return `Venda de ${sale.quantityText}${product}${buyer}.`;
+}
+
+function latestAnswer(invoice: Invoice): string | null {
+  const answers = invoice.issue?.answers ?? [];
+  const last = answers[answers.length - 1];
+  return last ? `${last.code} · ${last.message}` : null;
+}
+
+function ResultView({
+  result,
+  onClose,
+}: {
+  result: Result;
+  onClose: () => void;
+}) {
+  const { invoice, status } = result;
+  const answer = latestAnswer(invoice);
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle tabIndex={-1} data-result-title="" className="outline-none">
+          {status === "denied" ? "A SEFAZ denegou a nota" : "A SEFAZ rejeitou a nota"}
+        </DialogTitle>
+        <DialogDescription>{`A nota ${invoice.number} foi criada, mas não foi autorizada.`}</DialogDescription>
+      </DialogHeader>
+      {answer ? <p className="font-medium">{answer}</p> : null}
+      <p>
+        {status === "denied"
+          ? `Esta nota não pode ser enviada de novo, e o número ${invoice.number} não volta. Fale com o seu contador.`
+          : `O número ${invoice.number} continua reservado para esta nota. Corrija o que a SEFAZ apontou e reenvie.`}
+      </p>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11">
+          {ISSUE_TEXTS.close}
+        </Button>
+        <Button asChild className="max-sm:h-11">
+          <Link href={`/fiscal/notas/${invoice.id}`}>{ISSUE_TEXTS.seeNote}</Link>
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+export type IssueInvoiceDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  sale: IssueInvoiceSale;
+  onIssued: (invoice: Invoice) => void;
+  onCheckNotes: () => void;
+  onSaleOutdated: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
+};
+
+export function IssueInvoiceDialog({
+  open,
+  onOpenChange,
+  sale,
+  onIssued,
+  onCheckNotes,
+  onSaleOutdated,
+  onCloseAutoFocus,
+}: IssueInvoiceDialogProps) {
+  const queryClient = useQueryClient();
+  const isOwner = useIsOwner();
+  const refusalFix = useInvoiceRefusalFix({ id: sale.buyerId, name: sale.buyerName });
+  const fieldId = useId();
+  const helperId = `${fieldId}-helper`;
+  const platesId = `${fieldId}-plates`;
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
+  const [wasOpen, setWasOpen] = useState(open);
+  const returnFocus = useReturnFocus(onCloseAutoFocus);
+  const form = useForm<IssueInvoiceValues>({
+    resolver: zodResolver(issueInvoiceSchema),
+    defaultValues: { additional_info: "" },
+  });
+  const additionalInfo = form.register("additional_info");
+
+  const profile = useQuery({
+    queryKey: fiscalProfileKeys.detail(),
+    queryFn: ({ signal }) => fetchFiscalProfile({ signal }),
+    staleTime: FISCAL_PROFILE_STALE_TIME,
+    retry: false,
+    enabled: open && isOwner,
+  });
+
+  const issue = useMutation({
+    mutationFn: (additional: string) =>
+      issueInvoice({ sale_id: sale.id, additional_info: additional.trim() === "" ? null : additional }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: invoiceKeys.all }),
+  });
+
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setRefusal(null);
+      setResult(null);
+      form.reset({ additional_info: "" });
+    }
+  }
+
+  const sending = issue.isPending;
+
+  const changeOpen = (next: boolean) => {
+    if (sending) return;
+    onOpenChange(next);
+  };
+
+  const closeAnd = (action: () => void) => {
+    action();
+    onOpenChange(false);
+  };
+
+  const refusalFor = (code: string, message: string): Refusal => {
+    switch (code) {
+      case "sale_not_priced":
+        return {
+          message,
+          extra: (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="text-foreground max-sm:h-11"
+              onClick={() => closeAnd(onSaleOutdated)}
+            >
+              Atualizar a venda
+            </Button>
+          ),
+        };
+      case "sale_already_invoiced":
+        return {
+          message,
+          extra: (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="text-foreground max-sm:h-11"
+              onClick={() => closeAnd(onCheckNotes)}
+            >
+              Ver a nota
+            </Button>
+          ),
+        };
+      default:
+        return { message, extra: refusalFix(code, message) };
+    }
+  };
+
+  const submit = form.handleSubmit(async ({ additional_info }) => {
+    if (sending) return;
+    setRefusal(null);
+    try {
+      const invoice = await issue.mutateAsync(additional_info);
+      const status = issueStatusOf(invoice);
+      if (status === "rejected" || status === "denied") {
+        setResult({ invoice, status });
+        onIssued(invoice);
+        window.setTimeout(() => {
+          document.querySelector<HTMLElement>("[data-result-title]")?.focus();
+        }, 0);
+        return;
+      }
+      notify.success(status === "authorized" ? ISSUE_TEXTS.authorizedToast : ISSUE_TEXTS.processingToast);
+      onIssued(invoice);
+      onOpenChange(false);
+    } catch (error) {
+      if (isHandledByTheShell(error)) return;
+      if (!isApiError(error)) {
+        notify.error(errorMessage(error));
+        return;
+      }
+      if (error.status === 0 || error.status === 502 || error.status === 503 || error.status === 504) {
+        setRefusal({
+          message: ISSUE_TEXTS.unknown,
+          extra: (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="text-foreground max-sm:h-11"
+              onClick={() => closeAnd(onCheckNotes)}
+            >
+              {ISSUE_TEXTS.checkNotes}
+            </Button>
+          ),
+        });
+        return;
+      }
+      if (error.status === 403) {
+        notify.error(error.message);
+        refreshPermissionsOnForbidden(queryClient, error);
+        onOpenChange(false);
+        return;
+      }
+      if (error.status === 404) {
+        setRefusal({
+          message: error.message,
+          extra: (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="text-foreground max-sm:h-11"
+              onClick={() => closeAnd(onCheckNotes)}
+            >
+              {ISSUE_TEXTS.checkNotes}
+            </Button>
+          ),
+        });
+        return;
+      }
+      if (error.status === 409 && error.code === "conflict") {
+        setRefusal({ message: error.message, extra: <p>{ISSUE_TEXTS.retry}</p> });
+        return;
+      }
+      if (error.status === 422) {
+        setRefusal(refusalFor(error.code, error.message));
+        if (error.code === "nfe_not_buildable" && error.message.includes("informações adicionais")) {
+          form.setFocus("additional_info");
+        }
+        return;
+      }
+      notify.error(error.message);
+    }
+  });
+
+  const homologation = isOwner && profile.data?.environment === "homologation";
+  const describedBy = [helperId, sale.fromTicket ? platesId : null].filter(Boolean).join(" ");
+
+  return (
+    <Dialog open={open} onOpenChange={changeOpen}>
+      <DialogContent
+        showCloseButton={!sending}
+        className="sm:max-w-lg"
+        onEscapeKeyDown={(event) => {
+          if (sending) event.preventDefault();
+        }}
+        onInteractOutside={(event) => {
+          if (sending) event.preventDefault();
+        }}
+        onOpenAutoFocus={(event) => {
+          returnFocus.onOpenAutoFocus();
+          event.preventDefault();
+          form.setFocus("additional_info");
+        }}
+        onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+      >
+        {result ? (
+          <ResultView result={result} onClose={() => onOpenChange(false)} />
+        ) : (
+          <form
+            noValidate
+            onSubmit={(event) => void submit(event)}
+            className="flex flex-col gap-6"
+          >
+            <DialogHeader>
+              <DialogTitle>{ISSUE_TEXTS.title}</DialogTitle>
+              <DialogDescription>{describeSale(sale)}</DialogDescription>
+            </DialogHeader>
+            {refusal ? (
+              <Alert variant="destructive" role="alert">
+                <CircleAlert aria-hidden="true" />
+                <AlertDescription className="flex flex-col items-start gap-2">
+                  <p>{refusal.message}</p>
+                  {refusal.extra}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            {homologation ? (
+              <Alert variant="warning" role="status">
+                <TriangleAlert aria-hidden="true" />
+                <AlertDescription>{ISSUE_TEXTS.homologation}</AlertDescription>
+              </Alert>
+            ) : null}
+            <fieldset disabled={sending} className="flex flex-col gap-4">
+              <Field>
+                <FieldLabel htmlFor={fieldId}>
+                  <FieldLabelText label={ISSUE_TEXTS.field} optional />
+                </FieldLabel>
+                <Textarea
+                  {...additionalInfo}
+                  id={fieldId}
+                  rows={3}
+                  autoComplete="off"
+                  maxLength={ADDITIONAL_INFO_MAX_LENGTH}
+                  aria-describedby={describedBy}
+                />
+                <FieldDescription id={helperId}>{ISSUE_TEXTS.helper}</FieldDescription>
+                {sale.fromTicket ? (
+                  <p id={platesId} className="text-sm text-muted-foreground">
+                    {ISSUE_TEXTS.plates}
+                  </p>
+                ) : null}
+              </Field>
+              <p className="text-sm text-muted-foreground">{ISSUE_TEXTS.rule}</p>
+            </fieldset>
+            <p aria-live="polite" className="sr-only">
+              {sending ? ISSUE_TEXTS.sending : ""}
+            </p>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={sending}
+                onClick={() => onOpenChange(false)}
+                className="max-sm:h-11"
+              >
+                {ISSUE_TEXTS.cancel}
+              </Button>
+              <PendingButton
+                type="submit"
+                pending={sending}
+                pendingLabel={ISSUE_TEXTS.pending}
+                className="max-sm:h-11"
+              >
+                {ISSUE_TEXTS.submit}
+              </PendingButton>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

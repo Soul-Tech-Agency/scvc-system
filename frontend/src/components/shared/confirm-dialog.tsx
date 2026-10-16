@@ -38,6 +38,7 @@ export type ConfirmDialogProps = {
   variant?: "destructive" | "default";
   confirmText?: string;
   confirmTextLabel?: string;
+  ignoreAccents?: boolean;
   onConfirm: () => unknown;
   codes?: readonly string[];
   codeHints?: Partial<Record<string, ReactNode>>;
@@ -47,8 +48,9 @@ export type ConfirmDialogProps = {
   onCloseAutoFocus?: (event: Event) => void;
 };
 
-function normalizeConfirmation(text: string): string {
-  return text.trim().toLocaleLowerCase("pt-BR");
+function normalizeConfirmation(text: string, ignoreAccents: boolean): string {
+  const trimmed = text.trim().toLocaleLowerCase("pt-BR");
+  return ignoreAccents ? trimmed.normalize("NFD").replace(/\p{Diacritic}/gu, "") : trimmed;
 }
 
 export function ConfirmDialog({
@@ -62,6 +64,7 @@ export function ConfirmDialog({
   variant = "destructive",
   confirmText,
   confirmTextLabel,
+  ignoreAccents = false,
   onConfirm,
   codes = [],
   codeHints,
@@ -108,7 +111,7 @@ export function ConfirmDialog({
 
   const matches =
     confirmText === undefined ||
-    normalizeConfirmation(typed) === normalizeConfirmation(confirmText);
+    normalizeConfirmation(typed, ignoreAccents) === normalizeConfirmation(confirmText, ignoreAccents);
 
   const changeOpen = (next: boolean) => {
     if (pending) return;

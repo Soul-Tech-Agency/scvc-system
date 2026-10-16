@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { useForm } from "react-hook-form";
+import userEvent from "@testing-library/user-event";
+import { useFieldArray, useForm, type UseFormReturn } from "react-hook-form";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -82,5 +83,69 @@ describe("FormField, a click elsewhere", () => {
     window.dispatchEvent(new Event("pointerup"));
     await waitFor(() => expect(input).toHaveAttribute("aria-invalid", "true"));
     expect(input).toHaveAccessibleDescription("Informe o nome.");
+  });
+});
+
+describe("FormField, a row of a field array", () => {
+  type Rows = { items: { name: string; note: string }[] };
+
+  function RowsForm({ onForm }: { onForm: (form: UseFormReturn<Rows>) => void }) {
+    const form = useForm<Rows>({
+      mode: "onTouched",
+      defaultValues: {
+        items: [
+          { name: "Soja", note: "" },
+          { name: "Milho", note: "" },
+        ],
+      },
+    });
+    const rows = useFieldArray({ control: form.control, name: "items" });
+    onForm(form);
+    return (
+      <>
+        {rows.fields.map((row, index) => (
+          <div key={row.id}>
+            <FormField
+              control={form.control}
+              name={`items.${index}.name`}
+              label={`Nome ${index + 1}`}
+              render={({ field, controlProps }) => <Input {...controlProps} {...field} />}
+            />
+            <button type="button" onClick={() => rows.remove(index)}>
+              {`Remover ${index + 1}`}
+            </button>
+          </div>
+        ))}
+      </>
+    );
+  }
+
+  it("does not bring back the row removed by the click that took the focus from its field", async () => {
+    const captured: { form: UseFormReturn<Rows> | null } = { form: null };
+    render(<RowsForm onForm={(value) => (captured.form = value)} />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("textbox", { name: "Nome 2" }));
+    await user.keyboard("{End} safrinha");
+    await user.click(screen.getByRole("button", { name: "Remover 2" }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(screen.queryByRole("textbox", { name: "Nome 2" })).not.toBeInTheDocument();
+    expect(captured.form?.getValues("items")).toEqual([{ name: "Soja", note: "" }]);
+  });
+
+  it("still marks a field touched when the click goes to another control of the form", async () => {
+    const captured: { form: UseFormReturn<Rows> | null } = { form: null };
+    render(<RowsForm onForm={(value) => (captured.form = value)} />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("textbox", { name: "Nome 1" }));
+    await user.click(screen.getByRole("textbox", { name: "Nome 2" }));
+
+    await waitFor(() => expect(captured.form?.getFieldState("items.0.name").isTouched).toBe(true));
+    expect(captured.form?.getValues("items")).toEqual([
+      { name: "Soja", note: "" },
+      { name: "Milho", note: "" },
+    ]);
   });
 });

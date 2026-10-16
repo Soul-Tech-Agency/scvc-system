@@ -11,6 +11,8 @@ type MovementLineData = components["schemas"]["MovementLineData"];
 type StockBalanceData = components["schemas"]["StockBalanceData"];
 type MemberDetailsData = components["schemas"]["MemberDetailsData"];
 type IntegrationKeyData = components["schemas"]["IntegrationKeyData"];
+type InvoiceData = components["schemas"]["InvoiceData"];
+type IssueData = components["schemas"]["IssueData"];
 
 export function aUser(overrides: Partial<UserData> = {}): UserData {
   return {
@@ -39,6 +41,7 @@ export function aCompany(overrides: Partial<CompanyData> = {}): CompanyData {
     },
     created_at: "2026-10-10T11:00:00Z",
     deleted_at: null,
+    purge: null,
     ...overrides,
   };
 }
@@ -188,6 +191,51 @@ export function anIntegrationKey(overrides: Partial<IntegrationKeyData> = {}): I
     created_by: "01960000-0000-7000-8000-000000000001",
     created_at: "2026-10-10T13:30:00Z",
     revoked_at: null,
+    ...overrides,
+  };
+}
+
+export function anIssue(overrides: Partial<IssueData> = {}): IssueData {
+  return {
+    status: "authorized",
+    environment: "homologation",
+    tax_rule_id: "01960000-0000-7000-8000-0000000000a9",
+    tax_rule_name: "Venda de milho a produtor rural",
+    cancellation: null,
+    answers: [
+      {
+        step: "authorization",
+        result: "authorized",
+        code: "100",
+        message: "Autorizado o uso da NF-e",
+        reference: "135260000000001",
+        answered_at: "2026-10-14T14:31:07Z",
+      },
+    ],
+    ...overrides,
+  };
+}
+
+export function anInvoice(overrides: Partial<InvoiceData> = {}): InvoiceData {
+  return {
+    id: "01960000-0000-7000-8000-0000000000d9",
+    direction: "issued",
+    kind: "nfe",
+    number: "12",
+    series: "1",
+    access_key: "35261011222333000181550010000000121000000120",
+    issued_on: "2026-10-14",
+    issuer_name: "Cerealista Boa Safra",
+    issuer_document: "11222333000181",
+    recipient_name: "Empresa B",
+    recipient_document: "52998224725",
+    operation: "sale",
+    operation_id: "01960000-0000-7000-8000-0000000000e9",
+    total: 7_800_000,
+    files: [],
+    issue: anIssue(),
+    created_at: "2026-10-14T14:30:00Z",
+    deleted_at: null,
     ...overrides,
   };
 }

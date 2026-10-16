@@ -320,3 +320,192 @@ test.describe("The new areas against the real API", () => {
     await expect(page.getByRole("link", { name: "Automação E2E Real" })).toHaveCount(0);
   });
 });
+
+async function list<T>({ request, companyId }: Workspace, path: string): Promise<T[]> {
+  const response = await request.get(`${API_URL}${path}`, { headers: headers(companyId) });
+  expect(response.status(), await response.text()).toBe(200);
+  return ((await response.json()) as { data: T[] }).data;
+}
+
+function today(): string {
+  return new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+}
+
+function inDays(days: number): string {
+  const moment = new Date(Date.now() + days * 86_400_000);
+  return moment.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+}
+
+test.describe("The weighing, finance, commercial, and purge areas against the real API", () => {
+  test("registers a scale as a grain merchant, starts at the tickets, and lists the scale", async ({ page }) => {
+    test.setTimeout(120_000);
+    await workspace(page);
+
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/balanca\/tickets$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Tickets" })).toBeVisible();
+
+    await page.goto("/balanca/balancas/nova");
+    await waitForHydration(page);
+    await page.getByRole("textbox", { name: "Nome" }).fill("Balança E2E da matriz");
+    await page.getByRole("button", { name: "Cadastrar balança" }).click();
+    await expect(page.getByText("Balança cadastrada.", { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/balanca\/balancas\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Balança E2E da matriz" })).toBeVisible();
+
+    await page.goto("/balanca/balancas");
+    await expect(page.getByRole("link", { name: "Balança E2E da matriz" })).toBeVisible();
+  });
+
+  test("registers a cash box and a transaction, then pays a payable with a baixa", async ({ page }) => {
+    test.setTimeout(150_000);
+    const space = await workspace(page);
+
+    await page.goto("/financeiro/contas/nova");
+    await waitForHydration(page);
+    await page.getByText("Caixa", { exact: true }).click();
+    await page.getByRole("textbox", { name: "Nome" }).fill("Caixa E2E");
+    await page.getByRole("button", { name: "Cadastrar conta" }).click();
+    await expect(page.getByText("Conta cadastrada.")).toBeVisible();
+    await expect(page).toHaveURL(/\/financeiro\/contas$/);
+    await expect(page.getByRole("link", { name: "Caixa E2E" })).toBeVisible();
+
+    await page.goto("/financeiro/lancamentos/novo?tipo=saida");
+    await waitForHydration(page);
+    await page.getByRole("combobox", { name: "Conta" }).click();
+    await page.getByRole("option", { name: /Caixa E2E/ }).click();
+    await page.getByRole("textbox", { name: "Valor" }).fill("38,00");
+    await page.getByRole("textbox", { name: "Descrição" }).fill("Tarifa E2E");
+    await page.getByRole("combobox", { name: "Categoria" }).click();
+    await page.getByRole("option", { name: "Energia" }).click();
+    await page.getByRole("button", { name: "Registrar saída" }).click();
+    await expect(page.getByText("Saída registrada.")).toBeVisible();
+    await expect(page.getByText("Tarifa E2E").first()).toBeVisible();
+
+    const partner = await post<{ id: string }>(space, "/partners", {
+      name: "Fornecedor E2E",
+      phone: `+55${randomMobile()}`,
+      document: randomCpf(),
+      types: ["carrier"],
+    });
+    const categories = await list<{ id: string; name: string }>(space, "/categories");
+    const energy = categories.find((category) => category.name === "Energia");
+    expect(energy).toBeDefined();
+    const title = await post<{ id: string }>(space, "/titles", {
+      kind: "payable",
+      partner_id: partner.id,
+      description: "Conta de energia E2E",
+      category_id: energy?.id,
+      installments: [{ due_on: inDays(5), amount: 150_000 }],
+    });
+
+    await page.goto("/financeiro/contas-a-pagar");
+    await expect(page.getByRole("link", { name: "Conta de energia E2E" })).toBeVisible();
+    await expect(page.getByText("R$ 1.500,00").first()).toBeVisible();
+
+    await page.goto(`/financeiro/contas-a-pagar/${title.id}`);
+    await waitForHydration(page);
+    await expect(page.getByRole("heading", { level: 1, name: "Conta de energia E2E" })).toBeVisible();
+    await page.getByRole("button", { name: "Dar baixa" }).first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("combobox", { name: "Pagar com a conta" }).click();
+    await page.getByRole("option", { name: /Caixa E2E/ }).click();
+    await expect(dialog.getByRole("textbox", { name: "Valor pago" })).toHaveValue("1.500,00");
+    await dialog.getByRole("button", { name: "Dar baixa" }).click();
+    await expect(page.getByText("Baixa registrada.")).toBeVisible();
+
+    const settlements = await list<{ title_id: string; amount: number }>(space, `/settlements?title_id=${title.id}`);
+    expect(settlements.map((settlement) => settlement.amount)).toEqual([150_000]);
+    await page.goto("/financeiro/lancamentos");
+    await expect(page.getByText("R$ 1.500,00").first()).toBeVisible();
+  });
+
+  test("lets a lousa price be launched, and lists a purchase contract with its price in sacas", async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    const space = await workspace(page);
+    const soy = await post<{ id: string }>(space, "/products", {
+      name: "Soja E2E",
+      category: "grain",
+      subcategory: "soybean",
+      unit: "kilogram",
+    });
+
+    await page.goto("/comercial/lousa");
+    await waitForHydration(page);
+    await expect(page.getByRole("heading", { level: 1, name: "Lousa" })).toBeVisible();
+    await page.getByRole("button", { name: "Lançar lousa" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Lançar lousa" });
+    await dialog.getByRole("combobox", { name: "Produto" }).click();
+    await page.getByRole("option", { name: /Soja E2E/ }).click();
+    await dialog.getByRole("textbox", { name: "Preço por saca" }).fill("120,00");
+    await dialog.getByRole("button", { name: "Lançar lousa", exact: true }).click();
+    await expect(page.getByText("Lousa lançada.")).toBeVisible();
+    await expect(page.getByText("R$ 120,00").first()).toBeVisible();
+    const prices = await list<{ price_per_sack: number; product_id: string }>(space, "/board-prices");
+    expect(prices.map((price) => [price.product_id, price.price_per_sack])).toEqual([[soy.id, 12_000]]);
+
+    const producer = await post<{ id: string }>(space, "/partners", {
+      name: "Produtor E2E",
+      phone: `+55${randomMobile()}`,
+      document: randomCpf(),
+      types: ["producer"],
+    });
+    const harvest = await post<{ id: string }>(space, "/harvests", {
+      name: "Soja E2E 2026",
+      crop: "soybean",
+      starts_on: "2026-01-01",
+      ends_on: "2026-12-31",
+    });
+    const contract = await post<{ id: string }>(space, "/contracts", {
+      kind: "purchase",
+      harvest_id: harvest.id,
+      partner_id: producer.id,
+      product_id: soy.id,
+      quantity: 30_000_000,
+      pricing: "fixed",
+      price_per_sack: 12_500,
+      payment_modality: "on_delivery",
+      delivery_from: today(),
+      delivery_until: inDays(60),
+    });
+
+    await page.goto("/comercial/contratos");
+    await expect(page.getByRole("heading", { level: 1, name: "Contratos" })).toBeVisible();
+    await expect(page.getByText("Produtor E2E").first()).toBeVisible();
+    await expect(page.getByText("Soja E2E").first()).toBeVisible();
+
+    await page.goto(`/comercial/contratos/${contract.id}`);
+    await expect(page.getByRole("heading", { level: 1, name: "Contrato de compra · Produtor E2E" })).toBeVisible();
+    await expect(page.getByText("R$ 125,00").first()).toBeVisible();
+    await expect(page.getByText("500,00 sc (30.000 kg)").first()).toBeVisible();
+  });
+
+  test("opens the exports page with nothing to download and starts a purge request without confirming it", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const space = await workspace(page);
+
+    await page.goto("/companhias/exportacoes");
+    await expect(page.getByRole("heading", { level: 1, name: "Dados exportados" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Nenhum arquivo de dados" })).toBeVisible();
+
+    await page.goto("/companhia/apagar");
+    await waitForHydration(page);
+    await expect(page.getByText("Apagar é definitivo.")).toBeVisible();
+    await page.getByRole("radio", { name: /E-mail/ }).check();
+    await page.getByRole("button", { name: "Receber código" }).click();
+    await expect(page.getByRole("heading", { name: "Confirme o pedido" })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Código de 6 dígitos" })).toBeVisible();
+
+    const company = await space.request.get(`${API_URL}/company`, { headers: headers(space.companyId) });
+    expect(company.status()).toBe(200);
+    const body = (await company.json()) as { data: { purge: unknown } };
+    expect(body.data.purge).toBeNull();
+    await page.goto("/companhia");
+    await expect(page.getByText(/Esta companhia será apagada/)).toHaveCount(0);
+  });
+});

@@ -9,7 +9,12 @@ export type Me = components["schemas"]["UserData"];
 export type Company = components["schemas"]["CompanyData"];
 export type CompanyKindValue = components["schemas"]["CompanyKind"];
 
+export type CompanyExport = components["schemas"]["CompanyExportData"];
+export type CompanyPurge = components["schemas"]["CompanyPurgeData"];
+
 export const COMPANIES_PAGE_SIZE = 100;
+export const SHELL_ENTRY_STALE_TIME = 5 * 60_000;
+const ACTIVE_EXPORT_STATUSES: ReadonlySet<CompanyExport["status"]> = new Set(["building", "ready"]);
 
 export async function fetchMe(signal?: AbortSignal): Promise<Me> {
   return dataOf(await api.GET("/me", { signal })).data;
@@ -58,4 +63,46 @@ export function useMe() {
 
 export function useCompanies() {
   return useQuery(companiesQueryOptions());
+}
+
+export async function fetchHasRemovedCompanies(signal?: AbortSignal): Promise<boolean> {
+  const result = await api.GET("/companies", {
+    params: { query: { removed: true, per_page: 1 } },
+    signal,
+  });
+  return dataOf(result).meta.total > 0;
+}
+
+export async function fetchHasActiveExports(signal?: AbortSignal): Promise<boolean> {
+  const result = await api.GET("/company-exports", {
+    params: { query: { per_page: COMPANIES_PAGE_SIZE } },
+    signal,
+  });
+  return dataOf(result).data.some((item) => ACTIVE_EXPORT_STATUSES.has(item.status));
+}
+
+export function removedCompaniesPresenceOptions() {
+  return queryOptions({
+    queryKey: accountKeys.removedCompaniesPresence(),
+    queryFn: ({ signal }) => fetchHasRemovedCompanies(signal),
+    staleTime: SHELL_ENTRY_STALE_TIME,
+    retry: false,
+  });
+}
+
+export function activeExportsPresenceOptions() {
+  return queryOptions({
+    queryKey: accountKeys.companyExportsPresence(),
+    queryFn: ({ signal }) => fetchHasActiveExports(signal),
+    staleTime: SHELL_ENTRY_STALE_TIME,
+    retry: false,
+  });
+}
+
+export function useHasRemovedCompanies(): boolean {
+  return useQuery(removedCompaniesPresenceOptions()).data === true;
+}
+
+export function useHasActiveExports(): boolean {
+  return useQuery(activeExportsPresenceOptions()).data === true;
 }

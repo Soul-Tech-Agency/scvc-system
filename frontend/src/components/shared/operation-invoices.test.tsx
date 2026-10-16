@@ -1,0 +1,209 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Toaster } from "sonner";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Invoice } from "@/lib/records/invoices";
+import { aCompany, anInvoice, anIssue, errorBody, pageOf } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation, setLocation } from "@/test/navigation";
+import { renderInCompany, restrictedTo } from "@/test/render";
+
+import { OperationInvoices, type OperationInvoicesSale } from "./operation-invoices";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+const SALE_ID = "01960000-0000-7000-8000-0000000000e9";
+
+const pricedSale: OperationInvoicesSale = {
+  priced: true,
+  buyerId: "b1",
+  buyerName: "Empresa B",
+  productName: "Milho",
+  quantityText: "450,00 sc",
+  fromTicket: false,
+};
+
+function listInvoices(pages: Invoice[][], seen: URLSearchParams[] = []) {
+  const answers = [...pages];
+  server.use(
+    http.get("/invoices", ({ request, response }) => {
+      seen.push(new URL(request.url).searchParams);
+      const page = answers.length > 1 ? answers.shift() : answers[0];
+      return response(200).json(pageOf(page ?? []));
+    }),
+  );
+  return seen;
+}
+
+function renderSale(sale: OperationInvoicesSale = pricedSale, options = {}) {
+  return renderInCompany(
+    <>
+      <OperationInvoices
+        operation="sale"
+        operationId={SALE_ID}
+        sale={sale}
+        onSaleOutdated={vi.fn()}
+      />
+      <Toaster />
+    </>,
+    options,
+  );
+}
+
+describe("OperationInvoices on a sale", () => {
+  beforeEach(() => resetNavigation());
+
+  it("asks for the issued notes of the sale and lists them with their situation", async () => {
+    const seen = listInvoices([[anInvoice()]]);
+    renderSale();
+
+    const section = screen.getByRole("region", { name: "Notas fiscais" });
+    const table = await within(section).findByRole("table", { name: "Notas fiscais desta venda" });
+    expect(within(table).getByRole("link", { name: "12" })).toHaveAttribute(
+      "href",
+      "/fiscal/notas/01960000-0000-7000-8000-0000000000d9",
+    );
+    expect(within(table).getByText("Autorizada")).toBeInTheDocument();
+    expect(within(table).getByText("Homologação")).toBeInTheDocument();
+    expect(within(table).getByText("R$ 78.000,00")).toBeInTheDocument();
+    expect(seen[0]?.get("operation")).toBe("sale");
+    expect(seen[0]?.get("operation_id")).toBe(SALE_ID);
+    expect(seen[0]?.get("direction")).toBe("issued");
+    expect(screen.queryByRole("button", { name: "Emitir nota fiscal" })).not.toBeInTheDocument();
+  });
+
+  it("offers the DANFE of an authorized note in the row menu", async () => {
+    listInvoices([[anInvoice()]]);
+    renderSale();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da nota 12" }));
+
+    expect(screen.getByRole("menuitem", { name: "Ver nota" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Baixar DANFE (PDF)" })).toBeInTheDocument();
+  });
+
+  it("invites to issue the first note of a priced sale", async () => {
+    listInvoices([[]]);
+    renderSale();
+
+    expect(await screen.findByText("Esta venda ainda não tem nota fiscal.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Emitir nota fiscal" })).toBeEnabled();
+  });
+
+  it("keeps the button disabled with its reason for a sale that is not priced", async () => {
+    listInvoices([[]]);
+    renderSale({ ...pricedSale, priced: false });
+
+    const button = await screen.findByRole("button", { name: "Emitir nota fiscal" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription("Só uma venda precificada recebe nota fiscal.");
+  });
+
+  it("points to the rejected note instead of offering a new one", async () => {
+    listInvoices([[anInvoice({ issue: anIssue({ status: "rejected" }) })]]);
+    renderSale();
+
+    expect(
+      await screen.findByText(
+        "A nota 12 foi rejeitada pela SEFAZ. Corrija o que ela apontou e reenvie a mesma nota.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Abrir a nota" })).toHaveAttribute(
+      "href",
+      "/fiscal/notas/01960000-0000-7000-8000-0000000000d9",
+    );
+    expect(screen.queryByRole("button", { name: "Emitir nota fiscal" })).not.toBeInTheDocument();
+  });
+
+  it("offers a new note when every note was denied or canceled", async () => {
+    listInvoices([[anInvoice({ issue: anIssue({ status: "canceled" }) })]]);
+    renderSale();
+
+    expect(await screen.findByRole("button", { name: "Emitir nota fiscal" })).toBeEnabled();
+  });
+
+  it("follows a note in processing and says when SEFAZ answers", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      listInvoices([
+        [anInvoice({ issue: anIssue({ status: "processing", answers: [] }) })],
+        [anInvoice()],
+      ]);
+      renderSale();
+
+      expect(await screen.findByText("Processando")).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(3_100);
+
+      expect(await screen.findByText("Situação da nota 12: Autorizada.")).toHaveAttribute("role", "status");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows only the button to a member who may issue but not read notes", async () => {
+    const seen = listInvoices([[anInvoice()]]);
+    renderSale(pricedSale, { membership: restrictedTo("invoice:create") });
+
+    expect(await screen.findByRole("button", { name: "Emitir nota fiscal" })).toBeEnabled();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(seen).toHaveLength(0);
+  });
+
+  it("is not drawn without invoice:read or invoice:create", () => {
+    renderSale(pricedSale, { membership: restrictedTo("sale:read") });
+
+    expect(screen.queryByRole("region", { name: "Notas fiscais" })).not.toBeInTheDocument();
+  });
+
+  it("shows the API's message and a retry when the notes do not load", async () => {
+    server.use(
+      http.get("/invoices", ({ response }) =>
+        response(502).json(errorBody("gateway_error", "Não foi possível ler as vendas.")),
+      ),
+    );
+    renderSale();
+
+    expect(await screen.findByText("Não foi possível ler as vendas.", {}, { timeout: 5_000 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+  });
+});
+
+describe("OperationInvoices on a purchase, a purchase of supplies, and a freight", () => {
+  beforeEach(() => resetNavigation());
+
+  it("lists the received notes with who issued them", async () => {
+    const seen = listInvoices([
+      [anInvoice({ direction: "received", issue: null, issuer_name: "Ana Pereira", operation: "purchase" })],
+    ]);
+    renderInCompany(<OperationInvoices operation="purchase" operationId="p1" />);
+
+    const table = await screen.findByRole("table", { name: "Notas fiscais desta compra" });
+    expect(within(table).getByText("Ana Pereira")).toBeInTheDocument();
+    expect(seen[0]?.get("direction")).toBe("received");
+  });
+
+  it("says plainly that no note was attached and links to attaching one, coming back here", async () => {
+    setLocation("/comercial/compras/p1");
+    listInvoices([[]]);
+    renderInCompany(<OperationInvoices operation="purchase" operationId="p1" />);
+
+    expect(await screen.findByText("Nenhuma nota anexada a esta compra.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Anexar nota" })).toHaveAttribute(
+      "href",
+      "/fiscal/notas/anexar?operacao=purchase&operacao_id=p1&retorno=%2Fcomercial%2Fcompras%2Fp1",
+    );
+  });
+
+  it("names the freight in its empty text and hides the button without invoice:create", async () => {
+    listInvoices([[]]);
+    renderInCompany(<OperationInvoices operation="freight" operationId="f1" />, {
+      company: aCompany(),
+      membership: restrictedTo("invoice:read"),
+    });
+
+    expect(await screen.findByText("Nenhuma nota anexada a este frete.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Anexar nota" })).not.toBeInTheDocument();
+  });
+});

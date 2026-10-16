@@ -66,4 +66,17 @@ describe("Sheet", () => {
     expect(screen.getByRole("dialog", { name })).toBeInTheDocument();
     expect(screen.getByText(name)).toHaveClass("wrap-anywhere");
   });
+
+  it("stays inside a short screen and scrolls its own content", () => {
+    render(
+      <Sheet open>
+        <SheetContent side="bottom">
+          <SheetTitle>Filtros</SheetTitle>
+          <SheetDescription>Escolha os filtros da lista.</SheetDescription>
+        </SheetContent>
+      </Sheet>,
+    );
+
+    expect(screen.getByRole("dialog", { name: "Filtros" })).toHaveClass("max-h-dvh", "overflow-y-auto");
+  });
 });

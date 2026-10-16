@@ -134,7 +134,7 @@ describe("api client, answers without the API's body", () => {
     [429, "too_many_requests", "Muitas tentativas. Aguarde um minuto."],
     [500, "internal", INTERNAL_ERROR_MESSAGE],
     [502, "gateway_error", INTERNAL_ERROR_MESSAGE],
-    [503, "internal", INTERNAL_ERROR_MESSAGE],
+    [503, "timeout", "A requisição demorou demais. Tente novamente em instantes."],
   ])("tells a %i from a proxy in pt-BR", async (status, code, message) => {
     server.use(
       http.untyped.get(

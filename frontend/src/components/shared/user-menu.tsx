@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, LogOut, MonitorSmartphone, UserRound } from "lucide-react";
+import { ChevronDown, Download, LogOut, MonitorSmartphone, UserRound } from "lucide-react";
 import Link from "next/link";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -14,9 +14,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { PROFILE_PATH, SESSIONS_PATH } from "@/lib/routes";
+import { COMPANY_EXPORTS_PATH, PROFILE_PATH, SESSIONS_PATH } from "@/lib/routes";
 
 const ITEM_CLASSES = "max-md:min-h-11";
+export const EXPORTS_LABEL = "Dados exportados";
 
 export function initialsOf(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -34,10 +35,12 @@ export function UserMenu({
   name,
   email,
   onSignOut,
+  showExports = false,
 }: {
   name: string;
   email: string;
   onSignOut: () => void;
+  showExports?: boolean;
 }) {
   return (
     <DropdownMenu>
@@ -71,6 +74,14 @@ export function UserMenu({
               Minhas sessões
             </Link>
           </DropdownMenuItem>
+          {showExports ? (
+            <DropdownMenuItem asChild className={ITEM_CLASSES}>
+              <Link href={COMPANY_EXPORTS_PATH}>
+                <Download aria-hidden="true" />
+                {EXPORTS_LABEL}
+              </Link>
+            </DropdownMenuItem>
+          ) : null}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onSignOut} className={ITEM_CLASSES}>

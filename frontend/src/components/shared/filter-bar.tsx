@@ -19,7 +19,7 @@ export const APPLY_LABEL = "Aplicar";
 export const CLEAR_LABEL = "Limpar";
 export const FILTERS_DESCRIPTION = "Escolha os filtros da lista.";
 
-const SHEET_FROM = 3;
+export const SHEET_FROM = 3;
 
 const FilterSheetContext = createContext(false);
 
@@ -43,6 +43,7 @@ export type FilterBarProps<TValues extends object> = {
   activeCount: number;
   isFiltered: boolean;
   onClear: () => void;
+  sheetFrom?: number;
 };
 
 export function FilterBar<TValues extends object>({
@@ -54,12 +55,13 @@ export function FilterBar<TValues extends object>({
   activeCount,
   isFiltered,
   onClear,
+  sheetFrom = SHEET_FROM,
 }: FilterBarProps<TValues>) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(values);
   const filtersButton = useRef<HTMLButtonElement>(null);
-  const inSheet = !isDesktop && filterCount >= SHEET_FROM && renderFilters;
+  const inSheet = !isDesktop && filterCount >= sheetFrom && renderFilters;
 
   const clearButton = isFiltered ? (
     <Button type="button" variant="ghost" onClick={onClear} className="self-start md:self-auto">

@@ -1,7 +1,20 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { DateTime, Document, EmptyValue, Money, Phone, Quantity } from "./formatted-values";
+import { setViewportWidth } from "@/test/match-media";
+
+import {
+  DateTime,
+  Document,
+  EmptyValue,
+  FileSize,
+  Money,
+  Ncm,
+  Phone,
+  Quantity,
+} from "./formatted-values";
+import { UncomputedTotal } from "./too-large-value";
 
 describe("EmptyValue", () => {
   it("shows a dash with the hidden text the screen gives", () => {
@@ -156,28 +169,102 @@ describe("Document and Phone", () => {
 
 describe("Money and Quantity beyond what the browser keeps exact", () => {
   const LARGEST_BIGINT = Number("9223372036854775807");
+  const LARGEST_DIGITS = "9223372036854775808";
 
-  it("shows a safe text with the raw value in the title instead of crashing the page", () => {
-    render(<Money value={LARGEST_BIGINT} per="sc" />);
+  it("shows a safe text with the raw value in a hidden sentence instead of crashing the page", () => {
+    const { container } = render(<Money value={LARGEST_BIGINT} per="sc" />);
 
     const value = screen.getByText("Valor muito grande");
-    expect(value).toHaveAttribute("title", String(LARGEST_BIGINT));
-    expect(value).not.toHaveTextContent("/ sc");
-    expect(value).not.toHaveClass("text-destructive");
+    expect(value).toHaveAttribute("tabindex", "0");
+    expect(value).toHaveClass("text-muted-foreground");
+    expect(container).not.toHaveTextContent("/ sc");
+    expect(
+      screen.getByText(
+        `O valor passa do que a tela mostra com exatidão. Valor exato: ${LARGEST_DIGITS} centavos (valor aproximado).`,
+      ),
+    ).toHaveClass("sr-only");
   });
 
-  it("shows the same safe text for a quantity, in every layout", () => {
-    const { rerender } = render(<Quantity value={LARGEST_BIGINT} unit="sc" abbr signed />);
-    expect(screen.getByText("Valor muito grande")).toHaveAttribute("title", String(LARGEST_BIGINT));
+  it("opens the sentence in a tooltip on focus from 768 px", async () => {
+    render(<Money value={LARGEST_BIGINT} />);
+
+    await userEvent.tab();
+
+    expect(screen.getByText("Valor muito grande")).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(`Valor exato: ${LARGEST_DIGITS} centavos`);
+  });
+
+  it("opens the sentence in a popover on a tap below 768 px", async () => {
+    setViewportWidth(360);
+    render(<Money value={-LARGEST_BIGINT} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Valor muito grande" }));
+
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      `Valor exato: -${LARGEST_DIGITS} centavos (valor aproximado).`,
+    );
+  });
+
+  it("shows the same safe text for a quantity, in every layout, with its smallest unit", () => {
+    const { rerender, container } = render(<Quantity value={LARGEST_BIGINT} unit="sc" abbr signed />);
+    expect(screen.getByText("Valor muito grande")).toBeInTheDocument();
+    expect(container).toHaveTextContent(`Valor exato: ${LARGEST_DIGITS} gramas (valor aproximado).`);
 
     rerender(<Quantity value={-LARGEST_BIGINT} unit="kg" also="sc" layout="inline" />);
     expect(screen.getByText("Valor muito grande")).toBeInTheDocument();
-    expect(screen.queryByText(/kg|sc/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ kg| sc/)).not.toBeInTheDocument();
+
+    rerender(<Quantity value={LARGEST_BIGINT} unit="L" />);
+    expect(container).toHaveTextContent(`${LARGEST_DIGITS} mililitros`);
+
+    rerender(<Quantity value={LARGEST_BIGINT} unit="un" />);
+    expect(container).toHaveTextContent(`${LARGEST_DIGITS} unidades`);
   });
 
-  it("shows the safe text for kilograms whose grams are too many to keep exact", () => {
-    render(<Quantity value={Number.MAX_SAFE_INTEGER} unit="sc" base="kg" />);
+  it("shows the exact grams of kilograms whose grams are too many to keep exact", () => {
+    const { container } = render(<Quantity value={Number.MAX_SAFE_INTEGER} unit="sc" base="kg" />);
 
     expect(screen.getByText("Valor muito grande")).toBeInTheDocument();
+    expect(container).toHaveTextContent("Valor exato: 9007199254740991000 gramas.");
+    expect(container).not.toHaveTextContent("valor aproximado");
+  });
+
+  it("says a total the system could not calculate, with no raw value", () => {
+    const { container } = render(<UncomputedTotal />);
+
+    expect(screen.getByText("Valor muito grande")).toBeInTheDocument();
+    expect(container).toHaveTextContent(
+      "O total passa do que o sistema consegue calcular. A margem por saca está certa.",
+    );
+    expect(container).not.toHaveTextContent("Valor exato");
+  });
+});
+
+describe("Ncm and FileSize", () => {
+  it("masks an NCM with tabular figures", () => {
+    render(<Ncm value="12019000" />);
+
+    expect(screen.getByText("1201.90.00")).toHaveClass("tabular-nums");
+  });
+
+  it.each([
+    [317_440, "310 KB"],
+    [1_258_291, "1,2 MB"],
+    [50_646_630, "48,3 MB"],
+  ])("writes %i bytes as %s", (bytes, text) => {
+    render(<FileSize bytes={bytes} />);
+
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it("shows the dash for an absent value", () => {
+    const { container } = render(
+      <>
+        <Ncm value={null} />
+        <FileSize bytes={null} />
+      </>,
+    );
+
+    expect(container).toHaveTextContent("—não informado—não informado");
   });
 });

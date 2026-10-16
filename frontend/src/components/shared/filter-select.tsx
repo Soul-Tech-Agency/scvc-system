@@ -1,5 +1,7 @@
 "use client";
 
+import { useId, type ReactNode } from "react";
+
 import {
   Select,
   SelectContent,
@@ -22,6 +24,8 @@ export type FilterSelectProps = {
   options: readonly FilterOption[];
   allLabel?: string;
   allOptionLabel?: string;
+  disabled?: boolean;
+  description?: ReactNode;
   className?: string;
 };
 
@@ -32,16 +36,24 @@ export function FilterSelect({
   options,
   allLabel = ALL_LABEL,
   allOptionLabel = allLabel,
+  disabled,
+  description,
   className,
 }: FilterSelectProps) {
+  const descriptionId = useId();
   const selected = options.find((option) => option.value === value);
   const text = `${label}: ${selected?.label ?? allLabel}`;
-  return (
+  const select = (
     <Select
       value={selected ? selected.value : ALL_VALUE}
       onValueChange={(next) => onChange(next === ALL_VALUE ? null : next)}
+      disabled={disabled}
     >
-      <SelectTrigger aria-label={text} className={cn("w-full md:w-auto", className)}>
+      <SelectTrigger
+        aria-label={text}
+        aria-describedby={description ? descriptionId : undefined}
+        className={cn("w-full md:w-auto", className)}
+      >
         <SelectValue>{text}</SelectValue>
       </SelectTrigger>
       <SelectContent position="popper" align="start">
@@ -53,5 +65,14 @@ export function FilterSelect({
         ))}
       </SelectContent>
     </Select>
+  );
+  if (!description) return select;
+  return (
+    <div className="flex flex-col gap-1 md:flex-row md:items-center md:gap-2">
+      {select}
+      <p id={descriptionId} className="text-sm text-muted-foreground">
+        {description}
+      </p>
+    </div>
   );
 }

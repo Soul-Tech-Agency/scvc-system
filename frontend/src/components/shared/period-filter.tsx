@@ -43,6 +43,8 @@ export type PeriodFilterProps = {
   onChange: (value: PeriodValue) => void;
   kind?: PeriodKind;
   allowAll?: boolean;
+  label?: string;
+  description?: string;
   className?: string;
 };
 
@@ -58,11 +60,15 @@ function PresetList({
   selected,
   onChoose,
   listRef,
+  label,
+  describedBy,
 }: {
   presets: readonly PeriodPreset[];
   selected: PeriodPreset;
   onChoose: (preset: PeriodPreset) => void;
   listRef: RefObject<HTMLDivElement | null>;
+  label: string;
+  describedBy?: string;
 }) {
   const selectedIndex = Math.max(presets.indexOf(selected), 0);
   const [active, setActive] = useState(selectedIndex);
@@ -104,7 +110,8 @@ function PresetList({
     <div
       ref={listRef}
       role="radiogroup"
-      aria-label={PERIOD_LABEL}
+      aria-label={label}
+      aria-describedby={describedBy}
       className="flex flex-col gap-0.5"
     >
       {presets.map((preset, index) => {
@@ -143,10 +150,13 @@ export function PeriodFilter({
   onChange,
   kind = "past",
   allowAll = false,
+  label = PERIOD_LABEL,
+  description,
   className,
 }: PeriodFilterProps) {
   const fromId = useId();
   const toId = useId();
+  const descriptionId = useId();
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const insideSheet = useInsideFilterSheet();
   const listRef = useRef<HTMLDivElement>(null);
@@ -206,21 +216,28 @@ export function PeriodFilter({
     <Button type="button" variant="outline" className={cn("max-md:w-full", className)}>
       {isAll ? null : (
         <>
-          <span className="sr-only">{PERIOD_LABEL}:</span>{" "}
+          <span className="sr-only">{label}:</span>{" "}
         </>
       )}
-      <span className="truncate tabular-nums">{periodLabel(value)}</span>
+      <span className="truncate tabular-nums">{periodLabel(value, label)}</span>
       <ChevronDown aria-hidden="true" data-icon="inline-end" className="text-muted-foreground" />
     </Button>
   );
 
   const content = (
     <div className="flex flex-col gap-4">
+      {description ? (
+        <p id={descriptionId} className="px-2 pt-1 text-sm text-muted-foreground">
+          {description}
+        </p>
+      ) : null}
       <PresetList
         presets={presets}
         selected={custom ? "personalizado" : value.preset}
         onChoose={choose}
         listRef={listRef}
+        label={label}
+        describedBy={description ? descriptionId : undefined}
       />
       {custom ? (
         <div className="flex flex-col gap-4" onKeyDown={applyOnEnter}>
@@ -267,7 +284,7 @@ export function PeriodFilter({
           className="max-h-svh overflow-y-auto"
         >
           <SheetHeader>
-            <SheetTitle>{PERIOD_LABEL}</SheetTitle>
+            <SheetTitle>{label}</SheetTitle>
             <SheetDescription className="sr-only">{PERIOD_DESCRIPTION}</SheetDescription>
           </SheetHeader>
           <div className="px-4 pb-4">{content}</div>
@@ -279,7 +296,12 @@ export function PeriodFilter({
   return (
     <Popover open={open} onOpenChange={changeOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align="start" className="w-72 p-2" onOpenAutoFocus={focusSelected}>
+      <PopoverContent
+        align="start"
+        collisionPadding={8}
+        className="max-h-(--radix-popover-content-available-height) w-72 overflow-y-auto p-2"
+        onOpenAutoFocus={focusSelected}
+      >
         {content}
       </PopoverContent>
     </Popover>

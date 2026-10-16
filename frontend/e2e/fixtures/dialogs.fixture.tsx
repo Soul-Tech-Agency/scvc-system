@@ -39,9 +39,16 @@ declare global {
   }
 }
 
+const LONG_CONSEQUENCE = Array.from(
+  { length: 12 },
+  (_, index) =>
+    `Parte ${index + 1}: o estoque volta ao que era antes, o movimento original continua no histórico e o financeiro cancela a compra.`,
+).join(" ");
+
 function Confirmations() {
   const [simple, setSimple] = useState(false);
   const [strong, setStrong] = useState(false);
+  const [long, setLong] = useState(false);
 
   return (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -51,6 +58,24 @@ function Confirmations() {
       <Button variant="outline" onClick={() => setStrong(true)}>
         Apagar companhia
       </Button>
+      {scenario === "longo" ? (
+        <Button variant="outline" onClick={() => setLong(true)}>
+          Estornar compra
+        </Button>
+      ) : null}
+      {scenario === "longo" ? (
+        <ConfirmDialog
+          open={long}
+          onOpenChange={setLong}
+          title="Estornar a compra de Soja?"
+          description={LONG_CONSEQUENCE}
+          confirmLabel="Estornar"
+          confirmText="ESTORNAR"
+          onConfirm={() => {
+            window.confirmed = [...(window.confirmed ?? []), "long"];
+          }}
+        />
+      ) : null}
       <ConfirmDialog
         open={simple}
         onOpenChange={setSimple}

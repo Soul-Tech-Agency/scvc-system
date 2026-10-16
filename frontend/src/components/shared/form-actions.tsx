@@ -21,6 +21,7 @@ export type FormActionsProps = {
   cancelLabel?: string;
   secondaryAction?: ReactNode;
   submitDisabled?: boolean;
+  submitDescribedBy?: string;
 };
 
 export function FormActions({
@@ -30,6 +31,7 @@ export function FormActions({
   cancelLabel = CANCEL_LABEL,
   secondaryAction,
   submitDisabled,
+  submitDescribedBy,
 }: FormActionsProps) {
   const { isDirty } = useFormState();
   const [confirming, setConfirming] = useState(false);
@@ -59,6 +61,7 @@ export function FormActions({
       <SubmitButton
         pendingLabel={pendingLabel}
         disabled={submitDisabled}
+        aria-describedby={submitDescribedBy}
         className="max-md:h-11 max-md:flex-1"
       >
         {submitLabel}

@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   periodApiParams,
+  periodDateParams,
   periodLabel,
   periodPresets,
   periodRange,
@@ -100,6 +101,24 @@ describe("periodLabel", () => {
       periodLabel({ preset: "personalizado", from: "2026-10-01", to: "2026-10-14" }),
     ).toBe("01/10/2026 a 14/10/2026");
     expect(periodLabel(preset("todos"))).toBe("Período: Todo o período");
+  });
+  it("uses the list's own name for the whole period", () => {
+    expect(periodLabel(preset("todos"), "Vencimento")).toBe("Vencimento: Todo o período");
+    expect(periodLabel(preset("proximos-7d"), "Vencimento")).toBe("Próximos 7 dias");
+  });
+});
+
+describe("periodDateParams", () => {
+  it("sends the first and the last day as dates, with no time", () => {
+    expect(periodDateParams(preset("7d"), TODAY)).toEqual({ from: "2026-10-08", to: "2026-10-14" });
+    expect(periodDateParams(preset("mes"), TODAY)).toEqual({ from: "2026-10-01", to: "2026-10-31" });
+    expect(
+      periodDateParams({ preset: "personalizado", from: "2026-09-01", to: "2026-09-30" }, TODAY),
+    ).toEqual({ from: "2026-09-01", to: "2026-09-30" });
+  });
+
+  it("sends nothing for the whole period", () => {
+    expect(periodDateParams(preset("todos"), TODAY)).toEqual({});
   });
 });
 

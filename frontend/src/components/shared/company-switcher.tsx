@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronsUpDown, Plus } from "lucide-react";
+import { Archive, Check, ChevronsUpDown, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -17,10 +17,11 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Separator } from "@/components/ui/separator";
 import type { Company } from "@/lib/account/queries";
 import { formatDocument } from "@/lib/formatters";
-import { CREATE_COMPANY_PATH } from "@/lib/routes";
+import { CREATE_COMPANY_PATH, REMOVED_COMPANIES_PATH } from "@/lib/routes";
 
 export const SEARCH_COMPANY_LABEL = "Buscar companhia";
 export const CREATE_COMPANY_LABEL = "Criar companhia";
+export const REMOVED_COMPANIES_LABEL = "Companhias removidas";
 const SEARCH_THRESHOLD = 5;
 
 function matches(_value: string, search: string, keywords: string[] = []): number {
@@ -44,10 +45,12 @@ export function CompanySwitcher({
   companies,
   active,
   onChoose,
+  showRemoved = false,
 }: {
   companies: readonly Company[];
   active: Company;
   onChoose: (company: Company) => void;
+  showRemoved?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -131,6 +134,20 @@ export function CompanySwitcher({
             <Plus aria-hidden="true" />
             {CREATE_COMPANY_LABEL}
           </Button>
+          {showRemoved ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full justify-start px-2 font-normal max-md:min-h-11"
+              onClick={() => {
+                setOpen(false);
+                router.push(REMOVED_COMPANIES_PATH);
+              }}
+            >
+              <Archive aria-hidden="true" />
+              {REMOVED_COMPANIES_LABEL}
+            </Button>
+          ) : null}
         </PopoverContent>
       </Popover>
       <p aria-live="polite" className="sr-only">

@@ -14,13 +14,26 @@ vi.mock("next/navigation", () => ({
   usePathname: () => pathname.current,
 }));
 
-const owner: Membership = { role: "owner", permissions: [] };
+const member: Membership = {
+  role: "restricted",
+  permissions: [
+    "stock_balance:read",
+    "movement:read",
+    "product:read",
+    "harvest:read",
+    "partner:read",
+    "member:read",
+    "integration_key:read",
+    "change_record:read",
+    "request_record:read",
+  ],
+};
 
 function renderShell() {
   return renderWithProviders(
     <AppShell
       kind="grain_merchant"
-      membership={owner}
+      membership={member}
       companySwitcher={<button type="button">Cerealista Boa Safra</button>}
       userMenu={<button type="button">Luan</button>}
     >

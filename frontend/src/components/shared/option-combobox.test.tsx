@@ -221,3 +221,13 @@ describe("OptionCombobox, typing fast", () => {
   });
 });
 
+
+describe("OptionCombobox, footer", () => {
+  it("passes the screen's footer line to the options", async () => {
+    render(<Field footer="Mostrando as 50 mais recentes. Digite para filtrar." />);
+
+    await user().click(screen.getByRole("combobox", { name: "Cultura" }));
+
+    expect(screen.getByText("Mostrando as 50 mais recentes. Digite para filtrar.")).toBeInTheDocument();
+  });
+});

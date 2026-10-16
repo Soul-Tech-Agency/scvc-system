@@ -4,6 +4,14 @@ type ErrorDetail = components["schemas"]["ErrorDetail"];
 
 export const NETWORK_ERROR_CODE = "network";
 export const COMPANY_REQUIRED_CODE = "company_required";
+export const TOO_MANY_REQUESTS_CODE = "too_many_requests";
+export const TOO_MANY_ATTEMPTS_CODE = "too_many_attempts";
+export const TOO_MANY_ATTEMPTS_MESSAGE = "Muitas tentativas. Tente de novo mais tarde.";
+export const TOO_MANY_REQUESTS_MESSAGE = "Muitas tentativas. Aguarde um minuto.";
+export const TOO_MANY_REQUESTS_LATER_MESSAGE = "Muitas tentativas. Tente novamente mais tarde.";
+export const TIMEOUT_CODE = "timeout";
+export const BUSY_CODE = "busy";
+export const TIMEOUT_MESSAGE = "A requisição demorou demais. Tente novamente em instantes.";
 export const NETWORK_ERROR_MESSAGE =
   "Sem conexão com o servidor. Confira a internet e tente de novo.";
 export const INTERNAL_ERROR_MESSAGE = "Erro interno. Tente novamente.";
@@ -14,7 +22,8 @@ const MESSAGE_BY_STATUS: Record<number, string> = {
   401: SESSION_ENDED_MESSAGE,
   403: "Você não tem permissão para esta ação.",
   404: "Registro não encontrado.",
-  429: "Muitas tentativas. Aguarde um minuto.",
+  429: TOO_MANY_REQUESTS_MESSAGE,
+  503: TIMEOUT_MESSAGE,
 };
 
 const CODE_BY_STATUS: Record<number, string> = {
@@ -23,8 +32,9 @@ const CODE_BY_STATUS: Record<number, string> = {
   403: "forbidden",
   404: "not_found",
   409: "conflict",
-  429: "too_many_requests",
+  429: TOO_MANY_REQUESTS_CODE,
   502: "gateway_error",
+  503: TIMEOUT_CODE,
 };
 
 type ApiErrorInit = {
@@ -99,6 +109,25 @@ export function isApiError(error: unknown): error is ApiError {
 
 export function isCompanyRequired(error: unknown): boolean {
   return isApiError(error) && error.status === 400 && error.code === COMPANY_REQUIRED_CODE;
+}
+
+export function isTooManyAttempts(error: unknown): boolean {
+  return (
+    isApiError(error) &&
+    (error.code === TOO_MANY_ATTEMPTS_CODE || error.code === TOO_MANY_REQUESTS_CODE)
+  );
+}
+
+export function isNetworkError(error: unknown): boolean {
+  return isApiError(error) && error.code === NETWORK_ERROR_CODE;
+}
+
+export function isTimeoutOrBusy(error: unknown): boolean {
+  return (
+    isApiError(error) &&
+    error.status === 503 &&
+    (error.code === TIMEOUT_CODE || error.code === BUSY_CODE)
+  );
 }
 
 export function isHandledByTheShell(error: unknown): boolean {

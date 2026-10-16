@@ -103,6 +103,13 @@ export function maskDate(value: string): string {
   return applyPattern(onlyDigits(value).slice(0, DATE_LENGTH), DATE_PATTERN);
 }
 
+const TIME_LENGTH = 4;
+const TIME_PATTERN = "##:##";
+
+export function maskTime(value: string): string {
+  return applyPattern(onlyDigits(value).slice(0, TIME_LENGTH), TIME_PATTERN);
+}
+
 const PHONE_CHARACTERS = /^[\d()+\s-]*$/;
 
 export function isPhoneLike(text: string): boolean {

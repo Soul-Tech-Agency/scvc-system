@@ -45,4 +45,22 @@ describe("AlertDialog", () => {
     );
     expect(screen.getByText(description)).toHaveClass("wrap-anywhere");
   });
+
+  it("stays inside a short screen and scrolls its own content", () => {
+    render(
+      <AlertDialog open>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Apagar a companhia?</AlertDialogTitle>
+            <AlertDialogDescription>Esta ação não pode ser desfeita.</AlertDialogDescription>
+          </AlertDialogHeader>
+        </AlertDialogContent>
+      </AlertDialog>,
+    );
+
+    expect(screen.getByRole("alertdialog", { name: "Apagar a companhia?" })).toHaveClass(
+      "max-h-[calc(100dvh-2rem)]",
+      "overflow-y-auto",
+    );
+  });
 });

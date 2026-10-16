@@ -1,4 +1,5 @@
-import { screen, waitFor } from "@testing-library/react";
+import { QueryClient, focusManager } from "@tanstack/react-query";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -138,6 +139,71 @@ describe("PartnerCombobox", () => {
       "href",
       "/parceiros/novo",
     );
+  });
+
+  it("keeps the link to registering a partner in the same tab by default", async () => {
+    server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([], 20))));
+    renderInCompany(<Picker />);
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Dono" }));
+
+    const link = await screen.findByRole("link", { name: "Cadastrar parceiro" });
+    expect(link).not.toHaveAttribute("target");
+  });
+
+  it("opens registering a partner in another tab and finds the new partner when the window comes back", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: 30_000 } },
+    });
+    let reads = 0;
+    server.use(
+      http.get("/partners", ({ response }) => {
+        reads += 1;
+        return response(200).json(pageOf(reads === 1 ? [] : [joao], 20));
+      }),
+    );
+    renderInCompany(<Picker createInNewTab />, { queryClient });
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Dono" }));
+
+    const link = await screen.findByRole("link", { name: "Cadastrar parceiro (abre em outra aba)" });
+    expect(link).toHaveAttribute("href", "/parceiros/novo");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    expect(await screen.findByRole("option", { name: /João da Silva/ })).toBeInTheDocument();
+    expect(reads).toBe(2);
+    focusManager.setFocused(undefined);
+  });
+
+  it("does not read the list again on focus while it is fresh, unless it opens a new tab", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: 30_000 } },
+    });
+    let reads = 0;
+    server.use(
+      http.get("/partners", ({ response }) => {
+        reads += 1;
+        return response(200).json(pageOf([joao], 20));
+      }),
+    );
+    renderInCompany(<Picker />, { queryClient });
+    await userEvent.click(screen.getByRole("combobox", { name: "Dono" }));
+    await screen.findByRole("option", { name: /João da Silva/ });
+
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(reads).toBe(1);
+    focusManager.setFocused(undefined);
   });
 
   it("shows the name of a partner chosen before, read by its id in the given company", async () => {

@@ -39,4 +39,19 @@ describe("BareShell", () => {
       "Sem conexão com a internet.",
     );
   });
+
+  it("lets the way back to a long company name shrink, keeping the whole name in its title", () => {
+    const name = "Cooperativa Agroindustrial dos Produtores Rurais do Vale do Rio Grande";
+    render(
+      <BareShell userMenu={<button type="button">Luan</button>} activeCompanyName={name}>
+        <h1>Exportações</h1>
+      </BareShell>,
+    );
+
+    const back = screen.getByRole("link", { name: `Voltar para ${name}` });
+    expect(back).toHaveAttribute("title", `Voltar para ${name}`);
+    expect(back).toHaveClass("min-w-0", "shrink");
+    expect(back).not.toHaveClass("shrink-0");
+    expect(within(back).getByText(`Voltar para ${name}`)).toHaveClass("truncate");
+  });
 });

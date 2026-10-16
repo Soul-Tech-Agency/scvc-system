@@ -15,8 +15,13 @@ describe("centsFromDigits", () => {
     expect(centsFromDigits(",")).toBe(null);
   });
 
-  it("keeps at most 15 digits", () => {
-    expect(centsFromDigits("1234567890123456789")).toBe(123_456_789_012_345);
+  it("keeps every digit up to the largest integer the browser holds exactly", () => {
+    expect(centsFromDigits("9007199254740991")).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  it("refuses a number the browser can not keep exactly", () => {
+    expect(centsFromDigits("9007199254740992")).toBe(null);
+    expect(centsFromDigits("1234567890123456789")).toBe(null);
   });
 });
 

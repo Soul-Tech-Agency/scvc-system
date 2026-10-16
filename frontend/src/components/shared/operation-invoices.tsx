@@ -1,0 +1,417 @@
+"use client";
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { MoreHorizontal, TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useId, useRef, useState } from "react";
+
+import { useFileDownload } from "@/components/shared/download-button";
+import { ErrorAlert } from "@/components/shared/error-state";
+import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
+import {
+  HomologationBadge,
+  INVOICE_STATUS_BADGES,
+  InvoiceStatusBadge,
+} from "@/components/shared/invoice-badges";
+import {
+  IssueInvoiceDialog,
+  type IssueInvoiceSale,
+} from "@/components/shared/issue-invoice-dialog";
+import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useCan } from "@/lib/account/active-company-context";
+import { errorMessage } from "@/lib/api/api-error";
+import {
+  downloadInvoiceFile,
+  fetchInvoices,
+  invoiceKeys,
+  isHomologation,
+  issueStatusOf,
+  type Invoice,
+  type InvoiceListParams,
+  type InvoiceOperation,
+} from "@/lib/records/invoices";
+import { useMediaQuery } from "@/lib/use-media-query";
+import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
+
+export const OPERATION_INVOICES_TITLE = "Notas fiscais";
+export const OPERATION_INVOICES_PAGE_SIZE = 100;
+
+export const OPERATION_INVOICES_TEXTS = {
+  issue: "Emitir nota fiscal",
+  attach: "Anexar nota",
+  notPriced: "Só uma venda precificada recebe nota fiscal.",
+  noSaleNote: "Esta venda ainda não tem nota fiscal.",
+  openNote: "Abrir a nota",
+  seeNote: "Ver nota",
+  danfe: "Baixar DANFE (PDF)",
+  sefaz: "A SEFAZ",
+} as const;
+
+const RECEIVED_TEXTS: Readonly<
+  Record<Exclude<InvoiceOperation, "sale">, { empty: string; caption: string }>
+> = {
+  purchase: {
+    empty: "Nenhuma nota anexada a esta compra.",
+    caption: "Notas fiscais desta compra",
+  },
+  input_purchase: {
+    empty: "Nenhuma nota anexada a esta compra.",
+    caption: "Notas fiscais desta compra",
+  },
+  freight: {
+    empty: "Nenhuma nota anexada a este frete.",
+    caption: "Notas fiscais deste frete",
+  },
+};
+
+const SALE_CAPTION = "Notas fiscais desta venda";
+
+export type OperationInvoicesSale = Omit<IssueInvoiceSale, "id"> & {
+  priced: boolean;
+  primary?: boolean;
+};
+
+export type OperationInvoicesProps =
+  | {
+      operation: "sale";
+      operationId: string;
+      sale: OperationInvoicesSale;
+      onSaleOutdated: () => void;
+    }
+  | {
+      operation: Exclude<InvoiceOperation, "sale">;
+      operationId: string;
+    };
+
+export function settledStatusText(invoice: Invoice): string | null {
+  const status = issueStatusOf(invoice);
+  return status ? `Situação da nota ${invoice.number}: ${INVOICE_STATUS_BADGES[status].label}.` : null;
+}
+
+export function attachHref(operation: InvoiceOperation, operationId: string, returnPath: string): string {
+  const query = new URLSearchParams({ operacao: operation, operacao_id: operationId, retorno: returnPath });
+  return `/fiscal/notas/anexar?${query.toString()}`;
+}
+
+function invoiceHref(invoice: Invoice): string {
+  return `/fiscal/notas/${invoice.id}`;
+}
+
+function InvoiceActions({ invoice }: { invoice: Invoice }) {
+  const { download, pending, status } = useFileDownload(() => downloadInvoiceFile(invoice, "pdf"));
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={`Ações da nota ${invoice.number}`}
+            className="max-md:size-11"
+          >
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-auto min-w-48">
+          <DropdownMenuItem asChild className="max-md:min-h-11">
+            <Link href={invoiceHref(invoice)}>{OPERATION_INVOICES_TEXTS.seeNote}</Link>
+          </DropdownMenuItem>
+          {issueStatusOf(invoice) === "authorized" ? (
+            <DropdownMenuItem
+              disabled={pending}
+              className="max-md:min-h-11"
+              onSelect={() => void download()}
+            >
+              {OPERATION_INVOICES_TEXTS.danfe}
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <span role="status" className="sr-only">
+        {status}
+      </span>
+    </>
+  );
+}
+
+function SituationBadges({ invoice }: { invoice: Invoice }) {
+  const status = issueStatusOf(invoice);
+  if (!status) return <EmptyValue />;
+  return (
+    <span className="flex flex-wrap gap-1">
+      <InvoiceStatusBadge status={status} />
+      {isHomologation(invoice) ? <HomologationBadge /> : null}
+    </span>
+  );
+}
+
+function InvoiceRows({
+  invoices,
+  caption,
+  received,
+}: {
+  invoices: readonly Invoice[];
+  caption: string;
+  received: boolean;
+}) {
+  const isWide = useMediaQuery("(min-width: 768px)", true);
+
+  if (!isWide) {
+    return (
+      <ul aria-label={caption} className="flex flex-col divide-y rounded-lg border">
+        {invoices.map((invoice) => (
+          <li key={invoice.id} className="flex items-start gap-2 p-3">
+            <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
+              <Link href={invoiceHref(invoice)} className="font-medium underline-offset-4 hover:underline">
+                {`Nota ${invoice.number}`}
+              </Link>
+              {received ? <span className="text-muted-foreground">{invoice.issuer_name}</span> : null}
+              <SituationBadges invoice={invoice} />
+              <span className="text-muted-foreground">
+                <DateTime value={invoice.issued_on} format="date" /> · <Money value={invoice.total} />
+              </span>
+            </div>
+            <InvoiceActions invoice={invoice} />
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border">
+      <Table>
+        <TableCaption className="sr-only">{caption}</TableCaption>
+        <TableHeader>
+          <TableRow className="bg-muted">
+            <TableHead scope="col">Nota</TableHead>
+            {received ? <TableHead scope="col">Emitente</TableHead> : null}
+            <TableHead scope="col">Situação</TableHead>
+            <TableHead scope="col" className="text-right">
+              Data
+            </TableHead>
+            <TableHead scope="col" className="text-right">
+              Total
+            </TableHead>
+            <TableHead scope="col">
+              <span className="sr-only">Ações</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {invoices.map((invoice) => (
+            <TableRow key={invoice.id}>
+              <TableCell>
+                <Link href={invoiceHref(invoice)} className="font-medium tabular-nums underline-offset-4 hover:underline">
+                  {invoice.number}
+                </Link>
+              </TableCell>
+              {received ? <TableCell>{invoice.issuer_name}</TableCell> : null}
+              <TableCell>
+                <SituationBadges invoice={invoice} />
+              </TableCell>
+              <TableCell className="text-right">
+                <DateTime value={invoice.issued_on} format="date" />
+              </TableCell>
+              <TableCell className="text-right">
+                <Money value={invoice.total} />
+              </TableCell>
+              <TableCell className="w-12 text-right">
+                <InvoiceActions invoice={invoice} />
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+export function OperationInvoices(props: OperationInvoicesProps) {
+  const { operation, operationId } = props;
+  const isSale = operation === "sale";
+  const queryClient = useQueryClient();
+  const pathname = usePathname();
+  const canRead = useCan("invoice:read");
+  const canCreate = useCan("invoice:create");
+  const headingId = useId();
+  const reasonId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const issueButton = useRef<HTMLButtonElement>(null);
+  const [issuing, setIssuing] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const wait = useWaitWindow(ANOTHER_MODULE_WINDOW);
+  const params: InvoiceListParams = {
+    operation,
+    operation_id: operationId,
+    direction: isSale ? "issued" : "received",
+    per_page: OPERATION_INVOICES_PAGE_SIZE,
+  };
+  const list = useQuery({
+    queryKey: invoiceKeys.list(params),
+    queryFn: ({ signal }) => fetchInvoices(params, signal),
+    enabled: canRead,
+    refetchInterval: wait.refetchWhile((page: { data: Invoice[] }) =>
+      page.data.some((invoice) => issueStatusOf(invoice) === "processing"),
+    ),
+  });
+  const invoices = list.data?.data;
+  const processing = invoices?.filter((invoice) => issueStatusOf(invoice) === "processing") ?? [];
+  const [watched, setWatched] = useState<readonly string[]>([]);
+  const processingIds = processing.map((invoice) => invoice.id);
+  if (invoices && processingIds.join() !== watched.join()) {
+    const settled = invoices.find(
+      (invoice) => watched.includes(invoice.id) && !processingIds.includes(invoice.id),
+    );
+    setWatched(processingIds);
+    if (settled) setAnnouncement(settledStatusText(settled) ?? "");
+  }
+
+  if (!canRead && !canCreate) return null;
+
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: invoiceKeys.list(params) });
+  };
+
+  const statuses = invoices?.map(issueStatusOf) ?? [];
+  const blocking = statuses.some((status) => status === "processing" || status === "authorized");
+  const rejected = invoices?.find((invoice) => issueStatusOf(invoice) === "rejected");
+  const sale = props.operation === "sale" ? props.sale : null;
+  const receivedTexts = props.operation === "sale" ? null : RECEIVED_TEXTS[props.operation];
+  const showIssue =
+    sale !== null && canCreate && (!canRead || (invoices !== undefined && !blocking && !rejected));
+  const issueDisabled = sale !== null && !sale.priced;
+
+  const focusHeading = (event: Event) => {
+    if (issueButton.current?.isConnected) return;
+    event.preventDefault();
+    heading.current?.focus();
+  };
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <h2 id={headingId} ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">
+        {OPERATION_INVOICES_TITLE}
+      </h2>
+      {canRead ? (
+        list.isPending ? (
+          <div aria-busy="true" className="flex flex-col gap-2">
+            <span className="sr-only">Carregando…</span>
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : list.isError ? (
+          <ErrorAlert message={errorMessage(list.error)} onRetry={() => void list.refetch()} />
+        ) : invoices && invoices.length > 0 ? (
+          <InvoiceRows
+            invoices={invoices}
+            caption={receivedTexts?.caption ?? SALE_CAPTION}
+            received={receivedTexts !== null}
+          />
+        ) : null
+      ) : null}
+      {wait.timedOut && processing.length > 0 ? (
+        <StillWaitingNotice
+          who={OPERATION_INVOICES_TEXTS.sefaz}
+          onRefresh={() => {
+            wait.restart();
+            void list.refetch();
+          }}
+        />
+      ) : null}
+      {rejected ? (
+        <Alert variant="warning" role="status">
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription className="flex flex-col items-start gap-2">
+            <p>{`A nota ${rejected.number} foi rejeitada pela SEFAZ. Corrija o que ela apontou e reenvie a mesma nota.`}</p>
+            <Button asChild variant="outline" size="sm" className="text-foreground max-md:h-11">
+              <Link href={invoiceHref(rejected)}>{OPERATION_INVOICES_TEXTS.openNote}</Link>
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {sale && showIssue ? (
+        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+          {issueDisabled ? (
+            <p id={reasonId} className="text-sm text-muted-foreground">
+              {OPERATION_INVOICES_TEXTS.notPriced}
+            </p>
+          ) : canRead && invoices?.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{OPERATION_INVOICES_TEXTS.noSaleNote}</p>
+          ) : (
+            <span />
+          )}
+          <Button
+            ref={issueButton}
+            type="button"
+            variant={sale.primary ? "default" : "outline"}
+            disabled={issueDisabled}
+            aria-describedby={issueDisabled ? reasonId : undefined}
+            onClick={() => setIssuing(true)}
+            className="max-md:h-11 max-md:w-full"
+          >
+            {OPERATION_INVOICES_TEXTS.issue}
+          </Button>
+        </div>
+      ) : null}
+      {receivedTexts && (canCreate || (canRead && invoices?.length === 0)) ? (
+        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+          {canRead && invoices?.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{receivedTexts.empty}</p>
+          ) : (
+            <span />
+          )}
+          {canCreate ? (
+            <Button asChild variant="outline" className="max-md:h-11 max-md:w-full">
+              <Link href={attachHref(operation, operationId, pathname)}>
+                {OPERATION_INVOICES_TEXTS.attach}
+              </Link>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+      {sale && props.operation === "sale" ? (
+        <IssueInvoiceDialog
+          open={issuing}
+          onOpenChange={setIssuing}
+          sale={{ ...sale, id: operationId }}
+          onIssued={(invoice) => {
+            queryClient.setQueryData(invoiceKeys.list(params), (page: typeof list.data) =>
+              page ? { ...page, data: [invoice, ...page.data.filter((item) => item.id !== invoice.id)] } : page,
+            );
+            if (issueStatusOf(invoice) === "authorized") {
+              setAnnouncement(settledStatusText(invoice) ?? "");
+            }
+            refresh();
+          }}
+          onCheckNotes={refresh}
+          onSaleOutdated={props.onSaleOutdated}
+          onCloseAutoFocus={focusHeading}
+        />
+      ) : null}
+    </section>
+  );
+}

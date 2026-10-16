@@ -132,6 +132,31 @@ describe("ReverseMovementDialog", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
+  it.each([
+    ["sale", "O estoque já não tem a quantidade. Por exemplo, o grão comprado já foi vendido."],
+    [
+      "input_purchase",
+      "O estoque já não tem tudo o que entrou nesta compra. Por exemplo, parte do insumo já foi usada.",
+    ],
+  ] as const)("explains insufficient stock in the words of a %s", async (record, hint) => {
+    server.use(
+      http.post("/movements/{id}/reverse", ({ response }) =>
+        response(422).json(errorBody("insufficient_stock", "Saldo insuficiente.")),
+      ),
+    );
+    renderInCompany(<Harness record={record} />);
+
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Saldo insuficiente.");
+    expect(alert).toHaveTextContent(hint);
+    if (record === "input_purchase") {
+      expect(alert).not.toHaveTextContent("o grão comprado já foi vendido");
+    }
+  });
+
   it("shows a movement that can not be reversed in the dialog and reads the movement again", async () => {
     server.use(
       http.post("/movements/{id}/reverse", ({ response }) =>

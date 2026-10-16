@@ -50,10 +50,14 @@ export function PageBreadcrumb({ trail, current }: PageBreadcrumbProps) {
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
-      <Button asChild variant="ghost" className="-ml-2.5 self-start sm:hidden">
+      <Button
+        asChild
+        variant="ghost"
+        className="-ml-2.5 h-auto min-h-11 max-w-full shrink justify-start self-start py-2 text-left whitespace-normal sm:hidden"
+      >
         <Link href={parent.href}>
           <ChevronLeft aria-hidden="true" />
-          {parent.label}
+          <span className="min-w-0 wrap-anywhere">{parent.label}</span>
         </Link>
       </Button>
     </>

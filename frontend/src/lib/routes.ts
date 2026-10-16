@@ -12,3 +12,14 @@ export const ACCOUNT_SECTION_LINKS = [
   { href: PROFILE_PATH, label: "Perfil" },
   { href: SESSIONS_PATH, label: "Sessões" },
 ] as const;
+
+export const REMOVED_COMPANIES_PATH = "/companhias/removidas";
+export const COMPANY_EXPORTS_PATH = "/companhias/exportacoes";
+export const COMPANY_PURGE_PATH = "/companhia/apagar";
+export const FISCAL_PROFILE_PATH = "/fiscal/perfil";
+export const CERTIFICATE_UPLOAD_HREF = `${FISCAL_PROFILE_PATH}?certificado=enviar`;
+export const ALWAYS_BARE_PATHS = [REMOVED_COMPANIES_PATH, COMPANY_EXPORTS_PATH] as const;
+
+export function removedCompanyPurgePath(companyId: string): string {
+  return `${REMOVED_COMPANIES_PATH}/${companyId}/apagar`;
+}

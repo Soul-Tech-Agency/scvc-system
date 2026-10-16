@@ -40,4 +40,24 @@ describe("PageBreadcrumb", () => {
     expect(back).toHaveAttribute("href", "/parceiros");
     expect(back?.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
+
+  it("wraps a long parent name on a phone instead of widening the page", () => {
+    const label = "Conta de energia elétrica da sede da fazenda Santa Luzia do Rio Grande, outubro";
+    render(
+      <PageBreadcrumb
+        trail={[
+          { label: "Contas a pagar", href: "/financeiro/contas-a-pagar" },
+          { label, href: "/financeiro/contas-a-pagar/t1" },
+        ]}
+        current="Registrar baixa"
+      />,
+    );
+
+    const back = screen
+      .getAllByRole("link", { name: label })
+      .find((link) => link.classList.contains("sm:hidden"));
+    expect(back).toHaveClass("whitespace-normal", "h-auto", "min-h-11", "max-w-full");
+    expect(back).not.toHaveClass("whitespace-nowrap");
+    expect(back?.querySelector("span")).toHaveClass("min-w-0", "wrap-anywhere");
+  });
 });

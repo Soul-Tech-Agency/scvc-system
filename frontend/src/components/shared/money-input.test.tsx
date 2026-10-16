@@ -6,7 +6,7 @@ import { useForm } from "react-hook-form";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { moneySchema } from "@/lib/form-schemas";
+import { isInvalidNumber, moneySchema, type NumberFieldValue } from "@/lib/form-schemas";
 
 import { Form } from "./form";
 import { FormField } from "./form-field";
@@ -14,11 +14,11 @@ import { MoneyInput } from "./money-input";
 import { SubmitButton } from "./submit-button";
 
 function Controlled({ initial = null, suffix }: { initial?: number | null; suffix?: string }) {
-  const [value, setValue] = useState<number | null>(initial);
+  const [value, setValue] = useState<NumberFieldValue>(initial);
   return (
     <>
       <MoneyInput aria-label="Valor" value={value} onChange={setValue} suffix={suffix} />
-      <output>{value === null ? "vazio" : value}</output>
+      <output>{value === null ? "vazio" : isInvalidNumber(value) ? value.invalid : value}</output>
     </>
   );
 }
@@ -60,6 +60,43 @@ describe("MoneyInput", () => {
 
     expect(input).toHaveValue(shown);
     expect(screen.getByRole("status")).toHaveTextContent(cents);
+  });
+
+  it("keeps the largest value the browser holds exactly", async () => {
+    render(<Controlled />);
+    const input = screen.getByRole("textbox", { name: "Valor" });
+
+    await userEvent.click(input);
+    await userEvent.paste("90.071.992.547.409,91");
+
+    expect(input).toHaveValue("90.071.992.547.409,91");
+    expect(screen.getByRole("status")).toHaveTextContent("9007199254740991");
+  });
+
+  it("refuses a typed value the browser can not keep, without rounding it", async () => {
+    render(<Controlled initial={900_719_925_474_099} />);
+    const input = screen.getByRole("textbox", { name: "Valor" });
+
+    await userEvent.type(input, "2");
+
+    expect(input).toHaveValue("90.071.992.547.409,92");
+    expect(screen.getByRole("status")).toHaveTextContent("Valor grande demais. Confira o número.");
+
+    await userEvent.type(input, "{Backspace}");
+
+    expect(input).toHaveValue("9.007.199.254.740,99");
+    expect(screen.getByRole("status")).toHaveTextContent("900719925474099");
+  });
+
+  it("refuses a pasted value the browser can not keep", async () => {
+    render(<Controlled />);
+    const input = screen.getByRole("textbox", { name: "Valor" });
+
+    await userEvent.click(input);
+    await userEvent.paste("100.000.000.000.000,00");
+
+    expect(input).toHaveValue("100.000.000.000.000,00");
+    expect(screen.getByRole("status")).toHaveTextContent("Valor grande demais. Confira o número.");
   });
 
   it("shows the R$ prefix and a rate suffix", () => {
@@ -108,5 +145,19 @@ describe("MoneyInput in a form", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
     expect(onSubmit).toHaveBeenCalledWith({ amount: 5000 });
+  });
+
+  it("says a value is too large under the field and does not submit it", async () => {
+    const onSubmit = vi.fn();
+    render(<MoneyForm onSubmit={onSubmit} />);
+    const input = screen.getByRole("textbox", { name: "Valor" });
+
+    await userEvent.click(input);
+    await userEvent.paste("99999999999999999");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(input).toHaveFocus();
+    expect(input).toHaveAccessibleDescription("Valor grande demais. Confira o número.");
   });
 });

@@ -47,4 +47,20 @@ describe("Dialog", () => {
     expect(screen.getByRole("dialog", { name: "Nova chave" })).toHaveAccessibleDescription(description);
     expect(screen.getByText(description)).toHaveClass("wrap-anywhere");
   });
+
+  it("stays inside a short screen and scrolls its own content", () => {
+    render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>Nova chave</DialogTitle>
+          <DialogDescription>Copie a chave agora.</DialogDescription>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    expect(screen.getByRole("dialog", { name: "Nova chave" })).toHaveClass(
+      "max-h-[calc(100dvh-2rem)]",
+      "overflow-y-auto",
+    );
+  });
 });

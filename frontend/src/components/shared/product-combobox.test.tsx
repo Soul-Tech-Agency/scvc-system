@@ -118,6 +118,17 @@ describe("ProductCombobox", () => {
     );
   });
 
+  it("opens registering a product in another tab when the screen asks", async () => {
+    server.use(listProducts([]));
+    renderInCompany(<Picker createInNewTab />);
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Produto" }));
+
+    const link = await screen.findByRole("link", { name: "Cadastrar produto (abre em outra aba)" });
+    expect(link).toHaveAttribute("href", "/estoque/produtos/novo");
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
   it("offers no link to who may not register products", async () => {
     server.use(listProducts([]));
     renderInCompany(<Picker />, { membership: restrictedTo("product:read") });

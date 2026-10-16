@@ -2,17 +2,31 @@ import { decimalString } from "@/lib/formatters";
 import { onlyDigits } from "@/lib/masks";
 import { splitDecimalText } from "@/lib/number-text";
 
-export const MAX_MONEY_DIGITS = 15;
+export const MONEY_TOO_LARGE_MESSAGE = "Valor grande demais. Confira o número.";
 
 const moneyNumber = new Intl.NumberFormat("pt-BR", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
 
+export function significantDigits(text: string): string {
+  return onlyDigits(text).replace(/^0+(?=\d)/, "");
+}
+
+export function isKeepableCents(digits: string): boolean {
+  return Number.isSafeInteger(Number(digits));
+}
+
 export function centsFromDigits(digits: string): number | null {
-  const significant = onlyDigits(digits).replace(/^0+(?=\d)/, "");
-  if (significant === "") return null;
-  return Number(significant.slice(0, MAX_MONEY_DIGITS));
+  const significant = significantDigits(digits);
+  if (significant === "" || !isKeepableCents(significant)) return null;
+  return Number(significant);
+}
+
+export function formatCentsDigits(digits: string): string {
+  const padded = significantDigits(digits).padStart(3, "0");
+  const whole = padded.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${whole},${padded.slice(-2)}`;
 }
 
 export function formatMoneyInput(cents: number | null | undefined): string {
@@ -20,7 +34,7 @@ export function formatMoneyInput(cents: number | null | undefined): string {
   return moneyNumber.format(decimalString(Math.abs(cents), 2));
 }
 
-export function parseMoneyText(text: string): number | null {
+export function parseMoneyDigits(text: string): string | null {
   const cleaned = text.replace(/R\$|\s/g, "");
   if (!/^[\d.,]+$/.test(cleaned)) return null;
   const parts = splitDecimalText(cleaned);
@@ -28,7 +42,10 @@ export function parseMoneyText(text: string): number | null {
   const { whole, fraction } = parts;
   if (fraction.length > 2) return null;
   if (whole === "" && fraction === "") return null;
-  const digits = `${whole === "" ? "0" : whole}${fraction.padEnd(2, "0")}`;
-  if (digits.replace(/^0+(?=\d)/, "").length > MAX_MONEY_DIGITS) return null;
-  return Number(digits);
+  return significantDigits(`${whole === "" ? "0" : whole}${fraction.padEnd(2, "0")}`);
+}
+
+export function parseMoneyText(text: string): number | null {
+  const digits = parseMoneyDigits(text);
+  return digits === null || !isKeepableCents(digits) ? null : Number(digits);
 }

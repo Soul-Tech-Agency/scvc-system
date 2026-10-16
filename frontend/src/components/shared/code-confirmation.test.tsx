@@ -1,9 +1,18 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useForm } from "react-hook-form";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CODE_MESSAGES, CodeField, ResendCode, formatWait } from "./code-confirmation";
+import { ApiError, networkError } from "@/lib/api/api-error";
+import { apiErrorTarget } from "@/lib/form-errors";
+
+import {
+  CODE_MESSAGES,
+  CODE_STEP_ALERTS,
+  CodeField,
+  ResendCode,
+  formatWait,
+} from "./code-confirmation";
 
 function Field({ wrongAttempts = 0, resent = false, onComplete = vi.fn(), error }: {
   wrongAttempts?: number;
@@ -112,5 +121,34 @@ describe("ResendCode", () => {
     rerender(<ResendCode availableAt={Date.now() + 60_000} onResend={() => undefined} pending={false} />);
 
     expect(document.activeElement).toHaveTextContent("Pedir novo código em");
+  });
+});
+
+describe("CODE_STEP_ALERTS", () => {
+  const codes = { invalid_code: "code" as const, ...CODE_STEP_ALERTS };
+  const codeForm = () =>
+    renderHook(() => useForm<{ code: string }>({ defaultValues: { code: "" } })).result.current;
+
+  it("keeps too many attempts in the step's alert, as a 422 now and a 429 later", () => {
+    const form = codeForm();
+    for (const status of [422, 429]) {
+      const error = new ApiError({
+        status,
+        code: "too_many_attempts",
+        message: "Muitas tentativas. Tente de novo mais tarde.",
+      });
+      expect(apiErrorTarget(form, error, { codes })).toBe("alert");
+    }
+  });
+
+  it("keeps the rate limit and a network failure in the alert, and a wrong code on the field", () => {
+    const form = codeForm();
+    expect(
+      apiErrorTarget(form, new ApiError({ status: 429, code: "too_many_requests", message: "x" }), { codes }),
+    ).toBe("alert");
+    expect(apiErrorTarget(form, networkError(), { codes })).toBe("alert");
+    expect(
+      apiErrorTarget(form, new ApiError({ status: 422, code: "invalid_code", message: "x" }), { codes }),
+    ).toBe("code");
   });
 });

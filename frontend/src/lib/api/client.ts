@@ -61,7 +61,13 @@ export function createApiClient(baseUrl: string) {
   return client;
 }
 
-export const api = createApiClient(process.env.NEXT_PUBLIC_API_URL ?? "");
+export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
+
+export const api = createApiClient(API_BASE_URL);
+
+export function apiUrl(path: string): string {
+  return `${API_BASE_URL}${path}`;
+}
 
 export function dataOf<T>(result: { data?: T }): T {
   if (result.data === undefined) {

@@ -179,6 +179,35 @@ test.describe("ConfirmDialog", () => {
   });
 });
 
+test.describe("a long dialog on a short screen", () => {
+  for (const viewport of [
+    { width: 360, height: 568 },
+    { width: 320, height: 256 },
+  ]) {
+    test(`stays inside a ${viewport.width}×${viewport.height} screen and scrolls to its buttons`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await open(page, "longo");
+      await page.getByRole("button", { name: "Estornar compra" }).click();
+      const dialog = page.getByRole("alertdialog", { name: "Estornar a compra de Soja?" });
+      await expect(dialog).toBeVisible();
+      await waitForAnimations(page);
+
+      const box = await dialog.boundingBox();
+      expect(box?.y ?? -1).toBeGreaterThanOrEqual(0);
+      expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(viewport.height);
+      expect(await dialog.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+
+      await dialog.getByRole("textbox", { name: "Para confirmar, digite ESTORNAR" }).fill("estornar");
+      const confirm = dialog.getByRole("button", { name: "Estornar", exact: true });
+      await confirm.focus();
+      await expect(confirm).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("Enter");
+      await expect(dialog).toBeHidden();
+      expect(await confirmed(page)).toEqual(["long"]);
+    });
+  }
+});
+
 test.describe("TwoStepDialog", () => {
   test("starts on the first control, announces step 2, moves the focus, and goes back with the link", async ({ page }) => {
     await open(page);
@@ -371,6 +400,25 @@ test.describe("AsyncCombobox", () => {
     await expect(page.getByRole("option")).toHaveCount(20);
 
     expect(await wcagViolationsOfPage(page, { exclude: [PERMISSIONS_BLOCK] })).toEqual([]);
+  });
+
+  test("shows the hover of the picker on its border in dark mode and keeps its tint", async ({ page }) => {
+    test.skip(isPhone(page), "a phone has no hover");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await open(page);
+    const trigger = page.getByRole("combobox", { name: "Produto", exact: true });
+    const look = () =>
+      trigger.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { border: style.borderTopColor, background: style.backgroundColor };
+      });
+
+    await page.mouse.move(0, 0);
+    const before = await look();
+    await trigger.hover();
+    await expect.poll(async () => (await look()).border).not.toBe(before.border);
+
+    expect((await look()).background).toBe(before.background);
   });
 
   test("opens as a bottom sheet on a phone, with the search focused and 44 px options", async ({ page }) => {

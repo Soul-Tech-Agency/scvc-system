@@ -52,4 +52,30 @@ describe("FilterSelect", () => {
 
     expect(screen.getByRole("combobox", { name: /^Tipo:/ })).toHaveTextContent("Tipo: Todos");
   });
+
+  it("can be disabled with a line that says why", () => {
+    render(
+      <FilterSelect
+        label="Tipo"
+        value={null}
+        onChange={() => undefined}
+        options={TYPES}
+        disabled
+        description="Escolha uma categoria."
+      />,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Tipo: Todos" });
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveAccessibleDescription("Escolha uma categoria.");
+    expect(screen.getByText("Escolha uma categoria.")).toBeVisible();
+  });
+
+  it("stays enabled and with no description by default", () => {
+    render(<Controlled />);
+
+    const trigger = screen.getByRole("combobox", { name: /^Tipo:/ });
+    expect(trigger).toBeEnabled();
+    expect(trigger).not.toHaveAttribute("aria-describedby");
+  });
 });

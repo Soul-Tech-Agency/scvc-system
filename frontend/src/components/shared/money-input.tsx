@@ -1,6 +1,6 @@
 "use client";
 
-import type { ChangeEvent, ClipboardEvent, ComponentProps } from "react";
+import { useState, type ChangeEvent, type ClipboardEvent, type ComponentProps } from "react";
 
 import {
   InputGroup,
@@ -8,15 +8,22 @@ import {
   InputGroupInput,
   InputGroupText,
 } from "@/components/ui/input-group";
-import { onlyDigits } from "@/lib/masks";
-import { centsFromDigits, formatMoneyInput, parseMoneyText } from "@/lib/money";
+import { isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
+import {
+  MONEY_TOO_LARGE_MESSAGE,
+  formatCentsDigits,
+  formatMoneyInput,
+  isKeepableCents,
+  parseMoneyDigits,
+  significantDigits,
+} from "@/lib/money";
 
 export type MoneyInputProps = Omit<
   ComponentProps<"input">,
   "value" | "defaultValue" | "onChange" | "type"
 > & {
-  value: number | null;
-  onChange: (cents: number | null) => void;
+  value: NumberFieldValue;
+  onChange: (cents: NumberFieldValue) => void;
   suffix?: string;
 };
 
@@ -29,24 +36,39 @@ export function MoneyInput({
   onPaste,
   ...props
 }: MoneyInputProps) {
-  const display = formatMoneyInput(value);
+  const [tooLarge, setTooLarge] = useState<string | null>(null);
+  const display =
+    isInvalidNumber(value) && tooLarge !== null
+      ? formatCentsDigits(tooLarge)
+      : formatMoneyInput(isInvalidNumber(value) ? null : value);
+
+  const emit = (digits: string) => {
+    if (isKeepableCents(digits)) {
+      setTooLarge(null);
+      onChange(Number(digits));
+      return;
+    }
+    setTooLarge(digits);
+    onChange({ invalid: MONEY_TOO_LARGE_MESSAGE });
+  };
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const text = event.target.value;
-    const cents = centsFromDigits(onlyDigits(text));
-    if (cents === null || (cents === 0 && text.length < display.length)) {
+    const digits = significantDigits(text);
+    if (digits === "" || (digits === "0" && text.length < display.length)) {
+      setTooLarge(null);
       onChange(null);
       return;
     }
-    onChange(cents);
+    emit(digits);
   };
 
   const handlePaste = (event: ClipboardEvent<HTMLInputElement>) => {
     onPaste?.(event);
     if (event.defaultPrevented) return;
     event.preventDefault();
-    const cents = parseMoneyText(event.clipboardData.getData("text"));
-    if (cents !== null) onChange(cents);
+    const digits = parseMoneyDigits(event.clipboardData.getData("text"));
+    if (digits !== null) emit(digits);
   };
 
   return (

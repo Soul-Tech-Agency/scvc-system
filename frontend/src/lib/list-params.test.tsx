@@ -148,6 +148,29 @@ describe("useListFilters", () => {
     expect(result.current.isFiltered).toBe(true);
   });
 
+  it("reads a search of spaces or control characters as no search", () => {
+    const { result } = renderHook(() => useListFilters(filterParsers), {
+      wrapper: wrapperWith("?busca=%20%20%09%00"),
+    });
+
+    expect(result.current.filters.busca).toBe("");
+    expect(result.current.activeKeys).toEqual([]);
+    expect(result.current.isFiltered).toBe(false);
+  });
+
+  it("trims a search from the URL, turns its control characters into spaces, and keeps at most 200 characters", () => {
+    const long = "a".repeat(250);
+    const trimmed = renderHook(() => useListFilters(filterParsers), {
+      wrapper: wrapperWith("?busca=%20joao%0Asilva%20"),
+    });
+    const capped = renderHook(() => useListFilters(filterParsers), {
+      wrapper: wrapperWith(`?busca=${long}`),
+    });
+
+    expect(trimmed.result.current.filters.busca).toBe("joao silva");
+    expect(capped.result.current.filters.busca).toBe("a".repeat(200));
+  });
+
   it("goes back to page 1 whenever a filter changes", async () => {
     const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
     const { result } = renderHook(() => useListFilters(filterParsers), {

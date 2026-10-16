@@ -1,0 +1,67 @@
+import { api, dataOf } from "@/lib/api/client";
+import type { components, operations } from "@/lib/api/schema";
+import { fileNameFromDisposition } from "@/lib/files";
+
+export type Invoice = components["schemas"]["InvoiceData"];
+export type InvoicePage = components["schemas"]["InvoiceListBody"];
+export type InvoiceListParams = NonNullable<operations["fiscal_invoice_list"]["parameters"]["query"]>;
+export type IssueInvoiceBody = components["schemas"]["IssueInvoiceBody"];
+
+export type InvoiceIssueStatus = "processing" | "authorized" | "rejected" | "denied" | "canceled";
+export type InvoiceOperation = "sale" | "purchase" | "input_purchase" | "freight";
+export type InvoiceFileKind = "xml" | "pdf";
+
+export const INVOICE_STATUSES: readonly InvoiceIssueStatus[] = [
+  "processing",
+  "authorized",
+  "rejected",
+  "denied",
+  "canceled",
+];
+
+export const invoiceKeys = {
+  all: ["invoices"] as const,
+  lists: () => [...invoiceKeys.all, "list"] as const,
+  list: (params: InvoiceListParams) => [...invoiceKeys.lists(), params] as const,
+  details: () => [...invoiceKeys.all, "detail"] as const,
+  detail: (id: string) => [...invoiceKeys.details(), id] as const,
+};
+
+export function issueStatusOf(invoice: Pick<Invoice, "issue">): InvoiceIssueStatus | null {
+  const status = invoice.issue?.status;
+  return INVOICE_STATUSES.find((value) => value === status) ?? null;
+}
+
+export function isHomologation(invoice: Pick<Invoice, "issue">): boolean {
+  return invoice.issue?.environment === "homologation";
+}
+
+export async function fetchInvoices(
+  params: InvoiceListParams,
+  signal?: AbortSignal,
+): Promise<InvoicePage> {
+  return dataOf(await api.GET("/invoices", { params: { query: params }, signal }));
+}
+
+export async function issueInvoice(body: IssueInvoiceBody): Promise<Invoice> {
+  return dataOf(await api.POST("/invoices/issue", { body })).data;
+}
+
+export type DownloadedFile = { blob: Blob; fileName: string };
+
+export async function downloadInvoiceFile(
+  invoice: Pick<Invoice, "id" | "access_key">,
+  kind: InvoiceFileKind,
+): Promise<DownloadedFile> {
+  const options = { params: { path: { id: invoice.id } }, parseAs: "blob" as const };
+  const result =
+    kind === "xml"
+      ? await api.GET("/invoices/{id}/xml", options)
+      : await api.GET("/invoices/{id}/pdf", options);
+  const blob = dataOf(result);
+  const fallback = `nota-${invoice.access_key ?? invoice.id}.${kind}`;
+  return {
+    blob,
+    fileName: fileNameFromDisposition(result.response.headers.get("Content-Disposition")) ?? fallback,
+  };
+}

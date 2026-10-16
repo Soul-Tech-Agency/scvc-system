@@ -58,5 +58,11 @@ for (const route of ROUTES) {
       expect(headers["permissions-policy"]).toContain("geolocation=()");
       expect(headers["x-powered-by"]).toBeUndefined();
     });
+
+    test("asks browsers to use HTTPS for two years, on every subdomain", async ({ request }) => {
+      const headers = (await request.get(route)).headers();
+
+      expect(headers["strict-transport-security"]).toBe("max-age=63072000; includeSubDomains");
+    });
   });
 }

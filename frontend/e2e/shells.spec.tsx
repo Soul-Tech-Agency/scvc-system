@@ -8,6 +8,7 @@ import { ErrorAlert, ErrorState } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { LoadingState } from "@/components/shared/loading-state";
 import { NotAvailableState } from "@/components/shared/not-available-state";
+import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PublicShell } from "@/components/shared/public-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -17,7 +18,20 @@ import { Input } from "@/components/ui/input";
 import { landmarkViolations, wcagViolations } from "./support/axe";
 import { openStaticPage } from "./support/static-page";
 
-const OWNER = { role: "owner", permissions: [] } as const;
+const MEMBER = {
+  role: "restricted",
+  permissions: [
+    "stock_balance:read",
+    "movement:read",
+    "product:read",
+    "harvest:read",
+    "partner:read",
+    "member:read",
+    "integration_key:read",
+    "change_record:read",
+    "request_record:read",
+  ],
+} as const;
 
 const companySwitcher = <Button variant="outline">Cerealista Boa Safra</Button>;
 const userMenu = <Button variant="ghost">Luan</Button>;
@@ -103,7 +117,7 @@ function States() {
 const appShell = (sidebarOpen?: boolean) => (
   <AppShell
     kind="grain_merchant"
-    membership={OWNER}
+    membership={MEMBER}
     companySwitcher={companySwitcher}
     userMenu={userMenu}
     sidebarOpen={sidebarOpen}
@@ -118,7 +132,7 @@ const fixtures = {
   "app shell with notices": () => (
     <AppShell
       kind="farm"
-      membership={OWNER}
+      membership={MEMBER}
       companySwitcher={companySwitcher}
       userMenu={userMenu}
       banner={<Notices />}
@@ -342,6 +356,63 @@ test.describe("public shell measures", () => {
     } else {
       expect(brand?.y).toBeGreaterThan(100);
     }
+  });
+});
+
+test.describe("bare shell with the way back to a company", () => {
+  const name = "Cooperativa Agroindustrial dos Produtores Rurais do Vale do Rio Grande";
+
+  for (const width of [320, 360]) {
+    test(`truncates a long company name and keeps the user menu on a ${width} px screen`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 640 });
+      await openStaticPage(
+        page,
+        <BareShell userMenu={userMenu} activeCompanyName={name}>
+          <PageHeader title="Exportações" />
+        </BareShell>,
+      );
+
+      await expect(page.getByRole("link", { name: `Voltar para ${name}` })).toHaveAttribute(
+        "title",
+        `Voltar para ${name}`,
+      );
+      await expect(page.getByRole("button", { name: "Luan" })).toBeInViewport({ ratio: 1 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+      ).toBeLessThanOrEqual(0);
+    });
+  }
+});
+
+test.describe("the way back on a phone", () => {
+  test("wraps a long record name inside a 360 px screen", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    const label = "Conta de energia elétrica da sede da fazenda Santa Luzia do Rio Grande, outubro de 2026";
+    await openStaticPage(
+      page,
+      <BareShell userMenu={userMenu}>
+        <PageHeader
+          title="Registrar baixa"
+          breadcrumb={
+            <PageBreadcrumb
+              trail={[
+                { label: "Contas a pagar", href: "/financeiro/contas-a-pagar" },
+                { label, href: "/financeiro/contas-a-pagar/t1" },
+              ]}
+              current="Registrar baixa"
+            />
+          }
+        />
+      </BareShell>,
+    );
+
+    const back = page.getByRole("link", { name: label });
+    await expect(back).toBeVisible();
+    await expect(back).toBeInViewport({ ratio: 1 });
+    expect((await back.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+    ).toBeLessThanOrEqual(0);
   });
 });
 

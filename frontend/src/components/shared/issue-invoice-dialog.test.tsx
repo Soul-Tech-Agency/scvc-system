@@ -1,0 +1,366 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { Toaster } from "sonner";
+import { describe, expect, it, vi } from "vitest";
+
+import { companyKeys } from "@/lib/account/keys";
+import type { components } from "@/lib/api/schema";
+import { notify } from "@/lib/notify";
+import { anInvoice, anIssue, errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { renderInCompany, restrictedTo } from "@/test/render";
+
+import { IssueInvoiceDialog, type IssueInvoiceSale } from "./issue-invoice-dialog";
+
+type Profile = components["schemas"]["ProfileData"];
+
+const sale: IssueInvoiceSale = {
+  id: "s1",
+  buyerId: "b1",
+  buyerName: "Empresa B",
+  productName: "Milho",
+  quantityText: "450,00 sc",
+  fromTicket: false,
+};
+
+function Host({
+  value = sale,
+  onIssued = vi.fn(),
+  onCheckNotes = vi.fn(),
+  onSaleOutdated = vi.fn(),
+}: {
+  value?: IssueInvoiceSale;
+  onIssued?: () => void;
+  onCheckNotes?: () => void;
+  onSaleOutdated?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Emitir nota fiscal
+      </button>
+      <IssueInvoiceDialog
+        open={open}
+        onOpenChange={setOpen}
+        sale={value}
+        onIssued={onIssued}
+        onCheckNotes={onCheckNotes}
+        onSaleOutdated={onSaleOutdated}
+      />
+      <Toaster />
+    </>
+  );
+}
+
+function environment(value: "homologation" | "production") {
+  server.use(
+    http.get("/fiscal-profile", ({ response }) =>
+      response(200).json({ data: { environment: value, certificate: null } as unknown as Profile }),
+    ),
+  );
+}
+
+async function open() {
+  await userEvent.click(screen.getByRole("button", { name: "Emitir nota fiscal" }));
+  return screen.getByRole("dialog", { name: "Emitir nota fiscal" });
+}
+
+function answerIssue(status: number, body: unknown) {
+  const sent: unknown[] = [];
+  server.use(
+    http.post("/invoices/issue", async ({ request, response }) => {
+      sent.push(await request.json());
+      return status === 201
+        ? response(201).json(body as { data: components["schemas"]["InvoiceData"] })
+        : response(422).json(body as ReturnType<typeof errorBody>);
+    }),
+  );
+  return sent;
+}
+
+describe("IssueInvoiceDialog", () => {
+  it("describes the sale, starts on the text, and says the system picks the rule", async () => {
+    environment("production");
+    renderInCompany(<Host />);
+
+    const dialog = await open();
+    expect(dialog).toHaveAccessibleDescription("Venda de 450,00 sc de Milho para Empresa B.");
+    const field = within(dialog).getByRole("textbox", { name: "Informações adicionais (opcional)" });
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(field).toHaveAccessibleDescription(
+      "Saem no corpo da nota, junto com o texto legal da regra fiscal.",
+    );
+    expect(field).toHaveAttribute("maxlength", "5000");
+    expect(dialog).toHaveTextContent(
+      "O sistema escolhe a regra fiscal pelo tipo do cliente e pelo destino da venda. Você não precisa escolher.",
+    );
+    expect(dialog).not.toHaveTextContent("Ambiente de homologação");
+  });
+
+  it("warns an owner that the environment is homologation, and says the plate is not on the note", async () => {
+    environment("homologation");
+    renderInCompany(<Host value={{ ...sale, fromTicket: true }} />);
+
+    const dialog = await open();
+    expect(
+      await within(dialog).findByText("Ambiente de homologação: a nota é de teste e não tem valor fiscal."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox")).toHaveAccessibleDescription(
+      "Saem no corpo da nota, junto com o texto legal da regra fiscal. A placa do caminhão ainda não vai na nota.",
+    );
+  });
+
+  it("does not read the fiscal profile for a member who is not an owner", async () => {
+    let reads = 0;
+    server.use(
+      http.get("/fiscal-profile", ({ response }) => {
+        reads += 1;
+        return response(403).json(errorBody("forbidden", "Você não tem permissão para esta ação."));
+      }),
+    );
+    renderInCompany(<Host />, { membership: restrictedTo("invoice:create") });
+
+    await open();
+    expect(reads).toBe(0);
+  });
+
+  it("sends the sale and the text, closes, and toasts an authorized note", async () => {
+    environment("production");
+    const sent = answerIssue(201, { data: anInvoice() });
+    const onIssued = vi.fn();
+    renderInCompany(<Host onIssued={onIssued} />);
+
+    const dialog = await open();
+    await userEvent.type(within(dialog).getByRole("textbox"), "Pedido 123");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    expect(await screen.findByText("Nota autorizada.")).toBeInTheDocument();
+    expect(sent).toEqual([{ sale_id: "s1", additional_info: "Pedido 123" }]);
+    expect(onIssued).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("closes with a waiting toast while SEFAZ has not answered", async () => {
+    environment("production");
+    const sent = answerIssue(201, { data: anInvoice({ issue: anIssue({ status: "processing" }) }) });
+    renderInCompany(<Host />);
+
+    const dialog = await open();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    expect(await screen.findByText("Nota enviada. Aguardando a SEFAZ.")).toBeInTheDocument();
+    expect(sent).toEqual([{ sale_id: "s1", additional_info: null }]);
+  });
+
+  it("shows what SEFAZ said about a rejected note, with the way to the note", async () => {
+    environment("production");
+    answerIssue(201, {
+      data: anInvoice({
+        issue: anIssue({
+          status: "rejected",
+          answers: [
+            {
+              step: "authorization",
+              result: "rejected",
+              code: "539",
+              message: "Duplicidade de NF-e, com diferença na chave de acesso",
+              reference: null,
+              answered_at: "2026-10-14T14:31:07Z",
+            },
+          ],
+        }),
+      }),
+    });
+    renderInCompany(<Host />);
+
+    const dialog = await open();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    const result = await screen.findByRole("dialog", { name: "A SEFAZ rejeitou a nota" });
+    expect(result).toHaveTextContent("A nota 12 foi criada, mas não foi autorizada.");
+    expect(result).toHaveTextContent("539 · Duplicidade de NF-e, com diferença na chave de acesso");
+    expect(result).toHaveTextContent(
+      "O número 12 continua reservado para esta nota. Corrija o que a SEFAZ apontou e reenvie.",
+    );
+    expect(within(result).getByRole("link", { name: "Ver nota" })).toHaveAttribute(
+      "href",
+      "/fiscal/notas/01960000-0000-7000-8000-0000000000d9",
+    );
+    await waitFor(() =>
+      expect(within(result).getByRole("heading", { name: "A SEFAZ rejeitou a nota" })).toHaveFocus(),
+    );
+  });
+
+  it("says a denied note does not come back", async () => {
+    environment("production");
+    answerIssue(201, { data: anInvoice({ issue: anIssue({ status: "denied", answers: [] }) }) });
+    renderInCompany(<Host />);
+
+    const dialog = await open();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    expect(await screen.findByRole("dialog", { name: "A SEFAZ denegou a nota" })).toHaveTextContent(
+      "Esta nota não pode ser enviada de novo, e o número 12 não volta. Fale com o seu contador.",
+    );
+  });
+
+  it.each([
+    [
+      "tax_rule_missing",
+      "Não há regra fiscal para venda a produtor rural dentro do estado. Cadastre-a com o seu contador.",
+      { role: "link", name: "Abrir as regras fiscais", href: "/fiscal/regras" },
+    ],
+    [
+      "recipient_incomplete",
+      "O cadastro do cliente está incompleto: endereço. Complete-o antes de emitir a nota.",
+      { role: "link", name: "Completar o cadastro de Empresa B", href: "/parceiros/b1" },
+    ],
+    [
+      "fiscal_profile_incomplete",
+      "Para emitir notas, complete o perfil fiscal e envie um certificado digital válido.",
+      { role: "link", name: "Abrir o perfil fiscal", href: "/fiscal/perfil" },
+    ],
+  ])("keeps a %s refusal in the dialog with the place to fix it", async (code, message, fix) => {
+    environment("production");
+    answerIssue(422, errorBody(code, message));
+    renderInCompany(<Host />);
+
+    const dialog = await open();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(within(alert).getByRole("link", { name: fix.name })).toHaveAttribute("href", fix.href);
+    expect(within(dialog).getByRole("button", { name: "Emitir nota" })).toBeEnabled();
+  });
+
+  it("tells a member without the permission whom to ask", async () => {
+    answerIssue(
+      422,
+      errorBody("product_without_ncm", "O produto da venda não tem NCM. Informe os dados fiscais do produto."),
+    );
+    renderInCompany(<Host />, { membership: restrictedTo("invoice:create") });
+
+    const dialog = await open();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Peça a quem cuida dos dados fiscais para informar o NCM do produto.");
+    expect(within(alert).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("explains the pending tax data with no link", async () => {
+    environment("production");
+    answerIssue(422, errorBody("nfe_data_pending", "Os impostos da regra fiscal ainda não foram definidos."));
+    renderInCompany(<Host />);
+
+    const dialog = await open();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Enquanto os impostos não forem definidos com o contador, nenhuma nota pode ser emitida.",
+    );
+  });
+
+  it("closes to read the sale again when it is not priced anymore", async () => {
+    environment("production");
+    answerIssue(422, errorBody("sale_not_priced", "A nota só é emitida para uma venda com todo o preço definido."));
+    const onSaleOutdated = vi.fn();
+    renderInCompany(<Host onSaleOutdated={onSaleOutdated} />);
+
+    const dialog = await open();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Atualizar a venda" }));
+
+    expect(onSaleOutdated).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("does not guess after a network failure and offers to check the notes", async () => {
+    environment("production");
+    server.use(http.post("/invoices/issue", () => Response.error()));
+    const onCheckNotes = vi.fn();
+    renderInCompany(<Host onCheckNotes={onCheckNotes} />);
+
+    const dialog = await open();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Não sabemos se a nota foi enviada. Confira as notas desta venda antes de tentar de novo.",
+    );
+    await userEvent.click(within(alert).getByRole("button", { name: "Conferir as notas" }));
+    expect(onCheckNotes).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["timeout", "A requisição demorou demais. Tente novamente em instantes."],
+    ["busy", "Muitos arquivos sendo enviados agora. Tente novamente em instantes."],
+  ])("does not guess after a 503 %s and offers to check the notes", async (code, message) => {
+    environment("production");
+    server.use(
+      http.post("/invoices/issue", ({ response }) => response(503).json(errorBody(code, message))),
+    );
+    const onCheckNotes = vi.fn();
+    renderInCompany(<Host onCheckNotes={onCheckNotes} />);
+
+    const dialog = await open();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Não sabemos se a nota foi enviada. Confira as notas desta venda antes de tentar de novo.",
+    );
+    expect(alert).not.toHaveTextContent(message);
+    await userEvent.click(within(alert).getByRole("button", { name: "Conferir as notas" }));
+    expect(onCheckNotes).toHaveBeenCalledOnce();
+  });
+
+  it("toasts a 403, closes, and reads the member's permissions again", async () => {
+    environment("production");
+    server.use(
+      http.post("/invoices/issue", ({ response }) =>
+        response(403).json(errorBody("forbidden", "Você não tem permissão para esta ação.")),
+      ),
+    );
+    const error = vi.spyOn(notify, "error");
+    const { queryClient } = renderInCompany(<Host />);
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    const dialog = await open();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Você não tem permissão para esta ação."));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: companyKeys.all });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("cannot be closed while it sends", async () => {
+    environment("production");
+    let release: () => void = () => undefined;
+    server.use(
+      http.post("/invoices/issue", async ({ response }) => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return response(201).json({ data: anInvoice() });
+      }),
+    );
+    renderInCompany(<Host />);
+
+    const dialog = await open();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    expect(await within(dialog).findByRole("button", { name: "Enviando para a SEFAZ…" })).toBeDisabled();
+    expect(within(dialog).queryByRole("button", { name: "Fechar" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    expect(dialog).toHaveTextContent("Enviando a nota para a SEFAZ.");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+});

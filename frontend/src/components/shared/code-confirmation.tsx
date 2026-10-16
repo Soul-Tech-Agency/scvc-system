@@ -6,6 +6,11 @@ import type { Control, FieldPath, FieldValues } from "react-hook-form";
 import { CODE_LABEL, CodeInput } from "@/components/shared/code-input";
 import { FormField } from "@/components/shared/form-field";
 import { Button } from "@/components/ui/button";
+import {
+  NETWORK_ERROR_CODE,
+  TOO_MANY_ATTEMPTS_CODE,
+  TOO_MANY_REQUESTS_CODE,
+} from "@/lib/api/api-error";
 
 export const RESEND_WAIT_SECONDS = 60;
 export const CODE_MESSAGES = {
@@ -17,6 +22,11 @@ export const CODE_MESSAGES = {
   canResend: "Você já pode pedir um novo código.",
   resend: "Pedir novo código",
 };
+export const CODE_STEP_ALERTS = {
+  [TOO_MANY_REQUESTS_CODE]: "alert",
+  [TOO_MANY_ATTEMPTS_CODE]: "alert",
+  [NETWORK_ERROR_CODE]: "alert",
+} as const;
 const WRONG_ATTEMPTS_BEFORE_WARNING = 3;
 const ACCESSIBLE_STEP_SECONDS = 10;
 

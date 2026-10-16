@@ -1,13 +1,14 @@
 import {
   createParser,
   parseAsNumberLiteral,
-  parseAsString,
   useQueryStates,
   type Nullable,
   type UseQueryStatesKeysMap,
   type Values,
 } from "nuqs";
 import { useCallback, useMemo } from "react";
+
+import { cleanSearch } from "@/lib/normalize-search";
 
 export const PAGE_SIZES = [20, 50, 100] as const;
 
@@ -37,7 +38,10 @@ export const paginationParsers = {
 
 const pageOnly = { pagina: paginationParsers.pagina };
 
-export const searchParser = parseAsString.withDefault("");
+export const searchParser = createParser({
+  parse: (value: string) => cleanSearch(value) || null,
+  serialize: (value: string) => value,
+}).withDefault("");
 
 export type PaginationParams = {
   page: number;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { TOO_LARGE_VALUE_TEXT } from "./formatters";
 import {
+  costPerUnit,
   formatQuantity,
   gramsToSacaHundredths,
   isQuantityTooLarge,
@@ -276,5 +277,26 @@ describe("quantities beyond what the browser keeps exact", () => {
   it("keeps refusing what is not whole and a unit the base does not allow", () => {
     expect(() => formatQuantity(Number.NaN, "kg")).toThrow(TypeError);
     expect(() => formatQuantity(LARGEST_BIGINT, "L", { base: "kg" })).toThrow(RangeError);
+  });
+});
+
+describe("costPerUnit", () => {
+  it("divides the total by the quantity in the product's unit, half up", () => {
+    expect(costPerUnit(1_830_000, 3_000_000, "liter")).toBe(610);
+    expect(costPerUnit(1_000, 3_000, "kilogram")).toBe(333);
+    expect(costPerUnit(500, 3, "unit")).toBe(167);
+    expect(costPerUnit(0, 1_000, "liter")).toBe(0);
+  });
+
+  it("has nothing to show without a positive quantity or a cost", () => {
+    expect(costPerUnit(null, 1_000, "liter")).toBeNull();
+    expect(costPerUnit(100, null, "liter")).toBeNull();
+    expect(costPerUnit(100, 0, "liter")).toBeNull();
+    expect(costPerUnit(-1, 1_000, "liter")).toBeNull();
+    expect(costPerUnit(1.5, 1_000, "liter")).toBeNull();
+  });
+
+  it("stays exact for large numbers", () => {
+    expect(costPerUnit(900_719_925_474_099, 1_000, "kilogram")).toBe(900_719_925_474_099);
   });
 });

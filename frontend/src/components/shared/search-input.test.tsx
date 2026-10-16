@@ -180,4 +180,55 @@ describe("SearchInput, edge cases", () => {
 
     expect(screen.getByRole("button", { name: "Limpar busca" })).toBeInTheDocument();
   });
+
+  it("sends the search trimmed, with control characters as single spaces", async () => {
+    const onSearch = vi.fn();
+    render(<Controlled onSearch={onSearch} />);
+    const box = screen.getByRole("textbox");
+
+    await user().click(box);
+    await user().paste("  João\tSilva\u0000 da  Costa  ");
+    await user().keyboard("{Enter}");
+
+    expect(onSearch).toHaveBeenCalledExactlyOnceWith("João Silva da Costa");
+  });
+
+  it("takes at most 200 characters", async () => {
+    const onSearch = vi.fn();
+    render(<Controlled onSearch={onSearch} />);
+    const box = screen.getByRole("textbox");
+
+    expect(box).toHaveAttribute("maxLength", "200");
+    await user().click(box);
+    await user().paste("a".repeat(250));
+    await user().keyboard("{Enter}");
+
+    expect(onSearch).toHaveBeenCalledExactlyOnceWith("a".repeat(200));
+  });
+
+  it("sends a blank search as no search", async () => {
+    const onSearch = vi.fn();
+    render(<Controlled onSearch={onSearch} initial="joao" />);
+    const box = screen.getByRole("textbox");
+
+    await user().clear(box);
+    await user().type(box, "   ");
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+
+    expect(onSearch).toHaveBeenCalledExactlyOnceWith("");
+  });
+
+  it("does not search again when only spaces were added", async () => {
+    const onSearch = vi.fn();
+    render(<Controlled onSearch={onSearch} initial="joao" />);
+
+    await user().type(screen.getByRole("textbox"), "  ");
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+
+    expect(onSearch).not.toHaveBeenCalled();
+  });
 });

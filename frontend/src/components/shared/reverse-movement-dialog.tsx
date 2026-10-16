@@ -20,6 +20,14 @@ export const REVERSE_STOCK_SENTENCE =
   "O estoque volta ao que era antes. O movimento original continua no histórico e um movimento de estorno é criado.";
 export const INSUFFICIENT_STOCK_HINT =
   "O estoque já não tem a quantidade. Por exemplo, o grão comprado já foi vendido.";
+export const INPUT_PURCHASE_INSUFFICIENT_STOCK_HINT =
+  "O estoque já não tem tudo o que entrou nesta compra. Por exemplo, parte do insumo já foi usada.";
+
+const INSUFFICIENT_STOCK_HINTS: Record<ReversibleRecord, string> = {
+  purchase: INSUFFICIENT_STOCK_HINT,
+  sale: INSUFFICIENT_STOCK_HINT,
+  input_purchase: INPUT_PURCHASE_INSUFFICIENT_STOCK_HINT,
+};
 
 const FINANCE_SENTENCE: Record<ReversibleRecord, string> = {
   purchase:
@@ -94,7 +102,7 @@ export function ReverseMovementDialog({
         onReversed?.(movement);
       }}
       codes={["insufficient_stock", "movement_not_reversible"]}
-      codeHints={{ insufficient_stock: INSUFFICIENT_STOCK_HINT }}
+      codeHints={{ insufficient_stock: INSUFFICIENT_STOCK_HINTS[record] }}
       notice={notice}
       onError={(error) => {
         if (isApiError(error) && REREAD_CODES.includes(error.code)) {

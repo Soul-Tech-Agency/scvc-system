@@ -142,14 +142,21 @@ export function periodApiParams(value: PeriodValue, today: string): PeriodApiPar
   };
 }
 
-export function periodLabel(value: PeriodValue): string {
+export function periodLabel(value: PeriodValue, label: string = PERIOD_LABEL): string {
   if (value.preset === "todos") {
-    return `${PERIOD_LABEL}: ${PERIOD_PRESET_LABELS.todos}`;
+    return `${label}: ${PERIOD_PRESET_LABELS.todos}`;
   }
   if (value.preset === "personalizado" && value.from && value.to) {
     return `${formatCalendarDate(value.from)} a ${formatCalendarDate(value.to)}`;
   }
   return PERIOD_PRESET_LABELS[value.preset];
+}
+
+export type DatePeriodParams = { from?: string; to?: string };
+
+export function periodDateParams(value: PeriodValue, today: string): DatePeriodParams {
+  const { start, end } = periodRange(value, today);
+  return { ...(start ? { from: start } : {}), ...(end ? { to: end } : {}) };
 }
 
 export function isPeriodRangeValid(from: string, to: string): boolean {

@@ -142,4 +142,67 @@ describe("PeriodFilter", () => {
     const sheet = screen.getByRole("dialog", { name: "Período" });
     expect(within(sheet).getByRole("radiogroup", { name: "Período" })).toBeInTheDocument();
   });
+
+  it("takes the list's own name and a helper line about the period", async () => {
+    const description = "Mostra as contas com alguma parcela que vence no período.";
+    function Due() {
+      const [value, setValue] = useState<PeriodValue>({ preset: "todos", from: null, to: null });
+      return (
+        <PeriodFilter value={value} onChange={setValue} kind="due" label="Vencimento" description={description} />
+      );
+    }
+    render(<Due />);
+    const due = () => screen.getByRole("button", { name: /^Vencimento/ });
+
+    expect(due()).toHaveAccessibleName("Vencimento: Todo o período");
+    expect(due()).toHaveTextContent("Vencimento: Todo o período");
+
+    await userEvent.click(due());
+    const list = screen.getByRole("radiogroup", { name: "Vencimento" });
+    expect(list).toHaveAccessibleDescription(description);
+    expect(screen.getByText(description)).toBeVisible();
+
+    await userEvent.click(within(list).getByRole("radio", { name: "Próximos 7 dias" }));
+
+    expect(due()).toHaveAccessibleName("Vencimento: Próximos 7 dias");
+    expect(within(due()).getByText("Vencimento:")).toHaveClass("sr-only");
+    expect(within(due()).getByText("Próximos 7 dias")).not.toHaveClass("sr-only");
+  });
+
+  it("names the phone sheet with the list's own name and shows the helper under its title", async () => {
+    setViewportWidth(360);
+    render(
+      <PeriodFilter
+        value={{ preset: "hoje", from: null, to: null }}
+        onChange={() => undefined}
+        kind="due"
+        label="Vencimento"
+        description="Mostra as contas com alguma parcela que vence no período."
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Vencimento: Hoje" }));
+
+    const sheet = screen.getByRole("dialog", { name: "Vencimento" });
+    expect(within(sheet).getByText("Mostra as contas com alguma parcela que vence no período.")).toBeInTheDocument();
+    expect(within(sheet).getByRole("radiogroup", { name: "Vencimento" })).toHaveAccessibleDescription(
+      "Mostra as contas com alguma parcela que vence no período.",
+    );
+  });
+
+  it("has no helper line unless the list gives one", async () => {
+    render(<Controlled />);
+    await userEvent.click(trigger());
+
+    expect(screen.getByRole("radiogroup", { name: "Período" })).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("keeps the popover inside the screen and lets it scroll, so Aplicar stays reachable", async () => {
+    render(<Controlled />);
+    await userEvent.click(trigger());
+
+    const list = screen.getByRole("radiogroup", { name: "Período" });
+    const popover = list.closest("[data-slot='popover-content']");
+    expect(popover).toHaveClass("max-h-(--radix-popover-content-available-height)", "overflow-y-auto");
+  });
 });

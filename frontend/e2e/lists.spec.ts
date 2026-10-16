@@ -720,3 +720,25 @@ test.describe("list: Brasília time on a computer set to another zone", () => {
     });
   });
 });
+
+test.describe("list: hover in dark mode", () => {
+  test("shows the hover of a filter on its border and keeps the field's tint", async ({ page }) => {
+    test.skip((page.viewportSize()?.width ?? 1280) < 768, "a phone has no hover");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await open(page);
+    await loaded(page);
+    const select = page.getByRole("combobox", { name: "Tipo" });
+    const look = () =>
+      select.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { border: style.borderTopColor, background: style.backgroundColor };
+      });
+
+    await page.mouse.move(0, 0);
+    const before = await look();
+    await select.hover();
+    await expect.poll(async () => (await look()).border).not.toBe(before.border);
+
+    expect((await look()).background).toBe(before.background);
+  });
+});

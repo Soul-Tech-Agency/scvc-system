@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleAlert } from "lucide-react";
-import { useEffect, useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import {
   Controller,
   type Control,
@@ -111,8 +111,15 @@ export function FormField<
   const errorId = `${id}-error`;
   const errorHintId = `${id}-error-hint`;
   const noteId = `${id}-note`;
+  const mounted = useRef(false);
 
-  useEffect(watchPointer, []);
+  useEffect(() => {
+    mounted.current = true;
+    watchPointer();
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   return (
     <Controller
@@ -136,7 +143,13 @@ export function FormField<
               <FieldLabelText label={label} optional={optional} />
             </FieldLabel>
             {render({
-              field: { ...field, onBlur: () => afterPointerRelease(field.onBlur) },
+              field: {
+                ...field,
+                onBlur: () =>
+                  afterPointerRelease(() => {
+                    if (mounted.current) field.onBlur();
+                  }),
+              },
               fieldState,
               controlProps: {
                 id,

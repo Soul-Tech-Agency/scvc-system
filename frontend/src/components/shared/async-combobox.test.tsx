@@ -418,3 +418,43 @@ describe("AsyncCombobox, typing faster than the search", () => {
     expect(onSearch).toHaveBeenLastCalledWith("");
   });
 });
+
+describe("AsyncCombobox, footer and narrow columns", () => {
+  it("shows the screen's footer line under the options", async () => {
+    render(<Picker footer="Mostrando as 50 mais recentes. Digite para filtrar." />);
+
+    await user().click(screen.getByRole("combobox", { name: "Produto" }));
+
+    const footer = screen.getByText("Mostrando as 50 mais recentes. Digite para filtrar.");
+    expect(footer).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Diesel S10/ }).compareDocumentPosition(footer)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it("has no footer line unless the screen gives one", async () => {
+    const { container } = render(<Picker />);
+
+    await user().click(screen.getByRole("combobox", { name: "Produto" }));
+
+    expect(container.ownerDocument.querySelector("[data-slot='combobox-footer']")).toBeNull();
+  });
+
+  it("lets the trigger and its text shrink, so a long name truncates inside a narrow column", () => {
+    render(<Picker value="1" selectedLabel={"Soja transgênica de alta produtividade ".repeat(5)} />);
+
+    const trigger = screen.getByRole("combobox", { name: "Produto" });
+    expect(trigger).toHaveClass("min-w-0");
+    expect(trigger.parentElement).toHaveClass("min-w-0");
+    const text = within(trigger).getByText(/Soja transgênica/);
+    expect(text).toHaveClass("min-w-0", "truncate");
+  });
+
+  it("keeps the dark tint of the trigger on hover, so the placeholder keeps its contrast, and shows the hover on the border", () => {
+    render(<Picker />);
+
+    const trigger = screen.getByRole("combobox", { name: "Produto" });
+    expect(trigger).toHaveClass("dark:hover:bg-input/30", "dark:hover:border-muted-foreground");
+    expect(trigger).not.toHaveClass("dark:hover:bg-input/50");
+  });
+});

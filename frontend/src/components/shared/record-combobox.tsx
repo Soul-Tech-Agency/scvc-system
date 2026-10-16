@@ -13,6 +13,7 @@ import type { components } from "@/lib/api/schema";
 
 export const PICKER_PAGE_SIZE = 20;
 export const ALL_LABEL = "Todos";
+export const NEW_TAB_TEXT = "(abre em outra aba)";
 
 const ALL_VALUE = "__todos__";
 
@@ -37,6 +38,7 @@ export type RecordPickerProps<TRecord> = {
   placeholder?: string;
   clearLabel?: string;
   companyId?: string;
+  createInNewTab?: boolean;
   disabled?: boolean;
   className?: string;
   ref?: Ref<HTMLButtonElement>;
@@ -90,6 +92,7 @@ export function RecordCombobox<TRecord>({
   placeholder,
   clearLabel,
   companyId,
+  createInNewTab = false,
   disabled,
   className,
   ref,
@@ -111,6 +114,7 @@ export function RecordCombobox<TRecord>({
     queryKey: source.listKey(search),
     queryFn: ({ signal }) => source.fetchList(search, signal),
     enabled: canRead && opened,
+    ...(createInNewTab ? { refetchOnWindowFocus: "always" as const } : {}),
   });
 
   const records = (list.data?.data ?? []).filter((record) => source.include?.(record) ?? true);
@@ -157,9 +161,17 @@ export function RecordCombobox<TRecord>({
     canCreate && !companyId ? (
       <Link
         href={source.createHref}
+        target={createInNewTab ? "_blank" : undefined}
+        rel={createInNewTab ? "noopener noreferrer" : undefined}
         className="text-primary underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         {source.createLabel}
+        {createInNewTab ? (
+          <>
+            {" "}
+            <span className="sr-only">{NEW_TAB_TEXT}</span>
+          </>
+        ) : null}
       </Link>
     ) : null;
 

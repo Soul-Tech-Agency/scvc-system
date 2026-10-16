@@ -117,6 +117,33 @@ describe("ConfirmDialog, strong", () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
+  it("asks for the accents by default", async () => {
+    render(<Harness onConfirm={vi.fn()} confirmText="PRODUÇÃO" />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+
+    await userEvent.type(screen.getByRole("textbox"), "producao");
+
+    expect(screen.getByRole("button", { name: "Remover" })).toBeDisabled();
+  });
+
+  it("matches the text without its accents when the screen asks for it", async () => {
+    const onConfirm = vi.fn();
+    render(<Harness onConfirm={onConfirm} confirmText="PRODUÇÃO" ignoreAccents />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+    const field = screen.getByRole("textbox", { name: "Para confirmar, digite PRODUÇÃO" });
+
+    await userEvent.type(field, "produca");
+    expect(screen.getByRole("button", { name: "Remover" })).toBeDisabled();
+    await userEvent.type(field, "o");
+    expect(screen.getByRole("button", { name: "Remover" })).toBeEnabled();
+    await userEvent.clear(field);
+    await userEvent.type(field, " Produção ");
+    expect(screen.getByRole("button", { name: "Remover" })).toBeEnabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
   it("starts empty every time it opens", async () => {
     render(<Harness onConfirm={vi.fn()} confirmText="APAGAR" />);
     await userEvent.click(screen.getByRole("button", { name: "Remover João" }));

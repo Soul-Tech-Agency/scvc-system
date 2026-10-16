@@ -196,3 +196,38 @@ export function isProductUnit(value: string): value is ProductUnit {
 export function productUnitSymbol(unit: string | null | undefined): QuantityUnit | null {
   return unit && isProductUnit(unit) ? PRODUCT_UNIT_SYMBOLS[unit] : null;
 }
+
+const SMALLEST_PER_PRODUCT_UNIT: Readonly<Record<ProductUnit, number>> = {
+  kilogram: GRAMS_PER_KG,
+  liter: MILLILITERS_PER_LITER,
+  unit: 1,
+};
+
+const BIG_ZERO = BigInt(0);
+const BIG_ONE = BigInt(1);
+const BIG_TWO = BigInt(2);
+
+function divideHalfUp(numerator: bigint, denominator: bigint): bigint {
+  const negative = numerator < BIG_ZERO !== denominator < BIG_ZERO;
+  const top = numerator < BIG_ZERO ? -numerator : numerator;
+  const bottom = denominator < BIG_ZERO ? -denominator : denominator;
+  const quotient = top / bottom;
+  const rounded = (top % bottom) * BIG_TWO >= bottom ? quotient + BIG_ONE : quotient;
+  return negative ? -rounded : rounded;
+}
+
+export function costPerUnit(
+  costCents: number | null | undefined,
+  quantity: number | null | undefined,
+  unit: ProductUnit,
+): number | null {
+  if (typeof costCents !== "number" || !Number.isSafeInteger(costCents) || costCents < 0) {
+    return null;
+  }
+  if (typeof quantity !== "number" || !Number.isSafeInteger(quantity) || quantity <= 0) return null;
+  const perUnit = divideHalfUp(
+    BigInt(costCents) * BigInt(SMALLEST_PER_PRODUCT_UNIT[unit]),
+    BigInt(quantity),
+  );
+  return Number(perUnit);
+}

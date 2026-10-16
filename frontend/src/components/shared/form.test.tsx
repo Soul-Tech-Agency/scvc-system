@@ -25,11 +25,13 @@ function TestForm({
   onCancel = () => undefined,
   errorSummary = false,
   submitDisabled,
+  submitDescribedBy,
 }: {
   onSubmit: (values: z.output<typeof schema>) => unknown;
   onCancel?: () => void;
   errorSummary?: boolean;
   submitDisabled?: boolean;
+  submitDescribedBy?: string;
 }) {
   const form = useForm<Values, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema),
@@ -57,7 +59,9 @@ function TestForm({
         pendingLabel="Salvando…"
         onCancel={onCancel}
         submitDisabled={submitDisabled}
+        submitDescribedBy={submitDescribedBy}
       />
+      <p id="why-disabled">Você não tem permissão para ver os produtos.</p>
     </Form>
   );
 }
@@ -171,6 +175,20 @@ describe("Form", () => {
 });
 
 describe("FormActions", () => {
+  it("ties the submit button to the text the screen names", () => {
+    render(<TestForm onSubmit={vi.fn()} submitDisabled submitDescribedBy="why-disabled" />);
+
+    const submit = screen.getByRole("button", { name: "Salvar" });
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveAccessibleDescription("Você não tem permissão para ver os produtos.");
+  });
+
+  it("describes the submit button with nothing by default", () => {
+    render(<TestForm onSubmit={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "Salvar" })).not.toHaveAttribute("aria-describedby");
+  });
+
   it("cancels at once when nothing was typed", async () => {
     const onCancel = vi.fn();
     render(<TestForm onSubmit={vi.fn()} onCancel={onCancel} />);

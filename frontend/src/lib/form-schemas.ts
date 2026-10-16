@@ -1,6 +1,16 @@
 import { z } from "zod";
 
 import {
+  ACCESS_KEY_MESSAGES,
+  NCM_MESSAGES,
+  accessKeyMessage,
+  ncmMessage,
+  normalizeAccessKey,
+  normalizeNcm,
+} from "@/lib/fiscal-formats";
+import { MONEY_TOO_LARGE_MESSAGE } from "@/lib/money";
+
+import {
   contactKind,
   normalizeCep,
   normalizeDocument,
@@ -39,6 +49,7 @@ function isNumberFieldValue(value: unknown): value is NumberFieldValue {
 export const MONEY_MESSAGES = {
   required: "Informe um valor.",
   positive: "Informe um valor maior que zero.",
+  tooLarge: MONEY_TOO_LARGE_MESSAGE,
 };
 
 export const QUANTITY_MESSAGES = {
@@ -122,11 +133,11 @@ function numberSchema<TInput extends NumberFieldValue>(
 }
 
 export function moneySchema(options: NumberOptions = {}) {
-  return numberSchema(isWholeNumberOrNull, MONEY_MESSAGES, false, options).pipe(z.number());
+  return numberSchema(isNumberFieldValue, MONEY_MESSAGES, false, options).pipe(z.number());
 }
 
 export function optionalMoneySchema(options: NumberOptions = {}) {
-  return numberSchema(isWholeNumberOrNull, MONEY_MESSAGES, true, options).pipe(z.number().nullable());
+  return numberSchema(isNumberFieldValue, MONEY_MESSAGES, true, options).pipe(z.number().nullable());
 }
 
 export function quantitySchema(options: NumberOptions = {}) {
@@ -402,4 +413,54 @@ export function optionalDateSchema({ requiredMessage = DATE_MESSAGES.required }:
   return textSchema(true, requiredMessage, trimmed, dateProblem).pipe(
     z.string().nullable(),
   );
+}
+
+export function ncmSchema({ requiredMessage = NCM_MESSAGES.required }: TextOptions = {}) {
+  return textSchema(false, requiredMessage, normalizeNcm, ncmMessage).pipe(z.string());
+}
+
+export function optionalNcmSchema({ requiredMessage = NCM_MESSAGES.required }: TextOptions = {}) {
+  return textSchema(true, requiredMessage, normalizeNcm, ncmMessage).pipe(z.string().nullable());
+}
+
+export function accessKeySchema({ requiredMessage = ACCESS_KEY_MESSAGES.required }: TextOptions = {}) {
+  return textSchema(false, requiredMessage, normalizeAccessKey, accessKeyMessage).pipe(z.string());
+}
+
+export function optionalAccessKeySchema({
+  requiredMessage = ACCESS_KEY_MESSAGES.required,
+}: TextOptions = {}) {
+  return textSchema(true, requiredMessage, normalizeAccessKey, accessKeyMessage).pipe(
+    z.string().nullable(),
+  );
+}
+
+export type FileFieldValue = File | null | InvalidNumber;
+
+function isFileFieldValue(value: unknown): value is FileFieldValue {
+  return value === null || value instanceof File || isInvalidNumber(value);
+}
+
+function fileFieldSchema(optional: boolean, requiredMessage: string) {
+  return z
+    .custom<FileFieldValue>(isFileFieldValue, { error: requiredMessage })
+    .transform((value: FileFieldValue, context) => {
+      if (isInvalidNumber(value)) {
+        context.addIssue({ code: "custom", message: value.invalid, input: value });
+        return z.NEVER;
+      }
+      if (value === null && !optional) {
+        context.addIssue({ code: "custom", message: requiredMessage, input: value });
+        return z.NEVER;
+      }
+      return value;
+    });
+}
+
+export function fileSchema({ requiredMessage }: { requiredMessage: string }) {
+  return fileFieldSchema(false, requiredMessage).pipe(z.instanceof(File));
+}
+
+export function optionalFileSchema() {
+  return fileFieldSchema(true, "").pipe(z.instanceof(File).nullable());
 }

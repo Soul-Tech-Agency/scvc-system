@@ -1,15 +1,22 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 
 import { AppShell } from "@/components/shared/app-shell";
 import { BareShell } from "@/components/shared/bare-shell";
+import { CertificateExpiryBanner } from "@/components/shared/certificate-expiry-banner";
 import { COMPANIES_ERROR, CompanyPickerDialog } from "@/components/shared/company-picker-dialog";
 import { CompanySwitcher } from "@/components/shared/company-switcher";
 import { ErrorAlert, ErrorState } from "@/components/shared/error-state";
 import { LoadingState } from "@/components/shared/loading-state";
+import {
+  CompanyGoneDialog,
+  PurgeBanner,
+  isCompanyGoneError,
+  useWatchedCompany,
+} from "@/components/shared/purge-banner";
 import { MAIN_CONTENT_ID } from "@/components/shared/skip-link";
 import { UserMenu } from "@/components/shared/user-menu";
 import {
@@ -17,29 +24,35 @@ import {
   type ActiveCompany,
 } from "@/lib/account/active-company-context";
 import {
+  forgetCompanyData,
   useLeaveActiveCompany,
   useSwitchActiveCompany,
 } from "@/lib/account/company-choice";
 import { useLogout } from "@/lib/account/end-session";
 import { isAccountQuery } from "@/lib/account/keys";
+import { wasPurgeBannerShown } from "@/lib/account/purge-watch";
 import {
-  companyQueryOptions,
   useCompanies,
+  useHasActiveExports,
+  useHasRemovedCompanies,
   useMe,
   type Company,
 } from "@/lib/account/queries";
 import {
   clearActiveCompanyId,
+  getActiveCompanyId as getStoredCompanyId,
   setActiveCompanyId,
   useActiveCompanyId,
 } from "@/lib/active-company";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { errorMessage } from "@/lib/api/api-error";
 import {
   settleCompanyChoice,
   useCompanyChoiceRequested,
 } from "@/lib/company-required";
 import { isUnauthenticated } from "@/lib/query-client";
+import { isActiveHref } from "@/lib/navigation";
 import {
+  ALWAYS_BARE_PATHS,
   CREATE_COMPANY_PATH,
   HOME_PATH,
   PICKER_PATH,
@@ -48,6 +61,10 @@ import {
 } from "@/lib/routes";
 
 export const BARE_WHEN_NO_COMPANY = [CREATE_COMPANY_PATH, PROFILE_PATH, SESSIONS_PATH] as const;
+
+export function isAlwaysBare(pathname: string): boolean {
+  return ALWAYS_BARE_PATHS.some((path) => isActiveHref(pathname, path));
+}
 
 const NO_MEMBERSHIP: ActiveCompany["membership"] = {
   member_id: null,
@@ -84,22 +101,31 @@ function ActiveFrame({
   children: ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const switchCompany = useSwitchActiveCompany();
   const leaveCompany = useLeaveActiveCompany();
-  const companyQuery = useQuery({ ...companyQueryOptions(active.id), placeholderData: active });
-  const company = companyQuery.data ?? active;
-  const lost =
-    isApiError(companyQuery.error) &&
-    (companyQuery.error.status === 403 || companyQuery.error.status === 404);
+  const showRemoved = useHasRemovedCompanies();
+  const watched = useWatchedCompany(active, pathname);
+  const { company, gone } = watched;
+  const lost = !gone && isCompanyGoneError(watched.query.error);
+  const leaving = useRef<string | null>(null);
 
   useEffect(() => {
     if (lost) leaveCompany(active.id);
   }, [lost, leaveCompany, active.id]);
 
+  useEffect(
+    () => () => {
+      if (leaving.current) leaveCompany(leaving.current);
+    },
+    [leaveCompany],
+  );
+
   const value = useMemo<ActiveCompany>(
     () => ({ company, membership: company.membership ?? NO_MEMBERSHIP }),
     [company],
   );
+  const isOwner = value.membership.role === "owner";
 
   return (
     <ActiveCompanyProvider value={value}>
@@ -110,6 +136,7 @@ function ActiveFrame({
           <CompanySwitcher
             companies={companies}
             active={company}
+            showRemoved={showRemoved}
             onChoose={(chosen) => {
               switchCompany(chosen.id);
               router.push(HOME_PATH);
@@ -117,10 +144,43 @@ function ActiveFrame({
           />
         }
         userMenu={userMenu}
+        banner={
+          <>
+            <PurgeBanner company={company} canCancel={isOwner} />
+            {isOwner ? <CertificateExpiryBanner /> : null}
+          </>
+        }
       >
         {children}
+        <p role="status" className="sr-only">
+          {watched.announcement}
+        </p>
+        <CompanyGoneDialog
+          open={gone}
+          onChoose={() => {
+            leaving.current = active.id;
+            router.replace(PICKER_PATH);
+          }}
+        />
       </AppShell>
     </ActiveCompanyProvider>
+  );
+}
+
+function GoneCompanyFrame({ companyId, userMenu }: { companyId: string; userMenu: ReactNode }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  return (
+    <BareShell userMenu={userMenu}>
+      <CompanyGoneDialog
+        open
+        onChoose={() => {
+          if (getStoredCompanyId() === companyId) clearActiveCompanyId();
+          forgetCompanyData(queryClient);
+          router.replace(PICKER_PATH);
+        }}
+      />
+    </BareShell>
   );
 }
 
@@ -133,18 +193,21 @@ export function AccountShell({ children }: { children: ReactNode }) {
   const logout = useLogout();
   const storedId = useActiveCompanyId();
   const choiceRequested = useCompanyChoiceRequested();
+  const showExports = useHasActiveExports();
 
   const list = companies.data;
   const active = list && storedId ? (list.find((company) => company.id === storedId) ?? null) : null;
   const staleStoredId = Boolean(list && storedId && !active);
+  const goneId = staleStoredId && wasPurgeBannerShown(storedId) ? storedId : null;
   const isPicker = pathname === PICKER_PATH;
+  const alwaysBare = isAlwaysBare(pathname);
   const allowsBare =
-    isPicker || (BARE_WHEN_NO_COMPANY as readonly string[]).includes(pathname);
-  const needsPicker = Boolean(list) && !active && !allowsBare;
+    isPicker || alwaysBare || (BARE_WHEN_NO_COMPANY as readonly string[]).includes(pathname);
+  const needsPicker = Boolean(list) && !active && !allowsBare && !goneId;
 
   useEffect(() => {
-    if (staleStoredId) clearActiveCompanyId();
-  }, [staleStoredId]);
+    if (staleStoredId && !goneId) clearActiveCompanyId();
+  }, [staleStoredId, goneId]);
 
   useEffect(() => {
     if (needsPicker) router.replace(pickerHref(window.location));
@@ -162,7 +225,12 @@ export function AccountShell({ children }: { children: ReactNode }) {
   if (!me.data) return <ShellLoading />;
 
   const userMenu = (
-    <UserMenu name={me.data.name} email={me.data.email} onSignOut={() => logout.mutate()} />
+    <UserMenu
+      name={me.data.name}
+      email={me.data.email}
+      showExports={showExports}
+      onSignOut={() => logout.mutate()}
+    />
   );
 
   const pickerDialog = (
@@ -191,6 +259,17 @@ export function AccountShell({ children }: { children: ReactNode }) {
       </BareShell>
     );
   }
+
+  if (alwaysBare) {
+    return (
+      <BareShell userMenu={userMenu} activeCompanyName={active?.name ?? null}>
+        {children}
+        {pickerDialog}
+      </BareShell>
+    );
+  }
+
+  if (goneId) return <GoneCompanyFrame companyId={goneId} userMenu={userMenu} />;
 
   if (!list) {
     if (companies.isError && !isUnauthenticated(companies.error)) {

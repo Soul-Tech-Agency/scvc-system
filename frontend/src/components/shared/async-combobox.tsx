@@ -71,6 +71,7 @@ export type AsyncComboboxProps = {
   emptyText: string;
   emptyAction?: ReactNode;
   countText: (count: number) => string;
+  footer?: ReactNode;
   clearLabel?: string;
   disabled?: boolean;
   className?: string;
@@ -106,6 +107,7 @@ export function AsyncCombobox({
   emptyText,
   emptyAction,
   countText,
+  footer,
   clearLabel,
   disabled,
   className,
@@ -178,7 +180,7 @@ export function AsyncCombobox({
       title={label ?? undefined}
       {...aria}
       className={cn(
-        "w-full justify-between font-normal aria-invalid:border-destructive aria-expanded:bg-background aria-expanded:text-foreground dark:aria-expanded:bg-input/30",
+        "w-full min-w-0 justify-between font-normal aria-invalid:border-destructive aria-expanded:bg-background aria-expanded:text-foreground dark:hover:border-muted-foreground dark:hover:bg-input/30 dark:aria-expanded:bg-input/30",
         clearLabel && label && "pr-12",
       )}
     >
@@ -192,7 +194,7 @@ export function AsyncCombobox({
           />
         </span>
       ) : (
-        <span className={cn("truncate", !label && "text-muted-foreground")}>
+        <span className={cn("min-w-0 truncate", !label && "text-muted-foreground")}>
           {label ?? placeholder}
         </span>
       )}
@@ -256,6 +258,11 @@ export function AsyncCombobox({
       {hasMore && settled ? (
         <p className="px-3 py-2 text-sm text-muted-foreground">{COMBOBOX_MORE_RESULTS}</p>
       ) : null}
+      {footer ? (
+        <p data-slot="combobox-footer" className="px-3 py-2 text-sm text-muted-foreground">
+          {footer}
+        </p>
+      ) : null}
       <p aria-live="polite" className="sr-only">
         {settled ? countText(listed.length) : ""}
       </p>
@@ -278,7 +285,7 @@ export function AsyncCombobox({
 
   if (!isDesktop) {
     return (
-      <div className={cn("relative w-full", className)}>
+      <div className={cn("relative w-full min-w-0", className)}>
         <Sheet open={open} onOpenChange={changeOpen}>
           <SheetTrigger asChild>{triggerButton}</SheetTrigger>
           <SheetContent side="bottom" className="max-h-svh">
@@ -295,7 +302,7 @@ export function AsyncCombobox({
   }
 
   return (
-    <div className={cn("relative w-full", className)}>
+    <div className={cn("relative w-full min-w-0", className)}>
       <Popover open={open} onOpenChange={changeOpen}>
         <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
         <PopoverContent

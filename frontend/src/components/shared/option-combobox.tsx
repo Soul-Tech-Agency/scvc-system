@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type Ref } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 
 import { AsyncCombobox, type ComboboxOption } from "@/components/shared/async-combobox";
 import { normalizeSearch } from "@/lib/normalize-search";
@@ -32,6 +32,7 @@ export type OptionComboboxProps = {
   searchLabel: string;
   emptyText: string;
   countText: (count: number) => string;
+  footer?: ReactNode;
   isLoading?: boolean;
   isError?: boolean;
   onRetry?: () => void;
@@ -60,6 +61,7 @@ export function OptionCombobox({
   searchLabel,
   emptyText,
   countText,
+  footer,
   isLoading,
   isError,
   onRetry,
@@ -103,6 +105,7 @@ export function OptionCombobox({
       sheetTitle={label || undefined}
       emptyText={emptyText}
       countText={countText}
+      footer={footer}
       disabled={disabled}
       className={className}
       onBlur={onBlur}

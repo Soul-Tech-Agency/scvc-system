@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
 import {
+  accessKeySchema,
   cepSchema,
+  fileSchema,
+  ncmSchema,
+  optionalAccessKeySchema,
+  optionalFileSchema,
+  optionalNcmSchema,
   contactSchema,
   dateSchema,
   emailSchema,
@@ -204,5 +210,58 @@ describe("phoneSchema with a screen's own required message", () => {
     expect(messageOf(schema, "(04) 99999-1111")).toBe(
       "Confira o telefone. Exemplo: (14) 99999-9999.",
     );
+  });
+});
+
+describe("moneySchema with a value too large to keep", () => {
+  it("shows the field's message instead of asking for a value", () => {
+    expect(messageOf(moneySchema(), { invalid: "Valor grande demais. Confira o número." })).toBe(
+      "Valor grande demais. Confira o número.",
+    );
+    expect(messageOf(optionalMoneySchema(), { invalid: "Valor grande demais. Confira o número." })).toBe(
+      "Valor grande demais. Confira o número.",
+    );
+  });
+});
+
+describe("ncmSchema", () => {
+  it("sends 8 digits and checks the length", () => {
+    expect(ncmSchema().parse("1201.90.00")).toBe("12019000");
+    expect(messageOf(ncmSchema(), "")).toBe("Informe o NCM.");
+    expect(messageOf(ncmSchema(), "1201.9")).toBe("NCM inválido. Use 8 números.");
+    expect(optionalNcmSchema().parse("")).toBeNull();
+  });
+});
+
+describe("accessKeySchema", () => {
+  const key = "35261011222333000181550010000000121000000120";
+
+  it("sends 44 digits, with or without spaces", () => {
+    expect(accessKeySchema().parse("3526 1011 2223 3300 0181 5500 1000 0000 1210 0000 0120")).toBe(key);
+    expect(optionalAccessKeySchema().parse("")).toBeNull();
+  });
+
+  it("checks the length and the check digit", () => {
+    expect(messageOf(accessKeySchema(), "")).toBe("Informe a chave de acesso.");
+    expect(messageOf(accessKeySchema(), "3526")).toBe("A chave de acesso tem 44 números.");
+    expect(messageOf(accessKeySchema(), `${key.slice(0, 43)}1`)).toBe(
+      "Chave de acesso inválida. Confira os números.",
+    );
+  });
+});
+
+describe("fileSchema", () => {
+  const file = new File(["<nfe/>"], "nota.xml", { type: "application/xml" });
+
+  it("passes the chosen file and asks for one when required", () => {
+    expect(fileSchema({ requiredMessage: "Escolha o arquivo do certificado (.pfx)." }).parse(file)).toBe(file);
+    expect(messageOf(fileSchema({ requiredMessage: "Escolha o arquivo do certificado (.pfx)." }), null)).toBe(
+      "Escolha o arquivo do certificado (.pfx).",
+    );
+    expect(optionalFileSchema().parse(null)).toBeNull();
+  });
+
+  it("shows why the field refused a file", () => {
+    expect(messageOf(optionalFileSchema(), { invalid: "O arquivo está vazio." })).toBe("O arquivo está vazio.");
   });
 });

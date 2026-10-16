@@ -9,6 +9,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
 import { useDebouncedCallback } from "@/lib/use-debounced-callback";
 import { cn } from "@/lib/utils";
 
@@ -44,10 +45,13 @@ export function SearchInput({
   }
 
   const search = (next: string) => {
-    setSent(next);
-    onSearch(next);
+    const cleaned = cleanSearch(next);
+    setSent(cleaned);
+    onSearch(cleaned);
   };
-  const debounced = useDebouncedCallback(search, SEARCH_DEBOUNCE_MS);
+  const debounced = useDebouncedCallback((next: string) => {
+    if (cleanSearch(next) !== sent) search(next);
+  }, SEARCH_DEBOUNCE_MS);
 
   const clear = () => {
     debounced.cancel();
@@ -67,6 +71,7 @@ export function SearchInput({
           type="text"
           enterKeyHint="search"
           autoComplete="off"
+          maxLength={SEARCH_MAX_LENGTH}
           aria-label={label}
           placeholder={placeholder}
           value={text}

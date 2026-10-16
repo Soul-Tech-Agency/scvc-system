@@ -77,7 +77,11 @@ export function signedIn({
       ended
         ? { status: 401, body: errorBody("unauthenticated", "Sua sessão terminou. Entre de novo para continuar.") }
         : { status: 200, body: { data: user } },
-    "GET /companies": () => ({ status: 200, body: pageOf(companies) }),
+    "GET /companies": (request) =>
+      new URL(request.url()).searchParams.get("removed") === "true"
+        ? { status: 200, body: pageOf([]) }
+        : { status: 200, body: pageOf(companies) },
+    "GET /company-exports": () => ({ status: 200, body: pageOf([]) }),
     "GET /company": (request) => {
       const company = companies.find((item) => item.id === request.headers()["x-company-id"]);
       return company

@@ -12,7 +12,15 @@ type Filters = { tipo: string | null; dono: string | null; safra: string | null 
 
 const NONE: Filters = { tipo: null, dono: null, safra: null };
 
-function Bar({ count, onChange = vi.fn() }: { count: 1 | 3; onChange?: (values: Filters) => void }) {
+function Bar({
+  count,
+  onChange = vi.fn(),
+  sheetFrom,
+}: {
+  count: 1 | 3;
+  onChange?: (values: Filters) => void;
+  sheetFrom?: number;
+}) {
   const [values, setValues] = useState<Filters>(NONE);
   const active = Object.values(values).filter(Boolean).length;
   return (
@@ -24,6 +32,7 @@ function Bar({ count, onChange = vi.fn() }: { count: 1 | 3; onChange?: (values: 
           onChange(next);
         }}
         filterCount={count}
+        sheetFrom={sheetFrom}
         activeCount={active}
         isFiltered={active > 0}
         onClear={() => setValues(NONE)}
@@ -75,6 +84,28 @@ describe("FilterBar", () => {
   it("keeps up to 2 filters inline on a phone", () => {
     setViewportWidth(360);
     render(<Bar count={1} />);
+
+    expect(screen.getByRole("combobox", { name: /^Tipo:/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Filtros/ })).not.toBeInTheDocument();
+  });
+
+  it("moves even one filter into the sheet on a phone when the screen asks", async () => {
+    setViewportWidth(360);
+    const onChange = vi.fn();
+    render(<Bar count={1} sheetFrom={1} onChange={onChange} />);
+
+    expect(screen.queryByRole("combobox", { name: /^Tipo:/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Filtros" }));
+    const sheet = screen.getByRole("dialog", { name: "Filtros" });
+    await userEvent.click(within(sheet).getByRole("combobox", { name: /^Tipo:/ }));
+    await userEvent.click(screen.getByRole("option", { name: "Entrada" }));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Aplicar" }));
+
+    expect(onChange).toHaveBeenCalledWith({ tipo: "entry", dono: null, safra: null });
+  });
+
+  it("keeps the filters inline from 768 px whatever the screen asks for phones", () => {
+    render(<Bar count={1} sheetFrom={1} />);
 
     expect(screen.getByRole("combobox", { name: /^Tipo:/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Filtros/ })).not.toBeInTheDocument();
