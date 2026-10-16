@@ -321,6 +321,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_purchase_audit_record_has_the_reason_as_personal_data_and_the_producer_as_subject()
+    {
+        let purchase = purchase(10_000);
+
+        register(&purchase, request(&purchase, 8_000)).await;
+
+        let action = &purchase.movements.actions()[0];
+        assert_eq!(action.personal_fields, ["/reason"]);
+        assert!(action.after.as_ref().unwrap().pointer("/reason").is_some());
+        assert_eq!(action.subject_ids, [purchase.producer]);
+    }
+
+    #[tokio::test]
     async fn checks_the_product_the_producer_the_harvest_and_the_stock_in_this_order() {
         let purchase = purchase(1_000);
         let base = || request(&purchase, 500);

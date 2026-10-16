@@ -46,26 +46,26 @@ impl PurgeCompanyStockUseCase {
             return Ok(PurgeCompanyStockResponse { data: None });
         }
 
-        let action = ActionPerformed::new(
-            actor,
-            "inventory.company_purged",
-            "company",
-            actor.company_id(),
-        )
-        .after(json!({
-            "products": counts.products,
-            "harvests": counts.harvests,
-            "stock_balances": counts.balances,
-            "movements": counts.movements,
-        }));
+        let record = |purged: &CompanyStockCounts| {
+            ActionPerformed::new(
+                actor,
+                "inventory.company_purged",
+                "company",
+                actor.company_id(),
+            )
+            .after(json!({
+                "products": purged.products,
+                "harvests": purged.harvests,
+                "stock_balances": purged.balances,
+                "movements": purged.movements,
+            }))
+        };
         let purged = self
             .company_stock_repository
-            .purge(actor.company_id(), &action, &request.inbox)
+            .purge(actor.company_id(), &request.inbox, &record)
             .await?;
 
-        Ok(PurgeCompanyStockResponse {
-            data: purged.then_some(counts),
-        })
+        Ok(PurgeCompanyStockResponse { data: purged })
     }
 }
 

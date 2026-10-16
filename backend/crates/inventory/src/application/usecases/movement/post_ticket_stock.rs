@@ -455,6 +455,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_ticket_audit_record_has_the_reason_as_personal_data_and_the_owner_and_buyer_as_subjects()
+     {
+        let scale = scale(&[(Some("current"), 5_000)]);
+        let buyer = Uuid::now_v7();
+
+        post(
+            &scale,
+            PostTicketStockRequest {
+                counterparty_id: Some(buyer),
+                ..request(
+                    &scale,
+                    TicketStockKind::Exit,
+                    2_000,
+                    at("2026-01-10T12:00:00Z"),
+                )
+            },
+        )
+        .await;
+
+        let action = &scale.movements.actions()[0];
+        assert_eq!(action.personal_fields, ["/reason"]);
+        assert!(action.after.as_ref().unwrap().pointer("/reason").is_some());
+        let mut expected = vec![scale.joao, buyer];
+        expected.sort();
+        assert_eq!(action.subject_ids, expected);
+    }
+
+    #[tokio::test]
     async fn an_inbound_ticket_outside_every_harvest_goes_in_without_one() {
         let scale = scale(&[]);
 

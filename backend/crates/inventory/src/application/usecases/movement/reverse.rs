@@ -273,6 +273,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_reversal_audit_record_has_the_reason_as_personal_data_and_the_buyer_as_subject() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let buyer = Uuid::now_v7();
+        let sale = sale(&product, buyer, 600);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(sale.clone())
+                .with_balance((company_id, product.id(), Some(buyer), None), 600, 0),
+        );
+
+        usecase(movements.clone(), vec![product.clone()])
+            .handle(
+                &member(company_id, &["movement:create"]),
+                ReverseMovementRequest { id: sale.id() },
+            )
+            .await
+            .unwrap();
+
+        let action = &movements.actions()[0];
+        assert_eq!(action.personal_fields, ["/reason"]);
+        assert!(action.after.as_ref().unwrap().pointer("/reason").is_some());
+        assert_eq!(action.subject_ids, [buyer]);
+    }
+
+    #[tokio::test]
     async fn a_product_purged_while_the_movement_is_reversed_is_not_found_and_writes_nothing() {
         let company_id = Uuid::now_v7();
         let product = soybean(company_id);

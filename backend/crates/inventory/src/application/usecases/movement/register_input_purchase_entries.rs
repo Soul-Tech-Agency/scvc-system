@@ -227,6 +227,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_input_purchase_audit_records_have_the_reason_as_personal_data_and_no_subject() {
+        let company_id = Uuid::now_v7();
+        let diesel = diesel(company_id);
+        let movements = Arc::new(FakeMovementRepository::default());
+
+        RegisterInputPurchaseEntriesUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![diesel.clone()])),
+        )
+        .handle(
+            &system(company_id),
+            request(vec![InputPurchaseItemInput {
+                product_id: diesel.id(),
+                quantity: 10,
+                cost: 5,
+            }]),
+        )
+        .await
+        .unwrap();
+
+        let action = &movements.actions()[0];
+        assert_eq!(
+            action.action,
+            "inventory.movement.register_input_purchase_entries"
+        );
+        assert_eq!(action.personal_fields, ["/reason"]);
+        assert!(action.after.as_ref().unwrap().pointer("/reason").is_some());
+        assert!(action.subject_ids.is_empty());
+    }
+
+    #[tokio::test]
     async fn the_same_event_twice_registers_once() {
         let company_id = Uuid::now_v7();
         let diesel = diesel(company_id);

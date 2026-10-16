@@ -7,7 +7,7 @@ use shared_kernel::events::{ActionPerformed, InboxEntry};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::company_stock_repository::{
-    CompanyStockCounts, CompanyStockRepository,
+    CompanyStockCounts, CompanyStockRepository, RecordPurge,
 };
 
 #[derive(Default)]
@@ -64,15 +64,16 @@ impl CompanyStockRepository for FakeCompanyStockRepository {
     async fn purge(
         &self,
         company_id: Uuid,
-        action: &ActionPerformed,
         inbox: &InboxEntry,
-    ) -> Result<bool, RepositoryError> {
+        record: RecordPurge<'_>,
+    ) -> Result<Option<CompanyStockCounts>, RepositoryError> {
         if !self.record(inbox) {
-            return Ok(false);
+            return Ok(None);
         }
+        let counts = self.count(company_id).await?;
         self.purged.lock().unwrap().push(company_id);
-        self.actions.lock().unwrap().push(action.clone());
-        Ok(true)
+        self.actions.lock().unwrap().push(record(&counts));
+        Ok(Some(counts))
     }
 
     async fn record_inbox(&self, inbox: &InboxEntry) -> Result<(), RepositoryError> {

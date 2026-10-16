@@ -1404,6 +1404,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_reason_is_personal_data_in_the_audit_record() {
+        let world = world();
+        register(&world, entry_of(&world.diesel, 1_000, 600))
+            .await
+            .unwrap();
+
+        register(
+            &world,
+            RegisterMovementRequest {
+                reason: Some("Vazamento no tanque do João".to_string()),
+                ..request(MovementKind::Loss, vec![line(&world.diesel, 10)])
+            },
+        )
+        .await
+        .unwrap();
+
+        let action = &world.movements.actions()[1];
+        assert_eq!(action.personal_fields, ["/reason"]);
+        assert_eq!(
+            action.after.as_ref().unwrap()["reason"],
+            "Vazamento no tanque do João"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_owners_of_both_companies_are_subjects_of_the_audit_record() {
+        let world = world();
+        stock_joao(&world, 5_000).await;
+        let mut moved = to_other_company(&world, &world.other_soybean, Some(world.maria));
+        moved.lines[0].owner_id = Some(world.joao);
+
+        register(&world, moved).await.unwrap();
+
+        let mut expected = vec![world.joao, world.maria];
+        expected.sort();
+        assert_eq!(world.movements.actions()[1].subject_ids, expected);
+    }
+
+    #[tokio::test]
+    async fn the_buyer_is_a_subject_of_the_audit_record() {
+        let world = world();
+        register(
+            &world,
+            request(MovementKind::Entry, vec![line(&world.soybean, 1_000)]),
+        )
+        .await
+        .unwrap();
+
+        register(
+            &world,
+            RegisterMovementRequest {
+                counterparty_id: Some(world.joao),
+                ..request(MovementKind::Exit, vec![line(&world.soybean, 400)])
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(world.movements.actions()[1].subject_ids, [world.joao]);
+    }
+
+    #[tokio::test]
     async fn a_reversal_never_comes_in_the_request() {
         let world = world();
 

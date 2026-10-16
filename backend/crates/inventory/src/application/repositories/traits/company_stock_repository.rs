@@ -17,6 +17,8 @@ impl CompanyStockCounts {
     }
 }
 
+pub type RecordPurge<'a> = &'a (dyn Fn(&CompanyStockCounts) -> ActionPerformed + Send + Sync);
+
 #[async_trait]
 pub trait CompanyStockRepository: Send + Sync {
     async fn count(&self, company_id: Uuid) -> Result<CompanyStockCounts, RepositoryError>;
@@ -24,9 +26,9 @@ pub trait CompanyStockRepository: Send + Sync {
     async fn purge(
         &self,
         company_id: Uuid,
-        action: &ActionPerformed,
         inbox: &InboxEntry,
-    ) -> Result<bool, RepositoryError>;
+        record: RecordPurge<'_>,
+    ) -> Result<Option<CompanyStockCounts>, RepositoryError>;
 
     async fn record_inbox(&self, inbox: &InboxEntry) -> Result<(), RepositoryError>;
 }

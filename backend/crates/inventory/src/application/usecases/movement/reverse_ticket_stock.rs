@@ -201,6 +201,21 @@ mod tests {
         .unwrap()
     }
 
+    fn draft_of_ticket(product: &Product, ticket_id: Uuid) -> MovementDraft {
+        let manual = entry(product, None, None, 1, 0);
+        MovementDraft {
+            company_id: manual.company_id(),
+            kind: MovementKind::Entry,
+            origin: MovementOrigin::Ticket(ticket_id),
+            transfer_purpose: None,
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: manual.occurred_at(),
+            lines: manual.lines().to_vec(),
+        }
+    }
+
     fn request(ticket_id: Uuid, movement_id: Uuid) -> ReverseTicketStockRequest {
         ReverseTicketStockRequest {
             ticket_id,
@@ -248,6 +263,40 @@ mod tests {
             movements.actions()[0].action,
             "inventory.movement.reverse_ticket_stock"
         );
+    }
+
+    #[tokio::test]
+    async fn the_ticket_reversal_audit_record_has_the_reason_as_personal_data_and_the_owner_as_subject()
+     {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let ticket_id = Uuid::now_v7();
+        let owner = Uuid::now_v7();
+        let posted = Movement::new(MovementDraft {
+            lines: entry(&product, Some(owner), None, 1_000, 0)
+                .lines()
+                .to_vec(),
+            ..draft_of_ticket(&product, ticket_id)
+        })
+        .unwrap();
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(posted.clone())
+                .with_balance((company_id, product.id(), Some(owner), None), 1_000, 0),
+        );
+
+        ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product.clone()])),
+        )
+        .handle(&system(company_id), request(ticket_id, posted.id()))
+        .await
+        .unwrap();
+
+        let action = &movements.actions()[0];
+        assert_eq!(action.personal_fields, ["/reason"]);
+        assert!(action.after.as_ref().unwrap().pointer("/reason").is_some());
+        assert_eq!(action.subject_ids, [owner]);
     }
 
     #[tokio::test]

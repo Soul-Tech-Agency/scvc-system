@@ -70,6 +70,7 @@ fn movement_action(actor: &Actor, usecase: &str, movement: &Movement) -> ActionP
         movement.id(),
     )
     .after(movement_json(movement))
+    .personal_fields(["/reason"])
     .subject_ids(movement.partner_ids())
 }
 

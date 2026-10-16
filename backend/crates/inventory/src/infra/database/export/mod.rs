@@ -225,7 +225,7 @@ struct LineRow {
     movement_id: Uuid,
     line: i16,
     company_id: Uuid,
-    product_id: Uuid,
+    product_id: Option<Uuid>,
     owner_id: Option<Uuid>,
     harvest_id: Option<Uuid>,
     quantity: i64,
@@ -240,7 +240,10 @@ async fn movement_lines(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<LineRow> = sqlx::query_as(
-        "SELECT l.movement_id, l.line, l.company_id, l.product_id, l.owner_id, l.harvest_id,
+        "SELECT l.movement_id, l.line, l.company_id,
+                CASE WHEN l.company_id = $1 THEN l.product_id END AS product_id,
+                CASE WHEN l.company_id = $1 THEN l.owner_id END AS owner_id,
+                CASE WHEN l.company_id = $1 THEN l.harvest_id END AS harvest_id,
                 l.quantity, l.cost, own.category, own.subcategory, own.unit
          FROM inventory.movements m
          JOIN inventory.movement_lines l ON l.movement_id = m.id
@@ -281,7 +284,7 @@ async fn movement_lines(
             CsvField::uuid(row.movement_id),
             CsvField::integer(i64::from(row.line)),
             CsvField::uuid(row.company_id),
-            CsvField::uuid(row.product_id),
+            row.product_id.map(CsvField::uuid).unwrap_or_default(),
             row.owner_id.map(CsvField::uuid).unwrap_or_default(),
             row.harvest_id.map(CsvField::uuid).unwrap_or_default(),
             CsvField::text(labels::unit(measure.unit)),
@@ -981,11 +984,8 @@ mod tests {
                 format!("{};1;{a};{soy};{};{h};kg;-18000,5;", s.bought, s.producer),
                 format!("{};2;{a};{soy};;{h};kg;18000,5;", s.bought),
                 format!("{};1;{a};{soy};;{h};kg;-500;", s.sent),
-                format!(
-                    "{};2;{b};{};;{};kg;500;",
-                    s.sent, s.other_soy, s.other_harvest
-                ),
-                format!("{};1;{b};{};;;kg;-250;", s.arrived, s.other_soy),
+                format!("{};2;{b};;;;kg;500;", s.sent),
+                format!("{};1;{b};;;;kg;-250;", s.arrived),
                 format!("{};2;{a};{soy};;{h};kg;250;", s.arrived),
                 format!("{};1;{a};{soy};;{h};kg;-1000;", s.sold),
                 format!("{};1;{a};{};;;L;2000;12000,00", s.fueled, s.diesel),
@@ -1041,6 +1041,10 @@ mod tests {
             first_column(&file(&files, "estoque/saldos.csv")),
             [s.other_soy, s.other_soy].map(|id| id.to_string())
         );
+        assert!(files.iter().all(|entry| {
+            let text = String::from_utf8_lossy(entry.bytes());
+            !text.contains(&s.soy.to_string()) && !text.contains(&s.harvest.to_string())
+        }));
         let foreign = s.foreign.to_string();
         let own = export_company(&pool, s.company).await.unwrap();
         assert!(
@@ -1068,14 +1072,58 @@ mod tests {
 
         let lines = file(&files, "estoque/linhas_dos_movimentos.csv");
         let (a, b) = (s.company, s.other);
-        assert!(lines.contains(&format!(
-            "{};2;{b};{};;{};kg;500;\r\n",
-            s.sent, s.other_soy, s.other_harvest
-        )));
+        assert!(lines.contains(&format!("{};2;{b};;;;kg;500;\r\n", s.sent)));
         assert!(lines.contains(&format!(
             "{};2;{a};{};;{};kg;250;\r\n",
             s.arrived, s.soy, s.harvest
         )));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_company_zip_carries_no_product_or_harvest_id_of_the_other_company(pool: PgPool) {
+        let s = scenario(&pool).await;
+
+        for (company, hidden) in [
+            (s.company, [s.other_soy, s.other_harvest]),
+            (s.other, [s.soy, s.harvest]),
+        ] {
+            let files = export_company(&pool, company).await.unwrap();
+
+            assert!(files.iter().all(|entry| {
+                let text = String::from_utf8_lossy(entry.bytes());
+                hidden.iter().all(|id| !text.contains(&id.to_string()))
+            }));
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn exports_the_transfers_with_the_other_company_already_purged_in_either_direction(
+        pool: PgPool,
+    ) {
+        let s = scenario(&pool).await;
+        sqlx::query(
+            "WITH balances AS (DELETE FROM inventory.stock_balances WHERE company_id = $1),
+                  harvests AS (DELETE FROM inventory.harvests WHERE company_id = $1)
+             DELETE FROM inventory.products WHERE company_id = $1",
+        )
+        .bind(s.company)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let files = export_company(&pool, s.other).await.unwrap();
+
+        let lines = file(&files, "estoque/linhas_dos_movimentos.csv");
+        let (a, b) = (s.company, s.other);
+        let (soy, h) = (s.other_soy, s.other_harvest);
+        assert!(lines.contains(&format!("{};1;{a};;;;kg;-500;\r\n", s.sent)));
+        assert!(lines.contains(&format!("{};2;{b};{soy};;{h};kg;500;\r\n", s.sent)));
+        assert!(lines.contains(&format!("{};1;{b};{soy};;;kg;-250;\r\n", s.arrived)));
+        assert!(lines.contains(&format!("{};2;{a};;;;kg;250;\r\n", s.arrived)));
+        assert_eq!(
+            first_column(&file(&files, "estoque/movimentos.csv")),
+            [s.foreign, s.sent, s.arrived].map(|id| id.to_string())
+        );
     }
 
     #[sqlx::test(migrations = false)]
@@ -1444,7 +1492,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn gives_the_other_company_line_of_a_transfer_the_ids_quantity_and_cost_only(
+    async fn gives_the_other_company_line_of_a_transfer_only_its_company_quantity_and_cost(
         pool: PgPool,
     ) {
         migrate(&pool).await;
@@ -1490,6 +1538,8 @@ mod tests {
             .map(|entry| String::from_utf8_lossy(entry.bytes()).into_owned())
             .collect();
         assert!(!all.contains("Ureia da filial"));
+        assert!(!all.contains(&other_urea.to_string()));
+        assert!(!all.contains(&partner.to_string()));
         assert_eq!(
             file(&files, "estoque/linhas_dos_movimentos.csv"),
             csv(&[
@@ -1497,7 +1547,7 @@ mod tests {
                  Unidade;Quantidade;Custo"
                     .to_string(),
                 format!("{moved};1;{company};{urea};;;kg;-2,5;-12,50"),
-                format!("{moved};2;{other};{other_urea};{partner};;kg;2,5;12,50"),
+                format!("{moved};2;{other};;;;kg;2,5;12,50"),
             ])
         );
         assert_eq!(
