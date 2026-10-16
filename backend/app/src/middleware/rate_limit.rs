@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use axum::extract::{Request, State};
@@ -10,34 +10,56 @@ use axum::middleware::Next;
 use axum::response::Response;
 use shared_kernel::http::error_response;
 
-use crate::config::ClientIpSource;
-use crate::middleware::client_ip::client_ip;
+use crate::middleware::client_ip;
 
 const LIMIT: usize = 20;
 const WINDOW: Duration = Duration::from_secs(60);
 const IPV6_NETWORK_MASK: u128 = u128::MAX << 64;
+const MAX_KEYS: usize = 100_000;
 
 pub struct RateLimiter<K> {
     limit: usize,
     window: Duration,
+    max_keys: usize,
     state: Mutex<Hits<K>>,
 }
 
 struct Hits<K> {
     by_key: HashMap<K, VecDeque<Instant>>,
-    last_prune: Instant,
+}
+
+impl<K> Hits<K> {
+    fn prune(&mut self, now: Instant, window: Duration) {
+        self.by_key.retain(|_, times| {
+            times
+                .back()
+                .is_some_and(|hit| now.saturating_duration_since(*hit) < window)
+        });
+    }
 }
 
 impl<K: Eq + Hash> RateLimiter<K> {
-    pub fn new(limit: usize, window: Duration, now: Instant) -> Self {
+    pub fn new(limit: usize, window: Duration) -> Self {
         Self {
             limit,
             window,
+            max_keys: MAX_KEYS,
             state: Mutex::new(Hits {
                 by_key: HashMap::new(),
-                last_prune: now,
             }),
         }
+    }
+
+    #[cfg(test)]
+    fn with_max_keys(self, max_keys: usize) -> Self {
+        Self { max_keys, ..self }
+    }
+
+    pub fn prune(&self, now: Instant) {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .prune(now, self.window);
     }
 
     pub fn allow(&self, key: K, now: Instant) -> bool {
@@ -45,10 +67,11 @@ impl<K: Eq + Hash> RateLimiter<K> {
         let window = self.window;
         let is_recent = |hit: &Instant| now.saturating_duration_since(*hit) < window;
 
-        if now.saturating_duration_since(hits.last_prune) >= window {
-            hits.by_key
-                .retain(|_, times| times.back().is_some_and(is_recent));
-            hits.last_prune = now;
+        if hits.by_key.len() >= self.max_keys && !hits.by_key.contains_key(&key) {
+            hits.prune(now, window);
+            if hits.by_key.len() >= self.max_keys {
+                return false;
+            }
         }
 
         let times = hits.by_key.entry(key).or_default();
@@ -65,17 +88,42 @@ impl<K: Eq + Hash> RateLimiter<K> {
     }
 }
 
+impl<K: Eq + Hash + Send + 'static> RateLimiter<K> {
+    pub fn shared(limit: usize, window: Duration) -> Arc<Self> {
+        let limiter = Arc::new(Self::new(limit, window));
+        prune_in_background(Arc::downgrade(&limiter), window);
+        limiter
+    }
+}
+
+fn prune_in_background<K: Eq + Hash + Send + 'static>(
+    limiter: Weak<RateLimiter<K>>,
+    every: Duration,
+) {
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    runtime.spawn(async move {
+        let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+        loop {
+            ticks.tick().await;
+            let Some(limiter) = limiter.upgrade() else {
+                break;
+            };
+            limiter.prune(Instant::now());
+        }
+    });
+}
+
 #[derive(Clone)]
 pub struct RateLimit {
     limiter: Arc<RateLimiter<IpAddr>>,
-    client_ip: ClientIpSource,
 }
 
 impl RateLimit {
-    pub fn new(client_ip: ClientIpSource) -> Self {
+    pub fn new() -> Self {
         Self {
-            limiter: Arc::new(RateLimiter::new(LIMIT, WINDOW, Instant::now())),
-            client_ip,
+            limiter: RateLimiter::shared(LIMIT, WINDOW),
         }
     }
 }
@@ -110,7 +158,7 @@ pub async fn limit(State(rate_limit): State<RateLimit>, request: Request, next: 
         return next.run(request).await;
     }
 
-    let ip = client_ip(&request, rate_limit.client_ip).unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+    let ip = client_ip::of(&request).unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
 
     if rate_limit.limiter.allow(client_key(ip), Instant::now()) {
         next.run(request).await
@@ -134,7 +182,7 @@ mod tests {
     #[test]
     fn allows_up_to_the_limit_in_the_window() {
         let start = Instant::now();
-        let limiter = RateLimiter::new(3, WINDOW, start);
+        let limiter = RateLimiter::new(3, WINDOW);
 
         assert!(limiter.allow(ip("203.0.113.7"), start));
         assert!(limiter.allow(ip("203.0.113.7"), start + Duration::from_secs(1)));
@@ -145,7 +193,7 @@ mod tests {
     #[test]
     fn counts_each_ip_on_its_own() {
         let start = Instant::now();
-        let limiter = RateLimiter::new(1, WINDOW, start);
+        let limiter = RateLimiter::new(1, WINDOW);
 
         assert!(limiter.allow(ip("203.0.113.7"), start));
         assert!(limiter.allow(ip("198.51.100.4"), start));
@@ -155,7 +203,7 @@ mod tests {
     #[test]
     fn allows_again_when_the_oldest_request_leaves_the_window() {
         let start = Instant::now();
-        let limiter = RateLimiter::new(2, WINDOW, start);
+        let limiter = RateLimiter::new(2, WINDOW);
         limiter.allow(ip("203.0.113.7"), start);
         limiter.allow(ip("203.0.113.7"), start + Duration::from_secs(30));
 
@@ -167,7 +215,7 @@ mod tests {
     #[test]
     fn rejected_requests_do_not_count() {
         let start = Instant::now();
-        let limiter = RateLimiter::new(1, WINDOW, start);
+        let limiter = RateLimiter::new(1, WINDOW);
         limiter.allow(ip("203.0.113.7"), start);
 
         for second in 1..60 {
@@ -232,10 +280,11 @@ mod tests {
     #[test]
     fn forgets_ips_that_went_quiet() {
         let start = Instant::now();
-        let limiter = RateLimiter::new(1, WINDOW, start);
+        let limiter = RateLimiter::new(1, WINDOW);
         limiter.allow(ip("203.0.113.7"), start);
+        limiter.allow(ip("198.51.100.4"), start + Duration::from_secs(30));
 
-        limiter.allow(ip("198.51.100.4"), start + Duration::from_secs(61));
+        limiter.prune(start + Duration::from_secs(61));
 
         let hits = limiter.state.lock().unwrap();
         assert!(!hits.by_key.contains_key(&ip("203.0.113.7")));
@@ -276,7 +325,7 @@ mod tests {
     #[test]
     fn every_address_of_an_ipv6_network_shares_the_budget() {
         let start = Instant::now();
-        let limiter = RateLimiter::new(2, WINDOW, start);
+        let limiter = RateLimiter::new(2, WINDOW);
 
         assert!(limiter.allow(client_key(ip("2001:db8:aa:bb::1")), start));
         assert!(limiter.allow(client_key(ip("2001:db8:aa:bb::2")), start));
@@ -287,7 +336,7 @@ mod tests {
     #[test]
     fn a_key_that_keeps_trying_never_holds_more_hits_than_the_limit() {
         let start = Instant::now();
-        let limiter = RateLimiter::new(3, WINDOW, start);
+        let limiter = RateLimiter::new(3, WINDOW);
 
         for millisecond in 0..5_000 {
             limiter.allow(
@@ -301,14 +350,15 @@ mod tests {
     }
 
     #[test]
-    fn a_flood_of_distinct_addresses_is_forgotten_by_the_first_call_after_the_window() {
+    fn a_flood_of_distinct_addresses_is_forgotten_by_the_first_prune_after_the_window() {
         let start = Instant::now();
-        let limiter = RateLimiter::new(1, WINDOW, start);
+        let limiter = RateLimiter::new(1, WINDOW);
         for host in 0..10_000u32 {
             limiter.allow(IpAddr::from(host.to_be_bytes()), start);
         }
         assert_eq!(limiter.state.lock().unwrap().by_key.len(), 10_000);
 
+        limiter.prune(start + WINDOW);
         limiter.allow(ip("198.51.100.4"), start + WINDOW);
 
         assert_eq!(limiter.state.lock().unwrap().by_key.len(), 1);
@@ -317,20 +367,21 @@ mod tests {
     #[test]
     fn a_key_still_inside_its_window_survives_the_cleanup() {
         let start = Instant::now();
-        let limiter = RateLimiter::new(1, WINDOW, start);
+        let limiter = RateLimiter::new(1, WINDOW);
         limiter.allow(ip("203.0.113.7"), start + Duration::from_secs(30));
 
-        let other = limiter.allow(ip("198.51.100.4"), start + Duration::from_secs(61));
+        limiter.prune(start + Duration::from_secs(61));
         let kept = limiter.allow(ip("203.0.113.7"), start + Duration::from_secs(61));
+        let freed = limiter.allow(ip("203.0.113.7"), start + Duration::from_secs(91));
 
-        assert!(other);
         assert!(!kept);
+        assert!(freed);
     }
 
     #[test]
     fn every_address_of_one_ipv6_network_takes_one_entry() {
         let start = Instant::now();
-        let limiter = RateLimiter::new(1, WINDOW, start);
+        let limiter = RateLimiter::new(1, WINDOW);
 
         for host in 0..10_000u128 {
             let address = Ipv6Addr::from((0x2001_0db8_00aa_00bb_u128 << 64) | host);
@@ -343,9 +394,164 @@ mod tests {
     #[test]
     fn an_ipv4_mapped_address_and_the_ipv4_address_share_the_entry() {
         let start = Instant::now();
-        let limiter = RateLimiter::new(1, WINDOW, start);
+        let limiter = RateLimiter::new(1, WINDOW);
 
         assert!(limiter.allow(client_key(ip("203.0.113.7")), start));
         assert!(!limiter.allow(client_key(ip("::ffff:203.0.113.7")), start));
+    }
+
+    #[test]
+    fn a_full_map_refuses_new_keys_while_every_key_is_still_in_its_window() {
+        let start = Instant::now();
+        let limiter = RateLimiter::new(5, WINDOW).with_max_keys(3);
+        for host in 1..=3u8 {
+            assert!(limiter.allow(IpAddr::from([203, 0, 113, host]), start));
+        }
+
+        let newcomer = limiter.allow(ip("198.51.100.4"), start + Duration::from_secs(1));
+        let known = limiter.allow(ip("203.0.113.1"), start + Duration::from_secs(1));
+
+        assert!(!newcomer);
+        assert!(known);
+        assert_eq!(limiter.state.lock().unwrap().by_key.len(), 3);
+    }
+
+    #[test]
+    fn a_full_map_prunes_the_quiet_keys_to_make_room() {
+        let start = Instant::now();
+        let limiter = RateLimiter::new(5, WINDOW).with_max_keys(3);
+        limiter.allow(ip("203.0.113.1"), start);
+        limiter.allow(ip("203.0.113.2"), start);
+        limiter.allow(ip("203.0.113.3"), start + Duration::from_secs(30));
+
+        let newcomer = limiter.allow(ip("198.51.100.4"), start + Duration::from_secs(61));
+
+        assert!(newcomer);
+        let hits = limiter.state.lock().unwrap();
+        assert_eq!(hits.by_key.len(), 2);
+        assert!(hits.by_key.contains_key(&ip("203.0.113.3")));
+    }
+
+    #[test]
+    fn the_map_holds_at_most_one_hundred_thousand_keys() {
+        let start = Instant::now();
+        let limiter = RateLimiter::new(1, WINDOW);
+        for host in 0..100_001u32 {
+            limiter.allow(IpAddr::from(host.to_be_bytes()), start);
+        }
+
+        assert_eq!(limiter.state.lock().unwrap().by_key.len(), 100_000);
+    }
+
+    #[tokio::test]
+    async fn a_shared_limiter_prunes_in_the_background_without_a_request() {
+        let limiter: Arc<RateLimiter<IpAddr>> = RateLimiter::shared(1, Duration::from_millis(50));
+        limiter.allow(ip("203.0.113.7"), Instant::now());
+
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        assert!(limiter.state.lock().unwrap().by_key.is_empty());
+    }
+
+    mod at_the_cap {
+        use axum::Router;
+        use axum::body::{Body, to_bytes};
+        use axum::routing::post;
+        use serde_json::{Value, json};
+        use tower::ServiceExt;
+
+        use super::*;
+
+        fn router(max_keys: usize) -> Router {
+            let rate_limit = RateLimit {
+                limiter: Arc::new(RateLimiter::new(LIMIT, WINDOW).with_max_keys(max_keys)),
+            };
+            Router::new()
+                .route("/auth/codes", post(|| async { "ok" }))
+                .route("/partners", post(|| async { "ok" }))
+                .layer(axum::middleware::from_fn_with_state(rate_limit, limit))
+        }
+
+        async fn call(router: &Router, path: &str, from: &str) -> Response {
+            let mut request = Request::post(path).body(Body::empty()).unwrap();
+            request
+                .extensions_mut()
+                .insert(client_ip::ClientIp(Some(ip(from))));
+            router.clone().oneshot(request).await.unwrap()
+        }
+
+        #[tokio::test]
+        async fn a_new_ip_gets_429_when_the_map_is_full_and_a_known_ip_keeps_its_budget() {
+            let router = router(2);
+            assert_eq!(
+                call(&router, "/auth/codes", "203.0.113.1").await.status(),
+                StatusCode::OK
+            );
+            assert_eq!(
+                call(&router, "/auth/codes", "203.0.113.2").await.status(),
+                StatusCode::OK
+            );
+
+            let newcomer = call(&router, "/auth/codes", "203.0.113.3").await;
+            let known = call(&router, "/auth/codes", "203.0.113.1").await;
+
+            assert_eq!(newcomer.status(), StatusCode::TOO_MANY_REQUESTS);
+            let bytes = to_bytes(newcomer.into_body(), usize::MAX).await.unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&bytes).unwrap(),
+                json!({ "error": {
+                    "code": "too_many_requests",
+                    "message": "Muitas tentativas. Aguarde um minuto."
+                } })
+            );
+            assert_eq!(known.status(), StatusCode::OK);
+        }
+
+        #[tokio::test]
+        async fn a_known_ip_still_stops_at_twenty_when_the_map_is_full() {
+            let router = router(2);
+            call(&router, "/auth/codes", "203.0.113.2").await;
+            for _ in 0..LIMIT {
+                assert_eq!(
+                    call(&router, "/auth/codes", "203.0.113.1").await.status(),
+                    StatusCode::OK
+                );
+            }
+
+            let over = call(&router, "/auth/codes", "203.0.113.1").await;
+
+            assert_eq!(over.status(), StatusCode::TOO_MANY_REQUESTS);
+        }
+
+        #[tokio::test]
+        async fn a_full_map_never_stops_the_routes_that_are_not_limited() {
+            let router = router(1);
+            call(&router, "/auth/codes", "203.0.113.1").await;
+
+            for host in 2..40 {
+                let from = format!("203.0.113.{host}");
+                assert_eq!(
+                    call(&router, "/partners", &from).await.status(),
+                    StatusCode::OK
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn the_addresses_of_one_ipv6_network_take_one_place_in_a_full_map() {
+            let router = router(1);
+            assert_eq!(
+                call(&router, "/auth/codes", "2001:db8:1:2::1")
+                    .await
+                    .status(),
+                StatusCode::OK
+            );
+
+            let same_network = call(&router, "/auth/codes", "2001:db8:1:2:ffff::9").await;
+            let other_network = call(&router, "/auth/codes", "2001:db8:1:3::1").await;
+
+            assert_eq!(same_network.status(), StatusCode::OK);
+            assert_eq!(other_network.status(), StatusCode::TOO_MANY_REQUESTS);
+        }
     }
 }

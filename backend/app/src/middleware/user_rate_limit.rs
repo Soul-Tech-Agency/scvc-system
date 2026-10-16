@@ -19,7 +19,7 @@ const CERTIFICATE_WINDOW: Duration = Duration::from_secs(10 * 60);
 struct RouteLimit {
     method: Method,
     path: &'static str,
-    limiter: RateLimiter<Uuid>,
+    limiter: Arc<RateLimiter<Uuid>>,
 }
 
 #[derive(Clone)]
@@ -29,18 +29,17 @@ pub struct UserRateLimit {
 
 impl UserRateLimit {
     pub fn new() -> Self {
-        let now = Instant::now();
         Self {
             routes: Arc::new([
                 RouteLimit {
                     method: Method::POST,
                     path: "/members",
-                    limiter: RateLimiter::new(MEMBERS_LIMIT, MEMBERS_WINDOW, now),
+                    limiter: RateLimiter::shared(MEMBERS_LIMIT, MEMBERS_WINDOW),
                 },
                 RouteLimit {
                     method: Method::POST,
                     path: "/fiscal-profile/certificate",
-                    limiter: RateLimiter::new(CERTIFICATE_LIMIT, CERTIFICATE_WINDOW, now),
+                    limiter: RateLimiter::shared(CERTIFICATE_LIMIT, CERTIFICATE_WINDOW),
                 },
             ]),
         }

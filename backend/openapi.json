@@ -6178,7 +6178,7 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Timeout"
+            "$ref": "#/components/responses/TimeoutOrBusy"
           }
         },
         "security": [
@@ -9381,7 +9381,7 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Timeout"
+            "$ref": "#/components/responses/TimeoutOrBusy"
           }
         },
         "security": [
@@ -30419,6 +30419,16 @@
     "responses": {
       "Timeout": {
         "description": "The request took longer than its time limit and was canceled (`timeout`)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "TimeoutOrBusy": {
+        "description": "The request took longer than its time limit and was canceled (`timeout`), or the server already takes the most uploads it handles at once (`busy`)",
         "content": {
           "application/json": {
             "schema": {

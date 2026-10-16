@@ -1,6 +1,9 @@
 use axum::extract::{Request, State};
+use axum::http::HeaderName;
 use axum::http::HeaderValue;
-use axum::http::header::{CACHE_CONTROL, STRICT_TRANSPORT_SECURITY, X_CONTENT_TYPE_OPTIONS};
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_SECURITY_POLICY, STRICT_TRANSPORT_SECURITY, X_CONTENT_TYPE_OPTIONS,
+};
 use axum::middleware::Next;
 use axum::response::Response;
 
@@ -9,17 +12,24 @@ use crate::config::Environment;
 const NOSNIFF: &str = "nosniff";
 const NO_STORE: &str = "no-store";
 const HSTS: &str = "max-age=63072000; includeSubDomains";
+const CSP: &str = "default-src 'none'; frame-ancestors 'none'";
+const CORP: &str = "same-site";
+const CROSS_ORIGIN_RESOURCE_POLICY: HeaderName =
+    HeaderName::from_static("cross-origin-resource-policy");
+const DEVELOPMENT_DOCS: [&str; 2] = ["/docs", "/openapi.json"];
 
 #[derive(Clone, Copy)]
 pub struct ResponseHeaders {
-    strict_transport_security: bool,
+    environment: Environment,
 }
 
 impl ResponseHeaders {
     pub fn new(environment: Environment) -> Self {
-        Self {
-            strict_transport_security: environment == Environment::Production,
-        }
+        Self { environment }
+    }
+
+    fn is_api(&self, path: &str) -> bool {
+        self.environment == Environment::Production || !DEVELOPMENT_DOCS.contains(&path)
     }
 }
 
@@ -28,6 +38,7 @@ pub async fn set(
     request: Request,
     next: Next,
 ) -> Response {
+    let is_api = response_headers.is_api(request.uri().path());
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
 
@@ -35,7 +46,11 @@ pub async fn set(
     headers
         .entry(CACHE_CONTROL)
         .or_insert_with(|| HeaderValue::from_static(NO_STORE));
-    if response_headers.strict_transport_security {
+    if is_api {
+        headers.insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP));
+        headers.insert(CROSS_ORIGIN_RESOURCE_POLICY, HeaderValue::from_static(CORP));
+    }
+    if response_headers.environment == Environment::Production {
         headers.insert(STRICT_TRANSPORT_SECURITY, HeaderValue::from_static(HSTS));
     }
 
@@ -113,5 +128,62 @@ mod tests {
             "attachment; filename=\"export.zip\""
         );
         assert_eq!(headers[X_CONTENT_TYPE_OPTIONS], "nosniff");
+    }
+
+    async fn headers_of_route(environment: Environment, path: &str) -> axum::http::HeaderMap {
+        Router::new()
+            .route(path, get(own_headers))
+            .layer(axum::middleware::from_fn_with_state(
+                ResponseHeaders::new(environment),
+                set,
+            ))
+            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .headers()
+            .clone()
+    }
+
+    #[tokio::test]
+    async fn an_api_response_forbids_framing_and_loading_from_other_sites() {
+        for environment in [Environment::Production, Environment::Development] {
+            let headers = headers_of(environment, "/plain").await;
+
+            assert_eq!(
+                headers[CONTENT_SECURITY_POLICY],
+                "default-src 'none'; frame-ancestors 'none'"
+            );
+            assert_eq!(headers["cross-origin-resource-policy"], "same-site");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_download_keeps_its_own_headers_next_to_the_policies() {
+        let headers = headers_of(Environment::Production, "/own").await;
+
+        assert_eq!(headers[CONTENT_TYPE], "application/zip");
+        assert_eq!(
+            headers[CONTENT_DISPOSITION],
+            "attachment; filename=\"export.zip\""
+        );
+        assert_eq!(
+            headers[CONTENT_SECURITY_POLICY],
+            "default-src 'none'; frame-ancestors 'none'"
+        );
+        assert_eq!(headers["cross-origin-resource-policy"], "same-site");
+    }
+
+    #[tokio::test]
+    async fn the_development_docs_get_no_content_policy() {
+        for path in ["/docs", "/openapi.json"] {
+            let headers = headers_of_route(Environment::Development, path).await;
+
+            assert!(!headers.contains_key(CONTENT_SECURITY_POLICY), "{path}");
+            assert!(
+                !headers.contains_key("cross-origin-resource-policy"),
+                "{path}"
+            );
+            assert_eq!(headers[X_CONTENT_TYPE_OPTIONS], "nosniff", "{path}");
+        }
     }
 }

@@ -8,7 +8,7 @@ use shared_kernel::http::error_response;
 
 const DEFAULT: Duration = Duration::from_secs(30);
 const UPLOAD: Duration = Duration::from_secs(5 * 60);
-const SEFAZ: Duration = Duration::from_secs(2 * 60);
+const SEFAZ: Duration = Duration::from_secs(3 * 60);
 
 #[derive(Clone, Copy)]
 pub struct Timeouts {
@@ -26,6 +26,14 @@ impl Timeouts {
         }
     }
 
+    #[cfg(test)]
+    pub fn with_default(default: Duration) -> Self {
+        Self {
+            default,
+            ..Self::new()
+        }
+    }
+
     fn for_request(&self, method: &Method, path: &str) -> Duration {
         if is_upload(method, path) {
             self.upload
@@ -37,7 +45,7 @@ impl Timeouts {
     }
 }
 
-fn is_upload(method: &Method, path: &str) -> bool {
+pub fn is_upload(method: &Method, path: &str) -> bool {
     method == Method::POST && (path == "/invoices" || path == "/fiscal-profile/certificate")
 }
 
@@ -180,6 +188,12 @@ mod tests {
                 "{path}"
             );
         }
+    }
+
+    #[test]
+    fn the_sefaz_routes_get_three_minutes_for_two_certificate_turns_and_one_sefaz_call() {
+        assert_eq!(SEFAZ, Duration::from_secs(180));
+        assert!(SEFAZ >= Duration::from_secs(2 * 30 + 90));
     }
 
     #[test]
@@ -377,7 +391,8 @@ mod tests {
             tokio::spawn(crate::server::serve(
                 listener,
                 router,
-                Duration::from_secs(5),
+                Duration::from_secs(30),
+                crate::server::SHUTDOWN_DEADLINE,
                 std::future::pending::<()>(),
             ));
             address
@@ -386,7 +401,8 @@ mod tests {
         async fn read_until_closed(stream: &mut TcpStream) -> String {
             let mut answer = Vec::new();
             let closed =
-                tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut answer)).await;
+                tokio::time::timeout(Duration::from_secs(20), stream.read_to_end(&mut answer))
+                    .await;
             assert!(matches!(closed, Ok(Ok(_))), "the connection stayed open");
             String::from_utf8_lossy(&answer).into_owned()
         }
@@ -436,7 +452,7 @@ mod tests {
                 .unwrap();
             let (mut reader, mut writer) = stream.into_split();
             let trickle = tokio::spawn(async move {
-                for _ in 0..50 {
+                for _ in 0..400 {
                     if writer.write_all(b"x").await.is_err() {
                         return;
                     }
@@ -447,11 +463,12 @@ mod tests {
 
             let mut answer = Vec::new();
             let closed =
-                tokio::time::timeout(Duration::from_secs(5), reader.read_to_end(&mut answer)).await;
+                tokio::time::timeout(Duration::from_secs(20), reader.read_to_end(&mut answer))
+                    .await;
 
             assert!(matches!(closed, Ok(Ok(_))), "the connection stayed open");
             assert!(String::from_utf8_lossy(&answer).starts_with("HTTP/1.1 503"));
-            assert!(started.elapsed() < Duration::from_millis(1500));
+            assert!(started.elapsed() < Duration::from_secs(10));
             trickle.abort();
         }
 

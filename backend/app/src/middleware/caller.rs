@@ -8,9 +8,9 @@ use shared_kernel::{Actor, Caller, CallerKind, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::config::ClientIpSource;
+use crate::middleware::audit::{RecordSlot, RecordedCompany};
 use crate::middleware::authentication::Identity;
-use crate::middleware::client_ip::client_ip;
+use crate::middleware::client_ip;
 use crate::middleware::company_kind::ActiveCompanyKind;
 use crate::middleware::request_id::RequestId;
 
@@ -19,12 +19,11 @@ const COMPANY_HEADER: &str = "x-company-id";
 #[derive(Clone)]
 pub struct Identify {
     pool: PgPool,
-    client_ip: ClientIpSource,
 }
 
 impl Identify {
-    pub fn new(pool: PgPool, client_ip: ClientIpSource) -> Self {
-        Self { pool, client_ip }
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
     }
 }
 
@@ -62,8 +61,17 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
         .cloned()
         .unwrap_or(Identity::Anonymous);
     let caller = Caller::new(request_id, caller_kind(&identity));
+    let slot = request.extensions().get::<RecordSlot>().cloned();
+    let record = |company: RecordedCompany| {
+        if let Some(slot) = &slot {
+            slot.fill(*caller.kind(), company);
+        }
+    };
+    if let Identity::Integration { company_id, .. } = &identity {
+        record(RecordedCompany::Always(*company_id));
+    }
 
-    if let Some(ip) = client_ip(&request, state.client_ip) {
+    if let Some(ip) = client_ip::of(&request) {
         request.extensions_mut().insert(auth::ClientIp(ip));
     }
     if let Identity::User { session_id, .. } = identity {
@@ -75,6 +83,7 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
     let actor = match active_company(&state.pool, request_id, &identity, request.headers()).await {
         Ok(actor) => actor,
         Err(rejection) => {
+            record(RecordedCompany::None);
             let mut response = rejection.into_response();
             response.extensions_mut().insert(caller);
             return response;
@@ -83,13 +92,21 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
 
     request.extensions_mut().insert(caller.clone());
     let actor = match actor {
-        ActiveCompany::None => None,
+        ActiveCompany::None => {
+            record(RecordedCompany::None);
+            None
+        }
         ActiveCompany::Rejected(rejection) => {
+            record(RecordedCompany::None);
             request.extensions_mut().insert(rejection);
             None
         }
         ActiveCompany::Resolved(actor, kind) => {
             let actor_use = ActorUse::default();
+            record(RecordedCompany::WhenUsed(
+                actor.company_id(),
+                actor_use.clone(),
+            ));
             request.extensions_mut().insert(actor.clone());
             request.extensions_mut().insert(actor_use.clone());
             request.extensions_mut().insert(ActiveCompanyKind(kind));

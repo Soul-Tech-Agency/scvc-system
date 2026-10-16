@@ -111,6 +111,7 @@ async fn serve() -> Result<(), BoxError> {
         listener,
         router,
         server::HEADER_READ_TIMEOUT,
+        server::SHUTDOWN_DEADLINE,
         shutdown_signal(),
     )
     .await;

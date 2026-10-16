@@ -246,6 +246,7 @@ mod tests {
             allowed_origins: vec![HeaderValue::from_static("https://app.example.com")],
             client_ip_header: ClientIpHeader::XForwardedFor,
             trusted_proxy_hops: 1,
+            cloudflare_ranges: Vec::new(),
             auth: auth::Settings {
                 code_secret: auth::CodeSecret::new(&[7; 32]).unwrap(),
                 log_codes: false,
@@ -2332,6 +2333,14 @@ mod tests {
             response.headers()["strict-transport-security"],
             "max-age=63072000; includeSubDomains"
         );
+        assert_eq!(
+            response.headers()["content-security-policy"],
+            "default-src 'none'; frame-ancestors 'none'"
+        );
+        assert_eq!(
+            response.headers()["cross-origin-resource-policy"],
+            "same-site"
+        );
         assert_eq!(response.headers().get_all("content-type").iter().count(), 1);
         assert_eq!(
             response
@@ -3511,12 +3520,13 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn an_integration_key_on_a_route_without_a_company_is_recorded_without_the_company(
+    async fn an_integration_key_on_a_route_without_a_company_is_recorded_with_its_own_company(
         pool: PgPool,
     ) {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;
         let company = api.company_of(&token).await;
+        let company_id: Uuid = company.parse().unwrap();
         let (_, _, created) = api
             .call(
                 "POST",
@@ -3533,7 +3543,7 @@ mod tests {
             .await;
 
         assert_eq!(status, StatusCode::FORBIDDEN);
-        assert_eq!(company_of_record(&api, &headers).await, None);
+        assert_eq!(company_of_record(&api, &headers).await, Some(company_id));
     }
 
     #[sqlx::test]
@@ -3621,6 +3631,11 @@ mod tests {
                 "strict-transport-security",
                 "max-age=63072000; includeSubDomains",
             ),
+            (
+                "content-security-policy",
+                "default-src 'none'; frame-ancestors 'none'",
+            ),
+            ("cross-origin-resource-policy", "same-site"),
         ] {
             let values: Vec<_> = headers.get_all(name).iter().collect();
             assert_eq!(values.len(), 1, "{label} {path}: {name} {values:?}");
@@ -3853,5 +3868,120 @@ mod tests {
         ] {
             assert_hardened("", label, response.headers());
         }
+    }
+
+    #[sqlx::test]
+    async fn in_development_only_the_docs_go_without_the_content_policies(pool: PgPool) {
+        let router = build(
+            pool,
+            &config(Environment::Development),
+            &gateways(),
+            openapi::spec(),
+        );
+
+        for path in ["/docs", "/openapi.json"] {
+            let response = get_path(router.clone(), path).await;
+
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+            assert!(
+                !response.headers().contains_key("content-security-policy"),
+                "{path}"
+            );
+            assert!(
+                !response
+                    .headers()
+                    .contains_key("cross-origin-resource-policy"),
+                "{path}"
+            );
+            assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        }
+        for path in ["/health", "/permissions", "/nothing/here", "/docs/more"] {
+            let response = get_path(router.clone(), path).await;
+
+            assert_eq!(
+                response.headers()["content-security-policy"],
+                "default-src 'none'; frame-ancestors 'none'",
+                "{path}"
+            );
+            assert_eq!(
+                response.headers()["cross-origin-resource-policy"],
+                "same-site",
+                "{path}"
+            );
+            assert!(
+                !response.headers().contains_key("strict-transport-security"),
+                "{path}"
+            );
+        }
+    }
+
+    #[sqlx::test]
+    async fn in_production_the_docs_paths_are_plain_404s_with_the_content_policies(pool: PgPool) {
+        let router = build(
+            pool,
+            &config(Environment::Production),
+            &gateways(),
+            openapi::spec(),
+        );
+
+        for path in ["/docs", "/openapi.json"] {
+            let response = get_path(router.clone(), path).await;
+
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+            assert_hardened(path, "production docs", response.headers());
+        }
+    }
+
+    #[sqlx::test]
+    async fn the_session_and_the_audit_keep_the_address_the_proxy_appended(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let forwarded = |path: &str, chain: &str, body: Value| {
+            Request::post(path)
+                .header("content-type", "application/json")
+                .header("x-forwarded-for", chain)
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+        let sign_up = api
+            .router
+            .clone()
+            .oneshot(forwarded(
+                "/users",
+                "7.7.7.7, 203.0.113.50",
+                json!({
+                    "name": "Dora",
+                    "email": "dora@example.com",
+                    "phone": "(14) 95555-5555",
+                    "document": "390.533.447-05",
+                    "confirmation_channel": "email"
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(sign_up.status(), StatusCode::CREATED);
+        let code = api.sent_code().await;
+
+        let login = api
+            .router
+            .clone()
+            .oneshot(forwarded(
+                "/auth/sessions",
+                "6.6.6.6, 5.5.5.5, 203.0.113.51",
+                json!({ "contact": "dora@example.com", "code": code }),
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(login.status(), StatusCode::CREATED);
+        let session_ip: Option<String> = api.after_delivery("SELECT ip FROM auth.sessions").await;
+        let audited: Vec<String> = sqlx::query_scalar(
+            "SELECT ip FROM audit.request_records
+             WHERE route IN ('/users', '/auth/sessions') ORDER BY route",
+        )
+        .fetch_all(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(session_ip.as_deref(), Some("203.0.113.51"));
+        assert_eq!(audited, ["203.0.113.51", "203.0.113.50"]);
     }
 }

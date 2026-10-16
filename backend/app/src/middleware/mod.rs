@@ -9,7 +9,10 @@ mod rate_limit;
 mod request_id;
 mod response_headers;
 mod timeout;
+mod upload_limit;
 mod user_rate_limit;
+
+use std::sync::Arc;
 
 use axum::Router;
 use axum::middleware::{from_fn, from_fn_with_state};
@@ -17,14 +20,29 @@ use sqlx::PgPool;
 
 use crate::config::{Config, Environment};
 
+pub use timeout::is_upload;
+
 pub fn apply(router: Router, config: &Config, pool: &PgPool) -> Router {
+    apply_with(router, config, pool, timeout::Timeouts::new())
+}
+
+fn apply_with(
+    router: Router,
+    config: &Config,
+    pool: &PgPool,
+    timeouts: timeout::Timeouts,
+) -> Router {
     router
+        .layer(from_fn_with_state(
+            upload_limit::UploadLimit::new(),
+            upload_limit::limit,
+        ))
         .layer(from_fn_with_state(
             user_rate_limit::UserRateLimit::new(),
             user_rate_limit::limit,
         ))
         .layer(from_fn_with_state(
-            caller::Identify::new(pool.clone(), config.client_ip()),
+            caller::Identify::new(pool.clone()),
             caller::identify,
         ))
         .layer(from_fn_with_state(
@@ -36,14 +54,18 @@ pub fn apply(router: Router, config: &Config, pool: &PgPool) -> Router {
             authentication::authenticate,
         ))
         .layer(from_fn_with_state(
-            rate_limit::RateLimit::new(config.client_ip()),
+            rate_limit::RateLimit::new(),
             rate_limit::limit,
         ))
-        .layer(from_fn_with_state(timeout::Timeouts::new(), timeout::limit))
+        .layer(from_fn_with_state(timeouts, timeout::limit))
         .layer(cors::layer(&config.allowed_origins))
         .layer(from_fn_with_state(
-            audit::Audit::new(pool.clone(), config.client_ip()),
+            audit::Audit::new(pool.clone()),
             audit::record,
+        ))
+        .layer(from_fn_with_state(
+            Arc::new(config.client_ip()),
+            client_ip::resolve,
         ))
         .layer(from_fn(request_id::assign))
 }
@@ -78,6 +100,7 @@ mod tests {
             allowed_origins: vec![HeaderValue::from_static("https://app.example.com")],
             client_ip_header: ClientIpHeader::XForwardedFor,
             trusted_proxy_hops: 1,
+            cloudflare_ranges: Vec::new(),
             auth: auth::Settings {
                 code_secret: auth::CodeSecret::new(&[7; 32]).unwrap(),
                 log_codes: false,
@@ -942,11 +965,24 @@ mod tests {
         assert_eq!(last["actor"], json!({ "kind": "user", "id": user_id }));
     }
 
+    fn behind_cloudflare(pool: &PgPool) -> Router {
+        router_with_config(
+            pool,
+            Config {
+                client_ip_header: ClientIpHeader::CfConnectingIp,
+                cloudflare_ranges: vec![crate::config::IpRange::parse("173.245.48.0/20").unwrap()],
+                ..config()
+            },
+        )
+    }
+
     #[sqlx::test]
-    async fn behind_cloudflare_a_forged_x_forwarded_for_does_not_dodge_the_limit(pool: PgPool) {
-        let router = router_with(&pool, ClientIpHeader::CfConnectingIp);
-        for attempt in 0..20 {
-            let forged = format!("198.51.100.{attempt}");
+    async fn behind_cloudflare_the_visitor_is_counted_whichever_cloudflare_server_forwards_it(
+        pool: PgPool,
+    ) {
+        let router = behind_cloudflare(&pool);
+        for server in 0..20 {
+            let chain = format!("198.51.100.{server}, 173.245.48.{server}");
             let response = send(
                 &router,
                 call(
@@ -954,7 +990,7 @@ mod tests {
                     "/auth/login",
                     &[
                         ("cf-connecting-ip", "203.0.113.7"),
-                        ("x-forwarded-for", forged.as_str()),
+                        ("x-forwarded-for", chain.as_str()),
                     ],
                 ),
             )
@@ -969,6 +1005,42 @@ mod tests {
                 "/auth/login",
                 &[
                     ("cf-connecting-ip", "203.0.113.7"),
+                    ("x-forwarded-for", "173.245.48.99"),
+                ],
+            ),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[sqlx::test]
+    async fn a_client_that_skips_cloudflare_cannot_choose_its_ip_with_the_header(pool: PgPool) {
+        let router = behind_cloudflare(&pool);
+        for attempt in 0..20 {
+            let forged = format!("198.51.100.{attempt}");
+            let response = send(
+                &router,
+                call(
+                    "POST",
+                    "/auth/login",
+                    &[
+                        ("cf-connecting-ip", forged.as_str()),
+                        ("x-forwarded-for", "192.0.2.200"),
+                    ],
+                ),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        let response = send(
+            &router,
+            call(
+                "POST",
+                "/auth/login",
+                &[
+                    ("cf-connecting-ip", "198.51.100.250"),
                     ("x-forwarded-for", "192.0.2.200"),
                 ],
             ),
@@ -1679,6 +1751,337 @@ mod tests {
             json!({ "kind": "user", "id": user_id })
         );
         assert_eq!(records[0]["company_id"], Value::Null);
+    }
+
+    fn router_with_a_short_timeout(pool: &PgPool) -> Router {
+        async fn slow_actor(actor: Actor) -> String {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            actor.company_id().to_string()
+        }
+        async fn slow_caller(caller: Caller) -> String {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            caller_kind(caller).await
+        }
+
+        apply_with(
+            Router::new()
+                .route("/actor/slow", get(slow_actor))
+                .route("/caller/slow", get(slow_caller)),
+            &config(),
+            pool,
+            timeout::Timeouts::with_default(std::time::Duration::from_secs(2)),
+        )
+    }
+
+    #[sqlx::test]
+    async fn a_timed_out_request_keeps_its_actor_and_company(pool: PgPool) {
+        let (cookie, user_id, company_id) = member_session(&pool, "owner").await;
+
+        let response = send(
+            &router_with_a_short_timeout(&pool),
+            get_with(
+                "/actor/slow",
+                &[
+                    ("cookie", cookie.as_str()),
+                    ("x-company-id", &company_id.to_string()),
+                ],
+            ),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let records = request_records(&pool).await;
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0]["status"], 503);
+        assert_eq!(
+            records[0]["actor"],
+            json!({ "kind": "user", "id": user_id })
+        );
+        assert_eq!(records[0]["company_id"], json!(company_id));
+    }
+
+    #[sqlx::test]
+    async fn a_timed_out_route_that_takes_only_the_caller_keeps_the_user_without_the_company(
+        pool: PgPool,
+    ) {
+        let (cookie, user_id, company_id) = member_session(&pool, "owner").await;
+
+        send(
+            &router_with_a_short_timeout(&pool),
+            get_with(
+                "/caller/slow",
+                &[
+                    ("cookie", cookie.as_str()),
+                    ("x-company-id", &company_id.to_string()),
+                ],
+            ),
+        )
+        .await;
+
+        let records = request_records(&pool).await;
+        assert_eq!(records[0]["status"], 503);
+        assert_eq!(
+            records[0]["actor"],
+            json!({ "kind": "user", "id": user_id })
+        );
+        assert_eq!(records[0]["company_id"], Value::Null);
+    }
+
+    async fn company_of_the_key(pool: &PgPool) -> Uuid {
+        sqlx::query_scalar("SELECT company_id FROM auth.integration_keys")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test]
+    async fn a_key_on_a_route_that_takes_only_the_caller_is_recorded_with_its_company(
+        pool: PgPool,
+    ) {
+        let key = integration_key(&pool).await;
+        let company_id = company_of_the_key(&pool).await;
+
+        let response = send(
+            &router(&pool),
+            get_with("/caller/kind", &[("authorization", key.as_str())]),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let records = request_records(&pool).await;
+        assert_eq!(records[0]["actor"]["kind"], "integration");
+        assert_eq!(records[0]["company_id"], json!(company_id));
+    }
+
+    #[sqlx::test]
+    async fn a_key_of_a_removed_company_is_recorded_with_that_company(pool: PgPool) {
+        let key = integration_key(&pool).await;
+        let company_id = company_of_the_key(&pool).await;
+        sqlx::query("UPDATE party.companies SET deleted_at = now() WHERE id = $1")
+            .bind(company_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let response = send(
+            &router(&pool),
+            get_with("/caller/kind", &[("authorization", key.as_str())]),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let records = request_records(&pool).await;
+        assert_eq!(records[0]["status"], 401);
+        assert_eq!(records[0]["company_id"], json!(company_id));
+    }
+
+    struct HeldUploads {
+        router: Router,
+        release: Arc<tokio::sync::Semaphore>,
+        inside: Arc<std::sync::atomic::AtomicUsize>,
+        holders: Vec<tokio::task::JoinHandle<StatusCode>>,
+    }
+
+    impl HeldUploads {
+        fn new(pool: &PgPool) -> Self {
+            let release = Arc::new(tokio::sync::Semaphore::new(0));
+            let inside = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let held = {
+                let release = Arc::clone(&release);
+                let inside = Arc::clone(&inside);
+                move || {
+                    let release = Arc::clone(&release);
+                    let inside = Arc::clone(&inside);
+                    async move {
+                        inside.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        release.acquire().await.unwrap().forget();
+                        "ok"
+                    }
+                }
+            };
+            let router = apply(
+                Router::new()
+                    .route("/invoices", post(held.clone()))
+                    .route("/fiscal-profile/certificate", post(held))
+                    .route("/partners", post(|| async { "ok" }))
+                    .fallback(not_found),
+                &config(),
+                pool,
+            );
+            Self {
+                router,
+                release,
+                inside,
+                holders: Vec::new(),
+            }
+        }
+
+        async fn hold(&mut self, count: usize, cookie: &str) {
+            let before = self.inside.load(std::sync::atomic::Ordering::SeqCst);
+            for attempt in 0..count {
+                let router = self.router.clone();
+                let request = post_as("/invoices", cookie, &format!("198.51.100.{attempt}"));
+                self.holders.push(tokio::spawn(async move {
+                    send(&router, request).await.status()
+                }));
+            }
+            for _ in 0..4000 {
+                if self.inside.load(std::sync::atomic::Ordering::SeqCst) == before + count {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            panic!("the uploads never got inside");
+        }
+
+        async fn fill(pool: &PgPool) -> Self {
+            let cookie = session_cookie(pool).await;
+            let mut uploads = Self::new(pool);
+            uploads.hold(8, &cookie).await;
+            uploads
+        }
+
+        async fn let_go(self) {
+            self.release.add_permits(64);
+            for holder in self.holders {
+                assert_eq!(holder.await.unwrap(), StatusCode::OK);
+            }
+        }
+    }
+
+    #[sqlx::test]
+    async fn a_user_over_the_certificate_budget_gets_429_and_takes_no_slot(pool: PgPool) {
+        let cookie = session_cookie(&pool).await;
+        let other = session_cookie(&pool).await;
+        let mut uploads = HeldUploads::new(&pool);
+        uploads.release.add_permits(5);
+        for attempt in 0..5 {
+            let ip = format!("203.0.113.{attempt}");
+            let done = send(
+                &uploads.router,
+                post_as("/fiscal-profile/certificate", &cookie, &ip),
+            )
+            .await;
+            assert_eq!(done.status(), StatusCode::OK);
+        }
+        uploads.hold(7, &other).await;
+
+        let over_budget = send(
+            &uploads.router,
+            post_as("/fiscal-profile/certificate", &cookie, "203.0.113.50"),
+        )
+        .await;
+        uploads.hold(1, &other).await;
+        let ninth = send(
+            &uploads.router,
+            post_as("/invoices", &other, "203.0.113.51"),
+        )
+        .await;
+
+        assert_eq!(over_budget.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(ninth.status(), StatusCode::SERVICE_UNAVAILABLE);
+        uploads.let_go().await;
+    }
+
+    #[sqlx::test]
+    async fn a_ninth_upload_answers_busy_and_is_recorded_with_its_user(pool: PgPool) {
+        let (cookie, user_id, company_id) = member_session(&pool, "owner").await;
+        let uploads = HeldUploads::fill(&pool).await;
+
+        let busy = send(
+            &uploads.router,
+            call(
+                "POST",
+                "/invoices",
+                &[
+                    ("cookie", cookie.as_str()),
+                    ("origin", "https://app.example.com"),
+                    ("x-company-id", &company_id.to_string()),
+                ],
+            ),
+        )
+        .await;
+
+        assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            body_of(busy).await,
+            json!({ "error": {
+                "code": "busy",
+                "message": "Muitos arquivos sendo enviados agora. Tente novamente em instantes."
+            } })
+        );
+        uploads.let_go().await;
+        let records = request_records(&pool).await;
+        let record = records
+            .iter()
+            .find(|record| record["status"] == 503)
+            .expect("the busy answer was not recorded");
+        assert_eq!(record["route"], "/invoices");
+        assert_eq!(record["actor"], json!({ "kind": "user", "id": user_id }));
+        assert_eq!(record["company_id"], Value::Null);
+    }
+
+    #[sqlx::test]
+    async fn an_integration_key_answered_busy_is_recorded_with_its_company(pool: PgPool) {
+        let key = integration_key(&pool).await;
+        let uploads = HeldUploads::fill(&pool).await;
+
+        let busy = send(
+            &uploads.router,
+            post_with_key("/invoices", &key, "203.0.113.9"),
+        )
+        .await;
+
+        assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE);
+        uploads.let_go().await;
+        let records = request_records(&pool).await;
+        let record = records
+            .iter()
+            .find(|record| record["status"] == 503)
+            .expect("the busy answer was not recorded");
+        assert_eq!(record["actor"]["kind"], "integration");
+        assert_eq!(record["company_id"], json!(company_of_the_key(&pool).await));
+    }
+
+    #[sqlx::test]
+    async fn full_upload_slots_stop_nothing_but_the_two_upload_routes(pool: PgPool) {
+        let cookie = session_cookie(&pool).await;
+        let uploads = HeldUploads::fill(&pool).await;
+
+        let other = send(
+            &uploads.router,
+            post_as("/partners", &cookie, "203.0.113.9"),
+        )
+        .await;
+        let upload = send(
+            &uploads.router,
+            post_as("/invoices", &cookie, "203.0.113.9"),
+        )
+        .await;
+        let certificate = send(
+            &uploads.router,
+            post_as("/fiscal-profile/certificate", &cookie, "203.0.113.9"),
+        )
+        .await;
+
+        assert_eq!(other.status(), StatusCode::OK);
+        assert_eq!(upload.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(certificate.status(), StatusCode::SERVICE_UNAVAILABLE);
+        uploads.let_go().await;
+    }
+
+    #[sqlx::test]
+    async fn the_slots_are_free_again_once_the_uploads_finish(pool: PgPool) {
+        let cookie = session_cookie(&pool).await;
+        let uploads = HeldUploads::fill(&pool).await;
+        let router = uploads.router.clone();
+        uploads.let_go().await;
+
+        for attempt in 0..9 {
+            let ip = format!("203.0.113.{attempt}");
+            let again = send(&router, post_as("/invoices", &cookie, &ip)).await;
+            assert_eq!(again.status(), StatusCode::OK, "{attempt}");
+        }
     }
 
     #[sqlx::test]

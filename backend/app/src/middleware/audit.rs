@@ -1,3 +1,4 @@
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use axum::extract::rejection::RawPathParamsRejection;
@@ -8,12 +9,12 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value, json};
 use shared_kernel::events::{EventEnvelope, RequestHandled};
-use shared_kernel::{Actor, Caller, CallerKind, RepositoryError, UseCaseError, outbox};
+use shared_kernel::http::ActorUse;
+use shared_kernel::{Caller, CallerKind, RepositoryError, UseCaseError, outbox};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::config::ClientIpSource;
-use crate::middleware::client_ip::client_ip;
+use crate::middleware::client_ip;
 use crate::middleware::request_id::RequestId;
 
 const ANONYMIZED: &str = "[anonymized]";
@@ -22,19 +23,54 @@ const ANONYMIZED_PARAMS: [&str; 2] = ["search", "document"];
 #[derive(Clone)]
 pub struct Audit {
     pool: PgPool,
-    client_ip: ClientIpSource,
 }
 
 impl Audit {
-    pub fn new(pool: PgPool, client_ip: ClientIpSource) -> Self {
-        Self { pool, client_ip }
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+pub enum RecordedCompany {
+    None,
+    Always(Uuid),
+    WhenUsed(Uuid, ActorUse),
+}
+
+struct Recorded {
+    actor: CallerKind,
+    company: RecordedCompany,
+}
+
+#[derive(Clone, Default)]
+pub struct RecordSlot(Arc<OnceLock<Recorded>>);
+
+impl RecordSlot {
+    pub fn fill(&self, actor: CallerKind, company: RecordedCompany) {
+        let _ = self.0.set(Recorded { actor, company });
+    }
+
+    fn actor(&self) -> CallerKind {
+        self.0
+            .get()
+            .map_or(CallerKind::Anonymous, |recorded| recorded.actor)
+    }
+
+    fn company(&self) -> Option<Uuid> {
+        match self.0.get().map(|recorded| &recorded.company) {
+            Some(RecordedCompany::Always(company_id)) => Some(*company_id),
+            Some(RecordedCompany::WhenUsed(company_id, actor_use)) if actor_use.is_used() => {
+                Some(*company_id)
+            }
+            _ => None,
+        }
     }
 }
 
 pub async fn record(
     State(audit): State<Audit>,
     path_params: Result<RawPathParams, RawPathParamsRejection>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     let started = Instant::now();
@@ -56,23 +92,23 @@ pub async fn record(
         })
         .unwrap_or_default();
     let query = request.uri().query().map(str::to_string);
-    let ip = client_ip(&request, audit.client_ip).map(|ip| ip.to_string());
+    let ip = client_ip::of(&request).map(|ip| ip.to_string());
     let user_agent = request
         .headers()
         .get(USER_AGENT)
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
 
+    let slot = RecordSlot::default();
+    request.extensions_mut().insert(slot.clone());
+
     let response = next.run(request).await;
 
-    let actor = response
-        .extensions()
-        .get::<Caller>()
-        .map_or(CallerKind::Anonymous, |caller| *caller.kind());
+    let actor = slot.actor();
     let event = RequestHandled {
         request_id,
         actor,
-        company_id: response.extensions().get::<Actor>().map(Actor::company_id),
+        company_id: slot.company(),
         method: method.to_string(),
         route,
         params: params(&path_params, query.as_deref()),

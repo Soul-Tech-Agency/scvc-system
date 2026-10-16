@@ -12,6 +12,7 @@ use utoipa::{Modify, OpenApi};
 
 pub const COMPANY_HEADER_PARAMETER: &str = "XCompanyId";
 const TIMEOUT_RESPONSE: &str = "Timeout";
+const TIMEOUT_OR_BUSY_RESPONSE: &str = "TimeoutOrBusy";
 const OUTSIDE_THE_MIDDLEWARE: [&str; 1] = ["/health"];
 
 #[derive(OpenApi)]
@@ -77,9 +78,9 @@ pub fn spec() -> utoipa::openapi::OpenApi {
     spec
 }
 
-fn timeout_response() -> Response {
+fn unavailable_response(description: &str) -> Response {
     ResponseBuilder::new()
-        .description("The request took longer than its time limit and was canceled (`timeout`)")
+        .description(description)
         .content(
             "application/json",
             Content::new(Some(Ref::from_schema_name("ErrorBody"))),
@@ -88,14 +89,36 @@ fn timeout_response() -> Response {
 }
 
 fn document_the_timeout(spec: &mut utoipa::openapi::OpenApi) {
-    spec.components
+    let responses = &mut spec
+        .components
         .get_or_insert_with(Default::default)
-        .responses
-        .insert(TIMEOUT_RESPONSE.to_string(), RefOr::T(timeout_response()));
+        .responses;
+    responses.insert(
+        TIMEOUT_RESPONSE.to_string(),
+        RefOr::T(unavailable_response(
+            "The request took longer than its time limit and was canceled (`timeout`)",
+        )),
+    );
+    responses.insert(
+        TIMEOUT_OR_BUSY_RESPONSE.to_string(),
+        RefOr::T(unavailable_response(
+            "The request took longer than its time limit and was canceled (`timeout`), or the server already takes the most uploads it handles at once (`busy`)",
+        )),
+    );
 
     for (path, item) in spec.paths.paths.iter_mut() {
         if OUTSIDE_THE_MIDDLEWARE.contains(&path.as_str()) {
             continue;
+        }
+        if let Some(upload) = item
+            .post
+            .as_mut()
+            .filter(|_| crate::middleware::is_upload(&axum::http::Method::POST, path))
+        {
+            upload.responses.responses.insert(
+                "503".to_string(),
+                RefOr::Ref(Ref::from_response_name(TIMEOUT_OR_BUSY_RESPONSE)),
+            );
         }
         let operations = [
             &mut item.get,
@@ -112,10 +135,11 @@ fn document_the_timeout(spec: &mut utoipa::openapi::OpenApi) {
         .flatten()
         .chain(item.additional_operations.values_mut());
         for operation in operations {
-            operation.responses.responses.insert(
-                "503".to_string(),
-                RefOr::Ref(Ref::from_response_name(TIMEOUT_RESPONSE)),
-            );
+            operation
+                .responses
+                .responses
+                .entry("503".to_string())
+                .or_insert_with(|| RefOr::Ref(Ref::from_response_name(TIMEOUT_RESPONSE)));
         }
     }
 }
@@ -251,6 +275,29 @@ mod tests {
     }
 
     #[test]
+    fn the_uploads_document_their_503_as_a_timeout_or_busy() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let busy = &spec["components"]["responses"]["TimeoutOrBusy"];
+
+        assert!(busy["description"].as_str().unwrap().contains("`busy`"));
+        assert_eq!(
+            busy["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/ErrorBody"
+        );
+        for path in ["/invoices", "/fiscal-profile/certificate"] {
+            assert_eq!(
+                spec["paths"][path]["post"]["responses"]["503"]["$ref"],
+                "#/components/responses/TimeoutOrBusy",
+                "{path}"
+            );
+        }
+        assert_eq!(
+            spec["paths"]["/invoices"]["get"]["responses"]["503"]["$ref"],
+            "#/components/responses/Timeout"
+        );
+    }
+
+    #[test]
     fn the_error_detail_documents_field_as_optional() {
         let spec = serde_json::to_value(spec()).unwrap();
         let detail = &spec["components"]["schemas"]["ErrorDetail"];
@@ -322,8 +369,15 @@ mod tests {
 
                 assert!(has("500"), "{method} {path} has no 500");
                 if !OUTSIDE_THE_MIDDLEWARE.contains(&path.as_str()) {
+                    let expected = if method == "post"
+                        && crate::middleware::is_upload(&axum::http::Method::POST, path)
+                    {
+                        "#/components/responses/TimeoutOrBusy"
+                    } else {
+                        "#/components/responses/Timeout"
+                    };
                     assert_eq!(
-                        responses["503"]["$ref"], "#/components/responses/Timeout",
+                        responses["503"]["$ref"], expected,
                         "{method} {path} has no 503"
                     );
                 }

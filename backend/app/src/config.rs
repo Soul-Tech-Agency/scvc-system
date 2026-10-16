@@ -1,4 +1,4 @@
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use axum::http::HeaderValue;
 use base64::Engine;
@@ -23,12 +23,48 @@ pub enum ClientIpHeader {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IpRange {
+    network: IpAddr,
+    prefix: u8,
+}
+
+impl IpRange {
+    pub fn parse(value: &str) -> Option<Self> {
+        let (address, prefix) = value.trim().split_once('/')?;
+        let network: IpAddr = address.parse().ok()?;
+        let prefix: u8 = prefix.parse().ok()?;
+        let bits = if network.is_ipv4() { 32 } else { 128 };
+        (prefix <= bits).then_some(Self { network, prefix })
+    }
+
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        match (self.network, ip.to_canonical()) {
+            (IpAddr::V4(network), IpAddr::V4(ip)) => {
+                let mask = u32::MAX
+                    .checked_shl(32 - u32::from(self.prefix))
+                    .unwrap_or(0);
+                u32::from(network) & mask == u32::from(ip) & mask
+            }
+            (IpAddr::V6(network), IpAddr::V6(ip)) => {
+                let mask = u128::MAX
+                    .checked_shl(128 - u32::from(self.prefix))
+                    .unwrap_or(0);
+                u128::from(network) & mask == u128::from(ip) & mask
+            }
+            _ => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientIpSource {
     pub header: ClientIpHeader,
     pub trusted_proxy_hops: usize,
+    pub cloudflare_ranges: Vec<IpRange>,
 }
 
 pub const DEFAULT_DATABASE_MAX_CONNECTIONS: u32 = 20;
+pub const MIN_DATABASE_MAX_CONNECTIONS: u32 = 10;
 
 pub enum Messaging {
     Log,
@@ -59,6 +95,7 @@ pub struct Config {
     pub allowed_origins: Vec<HeaderValue>,
     pub client_ip_header: ClientIpHeader,
     pub trusted_proxy_hops: usize,
+    pub cloudflare_ranges: Vec<IpRange>,
     pub auth: auth::Settings,
     pub notification: notification::Settings,
     pub messaging: Messaging,
@@ -84,14 +121,16 @@ impl Config {
 
     fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let environment = environment(&lookup)?;
+        let client_ip_header = client_ip_header(&lookup)?;
         Ok(Self {
             database_url: required(&lookup, "DATABASE_URL")?,
             database_max_connections: database_max_connections(&lookup)?,
             bind_address: bind_address(&lookup)?,
             environment,
             allowed_origins: allowed_origins(&lookup)?,
-            client_ip_header: client_ip_header(&lookup)?,
+            client_ip_header,
             trusted_proxy_hops: trusted_proxy_hops(&lookup, environment)?,
+            cloudflare_ranges: cloudflare_ranges(&lookup, environment, client_ip_header)?,
             auth: auth::Settings {
                 code_secret: code_secret(&lookup)?,
                 log_codes: environment == Environment::Development,
@@ -109,6 +148,7 @@ impl Config {
         ClientIpSource {
             header: self.client_ip_header,
             trusted_proxy_hops: self.trusted_proxy_hops,
+            cloudflare_ranges: self.cloudflare_ranges.clone(),
         }
     }
 }
@@ -144,11 +184,11 @@ fn database_max_connections(lookup: &impl Fn(&str) -> Option<String>) -> Result<
             value
                 .parse()
                 .ok()
-                .filter(|connections| *connections > 0)
+                .filter(|connections| *connections >= MIN_DATABASE_MAX_CONNECTIONS)
                 .ok_or_else(|| {
                     invalid(
                         "DATABASE_MAX_CONNECTIONS",
-                        "expected a number of connections above 0, such as 20",
+                        "expected at least 10 connections, such as 20: the dispatcher's LISTEN and the jobs' advisory locks each hold one, and the requests need the rest",
                     )
                 })
         },
@@ -168,10 +208,43 @@ fn trusted_proxy_hops(
         }),
         None if environment == Environment::Production => Err(invalid(
             "TRUSTED_PROXY_HOPS",
-            "required in production: the number of proxies in front of the API that append to X-Forwarded-For, 1 behind Traefik or 0 with none",
+            "required in production: how many proxies in front of the API append the address they received the request from to X-Forwarded-For (e.g., 1 behind a single reverse proxy, 0 when clients connect straight to the API); it picks the address the API trusts, in both CLIENT_IP_HEADER modes",
         )),
         None => Ok(0),
     }
+}
+
+fn cloudflare_ranges(
+    lookup: &impl Fn(&str) -> Option<String>,
+    environment: Environment,
+    client_ip_header: ClientIpHeader,
+) -> Result<Vec<IpRange>, ConfigError> {
+    let Some(value) = optional(lookup, "CLOUDFLARE_IP_RANGES") else {
+        return if environment == Environment::Production
+            && client_ip_header == ClientIpHeader::CfConnectingIp
+        {
+            Err(invalid(
+                "CLOUDFLARE_IP_RANGES",
+                "required in production with CLIENT_IP_HEADER=cf-connecting-ip: Cloudflare's published ranges (https://www.cloudflare.com/ips/), comma-separated, such as 173.245.48.0/20,2400:cb00::/32",
+            ))
+        } else {
+            Ok(Vec::new())
+        };
+    };
+
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|range| !range.is_empty())
+        .map(|range| {
+            IpRange::parse(range).ok_or_else(|| {
+                invalid(
+                    "CLOUDFLARE_IP_RANGES",
+                    format!("{range} is not a range such as 173.245.48.0/20 or 2400:cb00::/32"),
+                )
+            })
+        })
+        .collect()
 }
 
 fn bind_address(lookup: &impl Fn(&str) -> Option<String>) -> Result<SocketAddr, ConfigError> {
@@ -385,6 +458,7 @@ mod tests {
             ("APP_ENV", "production"),
             ("ALLOWED_ORIGINS", "https://app.example.com"),
             ("TRUSTED_PROXY_HOPS", "1"),
+            ("CLOUDFLARE_IP_RANGES", "173.245.48.0/20, 2400:cb00::/32"),
             (
                 "AUTH_CODE_SECRET",
                 "YS1kZXZlbG9wbWVudC1zZWNyZXQtb2YtYXQtbGVhc3QtMzItYnl0ZXM=",
@@ -506,7 +580,86 @@ mod tests {
             ClientIpSource {
                 header: ClientIpHeader::XForwardedFor,
                 trusted_proxy_hops: 2,
+                cloudflare_ranges: vec![
+                    IpRange::parse("173.245.48.0/20").unwrap(),
+                    IpRange::parse("2400:cb00::/32").unwrap(),
+                ],
             }
+        );
+    }
+
+    #[test]
+    fn production_behind_cloudflare_refuses_to_start_without_its_ranges() {
+        let mut set = without("CLOUDFLARE_IP_RANGES");
+        set.insert(
+            "CLIENT_IP_HEADER".to_string(),
+            "cf-connecting-ip".to_string(),
+        );
+
+        match load(set) {
+            Err(ConfigError::Invalid { variable, reason }) => {
+                assert_eq!(variable, "CLOUDFLARE_IP_RANGES");
+                assert!(reason.contains("required in production"), "{reason}");
+            }
+            _ => panic!("expected CLOUDFLARE_IP_RANGES to be required"),
+        }
+    }
+
+    #[test]
+    fn the_ranges_are_optional_without_cloudflare_or_in_development() {
+        assert!(
+            load(without("CLOUDFLARE_IP_RANGES"))
+                .unwrap()
+                .cloudflare_ranges
+                .is_empty()
+        );
+        let mut set = without("CLOUDFLARE_IP_RANGES");
+        set.insert(
+            "CLIENT_IP_HEADER".to_string(),
+            "cf-connecting-ip".to_string(),
+        );
+        set.insert("APP_ENV".to_string(), "development".to_string());
+        assert!(load(set).unwrap().cloudflare_ranges.is_empty());
+    }
+
+    #[test]
+    fn rejects_cloudflare_ranges_that_are_not_ranges() {
+        for value in [
+            "173.245.48.0",
+            "173.245.48.0/33",
+            "2400:cb00::/129",
+            "cloudflare",
+            "173.245.48.0/20, 10.0.0.0",
+        ] {
+            assert_eq!(
+                invalid_variable(&[("CLOUDFLARE_IP_RANGES", value)]),
+                Some("CLOUDFLARE_IP_RANGES"),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_range_holds_the_addresses_of_its_prefix_only() {
+        let v4 = IpRange::parse("173.245.48.0/20").unwrap();
+        let v6 = IpRange::parse("2400:cb00::/32").unwrap();
+
+        assert!(v4.contains("173.245.48.1".parse().unwrap()));
+        assert!(v4.contains("173.245.63.255".parse().unwrap()));
+        assert!(v4.contains("::ffff:173.245.50.9".parse().unwrap()));
+        assert!(!v4.contains("173.245.64.0".parse().unwrap()));
+        assert!(!v4.contains("2400:cb00::1".parse().unwrap()));
+        assert!(v6.contains("2400:cb00:1234::1".parse().unwrap()));
+        assert!(!v6.contains("2400:cb01::1".parse().unwrap()));
+        assert!(
+            IpRange::parse("0.0.0.0/0")
+                .unwrap()
+                .contains("203.0.113.7".parse().unwrap())
+        );
+        assert!(
+            IpRange::parse("203.0.113.7/32")
+                .unwrap()
+                .contains("203.0.113.7".parse().unwrap())
         );
     }
 
@@ -533,8 +686,14 @@ mod tests {
     }
 
     #[test]
-    fn rejects_database_max_connections_that_are_not_a_positive_count() {
-        for value in ["0", "-5", "many"] {
+    fn rejects_database_max_connections_below_ten() {
+        assert_eq!(
+            load(variables(&[("DATABASE_MAX_CONNECTIONS", "10")]))
+                .unwrap()
+                .database_max_connections,
+            10
+        );
+        for value in ["9", "1", "0", "-5", "many"] {
             assert_eq!(
                 invalid_variable(&[("DATABASE_MAX_CONNECTIONS", value)]),
                 Some("DATABASE_MAX_CONNECTIONS"),
@@ -1122,5 +1281,99 @@ mod tests {
 
         assert!(error.to_string().contains("BIND_ADDRESS"));
         assert!(!error.to_string().contains("secret-value"));
+    }
+
+    const ENV_EXAMPLE: &str = include_str!("../../.env.example");
+    const APP_DOC: &str = include_str!("../CLAUDE.md");
+
+    fn example_value(variable: &str) -> &'static str {
+        ENV_EXAMPLE
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{variable}=")))
+            .unwrap_or_else(|| panic!("{variable} is not in .env.example"))
+    }
+
+    #[test]
+    fn the_cloudflare_ranges_in_the_example_file_are_all_ranges() {
+        let ranges: Vec<_> = example_value("CLOUDFLARE_IP_RANGES").split(',').collect();
+
+        assert!(ranges.len() >= 20, "{ranges:?}");
+        for range in ranges {
+            assert!(IpRange::parse(range).is_some(), "{range}");
+        }
+        let mut set = variables(&[(
+            "CLOUDFLARE_IP_RANGES",
+            example_value("CLOUDFLARE_IP_RANGES"),
+        )]);
+        set.insert(
+            "CLIENT_IP_HEADER".to_string(),
+            "cf-connecting-ip".to_string(),
+        );
+        assert!(load(set).is_ok());
+    }
+
+    #[test]
+    fn the_cloudflare_ranges_in_the_example_file_hold_cloudflare_and_not_the_neighbors() {
+        let ranges: Vec<IpRange> = example_value("CLOUDFLARE_IP_RANGES")
+            .split(',')
+            .filter_map(IpRange::parse)
+            .collect();
+        let holds = |address: &str| {
+            ranges
+                .iter()
+                .any(|range| range.contains(address.parse().unwrap()))
+        };
+
+        assert!(holds("173.245.48.1"));
+        assert!(holds("104.16.0.1"));
+        assert!(holds("172.67.1.1"));
+        assert!(holds("2606:4700::1"));
+        assert!(!holds("203.0.113.7"));
+        assert!(!holds("10.0.0.2"));
+        assert!(!holds("127.0.0.1"));
+        assert!(!holds("192.168.0.1"));
+        assert!(!holds("2001:db8::1"));
+        assert!(!holds("::1"));
+    }
+
+    #[test]
+    fn every_variable_of_the_example_file_is_documented_with_the_app() {
+        let variables: Vec<&str> = ENV_EXAMPLE
+            .lines()
+            .filter(|line| !line.starts_with('#') && line.contains('='))
+            .filter_map(|line| line.split('=').next())
+            .collect();
+
+        assert!(variables.len() >= 25, "{variables:?}");
+        for variable in variables {
+            assert!(
+                APP_DOC.contains(&format!("`{variable}`")),
+                "{variable} is not in app/CLAUDE.md"
+            );
+        }
+    }
+
+    #[test]
+    fn the_example_file_holds_no_value_for_a_secret() {
+        for variable in [
+            "DATABASE_URL",
+            "AUTH_CODE_SECRET",
+            "SMTP_PASSWORD",
+            "EVOLUTION_INSTANCE_TOKEN",
+            "CERTIFICATE_KEY",
+            "S3_ACCESS_KEY_ID",
+            "S3_SECRET_ACCESS_KEY",
+        ] {
+            assert_eq!(example_value(variable), "", "{variable}");
+        }
+    }
+
+    #[test]
+    fn malformed_ranges_are_refused() {
+        assert!(IpRange::parse("173.245.48.0/").is_none());
+        assert!(IpRange::parse("/20").is_none());
+        assert!(IpRange::parse("173.245.48.0/-1").is_none());
+        assert!(IpRange::parse("173.245.48.0/20/20").is_none());
+        assert!(IpRange::parse("").is_none());
     }
 }
