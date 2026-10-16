@@ -4,6 +4,7 @@ pub mod category_repository;
 pub mod company_data_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
+pub mod export;
 pub mod fixation_repository;
 pub mod freight_repository;
 pub mod input_purchase_repository;

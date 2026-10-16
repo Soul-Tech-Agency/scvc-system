@@ -1,0 +1,1280 @@
+mod labels;
+
+use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
+use shared_kernel::RepositoryError;
+use shared_kernel::export::{CsvField, CsvWriter, ExportEntry};
+use shared_kernel::value_objects::MovementKind;
+use sqlx::postgres::{PgArguments, PgRow};
+use sqlx::query::QueryAs;
+use sqlx::{FromRow, PgConnection, PgPool, Postgres};
+use uuid::Uuid;
+
+use super::corrupt;
+use crate::enterprise::entities::settings::Settings;
+use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::freight_method::FreightMethod;
+use crate::enterprise::value_objects::freight_terms::FreightTerms;
+use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
+use crate::enterprise::value_objects::payment_modality::PaymentModality;
+use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::system_category::SystemCategory;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOriginKind;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+
+const ACCOUNTS: &str = "financeiro/contas.csv";
+const TRANSACTIONS: &str = "financeiro/lancamentos.csv";
+const CATEGORIES: &str = "financeiro/categorias.csv";
+const TITLES: &str = "financeiro/titulos.csv";
+const INSTALLMENTS: &str = "financeiro/parcelas.csv";
+const SETTLEMENTS: &str = "financeiro/baixas.csv";
+const CONTRACTS: &str = "financeiro/contratos.csv";
+const FIXATIONS: &str = "financeiro/fixacoes.csv";
+const LINKS: &str = "financeiro/ligacoes_entre_contratos.csv";
+const PURCHASES: &str = "financeiro/compras.csv";
+const PURCHASE_ITEMS: &str = "financeiro/itens_das_compras.csv";
+const SALES: &str = "financeiro/vendas.csv";
+const SALE_ITEMS: &str = "financeiro/itens_das_vendas.csv";
+const WITHDRAWALS: &str = "financeiro/retiradas.csv";
+const INPUT_PURCHASES: &str = "financeiro/compras_de_insumos.csv";
+const INPUT_PURCHASE_ITEMS: &str = "financeiro/itens_das_compras_de_insumos.csv";
+const BOARD_PRICES: &str = "financeiro/lousas.csv";
+const FREIGHTS: &str = "financeiro/fretes.csv";
+const SETTINGS: &str = "financeiro/configuracoes.csv";
+
+const PAGE_ROWS: i64 = 1_000;
+const FIRST_LINE: (Uuid, i16) = (Uuid::nil(), 0);
+
+pub async fn export_company(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<ExportEntry>, RepositoryError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let files = vec![
+        accounts(&mut tx, company_id).await?,
+        transactions(&mut tx, company_id).await?,
+        categories(&mut tx, company_id).await?,
+        titles(&mut tx, company_id).await?,
+        installments(&mut tx, company_id).await?,
+        settlements(&mut tx, company_id).await?,
+        contracts(&mut tx, company_id).await?,
+        fixations(&mut tx, company_id).await?,
+        links(&mut tx, company_id).await?,
+        purchases(&mut tx, company_id).await?,
+        purchase_items(&mut tx, company_id).await?,
+        sales(&mut tx, company_id).await?,
+        sale_items(&mut tx, company_id).await?,
+        withdrawals(&mut tx, company_id).await?,
+        input_purchases(&mut tx, company_id).await?,
+        input_purchase_items(&mut tx, company_id).await?,
+        board_prices(&mut tx, company_id).await?,
+        freights(&mut tx, company_id).await?,
+        settings(&mut tx, company_id).await?,
+    ];
+    tx.commit().await?;
+    Ok(files)
+}
+
+trait Cursor: Copy {
+    fn bind<'q, R>(
+        self,
+        query: QueryAs<'q, Postgres, R, PgArguments>,
+    ) -> QueryAs<'q, Postgres, R, PgArguments>;
+}
+
+impl Cursor for Uuid {
+    fn bind<'q, R>(
+        self,
+        query: QueryAs<'q, Postgres, R, PgArguments>,
+    ) -> QueryAs<'q, Postgres, R, PgArguments> {
+        query.bind(self)
+    }
+}
+
+impl Cursor for (Uuid, i16) {
+    fn bind<'q, R>(
+        self,
+        query: QueryAs<'q, Postgres, R, PgArguments>,
+    ) -> QueryAs<'q, Postgres, R, PgArguments> {
+        query.bind(self.0).bind(self.1)
+    }
+}
+
+async fn each_row<R, C>(
+    conn: &mut PgConnection,
+    sql: &'static str,
+    company_id: Uuid,
+    start: C,
+    cursor: impl Fn(&R) -> C,
+    mut write: impl FnMut(R) -> Result<(), RepositoryError>,
+) -> Result<(), RepositoryError>
+where
+    R: for<'r> FromRow<'r, PgRow> + Send + Unpin,
+    C: Cursor,
+{
+    let mut after = start;
+    loop {
+        let rows: Vec<R> = after
+            .bind(sqlx::query_as(sql).bind(company_id))
+            .bind(PAGE_ROWS)
+            .fetch_all(&mut *conn)
+            .await?;
+        let last_page = rows.len() < PAGE_ROWS as usize;
+        if let Some(row) = rows.last() {
+            after = cursor(row);
+        }
+        for row in rows {
+            write(row)?;
+        }
+        if last_page {
+            return Ok(());
+        }
+    }
+}
+
+fn kilograms(grams: i64) -> CsvField<'static> {
+    CsvField::quantity(grams, 3)
+}
+
+fn removal(deleted_at: Option<DateTime<Utc>>) -> CsvField<'static> {
+    deleted_at.map(CsvField::date_time).unwrap_or_default()
+}
+
+#[derive(FromRow)]
+struct AccountRow {
+    id: Uuid,
+    name: String,
+    kind: String,
+    bank_code: Option<String>,
+    branch: Option<String>,
+    number: Option<String>,
+    opening_balance: i64,
+    opening_on: NaiveDate,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+async fn accounts(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Nome",
+        "Tipo",
+        "Código do banco",
+        "Agência",
+        "Número da conta",
+        "Saldo inicial",
+        "Data do saldo inicial",
+        "Criada em",
+        "Removida em",
+    ]);
+    each_row(
+        conn,
+        "SELECT a.id, a.name, a.kind, b.bank_code, b.branch, b.number, a.opening_balance,
+                a.opening_on, a.created_at, a.deleted_at
+         FROM finance.accounts a
+         LEFT JOIN finance.bank_accounts b ON b.account_id = a.id
+         WHERE a.company_id = $1 AND a.id > $2
+         ORDER BY a.id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &AccountRow| row.id,
+        |row: AccountRow| {
+            let kind: AccountKind = row.kind.parse().map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::text(row.name),
+                CsvField::text(labels::account_kind(kind)),
+                row.bank_code.map(CsvField::text).unwrap_or_default(),
+                row.branch.map(CsvField::text).unwrap_or_default(),
+                row.number.map(CsvField::text).unwrap_or_default(),
+                CsvField::money(row.opening_balance),
+                CsvField::date(row.opening_on),
+                CsvField::date_time(row.created_at),
+                removal(row.deleted_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(ACCOUNTS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct TransactionRow {
+    id: Uuid,
+    account_id: Uuid,
+    direction: String,
+    amount: i64,
+    occurred_on: NaiveDate,
+    description: String,
+    origin: String,
+    origin_id: Option<Uuid>,
+    category_id: Option<Uuid>,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+async fn transactions(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id da conta",
+        "Sentido",
+        "Valor",
+        "Data",
+        "Descrição",
+        "Origem",
+        "Id da origem",
+        "Id da categoria",
+        "Criado em",
+        "Removido em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, account_id, direction, amount, occurred_on, description, origin, origin_id,
+                category_id, created_at, deleted_at
+         FROM finance.transactions
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &TransactionRow| row.id,
+        |row: TransactionRow| {
+            let direction: CashDirection = row.direction.parse().map_err(corrupt)?;
+            let origin = TransactionOrigin::new(&row.origin, row.origin_id, row.category_id)
+                .map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.account_id),
+                CsvField::text(labels::direction(direction)),
+                CsvField::money(row.amount),
+                CsvField::date(row.occurred_on),
+                CsvField::text(row.description),
+                CsvField::text(labels::transaction_origin(origin)),
+                origin.origin_id().map(CsvField::uuid).unwrap_or_default(),
+                origin.category_id().map(CsvField::uuid).unwrap_or_default(),
+                CsvField::date_time(row.created_at),
+                removal(row.deleted_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(TRANSACTIONS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct CategoryRow {
+    id: Uuid,
+    name: String,
+    kind: String,
+    system_key: Option<String>,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+async fn categories(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Nome",
+        "Tipo",
+        "Categoria do sistema",
+        "Criada em",
+        "Removida em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, name, kind, system_key, created_at, deleted_at
+         FROM finance.categories
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &CategoryRow| row.id,
+        |row: CategoryRow| {
+            let kind: CategoryKind = row.kind.parse().map_err(corrupt)?;
+            let system = row
+                .system_key
+                .as_deref()
+                .map(str::parse::<SystemCategory>)
+                .transpose()
+                .map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::text(row.name),
+                CsvField::text(labels::category_kind(kind)),
+                system
+                    .map(|key| CsvField::text(key.name()))
+                    .unwrap_or_default(),
+                CsvField::date_time(row.created_at),
+                removal(row.deleted_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(CATEGORIES).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct TitleRow {
+    id: Uuid,
+    kind: String,
+    partner_id: Uuid,
+    description: String,
+    category_id: Uuid,
+    origin: String,
+    origin_id: Option<Uuid>,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Tipo",
+        "Id do parceiro",
+        "Descrição",
+        "Id da categoria",
+        "Origem",
+        "Id da origem",
+        "Criado em",
+        "Removido em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, kind, partner_id, description, category_id, origin, origin_id, created_at,
+                deleted_at
+         FROM finance.titles
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &TitleRow| row.id,
+        |row: TitleRow| {
+            let kind: TitleKind = row.kind.parse().map_err(corrupt)?;
+            let origin: TitleOriginKind = row.origin.parse().map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::text(labels::title_kind(kind)),
+                CsvField::uuid(row.partner_id),
+                CsvField::text(row.description),
+                CsvField::uuid(row.category_id),
+                CsvField::text(labels::title_origin(origin)),
+                row.origin_id.map(CsvField::uuid).unwrap_or_default(),
+                CsvField::date_time(row.created_at),
+                removal(row.deleted_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(TITLES).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct InstallmentRow {
+    title_id: Uuid,
+    number: i16,
+    due_on: NaiveDate,
+    amount: i64,
+    settled: i64,
+}
+
+async fn installments(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id do título",
+        "Número",
+        "Vencimento",
+        "Valor",
+        "Valor baixado",
+    ]);
+    each_row(
+        conn,
+        "SELECT i.title_id, i.number, i.due_on, i.amount, i.settled
+         FROM finance.installments i
+         JOIN finance.titles t ON t.id = i.title_id
+         WHERE t.company_id = $1 AND (i.title_id, i.number) > ($2, $3)
+         ORDER BY i.title_id, i.number
+         LIMIT $4",
+        company_id,
+        FIRST_LINE,
+        |row: &InstallmentRow| (row.title_id, row.number),
+        |row: InstallmentRow| {
+            csv.row([
+                CsvField::uuid(row.title_id),
+                CsvField::integer(i64::from(row.number)),
+                CsvField::date(row.due_on),
+                CsvField::money(row.amount),
+                CsvField::money(row.settled),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(INSTALLMENTS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct SettlementRow {
+    id: Uuid,
+    title_id: Uuid,
+    installment_number: i16,
+    account_id: Uuid,
+    amount: i64,
+    interest: i64,
+    discount: i64,
+    settled_on: NaiveDate,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+async fn settlements(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do título",
+        "Número da parcela",
+        "Id da conta",
+        "Valor",
+        "Juros e multa",
+        "Desconto",
+        "Data da baixa",
+        "Criada em",
+        "Estornada em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, title_id, installment_number, account_id, amount, interest, discount,
+                settled_on, created_at, deleted_at
+         FROM finance.settlements
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &SettlementRow| row.id,
+        |row: SettlementRow| {
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.title_id),
+                CsvField::integer(i64::from(row.installment_number)),
+                CsvField::uuid(row.account_id),
+                CsvField::money(row.amount),
+                CsvField::money(row.interest),
+                CsvField::money(row.discount),
+                CsvField::date(row.settled_on),
+                CsvField::date_time(row.created_at),
+                removal(row.deleted_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(SETTLEMENTS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct ContractRow {
+    id: Uuid,
+    kind: String,
+    partner_id: Uuid,
+    product_id: Uuid,
+    harvest_id: Uuid,
+    quantity: i64,
+    pricing: String,
+    price_per_sack: Option<i64>,
+    premium: Option<i64>,
+    payment_modality: String,
+    payment_term_days: Option<i32>,
+    payment_due_on: Option<NaiveDate>,
+    delivery_from: NaiveDate,
+    delivery_until: NaiveDate,
+    notes: Option<String>,
+    closed_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+async fn contracts(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Tipo",
+        "Id do parceiro",
+        "Id do produto",
+        "Id da safra",
+        "Quantidade (kg)",
+        "Tipo de preço",
+        "Preço por saca",
+        "Adicional por saca",
+        "Modalidade de pagamento",
+        "Prazo (dias)",
+        "Data de pagamento",
+        "Entrega de",
+        "Entrega até",
+        "Observações",
+        "Encerrado em",
+        "Criado em",
+        "Removido em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, kind, partner_id, product_id, harvest_id, quantity, pricing, price_per_sack,
+                premium, payment_modality, payment_term_days, payment_due_on, delivery_from,
+                delivery_until, notes, closed_at, created_at, deleted_at
+         FROM finance.contracts
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &ContractRow| row.id,
+        |row: ContractRow| {
+            let kind: ContractKind = row.kind.parse().map_err(corrupt)?;
+            let pricing = Pricing::new(&row.pricing, row.price_per_sack).map_err(corrupt)?;
+            let modality: PaymentModality = row.payment_modality.parse().map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::text(labels::contract_kind(kind)),
+                CsvField::uuid(row.partner_id),
+                CsvField::uuid(row.product_id),
+                CsvField::uuid(row.harvest_id),
+                kilograms(row.quantity),
+                CsvField::text(labels::pricing(pricing)),
+                pricing
+                    .price_per_sack()
+                    .map(CsvField::money)
+                    .unwrap_or_default(),
+                row.premium.map(CsvField::money).unwrap_or_default(),
+                CsvField::text(labels::payment_modality(modality)),
+                row.payment_term_days
+                    .map(|days| CsvField::integer(i64::from(days)))
+                    .unwrap_or_default(),
+                row.payment_due_on.map(CsvField::date).unwrap_or_default(),
+                CsvField::date(row.delivery_from),
+                CsvField::date(row.delivery_until),
+                row.notes.map(CsvField::text).unwrap_or_default(),
+                row.closed_at.map(CsvField::date_time).unwrap_or_default(),
+                CsvField::date_time(row.created_at),
+                removal(row.deleted_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(CONTRACTS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct FixationRow {
+    id: Uuid,
+    contract_id: Uuid,
+    quantity: i64,
+    price_per_sack: i64,
+    fixed_on: NaiveDate,
+    created_at: DateTime<Utc>,
+}
+
+async fn fixations(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do contrato",
+        "Quantidade (kg)",
+        "Preço por saca",
+        "Data da fixação",
+        "Criada em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, contract_id, quantity, price_per_sack, fixed_on, created_at
+         FROM finance.fixations
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &FixationRow| row.id,
+        |row: FixationRow| {
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.contract_id),
+                kilograms(row.quantity),
+                CsvField::money(row.price_per_sack),
+                CsvField::date(row.fixed_on),
+                CsvField::date_time(row.created_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(FIXATIONS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct LinkRow {
+    id: Uuid,
+    sale_contract_id: Uuid,
+    purchase_contract_id: Uuid,
+    quantity: i64,
+    created_at: DateTime<Utc>,
+}
+
+async fn links(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do contrato de venda",
+        "Id do contrato de compra",
+        "Quantidade (kg)",
+        "Criada em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, sale_contract_id, purchase_contract_id, quantity, created_at
+         FROM finance.contract_links
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &LinkRow| row.id,
+        |row: LinkRow| {
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.sale_contract_id),
+                CsvField::uuid(row.purchase_contract_id),
+                kilograms(row.quantity),
+                CsvField::date_time(row.created_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(LINKS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct PurchaseRow {
+    id: Uuid,
+    producer_id: Uuid,
+    product_id: Uuid,
+    quantity: i64,
+    purchased_on: NaiveDate,
+    harvest_id: Option<Uuid>,
+    board_price_id: Option<Uuid>,
+    board_price: Option<i64>,
+    premium: Option<i64>,
+    contract_id: Option<Uuid>,
+    status: String,
+    stock_movement_id: Option<Uuid>,
+    rejection_code: Option<String>,
+    created_at: DateTime<Utc>,
+}
+
+async fn purchases(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do produtor",
+        "Id do produto",
+        "Quantidade (kg)",
+        "Data da compra",
+        "Id da safra",
+        "Id da lousa",
+        "Preço da lousa por saca",
+        "Adicional por saca",
+        "Id do contrato",
+        "Situação",
+        "Id do movimento do estoque",
+        "Motivo da recusa",
+        "Criada em",
+    ]);
+    each_row(
+        conn,
+        "SELECT p.id, p.producer_id, p.product_id, p.quantity, p.purchased_on, p.harvest_id,
+                s.board_price_id, s.board_price, s.premium, p.contract_id, p.status,
+                p.stock_movement_id, p.rejection_code, p.created_at
+         FROM finance.purchases p
+         LEFT JOIN finance.purchase_spot_prices s ON s.purchase_id = p.id
+         WHERE p.company_id = $1 AND p.id > $2
+         ORDER BY p.id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &PurchaseRow| row.id,
+        |row: PurchaseRow| {
+            let status: CommercialStatus = row.status.parse().map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.producer_id),
+                CsvField::uuid(row.product_id),
+                kilograms(row.quantity),
+                CsvField::date(row.purchased_on),
+                row.harvest_id.map(CsvField::uuid).unwrap_or_default(),
+                row.board_price_id.map(CsvField::uuid).unwrap_or_default(),
+                row.board_price.map(CsvField::money).unwrap_or_default(),
+                row.premium.map(CsvField::money).unwrap_or_default(),
+                row.contract_id.map(CsvField::uuid).unwrap_or_default(),
+                CsvField::text(labels::purchase_status(status)),
+                row.stock_movement_id
+                    .map(CsvField::uuid)
+                    .unwrap_or_default(),
+                row.rejection_code
+                    .as_deref()
+                    .map(|code| CsvField::text(labels::rejection(code)))
+                    .unwrap_or_default(),
+                CsvField::date_time(row.created_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(PURCHASES).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct PurchaseItemRow {
+    purchase_id: Uuid,
+    line: i16,
+    quantity: i64,
+    price_per_sack: Option<i64>,
+    board_price_id: Option<Uuid>,
+    value: Option<i64>,
+}
+
+async fn purchase_items(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id da compra",
+        "Linha",
+        "Quantidade (kg)",
+        "Preço por saca",
+        "Id da lousa",
+        "Valor",
+    ]);
+    each_row(
+        conn,
+        "SELECT i.purchase_id, i.line, i.quantity, i.price_per_sack, i.board_price_id, i.value
+         FROM finance.purchase_items i
+         JOIN finance.purchases p ON p.id = i.purchase_id
+         WHERE p.company_id = $1 AND (i.purchase_id, i.line) > ($2, $3)
+         ORDER BY i.purchase_id, i.line
+         LIMIT $4",
+        company_id,
+        FIRST_LINE,
+        |row: &PurchaseItemRow| (row.purchase_id, row.line),
+        |row: PurchaseItemRow| {
+            csv.row([
+                CsvField::uuid(row.purchase_id),
+                CsvField::integer(i64::from(row.line)),
+                kilograms(row.quantity),
+                row.price_per_sack.map(CsvField::money).unwrap_or_default(),
+                row.board_price_id.map(CsvField::uuid).unwrap_or_default(),
+                row.value.map(CsvField::money).unwrap_or_default(),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(PURCHASE_ITEMS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct SaleRow {
+    id: Uuid,
+    movement_id: Uuid,
+    movement_kind: String,
+    ticket_id: Option<Uuid>,
+    buyer_id: Option<Uuid>,
+    product_id: Uuid,
+    quantity: i64,
+    sold_on: NaiveDate,
+    occurred_at: DateTime<Utc>,
+    harvest_id: Option<Uuid>,
+    price_per_sack: Option<i64>,
+    contract_id: Option<Uuid>,
+    status: String,
+    created_at: DateTime<Utc>,
+}
+
+async fn sales(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do movimento",
+        "Tipo do movimento",
+        "Id do ticket",
+        "Id do comprador",
+        "Id do produto",
+        "Quantidade (kg)",
+        "Data da venda",
+        "Aconteceu em",
+        "Id da safra",
+        "Preço por saca",
+        "Id do contrato",
+        "Situação",
+        "Criada em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, movement_id, movement_kind, ticket_id, buyer_id, product_id, quantity,
+                sold_on, occurred_at, harvest_id, price_per_sack, contract_id, status, created_at
+         FROM finance.sales
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &SaleRow| row.id,
+        |row: SaleRow| {
+            let kind: MovementKind = row.movement_kind.parse().map_err(corrupt)?;
+            let status: CommercialStatus = row.status.parse().map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.movement_id),
+                CsvField::text(labels::movement_kind(kind)),
+                row.ticket_id.map(CsvField::uuid).unwrap_or_default(),
+                row.buyer_id.map(CsvField::uuid).unwrap_or_default(),
+                CsvField::uuid(row.product_id),
+                kilograms(row.quantity),
+                CsvField::date(row.sold_on),
+                CsvField::date_time_seconds(row.occurred_at),
+                row.harvest_id.map(CsvField::uuid).unwrap_or_default(),
+                row.price_per_sack.map(CsvField::money).unwrap_or_default(),
+                row.contract_id.map(CsvField::uuid).unwrap_or_default(),
+                CsvField::text(labels::sale_status(status)),
+                CsvField::date_time(row.created_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(SALES).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct SaleItemRow {
+    sale_id: Uuid,
+    line: i16,
+    quantity: i64,
+    price_per_sack: Option<i64>,
+    fixation_id: Option<Uuid>,
+    board_price_id: Option<Uuid>,
+    value: Option<i64>,
+}
+
+async fn sale_items(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id da venda",
+        "Linha",
+        "Quantidade (kg)",
+        "Preço por saca",
+        "Id da fixação",
+        "Id da lousa",
+        "Valor",
+    ]);
+    each_row(
+        conn,
+        "SELECT i.sale_id, i.line, i.quantity, i.price_per_sack, i.fixation_id, i.board_price_id,
+                i.value
+         FROM finance.sale_items i
+         JOIN finance.sales s ON s.id = i.sale_id
+         WHERE s.company_id = $1 AND (i.sale_id, i.line) > ($2, $3)
+         ORDER BY i.sale_id, i.line
+         LIMIT $4",
+        company_id,
+        FIRST_LINE,
+        |row: &SaleItemRow| (row.sale_id, row.line),
+        |row: SaleItemRow| {
+            csv.row([
+                CsvField::uuid(row.sale_id),
+                CsvField::integer(i64::from(row.line)),
+                kilograms(row.quantity),
+                row.price_per_sack.map(CsvField::money).unwrap_or_default(),
+                row.fixation_id.map(CsvField::uuid).unwrap_or_default(),
+                row.board_price_id.map(CsvField::uuid).unwrap_or_default(),
+                row.value.map(CsvField::money).unwrap_or_default(),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(SALE_ITEMS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct WithdrawalRow {
+    id: Uuid,
+    movement_id: Uuid,
+    ticket_id: Option<Uuid>,
+    producer_id: Uuid,
+    product_id: Uuid,
+    quantity: i64,
+    withdrawn_on: NaiveDate,
+    harvest_id: Option<Uuid>,
+    fee_per_sack: Option<i64>,
+    value: Option<i64>,
+    status: String,
+    created_at: DateTime<Utc>,
+}
+
+async fn withdrawals(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do movimento",
+        "Id do ticket",
+        "Id do produtor",
+        "Id do produto",
+        "Quantidade (kg)",
+        "Data da retirada",
+        "Id da safra",
+        "Taxa por saca",
+        "Valor da taxa",
+        "Situação",
+        "Criada em",
+    ]);
+    each_row(
+        conn,
+        "SELECT w.id, w.movement_id, w.ticket_id, w.producer_id, w.product_id, w.quantity,
+                w.withdrawn_on, w.harvest_id, c.fee_per_sack, c.value, w.status, w.created_at
+         FROM finance.withdrawals w
+         LEFT JOIN finance.withdrawal_charges c ON c.withdrawal_id = w.id
+         WHERE w.company_id = $1 AND w.id > $2
+         ORDER BY w.id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &WithdrawalRow| row.id,
+        |row: WithdrawalRow| {
+            let status: CommercialStatus = row.status.parse().map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.movement_id),
+                row.ticket_id.map(CsvField::uuid).unwrap_or_default(),
+                CsvField::uuid(row.producer_id),
+                CsvField::uuid(row.product_id),
+                kilograms(row.quantity),
+                CsvField::date(row.withdrawn_on),
+                row.harvest_id.map(CsvField::uuid).unwrap_or_default(),
+                row.fee_per_sack.map(CsvField::money).unwrap_or_default(),
+                row.value.map(CsvField::money).unwrap_or_default(),
+                CsvField::text(labels::withdrawal_status(status)),
+                CsvField::date_time(row.created_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(WITHDRAWALS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct InputPurchaseRow {
+    id: Uuid,
+    supplier_id: Uuid,
+    invoice_number: Option<String>,
+    purchased_on: NaiveDate,
+    category_id: Uuid,
+    status: String,
+    created_at: DateTime<Utc>,
+}
+
+async fn input_purchases(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do fornecedor",
+        "Nota",
+        "Data da compra",
+        "Id da categoria",
+        "Situação",
+        "Criada em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, supplier_id, invoice_number, purchased_on, category_id, status, created_at
+         FROM finance.input_purchases
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &InputPurchaseRow| row.id,
+        |row: InputPurchaseRow| {
+            let status: InputPurchaseStatus = row.status.parse().map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.supplier_id),
+                row.invoice_number.map(CsvField::text).unwrap_or_default(),
+                CsvField::date(row.purchased_on),
+                CsvField::uuid(row.category_id),
+                CsvField::text(labels::input_purchase_status(status)),
+                CsvField::date_time(row.created_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(INPUT_PURCHASES).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct InputPurchaseItemRow {
+    input_purchase_id: Uuid,
+    line: i16,
+    product_id: Uuid,
+    quantity: i64,
+    cost: i64,
+}
+
+async fn input_purchase_items(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id da compra de insumos",
+        "Linha",
+        "Id do produto",
+        "Quantidade (g, mL ou un)",
+        "Custo",
+    ]);
+    each_row(
+        conn,
+        "SELECT i.input_purchase_id, i.line, i.product_id, i.quantity, i.cost
+         FROM finance.input_purchase_items i
+         JOIN finance.input_purchases p ON p.id = i.input_purchase_id
+         WHERE p.company_id = $1 AND (i.input_purchase_id, i.line) > ($2, $3)
+         ORDER BY i.input_purchase_id, i.line
+         LIMIT $4",
+        company_id,
+        FIRST_LINE,
+        |row: &InputPurchaseItemRow| (row.input_purchase_id, row.line),
+        |row: InputPurchaseItemRow| {
+            csv.row([
+                CsvField::uuid(row.input_purchase_id),
+                CsvField::integer(i64::from(row.line)),
+                CsvField::uuid(row.product_id),
+                CsvField::integer(row.quantity),
+                CsvField::money(row.cost),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(INPUT_PURCHASE_ITEMS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct BoardPriceRow {
+    id: Uuid,
+    product_id: Uuid,
+    effective_at: DateTime<Utc>,
+    price_per_sack: i64,
+    created_at: DateTime<Utc>,
+}
+
+async fn board_prices(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do produto",
+        "Vale desde",
+        "Preço por saca",
+        "Criada em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, product_id, effective_at, price_per_sack, created_at
+         FROM finance.board_prices
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &BoardPriceRow| row.id,
+        |row: BoardPriceRow| {
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.product_id),
+                CsvField::date_time_seconds(row.effective_at),
+                CsvField::money(row.price_per_sack),
+                CsvField::date_time(row.created_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(BOARD_PRICES).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct FreightRow {
+    id: Uuid,
+    ticket_id: Option<Uuid>,
+    carrier_id: Uuid,
+    terms: String,
+    company_pays: bool,
+    method: Option<String>,
+    rate: Option<i64>,
+    measure: Option<Decimal>,
+    value: Option<i64>,
+    due_on: Option<NaiveDate>,
+    informed_value: Option<i64>,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+async fn freights(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do ticket",
+        "Id da transportadora",
+        "Condição do frete",
+        "A companhia paga",
+        "Forma de cobrança",
+        "Tarifa",
+        "Medida",
+        "Valor do frete",
+        "Vencimento",
+        "Valor informado pela transportadora",
+        "Criado em",
+        "Removido em",
+    ]);
+    each_row(
+        conn,
+        "SELECT f.id, f.ticket_id, f.carrier_id, f.terms, f.company_pays, p.method, p.rate,
+                p.measure, p.value, p.due_on, f.informed_value, f.created_at, f.deleted_at
+         FROM finance.freights f
+         LEFT JOIN finance.freight_payments p ON p.freight_id = f.id
+         WHERE f.company_id = $1 AND f.id > $2
+         ORDER BY f.id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &FreightRow| row.id,
+        |row: FreightRow| {
+            let terms: FreightTerms = row.terms.parse().map_err(corrupt)?;
+            let method = row
+                .method
+                .as_deref()
+                .map(str::parse::<FreightMethod>)
+                .transpose()
+                .map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.id),
+                row.ticket_id.map(CsvField::uuid).unwrap_or_default(),
+                CsvField::uuid(row.carrier_id),
+                CsvField::text(labels::freight_terms(terms)),
+                CsvField::boolean(row.company_pays),
+                method
+                    .map(|method| CsvField::text(labels::freight_method(method)))
+                    .unwrap_or_default(),
+                row.rate.map(CsvField::money).unwrap_or_default(),
+                row.measure.map(CsvField::decimal).unwrap_or_default(),
+                row.value.map(CsvField::money).unwrap_or_default(),
+                row.due_on.map(CsvField::date).unwrap_or_default(),
+                row.informed_value.map(CsvField::money).unwrap_or_default(),
+                CsvField::date_time(row.created_at),
+                removal(row.deleted_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(FREIGHTS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct SettingsRow {
+    company_id: Uuid,
+    withdrawal_markup_per_sack: i64,
+    drying_cleaning_fee_per_sack: Option<i64>,
+}
+
+async fn settings(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let row: Option<SettingsRow> = sqlx::query_as(
+        "SELECT company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack
+         FROM finance.settings
+         WHERE company_id = $1",
+    )
+    .bind(company_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    let settings = match row {
+        Some(row) => Settings::restore(
+            row.company_id,
+            row.withdrawal_markup_per_sack,
+            row.drying_cleaning_fee_per_sack,
+        )
+        .map_err(corrupt)?,
+        None => Settings::defaults(company_id),
+    };
+
+    let mut csv = CsvWriter::new([
+        "Id da companhia",
+        "Acréscimo na compra para retirada (por saca)",
+        "Taxa de secagem e limpeza (por saca)",
+    ]);
+    csv.row([
+        CsvField::uuid(settings.company_id()),
+        CsvField::money(settings.withdrawal_markup_per_sack()),
+        settings
+            .drying_cleaning_fee_per_sack()
+            .map(CsvField::money)
+            .unwrap_or_default(),
+    ]);
+    csv.finish(SETTINGS).map_err(corrupt)
+}
+
+#[cfg(test)]
+mod tests;

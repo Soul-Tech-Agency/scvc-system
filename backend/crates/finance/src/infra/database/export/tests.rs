@@ -1,0 +1,1785 @@
+use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
+use shared_kernel::export::ExportEntry;
+use sqlx::postgres::PgArguments;
+use sqlx::query::Query;
+use sqlx::{PgPool, Postgres};
+use uuid::Uuid;
+
+use super::export_company;
+use crate::application::repositories::traits::settings_repository::SettingsRepository;
+use crate::infra::database::settings_repository::PgSettingsRepository;
+use crate::infra::database::testing::migrate;
+
+const BOM: &str = "\u{feff}";
+
+fn at(text: &str) -> DateTime<Utc> {
+    text.parse().unwrap()
+}
+
+fn day(text: &str) -> NaiveDate {
+    text.parse().unwrap()
+}
+
+fn csv(lines: &[String]) -> String {
+    format!("{BOM}{}\r\n", lines.join("\r\n"))
+}
+
+fn file(entries: &[ExportEntry], path: &str) -> String {
+    let entry = entries.iter().find(|entry| entry.path() == path).unwrap();
+    String::from_utf8(entry.bytes().to_vec()).unwrap()
+}
+
+fn contents(entries: Vec<ExportEntry>) -> Vec<(String, String)> {
+    entries
+        .into_iter()
+        .map(|entry| {
+            let (path, bytes) = entry.into_parts();
+            (path, String::from_utf8(bytes).unwrap())
+        })
+        .collect()
+}
+
+fn first_column(text: &str) -> Vec<String> {
+    text.trim_start_matches(BOM)
+        .split("\r\n")
+        .skip(1)
+        .filter(|line| !line.is_empty())
+        .map(|line| line.split(';').next().unwrap().to_string())
+        .collect()
+}
+
+async fn exec(pool: &PgPool, query: Query<'_, Postgres, PgArguments>) {
+    query.execute(pool).await.unwrap();
+}
+
+struct Ids {
+    company: Uuid,
+    producer: Uuid,
+    buyer: Uuid,
+    supplier: Uuid,
+    carrier: Uuid,
+    soy: Uuid,
+    diesel: Uuid,
+    bolt: Uuid,
+    harvest: Uuid,
+    sale_ticket: Uuid,
+    withdrawal_ticket: Uuid,
+    transfer: Uuid,
+    purchase_movement: Uuid,
+    sale_movement: Uuid,
+    transfer_movement: Uuid,
+    exit_movement: Uuid,
+    withdrawal_movement: Uuid,
+    other_withdrawal_movement: Uuid,
+    grain_purchase: Uuid,
+    grain_sale: Uuid,
+    fee: Uuid,
+    freight: Uuid,
+    energy: Uuid,
+    old_income: Uuid,
+    bank: Uuid,
+    cash: Uuid,
+    payable: Uuid,
+    manual: Uuid,
+    receivable: Uuid,
+    paid: Uuid,
+    reversed: Uuid,
+    light: Uuid,
+    transfer_out: Uuid,
+    transfer_in: Uuid,
+    deposit: Uuid,
+    settled: Uuid,
+    undone: Uuid,
+    sale_contract: Uuid,
+    purchase_contract: Uuid,
+    removed_contract: Uuid,
+    fixation: Uuid,
+    link: Uuid,
+    lousa: Uuid,
+    later_lousa: Uuid,
+    spot_purchase: Uuid,
+    canceled_purchase: Uuid,
+    pending_purchase: Uuid,
+    contract_sale: Uuid,
+    producer_sale: Uuid,
+    canceled_sale: Uuid,
+    charged: Uuid,
+    uncharged: Uuid,
+    supplies: Uuid,
+    reverted_supplies: Uuid,
+    per_ton: Uuid,
+    informed: Uuid,
+    fixed: Uuid,
+}
+
+impl Ids {
+    fn new() -> Self {
+        let id = Uuid::now_v7;
+        Self {
+            company: id(),
+            producer: id(),
+            buyer: id(),
+            supplier: id(),
+            carrier: id(),
+            soy: id(),
+            diesel: id(),
+            bolt: id(),
+            harvest: id(),
+            sale_ticket: id(),
+            withdrawal_ticket: id(),
+            transfer: id(),
+            purchase_movement: id(),
+            sale_movement: id(),
+            transfer_movement: id(),
+            exit_movement: id(),
+            withdrawal_movement: id(),
+            other_withdrawal_movement: id(),
+            grain_purchase: id(),
+            grain_sale: id(),
+            fee: id(),
+            freight: id(),
+            energy: id(),
+            old_income: id(),
+            bank: id(),
+            cash: id(),
+            payable: id(),
+            manual: id(),
+            receivable: id(),
+            paid: id(),
+            reversed: id(),
+            light: id(),
+            transfer_out: id(),
+            transfer_in: id(),
+            deposit: id(),
+            settled: id(),
+            undone: id(),
+            sale_contract: id(),
+            purchase_contract: id(),
+            removed_contract: id(),
+            fixation: id(),
+            link: id(),
+            lousa: id(),
+            later_lousa: id(),
+            spot_purchase: id(),
+            canceled_purchase: id(),
+            pending_purchase: id(),
+            contract_sale: id(),
+            producer_sale: id(),
+            canceled_sale: id(),
+            charged: id(),
+            uncharged: id(),
+            supplies: id(),
+            reverted_supplies: id(),
+            per_ton: id(),
+            informed: id(),
+            fixed: id(),
+        }
+    }
+
+    fn all(&self) -> Vec<Uuid> {
+        vec![
+            self.company,
+            self.grain_purchase,
+            self.grain_sale,
+            self.fee,
+            self.freight,
+            self.energy,
+            self.old_income,
+            self.bank,
+            self.cash,
+            self.payable,
+            self.manual,
+            self.receivable,
+            self.paid,
+            self.reversed,
+            self.light,
+            self.transfer_out,
+            self.transfer_in,
+            self.deposit,
+            self.settled,
+            self.undone,
+            self.sale_contract,
+            self.purchase_contract,
+            self.removed_contract,
+            self.fixation,
+            self.link,
+            self.lousa,
+            self.later_lousa,
+            self.spot_purchase,
+            self.canceled_purchase,
+            self.pending_purchase,
+            self.contract_sale,
+            self.producer_sale,
+            self.canceled_sale,
+            self.charged,
+            self.uncharged,
+            self.supplies,
+            self.reverted_supplies,
+            self.per_ton,
+            self.informed,
+            self.fixed,
+        ]
+    }
+}
+
+async fn categories(pool: &PgPool, s: &Ids) {
+    for (id, name, kind, system_key, created_at, deleted_at) in [
+        (
+            s.grain_purchase,
+            "Compra de soja",
+            "expense",
+            Some("grain_purchase"),
+            "2026-03-01T12:00:00Z",
+            None,
+        ),
+        (
+            s.grain_sale,
+            "Venda de grão",
+            "income",
+            Some("grain_sale"),
+            "2026-03-01T12:01:00Z",
+            None,
+        ),
+        (
+            s.fee,
+            "Taxa de secagem e limpeza",
+            "income",
+            Some("drying_cleaning_fee"),
+            "2026-03-01T12:02:00Z",
+            None,
+        ),
+        (
+            s.freight,
+            "Frete",
+            "expense",
+            Some("freight"),
+            "2026-03-01T12:03:00Z",
+            None,
+        ),
+        (
+            s.energy,
+            "Energia",
+            "expense",
+            None,
+            "2026-03-01T12:04:00Z",
+            None,
+        ),
+        (
+            s.old_income,
+            "=Receitas antigas",
+            "income",
+            None,
+            "2026-03-01T12:05:00Z",
+            Some("2026-03-02T15:30:00Z"),
+        ),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.categories
+                   (id, company_id, name, kind, system_key, created_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(name)
+            .bind(kind)
+            .bind(system_key)
+            .bind(at(created_at))
+            .bind(deleted_at.map(at)),
+        )
+        .await;
+    }
+}
+
+async fn accounts(pool: &PgPool, s: &Ids) {
+    for (id, name, kind, opening_balance, created_at, deleted_at) in [
+        (
+            s.bank,
+            "Banco do Brasil",
+            "bank",
+            1_000_000,
+            "2026-03-01T12:10:00Z",
+            None,
+        ),
+        (
+            s.cash,
+            "Caixa da balança",
+            "cash",
+            -5_050,
+            "2026-03-01T12:11:00Z",
+            Some("2026-03-20T13:00:00Z"),
+        ),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.accounts
+                   (id, company_id, name, kind, opening_balance, opening_on, created_at,
+                    deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, '2026-03-01', $6, $7)",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(name)
+            .bind(kind)
+            .bind(opening_balance)
+            .bind(at(created_at))
+            .bind(deleted_at.map(at)),
+        )
+        .await;
+    }
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.bank_accounts (account_id, bank_code, branch, number)
+             VALUES ($1, '001', '1234-5', '98765-0')",
+        )
+        .bind(s.bank),
+    )
+    .await;
+}
+
+async fn titles(pool: &PgPool, s: &Ids) {
+    for (id, kind, partner_id, description, category_id, origin, created_at, deleted_at) in [
+        (
+            s.payable,
+            "payable",
+            s.producer,
+            "Compra de grão em 05/03/2026",
+            s.grain_purchase,
+            ("purchase", Some(s.spot_purchase)),
+            "2026-03-05T12:00:00Z",
+            None,
+        ),
+        (
+            s.manual,
+            "payable",
+            s.supplier,
+            "Energia de março",
+            s.energy,
+            ("manual", None),
+            "2026-03-06T12:00:00Z",
+            Some("2026-03-06T13:00:00Z"),
+        ),
+        (
+            s.receivable,
+            "receivable",
+            s.producer,
+            "Taxa de secagem e limpeza",
+            s.fee,
+            ("withdrawal", Some(s.charged)),
+            "2026-03-14T12:00:00Z",
+            None,
+        ),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.titles
+                   (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+                    created_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(kind)
+            .bind(partner_id)
+            .bind(description)
+            .bind(category_id)
+            .bind(origin.0)
+            .bind(origin.1)
+            .bind(at(created_at))
+            .bind(deleted_at.map(at)),
+        )
+        .await;
+    }
+    for (title_id, number, due_on, amount, settled) in [
+        (s.payable, 1_i16, "2026-04-05", 4_000_000_i64, 4_000_000_i64),
+        (s.payable, 2, "2026-05-05", 2_575_000, 0),
+        (s.manual, 1, "2026-03-31", 35_000, 0),
+        (s.receivable, 1, "2026-03-14", 12_500, 0),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
+                 VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(title_id)
+            .bind(number)
+            .bind(day(due_on))
+            .bind(amount)
+            .bind(settled),
+        )
+        .await;
+    }
+    for (id, number, amount, interest, discount, settled_on, created_at, deleted_at) in [
+        (
+            s.paid,
+            1_i16,
+            4_000_000_i64,
+            1_000_i64,
+            500_i64,
+            "2026-04-05",
+            "2026-04-05T13:00:00Z",
+            None,
+        ),
+        (
+            s.reversed,
+            2,
+            100_000,
+            0,
+            0,
+            "2026-04-06",
+            "2026-04-06T13:00:00Z",
+            Some("2026-04-07T12:00:00Z"),
+        ),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.settlements
+                   (id, company_id, title_id, installment_number, account_id, amount, interest,
+                    discount, settled_on, created_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(s.payable)
+            .bind(number)
+            .bind(s.bank)
+            .bind(amount)
+            .bind(interest)
+            .bind(discount)
+            .bind(day(settled_on))
+            .bind(at(created_at))
+            .bind(deleted_at.map(at)),
+        )
+        .await;
+    }
+}
+
+async fn transactions(pool: &PgPool, s: &Ids) {
+    for (
+        id,
+        account_id,
+        direction,
+        amount,
+        occurred_on,
+        description,
+        origin,
+        created_at,
+        deleted_at,
+    ) in [
+        (
+            s.light,
+            s.bank,
+            "out",
+            25_000_i64,
+            "2026-03-02",
+            "Conta de luz; \"março\"",
+            ("manual", None, Some(s.energy)),
+            "2026-03-02T12:00:00Z",
+            None,
+        ),
+        (
+            s.transfer_out,
+            s.bank,
+            "out",
+            10_000,
+            "2026-03-03",
+            "Transferência entre contas",
+            ("transfer", Some(s.transfer), None),
+            "2026-03-03T12:00:00Z",
+            None,
+        ),
+        (
+            s.transfer_in,
+            s.cash,
+            "in",
+            10_000,
+            "2026-03-03",
+            "Transferência entre contas",
+            ("transfer", Some(s.transfer), None),
+            "2026-03-03T12:00:00Z",
+            None,
+        ),
+        (
+            s.deposit,
+            s.bank,
+            "in",
+            5_000,
+            "2026-03-04",
+            "Depósito",
+            ("manual", None, Some(s.old_income)),
+            "2026-03-04T12:00:00Z",
+            Some("2026-03-04T12:30:00Z"),
+        ),
+        (
+            s.settled,
+            s.bank,
+            "out",
+            4_000_500,
+            "2026-04-05",
+            "Compra de grão em 05/03/2026",
+            ("settlement", Some(s.paid), None),
+            "2026-04-05T13:00:00Z",
+            None,
+        ),
+        (
+            s.undone,
+            s.bank,
+            "out",
+            100_000,
+            "2026-04-06",
+            "Compra de grão em 05/03/2026",
+            ("settlement", Some(s.reversed), None),
+            "2026-04-06T13:00:00Z",
+            Some("2026-04-07T12:00:00Z"),
+        ),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.transactions
+                   (id, company_id, account_id, direction, amount, occurred_on, description,
+                    origin, origin_id, category_id, created_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(account_id)
+            .bind(direction)
+            .bind(amount)
+            .bind(day(occurred_on))
+            .bind(description)
+            .bind(origin.0)
+            .bind(origin.1)
+            .bind(origin.2)
+            .bind(at(created_at))
+            .bind(deleted_at.map(at)),
+        )
+        .await;
+    }
+}
+
+struct ContractSeed {
+    id: Uuid,
+    kind: &'static str,
+    partner_id: Uuid,
+    quantity: i64,
+    pricing: (&'static str, Option<i64>, Option<i64>),
+    payment: (&'static str, Option<i32>, Option<&'static str>),
+    delivery: (&'static str, &'static str),
+    notes: Option<&'static str>,
+    closed_at: Option<&'static str>,
+    created_at: &'static str,
+    deleted_at: Option<&'static str>,
+}
+
+async fn contracts(pool: &PgPool, s: &Ids) {
+    for contract in [
+        ContractSeed {
+            id: s.sale_contract,
+            kind: "sale",
+            partner_id: s.buyer,
+            quantity: 60_000_000,
+            pricing: ("to_be_fixed", None, None),
+            payment: ("on_fixation", Some(0), None),
+            delivery: ("2026-03-01", "2026-06-30"),
+            notes: Some("- entregar em Paranaguá"),
+            closed_at: None,
+            created_at: "2026-03-06T12:00:00Z",
+            deleted_at: None,
+        },
+        ContractSeed {
+            id: s.purchase_contract,
+            kind: "purchase",
+            partner_id: s.producer,
+            quantity: 30_000_000,
+            pricing: ("fixed", Some(12_500), None),
+            payment: ("term", Some(30), None),
+            delivery: ("2026-03-01", "2026-04-30"),
+            notes: None,
+            closed_at: Some("2026-04-01T12:00:00Z"),
+            created_at: "2026-03-06T12:01:00Z",
+            deleted_at: None,
+        },
+        ContractSeed {
+            id: s.removed_contract,
+            kind: "purchase",
+            partner_id: s.producer,
+            quantity: 6_000_500,
+            pricing: ("to_be_fixed", None, Some(150)),
+            payment: ("term", None, Some("2026-07-15")),
+            delivery: ("2026-05-01", "2026-05-31"),
+            notes: None,
+            closed_at: None,
+            created_at: "2026-03-06T12:02:00Z",
+            deleted_at: Some("2026-03-07T12:00:00Z"),
+        },
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.contracts
+                   (id, company_id, kind, partner_id, product_id, harvest_id, quantity, pricing,
+                    price_per_sack, premium, payment_modality, payment_term_days, payment_due_on,
+                    delivery_from, delivery_until, notes, closed_at, created_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+                         $17, $18, $19)",
+            )
+            .bind(contract.id)
+            .bind(s.company)
+            .bind(contract.kind)
+            .bind(contract.partner_id)
+            .bind(s.soy)
+            .bind(s.harvest)
+            .bind(contract.quantity)
+            .bind(contract.pricing.0)
+            .bind(contract.pricing.1)
+            .bind(contract.pricing.2)
+            .bind(contract.payment.0)
+            .bind(contract.payment.1)
+            .bind(contract.payment.2.map(day))
+            .bind(day(contract.delivery.0))
+            .bind(day(contract.delivery.1))
+            .bind(contract.notes)
+            .bind(contract.closed_at.map(at))
+            .bind(at(contract.created_at))
+            .bind(contract.deleted_at.map(at)),
+        )
+        .await;
+    }
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.fixations
+               (id, company_id, contract_id, quantity, price_per_sack, fixed_on, created_at)
+             VALUES ($1, $2, $3, 3000000, 14000, '2026-03-10', $4)",
+        )
+        .bind(s.fixation)
+        .bind(s.company)
+        .bind(s.sale_contract)
+        .bind(at("2026-03-10T12:00:00Z")),
+    )
+    .await;
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.contract_links
+               (id, company_id, sale_contract_id, purchase_contract_id, quantity, created_at)
+             VALUES ($1, $2, $3, $4, 30000000, $5)",
+        )
+        .bind(s.link)
+        .bind(s.company)
+        .bind(s.sale_contract)
+        .bind(s.purchase_contract)
+        .bind(at("2026-03-08T12:00:00Z")),
+    )
+    .await;
+}
+
+async fn board_prices(pool: &PgPool, s: &Ids) {
+    for (id, effective_at, price, created_at) in [
+        (
+            s.lousa,
+            "2026-03-05T11:00:30Z",
+            13_000_i64,
+            "2026-03-05T11:00:31Z",
+        ),
+        (
+            s.later_lousa,
+            "2026-03-05T11:00:45Z",
+            13_100,
+            "2026-03-05T11:00:46Z",
+        ),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.board_prices
+                   (id, company_id, product_id, effective_at, price_per_sack, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6)",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(s.soy)
+            .bind(at(effective_at))
+            .bind(price)
+            .bind(at(created_at)),
+        )
+        .await;
+    }
+}
+
+async fn purchases(pool: &PgPool, s: &Ids) {
+    for (
+        id,
+        quantity,
+        purchased_on,
+        harvest_id,
+        contract_id,
+        status,
+        movement,
+        rejection,
+        created_at,
+    ) in [
+        (
+            s.spot_purchase,
+            30_000_000_i64,
+            "2026-03-05",
+            Some(s.harvest),
+            None,
+            "priced",
+            Some(s.purchase_movement),
+            None,
+            "2026-03-05T12:00:00Z",
+        ),
+        (
+            s.canceled_purchase,
+            6_000_000,
+            "2026-03-07",
+            Some(s.harvest),
+            Some(s.purchase_contract),
+            "canceled",
+            None,
+            Some("insufficient_stock"),
+            "2026-03-07T12:00:00Z",
+        ),
+        (
+            s.pending_purchase,
+            1_000,
+            "2026-03-08",
+            None,
+            None,
+            "pending",
+            None,
+            None,
+            "2026-03-08T12:00:00Z",
+        ),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.purchases
+                   (id, company_id, producer_id, product_id, quantity, purchased_on, harvest_id,
+                    contract_id, status, stock_movement_id, rejection_code, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(s.producer)
+            .bind(s.soy)
+            .bind(quantity)
+            .bind(day(purchased_on))
+            .bind(harvest_id)
+            .bind(contract_id)
+            .bind(status)
+            .bind(movement)
+            .bind(rejection)
+            .bind(at(created_at)),
+        )
+        .await;
+    }
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.purchase_spot_prices (purchase_id, board_price_id, board_price, premium)
+             VALUES ($1, $2, 13000, 150)",
+        )
+        .bind(s.spot_purchase)
+        .bind(s.lousa),
+    )
+    .await;
+    for (purchase_id, quantity, price, board_price_id, value) in [
+        (
+            s.spot_purchase,
+            30_000_000_i64,
+            Some(13_150_i64),
+            Some(s.lousa),
+            Some(6_575_000_i64),
+        ),
+        (
+            s.canceled_purchase,
+            6_000_000,
+            Some(12_500),
+            None,
+            Some(1_250_000),
+        ),
+        (s.pending_purchase, 1_000, None, None, None),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.purchase_items
+                   (purchase_id, line, quantity, price_per_sack, board_price_id, value)
+                 VALUES ($1, 1, $2, $3, $4, $5)",
+            )
+            .bind(purchase_id)
+            .bind(quantity)
+            .bind(price)
+            .bind(board_price_id)
+            .bind(value),
+        )
+        .await;
+    }
+}
+
+async fn sales(pool: &PgPool, s: &Ids) {
+    for (
+        id,
+        movement,
+        ticket_id,
+        buyer_id,
+        quantity,
+        sold_on,
+        occurred_at,
+        harvest_id,
+        price,
+        contract_id,
+        status,
+    ) in [
+        (
+            s.contract_sale,
+            (s.sale_movement, "exit"),
+            Some(s.sale_ticket),
+            Some(s.buyer),
+            6_000_000_i64,
+            "2026-03-11",
+            "2026-03-12T01:30:00Z",
+            Some(s.harvest),
+            None,
+            Some(s.sale_contract),
+            "pending",
+        ),
+        (
+            s.producer_sale,
+            (s.transfer_movement, "transfer"),
+            None,
+            Some(s.producer),
+            600_000,
+            "2026-03-13",
+            "2026-03-13T15:00:00Z",
+            Some(s.harvest),
+            None,
+            None,
+            "priced",
+        ),
+        (
+            s.canceled_sale,
+            (s.exit_movement, "exit"),
+            None,
+            None,
+            1_500,
+            "2026-03-15",
+            "2026-03-15T12:00:00Z",
+            None,
+            Some(13_900_i64),
+            None,
+            "canceled",
+        ),
+    ] {
+        let occurred_at = at(occurred_at);
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.sales
+                   (id, company_id, movement_id, movement_kind, ticket_id, buyer_id, product_id,
+                    quantity, sold_on, occurred_at, harvest_id, price_per_sack, contract_id,
+                    status, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(movement.0)
+            .bind(movement.1)
+            .bind(ticket_id)
+            .bind(buyer_id)
+            .bind(s.soy)
+            .bind(quantity)
+            .bind(day(sold_on))
+            .bind(occurred_at)
+            .bind(harvest_id)
+            .bind(price)
+            .bind(contract_id)
+            .bind(status)
+            .bind(occurred_at + chrono::Duration::minutes(1)),
+        )
+        .await;
+    }
+    for (sale_id, line, quantity, price, fixation_id, board_price_id, value) in [
+        (
+            s.contract_sale,
+            1_i16,
+            3_000_000_i64,
+            Some(14_000_i64),
+            Some(s.fixation),
+            None,
+            Some(700_000_i64),
+        ),
+        (s.contract_sale, 2, 3_000_000, None, None, None, None),
+        (
+            s.producer_sale,
+            1,
+            600_000,
+            Some(14_100),
+            None,
+            Some(s.later_lousa),
+            Some(141_000),
+        ),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.sale_items
+                   (sale_id, line, quantity, price_per_sack, fixation_id, board_price_id, value)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            )
+            .bind(sale_id)
+            .bind(line)
+            .bind(quantity)
+            .bind(price)
+            .bind(fixation_id)
+            .bind(board_price_id)
+            .bind(value),
+        )
+        .await;
+    }
+}
+
+async fn withdrawals(pool: &PgPool, s: &Ids) {
+    for (id, movement_id, ticket_id, quantity, withdrawn_on, harvest_id, status, created_at) in [
+        (
+            s.charged,
+            s.withdrawal_movement,
+            Some(s.withdrawal_ticket),
+            3_000_000_i64,
+            "2026-03-14",
+            Some(s.harvest),
+            "priced",
+            "2026-03-14T12:00:00Z",
+        ),
+        (
+            s.uncharged,
+            s.other_withdrawal_movement,
+            None,
+            600_000,
+            "2026-03-15",
+            None,
+            "pending",
+            "2026-03-15T12:00:00Z",
+        ),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.withdrawals
+                   (id, company_id, movement_id, ticket_id, producer_id, product_id, quantity,
+                    withdrawn_on, harvest_id, status, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(movement_id)
+            .bind(ticket_id)
+            .bind(s.producer)
+            .bind(s.soy)
+            .bind(quantity)
+            .bind(day(withdrawn_on))
+            .bind(harvest_id)
+            .bind(status)
+            .bind(at(created_at)),
+        )
+        .await;
+    }
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.withdrawal_charges (withdrawal_id, fee_per_sack, value)
+             VALUES ($1, 250, 12500)",
+        )
+        .bind(s.charged),
+    )
+    .await;
+}
+
+async fn input_purchases(pool: &PgPool, s: &Ids) {
+    for (id, invoice_number, purchased_on, status, created_at) in [
+        (
+            s.supplies,
+            Some("NF 123"),
+            "2026-03-16",
+            "registered",
+            "2026-03-16T12:00:00Z",
+        ),
+        (
+            s.reverted_supplies,
+            None,
+            "2026-03-17",
+            "reverted",
+            "2026-03-17T12:00:00Z",
+        ),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.input_purchases
+                   (id, company_id, supplier_id, invoice_number, purchased_on, category_id,
+                    status, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(s.supplier)
+            .bind(invoice_number)
+            .bind(day(purchased_on))
+            .bind(s.energy)
+            .bind(status)
+            .bind(at(created_at)),
+        )
+        .await;
+    }
+    for (input_purchase_id, line, product_id, quantity, cost) in [
+        (s.supplies, 1_i16, s.diesel, 2_000_000_i64, 1_200_000_i64),
+        (s.supplies, 2, s.bolt, 40, 49_600),
+        (s.reverted_supplies, 1, s.bolt, 5, 0),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.input_purchase_items
+                   (input_purchase_id, line, product_id, quantity, cost)
+                 VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(input_purchase_id)
+            .bind(line)
+            .bind(product_id)
+            .bind(quantity)
+            .bind(cost),
+        )
+        .await;
+    }
+}
+
+async fn freights(pool: &PgPool, s: &Ids) {
+    for (id, ticket_id, terms, company_pays, informed_value, created_at, deleted_at) in [
+        (
+            s.per_ton,
+            Some(s.sale_ticket),
+            "cif",
+            true,
+            None,
+            "2026-03-12T12:00:00Z",
+            None,
+        ),
+        (
+            s.informed,
+            None,
+            "fob",
+            false,
+            Some(45_000_i64),
+            "2026-03-12T12:05:00Z",
+            Some("2026-03-13T12:00:00Z"),
+        ),
+        (
+            s.fixed,
+            None,
+            "cif",
+            true,
+            None,
+            "2026-03-12T12:10:00Z",
+            None,
+        ),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.freights
+                   (id, company_id, ticket_id, carrier_id, terms, company_pays, informed_value,
+                    created_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(ticket_id)
+            .bind(s.carrier)
+            .bind(terms)
+            .bind(company_pays)
+            .bind(informed_value)
+            .bind(at(created_at))
+            .bind(deleted_at.map(at)),
+        )
+        .await;
+    }
+    for (freight_id, method, rate, measure, value, due_on) in [
+        (
+            s.per_ton,
+            "per_ton",
+            3_000_i64,
+            Some(Decimal::new(18_250, 3)),
+            54_750_i64,
+            "2026-03-20",
+        ),
+        (s.fixed, "fixed", 80_000, None, 80_000, "2026-03-25"),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.freight_payments
+                   (freight_id, method, rate, measure, value, due_on)
+                 VALUES ($1, $2, $3, $4, $5, $6)",
+            )
+            .bind(freight_id)
+            .bind(method)
+            .bind(rate)
+            .bind(measure)
+            .bind(value)
+            .bind(day(due_on)),
+        )
+        .await;
+    }
+}
+
+async fn seed(pool: &PgPool) -> Ids {
+    let s = Ids::new();
+    categories(pool, &s).await;
+    accounts(pool, &s).await;
+    titles(pool, &s).await;
+    transactions(pool, &s).await;
+    contracts(pool, &s).await;
+    board_prices(pool, &s).await;
+    purchases(pool, &s).await;
+    sales(pool, &s).await;
+    withdrawals(pool, &s).await;
+    input_purchases(pool, &s).await;
+    freights(pool, &s).await;
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.settings
+               (company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack)
+             VALUES ($1, 1000, 250)",
+        )
+        .bind(s.company),
+    )
+    .await;
+    s
+}
+
+async fn scenario(pool: &PgPool) -> (Ids, Ids) {
+    migrate(pool).await;
+    let company = seed(pool).await;
+    let other = seed(pool).await;
+    (company, other)
+}
+
+const ACCOUNTS_HEADER: &str = "Id;Nome;Tipo;Código do banco;Agência;Número da conta;Saldo inicial;\
+                               Data do saldo inicial;Criada em;Removida em";
+const TRANSACTIONS_HEADER: &str = "Id;Id da conta;Sentido;Valor;Data;Descrição;Origem;\
+                                   Id da origem;Id da categoria;Criado em;Removido em";
+const CATEGORIES_HEADER: &str = "Id;Nome;Tipo;Categoria do sistema;Criada em;Removida em";
+const TITLES_HEADER: &str = "Id;Tipo;Id do parceiro;Descrição;Id da categoria;Origem;\
+                             Id da origem;Criado em;Removido em";
+const INSTALLMENTS_HEADER: &str = "Id do título;Número;Vencimento;Valor;Valor baixado";
+const SETTLEMENTS_HEADER: &str = "Id;Id do título;Número da parcela;Id da conta;Valor;\
+                                  Juros e multa;Desconto;Data da baixa;Criada em;Estornada em";
+const CONTRACTS_HEADER: &str = "Id;Tipo;Id do parceiro;Id do produto;Id da safra;\
+                                Quantidade (kg);Tipo de preço;Preço por saca;Adicional por saca;\
+                                Modalidade de pagamento;Prazo (dias);Data de pagamento;\
+                                Entrega de;Entrega até;Observações;Encerrado em;Criado em;\
+                                Removido em";
+const FIXATIONS_HEADER: &str =
+    "Id;Id do contrato;Quantidade (kg);Preço por saca;Data da fixação;Criada em";
+const LINKS_HEADER: &str =
+    "Id;Id do contrato de venda;Id do contrato de compra;Quantidade (kg);Criada em";
+const PURCHASES_HEADER: &str = "Id;Id do produtor;Id do produto;Quantidade (kg);Data da compra;\
+                                Id da safra;Id da lousa;Preço da lousa por saca;\
+                                Adicional por saca;Id do contrato;Situação;\
+                                Id do movimento do estoque;Motivo da recusa;Criada em";
+const PURCHASE_ITEMS_HEADER: &str =
+    "Id da compra;Linha;Quantidade (kg);Preço por saca;Id da lousa;Valor";
+const SALES_HEADER: &str = "Id;Id do movimento;Tipo do movimento;Id do ticket;Id do comprador;\
+                            Id do produto;Quantidade (kg);Data da venda;Aconteceu em;\
+                            Id da safra;Preço por saca;Id do contrato;Situação;Criada em";
+const SALE_ITEMS_HEADER: &str =
+    "Id da venda;Linha;Quantidade (kg);Preço por saca;Id da fixação;Id da lousa;Valor";
+const WITHDRAWALS_HEADER: &str = "Id;Id do movimento;Id do ticket;Id do produtor;\
+                                  Id do produto;Quantidade (kg);Data da retirada;Id da safra;\
+                                  Taxa por saca;Valor da taxa;Situação;Criada em";
+const INPUT_PURCHASES_HEADER: &str =
+    "Id;Id do fornecedor;Nota;Data da compra;Id da categoria;Situação;Criada em";
+const INPUT_PURCHASE_ITEMS_HEADER: &str =
+    "Id da compra de insumos;Linha;Id do produto;Quantidade (g, mL ou un);Custo";
+const BOARD_PRICES_HEADER: &str = "Id;Id do produto;Vale desde;Preço por saca;Criada em";
+const FREIGHTS_HEADER: &str = "Id;Id do ticket;Id da transportadora;Condição do frete;\
+                               A companhia paga;Forma de cobrança;Tarifa;Medida;\
+                               Valor do frete;Vencimento;Valor informado pela transportadora;\
+                               Criado em;Removido em";
+const SETTINGS_HEADER: &str = "Id da companhia;Acréscimo na compra para retirada (por saca);\
+                               Taxa de secagem e limpeza (por saca)";
+
+fn headers() -> [(&'static str, &'static str); 19] {
+    [
+        ("financeiro/contas.csv", ACCOUNTS_HEADER),
+        ("financeiro/lancamentos.csv", TRANSACTIONS_HEADER),
+        ("financeiro/categorias.csv", CATEGORIES_HEADER),
+        ("financeiro/titulos.csv", TITLES_HEADER),
+        ("financeiro/parcelas.csv", INSTALLMENTS_HEADER),
+        ("financeiro/baixas.csv", SETTLEMENTS_HEADER),
+        ("financeiro/contratos.csv", CONTRACTS_HEADER),
+        ("financeiro/fixacoes.csv", FIXATIONS_HEADER),
+        ("financeiro/ligacoes_entre_contratos.csv", LINKS_HEADER),
+        ("financeiro/compras.csv", PURCHASES_HEADER),
+        ("financeiro/itens_das_compras.csv", PURCHASE_ITEMS_HEADER),
+        ("financeiro/vendas.csv", SALES_HEADER),
+        ("financeiro/itens_das_vendas.csv", SALE_ITEMS_HEADER),
+        ("financeiro/retiradas.csv", WITHDRAWALS_HEADER),
+        ("financeiro/compras_de_insumos.csv", INPUT_PURCHASES_HEADER),
+        (
+            "financeiro/itens_das_compras_de_insumos.csv",
+            INPUT_PURCHASE_ITEMS_HEADER,
+        ),
+        ("financeiro/lousas.csv", BOARD_PRICES_HEADER),
+        ("financeiro/fretes.csv", FREIGHTS_HEADER),
+        ("financeiro/configuracoes.csv", SETTINGS_HEADER),
+    ]
+}
+
+fn with_header(header: &str, rows: Vec<String>) -> String {
+    let mut lines = vec![header.to_string()];
+    lines.extend(rows);
+    csv(&lines)
+}
+
+fn expected(s: &Ids) -> Vec<(String, String)> {
+    let rows: [Vec<String>; 19] = [
+        vec![
+            format!(
+                "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
+                 01/03/2026 09:10;",
+                s.bank
+            ),
+            format!(
+                "{};Caixa da balança;Caixa;;;;-50,50;01/03/2026;01/03/2026 09:11;\
+                 20/03/2026 10:00",
+                s.cash
+            ),
+        ],
+        vec![
+            format!(
+                "{};{};Saída;250,00;02/03/2026;\"Conta de luz; \"\"março\"\"\";Manual;;{};\
+                 02/03/2026 09:00;",
+                s.light, s.bank, s.energy
+            ),
+            format!(
+                "{};{};Saída;100,00;03/03/2026;Transferência entre contas;Transferência;{};;\
+                 03/03/2026 09:00;",
+                s.transfer_out, s.bank, s.transfer
+            ),
+            format!(
+                "{};{};Entrada;100,00;03/03/2026;Transferência entre contas;Transferência;{};;\
+                 03/03/2026 09:00;",
+                s.transfer_in, s.cash, s.transfer
+            ),
+            format!(
+                "{};{};Entrada;50,00;04/03/2026;Depósito;Manual;;{};04/03/2026 09:00;\
+                 04/03/2026 09:30",
+                s.deposit, s.bank, s.old_income
+            ),
+            format!(
+                "{};{};Saída;40005,00;05/04/2026;Compra de grão em 05/03/2026;Baixa;{};;\
+                 05/04/2026 10:00;",
+                s.settled, s.bank, s.paid
+            ),
+            format!(
+                "{};{};Saída;1000,00;06/04/2026;Compra de grão em 05/03/2026;Baixa;{};;\
+                 06/04/2026 10:00;07/04/2026 09:00",
+                s.undone, s.bank, s.reversed
+            ),
+        ],
+        vec![
+            format!(
+                "{};Compra de soja;Despesa;Compra de grão;01/03/2026 09:00;",
+                s.grain_purchase
+            ),
+            format!(
+                "{};Venda de grão;Receita;Venda de grão;01/03/2026 09:01;",
+                s.grain_sale
+            ),
+            format!(
+                "{};Taxa de secagem e limpeza;Receita;Taxa de secagem e limpeza;\
+                 01/03/2026 09:02;",
+                s.fee
+            ),
+            format!("{};Frete;Despesa;Frete;01/03/2026 09:03;", s.freight),
+            format!("{};Energia;Despesa;;01/03/2026 09:04;", s.energy),
+            format!(
+                "{};'=Receitas antigas;Receita;;01/03/2026 09:05;02/03/2026 12:30",
+                s.old_income
+            ),
+        ],
+        vec![
+            format!(
+                "{};A pagar;{};Compra de grão em 05/03/2026;{};Compra de grão;{};05/03/2026 09:00;",
+                s.payable, s.producer, s.grain_purchase, s.spot_purchase
+            ),
+            format!(
+                "{};A pagar;{};Energia de março;{};Manual;;06/03/2026 09:00;06/03/2026 10:00",
+                s.manual, s.supplier, s.energy
+            ),
+            format!(
+                "{};A receber;{};Taxa de secagem e limpeza;{};Retirada;{};14/03/2026 09:00;",
+                s.receivable, s.producer, s.fee, s.charged
+            ),
+        ],
+        vec![
+            format!("{};1;05/04/2026;40000,00;40000,00", s.payable),
+            format!("{};2;05/05/2026;25750,00;0,00", s.payable),
+            format!("{};1;31/03/2026;350,00;0,00", s.manual),
+            format!("{};1;14/03/2026;125,00;0,00", s.receivable),
+        ],
+        vec![
+            format!(
+                "{};{};1;{};40000,00;10,00;5,00;05/04/2026;05/04/2026 10:00;",
+                s.paid, s.payable, s.bank
+            ),
+            format!(
+                "{};{};2;{};1000,00;0,00;0,00;06/04/2026;06/04/2026 10:00;07/04/2026 09:00",
+                s.reversed, s.payable, s.bank
+            ),
+        ],
+        vec![
+            format!(
+                "{};Venda;{};{};{};60000;A fixar;;;Por fixação;0;;01/03/2026;30/06/2026;\
+                 '- entregar em Paranaguá;;06/03/2026 09:00;",
+                s.sale_contract, s.buyer, s.soy, s.harvest
+            ),
+            format!(
+                "{};Compra;{};{};{};30000;Preço fixo;125,00;;A prazo;30;;01/03/2026;30/04/2026;;\
+                 01/04/2026 09:00;06/03/2026 09:01;",
+                s.purchase_contract, s.producer, s.soy, s.harvest
+            ),
+            format!(
+                "{};Compra;{};{};{};6000,5;A fixar;;1,50;A prazo;;15/07/2026;01/05/2026;\
+                 31/05/2026;;;06/03/2026 09:02;07/03/2026 09:00",
+                s.removed_contract, s.producer, s.soy, s.harvest
+            ),
+        ],
+        vec![format!(
+            "{};{};3000;140,00;10/03/2026;10/03/2026 09:00",
+            s.fixation, s.sale_contract
+        )],
+        vec![format!(
+            "{};{};{};30000;08/03/2026 09:00",
+            s.link, s.sale_contract, s.purchase_contract
+        )],
+        vec![
+            format!(
+                "{};{};{};30000;05/03/2026;{};{};130,00;1,50;;Precificada;{};;05/03/2026 09:00",
+                s.spot_purchase, s.producer, s.soy, s.harvest, s.lousa, s.purchase_movement
+            ),
+            format!(
+                "{};{};{};6000;07/03/2026;{};;;;{};Cancelada;;\
+                 O produtor não tinha mais essa quantidade no estoque.;07/03/2026 09:00",
+                s.canceled_purchase, s.producer, s.soy, s.harvest, s.purchase_contract
+            ),
+            format!(
+                "{};{};{};1;08/03/2026;;;;;;Sem preço;;;08/03/2026 09:00",
+                s.pending_purchase, s.producer, s.soy
+            ),
+        ],
+        vec![
+            format!("{};1;30000;131,50;{};65750,00", s.spot_purchase, s.lousa),
+            format!("{};1;6000;125,00;;12500,00", s.canceled_purchase),
+            format!("{};1;1;;;", s.pending_purchase),
+        ],
+        vec![
+            format!(
+                "{};{};Saída;{};{};{};6000;11/03/2026;11/03/2026 22:30:00;{};;{};Pendente;\
+                 11/03/2026 22:31",
+                s.contract_sale,
+                s.sale_movement,
+                s.sale_ticket,
+                s.buyer,
+                s.soy,
+                s.harvest,
+                s.sale_contract
+            ),
+            format!(
+                "{};{};Transferência;;{};{};600;13/03/2026;13/03/2026 12:00:00;{};;;Precificada;\
+                 13/03/2026 12:01",
+                s.producer_sale, s.transfer_movement, s.producer, s.soy, s.harvest
+            ),
+            format!(
+                "{};{};Saída;;;{};1,5;15/03/2026;15/03/2026 09:00:00;;139,00;;Cancelada;\
+                 15/03/2026 09:01",
+                s.canceled_sale, s.exit_movement, s.soy
+            ),
+        ],
+        vec![
+            format!("{};1;3000;140,00;{};;7000,00", s.contract_sale, s.fixation),
+            format!("{};2;3000;;;;", s.contract_sale),
+            format!(
+                "{};1;600;141,00;;{};1410,00",
+                s.producer_sale, s.later_lousa
+            ),
+        ],
+        vec![
+            format!(
+                "{};{};{};{};{};3000;14/03/2026;{};2,50;125,00;Taxa definida;14/03/2026 09:00",
+                s.charged, s.withdrawal_movement, s.withdrawal_ticket, s.producer, s.soy, s.harvest
+            ),
+            format!(
+                "{};{};;{};{};600;15/03/2026;;;;Sem taxa;15/03/2026 09:00",
+                s.uncharged, s.other_withdrawal_movement, s.producer, s.soy
+            ),
+        ],
+        vec![
+            format!(
+                "{};{};NF 123;16/03/2026;{};Registrada;16/03/2026 09:00",
+                s.supplies, s.supplier, s.energy
+            ),
+            format!(
+                "{};{};;17/03/2026;{};Desfeita;17/03/2026 09:00",
+                s.reverted_supplies, s.supplier, s.energy
+            ),
+        ],
+        vec![
+            format!("{};1;{};2000000;12000,00", s.supplies, s.diesel),
+            format!("{};2;{};40;496,00", s.supplies, s.bolt),
+            format!("{};1;{};5;0,00", s.reverted_supplies, s.bolt),
+        ],
+        vec![
+            format!(
+                "{};{};05/03/2026 08:00:30;130,00;05/03/2026 08:00",
+                s.lousa, s.soy
+            ),
+            format!(
+                "{};{};05/03/2026 08:00:45;131,00;05/03/2026 08:00",
+                s.later_lousa, s.soy
+            ),
+        ],
+        vec![
+            format!(
+                "{};{};{};CIF;Sim;Por tonelada;30,00;18,25;547,50;20/03/2026;;\
+                 12/03/2026 09:00;",
+                s.per_ton, s.sale_ticket, s.carrier
+            ),
+            format!(
+                "{};;{};FOB;Não;;;;;;450,00;12/03/2026 09:05;13/03/2026 09:00",
+                s.informed, s.carrier
+            ),
+            format!(
+                "{};;{};CIF;Sim;Valor fixo;800,00;;800,00;25/03/2026;;12/03/2026 09:10;",
+                s.fixed, s.carrier
+            ),
+        ],
+        vec![format!("{};10,00;2,50", s.company)],
+    ];
+    headers()
+        .into_iter()
+        .zip(rows)
+        .map(|((path, header), rows)| (path.to_string(), with_header(header, rows)))
+        .collect()
+}
+
+fn expected_file(s: &Ids, path: &str) -> String {
+    expected(s)
+        .into_iter()
+        .find(|(name, _)| name == path)
+        .unwrap()
+        .1
+}
+
+async fn assert_files(pool: &PgPool, s: &Ids, paths: &[&str]) {
+    let files = export_company(pool, s.company).await.unwrap();
+    for path in paths {
+        assert_eq!(file(&files, path), expected_file(s, path), "{path}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_accounts_with_their_bank_details_and_the_removed_ones(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(&pool, &company, &["financeiro/contas.csv"]).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_transactions_with_a_transfer_between_accounts_and_the_settlements_ones(
+    pool: PgPool,
+) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(&pool, &company, &["financeiro/lancamentos.csv"]).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_categories_with_the_system_ones_and_the_removed_ones(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(&pool, &company, &["financeiro/categorias.csv"]).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_titles_with_their_installments_and_settlements(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(
+        &pool,
+        &company,
+        &[
+            "financeiro/titulos.csv",
+            "financeiro/parcelas.csv",
+            "financeiro/baixas.csv",
+        ],
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_contracts_with_their_fixations_and_links(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(
+        &pool,
+        &company,
+        &[
+            "financeiro/contratos.csv",
+            "financeiro/fixacoes.csv",
+            "financeiro/ligacoes_entre_contratos.csv",
+        ],
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_purchases_with_their_spot_price_items_and_refusal(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(
+        &pool,
+        &company,
+        &["financeiro/compras.csv", "financeiro/itens_das_compras.csv"],
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_sales_with_their_items(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(
+        &pool,
+        &company,
+        &["financeiro/vendas.csv", "financeiro/itens_das_vendas.csv"],
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_withdrawals_with_their_fee(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(&pool, &company, &["financeiro/retiradas.csv"]).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_input_purchases_with_their_items_in_the_smallest_unit(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(
+        &pool,
+        &company,
+        &[
+            "financeiro/compras_de_insumos.csv",
+            "financeiro/itens_das_compras_de_insumos.csv",
+        ],
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_board_prices_to_the_second_they_take_effect(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(&pool, &company, &["financeiro/lousas.csv"]).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_freights_with_their_payment_and_the_removed_ones(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(&pool, &company, &["financeiro/fretes.csv"]).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_settings(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(&pool, &company, &["financeiro/configuracoes.csv"]).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_every_file_in_order_with_only_the_company_data(pool: PgPool) {
+    let (company, other) = scenario(&pool).await;
+
+    let own = contents(export_company(&pool, company.company).await.unwrap());
+    let theirs = contents(export_company(&pool, other.company).await.unwrap());
+
+    assert_eq!(own, expected(&company));
+    assert_eq!(theirs, expected(&other));
+    for id in other.all() {
+        let id = id.to_string();
+        assert!(own.iter().all(|(_, text)| !text.contains(&id)), "{id}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_company_without_finance_data_gets_its_header_only_files_and_the_default_settings(
+    pool: PgPool,
+) {
+    scenario(&pool).await;
+    let company = Uuid::now_v7();
+
+    let files = contents(export_company(&pool, company).await.unwrap());
+
+    assert_eq!(
+        files,
+        headers()
+            .map(|(path, header)| {
+                let mut lines = vec![header.to_string()];
+                if path == "financeiro/configuracoes.csv" {
+                    lines.push(format!("{company};10,00;"));
+                }
+                (path.to_string(), csv(&lines))
+            })
+            .to_vec()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_company_that_never_saved_its_settings_exports_what_get_answers(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+    sqlx::query("DELETE FROM finance.settings WHERE company_id = $1")
+        .bind(company.company)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let answered =
+        SettingsRepository::get(&PgSettingsRepository::new(pool.clone()), company.company)
+            .await
+            .unwrap();
+
+    let files = export_company(&pool, company.company).await.unwrap();
+
+    assert_eq!(
+        (
+            answered.withdrawal_markup_per_sack(),
+            answered.drying_cleaning_fee_per_sack()
+        ),
+        (1_000, None)
+    );
+    assert_eq!(
+        file(&files, "financeiro/configuracoes.csv"),
+        with_header(SETTINGS_HEADER, vec![format!("{};10,00;", company.company)])
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_many_transactions_across_pages_once_each_in_id_order(pool: PgPool) {
+    let (company, other) = scenario(&pool).await;
+    let rows = 2_500;
+    for s in [&company, &other] {
+        sqlx::query(
+            "INSERT INTO finance.transactions
+               (id, company_id, account_id, direction, amount, occurred_on, description, origin,
+                category_id, created_at)
+             SELECT gen_random_uuid(), $1, $2, 'out', n, '2026-04-10', 'Tarifa ' || n, 'manual',
+                    $3, '2026-04-10T12:00:00Z'
+             FROM generate_series(1, $4::int) AS n",
+        )
+        .bind(s.company)
+        .bind(s.bank)
+        .bind(s.energy)
+        .bind(rows)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let stored: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM finance.transactions WHERE company_id = $1 ORDER BY id")
+            .bind(company.company)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+
+    let files = export_company(&pool, company.company).await.unwrap();
+
+    let ids = first_column(&file(&files, "financeiro/lancamentos.csv"));
+    assert_eq!(ids.len(), 6 + rows as usize);
+    assert_eq!(ids, stored.iter().map(Uuid::to_string).collect::<Vec<_>>());
+    let again = export_company(&pool, company.company).await.unwrap();
+    assert_eq!(
+        file(&again, "financeiro/lancamentos.csv"),
+        file(&files, "financeiro/lancamentos.csv")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn reads_every_file_from_one_snapshot_even_while_the_finance_changes(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+    let before = contents(export_company(&pool, company.company).await.unwrap());
+    let mut writer = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE finance.settings IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    let export = tokio::spawn({
+        let pool = pool.clone();
+        let company = company.company;
+        async move { export_company(&pool, company).await }
+    });
+
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (
+                   SELECT 1 FROM pg_locks
+                   WHERE NOT granted AND relation = 'finance.settings'::regclass)",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if waiting {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    sqlx::query("UPDATE finance.accounts SET name = 'Outro nome' WHERE company_id = $1")
+        .bind(company.company)
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE finance.settings SET withdrawal_markup_per_sack = 1 WHERE company_id = $1")
+        .bind(company.company)
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    writer.commit().await.unwrap();
+
+    let files = contents(export.await.unwrap().unwrap());
+
+    assert_eq!(files, before);
+    let current = contents(export_company(&pool, company.company).await.unwrap());
+    assert_ne!(current, before);
+}
+
+mod paging;
+mod values;

@@ -1,0 +1,296 @@
+use std::borrow::Cow;
+
+use shared_kernel::value_objects::MovementKind;
+
+use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::freight_method::FreightMethod;
+use crate::enterprise::value_objects::freight_terms::FreightTerms;
+use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
+use crate::enterprise::value_objects::payment_modality::PaymentModality;
+use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOriginKind;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+
+const CANCELED: &str = "Cancelada";
+const UNDONE: &str = "Desfeita";
+const PRICED: &str = "Precificada";
+
+pub fn account_kind(kind: AccountKind) -> &'static str {
+    match kind {
+        AccountKind::Bank => "Banco",
+        AccountKind::Cash => "Caixa",
+    }
+}
+
+pub fn direction(direction: CashDirection) -> &'static str {
+    match direction {
+        CashDirection::In => "Entrada",
+        CashDirection::Out => "Saída",
+    }
+}
+
+pub fn transaction_origin(origin: TransactionOrigin) -> &'static str {
+    match origin {
+        TransactionOrigin::Manual(_) => "Manual",
+        TransactionOrigin::Settlement(_) => "Baixa",
+        TransactionOrigin::Transfer(_) => "Transferência",
+    }
+}
+
+pub fn category_kind(kind: CategoryKind) -> &'static str {
+    match kind {
+        CategoryKind::Expense => "Despesa",
+        CategoryKind::Income => "Receita",
+    }
+}
+
+pub fn title_kind(kind: TitleKind) -> &'static str {
+    match kind {
+        TitleKind::Payable => "A pagar",
+        TitleKind::Receivable => "A receber",
+    }
+}
+
+pub fn title_origin(origin: TitleOriginKind) -> &'static str {
+    match origin {
+        TitleOriginKind::Manual => "Manual",
+        TitleOriginKind::Purchase => "Compra de grão",
+        TitleOriginKind::Sale => "Venda",
+        TitleOriginKind::Fixation => "Fixação",
+        TitleOriginKind::Withdrawal => "Retirada",
+        TitleOriginKind::Freight => "Frete",
+        TitleOriginKind::InputPurchase => "Compra de insumos",
+    }
+}
+
+pub fn contract_kind(kind: ContractKind) -> &'static str {
+    match kind {
+        ContractKind::Purchase => "Compra",
+        ContractKind::Sale => "Venda",
+    }
+}
+
+pub fn pricing(pricing: Pricing) -> &'static str {
+    match pricing {
+        Pricing::Fixed(_) => "Preço fixo",
+        Pricing::ToBeFixed => "A fixar",
+    }
+}
+
+pub fn payment_modality(modality: PaymentModality) -> &'static str {
+    match modality {
+        PaymentModality::Term => "A prazo",
+        PaymentModality::OnFixation => "Por fixação",
+        PaymentModality::OnDelivery => "Sobre rodas",
+    }
+}
+
+pub fn purchase_status(status: CommercialStatus) -> &'static str {
+    match status {
+        CommercialStatus::Pending => "Sem preço",
+        CommercialStatus::Priced => PRICED,
+        CommercialStatus::Canceled => CANCELED,
+        CommercialStatus::Reverted => UNDONE,
+    }
+}
+
+pub fn sale_status(status: CommercialStatus) -> &'static str {
+    match status {
+        CommercialStatus::Pending => "Pendente",
+        CommercialStatus::Priced => PRICED,
+        CommercialStatus::Canceled => CANCELED,
+        CommercialStatus::Reverted => UNDONE,
+    }
+}
+
+pub fn withdrawal_status(status: CommercialStatus) -> &'static str {
+    match status {
+        CommercialStatus::Pending => "Sem taxa",
+        CommercialStatus::Priced => "Taxa definida",
+        CommercialStatus::Canceled => "Não cobrada",
+        CommercialStatus::Reverted => UNDONE,
+    }
+}
+
+pub fn input_purchase_status(status: InputPurchaseStatus) -> &'static str {
+    match status {
+        InputPurchaseStatus::Registered => "Registrada",
+        InputPurchaseStatus::Canceled => CANCELED,
+        InputPurchaseStatus::Reverted => UNDONE,
+    }
+}
+
+pub fn movement_kind(kind: MovementKind) -> &'static str {
+    match kind {
+        MovementKind::Entry => "Entrada",
+        MovementKind::Exit => "Saída",
+        MovementKind::Transfer => "Transferência",
+        MovementKind::Adjustment => "Ajuste",
+        MovementKind::Loss => "Perda",
+        MovementKind::Reversal => "Estorno",
+    }
+}
+
+pub fn freight_terms(terms: FreightTerms) -> &'static str {
+    match terms {
+        FreightTerms::Cif => "CIF",
+        FreightTerms::Fob => "FOB",
+    }
+}
+
+pub fn freight_method(method: FreightMethod) -> &'static str {
+    match method {
+        FreightMethod::PerKm => "Por km",
+        FreightMethod::PerTon => "Por tonelada",
+        FreightMethod::PerHour => "Por hora",
+        FreightMethod::Fixed => "Valor fixo",
+    }
+}
+
+pub fn rejection(code: &str) -> Cow<'static, str> {
+    Cow::Borrowed(match code {
+        "insufficient_stock" => "O produtor não tinha mais essa quantidade no estoque.",
+        "product_not_found" => "O produto não existe mais no estoque.",
+        "owner_not_found" => "O produtor não existe mais no sistema.",
+        "harvest_not_found" => "A safra não existe mais, ou não é a do produto.",
+        "invalid" => "A quantidade da compra é inválida.",
+        other => return Cow::Owned(format!("O estoque recusou a compra. Código: {other}")),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn words<T: Copy>(all: &[T], label: fn(T) -> &'static str) -> Vec<&'static str> {
+        all.iter().copied().map(label).collect()
+    }
+
+    #[test]
+    fn names_the_accounts_directions_and_categories_as_the_screens_do() {
+        assert_eq!(words(AccountKind::ALL, account_kind), ["Banco", "Caixa"]);
+        assert_eq!(words(CashDirection::ALL, direction), ["Entrada", "Saída"]);
+        assert_eq!(
+            words(CategoryKind::ALL, category_kind),
+            ["Despesa", "Receita"]
+        );
+    }
+
+    #[test]
+    fn names_each_transaction_origin_as_the_statement_does() {
+        let id = Uuid::now_v7();
+        assert_eq!(
+            [
+                TransactionOrigin::Manual(id),
+                TransactionOrigin::Settlement(id),
+                TransactionOrigin::Transfer(id),
+            ]
+            .map(transaction_origin),
+            ["Manual", "Baixa", "Transferência"]
+        );
+    }
+
+    #[test]
+    fn names_each_title_kind_and_origin_as_users_read_them() {
+        assert_eq!(words(TitleKind::ALL, title_kind), ["A pagar", "A receber"]);
+        assert_eq!(
+            words(TitleOriginKind::ALL, title_origin),
+            [
+                "Manual",
+                "Compra de grão",
+                "Venda",
+                "Fixação",
+                "Retirada",
+                "Frete",
+                "Compra de insumos"
+            ]
+        );
+    }
+
+    #[test]
+    fn names_the_terms_of_a_contract_as_its_form_does() {
+        assert_eq!(words(ContractKind::ALL, contract_kind), ["Compra", "Venda"]);
+        assert_eq!(
+            [Pricing::Fixed(6_000), Pricing::ToBeFixed].map(pricing),
+            ["Preço fixo", "A fixar"]
+        );
+        assert_eq!(
+            words(PaymentModality::ALL, payment_modality),
+            ["A prazo", "Por fixação", "Sobre rodas"]
+        );
+    }
+
+    #[test]
+    fn names_the_status_of_each_operation_with_its_own_words() {
+        assert_eq!(
+            words(CommercialStatus::ALL, purchase_status),
+            ["Sem preço", "Precificada", "Cancelada", "Desfeita"]
+        );
+        assert_eq!(
+            words(CommercialStatus::ALL, sale_status),
+            ["Pendente", "Precificada", "Cancelada", "Desfeita"]
+        );
+        assert_eq!(
+            words(CommercialStatus::ALL, withdrawal_status),
+            ["Sem taxa", "Taxa definida", "Não cobrada", "Desfeita"]
+        );
+        assert_eq!(
+            words(InputPurchaseStatus::ALL, input_purchase_status),
+            ["Registrada", "Cancelada", "Desfeita"]
+        );
+    }
+
+    #[test]
+    fn names_each_movement_kind_as_the_stock_does() {
+        assert_eq!(
+            words(MovementKind::ALL, movement_kind),
+            [
+                "Entrada",
+                "Saída",
+                "Transferência",
+                "Ajuste",
+                "Perda",
+                "Estorno"
+            ]
+        );
+    }
+
+    #[test]
+    fn names_the_freight_terms_and_methods_as_its_form_does() {
+        assert_eq!(words(FreightTerms::ALL, freight_terms), ["CIF", "FOB"]);
+        assert_eq!(
+            words(FreightMethod::ALL, freight_method),
+            ["Por km", "Por tonelada", "Por hora", "Valor fixo"]
+        );
+    }
+
+    #[test]
+    fn explains_each_refusal_of_the_stock_and_keeps_an_unknown_code() {
+        assert_eq!(
+            [
+                "insufficient_stock",
+                "product_not_found",
+                "owner_not_found",
+                "harvest_not_found",
+                "invalid",
+                "stock_closed",
+            ]
+            .map(rejection),
+            [
+                "O produtor não tinha mais essa quantidade no estoque.",
+                "O produto não existe mais no estoque.",
+                "O produtor não existe mais no sistema.",
+                "A safra não existe mais, ou não é a do produto.",
+                "A quantidade da compra é inválida.",
+                "O estoque recusou a compra. Código: stock_closed",
+            ]
+        );
+    }
+}

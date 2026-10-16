@@ -15,6 +15,7 @@ pub use application::queries::sale::{
     SaleSummary, SaleSummaryFreight, SaleSummaryInstallment, SaleSummaryItem,
 };
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
+pub use infra::database::export::export_company;
 pub use infra::database::queries::{find_operation_ids, find_sales};
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
