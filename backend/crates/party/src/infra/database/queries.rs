@@ -173,6 +173,21 @@ pub async fn find_companies(
         .collect()
 }
 
+pub async fn find_company_document(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Option<Document>, RepositoryError> {
+    let document: Option<String> =
+        sqlx::query_scalar("SELECT document FROM party.companies WHERE id = $1")
+            .bind(company_id)
+            .fetch_optional(pool)
+            .await?;
+
+    document
+        .map(|value| Document::new(&value).map_err(corrupt))
+        .transpose()
+}
+
 pub async fn find_user_by_contact(
     pool: &PgPool,
     contact: &Contact,
@@ -210,6 +225,34 @@ pub async fn find_user_contacts(
          WHERE id = ANY($1) AND deleted_at IS NULL",
     )
     .bind(ids)
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|(user_id, name, email, phone)| {
+            Ok(UserContact {
+                user_id,
+                name,
+                email: Email::new(&email).map_err(corrupt)?,
+                phone: Phone::new(&phone).map_err(corrupt)?,
+            })
+        })
+        .collect()
+}
+
+pub async fn find_owner_contacts(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<UserContact>, RepositoryError> {
+    let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(
+        "SELECT u.id, u.name, u.email, u.phone
+         FROM party.members m
+         JOIN party.users u ON u.id = m.user_id
+         WHERE m.company_id = $1 AND m.role = 'owner'
+           AND m.deleted_at IS NULL AND u.deleted_at IS NULL
+         ORDER BY m.created_at, m.id",
+    )
+    .bind(company_id)
     .fetch_all(pool)
     .await?;
 
@@ -484,5 +527,180 @@ mod tests {
             }]
         );
         assert!(elsewhere.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_company_document_finds_a_removed_company_but_not_a_purged_one(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let active = find_company_document(&pool, f.company.id()).await.unwrap();
+        let mut company = repository
+            .find_by_id(f.company.id())
+            .await
+            .unwrap()
+            .unwrap();
+        company.remove();
+        repository
+            .save(&company, &action(company.id()), &[])
+            .await
+            .unwrap();
+        let removed = find_company_document(&pool, f.company.id()).await.unwrap();
+        let stored = repository.find_any(f.company.id()).await.unwrap().unwrap();
+        repository
+            .purge(
+                &stored,
+                &action(company.id()),
+                &[],
+                &shared_kernel::events::InboxEntry {
+                    event_id: Uuid::now_v7(),
+                    subscriber: "party.test",
+                },
+            )
+            .await
+            .unwrap();
+
+        let purged = find_company_document(&pool, f.company.id()).await.unwrap();
+        let unknown = find_company_document(&pool, Uuid::now_v7()).await.unwrap();
+
+        assert_eq!(active.as_ref(), Some(f.company.document()));
+        assert_eq!(removed.as_ref(), Some(f.company.document()));
+        assert_eq!(purged, None);
+        assert_eq!(unknown, None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_owner_contacts_gives_the_owners_of_a_company_even_removed(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut company = repository
+            .find_by_id(f.company.id())
+            .await
+            .unwrap()
+            .unwrap();
+        company.remove();
+        repository
+            .save(&company, &action(company.id()), &[])
+            .await
+            .unwrap();
+
+        let owners = find_owner_contacts(&pool, f.company.id()).await.unwrap();
+        let elsewhere = find_owner_contacts(&pool, Uuid::now_v7()).await.unwrap();
+
+        assert_eq!(
+            owners,
+            [UserContact {
+                user_id: f.owner.id(),
+                name: "Bruno".to_string(),
+                email: f.owner.email().clone(),
+                phone: f.owner.phone().clone(),
+            }]
+        );
+        assert!(elsewhere.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_owner_contacts_gives_only_the_active_owners_of_users_not_removed(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let users = PgUserRepository::new(pool.clone());
+        let carla = crate::application::usecases::fixtures::confirmed_user(
+            "Carla",
+            "carla@example.com",
+            "+5514977777777",
+            "12345678909",
+        );
+        let dora = crate::application::usecases::fixtures::confirmed_user(
+            "Dora",
+            "dora@example.com",
+            "+5514955555555",
+            "39053344705",
+        );
+        let eva = crate::application::usecases::fixtures::confirmed_user(
+            "Eva",
+            "eva@example.com",
+            "+5514944444444",
+            "98765432100",
+        );
+        for user in [&carla, &dora, &eva] {
+            users.register(user, &action(user.id()), &[]).await.unwrap();
+        }
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut company = repository
+            .find_by_id(f.company.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let left = company
+            .add_member(carla.id(), Role::Owner, BTreeSet::new())
+            .unwrap()
+            .id();
+        company.remove_member(left).unwrap();
+        company
+            .add_member(dora.id(), Role::Owner, BTreeSet::new())
+            .unwrap();
+        company
+            .add_member(eva.id(), Role::Owner, BTreeSet::new())
+            .unwrap();
+        repository
+            .save(&company, &action(company.id()), &[])
+            .await
+            .unwrap();
+        sqlx::query("UPDATE party.users SET deleted_at = now() WHERE id = $1")
+            .bind(dora.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let elsewhere = Company::new(
+            "Fazenda",
+            shared_kernel::value_objects::Document::new("11444777000161").unwrap(),
+            CompanyKind::Farm,
+            f.ana.id(),
+        )
+        .unwrap();
+        repository
+            .register(&elsewhere, &action(elsewhere.id()))
+            .await
+            .unwrap();
+
+        let owners = find_owner_contacts(&pool, f.company.id()).await.unwrap();
+        let others = find_owner_contacts(&pool, elsewhere.id()).await.unwrap();
+
+        assert_eq!(
+            owners.iter().map(|owner| owner.user_id).collect::<Vec<_>>(),
+            [f.owner.id(), eva.id()]
+        );
+        assert_eq!(owners[1].name, "Eva");
+        assert_eq!(owners[1].email.as_str(), "eva@example.com");
+        assert_eq!(
+            others.iter().map(|owner| owner.user_id).collect::<Vec<_>>(),
+            [f.ana.id()]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_company_document_answers_only_for_the_company_asked(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let other = Company::new(
+            "Fazenda",
+            shared_kernel::value_objects::Document::new("11444777000161").unwrap(),
+            CompanyKind::Farm,
+            f.owner.id(),
+        )
+        .unwrap();
+        repository
+            .register(&other, &action(other.id()))
+            .await
+            .unwrap();
+
+        let first = find_company_document(&pool, f.company.id()).await.unwrap();
+        let second = find_company_document(&pool, other.id()).await.unwrap();
+
+        assert_eq!(first.as_ref(), Some(f.company.document()));
+        assert_eq!(second.as_ref(), Some(other.document()));
+        assert_ne!(first, second);
     }
 }

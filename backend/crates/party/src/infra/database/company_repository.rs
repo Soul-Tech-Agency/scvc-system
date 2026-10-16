@@ -2,15 +2,18 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::events::{ActionPerformed, EventEnvelope};
-use shared_kernel::value_objects::{CompanyKind, Document, Permission};
-use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::value_objects::{Channel, CompanyKind, Document, Permission};
+use shared_kernel::{Page, PageRequest, RepositoryError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::{corrupt, stored_permission};
+use super::{INBOX, corrupt, stored_permission};
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::enterprise::entities::company::{Company, CompanyRecord};
+use crate::enterprise::entities::company_purge_request::{
+    CompanyPurgeRequest, CompanyPurgeRequestRecord,
+};
 use crate::enterprise::entities::member::{Member, MemberRecord};
 
 macro_rules! select_companies {
@@ -71,6 +74,36 @@ impl MemberRow {
     }
 }
 
+#[derive(sqlx::FromRow)]
+struct PurgeRequestRow {
+    id: Uuid,
+    company_id: Uuid,
+    requested_by: Uuid,
+    requested_by_name: Option<String>,
+    channel: String,
+    status: String,
+    purge_at: Option<DateTime<Utc>>,
+    canceled_by: Option<Uuid>,
+    created_at: DateTime<Utc>,
+}
+
+impl PurgeRequestRow {
+    fn into_purge_request(self) -> Result<CompanyPurgeRequest, RepositoryError> {
+        CompanyPurgeRequest::restore(CompanyPurgeRequestRecord {
+            id: self.id,
+            company_id: self.company_id,
+            requested_by: self.requested_by,
+            requested_by_name: self.requested_by_name,
+            channel: self.channel.parse::<Channel>().map_err(corrupt)?,
+            status: self.status.parse().map_err(corrupt)?,
+            purge_at: self.purge_at,
+            canceled_by: self.canceled_by,
+            created_at: self.created_at,
+        })
+        .map_err(corrupt)
+    }
+}
+
 pub struct PgCompanyRepository {
     pool: PgPool,
 }
@@ -82,6 +115,21 @@ impl PgCompanyRepository {
 
     async fn assemble(&self, rows: Vec<CompanyRow>) -> Result<Vec<Company>, RepositoryError> {
         let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+        let mut purge_requests: HashMap<Uuid, CompanyPurgeRequest> = HashMap::new();
+        let purge_rows = sqlx::query_as::<_, PurgeRequestRow>(
+            "SELECT r.id, r.company_id, r.requested_by, u.name AS requested_by_name, r.channel,
+                    r.status, r.purge_at, r.canceled_by, r.created_at
+             FROM party.company_purge_requests r
+             LEFT JOIN party.users u ON u.id = r.requested_by AND u.deleted_at IS NULL
+             WHERE r.company_id = ANY($1)
+               AND r.status IN ('awaiting_code', 'scheduled', 'exporting')",
+        )
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await?;
+        for row in purge_rows {
+            purge_requests.insert(row.company_id, row.into_purge_request()?);
+        }
         let mut members: HashMap<Uuid, Vec<Member>> = HashMap::new();
         let member_rows = sqlx::query_as::<_, MemberRow>(concat!(
             select_members!(),
@@ -101,6 +149,7 @@ impl PgCompanyRepository {
             .map(|row| {
                 Company::restore(CompanyRecord {
                     members: members.remove(&row.id).unwrap_or_default(),
+                    purge_request: purge_requests.remove(&row.id),
                     id: row.id,
                     name: row.name,
                     document: Document::new(&row.document).map_err(corrupt)?,
@@ -159,7 +208,83 @@ pub(super) async fn write_companies(
         .execute(&mut *conn)
         .await?;
 
-    write_members(conn, &members).await
+    write_members(conn, &members).await?;
+
+    let requests: Vec<&CompanyPurgeRequest> = companies
+        .iter()
+        .filter_map(Company::purge_request)
+        .collect();
+    write_purge_requests(conn, &ids, &requests).await
+}
+
+async fn write_purge_requests(
+    conn: &mut PgConnection,
+    company_ids: &[Uuid],
+    requests: &[&CompanyPurgeRequest],
+) -> Result<(), RepositoryError> {
+    let ids: Vec<Uuid> = requests.iter().map(|request| request.id()).collect();
+    sqlx::query(
+        "DELETE FROM party.company_purge_requests
+         WHERE company_id = ANY($1) AND status = 'awaiting_code' AND NOT (id = ANY($2))",
+    )
+    .bind(company_ids)
+    .bind(&ids)
+    .execute(&mut *conn)
+    .await?;
+
+    if requests.is_empty() {
+        return Ok(());
+    }
+
+    let request_company_ids: Vec<Uuid> = requests
+        .iter()
+        .map(|request| request.company_id())
+        .collect();
+    let requested_by: Vec<Uuid> = requests
+        .iter()
+        .map(|request| request.requested_by())
+        .collect();
+    let channels: Vec<&str> = requests
+        .iter()
+        .map(|request| request.channel().as_str())
+        .collect();
+    let statuses: Vec<&str> = requests
+        .iter()
+        .map(|request| request.status().as_str())
+        .collect();
+    let purge_at: Vec<Option<DateTime<Utc>>> =
+        requests.iter().map(|request| request.purge_at()).collect();
+    let canceled_by: Vec<Option<Uuid>> = requests
+        .iter()
+        .map(|request| request.canceled_by())
+        .collect();
+    let created_at: Vec<DateTime<Utc>> = requests
+        .iter()
+        .map(|request| request.created_at())
+        .collect();
+
+    sqlx::query(
+        "INSERT INTO party.company_purge_requests
+           (id, company_id, requested_by, channel, status, purge_at, canceled_by, created_at)
+         SELECT * FROM UNNEST($1::uuid[], $2::uuid[], $3::uuid[], $4::text[], $5::text[],
+                              $6::timestamptz[], $7::uuid[], $8::timestamptz[])
+         ON CONFLICT (id) DO UPDATE SET
+           status = EXCLUDED.status,
+           purge_at = EXCLUDED.purge_at,
+           canceled_by = EXCLUDED.canceled_by",
+    )
+    .bind(&ids)
+    .bind(&request_company_ids)
+    .bind(&requested_by)
+    .bind(&channels)
+    .bind(&statuses)
+    .bind(&purge_at)
+    .bind(&canceled_by)
+    .bind(&created_at)
+    .execute(&mut *conn)
+    .await?;
+
+    Ok(())
 }
 
 async fn write_members(
@@ -323,12 +448,152 @@ impl CompanyRepository for PgCompanyRepository {
         tx.commit().await?;
         Ok(())
     }
+
+    async fn find_any(&self, id: Uuid) -> Result<Option<Company>, RepositoryError> {
+        let rows =
+            sqlx::query_as::<_, CompanyRow>(concat!(select_companies!(), " WHERE c.id = $1"))
+                .bind(id)
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(self.assemble(rows).await?.pop())
+    }
+
+    async fn find_by_purge_request(
+        &self,
+        purge_request_id: Uuid,
+    ) -> Result<Option<Company>, RepositoryError> {
+        let rows = sqlx::query_as::<_, CompanyRow>(concat!(
+            select_companies!(),
+            " WHERE c.id = (SELECT r.company_id FROM party.company_purge_requests r WHERE r.id = $1)"
+        ))
+        .bind(purge_request_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(self.assemble(rows).await?.pop())
+    }
+
+    async fn list_removed_owned_by(
+        &self,
+        user_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<Company>, RepositoryError> {
+        let rows = sqlx::query_as::<_, CompanyRow>(concat!(
+            select_companies!(),
+            " WHERE c.deleted_at IS NOT NULL AND EXISTS (
+                SELECT 1 FROM party.members m
+                WHERE m.company_id = c.id AND m.user_id = $1
+                  AND m.role = 'owner' AND m.deleted_at IS NULL)
+              ORDER BY c.deleted_at DESC, c.id DESC LIMIT $2 OFFSET $3"
+        ))
+        .bind(user_id)
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?;
+
+        let total: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM party.companies c
+             WHERE c.deleted_at IS NOT NULL AND EXISTS (
+                SELECT 1 FROM party.members m
+                WHERE m.company_id = c.id AND m.user_id = $1
+                  AND m.role = 'owner' AND m.deleted_at IS NULL)",
+        )
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(Page {
+            items: self.assemble(rows).await?,
+            total,
+        })
+    }
+
+    async fn list_due_purge_company_ids(
+        &self,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT company_id FROM party.company_purge_requests
+             WHERE status = 'scheduled' AND purge_at <= $1
+             ORDER BY purge_at, company_id",
+        )
+        .bind(now)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    async fn save_with_inbox(
+        &self,
+        company: &Company,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+        entry: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !inbox::record(&mut tx, INBOX, entry).await? {
+            return Ok(false);
+        }
+        write_companies(&mut tx, std::slice::from_ref(company)).await?;
+        outbox::enqueue(&mut tx, action, events).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn record_inbox(&self, entry: &InboxEntry) -> Result<(), RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        inbox::record(&mut conn, INBOX, entry).await?;
+        Ok(())
+    }
+
+    async fn purge(
+        &self,
+        company: &Company,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+        entry: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !inbox::record(&mut tx, INBOX, entry).await? {
+            return Ok(false);
+        }
+
+        let locked: Option<i64> =
+            sqlx::query_scalar("SELECT version FROM party.companies WHERE id = $1 FOR UPDATE")
+                .bind(company.id())
+                .fetch_optional(&mut *tx)
+                .await?;
+        if locked != Some(company.version()) {
+            return Err(RepositoryError::Conflict(
+                "party.companies.version".to_string(),
+            ));
+        }
+        sqlx::query("DELETE FROM party.partners WHERE company_id = $1")
+            .bind(company.id())
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM party.members WHERE company_id = $1")
+            .bind(company.id())
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM party.company_purge_requests WHERE company_id = $1")
+            .bind(company.id())
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM party.companies WHERE id = $1")
+            .bind(company.id())
+            .execute(&mut *tx)
+            .await?;
+        outbox::enqueue(&mut tx, action, events).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
 
+    use chrono::TimeDelta;
     use shared_kernel::events::CompanyRemoved;
 
     use super::*;
@@ -586,5 +851,1085 @@ mod tests {
             .unwrap();
         assert!(!repository.document_taken(company.document()).await.unwrap());
         assert!(repository.register(&twin, &action(twin.id())).await.is_ok());
+    }
+
+    fn inbox_entry() -> InboxEntry {
+        InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "party.test",
+        }
+    }
+
+    async fn registered_company(pool: &PgPool) -> (User, Company) {
+        let owner = bruno();
+        users(pool, &[&owner]).await;
+        let company = company_owned_by(owner.id());
+        PgCompanyRepository::new(pool.clone())
+            .register(&company, &action(company.id()))
+            .await
+            .unwrap();
+        (owner, company)
+    }
+
+    async fn purge_rows(pool: &PgPool, company_id: Uuid) -> Vec<(String, Option<Uuid>)> {
+        sqlx::query_as(
+            "SELECT status, canceled_by FROM party.company_purge_requests
+             WHERE company_id = $1 ORDER BY created_at, id",
+        )
+        .bind(company_id)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn saves_and_loads_the_purge_request_with_the_company(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, company) = registered_company(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        let request = loaded
+            .request_purge(owner.id(), Channel::WhatsApp)
+            .unwrap()
+            .clone();
+
+        repository
+            .save(&loaded, &action(company.id()), &[])
+            .await
+            .unwrap();
+
+        let stored = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        let loaded_request = stored.purge_request().unwrap();
+        assert_eq!(loaded_request.id(), request.id());
+        assert_eq!(loaded_request.requested_by(), owner.id());
+        assert_eq!(loaded_request.requested_by_name(), Some("Bruno"));
+        assert_eq!(loaded_request.channel(), Channel::WhatsApp);
+        assert_eq!(loaded_request.status(), request.status());
+        assert_eq!(loaded_request.created_at(), request.created_at());
+        let by_request = repository
+            .find_by_purge_request(request.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(by_request.id(), company.id());
+        assert!(
+            repository
+                .find_by_purge_request(Uuid::now_v7())
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_new_request_deletes_the_one_awaiting_its_code(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, company) = registered_company(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        for channel in [Channel::Email, Channel::WhatsApp] {
+            let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+            loaded.request_purge(owner.id(), channel).unwrap();
+            repository
+                .save(&loaded, &action(company.id()), &[])
+                .await
+                .unwrap();
+        }
+
+        let rows = purge_rows(&pool, company.id()).await;
+        assert_eq!(rows, [("awaiting_code".to_string(), None)]);
+        let stored = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        assert_eq!(stored.purge_request().unwrap().channel(), Channel::WhatsApp);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_canceled_request_is_kept_but_no_longer_loaded(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, company) = registered_company(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        let request_id = loaded
+            .request_purge(owner.id(), Channel::Email)
+            .unwrap()
+            .id();
+        loaded
+            .confirm_purge(request_id, owner.id(), Utc::now())
+            .unwrap();
+        repository
+            .save(&loaded, &action(company.id()), &[])
+            .await
+            .unwrap();
+        let mut scheduled = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        scheduled.cancel_purge(owner.id()).unwrap().unwrap();
+
+        repository
+            .save(&scheduled, &action(company.id()), &[])
+            .await
+            .unwrap();
+
+        let mut stored = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        assert!(stored.purge_request().is_none());
+        assert_eq!(
+            purge_rows(&pool, company.id()).await,
+            [("canceled".to_string(), Some(owner.id()))]
+        );
+        stored.request_purge(owner.id(), Channel::Email).unwrap();
+        repository
+            .save(&stored, &action(company.id()), &[])
+            .await
+            .unwrap();
+        assert_eq!(purge_rows(&pool, company.id()).await.len(), 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_schema_keeps_one_active_request_per_company_and_a_consistent_status(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, company) = registered_company(&pool).await;
+        let insert = |status: &'static str,
+                      purge_at: Option<DateTime<Utc>>,
+                      canceled_by: Option<Uuid>| {
+            sqlx::query(
+                "INSERT INTO party.company_purge_requests
+                   (id, company_id, requested_by, channel, status, purge_at, canceled_by, created_at)
+                 VALUES (gen_random_uuid(), $1, $2, 'email', $3, $4, $5, now())",
+            )
+            .bind(company.id())
+            .bind(owner.id())
+            .bind(status)
+            .bind(purge_at)
+            .bind(canceled_by)
+            .execute(&pool)
+        };
+
+        insert("awaiting_code", None, None).await.unwrap();
+        let second = insert("scheduled", Some(Utc::now()), None)
+            .await
+            .unwrap_err();
+        let without_date = insert("exporting", None, None).await.unwrap_err();
+        let canceled_by = insert("scheduled", Some(Utc::now()), Some(owner.id()))
+            .await
+            .unwrap_err();
+        let unknown = insert("done", None, None).await.unwrap_err();
+        insert("canceled", None, Some(owner.id())).await.unwrap();
+
+        assert!(
+            second
+                .to_string()
+                .contains("company_purge_requests_active_key")
+        );
+        assert!(
+            without_date
+                .to_string()
+                .contains("company_purge_requests_purge_at_check")
+        );
+        assert!(
+            canceled_by
+                .to_string()
+                .contains("company_purge_requests_canceled_by_check")
+        );
+        assert!(unknown.to_string().contains("check constraint"));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn lists_the_due_purges_of_active_and_removed_companies(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, company) = registered_company(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        let request_id = loaded
+            .request_purge(owner.id(), Channel::Email)
+            .unwrap()
+            .id();
+        let confirmed_at = Utc::now();
+        loaded
+            .confirm_purge(request_id, owner.id(), confirmed_at)
+            .unwrap();
+        loaded.remove();
+        repository
+            .save(&loaded, &action(company.id()), &[])
+            .await
+            .unwrap();
+
+        let early = repository
+            .list_due_purge_company_ids(confirmed_at + TimeDelta::hours(23))
+            .await
+            .unwrap();
+        let due = repository
+            .list_due_purge_company_ids(confirmed_at + TimeDelta::hours(24))
+            .await
+            .unwrap();
+
+        assert!(early.is_empty());
+        assert_eq!(due, [company.id()]);
+        let loaded = repository.find_any(due[0]).await.unwrap().unwrap();
+        assert!(loaded.deleted_at().is_some());
+        assert_eq!(loaded.purge_request().unwrap().id(), request_id);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn lists_the_removed_companies_the_user_owns(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana) = (bruno(), ana());
+        users(&pool, &[&owner, &ana]).await;
+        let repository = PgCompanyRepository::new(pool);
+        let mut owned = company_owned_by(ana.id());
+        let mut restricted = Company::new(
+            "Fazenda",
+            Document::new("11444777000161").unwrap(),
+            CompanyKind::Farm,
+            owner.id(),
+        )
+        .unwrap();
+        restricted
+            .add_member(ana.id(), Role::Restricted, BTreeSet::new())
+            .unwrap();
+        let active = Company::new(
+            "Ativa",
+            Document::new("52998224725").unwrap(),
+            CompanyKind::Farm,
+            ana.id(),
+        )
+        .unwrap();
+        for company in [&owned, &restricted, &active] {
+            repository
+                .register(company, &action(company.id()))
+                .await
+                .unwrap();
+        }
+        for company in [&mut owned, &mut restricted] {
+            company.remove();
+            repository
+                .save(company, &action(company.id()), &[])
+                .await
+                .unwrap();
+        }
+
+        let page = repository
+            .list_removed_owned_by(ana.id(), &PageRequest::new(Some(1), Some(20)).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(page.total, 1);
+        assert_eq!(
+            page.items.iter().map(Company::id).collect::<Vec<_>>(),
+            [owned.id()]
+        );
+        assert!(repository.find_by_id(owned.id()).await.unwrap().is_none());
+        assert!(repository.find_any(owned.id()).await.unwrap().is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn save_with_inbox_writes_once_per_event(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, company) = registered_company(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        loaded.request_purge(owner.id(), Channel::Email).unwrap();
+        let entry = inbox_entry();
+
+        let first = repository
+            .save_with_inbox(&loaded, &action(company.id()), &[], &entry)
+            .await
+            .unwrap();
+        let again = repository
+            .save_with_inbox(&loaded, &action(company.id()), &[], &entry)
+            .await
+            .unwrap();
+
+        assert!(first);
+        assert!(!again);
+        let stored = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        assert_eq!(stored.version(), 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purge_deletes_the_company_its_members_partners_and_requests(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana) = (bruno(), ana());
+        users(&pool, &[&owner, &ana]).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut company = company_owned_by(owner.id());
+        company
+            .add_member(ana.id(), Role::Restricted, permissions(&["partner:read"]))
+            .unwrap();
+        repository
+            .register(&company, &action(company.id()))
+            .await
+            .unwrap();
+        let mut partner =
+            crate::application::usecases::fixtures::partner(company.id(), "João", "52998224725");
+        partner.change_address(Some(
+            shared_kernel::value_objects::Address::new(
+                shared_kernel::value_objects::AddressFields {
+                    street: "Rua".to_string(),
+                    number: "1".to_string(),
+                    complement: None,
+                    district: "Centro".to_string(),
+                    city: "Bauru".to_string(),
+                    city_code: "3506003".to_string(),
+                    state: "SP".to_string(),
+                    zip: "17010000".to_string(),
+                },
+            )
+            .unwrap(),
+        ));
+        crate::application::repositories::traits::partner_repository::PartnerRepository::register(
+            &crate::infra::database::partner_repository::PgPartnerRepository::new(pool.clone()),
+            &partner,
+            &action(partner.id()),
+        )
+        .await
+        .unwrap();
+        let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        let request_id = loaded
+            .request_purge(owner.id(), Channel::Email)
+            .unwrap()
+            .id();
+        loaded
+            .confirm_purge(request_id, owner.id(), Utc::now() - TimeDelta::hours(25))
+            .unwrap();
+        loaded.start_purge(Utc::now()).unwrap();
+        repository
+            .save(&loaded, &action(company.id()), &[])
+            .await
+            .unwrap();
+        let exporting = repository.find_any(company.id()).await.unwrap().unwrap();
+        let entry = inbox_entry();
+        let event = EventEnvelope::new(
+            &anonymous(),
+            &shared_kernel::events::CompanyPurged {
+                company_id: company.id(),
+            },
+        );
+
+        let purged = repository
+            .purge(&exporting, &action(company.id()), &[event], &entry)
+            .await
+            .unwrap();
+        let again = repository
+            .purge(&exporting, &action(company.id()), &[], &entry)
+            .await
+            .unwrap();
+
+        assert!(purged);
+        assert!(!again);
+        for table in [
+            "party.companies WHERE id = $1",
+            "party.members WHERE company_id = $1",
+            "party.partners WHERE company_id = $1",
+            "party.company_purge_requests WHERE company_id = $1",
+        ] {
+            let left: i64 =
+                sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+                    .bind(company.id())
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(left, 0, "{table}");
+        }
+        let addresses: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM party.partner_addresses WHERE partner_id = $1",
+        )
+        .bind(partner.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(addresses, 0);
+        assert!(
+            outbox_types(&pool)
+                .await
+                .contains(&"CompanyPurged".to_string())
+        );
+        let users_left: i64 = sqlx::query_scalar("SELECT count(*) FROM party.users")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(users_left, 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purge_with_a_stale_version_is_a_conflict_that_deletes_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let (_, company) = registered_company(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut renamed = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        renamed.rename("Outra").unwrap();
+        repository
+            .save(&renamed, &action(company.id()), &[])
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            repository
+                .purge(&company, &action(company.id()), &[], &inbox_entry())
+                .await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(repository.find_by_id(company.id()).await.unwrap().is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_name_of_whoever_asked_is_null_once_that_user_is_removed(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana) = (bruno(), ana());
+        users(&pool, &[&owner, &ana]).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut company = company_owned_by(owner.id());
+        company
+            .add_member(ana.id(), Role::Owner, BTreeSet::new())
+            .unwrap();
+        repository
+            .register(&company, &action(company.id()))
+            .await
+            .unwrap();
+        let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        loaded.request_purge(ana.id(), Channel::Email).unwrap();
+        repository
+            .save(&loaded, &action(company.id()), &[])
+            .await
+            .unwrap();
+        let named = repository.find_by_id(company.id()).await.unwrap().unwrap();
+
+        sqlx::query("UPDATE party.users SET deleted_at = now() WHERE id = $1")
+            .bind(ana.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let unnamed = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        assert_eq!(
+            named.purge_request().unwrap().requested_by_name(),
+            Some("Ana")
+        );
+        let request = unnamed.purge_request().unwrap();
+        assert_eq!(request.requested_by(), ana.id());
+        assert_eq!(request.requested_by_name(), None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn lists_the_removed_companies_newest_removal_first(pool: PgPool) {
+        migrate(&pool).await;
+        let owner = bruno();
+        users(&pool, &[&owner]).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let created_first = company_owned_by(owner.id());
+        let created_last = Company::new(
+            "Fazenda",
+            Document::new("11444777000161").unwrap(),
+            CompanyKind::Farm,
+            owner.id(),
+        )
+        .unwrap();
+        for company in [&created_first, &created_last] {
+            repository
+                .register(company, &action(company.id()))
+                .await
+                .unwrap();
+        }
+        for (company, removed_at) in [
+            (&created_first, "2026-10-15T12:00:00Z"),
+            (&created_last, "2026-10-14T12:00:00Z"),
+        ] {
+            sqlx::query("UPDATE party.companies SET deleted_at = $2 WHERE id = $1")
+                .bind(company.id())
+                .bind(removed_at.parse::<DateTime<Utc>>().unwrap())
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+
+        let first_page = repository
+            .list_removed_owned_by(owner.id(), &PageRequest::new(Some(1), Some(1)).unwrap())
+            .await
+            .unwrap();
+        let second_page = repository
+            .list_removed_owned_by(owner.id(), &PageRequest::new(Some(2), Some(1)).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(first_page.total, 2);
+        assert_eq!(first_page.items[0].id(), created_first.id());
+        assert_eq!(second_page.items[0].id(), created_last.id());
+    }
+
+    async fn due_company(pool: &PgPool) -> (User, Company) {
+        let (owner, company) = registered_company(pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        let request_id = loaded
+            .request_purge(owner.id(), Channel::Email)
+            .unwrap()
+            .id();
+        loaded
+            .confirm_purge(request_id, owner.id(), Utc::now() - TimeDelta::hours(25))
+            .unwrap();
+        repository
+            .save(&loaded, &action(company.id()), &[])
+            .await
+            .unwrap();
+        (owner, company)
+    }
+
+    async fn with_a_second_owner(pool: &PgPool, company: &Company) -> User {
+        let second = ana();
+        users(pool, &[&second]).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        loaded
+            .add_member(second.id(), Role::Owner, BTreeSet::new())
+            .unwrap();
+        repository
+            .save(&loaded, &action(company.id()), &[])
+            .await
+            .unwrap();
+        second
+    }
+
+    async fn event_count(pool: &PgPool, event_type: &str) -> usize {
+        outbox_types(pool)
+            .await
+            .iter()
+            .filter(|found| found.as_str() == event_type)
+            .count()
+    }
+
+    fn canceled_event(company: &Company, canceled_by: Uuid) -> EventEnvelope {
+        EventEnvelope::new(
+            &anonymous(),
+            &shared_kernel::events::CompanyPurgeCanceled {
+                company_id: company.id(),
+                company_name: company.name().to_string(),
+                canceled_by: Some(canceled_by),
+            },
+        )
+    }
+
+    fn removed_event(company: &Company) -> EventEnvelope {
+        EventEnvelope::new(
+            &anonymous(),
+            &CompanyRemoved {
+                company_id: company.id(),
+            },
+        )
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_start_racing_a_cancel_loses_to_the_cancel_and_writes_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, company) = due_company(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut canceling = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        let mut starting = canceling.clone();
+        canceling.cancel_purge(owner.id()).unwrap().unwrap();
+        starting.start_purge(Utc::now()).unwrap();
+        repository
+            .save(
+                &canceling,
+                &action(company.id()),
+                &[canceled_event(&company, owner.id())],
+            )
+            .await
+            .unwrap();
+
+        let started = repository
+            .save(&starting, &action(company.id()), &[removed_event(&company)])
+            .await;
+
+        assert!(matches!(started, Err(RepositoryError::Conflict(_))));
+        assert_eq!(
+            purge_rows(&pool, company.id()).await,
+            [("canceled".to_string(), Some(owner.id()))]
+        );
+        let stored = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        assert!(stored.deleted_at().is_none());
+        assert_eq!(event_count(&pool, "CompanyPurgeCanceled").await, 1);
+        assert_eq!(event_count(&pool, "CompanyRemoved").await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_cancel_racing_a_start_loses_to_the_start_and_writes_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, company) = due_company(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut starting = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        let mut canceling = starting.clone();
+        starting.start_purge(Utc::now()).unwrap();
+        canceling.cancel_purge(owner.id()).unwrap().unwrap();
+        repository
+            .save(&starting, &action(company.id()), &[removed_event(&company)])
+            .await
+            .unwrap();
+
+        let canceled = repository
+            .save(
+                &canceling,
+                &action(company.id()),
+                &[canceled_event(&company, owner.id())],
+            )
+            .await;
+
+        assert!(matches!(canceled, Err(RepositoryError::Conflict(_))));
+        assert_eq!(
+            purge_rows(&pool, company.id()).await,
+            [("exporting".to_string(), None)]
+        );
+        let stored = repository.find_any(company.id()).await.unwrap().unwrap();
+        assert!(stored.deleted_at().is_some());
+        assert!(stored.is_exporting());
+        assert_eq!(event_count(&pool, "CompanyPurgeCanceled").await, 0);
+        assert_eq!(event_count(&pool, "CompanyRemoved").await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_owners_canceling_at_once_cancel_once(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, company) = due_company(&pool).await;
+        let second = with_a_second_owner(&pool, &company).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut first_copy = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        let mut second_copy = first_copy.clone();
+        first_copy.cancel_purge(owner.id()).unwrap().unwrap();
+        second_copy.cancel_purge(second.id()).unwrap().unwrap();
+        repository
+            .save(
+                &first_copy,
+                &action(company.id()),
+                &[canceled_event(&company, owner.id())],
+            )
+            .await
+            .unwrap();
+
+        let later = repository
+            .save(
+                &second_copy,
+                &action(company.id()),
+                &[canceled_event(&company, second.id())],
+            )
+            .await;
+
+        assert!(matches!(later, Err(RepositoryError::Conflict(_))));
+        assert_eq!(
+            purge_rows(&pool, company.id()).await,
+            [("canceled".to_string(), Some(owner.id()))]
+        );
+        assert_eq!(event_count(&pool, "CompanyPurgeCanceled").await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_owners_asking_at_once_leave_one_request(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, company) = registered_company(&pool).await;
+        let second = with_a_second_owner(&pool, &company).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut first_copy = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        let mut second_copy = first_copy.clone();
+        let first = first_copy
+            .request_purge(owner.id(), Channel::Email)
+            .unwrap()
+            .id();
+        second_copy
+            .request_purge(second.id(), Channel::WhatsApp)
+            .unwrap();
+        repository
+            .save(&first_copy, &action(company.id()), &[])
+            .await
+            .unwrap();
+
+        let later = repository
+            .save(&second_copy, &action(company.id()), &[])
+            .await;
+
+        assert!(matches!(later, Err(RepositoryError::Conflict(_))));
+        let stored = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        assert_eq!(stored.purge_request().unwrap().id(), first);
+        assert_eq!(
+            purge_rows(&pool, company.id()).await,
+            [("awaiting_code".to_string(), None)]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_conflict_on_save_with_inbox_leaves_the_entry_free_for_the_retry(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, company) = registered_company(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut stale = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        let mut concurrent = stale.clone();
+        concurrent.rename("Outra").unwrap();
+        repository
+            .save(&concurrent, &action(company.id()), &[])
+            .await
+            .unwrap();
+        stale.request_purge(owner.id(), Channel::Email).unwrap();
+        let entry = inbox_entry();
+
+        let conflict = repository
+            .save_with_inbox(&stale, &action(company.id()), &[], &entry)
+            .await;
+        let inbox_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM party.inbox")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let mut fresh = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        fresh.request_purge(owner.id(), Channel::Email).unwrap();
+        let retried = repository
+            .save_with_inbox(&fresh, &action(company.id()), &[], &entry)
+            .await
+            .unwrap();
+
+        assert!(matches!(conflict, Err(RepositoryError::Conflict(_))));
+        assert_eq!(inbox_rows, 0);
+        assert!(retried);
+        assert_eq!(
+            purge_rows(&pool, company.id()).await,
+            [("awaiting_code".to_string(), None)]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_conflict_on_purge_leaves_the_entry_free_and_the_retry_purges(pool: PgPool) {
+        migrate(&pool).await;
+        let (_, company) = registered_company(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let stale = repository.find_any(company.id()).await.unwrap().unwrap();
+        let mut renamed = stale.clone();
+        renamed.rename("Outra").unwrap();
+        repository
+            .save(&renamed, &action(company.id()), &[])
+            .await
+            .unwrap();
+        let entry = inbox_entry();
+
+        let conflict = repository
+            .purge(&stale, &action(company.id()), &[], &entry)
+            .await;
+        let inbox_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM party.inbox")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let current = repository.find_any(company.id()).await.unwrap().unwrap();
+        let retried = repository
+            .purge(&current, &action(company.id()), &[], &entry)
+            .await
+            .unwrap();
+
+        assert!(matches!(conflict, Err(RepositoryError::Conflict(_))));
+        assert_eq!(inbox_rows, 0);
+        assert!(retried);
+        assert!(repository.find_any(company.id()).await.unwrap().is_none());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purge_of_a_company_already_gone_is_a_conflict_that_records_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let (_, company) = registered_company(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let loaded = repository.find_any(company.id()).await.unwrap().unwrap();
+        repository
+            .purge(&loaded, &action(company.id()), &[], &inbox_entry())
+            .await
+            .unwrap();
+
+        let again = repository
+            .purge(&loaded, &action(company.id()), &[], &inbox_entry())
+            .await;
+
+        assert!(matches!(again, Err(RepositoryError::Conflict(_))));
+        let inbox_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM party.inbox")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(inbox_rows, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_member_change_keeps_the_scheduled_request_of_the_company(pool: PgPool) {
+        migrate(&pool).await;
+        let (_, company) = due_company(&pool).await;
+        let newcomer = ana();
+        users(&pool, &[&newcomer]).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let before = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        let mut changed = before.clone();
+        changed
+            .add_member(
+                newcomer.id(),
+                Role::Restricted,
+                permissions(&["partner:read"]),
+            )
+            .unwrap();
+
+        repository
+            .save(&changed, &action(company.id()), &[])
+            .await
+            .unwrap();
+
+        let after = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        assert_eq!(after.version(), before.version() + 1);
+        assert_eq!(after.purge_request(), before.purge_request());
+        assert_eq!(
+            purge_rows(&pool, company.id()).await,
+            [("scheduled".to_string(), None)]
+        );
+    }
+
+    enum Finish {
+        Stay,
+        Cancel,
+        Start,
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn only_the_scheduled_requests_are_due(pool: PgPool) {
+        migrate(&pool).await;
+        let owner = bruno();
+        users(&pool, &[&owner]).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let farm = |name: &str, document: &str| {
+            Company::new(
+                name,
+                Document::new(document).unwrap(),
+                CompanyKind::Farm,
+                owner.id(),
+            )
+            .unwrap()
+        };
+        let awaiting = farm("Aguardando", "11444777000161");
+        let scheduled = farm("Agendada", "52998224725");
+        let canceled = farm("Cancelada", "11144477735");
+        let exporting = farm("Exportando", "12345678909");
+        let idle = farm("Sem pedido", "39053344705");
+        for company in [&awaiting, &scheduled, &canceled, &exporting, &idle] {
+            repository
+                .register(company, &action(company.id()))
+                .await
+                .unwrap();
+        }
+        let drive = |company: &Company, confirm: bool, finish: Finish| {
+            let repository = PgCompanyRepository::new(pool.clone());
+            let (company_id, owner_id) = (company.id(), owner.id());
+            async move {
+                let mut loaded = repository.find_any(company_id).await.unwrap().unwrap();
+                let request_id = loaded.request_purge(owner_id, Channel::Email).unwrap().id();
+                if confirm {
+                    loaded
+                        .confirm_purge(request_id, owner_id, Utc::now() - TimeDelta::hours(30))
+                        .unwrap();
+                }
+                match finish {
+                    Finish::Cancel => {
+                        loaded.cancel_purge(owner_id).unwrap().unwrap();
+                    }
+                    Finish::Start => {
+                        loaded.start_purge(Utc::now()).unwrap();
+                    }
+                    Finish::Stay => {}
+                }
+                repository
+                    .save(&loaded, &action(company_id), &[])
+                    .await
+                    .unwrap();
+            }
+        };
+        drive(&awaiting, false, Finish::Stay).await;
+        drive(&scheduled, true, Finish::Stay).await;
+        drive(&canceled, true, Finish::Cancel).await;
+        drive(&exporting, true, Finish::Start).await;
+
+        let due = repository
+            .list_due_purge_company_ids(Utc::now())
+            .await
+            .unwrap();
+
+        assert_eq!(due, [scheduled.id()]);
+        assert_eq!(
+            purge_rows(&pool, exporting.id()).await,
+            [("exporting".to_string(), None)]
+        );
+        assert_eq!(
+            purge_rows(&pool, canceled.id()).await,
+            [("canceled".to_string(), Some(owner.id()))]
+        );
+    }
+
+    fn partner_address() -> shared_kernel::value_objects::Address {
+        shared_kernel::value_objects::Address::new(shared_kernel::value_objects::AddressFields {
+            street: "Rua".to_string(),
+            number: "1".to_string(),
+            complement: None,
+            district: "Centro".to_string(),
+            city: "Bauru".to_string(),
+            city_code: "3506003".to_string(),
+            state: "SP".to_string(),
+            zip: "17010000".to_string(),
+        })
+        .unwrap()
+    }
+
+    async fn register_partner(pool: &PgPool, company_id: Uuid, name: &str) -> Uuid {
+        let mut partner =
+            crate::application::usecases::fixtures::partner(company_id, name, "52998224725");
+        partner.change_address(Some(partner_address()));
+        crate::application::repositories::traits::partner_repository::PartnerRepository::register(
+            &crate::infra::database::partner_repository::PgPartnerRepository::new(pool.clone()),
+            &partner,
+            &action(partner.id()),
+        )
+        .await
+        .unwrap();
+        partner.id()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purging_a_company_leaves_every_row_of_the_other_companies(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana) = (bruno(), ana());
+        users(&pool, &[&owner, &ana]).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut purged = company_owned_by(owner.id());
+        purged
+            .add_member(ana.id(), Role::Restricted, permissions(&["partner:read"]))
+            .unwrap();
+        let mut kept = Company::new(
+            "Fazenda",
+            Document::new("11444777000161").unwrap(),
+            CompanyKind::Farm,
+            ana.id(),
+        )
+        .unwrap();
+        kept.add_member(
+            owner.id(),
+            Role::Restricted,
+            permissions(&["partner:read", "partner:create"]),
+        )
+        .unwrap();
+        for company in [&purged, &kept] {
+            repository
+                .register(company, &action(company.id()))
+                .await
+                .unwrap();
+        }
+        let purged_partner = register_partner(&pool, purged.id(), "João").await;
+        let kept_partner = register_partner(&pool, kept.id(), "Maria").await;
+        let mut exporting = repository.find_by_id(purged.id()).await.unwrap().unwrap();
+        let request_id = exporting
+            .request_purge(owner.id(), Channel::Email)
+            .unwrap()
+            .id();
+        exporting
+            .confirm_purge(request_id, owner.id(), Utc::now() - TimeDelta::hours(25))
+            .unwrap();
+        exporting.start_purge(Utc::now()).unwrap();
+        repository
+            .save(&exporting, &action(purged.id()), &[])
+            .await
+            .unwrap();
+        let mut scheduled = repository.find_by_id(kept.id()).await.unwrap().unwrap();
+        let kept_request = scheduled
+            .request_purge(ana.id(), Channel::WhatsApp)
+            .unwrap()
+            .id();
+        scheduled
+            .confirm_purge(kept_request, ana.id(), Utc::now())
+            .unwrap();
+        repository
+            .save(&scheduled, &action(kept.id()), &[])
+            .await
+            .unwrap();
+        let loaded = repository.find_any(purged.id()).await.unwrap().unwrap();
+
+        repository
+            .purge(&loaded, &action(purged.id()), &[], &inbox_entry())
+            .await
+            .unwrap();
+
+        let count = |query: &'static str, id: Uuid| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, i64>(query)
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap()
+            }
+        };
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM party.members WHERE company_id = $1",
+                purged.id()
+            )
+            .await,
+            0
+        );
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM party.member_permissions p
+                 JOIN party.members m ON m.id = p.member_id WHERE m.company_id = $1",
+                purged.id()
+            )
+            .await,
+            0
+        );
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM party.partners WHERE id = $1",
+                purged_partner
+            )
+            .await,
+            0
+        );
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM party.partner_addresses WHERE partner_id = $1",
+                purged_partner
+            )
+            .await,
+            0
+        );
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM party.companies WHERE id = $1",
+                kept.id()
+            )
+            .await,
+            1
+        );
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM party.members WHERE company_id = $1",
+                kept.id()
+            )
+            .await,
+            2
+        );
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM party.member_permissions p
+                 JOIN party.members m ON m.id = p.member_id WHERE m.company_id = $1",
+                kept.id()
+            )
+            .await,
+            2
+        );
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM party.partners WHERE id = $1",
+                kept_partner
+            )
+            .await,
+            1
+        );
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM party.partner_addresses WHERE partner_id = $1",
+                kept_partner
+            )
+            .await,
+            1
+        );
+        assert_eq!(
+            purge_rows(&pool, kept.id()).await,
+            [("scheduled".to_string(), None)]
+        );
+        assert!(purge_rows(&pool, purged.id()).await.is_empty());
     }
 }

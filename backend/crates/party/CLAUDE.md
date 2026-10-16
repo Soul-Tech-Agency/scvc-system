@@ -84,7 +84,7 @@ An owner's request to purge the company (see Purging a company).
 | requested_by | `Uuid` | the owner who asked; the one who gets the .zip |
 | channel | `Channel` (shared_kernel) | where the confirmation code goes: the owner's e-mail or WhatsApp |
 | status | `CompanyPurgeStatus` | `AwaitingCode`, `Scheduled`, `Canceled`, or `Exporting` |
-| purge_at | `Option<DateTime<Utc>>` | set when it becomes `Scheduled`: 24 hours after the confirmation |
+| purge_at | `Option<DateTime<Utc>>` | set when it becomes `Scheduled`: 24 hours after the confirmation (the `occurred_at` of `CompanyPurgeConfirmed`) |
 | canceled_by | `Option<Uuid>` | the owner who canceled it; `None` for a request not canceled, or canceled because whoever asked is no longer an owner |
 | created_at | `DateTime<Utc>` | set in `new` |
 
@@ -174,8 +174,8 @@ Actions on one's own user don't depend on company permissions.
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | any authenticated user | document unique in the system; the request carries the `kind`; creates the company and the creator as an `Owner` member in the same transaction |
-| get | any member of the company | with its purge request `Scheduled`, if any (`purge_at`, `requested_by`), for the frontend's banner |
-| list | any authenticated user | lists only the companies the user is a member of; with `removed=true`, the removed companies the user is an owner of, so they can ask for their purge (see Purging a company) |
+| get | any member of the company | with its purge request `Scheduled`, if any (`purge_at`, `requested_by`, and `requested_by_name`, the name of that user, `null` if the user was removed), for the frontend's banner |
+| list | any authenticated user | lists only the companies the user is a member of; with `removed=true`, the removed companies the user is an owner of, newest removal first (`deleted_at DESC, id DESC`), so they can ask for their purge (see Purging a company) |
 | update | owner or `company:update` | only the name can change; the document and the kind are immutable |
 | remove | owner only | publishes `CompanyRemoved` |
 | request_purge | owner only | `RequestCompanyPurgeUseCase`; also for a removed company the user owns; see Purging a company |
@@ -219,8 +219,10 @@ Users and companies don't follow the standard routes, because they act on the lo
 | company request_purge, cancel_purge (a removed company the user owns) | `POST /companies/{id}/purge` (202), `POST /companies/{id}/purge/cancel` |
 
 - `GET /company` and each item of `GET /companies` carry `membership: { member_id, role, permissions }`, the calling user's membership (`null` for an integration key).
+- They also carry `purge: { status, purge_at, requested_by, requested_by_name }`, the company's purge request while it is `scheduled` or `exporting`, and `null` when there is none or it is `awaiting_code` or `canceled`. `requested_by_name` is that user's name, `null` if the user was removed. An active company only shows `scheduled` (once a purge starts, the company is removed); the items of `GET /companies?removed=true` show `scheduled` or `exporting`.
 - `GET /members` and `GET /members/{id}` embed each member's user `name`, `email`, and `phone`. The member writes answer the member without them.
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. In `PATCH /partners/{id}`, `address: null` and `state_registration: null` clear them.
+- `POST /company/purge` and `POST /companies/{id}/purge` send a code, so, like `POST /me/contact-changes`, they share the per-IP budget of `/auth/*` and `POST /users` (429 `too_many_requests`) and the `Origin` check (403 `forbidden`), both applied by `app`.
 - `POST /me/contact-changes` takes `{ "email": ... }` or `{ "phone": ... }`; neither, both, or any other field answers 400 `bad_request`. It answers the pending change: `id`, `channel` (`email` or `whatsapp`), `destination` (normalized), and `created_at`. There is no route to read a pending change.
 - An update that changes nothing writes nothing and records no `ActionPerformed`.
 
@@ -241,6 +243,8 @@ The codes this module answers besides the kernel's (see Errors in `backend/CLAUD
 | `member_not_found` | 422 | Membro não encontrado. | the `Company` entity's guard for a member it doesn't hold; the usecases answer 404 `not_found` before reaching it |
 | `contact_unchanged` | 422 | Este já é o seu contato atual. | `request_contact_change` with the user's current e-mail or phone |
 | `contact_in_use` | 422 | Este e-mail ou telefone já está em uso por outra conta. | `request_contact_change` with the e-mail or phone of another user not removed (unconfirmed ones included) |
+| `purge_already_scheduled` | 422 | Já existe um pedido para apagar esta companhia. | company `request_purge` while the company has a request `Scheduled` or `Exporting` |
+| `purge_not_cancelable` | 422 | A exportação da companhia já começou e o pedido não pode mais ser cancelado. | company `cancel_purge` of a request `Exporting` |
 
 The 409 answers carry no `field`. Two requests at the same time can still get the kernel's generic 409 `conflict` from the database's unique index.
 
@@ -265,14 +269,15 @@ A user's e-mail or phone changes only after the user confirms a code sent to the
 
 The platform doesn't keep a purged company's data: the owner who asks gets a .zip with all of it, and only then is it deleted. A code confirms the request, and any owner can cancel it for 24 hours.
 
-1. **Request** (`POST /company/purge`, owner only), with the `channel` for the code (`email` or `whatsapp`). It saves a `CompanyPurgeRequest` as `AwaitingCode`, replacing the company's previous one awaiting a code (with one `Scheduled`, it is `DomainError::Rule` with code `purge_already_scheduled`, "Já existe um pedido para apagar esta companhia."), and publishes `CompanyPurgeRequested`, with the owner's own e-mail or phone as `destination`. It answers 202 with the request.
-2. **Confirmation:** `auth` sends a `CompanyPurge` code there, and the owner confirms it in `auth` (see Company purge confirmation in `crates/auth/CLAUDE.md`), which publishes `CompanyPurgeConfirmed`. `ConfirmCompanyPurgeUseCase` schedules the request if it is still `AwaitingCode`, of that user, who is still one of the company's owners (the company itself may be removed; see A removed company below): `Scheduled`, with `purge_at` 24 hours later, publishing `CompanyPurgeScheduled`; `notification` tells every owner. Otherwise, it records only the inbox entry.
+1. **Request** (`POST /company/purge`, owner only), with the `channel` for the code (`email` or `whatsapp`). It saves a `CompanyPurgeRequest` as `AwaitingCode`, replacing the company's previous one awaiting a code (with one `Scheduled` or `Exporting`, it is `DomainError::Rule` with code `purge_already_scheduled`, "Já existe um pedido para apagar esta companhia."), and publishes `CompanyPurgeRequested`, with the owner's own e-mail or phone as `destination`. It answers 202 with the request.
+2. **Confirmation:** `auth` sends a `CompanyPurge` code there, and the owner confirms it in `auth` (see Company purge confirmation in `crates/auth/CLAUDE.md`), which publishes `CompanyPurgeConfirmed`. `ConfirmCompanyPurgeUseCase` schedules the request if it is still `AwaitingCode`, of that user, who is still one of the company's owners (the company itself may be removed; see A removed company below): `Scheduled`, with `purge_at` 24 hours after the event's `occurred_at` (the confirmation), publishing `CompanyPurgeScheduled`; `notification` tells every owner. Otherwise, it records only the inbox entry.
 3. **The 24 hours:** the company works as usual for every member, and what they register then also goes into the .zip. Company `get` returns the scheduled request, so the frontend shows every member a banner ("Esta companhia será apagada em {dd/mm/aaaa} às {HH:mm}.") and every owner a button to cancel. Any owner cancels it (`POST /company/purge/cancel`): `Canceled`, with `canceled_by`, publishing `CompanyPurgeCanceled`; `notification` tells every owner. A request still `AwaitingCode` can be canceled too, without a message.
-4. **Start:** `StartScheduledCompanyPurgesUseCase` takes the `Scheduled` requests whose `purge_at` has passed. If whoever asked is no longer an owner, the request becomes `Canceled` (without `canceled_by`), publishing `CompanyPurgeCanceled`. Otherwise, in one transaction: it removes the company, as company `remove` does (publishing `CompanyRemoved`, so its integration keys are revoked and nobody opens it again), sets the request to `Exporting`, and publishes `CompanyExportRequested`, with the current owners' ids, for `data_export` to build the .zip. From here it can't be canceled.
+4. **Start:** `StartScheduledCompanyPurgesUseCase` takes the `Scheduled` requests whose `purge_at` has passed. If whoever asked is no longer an owner, the request becomes `Canceled` (without `canceled_by`), publishing `CompanyPurgeCanceled`. Otherwise, in one transaction: it removes the company, as company `remove` does (publishing `CompanyRemoved`, so its integration keys are revoked and nobody opens it again), sets the request to `Exporting`, and publishes `CompanyExportRequested`, with the current owners' ids, for `data_export` to build the .zip. From here it can't be canceled: a cancel is `DomainError::Rule` with code `purge_not_cancelable` ("A exportação da companhia já começou e o pedido não pode mais ser cancelado.").
 5. **Purge:** on `CompanyExportReady`, `PurgeCompanyUseCase` deletes the company, its members, its partners, and its purge request, and publishes `CompanyPurged`; every module then deletes its data. The purge never runs without that event: if the export fails, the company stays removed until it succeeds.
 
 - **A removed company** (with company `remove`) can't be the active company anymore, but its owners can still ask for its purge. Company `list` with `removed=true` shows it to them, and `POST /companies/{id}/purge` and `POST /companies/{id}/purge/cancel` work as above, for a user who is one of its owners (a company's members are kept when it is removed). Its 24 hours have no banner, since nobody uses the company, and at the start it is already removed, so the start only sets the request to `Exporting` and publishes `CompanyExportRequested`.
-- Each step records an `ActionPerformed`: `party.company_purge_request.register`, `.confirm`, `.cancel`, and `.start`, and `party.company.purge`.
+- Each step records an `ActionPerformed`: `party.company_purge_request.register`, `.confirm`, `.cancel`, and `.start` (with `requested_by`, and `canceled_by` when set, in `subject_ids`), and `party.company.purge`.
+- The start job handles each due company on its own: a company changed at the same time is left for the next run, and any other error is logged at `error` level with the company's id and doesn't stop the others.
 
 ## Concurrency
 
@@ -293,7 +298,9 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `find_companies(ids)` | `Vec<CompanySummary>` (`id`, `name`, `document`, `kind`) of the companies that exist and are not removed | `app`, for the kind of an integration key's company, and `inventory` and `fiscal`, through their `CompanyDirectory` ports |
 | `find_user_by_contact(contact)` | `Option<UserSummary>` (`id`, `email`, `phone`, `confirmed`) of a user that is not removed, found by e-mail or phone | `auth`, through its `UserDirectory` port |
 | `find_user_contacts(ids)` | `Vec<UserContact>` (`user_id`, `name`, `email`, `phone`) of the users that exist and are not removed | `notification`, through its `RecipientDirectory` port, for messages about a company already removed; `audit`, through its `ActorDirectory` port, for the users' names only |
-| `export_company(company_id)` | the company's files for its data export, in `companhia/`: `companhia.csv` (name, document, kind, created at), `membros.csv` (user id, name, e-mail, phone, role, permissions), and `parceiros.csv` (id, name, document, phone, types, state registration, address), in the format of `crates/data_export/CLAUDE.md`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
+| `find_owner_contacts(company_id)` | `Vec<UserContact>` (`user_id`, `name`, `email`, `phone`) of the company's owners (memberships and users not removed), even when the company is removed | `notification`, through its `RecipientDirectory` port, to tell the owners of a removed company about its purge |
+| `find_company_document(company_id)` | `Option<Document>` of the company, removed or not; `None` once it is purged | `data_export`, for the .zip's name and `LEIA-ME.txt` |
+| `export_company(company_id)` | the company's files for its data export, in `companhia/`: `companhia.csv` (id, name, document, kind, created at, removed at), `membros.csv` (member id, user id, name, e-mail, phone, role, permissions, created at, removed at), and `parceiros.csv` (id, name, document, phone, types, state registration, the address in one column per field, created at, removed at), in the format of `crates/data_export/CLAUDE.md`, read in one `REPEATABLE READ` transaction; removed members and partners are included with the date they were removed; documents, phones, and CEPs as the screens show them (CPF `000.000.000-00`, CNPJ `00.000.000/0000-00`, alphanumeric too; a Brazilian phone as `(14) 99999-9999` or `(14) 3333-2222`, a foreign one as stored, so it keeps the formula guard's `'` in front (`'+12025550123`); CEP `00000-000`), so a spreadsheet keeps their leading zeros; permissions as the screens show them ("Todas" for an owner, "Nenhuma", or "Parceiros: Ver, Criar; Tickets: Ver", with the code for a resource without a label); it reads a removed company | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
 
@@ -332,7 +339,7 @@ All tables live in the `party` schema (see Migrations in `backend/CLAUDE.md`) an
 | `party.users` | users |
 | `party.contact_changes` | pending contact changes; unique `(user_id, channel)`, so a new request replaces the pending one (an upsert); `user_id` references `party.users` with `ON DELETE CASCADE`, so purging a user deletes their pending changes |
 | `party.companies` | companies; `kind` restricted by a `CHECK` constraint to the `CompanyKind` values |
-| `party.company_purge_requests` | purge requests; a partial unique index on `company_id` among the requests `awaiting_code`, `scheduled`, or `exporting`; `CHECK` constraints tying `purge_at` and `canceled_by` to the status; an index on `purge_at` among the `scheduled` ones, for the job |
+| `party.company_purge_requests` | purge requests; a partial unique index on `company_id` among the requests `awaiting_code`, `scheduled`, or `exporting`; `CHECK` constraints tying `purge_at` and `canceled_by` to the status; an index on `company_id` (`company_purge_requests_company_idx`), for loading a company's request and the purge; an index on `purge_at` among the `scheduled` ones, for the job |
 | `party.members` | links between users and companies |
 | `party.member_permissions` | permissions of each `Restricted` member |
 | `party.partners` | partners; the `types` column is a non-empty `TEXT[]` whose values are restricted by a `CHECK` constraint to the `PartnerType` values; `state_registration` and `deleted_at` are the only nullable columns |

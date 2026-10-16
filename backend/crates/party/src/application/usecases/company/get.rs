@@ -56,6 +56,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac5_any_member_gets_the_scheduled_purge_with_the_company() {
+        let owner_id = uuid::Uuid::now_v7();
+        let mut company = company_owned_by(owner_id);
+        let request_id = company
+            .request_purge(owner_id, shared_kernel::value_objects::Channel::Email)
+            .unwrap()
+            .id();
+        company
+            .confirm_purge(request_id, owner_id, chrono::Utc::now())
+            .unwrap();
+        let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
+        let actor = restricted_in(&company, uuid::Uuid::now_v7(), &[]);
+
+        let response = GetCompanyUseCase::new(repository)
+            .handle(&actor, GetCompanyRequest)
+            .await
+            .unwrap();
+
+        let purge = response.data.purge_request().unwrap();
+        assert_eq!(purge.requested_by(), owner_id);
+        assert_eq!(
+            purge.purge_at(),
+            company.purge_request().unwrap().purge_at()
+        );
+    }
+
+    #[tokio::test]
     async fn a_removed_company_is_not_found() {
         let mut company = company_owned_by(uuid::Uuid::now_v7());
         company.remove();

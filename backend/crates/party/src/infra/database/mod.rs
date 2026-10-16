@@ -1,5 +1,6 @@
 pub mod company_repository;
 pub mod contact_change_repository;
+pub mod export;
 pub mod member_repository;
 pub mod partner_repository;
 pub mod queries;
@@ -481,6 +482,7 @@ mod tests {
                 created_at: instant,
                 deleted_at: None,
                 members: source.members().to_vec(),
+                purge_request: None,
             })
             .unwrap();
             companies

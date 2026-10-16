@@ -17,10 +17,12 @@ use crate::application::repositories::traits::contact_change_repository::Contact
 use crate::application::repositories::traits::member_repository::MemberRepository;
 use crate::application::repositories::traits::partner_repository::PartnerRepository;
 use crate::application::repositories::traits::user_repository::UserRepository;
+use crate::application::usecases::company::cancel_purge::CancelCompanyPurgeUseCase;
 use crate::application::usecases::company::get::GetCompanyUseCase;
 use crate::application::usecases::company::list::ListCompaniesUseCase;
 use crate::application::usecases::company::register::RegisterCompanyUseCase;
 use crate::application::usecases::company::remove::RemoveCompanyUseCase;
+use crate::application::usecases::company::request_purge::RequestCompanyPurgeUseCase;
 use crate::application::usecases::company::update::UpdateCompanyUseCase;
 use crate::application::usecases::member::get::GetMemberUseCase;
 use crate::application::usecases::member::list::ListMembersUseCase;
@@ -58,6 +60,8 @@ struct UseCases {
     get_company: GetCompanyUseCase,
     update_company: UpdateCompanyUseCase,
     remove_company: RemoveCompanyUseCase,
+    request_company_purge: RequestCompanyPurgeUseCase,
+    cancel_company_purge: CancelCompanyPurgeUseCase,
     register_member: RegisterMemberUseCase,
     list_members: ListMembersUseCase,
     get_member: GetMemberUseCase,
@@ -94,6 +98,8 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         get_company: GetCompanyUseCase::new(companies.clone()),
         update_company: UpdateCompanyUseCase::new(companies.clone()),
         remove_company: RemoveCompanyUseCase::new(companies.clone()),
+        request_company_purge: RequestCompanyPurgeUseCase::new(users.clone(), companies.clone()),
+        cancel_company_purge: CancelCompanyPurgeUseCase::new(companies.clone()),
         register_member: RegisterMemberUseCase::new(
             users,
             companies.clone(),
@@ -122,11 +128,21 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         .route("/me/contact-changes", post(user::request_contact_change))
         .route("/companies", post(company::register).get(company::list))
         .route(
+            "/companies/{id}/purge",
+            post(company::request_removed_purge),
+        )
+        .route(
+            "/companies/{id}/purge/cancel",
+            post(company::cancel_removed_purge),
+        )
+        .route(
             "/company",
             get(company::get)
                 .patch(company::update)
                 .delete(company::remove),
         )
+        .route("/company/purge", post(company::request_purge))
+        .route("/company/purge/cancel", post(company::cancel_purge))
         .route("/members", post(member::register).get(member::list))
         .route(
             "/members/{id}",
@@ -160,6 +176,10 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         company::get,
         company::update,
         company::remove,
+        company::request_purge,
+        company::cancel_purge,
+        company::request_removed_purge,
+        company::cancel_removed_purge,
         member::register,
         member::list,
         member::get,
@@ -193,6 +213,11 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         company::CompanyData,
         company::CompanyBody,
         company::CompanyListBody,
+        company::CompanyPurgeStatus,
+        company::CompanyPurgeData,
+        company::RequestCompanyPurgeBody,
+        company::CompanyPurgeRequestData,
+        company::CompanyPurgeRequestBody,
         member::RegisterMemberBody,
         member::UpdateMemberBody,
         member::MemberData,
@@ -215,8 +240,10 @@ pub struct ApiDoc;
 
 const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
 
-const COMPANY_PATHS: [&str; 7] = [
+const COMPANY_PATHS: [&str; 9] = [
     "/company",
+    "/company/purge",
+    "/company/purge/cancel",
     "/members",
     "/members/{id}",
     "/members/{id}/purge",
@@ -268,6 +295,7 @@ mod tests {
     };
     use crate::enterprise::entities::company::Company;
     use crate::enterprise::entities::user::User;
+    use crate::enterprise::value_objects::member::role::Role;
     use crate::infra::database::testing::migrate;
 
     enum As {
@@ -1872,7 +1900,7 @@ mod tests {
     async fn every_documented_operation_is_routed() {
         let operations = documented_operations();
 
-        assert_eq!(operations.len(), 23);
+        assert_eq!(operations.len(), 27);
         for (method, path) in operations {
             let status = status_without_credentials(&method, &path).await;
             assert!(
@@ -2251,9 +2279,11 @@ mod tests {
     #[test]
     fn always_present_nullable_fields_are_required_and_nullable() {
         let spec = party_spec();
-        let expected: [(&str, &[&str]); 5] = [
+        let expected: [(&str, &[&str]); 7] = [
             ("UserData", &["confirmed_at", "deleted_at"]),
-            ("CompanyData", &["deleted_at", "membership"]),
+            ("CompanyData", &["deleted_at", "membership", "purge"]),
+            ("CompanyPurgeRequestData", &["purge_at", "canceled_by"]),
+            ("CompanyPurgeData", &["requested_by_name"]),
             ("MemberData", &["deleted_at"]),
             (
                 "PartnerData",
@@ -2305,6 +2335,625 @@ mod tests {
                     "{method} {path} declares the header inline"
                 );
             }
+        }
+    }
+
+    async fn add_owner(pool: &PgPool, company: &Company, user: &User) {
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        loaded
+            .add_member(user.id(), Role::Owner, BTreeSet::new())
+            .unwrap();
+        let action = ActionPerformed::new(&anonymous(), "test", "company", company.id());
+        repository.save(&loaded, &action, &[]).await.unwrap();
+    }
+
+    async fn confirm_purge_code(pool: &PgPool, purge_request_id: &Value, user: &User) {
+        let event = shared_kernel::events::EventEnvelope::new(
+            &Caller::system(None),
+            &shared_kernel::events::CompanyPurgeConfirmed {
+                purge_request_id: serde_json::from_value(purge_request_id.clone()).unwrap(),
+                user_id: user.id(),
+            },
+        );
+        let subscribers = crate::infra::events::subscribers(pool.clone());
+        subscribers
+            .iter()
+            .find(|subscriber| subscriber.name() == "party.CompanyPurgeConfirmed")
+            .unwrap()
+            .handle(&event)
+            .await
+            .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac1_an_owner_asks_with_email_gets_202_and_the_company_is_unchanged(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let who = || As::Owner(owner.id(), company.id());
+
+        let (status, body) = send(
+            &pool,
+            who(),
+            Method::POST,
+            "/company/purge",
+            Some(json!({ "channel": "email" })),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        assert_eq!(body["data"]["status"], "awaiting_code");
+        assert_eq!(body["data"]["channel"], "email");
+        assert_eq!(body["data"]["requested_by"], json!(owner.id()));
+        assert!(body["data"]["purge_at"].is_null());
+        assert!(body["data"]["canceled_by"].is_null());
+        let requested = outbox_payloads(&pool, "CompanyPurgeRequested").await;
+        assert_eq!(
+            requested[0]["payload"]["purge_request_id"],
+            body["data"]["id"]
+        );
+        assert_eq!(requested[0]["payload"]["destination"], "bruno@example.com");
+        assert_eq!(requested[0]["payload"]["channel"], "email");
+        let (_, company_body) = send(&pool, who(), Method::GET, "/company", None).await;
+        assert!(company_body["data"]["deleted_at"].is_null());
+        assert!(company_body["data"]["purge"].is_null());
+        assert_eq!(member_count(&pool, company.id()).await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac2_a_restricted_member_or_a_key_asking_gets_403(pool: PgPool) {
+        migrate(&pool).await;
+        let (_, ana, company) = seed(&pool).await;
+
+        let (member, _) = send(
+            &pool,
+            As::Member(ana.id(), company.id(), &["company:update"]),
+            Method::POST,
+            "/company/purge",
+            Some(json!({ "channel": "email" })),
+        )
+        .await;
+        let (key, _) = send(
+            &pool,
+            As::Key(Uuid::now_v7(), company.id(), &["company:update"]),
+            Method::POST,
+            "/company/purge",
+            Some(json!({ "channel": "whatsapp" })),
+        )
+        .await;
+
+        assert_eq!(member, StatusCode::FORBIDDEN);
+        assert_eq!(key, StatusCode::FORBIDDEN);
+        assert!(
+            outbox_payloads(&pool, "CompanyPurgeRequested")
+                .await
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purge_request_takes_only_a_known_channel(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+
+        for body in [
+            json!({ "channel": "email", "destination": "x@example.com" }),
+            json!({ "channel": "sms" }),
+            json!({}),
+        ] {
+            let (status, answer) = send(
+                &pool,
+                As::Owner(owner.id(), company.id()),
+                Method::POST,
+                "/company/purge",
+                Some(body),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac3_ac5_ac6_ac7_a_confirmed_purge_shows_on_the_company_and_another_owner_cancels_it(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        add_owner(&pool, &company, &ana).await;
+        let (_, requested) = send(
+            &pool,
+            As::Owner(owner.id(), company.id()),
+            Method::POST,
+            "/company/purge",
+            Some(json!({ "channel": "whatsapp" })),
+        )
+        .await;
+
+        confirm_purge_code(&pool, &requested["data"]["id"], &owner).await;
+
+        let (status, read) = send(
+            &pool,
+            As::Member(Uuid::now_v7(), company.id(), &[]),
+            Method::GET,
+            "/company",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(read["data"]["purge"]["status"], "scheduled");
+        assert_eq!(read["data"]["purge"]["requested_by"], json!(owner.id()));
+        assert_eq!(read["data"]["purge"]["requested_by_name"], "Bruno");
+        let purge_at: chrono::DateTime<chrono::Utc> =
+            serde_json::from_value(read["data"]["purge"]["purge_at"].clone()).unwrap();
+        let minutes_left = (purge_at - chrono::Utc::now()).num_minutes();
+        assert!(
+            (23 * 60..=24 * 60).contains(&minutes_left),
+            "{minutes_left}"
+        );
+        let scheduled = outbox_payloads(&pool, "CompanyPurgeScheduled").await;
+        assert_eq!(scheduled[0]["payload"]["requested_by"], json!(owner.id()));
+
+        let (status, again) = send(
+            &pool,
+            As::Owner(ana.id(), company.id()),
+            Method::POST,
+            "/company/purge",
+            Some(json!({ "channel": "email" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(again["error"]["code"], "purge_already_scheduled");
+        assert_eq!(
+            again["error"]["message"],
+            "Já existe um pedido para apagar esta companhia."
+        );
+
+        let (status, canceled) = send(
+            &pool,
+            As::Owner(ana.id(), company.id()),
+            Method::POST,
+            "/company/purge/cancel",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{canceled}");
+        assert_eq!(canceled["data"]["status"], "canceled");
+        assert_eq!(canceled["data"]["canceled_by"], json!(ana.id()));
+        let notices = outbox_payloads(&pool, "CompanyPurgeCanceled").await;
+        assert_eq!(notices[0]["payload"]["canceled_by"], json!(ana.id()));
+        let (_, after) = send(
+            &pool,
+            As::Owner(owner.id(), company.id()),
+            Method::GET,
+            "/company",
+            None,
+        )
+        .await;
+        assert!(after["data"]["purge"].is_null());
+        assert!(after["data"]["deleted_at"].is_null());
+        assert_eq!(member_count(&pool, company.id()).await, 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn canceling_without_a_request_is_a_404_and_a_restricted_member_gets_403(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+
+        let (none, _) = send(
+            &pool,
+            As::Owner(owner.id(), company.id()),
+            Method::POST,
+            "/company/purge/cancel",
+            None,
+        )
+        .await;
+        let (restricted, _) = send(
+            &pool,
+            As::Member(ana.id(), company.id(), &["company:update"]),
+            Method::POST,
+            "/company/purge/cancel",
+            None,
+        )
+        .await;
+
+        assert_eq!(none, StatusCode::NOT_FOUND);
+        assert_eq!(restricted, StatusCode::FORBIDDEN);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_owner_lists_their_removed_companies_and_asks_and_cancels_their_purge(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        send(
+            &pool,
+            As::Owner(owner.id(), company.id()),
+            Method::DELETE,
+            "/company",
+            None,
+        )
+        .await;
+
+        let (status, removed) = send(
+            &pool,
+            As::User(owner.id()),
+            Method::GET,
+            "/companies?removed=true",
+            None,
+        )
+        .await;
+        let (_, active) = send(&pool, As::User(owner.id()), Method::GET, "/companies", None).await;
+        let (_, strangers) = send(
+            &pool,
+            As::User(ana.id()),
+            Method::GET,
+            "/companies?removed=true",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(removed["meta"]["total"], 1);
+        assert_eq!(removed["data"][0]["id"], json!(company.id()));
+        assert_eq!(removed["data"][0]["membership"]["role"], "owner");
+        assert!(removed["data"][0]["purge"].is_null());
+        assert!(!removed["data"][0]["deleted_at"].is_null());
+        assert_eq!(active["meta"]["total"], 0);
+        assert_eq!(strangers["meta"]["total"], 0);
+
+        let purge = format!("/companies/{}/purge", company.id());
+        let cancel = format!("/companies/{}/purge/cancel", company.id());
+        let (stranger, _) = send(
+            &pool,
+            As::User(ana.id()),
+            Method::POST,
+            &purge,
+            Some(json!({ "channel": "email" })),
+        )
+        .await;
+        let (status, requested) = send(
+            &pool,
+            As::User(owner.id()),
+            Method::POST,
+            &purge,
+            Some(json!({ "channel": "whatsapp" })),
+        )
+        .await;
+        assert_eq!(stranger, StatusCode::NOT_FOUND);
+        assert_eq!(status, StatusCode::ACCEPTED, "{requested}");
+        assert_eq!(requested["data"]["company_id"], json!(company.id()));
+        let event = outbox_payloads(&pool, "CompanyPurgeRequested").await;
+        assert_eq!(event[0]["payload"]["destination"], "+5514988888888");
+
+        confirm_purge_code(&pool, &requested["data"]["id"], &owner).await;
+        let (_, listed) = send(
+            &pool,
+            As::User(owner.id()),
+            Method::GET,
+            "/companies?removed=true",
+            None,
+        )
+        .await;
+        assert_eq!(listed["data"][0]["purge"]["status"], "scheduled");
+
+        let (status, canceled) =
+            send(&pool, As::User(owner.id()), Method::POST, &cancel, None).await;
+        let (again, _) = send(&pool, As::User(owner.id()), Method::POST, &cancel, None).await;
+        assert_eq!(status, StatusCode::OK, "{canceled}");
+        assert_eq!(canceled["data"]["status"], "canceled");
+        assert_eq!(again, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_removed_company_routes_do_not_serve_an_active_company(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+
+        let (status, _) = send(
+            &pool,
+            As::User(owner.id()),
+            Method::POST,
+            &format!("/companies/{}/purge", company.id()),
+            Some(json!({ "channel": "email" })),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    async fn add_restricted(pool: &PgPool, company: &Company, user: &User) {
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        loaded
+            .add_member(user.id(), Role::Restricted, BTreeSet::new())
+            .unwrap();
+        let action = ActionPerformed::new(&anonymous(), "test", "company", company.id());
+        repository.save(&loaded, &action, &[]).await.unwrap();
+    }
+
+    async fn start_the_purge(pool: &PgPool, purge_request_id: &Value) {
+        sqlx::query(
+            "UPDATE party.company_purge_requests SET purge_at = now() - interval '1 minute'
+             WHERE id = $1 AND status = 'scheduled'",
+        )
+        .bind(serde_json::from_value::<Uuid>(purge_request_id.clone()).unwrap())
+        .execute(pool)
+        .await
+        .unwrap();
+        let started = crate::infra::jobs::start_scheduled_company_purges(pool.clone(), None)
+            .await
+            .unwrap();
+        assert_eq!(started, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac9_a_started_purge_answers_422_to_a_cancel_and_to_another_request(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        add_restricted(&pool, &company, &ana).await;
+        let (_, requested) = send(
+            &pool,
+            As::Owner(owner.id(), company.id()),
+            Method::POST,
+            "/company/purge",
+            Some(json!({ "channel": "email" })),
+        )
+        .await;
+        confirm_purge_code(&pool, &requested["data"]["id"], &owner).await;
+        start_the_purge(&pool, &requested["data"]["id"]).await;
+        let cancel = format!("/companies/{}/purge/cancel", company.id());
+        let ask = format!("/companies/{}/purge", company.id());
+
+        let (cancel_status, cancel_body) =
+            send(&pool, As::User(owner.id()), Method::POST, &cancel, None).await;
+        let (ask_status, ask_body) = send(
+            &pool,
+            As::User(owner.id()),
+            Method::POST,
+            &ask,
+            Some(json!({ "channel": "whatsapp" })),
+        )
+        .await;
+        let (_, listed) = send(
+            &pool,
+            As::User(owner.id()),
+            Method::GET,
+            "/companies?removed=true",
+            None,
+        )
+        .await;
+        let (active_status, _) = send(
+            &pool,
+            As::Owner(owner.id(), company.id()),
+            Method::POST,
+            "/company/purge/cancel",
+            None,
+        )
+        .await;
+
+        assert_eq!(cancel_status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(cancel_body["error"]["code"], "purge_not_cancelable");
+        assert_eq!(
+            cancel_body["error"]["message"],
+            "A exportação da companhia já começou e o pedido não pode mais ser cancelado."
+        );
+        assert_eq!(ask_status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(ask_body["error"]["code"], "purge_already_scheduled");
+        assert_eq!(
+            ask_body["error"]["message"],
+            "Já existe um pedido para apagar esta companhia."
+        );
+        assert_eq!(listed["data"][0]["purge"]["status"], "exporting");
+        assert_eq!(listed["data"][0]["purge"]["requested_by_name"], "Bruno");
+        assert!(listed["data"][0]["purge"]["purge_at"].is_string());
+        assert!(!listed["data"][0]["deleted_at"].is_null());
+        assert_eq!(active_status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            outbox_payloads(&pool, "CompanyExportRequested").await.len(),
+            1
+        );
+        assert_eq!(
+            outbox_payloads(&pool, "CompanyPurgeCanceled").await.len(),
+            0
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_removed_company_routes_refuse_a_member_who_is_not_an_owner(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        add_restricted(&pool, &company, &ana).await;
+        send(
+            &pool,
+            As::Owner(owner.id(), company.id()),
+            Method::DELETE,
+            "/company",
+            None,
+        )
+        .await;
+        let ask = format!("/companies/{}/purge", company.id());
+        let cancel = format!("/companies/{}/purge/cancel", company.id());
+
+        let (asked, _) = send(
+            &pool,
+            As::User(ana.id()),
+            Method::POST,
+            &ask,
+            Some(json!({ "channel": "email" })),
+        )
+        .await;
+        let (canceled, _) = send(&pool, As::User(ana.id()), Method::POST, &cancel, None).await;
+        let (listed, list) = send(
+            &pool,
+            As::User(ana.id()),
+            Method::GET,
+            "/companies?removed=true",
+            None,
+        )
+        .await;
+        let (anonymous_ask, _) = send(
+            &pool,
+            As::Anonymous,
+            Method::POST,
+            &ask,
+            Some(json!({ "channel": "email" })),
+        )
+        .await;
+        let (key_ask, _) = send(
+            &pool,
+            As::Key(Uuid::now_v7(), company.id(), &["company:update"]),
+            Method::POST,
+            &ask,
+            Some(json!({ "channel": "email" })),
+        )
+        .await;
+        let (bad_id, bad_body) = send(
+            &pool,
+            As::User(owner.id()),
+            Method::POST,
+            "/companies/not-a-uuid/purge",
+            Some(json!({ "channel": "email" })),
+        )
+        .await;
+
+        assert_eq!(asked, StatusCode::FORBIDDEN);
+        assert_eq!(canceled, StatusCode::FORBIDDEN);
+        assert_eq!(listed, StatusCode::OK);
+        assert_eq!(list["meta"]["total"], 0);
+        assert_eq!(anonymous_ask, StatusCode::UNAUTHORIZED);
+        assert_eq!(key_ask, StatusCode::FORBIDDEN);
+        assert_eq!(bad_id, StatusCode::BAD_REQUEST);
+        assert_eq!(bad_body["error"]["code"], "bad_request");
+        assert!(
+            outbox_payloads(&pool, "CompanyPurgeRequested")
+                .await
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_removed_list_pages_and_rejects_bad_bounds(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        send(
+            &pool,
+            As::Owner(owner.id(), company.id()),
+            Method::DELETE,
+            "/company",
+            None,
+        )
+        .await;
+        let who = || As::User(owner.id());
+
+        let (_, second_page) = send(
+            &pool,
+            who(),
+            Method::GET,
+            "/companies?removed=true&page=2&per_page=1",
+            None,
+        )
+        .await;
+        let (zero, zero_body) = send(
+            &pool,
+            who(),
+            Method::GET,
+            "/companies?removed=true&page=0",
+            None,
+        )
+        .await;
+        let (big, big_body) = send(
+            &pool,
+            who(),
+            Method::GET,
+            "/companies?removed=true&per_page=101",
+            None,
+        )
+        .await;
+        let (junk, _) = send(&pool, who(), Method::GET, "/companies?removed=maybe", None).await;
+        let (key, _) = send(
+            &pool,
+            As::Key(Uuid::now_v7(), company.id(), &[]),
+            Method::GET,
+            "/companies?removed=true",
+            None,
+        )
+        .await;
+        let (explicit_false, listed) =
+            send(&pool, who(), Method::GET, "/companies?removed=false", None).await;
+
+        assert_eq!(second_page["data"], json!([]));
+        assert_eq!(
+            second_page["meta"],
+            json!({ "page": 2, "per_page": 1, "total": 1 })
+        );
+        assert_eq!(zero, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(zero_body["error"]["field"], "page");
+        assert_eq!(big, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(big_body["error"]["field"], "per_page");
+        assert_eq!(junk, StatusCode::BAD_REQUEST);
+        assert_eq!(key, StatusCode::FORBIDDEN);
+        assert_eq!(explicit_false, StatusCode::OK);
+        assert_eq!(listed["meta"]["total"], 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_scheduled_purge_names_nobody_once_the_requester_was_removed(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        add_owner(&pool, &company, &ana).await;
+        let (_, requested) = send(
+            &pool,
+            As::Owner(owner.id(), company.id()),
+            Method::POST,
+            "/company/purge",
+            Some(json!({ "channel": "email" })),
+        )
+        .await;
+        confirm_purge_code(&pool, &requested["data"]["id"], &owner).await;
+        sqlx::query("UPDATE party.users SET deleted_at = now() WHERE id = $1")
+            .bind(owner.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let (status, read) = send(
+            &pool,
+            As::Owner(ana.id(), company.id()),
+            Method::GET,
+            "/company",
+            None,
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        let purge = read["data"]["purge"].as_object().unwrap();
+        assert_eq!(purge["requested_by"], json!(owner.id()));
+        assert!(purge.get("requested_by_name").unwrap().is_null());
+        assert_eq!(purge["status"], "scheduled");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_purge_routes_answer_405_for_a_method_they_do_not_serve(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+
+        for (method, path) in [
+            (Method::GET, "/company/purge".to_string()),
+            (Method::DELETE, "/company/purge".to_string()),
+            (Method::GET, "/company/purge/cancel".to_string()),
+            (Method::GET, format!("/companies/{}/purge", company.id())),
+            (
+                Method::GET,
+                format!("/companies/{}/purge/cancel", company.id()),
+            ),
+        ] {
+            let (status, _) = send(
+                &pool,
+                As::Owner(owner.id(), company.id()),
+                method.clone(),
+                &path,
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{method} {path}");
         }
     }
 }

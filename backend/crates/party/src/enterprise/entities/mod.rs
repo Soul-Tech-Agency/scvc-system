@@ -1,4 +1,5 @@
 pub mod company;
+pub mod company_purge_request;
 pub mod contact_change;
 pub mod member;
 pub mod partner;

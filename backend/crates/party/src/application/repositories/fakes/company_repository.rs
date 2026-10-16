@@ -1,7 +1,8 @@
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use chrono::{DateTime, Utc};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::Document;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -9,12 +10,16 @@ use uuid::Uuid;
 use super::paginate;
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::enterprise::entities::company::{Company, CompanyRecord};
+use crate::enterprise::value_objects::company_purge_request::status::CompanyPurgeStatus;
 
 #[derive(Default)]
 pub struct FakeCompanyRepository {
     companies: Mutex<Vec<Company>>,
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
+    inbox: Mutex<Vec<InboxEntry>>,
+    stale: Mutex<Vec<Uuid>>,
+    corrupt: Mutex<Vec<Uuid>>,
 }
 
 impl FakeCompanyRepository {
@@ -42,6 +47,18 @@ impl FakeCompanyRepository {
         self.events.lock().unwrap().clone()
     }
 
+    pub fn inbox(&self) -> Vec<InboxEntry> {
+        self.inbox.lock().unwrap().clone()
+    }
+
+    pub fn make_stale(&self, company_id: Uuid) {
+        self.stale.lock().unwrap().push(company_id);
+    }
+
+    pub fn make_corrupt(&self, company_id: Uuid) {
+        self.corrupt.lock().unwrap().push(company_id);
+    }
+
     fn all(&self) -> Vec<Company> {
         self.companies.lock().unwrap().clone()
     }
@@ -49,6 +66,38 @@ impl FakeCompanyRepository {
     fn log(&self, action: &ActionPerformed, events: &[EventEnvelope]) {
         self.actions.lock().unwrap().push(action.clone());
         self.events.lock().unwrap().extend_from_slice(events);
+    }
+
+    fn record_entry(&self, entry: &InboxEntry) -> bool {
+        let mut inbox = self.inbox.lock().unwrap();
+        if inbox.contains(entry) {
+            return false;
+        }
+        inbox.push(*entry);
+        true
+    }
+
+    fn store(&self, company: &Company) -> Result<(), RepositoryError> {
+        if self.stale.lock().unwrap().contains(&company.id()) {
+            return Err(RepositoryError::Conflict(
+                "party.companies.version".to_string(),
+            ));
+        }
+        let mut companies = self.companies.lock().unwrap();
+        let Some(index) = companies.iter().position(|stored| {
+            stored.id() == company.id() && stored.version() == company.version()
+        }) else {
+            return Err(RepositoryError::Conflict(
+                "party.companies.version".to_string(),
+            ));
+        };
+        if has_a_user_twice(company) {
+            return Err(RepositoryError::Conflict(
+                "party.members_company_user_key".to_string(),
+            ));
+        }
+        companies[index] = with_version(company, company.version() + 1)?;
+        Ok(())
     }
 }
 
@@ -71,6 +120,10 @@ fn with_version(company: &Company, version: i64) -> Result<Company, RepositoryEr
         created_at: company.created_at(),
         deleted_at: company.deleted_at(),
         members: company.members().to_vec(),
+        purge_request: company
+            .purge_request()
+            .filter(|request| request.status() != CompanyPurgeStatus::Canceled)
+            .cloned(),
     })
     .map_err(|error| RepositoryError::Unexpected(Box::new(error)))
 }
@@ -147,6 +200,100 @@ impl CompanyRepository for FakeCompanyRepository {
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
+        self.store(company)?;
+        self.log(action, events);
+        Ok(())
+    }
+
+    async fn find_any(&self, id: Uuid) -> Result<Option<Company>, RepositoryError> {
+        if self.corrupt.lock().unwrap().contains(&id) {
+            return Err(RepositoryError::Unexpected("corrupt company row".into()));
+        }
+        Ok(self.stored(id))
+    }
+
+    async fn find_by_purge_request(
+        &self,
+        purge_request_id: Uuid,
+    ) -> Result<Option<Company>, RepositoryError> {
+        Ok(self.all().into_iter().find(|company| {
+            company
+                .purge_request()
+                .is_some_and(|request| request.id() == purge_request_id)
+        }))
+    }
+
+    async fn list_removed_owned_by(
+        &self,
+        user_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<Company>, RepositoryError> {
+        let mut companies: Vec<Company> = self
+            .all()
+            .into_iter()
+            .filter(|company| {
+                company.deleted_at().is_some()
+                    && company
+                        .active_member_of(user_id)
+                        .is_some_and(|member| member.is_owner())
+            })
+            .collect();
+        companies.sort_by_key(|company| std::cmp::Reverse((company.deleted_at(), company.id())));
+        Ok(paginate(companies, page))
+    }
+
+    async fn list_due_purge_company_ids(
+        &self,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        Ok(self
+            .all()
+            .into_iter()
+            .filter(|company| {
+                company
+                    .purge_request()
+                    .is_some_and(|request| request.is_due(now))
+            })
+            .map(|company| company.id())
+            .collect())
+    }
+
+    async fn save_with_inbox(
+        &self,
+        company: &Company,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+        inbox: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        if self.inbox.lock().unwrap().contains(inbox) {
+            return Ok(false);
+        }
+        self.store(company)?;
+        self.record_entry(inbox);
+        self.log(action, events);
+        Ok(true)
+    }
+
+    async fn record_inbox(&self, inbox: &InboxEntry) -> Result<(), RepositoryError> {
+        self.record_entry(inbox);
+        Ok(())
+    }
+
+    async fn purge(
+        &self,
+        company: &Company,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+        inbox: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        if self.inbox.lock().unwrap().contains(inbox) {
+            return Ok(false);
+        }
+        if self.stale.lock().unwrap().contains(&company.id()) {
+            return Err(RepositoryError::Conflict(
+                "party.companies.version".to_string(),
+            ));
+        }
         let mut companies = self.companies.lock().unwrap();
         let Some(index) = companies.iter().position(|stored| {
             stored.id() == company.id() && stored.version() == company.version()
@@ -155,15 +302,11 @@ impl CompanyRepository for FakeCompanyRepository {
                 "party.companies.version".to_string(),
             ));
         };
-        if has_a_user_twice(company) {
-            return Err(RepositoryError::Conflict(
-                "party.members_company_user_key".to_string(),
-            ));
-        }
-        companies[index] = with_version(company, company.version() + 1)?;
+        companies.remove(index);
         drop(companies);
+        self.record_entry(inbox);
         self.log(action, events);
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -210,6 +353,130 @@ mod tests {
             "Cerealista Boa Safra"
         );
         assert_eq!(repository.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_company_made_stale_conflicts_on_save_and_writes_nothing() {
+        let company = company_owned_by(Uuid::now_v7());
+        let other = company_owned_by(Uuid::now_v7());
+        let repository = FakeCompanyRepository::with(vec![company.clone(), other.clone()]);
+        repository.make_stale(company.id());
+
+        let stale = repository.save(&company, &action(&company), &[]).await;
+        let fresh = repository.save(&other, &action(&other), &[]).await;
+
+        assert!(matches!(stale, Err(RepositoryError::Conflict(_))));
+        assert!(fresh.is_ok());
+        assert_eq!(repository.stored(company.id()).unwrap().version(), 1);
+        assert_eq!(repository.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_conflict_with_an_inbox_entry_records_neither_the_change_nor_the_entry() {
+        let mut company = company_owned_by(Uuid::now_v7());
+        let repository = FakeCompanyRepository::with(vec![company.clone()]);
+        repository
+            .save(&company, &action(&company), &[])
+            .await
+            .unwrap();
+        company.rename("Segunda").unwrap();
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "party.test",
+        };
+
+        let stale = repository
+            .save_with_inbox(&company, &action(&company), &[], &entry)
+            .await;
+
+        assert!(matches!(stale, Err(RepositoryError::Conflict(_))));
+        assert!(repository.inbox().is_empty());
+        assert_eq!(repository.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn save_with_inbox_writes_once_per_entry() {
+        let company = company_owned_by(Uuid::now_v7());
+        let repository = FakeCompanyRepository::with(vec![company.clone()]);
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "party.test",
+        };
+        let stored = repository.stored(company.id()).unwrap();
+
+        let first = repository
+            .save_with_inbox(&stored, &action(&company), &[], &entry)
+            .await
+            .unwrap();
+        let again = repository
+            .save_with_inbox(&stored, &action(&company), &[], &entry)
+            .await
+            .unwrap();
+
+        assert!(first);
+        assert!(!again);
+        assert_eq!(repository.stored(company.id()).unwrap().version(), 2);
+        assert_eq!(repository.actions().len(), 1);
+        assert_eq!(repository.inbox(), [entry]);
+    }
+
+    #[tokio::test]
+    async fn purge_deletes_only_the_company_with_the_current_version_once_per_entry() {
+        let company = company_owned_by(Uuid::now_v7());
+        let other = company_owned_by(Uuid::now_v7());
+        let repository = FakeCompanyRepository::with(vec![company.clone(), other.clone()]);
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "party.test",
+        };
+        repository
+            .save(&company, &action(&company), &[])
+            .await
+            .unwrap();
+
+        let stale = repository
+            .purge(&company, &action(&company), &[], &entry)
+            .await;
+        let current = repository.stored(company.id()).unwrap();
+        let purged = repository
+            .purge(&current, &action(&company), &[], &entry)
+            .await
+            .unwrap();
+        let again = repository
+            .purge(&current, &action(&company), &[], &entry)
+            .await
+            .unwrap();
+
+        assert!(matches!(stale, Err(RepositoryError::Conflict(_))));
+        assert!(purged);
+        assert!(!again);
+        assert!(repository.stored(company.id()).is_none());
+        assert!(repository.stored(other.id()).is_some());
+        assert_eq!(repository.inbox(), [entry]);
+    }
+
+    #[tokio::test]
+    async fn a_canceled_request_is_not_loaded_again_like_in_the_database() {
+        let owner = Uuid::now_v7();
+        let mut company = company_owned_by(owner);
+        let repository = FakeCompanyRepository::with(vec![company.clone()]);
+        company
+            .request_purge(owner, shared_kernel::value_objects::Channel::Email)
+            .unwrap();
+        company.cancel_purge(owner).unwrap().unwrap();
+
+        repository
+            .save(&company, &action(&company), &[])
+            .await
+            .unwrap();
+
+        assert!(
+            repository
+                .stored(company.id())
+                .unwrap()
+                .purge_request()
+                .is_none()
+        );
     }
 
     #[tokio::test]

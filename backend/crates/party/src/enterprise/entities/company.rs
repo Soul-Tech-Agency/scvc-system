@@ -1,13 +1,17 @@
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use shared_kernel::DomainError;
-use shared_kernel::value_objects::{CompanyKind, Document, Permission};
+use shared_kernel::value_objects::{Channel, CompanyKind, Document, Permission};
 use uuid::Uuid;
 
+use super::company_purge_request::CompanyPurgeRequest;
 use super::member::Member;
 use super::required_name;
+use crate::enterprise::value_objects::company_purge_request::status::CompanyPurgeStatus;
 use crate::enterprise::value_objects::member::role::Role;
+
+const PURGE_DELAY_HOURS: i64 = 24;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Company {
@@ -19,6 +23,13 @@ pub struct Company {
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     members: Vec<Member>,
+    purge_request: Option<CompanyPurgeRequest>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PurgeStart {
+    Canceled,
+    Started { removed_now: bool },
 }
 
 pub struct CompanyRecord {
@@ -30,6 +41,7 @@ pub struct CompanyRecord {
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
     pub members: Vec<Member>,
+    pub purge_request: Option<CompanyPurgeRequest>,
 }
 
 impl Company {
@@ -51,6 +63,7 @@ impl Company {
             created_at: Utc::now(),
             deleted_at: None,
             members: vec![owner],
+            purge_request: None,
         })
     }
 
@@ -65,6 +78,16 @@ impl Company {
                 message: "Membro de outra companhia.".to_string(),
             });
         }
+        if record
+            .purge_request
+            .as_ref()
+            .is_some_and(|request| request.company_id() != record.id)
+        {
+            return Err(DomainError::Invalid {
+                field: "purge_request",
+                message: "Pedido de outra companhia.".to_string(),
+            });
+        }
 
         let company = Self {
             id: record.id,
@@ -75,6 +98,7 @@ impl Company {
             created_at: record.created_at,
             deleted_at: record.deleted_at,
             members: record.members,
+            purge_request: record.purge_request,
         };
         company.ensure_an_owner_remains(None)?;
         Ok(company)
@@ -124,6 +148,100 @@ impl Company {
         self.members
             .iter()
             .find(|member| member.is_active() && member.user_id() == user_id)
+    }
+
+    pub fn purge_request(&self) -> Option<&CompanyPurgeRequest> {
+        self.purge_request.as_ref()
+    }
+
+    pub fn owner_ids(&self) -> Vec<Uuid> {
+        self.members
+            .iter()
+            .filter(|member| member.is_active() && member.is_owner())
+            .map(Member::user_id)
+            .collect()
+    }
+
+    pub fn is_exporting(&self) -> bool {
+        self.purge_request
+            .as_ref()
+            .is_some_and(|request| request.status() == CompanyPurgeStatus::Exporting)
+    }
+
+    pub fn request_purge(
+        &mut self,
+        user_id: Uuid,
+        channel: Channel,
+    ) -> Result<&CompanyPurgeRequest, DomainError> {
+        if self
+            .purge_request
+            .as_ref()
+            .is_some_and(CompanyPurgeRequest::blocks_a_new_request)
+        {
+            return Err(DomainError::Rule {
+                code: "purge_already_scheduled",
+                message: "Já existe um pedido para apagar esta companhia.".to_string(),
+            });
+        }
+
+        let request = CompanyPurgeRequest::new(self.id, user_id, channel)?;
+        Ok(self.purge_request.insert(request))
+    }
+
+    pub fn confirm_purge(
+        &mut self,
+        purge_request_id: Uuid,
+        user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Option<&CompanyPurgeRequest> {
+        if !self.is_active_owner(user_id) {
+            return None;
+        }
+        let request = self.purge_request.as_mut().filter(|request| {
+            request.id() == purge_request_id && request.requested_by() == user_id
+        })?;
+        if !request.schedule(now + TimeDelta::hours(PURGE_DELAY_HOURS)) {
+            return None;
+        }
+        Some(request)
+    }
+
+    pub fn cancel_purge(
+        &mut self,
+        user_id: Uuid,
+    ) -> Result<Option<CompanyPurgeStatus>, DomainError> {
+        let Some(request) = self.purge_request.as_mut() else {
+            return Ok(None);
+        };
+        if request.status() == CompanyPurgeStatus::Exporting {
+            return Err(DomainError::Rule {
+                code: "purge_not_cancelable",
+                message:
+                    "A exportação da companhia já começou e o pedido não pode mais ser cancelado."
+                        .to_string(),
+            });
+        }
+        Ok(request.cancel(Some(user_id)))
+    }
+
+    pub fn start_purge(&mut self, now: DateTime<Utc>) -> Option<PurgeStart> {
+        let requested_by = self
+            .purge_request
+            .as_ref()
+            .filter(|request| request.is_due(now))?
+            .requested_by();
+
+        if !self.is_active_owner(requested_by) {
+            self.purge_request.as_mut()?.cancel(None)?;
+            return Some(PurgeStart::Canceled);
+        }
+
+        let removed_now = self.deleted_at.is_none();
+        if !self.purge_request.as_mut()?.start() {
+            return None;
+        }
+        self.remove();
+        Some(PurgeStart::Started { removed_now })
     }
 
     pub fn rename(&mut self, name: &str) -> Result<(), DomainError> {
@@ -213,6 +331,10 @@ impl Company {
             .partition(|member| member.user_id() == user_id);
         self.members = kept;
         Ok(purged)
+    }
+
+    fn is_active_owner(&self, user_id: Uuid) -> bool {
+        self.active_member_of(user_id).is_some_and(Member::is_owner)
     }
 
     fn active_index(&self, member_id: Uuid) -> Result<usize, DomainError> {
@@ -503,6 +625,7 @@ mod tests {
                 created_at: company.created_at(),
                 deleted_at: None,
                 members: vec![member],
+                purge_request: None,
             })
             .is_err()
         );
@@ -523,6 +646,7 @@ mod tests {
                 created_at: company.created_at(),
                 deleted_at: None,
                 members: other.members().to_vec(),
+                purge_request: None,
             })
             .is_err()
         );
@@ -706,6 +830,7 @@ mod tests {
             created_at: source.created_at(),
             deleted_at: Some(Utc::now()),
             members: source.members().to_vec(),
+            purge_request: None,
         })
         .unwrap();
 
@@ -727,8 +852,409 @@ mod tests {
                 created_at: source.created_at(),
                 deleted_at: None,
                 members: source.members().to_vec(),
+                purge_request: None,
             })
             .is_err()
         );
+    }
+
+    fn requested(owner_id: Uuid) -> (Company, Uuid) {
+        let mut company = company(owner_id);
+        let request_id = company
+            .request_purge(owner_id, Channel::Email)
+            .unwrap()
+            .id();
+        (company, request_id)
+    }
+
+    fn scheduled(owner_id: Uuid, now: DateTime<Utc>) -> Company {
+        let (mut company, request_id) = requested(owner_id);
+        company.confirm_purge(request_id, owner_id, now).unwrap();
+        company
+    }
+
+    #[test]
+    fn a_purge_request_awaits_its_code_for_the_owner_who_asked() {
+        let owner_id = Uuid::now_v7();
+        let (company, request_id) = requested(owner_id);
+
+        let request = company.purge_request().unwrap();
+        assert_eq!(request.id(), request_id);
+        assert_eq!(request.company_id(), company.id());
+        assert_eq!(request.requested_by(), owner_id);
+        assert_eq!(request.channel(), Channel::Email);
+        assert_eq!(request.status(), CompanyPurgeStatus::AwaitingCode);
+        assert!(company.deleted_at().is_none());
+    }
+
+    #[test]
+    fn a_new_request_replaces_the_one_awaiting_its_code() {
+        let owner_id = Uuid::now_v7();
+        let (mut company, first) = requested(owner_id);
+
+        let second = company
+            .request_purge(owner_id, Channel::WhatsApp)
+            .unwrap()
+            .id();
+
+        assert_ne!(first, second);
+        assert_eq!(company.purge_request().unwrap().id(), second);
+        assert_eq!(
+            company.purge_request().unwrap().channel(),
+            Channel::WhatsApp
+        );
+    }
+
+    #[test]
+    fn a_scheduled_purge_rejects_another_request() {
+        let owner_id = Uuid::now_v7();
+        let mut company = scheduled(owner_id, Utc::now());
+
+        match company.request_purge(Uuid::now_v7(), Channel::Email) {
+            Err(DomainError::Rule { code, message }) => {
+                assert_eq!(code, "purge_already_scheduled");
+                assert_eq!(message, "Já existe um pedido para apagar esta companhia.");
+            }
+            other => panic!("expected purge_already_scheduled, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_exporting_purge_rejects_another_request() {
+        let owner_id = Uuid::now_v7();
+        let now = Utc::now();
+        let mut company = scheduled(owner_id, now);
+        company
+            .start_purge(now + TimeDelta::hours(PURGE_DELAY_HOURS))
+            .unwrap();
+
+        assert!(matches!(
+            company.request_purge(owner_id, Channel::Email),
+            Err(DomainError::Rule {
+                code: "purge_already_scheduled",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn confirming_schedules_the_purge_24_hours_later() {
+        let owner_id = Uuid::now_v7();
+        let (mut company, request_id) = requested(owner_id);
+        let now = Utc::now();
+
+        let request = company.confirm_purge(request_id, owner_id, now).unwrap();
+
+        assert_eq!(request.status(), CompanyPurgeStatus::Scheduled);
+        assert_eq!(request.purge_at(), Some(now + TimeDelta::hours(24)));
+    }
+
+    #[test]
+    fn confirming_needs_the_same_request_the_same_user_and_an_owner() {
+        let owner_id = Uuid::now_v7();
+        let other_owner = Uuid::now_v7();
+        let (mut company, request_id) = requested(owner_id);
+        company
+            .add_member(other_owner, Role::Owner, BTreeSet::new())
+            .unwrap();
+        let now = Utc::now();
+
+        assert!(
+            company
+                .confirm_purge(Uuid::now_v7(), owner_id, now)
+                .is_none()
+        );
+        assert!(
+            company
+                .confirm_purge(request_id, other_owner, now)
+                .is_none()
+        );
+        let owner_member = company.active_member_of(owner_id).unwrap().id();
+        company
+            .change_member_access(owner_member, Role::Restricted, BTreeSet::new())
+            .unwrap();
+        assert!(company.confirm_purge(request_id, owner_id, now).is_none());
+        assert_eq!(
+            company.purge_request().unwrap().status(),
+            CompanyPurgeStatus::AwaitingCode
+        );
+    }
+
+    #[test]
+    fn a_scheduled_purge_is_not_confirmed_twice() {
+        let owner_id = Uuid::now_v7();
+        let (mut company, request_id) = requested(owner_id);
+        let now = Utc::now();
+        company.confirm_purge(request_id, owner_id, now).unwrap();
+
+        assert!(
+            company
+                .confirm_purge(request_id, owner_id, now + TimeDelta::hours(1))
+                .is_none()
+        );
+        assert_eq!(
+            company.purge_request().unwrap().purge_at(),
+            Some(now + TimeDelta::hours(24))
+        );
+    }
+
+    #[test]
+    fn any_owner_cancels_and_is_kept_as_who_canceled() {
+        let owner_id = Uuid::now_v7();
+        let other_owner = Uuid::now_v7();
+        let mut company = scheduled(owner_id, Utc::now());
+        company
+            .add_member(other_owner, Role::Owner, BTreeSet::new())
+            .unwrap();
+
+        assert_eq!(
+            company.cancel_purge(other_owner).unwrap(),
+            Some(CompanyPurgeStatus::Scheduled)
+        );
+        let request = company.purge_request().unwrap();
+        assert_eq!(request.status(), CompanyPurgeStatus::Canceled);
+        assert_eq!(request.canceled_by(), Some(other_owner));
+    }
+
+    #[test]
+    fn there_is_nothing_to_cancel_without_a_request() {
+        let mut company = company(Uuid::now_v7());
+
+        assert_eq!(company.cancel_purge(Uuid::now_v7()).unwrap(), None);
+    }
+
+    #[test]
+    fn a_purge_starts_only_once_its_date_has_passed() {
+        let owner_id = Uuid::now_v7();
+        let now = Utc::now();
+        let mut company = scheduled(owner_id, now);
+
+        assert_eq!(company.start_purge(now + TimeDelta::hours(23)), None);
+        assert!(company.deleted_at().is_none());
+    }
+
+    #[test]
+    fn starting_removes_the_company_and_exports() {
+        let owner_id = Uuid::now_v7();
+        let now = Utc::now();
+        let mut company = scheduled(owner_id, now);
+
+        let start = company.start_purge(now + TimeDelta::hours(24));
+
+        assert_eq!(start, Some(PurgeStart::Started { removed_now: true }));
+        assert!(company.deleted_at().is_some());
+        assert!(company.is_exporting());
+    }
+
+    #[test]
+    fn a_started_purge_is_not_cancelable() {
+        let owner_id = Uuid::now_v7();
+        let now = Utc::now();
+        let mut company = scheduled(owner_id, now);
+        company.start_purge(now + TimeDelta::hours(24)).unwrap();
+
+        match company.cancel_purge(owner_id) {
+            Err(DomainError::Rule { code, message }) => {
+                assert_eq!(code, "purge_not_cancelable");
+                assert_eq!(
+                    message,
+                    "A exportação da companhia já começou e o pedido não pode mais ser cancelado."
+                );
+            }
+            other => panic!("expected purge_not_cancelable, got {other:?}"),
+        }
+        assert!(company.is_exporting());
+    }
+
+    #[test]
+    fn starting_a_removed_company_only_exports() {
+        let owner_id = Uuid::now_v7();
+        let now = Utc::now();
+        let mut company = scheduled(owner_id, now);
+        company.remove();
+        let removed_at = company.deleted_at();
+
+        let start = company.start_purge(now + TimeDelta::hours(25));
+
+        assert_eq!(start, Some(PurgeStart::Started { removed_now: false }));
+        assert_eq!(company.deleted_at(), removed_at);
+        assert!(company.is_exporting());
+    }
+
+    #[test]
+    fn starting_cancels_when_whoever_asked_is_no_longer_an_owner() {
+        let owner_id = Uuid::now_v7();
+        let other_owner = Uuid::now_v7();
+        let now = Utc::now();
+        let mut company = scheduled(owner_id, now);
+        company
+            .add_member(other_owner, Role::Owner, BTreeSet::new())
+            .unwrap();
+        let asked = company.active_member_of(owner_id).unwrap().id();
+        company.remove_member(asked).unwrap();
+
+        let start = company.start_purge(now + TimeDelta::hours(24));
+
+        assert_eq!(start, Some(PurgeStart::Canceled));
+        let request = company.purge_request().unwrap();
+        assert_eq!(request.status(), CompanyPurgeStatus::Canceled);
+        assert!(request.canceled_by().is_none());
+        assert!(company.deleted_at().is_none());
+    }
+
+    #[test]
+    fn owner_ids_are_the_active_owners() {
+        let owner_id = Uuid::now_v7();
+        let mut company = company(owner_id);
+        let second = Uuid::now_v7();
+        company
+            .add_member(second, Role::Owner, BTreeSet::new())
+            .unwrap();
+        company
+            .add_member(Uuid::now_v7(), Role::Restricted, BTreeSet::new())
+            .unwrap();
+        let left = Uuid::now_v7();
+        let left_member = company
+            .add_member(left, Role::Owner, BTreeSet::new())
+            .unwrap()
+            .id();
+        company.remove_member(left_member).unwrap();
+
+        assert_eq!(company.owner_ids(), [owner_id, second]);
+    }
+
+    #[test]
+    fn a_request_still_awaiting_its_code_never_starts() {
+        let owner_id = Uuid::now_v7();
+        let (mut company, _) = requested(owner_id);
+
+        assert_eq!(company.start_purge(Utc::now() + TimeDelta::days(30)), None);
+        assert_eq!(
+            company.purge_request().unwrap().status(),
+            CompanyPurgeStatus::AwaitingCode
+        );
+        assert!(company.deleted_at().is_none());
+    }
+
+    #[test]
+    fn a_canceled_request_is_neither_confirmed_nor_started() {
+        let owner_id = Uuid::now_v7();
+        let now = Utc::now();
+        let mut company = scheduled(owner_id, now);
+        let request_id = company.purge_request().unwrap().id();
+        company.cancel_purge(owner_id).unwrap().unwrap();
+
+        assert!(company.confirm_purge(request_id, owner_id, now).is_none());
+        assert_eq!(company.start_purge(now + TimeDelta::days(2)), None);
+        assert_eq!(
+            company.purge_request().unwrap().status(),
+            CompanyPurgeStatus::Canceled
+        );
+        assert!(company.deleted_at().is_none());
+    }
+
+    #[test]
+    fn a_canceled_request_cannot_be_canceled_again() {
+        let owner_id = Uuid::now_v7();
+        let mut company = scheduled(owner_id, Utc::now());
+        company.cancel_purge(owner_id).unwrap().unwrap();
+
+        assert_eq!(company.cancel_purge(Uuid::now_v7()).unwrap(), None);
+        assert_eq!(
+            company.purge_request().unwrap().canceled_by(),
+            Some(owner_id)
+        );
+    }
+
+    #[test]
+    fn a_new_request_is_accepted_after_a_cancel() {
+        let owner_id = Uuid::now_v7();
+        let mut company = scheduled(owner_id, Utc::now());
+        let first = company.purge_request().unwrap().id();
+        company.cancel_purge(owner_id).unwrap().unwrap();
+
+        let second = company
+            .request_purge(owner_id, Channel::WhatsApp)
+            .unwrap()
+            .clone();
+
+        assert_ne!(second.id(), first);
+        assert_eq!(second.status(), CompanyPurgeStatus::AwaitingCode);
+        assert!(second.canceled_by().is_none());
+    }
+
+    #[test]
+    fn a_started_purge_does_not_start_again() {
+        let owner_id = Uuid::now_v7();
+        let now = Utc::now();
+        let mut company = scheduled(owner_id, now);
+        let later = now + TimeDelta::hours(25);
+        company.start_purge(later).unwrap();
+        let removed_at = company.deleted_at();
+
+        assert_eq!(company.start_purge(later + TimeDelta::hours(1)), None);
+        assert!(company.is_exporting());
+        assert_eq!(company.deleted_at(), removed_at);
+    }
+
+    #[test]
+    fn starting_keeps_every_member_for_the_export() {
+        let owner_id = Uuid::now_v7();
+        let now = Utc::now();
+        let mut company = scheduled(owner_id, now);
+        company
+            .add_member(Uuid::now_v7(), Role::Restricted, BTreeSet::new())
+            .unwrap();
+        let members = company.members().to_vec();
+
+        company.start_purge(now + TimeDelta::hours(24)).unwrap();
+
+        assert_eq!(company.members(), members);
+    }
+
+    #[test]
+    fn confirming_needs_the_user_to_still_be_a_member() {
+        let owner_id = Uuid::now_v7();
+        let other_owner = Uuid::now_v7();
+        let (mut company, request_id) = requested(owner_id);
+        company
+            .add_member(other_owner, Role::Owner, BTreeSet::new())
+            .unwrap();
+        let asked = company.active_member_of(owner_id).unwrap().id();
+        company.remove_member(asked).unwrap();
+
+        assert!(
+            company
+                .confirm_purge(request_id, owner_id, Utc::now())
+                .is_none()
+        );
+        assert_eq!(
+            company.purge_request().unwrap().status(),
+            CompanyPurgeStatus::AwaitingCode
+        );
+    }
+
+    #[test]
+    fn restore_rejects_a_purge_request_of_another_company() {
+        let source = company(Uuid::now_v7());
+        let (other, _) = requested(Uuid::now_v7());
+
+        assert!(matches!(
+            Company::restore(CompanyRecord {
+                id: source.id(),
+                name: source.name().to_string(),
+                document: source.document().clone(),
+                kind: source.kind(),
+                version: 1,
+                created_at: source.created_at(),
+                deleted_at: None,
+                members: source.members().to_vec(),
+                purge_request: other.purge_request().cloned(),
+            }),
+            Err(DomainError::Invalid {
+                field: "purge_request",
+                ..
+            })
+        ));
     }
 }

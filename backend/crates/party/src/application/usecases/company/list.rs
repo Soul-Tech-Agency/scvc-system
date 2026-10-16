@@ -8,6 +8,7 @@ use crate::enterprise::entities::company::Company;
 pub struct ListCompaniesRequest {
     pub page: Option<u32>,
     pub per_page: Option<u32>,
+    pub removed: bool,
 }
 
 pub struct ListCompaniesResponse {
@@ -32,10 +33,15 @@ impl ListCompaniesUseCase {
         let user_id = caller.require_user()?;
         let page = PageRequest::new(request.page, request.per_page)?;
 
-        let companies = self
-            .company_repository
-            .list_by_member(user_id, &page)
-            .await?;
+        let companies = if request.removed {
+            self.company_repository
+                .list_removed_owned_by(user_id, &page)
+                .await?
+        } else {
+            self.company_repository
+                .list_by_member(user_id, &page)
+                .await?
+        };
 
         Ok(ListCompaniesResponse {
             data: companies.items,
@@ -61,7 +67,119 @@ mod tests {
         ListCompaniesRequest {
             page: Some(page),
             per_page: Some(per_page),
+            removed: false,
         }
+    }
+
+    #[tokio::test]
+    async fn with_removed_lists_only_the_removed_companies_the_user_owns() {
+        let user_id = Uuid::now_v7();
+        let active = company_owned_by(user_id);
+        let mut owned = farm_owned_by(user_id, "11444777000161");
+        owned.remove();
+        let mut restricted = farm_owned_by(Uuid::now_v7(), "52998224725");
+        restricted
+            .add_member(user_id, Role::Restricted, BTreeSet::new())
+            .unwrap();
+        restricted.remove();
+        let mut left = farm_owned_by(Uuid::now_v7(), "11144477735");
+        let membership = left
+            .add_member(user_id, Role::Owner, BTreeSet::new())
+            .unwrap()
+            .id();
+        left.remove_member(membership).unwrap();
+        left.remove();
+        let mut someone_elses = farm_owned_by(Uuid::now_v7(), "12345678909");
+        someone_elses.remove();
+        let repository = Arc::new(FakeCompanyRepository::with(vec![
+            active,
+            owned.clone(),
+            restricted,
+            left,
+            someone_elses,
+        ]));
+
+        let response = ListCompaniesUseCase::new(repository)
+            .handle(
+                &user_caller(user_id),
+                ListCompaniesRequest {
+                    removed: true,
+                    ..request(1, 20)
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data, [owned]);
+        assert_eq!(response.meta.total, 1);
+    }
+
+    fn removed_at(company: &Company, at: chrono::DateTime<chrono::Utc>) -> Company {
+        Company::restore(crate::enterprise::entities::company::CompanyRecord {
+            id: company.id(),
+            name: company.name().to_string(),
+            document: company.document().clone(),
+            kind: company.kind(),
+            version: company.version(),
+            created_at: company.created_at(),
+            deleted_at: Some(at),
+            members: company.members().to_vec(),
+            purge_request: None,
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_removed_companies_come_newest_removal_first() {
+        let user_id = Uuid::now_v7();
+        let now = chrono::Utc::now();
+        let created_first_removed_today = removed_at(&company_owned_by(user_id), now);
+        let created_last_removed_yesterday = removed_at(
+            &farm_owned_by(user_id, "11444777000161"),
+            now - chrono::TimeDelta::days(1),
+        );
+        let repository = Arc::new(FakeCompanyRepository::with(vec![
+            created_last_removed_yesterday.clone(),
+            created_first_removed_today.clone(),
+        ]));
+
+        let response = ListCompaniesUseCase::new(repository)
+            .handle(
+                &user_caller(user_id),
+                ListCompaniesRequest {
+                    removed: true,
+                    ..request(1, 20)
+                },
+            )
+            .await
+            .unwrap();
+
+        let ids: Vec<Uuid> = response.data.iter().map(Company::id).collect();
+        assert_eq!(
+            ids,
+            [
+                created_first_removed_today.id(),
+                created_last_removed_yesterday.id()
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn with_removed_still_needs_a_logged_in_user() {
+        let repository = Arc::new(FakeCompanyRepository::default());
+
+        assert!(matches!(
+            ListCompaniesUseCase::new(repository)
+                .handle(
+                    &anonymous(),
+                    ListCompaniesRequest {
+                        removed: true,
+                        ..request(1, 20)
+                    }
+                )
+                .await,
+            Err(UseCaseError::Unauthenticated)
+        ));
     }
 
     fn farm_owned_by(user_id: Uuid, document: &str) -> Company {
@@ -187,6 +305,116 @@ mod tests {
 
         assert_eq!(response.data.len(), 1);
         assert_eq!(response.meta.per_page, 100);
+    }
+
+    fn removed_request(page: u32, per_page: u32) -> ListCompaniesRequest {
+        ListCompaniesRequest {
+            removed: true,
+            ..request(page, per_page)
+        }
+    }
+
+    #[tokio::test]
+    async fn the_removed_list_rejects_bad_bounds_like_the_active_one() {
+        let usecase = ListCompaniesUseCase::new(Arc::new(FakeCompanyRepository::default()));
+        let caller = user_caller(Uuid::now_v7());
+
+        for (page, per_page, field) in [(0, 20, "page"), (1, 0, "per_page"), (1, 101, "per_page")] {
+            match usecase
+                .handle(&caller, removed_request(page, per_page))
+                .await
+            {
+                Err(UseCaseError::Domain(DomainError::Invalid { field: found, .. })) => {
+                    assert_eq!(found, field)
+                }
+                other => panic!("expected invalid {field}, got {:?}", other.err()),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_removed_list_pages_with_the_total_of_all_pages() {
+        let user_id = Uuid::now_v7();
+        let now = chrono::Utc::now();
+        let newest = removed_at(&company_owned_by(user_id), now);
+        let middle = removed_at(
+            &farm_owned_by(user_id, "11444777000161"),
+            now - chrono::TimeDelta::days(1),
+        );
+        let oldest = removed_at(
+            &farm_owned_by(user_id, "52998224725"),
+            now - chrono::TimeDelta::days(2),
+        );
+        let repository = Arc::new(FakeCompanyRepository::with(vec![
+            oldest.clone(),
+            newest.clone(),
+            middle.clone(),
+        ]));
+        let usecase = ListCompaniesUseCase::new(repository);
+        let caller = user_caller(user_id);
+
+        let first = usecase
+            .handle(&caller, removed_request(1, 2))
+            .await
+            .unwrap();
+        let second = usecase
+            .handle(&caller, removed_request(2, 2))
+            .await
+            .unwrap();
+
+        assert_eq!(first.data, [newest, middle]);
+        assert_eq!(second.data, [oldest]);
+        assert_eq!(
+            second.meta,
+            PageMeta {
+                page: 2,
+                per_page: 2,
+                total: 3
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_removed_company_in_its_export_is_listed_with_its_request() {
+        let user_id = Uuid::now_v7();
+        let mut company = company_owned_by(user_id);
+        let request_id = company
+            .request_purge(user_id, shared_kernel::value_objects::Channel::Email)
+            .unwrap()
+            .id();
+        company
+            .confirm_purge(
+                request_id,
+                user_id,
+                chrono::Utc::now() - chrono::TimeDelta::hours(25),
+            )
+            .unwrap();
+        company.start_purge(chrono::Utc::now()).unwrap();
+        let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
+
+        let response = ListCompaniesUseCase::new(repository)
+            .handle(&user_caller(user_id), removed_request(1, 20))
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.len(), 1);
+        assert!(response.data[0].is_exporting());
+        assert_eq!(response.data[0].purge_request().unwrap().id(), request_id);
+    }
+
+    #[tokio::test]
+    async fn the_removed_list_of_an_integration_key_is_forbidden() {
+        let key = shared_kernel::Caller::new(
+            None,
+            shared_kernel::CallerKind::Integration(Uuid::now_v7()),
+        );
+
+        assert!(matches!(
+            ListCompaniesUseCase::new(Arc::new(FakeCompanyRepository::default()))
+                .handle(&key, removed_request(1, 20))
+                .await,
+            Err(UseCaseError::Forbidden("user"))
+        ));
     }
 
     #[tokio::test]

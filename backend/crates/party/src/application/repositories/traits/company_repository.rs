@@ -1,5 +1,6 @@
 use async_trait::async_trait;
-use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use chrono::{DateTime, Utc};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::Document;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -10,13 +11,31 @@ use crate::enterprise::entities::company::Company;
 pub trait CompanyRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Company>, RepositoryError>;
 
+    async fn find_any(&self, id: Uuid) -> Result<Option<Company>, RepositoryError>;
+
+    async fn find_by_purge_request(
+        &self,
+        purge_request_id: Uuid,
+    ) -> Result<Option<Company>, RepositoryError>;
+
     async fn list_by_member(
         &self,
         user_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<Company>, RepositoryError>;
 
+    async fn list_removed_owned_by(
+        &self,
+        user_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<Company>, RepositoryError>;
+
     async fn list_with_user(&self, user_id: Uuid) -> Result<Vec<Company>, RepositoryError>;
+
+    async fn list_due_purge_company_ids(
+        &self,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<Uuid>, RepositoryError>;
 
     async fn document_taken(&self, document: &Document) -> Result<bool, RepositoryError>;
 
@@ -32,4 +51,22 @@ pub trait CompanyRepository: Send + Sync {
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError>;
+
+    async fn save_with_inbox(
+        &self,
+        company: &Company,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+        inbox: &InboxEntry,
+    ) -> Result<bool, RepositoryError>;
+
+    async fn record_inbox(&self, inbox: &InboxEntry) -> Result<(), RepositoryError>;
+
+    async fn purge(
+        &self,
+        company: &Company,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+        inbox: &InboxEntry,
+    ) -> Result<bool, RepositoryError>;
 }

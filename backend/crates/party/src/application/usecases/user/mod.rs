@@ -9,8 +9,8 @@ pub mod request_contact_change;
 pub mod update;
 
 use serde_json::json;
-use shared_kernel::{Caller, CallerKind, UseCaseError};
 
+use super::require_system;
 use crate::enterprise::entities::contact_change::ContactChange;
 use crate::enterprise::entities::user::User;
 
@@ -39,13 +39,6 @@ fn user_json(user: &User) -> serde_json::Value {
         "created_at": user.created_at(),
         "deleted_at": user.deleted_at(),
     })
-}
-
-fn require_system(caller: &Caller) -> Result<(), UseCaseError> {
-    match caller.kind() {
-        CallerKind::System => Ok(()),
-        _ => Err(UseCaseError::Forbidden("system")),
-    }
 }
 
 #[cfg(test)]
@@ -82,22 +75,5 @@ mod tests {
     #[test]
     fn the_personal_fields_of_a_user_are_the_name_the_email_the_phone_and_the_document() {
         assert_eq!(PERSONAL_FIELDS, ["/name", "/email", "/phone", "/document"]);
-    }
-
-    #[test]
-    fn only_the_system_passes_require_system() {
-        use shared_kernel::{Caller, CallerKind};
-
-        assert!(require_system(&Caller::system(None)).is_ok());
-        for kind in [
-            CallerKind::Anonymous,
-            CallerKind::User(uuid::Uuid::now_v7()),
-            CallerKind::Integration(uuid::Uuid::now_v7()),
-        ] {
-            assert!(matches!(
-                require_system(&Caller::new(None, kind)),
-                Err(UseCaseError::Forbidden("system"))
-            ));
-        }
     }
 }
