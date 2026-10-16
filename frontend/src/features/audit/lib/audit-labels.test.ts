@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  actionEntities,
+  actionFitsEntity,
+  actionLabel,
+  actionOptions,
+  entityLabel,
+  entityOptions,
+  foundCountText,
+  recordCountText,
+} from "./audit-labels";
+
+describe("audit labels", () => {
+  it("names the kinds of record and falls back to the code", () => {
+    expect(entityLabel("partner")).toBe("Parceiro");
+    expect(entityLabel("integration_key")).toBe("Chave de integração");
+    expect(entityLabel("user")).toBe("Conta de acesso");
+    expect(entityLabel("invoice")).toBe("invoice");
+    expect(entityLabel("constructor")).toBe("constructor");
+  });
+
+  it("composes an action from the usecase noun and the kind of record", () => {
+    expect(actionLabel("party.partner.register")).toBe("Cadastro de parceiro");
+    expect(actionLabel("party.member.update")).toBe("Alteração de membro");
+    expect(actionLabel("auth.integration_key.remove")).toBe("Remoção de chave de integração");
+    expect(actionLabel("inventory.product.purge")).toBe("Apagamento de produto");
+    expect(actionLabel("weighing.ticket.repost")).toBe("Relançamento de ticket");
+  });
+
+  it("uses the written-out names first", () => {
+    expect(actionLabel("inventory.movement.register")).toBe("Registro de movimento");
+    expect(actionLabel("party.company.purge")).toBe("Apagamento da companhia");
+    expect(actionLabel("weighing.ticket.update")).toBe("Correção de ticket");
+    expect(actionLabel("finance.withdrawal.cancel")).toBe("Não cobrança de retirada");
+    expect(actionLabel("audit.records.anonymize")).toBe("Anonimização de dados pessoais");
+  });
+
+  it("shows an unknown action as it came", () => {
+    expect(actionLabel("weighing.partner_purged")).toBe("weighing.partner_purged");
+    expect(actionLabel("fiscal.invoice.register")).toBe("fiscal.invoice.register");
+    expect(actionLabel("party.partner.merge")).toBe("party.partner.merge");
+  });
+
+  it("knows the kind of record of each action", () => {
+    expect(actionEntities("party.partner.update")).toEqual(["partner"]);
+    expect(actionEntities("audit.records.anonymize")).toEqual(["user", "partner", "company"]);
+    expect(actionEntities("fiscal.invoice.register")).toEqual(["invoice"]);
+    expect(actionEntities("weighing.partner_purged")).toEqual([]);
+    expect(actionFitsEntity("audit.records.anonymize", "partner")).toBe(true);
+    expect(actionFitsEntity("party.partner.update", "product")).toBe(false);
+  });
+
+  it("offers the kinds of record, plus the ones seen in the data", () => {
+    const options = entityOptions(["invoice", "partner", "invoice"]);
+    expect(options[0]).toEqual({ value: "partner", label: "Parceiro" });
+    expect(options.filter((option) => option.value === "invoice")).toEqual([
+      { value: "invoice", label: "invoice" },
+    ]);
+  });
+
+  it("offers the actions grouped by kind of record, only those of a chosen kind", () => {
+    const all = actionOptions(null);
+    expect(all.slice(0, 4).map((option) => option.label)).toEqual([
+      "Cadastro de parceiro",
+      "Alteração de parceiro",
+      "Remoção de parceiro",
+      "Apagamento de parceiro",
+    ]);
+    expect(actionOptions("movement")).toEqual([
+      { value: "inventory.movement.register", label: "Registro de movimento" },
+      { value: "inventory.movement.reverse", label: "Estorno de movimento" },
+    ]);
+    expect(actionOptions("user")).toEqual([
+      { value: "audit.records.anonymize", label: "Anonimização de dados pessoais" },
+    ]);
+    const anonymize = { value: "audit.records.anonymize", label: "Anonimização de dados pessoais" };
+    expect(actionOptions("partner")).toContainEqual(anonymize);
+    expect(actionOptions("company")).toContainEqual(anonymize);
+    expect(actionOptions(null).filter((option) => option.value === anonymize.value)).toHaveLength(1);
+    expect(
+      actionOptions("partner", [{ code: "weighing.partner_purged", entities: ["partner"] }]).at(-1),
+    ).toEqual({ value: "weighing.partner_purged", label: "weighing.partner_purged" });
+  });
+
+  it("counts the records", () => {
+    expect(recordCountText(1)).toBe("1 registro");
+    expect(recordCountText(1248)).toBe("1.248 registros");
+    expect(foundCountText(1)).toBe("1 registro encontrado");
+    expect(foundCountText(21)).toBe("21 registros encontrados");
+  });
+});

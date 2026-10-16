@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  diffRows,
+  fieldDisplay,
+  fieldLabelParts,
+  fieldLabelText,
+  flattenState,
+  recordName,
+  shownFieldsText,
+} from "./audit-fields";
+
+describe("audit fields", () => {
+  it("names the fields from the registry and keeps unknown keys as they came", () => {
+    expect(fieldLabelText(["phone"])).toBe("Telefone");
+    expect(fieldLabelText(["participants", "producer"])).toBe("Produtor");
+    expect(fieldLabelText(["lines", 0, "quantity"])).toBe("lines · 1 · quantity");
+    expect(fieldLabelParts(["address", "landmark"])).toEqual([
+      { text: "Endereço", known: true },
+      { text: "landmark", known: false },
+    ]);
+    expect(fieldLabelText(["address", "street"])).toBe("Endereço · Rua");
+    expect(fieldLabelText(["address", "number"])).toBe("Endereço · Número");
+    expect(fieldLabelText(["address", "complement"])).toBe("Endereço · Complemento");
+    expect(fieldLabelText(["address", "district"])).toBe("Endereço · Bairro");
+    expect(fieldLabelText(["address", "city"])).toBe("Endereço · Município");
+    expect(fieldLabelText(["address", "city_code"])).toBe("Endereço · Código IBGE do município");
+    expect(fieldLabelText(["address", "state"])).toBe("Endereço · UF");
+    expect(fieldLabelText(["address", "zip"])).toBe("Endereço · CEP");
+    expect(fieldLabelText(["state"])).toBe("state");
+  });
+
+  it("flattens nested objects and lists of objects, and keeps lists of plain values whole", () => {
+    const entries = flattenState({
+      name: "João",
+      types: ["producer", "customer"],
+      address: { street: "Rua A", city: "Bauru" },
+      lines: [{ quantity: 10 }, { quantity: 20 }],
+      empty: [],
+    });
+    expect(entries.map((entry) => entry.path)).toEqual([
+      ["name"],
+      ["types"],
+      ["address", "street"],
+      ["address", "city"],
+      ["lines", 0, "quantity"],
+      ["lines", 1, "quantity"],
+      ["empty"],
+    ]);
+    expect(flattenState(null)).toEqual([]);
+  });
+
+  it("marks what changed, including fields that appear or disappear", () => {
+    const rows = diffRows(
+      { name: "João", phone: "+5514999991111", types: ["producer"], gone: 1 },
+      { name: "João", phone: "+5514999992222", types: ["producer", "customer"], added: true },
+    );
+    expect(rows.map((row) => [row.path.join("."), row.changed])).toEqual([
+      ["name", false],
+      ["phone", true],
+      ["types", true],
+      ["gone", true],
+      ["added", true],
+    ]);
+    expect(diffRows({ a: null }, {})[0].changed).toBe(false);
+    expect(diffRows({ a: { x: 1, y: 2 } }, { a: { y: 2, x: 1 } }).every((row) => !row.changed)).toBe(
+      true,
+    );
+  });
+
+  it("shows each value by its kind", () => {
+    expect(fieldDisplay(["phone"], "+5514999991111")).toEqual({ type: "phone", value: "+5514999991111" });
+    expect(fieldDisplay(["document"], "52998224725")).toEqual({ type: "document", value: "52998224725" });
+    expect(fieldDisplay(["cost"], 1250)).toEqual({ type: "money", cents: 1250 });
+    expect(fieldDisplay(["first_weighing_at"], "2026-10-14T14:30:07-03:00")).toEqual({
+      type: "datetime",
+      value: "2026-10-14T14:30:07-03:00",
+    });
+    expect(fieldDisplay(["starts_on"], "2026-10-01")).toEqual({ type: "date", value: "2026-10-01" });
+    expect(fieldDisplay(["at"], "2026-02-30T10:00:00Z")).toEqual({ type: "text", text: "2026-02-30T10:00:00Z" });
+    expect(fieldDisplay(["at"], "2026-10-14T25:00:00Z")).toEqual({ type: "text", text: "2026-10-14T25:00:00Z" });
+    expect(fieldDisplay(["on"], "2026-13-45")).toEqual({ type: "text", text: "2026-13-45" });
+    expect(fieldDisplay(["on"], "2026-02-29")).toEqual({ type: "text", text: "2026-02-29" });
+    expect(fieldDisplay(["on"], "2028-02-29")).toEqual({ type: "date", value: "2028-02-29" });
+    expect(fieldDisplay(["third_party"], true)).toEqual({ type: "text", text: "Sim" });
+    expect(fieldDisplay(["third_party"], false)).toEqual({ type: "text", text: "Não" });
+    expect(fieldDisplay(["types"], ["producer", "customer", "other"])).toEqual({
+      type: "text",
+      text: "Produtor, Cliente, other",
+    });
+    expect(fieldDisplay(["role"], "owner")).toEqual({ type: "text", text: "Dono" });
+    expect(fieldDisplay(["role"], "restricted")).toEqual({ type: "text", text: "Restringido" });
+    expect(fieldDisplay(["kind"], "farm")).toEqual({ type: "text", text: "Fazenda" });
+    expect(fieldDisplay(["kind"], "grain_merchant")).toEqual({ type: "text", text: "Cerealista" });
+    expect(fieldDisplay(["kind"], "entry")).toEqual({ type: "text", text: "entry" });
+    expect(fieldDisplay(["name"], "owner")).toEqual({ type: "text", text: "owner" });
+    expect(fieldDisplay(["address", "zip"], "17010000")).toEqual({ type: "text", text: "17010-000" });
+    expect(fieldDisplay(["address", "zip"], "1701")).toEqual({ type: "text", text: "1701" });
+    expect(fieldDisplay(["gross_weight_kg"], 37500)).toEqual({ type: "text", text: "37500" });
+    expect(fieldDisplay(["name"], "[anonymized]")).toEqual({ type: "anonymized" });
+    expect(fieldDisplay(["name"], null)).toEqual({ type: "empty" });
+    expect(fieldDisplay(["types"], [])).toEqual({ type: "empty" });
+    expect(fieldDisplay(["name"], undefined)).toEqual({ type: "empty" });
+  });
+
+  it("finds the record's name in the saved data", () => {
+    expect(recordName({ name: "Antes" }, { name: "Depois" })).toEqual({ type: "name", text: "Depois" });
+    expect(recordName({ name: "Antes" }, null)).toEqual({ type: "name", text: "Antes" });
+    expect(recordName(null, { name: "[anonymized]" })).toEqual({ type: "anonymized" });
+    expect(recordName(null, { quantity: 1 })).toBeNull();
+  });
+
+  it("counts the fields shown", () => {
+    expect(shownFieldsText(1)).toBe("1 campo mostrado");
+    expect(shownFieldsText(12)).toBe("12 campos mostrados");
+  });
+});

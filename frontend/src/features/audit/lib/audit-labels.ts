@@ -1,0 +1,201 @@
+import { formatCount } from "@/lib/formatters";
+
+export type LabelOption = { value: string; label: string; description?: string };
+
+export const FILTER_WIDTH = "md:w-56";
+export const NOTHING_FOUND = "Nada encontrado.";
+
+export const ENTITY_LABELS: Readonly<Record<string, string>> = {
+  partner: "Parceiro",
+  member: "Membro",
+  company: "Companhia",
+  integration_key: "Chave de integração",
+  product: "Produto",
+  harvest: "Safra",
+  movement: "Movimento",
+  company_purge_request: "Pedido para apagar a companhia",
+  delivery: "Mensagem enviada",
+  scale: "Balança",
+  ticket: "Ticket",
+  participant_alias: "Código de participante da balança",
+  product_alias: "Código de produto da balança",
+  account: "Conta bancária ou caixa",
+  transaction: "Lançamento",
+  title: "Conta a pagar ou a receber",
+  settlement: "Baixa",
+  contract: "Contrato",
+  fixation: "Fixação",
+  contract_link: "Ligação entre contratos",
+  purchase: "Compra de grão",
+  sale: "Venda",
+  withdrawal: "Retirada",
+  input_purchase: "Compra de insumos",
+  freight: "Frete",
+  board_price: "Lousa",
+  category: "Categoria",
+  settings: "Configurações do financeiro",
+  user: "Conta de acesso",
+};
+
+export const USECASE_NOUNS: Readonly<Record<string, string>> = {
+  register: "Cadastro",
+  update: "Alteração",
+  remove: "Remoção",
+  purge: "Apagamento",
+  reverse: "Estorno",
+  confirm: "Confirmação",
+  cancel: "Cancelamento",
+  repost: "Relançamento",
+};
+
+export const ACTION_LABELS: Readonly<Record<string, string>> = {
+  "inventory.movement.register": "Registro de movimento",
+  "inventory.movement.reverse": "Estorno de movimento",
+  "party.company_purge_request.register": "Pedido para apagar a companhia",
+  "party.company_purge_request.confirm": "Confirmação do pedido para apagar a companhia",
+  "party.company_purge_request.cancel": "Cancelamento do pedido para apagar a companhia",
+  "party.company_purge_request.start": "Início do apagamento da companhia",
+  "party.company.purge": "Apagamento da companhia",
+  "notification.delivery.register": "Mensagem enviada",
+  "audit.records.anonymize": "Anonimização de dados pessoais",
+  "weighing.ticket.register": "Recebimento de ticket",
+  "weighing.ticket.update": "Correção de ticket",
+  "weighing.ticket.revert": "Desfazer lançamento de ticket",
+  "weighing.ticket.request_stock": "Envio de ticket ao estoque",
+  "weighing.ticket.apply_stock_result": "Resposta do estoque sobre o ticket",
+  "weighing.participant_alias.update": "Vínculo de código de participante",
+  "weighing.product_alias.update": "Vínculo de código de produto",
+  "finance.settlement.register": "Baixa de conta",
+  "finance.settlement.remove": "Estorno de baixa",
+  "finance.account.transfer": "Transferência entre contas",
+  "finance.contract.close": "Encerramento de contrato",
+  "finance.sale.cancel": "Cancelamento de venda",
+  "finance.withdrawal.cancel": "Não cobrança de retirada",
+  "finance.settings.update": "Alteração das configurações do financeiro",
+};
+
+const ACTION_ENTITIES: Readonly<Record<string, readonly string[]>> = {
+  "audit.records.anonymize": ["user", "partner", "company"],
+};
+
+const KNOWN_ACTIONS: readonly (readonly [string, string, readonly string[]])[] = [
+  ["party", "partner", ["register", "update", "remove", "purge"]],
+  ["party", "member", ["register", "update", "remove", "purge"]],
+  ["party", "company", ["register", "update", "remove", "purge"]],
+  ["auth", "integration_key", ["register", "update", "remove"]],
+  ["inventory", "product", ["register", "update", "remove", "purge"]],
+  ["inventory", "harvest", ["register", "update", "remove", "purge"]],
+  ["inventory", "movement", ["register", "reverse"]],
+  ["party", "company_purge_request", ["register", "confirm", "cancel", "start"]],
+  ["notification", "delivery", ["register"]],
+  ["weighing", "scale", ["register", "update", "remove", "purge"]],
+  [
+    "weighing",
+    "ticket",
+    ["register", "update", "revert", "repost", "remove", "purge", "request_stock", "apply_stock_result"],
+  ],
+  ["weighing", "participant_alias", ["update"]],
+  ["weighing", "product_alias", ["update"]],
+  ["finance", "account", ["register", "update", "remove", "purge", "transfer"]],
+  ["finance", "transaction", ["register", "remove"]],
+  ["finance", "title", ["register", "update", "remove", "purge"]],
+  ["finance", "settlement", ["register", "remove"]],
+  ["finance", "contract", ["register", "update", "close", "remove"]],
+  ["finance", "fixation", ["register", "remove"]],
+  ["finance", "contract_link", ["register", "update", "remove"]],
+  ["finance", "purchase", ["register", "update"]],
+  ["finance", "sale", ["update", "cancel"]],
+  ["finance", "withdrawal", ["update", "cancel"]],
+  ["finance", "input_purchase", ["register"]],
+  ["finance", "freight", ["register", "update", "remove"]],
+  ["finance", "board_price", ["register", "remove"]],
+  ["finance", "category", ["register", "update", "remove"]],
+  ["finance", "settings", ["update"]],
+  ["audit", "records", ["anonymize"]],
+];
+
+export type ActionEntry = { code: string; entities: readonly string[] };
+
+const ACTION_ENTRIES: readonly ActionEntry[] = KNOWN_ACTIONS.flatMap(([module, entity, usecases]) =>
+  usecases.map((usecase) => {
+    const code = `${module}.${entity}.${usecase}`;
+    return { code, entities: own(ACTION_ENTITIES, code) ?? [entity] };
+  }),
+);
+
+const ENTITY_ORDER = Object.keys(ENTITY_LABELS);
+
+function own<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLocaleLowerCase("pt-BR") + text.slice(1);
+}
+
+export function isKnownEntity(entity: string): boolean {
+  return Object.hasOwn(ENTITY_LABELS, entity);
+}
+
+export function entityLabel(entity: string): string {
+  return own(ENTITY_LABELS, entity) ?? entity;
+}
+
+export function actionLabel(action: string): string {
+  const written = own(ACTION_LABELS, action);
+  if (written) return written;
+  const parts = action.split(".");
+  if (parts.length !== 3) return action;
+  const noun = own(USECASE_NOUNS, parts[2]);
+  const entity = own(ENTITY_LABELS, parts[1]);
+  if (!noun || !entity) return action;
+  return `${noun} de ${lowerFirst(entity)}`;
+}
+
+export function actionEntities(action: string): readonly string[] {
+  const known = ACTION_ENTRIES.find((entry) => entry.code === action);
+  if (known) return known.entities;
+  const parts = action.split(".");
+  return parts.length === 3 ? [parts[1]] : [];
+}
+
+export function actionFitsEntity(action: string, entity: string): boolean {
+  return actionEntities(action).includes(entity);
+}
+
+function entityRank(entities: readonly string[]): number {
+  const ranks = entities.map((entity) => ENTITY_ORDER.indexOf(entity)).filter((rank) => rank !== -1);
+  return ranks.length === 0 ? ENTITY_ORDER.length : Math.min(...ranks);
+}
+
+export function entityOptions(seen: readonly string[] = []): LabelOption[] {
+  const extra = seen.filter((entity, index) => !isKnownEntity(entity) && seen.indexOf(entity) === index);
+  return [...ENTITY_ORDER, ...extra].map((entity) => ({ value: entity, label: entityLabel(entity) }));
+}
+
+export function actionOptions(
+  entity: string | null,
+  seen: readonly ActionEntry[] = [],
+): LabelOption[] {
+  const entries = [...ACTION_ENTRIES];
+  for (const entry of seen) {
+    if (!entries.some((known) => known.code === entry.code)) entries.push(entry);
+  }
+  return entries
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => entity === null || entry.entities.includes(entity))
+    .sort((a, b) => entityRank(a.entry.entities) - entityRank(b.entry.entities) || a.index - b.index)
+    .map(({ entry }) => ({ value: entry.code, label: actionLabel(entry.code) }));
+}
+
+export function recordCountText(count: number): string {
+  return count === 1 ? "1 registro" : `${formatCount(count)} registros`;
+}
+
+export function foundCountText(count: number): string {
+  return count === 1 ? "1 registro encontrado" : `${formatCount(count)} registros encontrados`;
+}
+
+export function optionCountText(count: number): string {
+  return count === 1 ? "1 opção" : `${formatCount(count)} opções`;
+}
