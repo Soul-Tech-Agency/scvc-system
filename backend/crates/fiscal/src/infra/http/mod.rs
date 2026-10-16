@@ -945,6 +945,53 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_certificate_password_over_256_characters_is_refused_before_the_file_is_opened(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        api.ready().await;
+        let uri = "/fiscal-profile/certificate";
+        let at_limit = "a".repeat(256);
+        let over = "a".repeat(257);
+        let huge = "a".repeat(100 * 1024);
+        let multibyte = "ç".repeat(257);
+
+        let (at_limit_status, at_limit_body) = api
+            .form(uri, &[("file", b"pfx"), ("password", at_limit.as_bytes())])
+            .await;
+        let (over_status, over_body) = api
+            .form(uri, &[("file", b"pfx"), ("password", over.as_bytes())])
+            .await;
+        let (huge_status, huge_body) = api
+            .form(uri, &[("file", b"pfx"), ("password", huge.as_bytes())])
+            .await;
+        let (multibyte_status, multibyte_body) = api
+            .form(uri, &[("file", b"pfx"), ("password", multibyte.as_bytes())])
+            .await;
+
+        assert_eq!(at_limit_status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            at_limit_body["error"]["message"],
+            "Não foi possível abrir o certificado. Confira o arquivo e a senha."
+        );
+        for (status, body) in [
+            (over_status, over_body),
+            (huge_status, huge_body),
+            (multibyte_status, multibyte_body),
+        ] {
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(
+                body,
+                json!({ "error": {
+                    "code": "invalid",
+                    "message": "A senha do certificado pode ter no máximo 256 caracteres.",
+                    "field": "password"
+                } })
+            );
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_certificate_never_comes_back_in_any_answer_of_the_module(pool: PgPool) {
         let api = api(&pool).await;
         api.ready().await;

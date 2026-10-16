@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use async_trait::async_trait;
 use shared_kernel::{DomainError, UseCaseError};
 
@@ -6,6 +8,7 @@ use crate::application::gateways::certificate_reader::{CertificateFacts, Certifi
 pub struct FakeCertificateReader {
     facts: CertificateFacts,
     password: String,
+    calls: AtomicUsize,
 }
 
 impl FakeCertificateReader {
@@ -13,13 +16,19 @@ impl FakeCertificateReader {
         Self {
             facts,
             password: password.to_string(),
+            calls: AtomicUsize::new(0),
         }
+    }
+
+    pub fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
     }
 }
 
 #[async_trait]
 impl CertificateReader for FakeCertificateReader {
     async fn read(&self, _pfx: &[u8], password: &str) -> Result<CertificateFacts, UseCaseError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
         if password != self.password {
             return Err(UseCaseError::Domain(DomainError::Invalid {
                 field: "password",

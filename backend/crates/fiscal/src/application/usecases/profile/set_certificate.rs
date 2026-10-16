@@ -17,6 +17,7 @@ use crate::enterprise::entities::certificate::Certificate;
 use crate::enterprise::entities::fiscal_profile::FiscalProfile;
 
 pub const MAX_PFX_BYTES: usize = 64 * 1024;
+pub const MAX_PASSWORD_CHARS: usize = 256;
 
 pub struct SetCertificateRequest {
     pub file: Vec<u8>,
@@ -84,6 +85,12 @@ impl SetCertificateUseCase {
         }
         if password.is_empty() {
             return Err(invalid("password", "Informe a senha do certificado."));
+        }
+        if password.chars().count() > MAX_PASSWORD_CHARS {
+            return Err(invalid(
+                "password",
+                "A senha do certificado pode ter no máximo 256 caracteres.",
+            ));
         }
         let document = company_document(self.companies.as_ref(), actor.company_id()).await?;
 
@@ -260,6 +267,140 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    fn usecase_opening_with(
+        profiles: Arc<FakeFiscalProfileRepository>,
+        company_id: Uuid,
+        password: &str,
+    ) -> SetCertificateUseCase {
+        SetCertificateUseCase::new(
+            profiles,
+            Arc::new(FakeCompanyDirectory::default().with(company_id, COMPANY_CNPJ)),
+            Arc::new(FakeCertificateReader::new(
+                facts(
+                    Some("11222333000270"),
+                    None,
+                    Utc::now() + TimeDelta::days(365),
+                ),
+                password,
+            )),
+            Arc::new(FakeCertificateCipher),
+        )
+    }
+
+    #[tokio::test]
+    async fn refuses_a_password_over_256_characters_before_opening_the_file() {
+        let company_id = Uuid::now_v7();
+        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![profile(company_id)]));
+        let password = "a".repeat(257);
+
+        let refused = usecase_opening_with(profiles.clone(), company_id, &password)
+            .handle(&owner(company_id), request(&password))
+            .await;
+
+        match refused {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "password");
+                assert_eq!(
+                    message,
+                    "A senha do certificado pode ter no máximo 256 caracteres."
+                );
+            }
+            other => panic!("expected invalid password, got {:?}", other.err()),
+        }
+        assert!(profiles.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_password_over_256_characters_never_reaches_the_reader() {
+        let company_id = Uuid::now_v7();
+        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![profile(company_id)]));
+        let password = "a".repeat(257);
+        let reader = Arc::new(FakeCertificateReader::new(
+            facts(
+                Some("11222333000270"),
+                None,
+                Utc::now() + TimeDelta::days(365),
+            ),
+            &password,
+        ));
+        let usecase = SetCertificateUseCase::new(
+            profiles,
+            Arc::new(FakeCompanyDirectory::default().with(company_id, COMPANY_CNPJ)),
+            reader.clone(),
+            Arc::new(FakeCertificateCipher),
+        );
+
+        let refused = usecase.handle(&owner(company_id), request(&password)).await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "password",
+                ..
+            }))
+        ));
+        assert_eq!(reader.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_password_of_257_multibyte_characters_is_refused() {
+        let company_id = Uuid::now_v7();
+        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![profile(company_id)]));
+        let password = "ç".repeat(257);
+
+        let refused = usecase_opening_with(profiles.clone(), company_id, &password)
+            .handle(&owner(company_id), request(&password))
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "password",
+                ..
+            }))
+        ));
+        assert!(profiles.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_password_of_exactly_256_characters_is_taken() {
+        let company_id = Uuid::now_v7();
+        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![profile(company_id)]));
+        let password = "a".repeat(256);
+
+        let accepted = usecase_opening_with(profiles, company_id, &password)
+            .handle(&owner(company_id), request(&password))
+            .await;
+
+        assert!(accepted.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_member_without_ownership_gets_forbidden_before_the_password_is_judged() {
+        let company_id = Uuid::now_v7();
+        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![profile(company_id)]));
+        let password = "a".repeat(257);
+
+        let refused = usecase_opening_with(profiles, company_id, &password)
+            .handle(&member(company_id, &["invoice:create"]), request(&password))
+            .await;
+
+        assert!(matches!(refused, Err(UseCaseError::Forbidden(_))));
+    }
+
+    #[tokio::test]
+    async fn takes_a_password_of_256_characters_counted_as_characters_not_bytes() {
+        let company_id = Uuid::now_v7();
+        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![profile(company_id)]));
+        let password = "ç".repeat(256);
+
+        let accepted = usecase_opening_with(profiles, company_id, &password)
+            .handle(&owner(company_id), request(&password))
+            .await;
+
+        assert!(accepted.is_ok());
     }
 
     #[tokio::test]

@@ -291,7 +291,8 @@ async fn certificate_form(mut multipart: Multipart) -> Result<SetCertificateRequ
         (status = 403, description = "Only an owner sends it (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The profile was not set up yet (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The file is missing or too big, does not open with the password, is expired, or is not of the company's CNPJ root or CPF; asks for more key derivation than allowed (an iteration count over 1,000,000, counts over 3,000,000 in all, or a MAC digest of the wrong length or algorithm), or has a structure that can't be read; took too long to open; or the system was busy and the upload never got its turn to open, which doesn't blame the file (`invalid`, with `field` `file` or `password`)", body = ErrorBody),
+        (status = 422, description = "The file is missing or too big, the password is missing or over 256 characters, the file does not open with the password, is expired, or is not of the company's CNPJ root or CPF; asks for more key derivation than allowed (an iteration count over 1,000,000, counts over 3,000,000 in all, or a MAC digest of the wrong length or algorithm), or has a structure that can't be read; took too long to open; or the system was busy and the upload never got its turn to open, which doesn't blame the file (`invalid`, with `field` `file` or `password`)", body = ErrorBody),
+        (status = 429, description = "More than 5 certificates sent by this user in 10 minutes (`too_many_requests`)", body = ErrorBody),
         (status = 502, description = "party could not be read, or the certificate key failed (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
