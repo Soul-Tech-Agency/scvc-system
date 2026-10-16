@@ -69,9 +69,9 @@ Phone (360 px): one column, fields at 44 px, `FormActions` as the sticky bottom 
 | Responsável | `Select` of the members who can see tickets (below) | none | yes | the viewer, when the viewer is an owner or holds `ticket:read`; otherwise empty | "Escolha o responsável." | `responsible_user_id` |
 
 - The name must be unique among the scales not removed; the API refuses a repeated one.
-- **Who is offered:** the members who are owners or hold `ticket:read`, from the members list (`GET /members`, which embeds name and permissions, Q3). Each option shows the name and, below it, the role ("Dono" or "Restringido"); the viewer's own option adds "(Você)". With more than 7 eligible members the field becomes a searchable combobox, as the company switcher does. A member who is not eligible is not listed.
+- **Who is offered:** the members who are owners or hold `ticket:read`, from the members list (`GET /members`, which embeds name and permissions, Q3). Each option shows the name and, below it, the role ("Dono" or "Restringido"); the viewer's own option adds "(Você)". With more than 7 eligible members the field becomes a searchable combobox, as the company switcher does: placeholder "Escolha o responsável", search "Buscar responsável", empty search "Nenhuma pessoa encontrada.", count "1 pessoa" or "{n} pessoas" (announced politely); with 7 or fewer it is a `Select` with the same placeholder. A member who is not eligible is not listed, except the current responsible of a scale in edit when that person is no longer eligible (below).
 - **Without `member:read`** the viewer can not read the members list. In a new scale the field is the viewer's own name as a `LabeledValue` when the viewer is eligible, with the text "Só quem pode ver os membros escolhe outro responsável."; if the viewer is not eligible, an `Alert` (info) "Você não pode escolher o responsável. Peça a um dono da companhia." and the submit button stays disabled. In edit, the field is the current responsible as a `LabeledValue` with the same text (Q28).
-- **A responsible who is no longer eligible** (the current one is not among the options): the field shows the name followed by "(não vê mais os tickets)" and the helper turns into the error style text "Escolha outro responsável: esta pessoa não recebe mais o aviso." When `responsible_name` is `null` the person is no longer a member at all: the field shows "Ex-membro" instead of a name, with the same helper, and the warnings go to the company's owners until someone else is chosen.
+- **A responsible who is no longer eligible** (the current one is not among the options): the field shows the name followed by "(não vê mais os tickets)" (in a `Select` it is a disabled first option, so it can be read but not chosen again) and the helper turns into the error style text, with the `CircleAlert` icon, "Escolha outro responsável: esta pessoa não recebe mais o aviso." When `responsible_name` is `null` the person is no longer a member at all: the field shows "Ex-membro" instead of a name, with the same helper, and the warnings go to the company's owners until someone else is chosen.
 
 ## Actions
 
@@ -89,7 +89,8 @@ Phone (360 px): one column, fields at 44 px, `FormActions` as the sticky bottom 
 | State | What the user sees |
 |---|---|
 | Loading (edit) | the real title area, then skeleton blocks for the fields and the identifier |
-| Loading the members | the "Responsável" field shows a `Skeleton`; the name can be typed meanwhile |
+| Loading the members | the "Responsável" field shows a `Skeleton` (with the hidden text "Carregando…"); the name can be typed meanwhile |
+| Error loading the members | the field is replaced by an `outline` button with the shared text "Não foi possível carregar. Tentar de novo." that asks for the members again; the name can still be typed |
 | Submitting | "Cadastrando…" or "Salvando…" on the button; the form disabled |
 | 422 `invalid_responsible` | `FieldError` under "Responsável": the API's message, "O responsável precisa ser membro da companhia e poder ver os tickets."; the list of members is fetched again |
 | 422 `invalid` | the API's message under the field in `field` (`name`, `responsible_user_id`); a name with a control character or above 200 characters is one |
@@ -105,7 +106,7 @@ Phone (360 px): one column, fields at 44 px, `FormActions` as the sticky bottom 
 
 ## Accessibility
 
-- Every field has a visible label; the helper under the responsible is tied with `aria-describedby`. The identifier is real selectable text (not an image), labelled "Identificador da balança", and "Copiar" is named "Copiar o identificador da balança".
+- Every field has a visible label; the helper under the responsible is tied with `aria-describedby`. The identifier is real selectable text (not an image), labelled "Identificador da balança", and "Copiar" is named "Copiar o identificador da balança" (after the click, while it reads "Copiado", "Copiado o identificador da balança"; both contain the visible word, 2.5.3). The icon changes from `Copy` to `Check`, so the state is not only a word change. The polite status "Identificador copiado." sits in a hidden `role="status"` paragraph.
 - After "Cadastrar balança" focus lands on the heading of the new page, and a polite status says "Balança cadastrada. O identificador está nesta página."
 
 ## Acceptance criteria covered
@@ -116,4 +117,4 @@ None (no feature spec). Derived from `weighing`: the name is required and unique
 
 - The identifier is the scale's id: the docs say the automation sends `scale_id` but not where its operator reads it. This page is the proposal; if the technician needs it elsewhere (a printed sheet, a key's page), only the copy button moves.
 - The list of eligible responsibles when the editor can not read members is Q28 in `design-system.md`, 14.2: the API has no route for the eligible members, so the screen is designed as Q28's option A.
-- Nothing else is assumed: the routes, bodies, and codes are the module's own. The "last ticket received" of Q32 is on the list (`scales.md`), not on this page.
+- Nothing else is assumed: the routes, bodies, and codes are the module's own (the module is in `backend/openapi.json`). The "last ticket received" of Q32 is on the list (`scales.md`), not on this page.

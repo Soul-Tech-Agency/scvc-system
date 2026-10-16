@@ -80,7 +80,7 @@ A request `exporting` cannot be canceled: the 24 hours have passed and the file 
 
 ## Actions
 
-The removed-company routes are the API's as built and are not in `backend/openapi.json` yet (checked 2026-10-15: `GET /companies` takes only `page` and `per_page` there), so the call is typed by hand until they are. The shape of `purge` is `{ status, purge_at, requested_by, requested_by_name }` or `null` (Q55 answered).
+The removed-company routes are the API's as built and are in `backend/openapi.json` (`removed` on `GET /companies`, `/companies/{id}/purge`, and `/companies/{id}/purge/cancel`), so the calls use the generated types. The shape of `purge` is `{ status, purge_at, requested_by, requested_by_name }` or `null` (Q55 answered).
 
 | Action | What it does | Call |
 |---|---|---|

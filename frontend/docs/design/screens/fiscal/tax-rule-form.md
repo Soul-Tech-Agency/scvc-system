@@ -10,7 +10,7 @@ Register what the accountant says for one kind of operation, for one kind of cus
 
 The form is short on purpose: the scope first, then what the accountant dictates. It suggests no value. The sections that depend on the accountant's data are marked on the page.
 
-**Blocked by Pending 1:** the section "Tributos" (ICMS, PIS, COFINS, IBS and CBS) cannot be specified field by field yet: the module says its shape is set with the accountant during the homologation tests. This spec places the section and its order and leaves the fields to be specified then; the form is not released to users until it exists, and a rule with empty taxes must never be saved (Q51).
+**Blocked by Pending 1:** the section "Tributos" (ICMS, PIS, COFINS, IBS and CBS) cannot be specified field by field yet: the module says its shape is set with the accountant during the homologation tests. This spec places the section and its order and leaves the fields to be specified then. **While Pending 1 is open, a rule cannot be created:** the form opens (so the accountant and the owner can see what will be asked) but "Cadastrar regra" is disabled and an `Alert` (info, `role="note"`) at the top of the form says why: "Os campos dos tributos ainda estão sendo definidos com o contador. Até lá, não é possível cadastrar uma regra." A rule with empty taxes must never be saved (Q51). The section "Tributos" shows only its helper and the names of its four groups. Editing a rule that already exists works (the form never sends `taxes`). When Pending 1 is resolved, the notice and the disabled state go away and this spec gets the fields. Where the notice sits is Q96.
 
 ## Layout
 
@@ -21,6 +21,8 @@ The form is short on purpose: the scope first, then what the accountant dictates
 |                                                                  |
 | (i) Preencha com os dados do seu contador. O sistema não sugere  |
 |     códigos nem alíquotas.                                       |
+| (i) Os campos dos tributos ainda estão sendo definidos com o     |
+|     contador. Até lá, não é possível cadastrar uma regra.        |
 |                                                                  |
 | A que se aplica                                                  |
 | Operação                  Tipo de cliente                        |
@@ -43,12 +45,14 @@ The form is short on purpose: the scope first, then what the accountant dictates
 | [__________________________________________________]            |
 | ---------------------------------------------------------------- |
 | Tributos                                                         |
-| (to be specified with the accountant: Pending 1)                 |
+| Preencha com os dados do seu contador.                           |
 |   ICMS (com diferimento) · PIS · COFINS · IBS e CBS              |
 |                                                                  |
-|                       [ Cancelar ] [ Cadastrar regra ]           |
+|                  [ Cancelar ] [ Cadastrar regra ] (disabled)     |
 +------------------------------------------------------------------+
 ```
+
+The notice of Pending 1 is drawn in the wireframe at the top of the form, under the accountant's note, because that is where a person who is about to type looks first. The code as built draws it at the bottom, just above the buttons (a code gap, Q96).
 
 `max-w-3xl`. In edit mode the title is the rule's name; "Remover regra" is an `outline` destructive button in the `PageHeader` actions (owner or `tax_rule:delete`), opening the confirmation of `tax-rules.md`. An `Alert` (info) in edit mode: "Mudar esta regra vale para as próximas notas. As notas já emitidas não mudam."
 
@@ -73,7 +77,7 @@ The form is short on purpose: the scope first, then what the accountant dictates
 - **Starting from a cell** of the grid fills the operation, the profile, and the destination, and takes focus to "Natureza da operação"; the scope shows as `LabeledValue` text with "Trocar" so a click on the wrong cell is easy to correct.
 - **The name** follows the scope until the person edits it; after that it stays. It is only a label for lists and for the `Alert` of a conflict.
 - **The CFOP and the natureza** are the accountant's: the fields have no placeholder with a number and no list of codes.
-- **"Tributos"** is a section of the form, one component, so that when the shape is known only that component is specified and built. It starts open and shows its own helper: "Preencha com os dados do seu contador."
+- **"Tributos"** is a section of the form, one component, so that when the shape is known only that component is specified and built. It starts open and shows its own helper, "Preencha com os dados do seu contador.", and, until the fields exist, the names of the four groups in a list ("ICMS (com diferimento)", "PIS", "COFINS", "IBS e CBS").
 
 ## One rule per scope (AC-8)
 
@@ -99,7 +103,8 @@ A second rule for the same operation, profile, destination, and NCM is a 409 `ta
 | 409 `tax_rule_scope_in_use`, `tax_rule_name_in_use`, `conflict` | as in "One rule per scope" |
 | 404 `not_found` (the profile was removed meanwhile) | the API answers with no `field`; the only other record the form names is the profile, so the message goes under "Tipo de cliente" and the picker is refreshed (on an edit, a 404 can also mean the rule itself is gone: the not-found state below) |
 | Not found (edit) | `Not found` state (6.7): "Voltar para regras fiscais" |
-| Read-only (without `tax_rule:update`) | the fields as `LabeledValue`s and the `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
+| Read-only (without `tax_rule:update`) | the fields as `LabeledValue`s (a profile that was removed reads "Perfil removido"), the `Alert` info "Você pode ver estes dados, mas não pode alterá-los.", and one `outline` button "Voltar" (to `/fiscal/regras`; full width on a phone) in place of the form's buttons |
+| Pending 1 open (new rule) | the `Alert` info of the layout and "Cadastrar regra" disabled; the rest of the form works so it can be filled in and shown to the accountant (nothing is saved) |
 | Picker without permission | "Você não tem permissão para ver os perfis de cliente." and, as the field is required, the button stays disabled with an `Alert` (info) |
 | No permission | `ForbiddenState` |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
@@ -128,6 +133,6 @@ From `docs/product/features/tax-rules.md`:
 
 ## Open points
 
-- The shape of `taxes` and the fields of "Tributos" (Pending 1, Q51); until then the form is not released.
+- The shape of `taxes` and the fields of "Tributos" (Pending 1, Q51); until then a rule cannot be created and the form says so (Q96 asks where the notice goes). The module's route is in `backend/openapi.json`, where `taxes` is an open object.
 - The profile's name on a rule comes as `profile_name` (Q49 answered).
 - Whether the scope can change when the rule has already been used is not in the docs: the module says "a rule used by a note keeps its id, and a note keeps what was issued", so the form lets the scope change.

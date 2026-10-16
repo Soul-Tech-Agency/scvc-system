@@ -101,6 +101,7 @@ Phone (360 px): one column, every field full width at 44 px; the pairs stack; `F
 - The kind chooses the list: `GET /purchases`, `GET /input-purchases`, `GET /freights`, or `GET /sales`, newest first. The combobox loads the 50 newest and filters them on the screen by what the person types (the partner's name, the product); under the options, "Mostrando as 50 mais recentes. Digite para filtrar." The lists have no search (Q54).
 - Each option shows the operation and its partner ("Compra de Soja · Ana"), and below, in `text-muted-foreground`, the date and the value ("12/10/2026 · R$ 21.960,00").
 - Nothing found: "Nenhum registro encontrado nas 50 mais recentes. Abra a compra e anexe a nota por lá." The page of each operation has the button "Anexar nota" (`issue-invoice-dialog.md`, the block "Notas fiscais"), which opens this form with the link already set.
+- The group is a `fieldset` whose legend is "A que a nota se refere" (with "(opcional)" in the field table above); the kind `Select` starts on "Sem vínculo". The combobox of the records has the placeholder "Escolha a compra", "Escolha a compra de insumos", "Escolha o frete", or "Escolha a venda" (by the kind), the search label "Buscar registro" (hidden), and the count "1 registro" or "{n} registros", announced politely (6.12). A preset link shows as text with the button "Trocar".
 - Without permission to read the list of that kind: "Você não tem permissão para ver {as compras / as compras de insumos / os fretes / as vendas}." and the kind stays on "Sem vínculo".
 
 ## Actions
@@ -124,7 +125,7 @@ Phone (360 px): one column, every field full width at 44 px; the pairs stack; `F
 | 422 `invoice_read_from_xml` ("Os dados desta nota vieram do XML e não mudam. Para trocar, remova a nota e anexe de novo.") and `invoice_issued` | `Alert` destructive at the top with the API's message; not expected, since the form shows no typed field for a note with an XML and redirects an issued note |
 | 502 `gateway_error` (`finance` could not be read to check the link) | toast with the API's message; the person tries again |
 | Not found (edit) | `Not found` state (6.7): "Voltar para notas" |
-| Read-only (edit without `invoice:update`) | the fields as `LabeledValue`s and the `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
+| Read-only (edit without `invoice:update`) | the files as fixed text, the fields as `LabeledValue`s (the link is labelled "A que a nota se refere"), the `Alert` info "Você pode ver estes dados, mas não pode alterá-los.", and one `outline` button "Voltar" (to the note; full width on a phone) in place of the form's buttons |
 | An issued note in the edit route | the page redirects to the note: only a received note is edited |
 | No permission | `ForbiddenState` |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays, and the chosen files too |

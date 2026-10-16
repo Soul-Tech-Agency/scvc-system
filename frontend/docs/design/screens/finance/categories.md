@@ -109,6 +109,7 @@ When renaming, the title is "Renomear a categoria {nome}", the description "Só 
 | State | What the user sees |
 |---|---|
 | Loading, first | the real header; 6 skeleton rows (5 list items on a phone) |
+| Empty, no category | not expected (the first read creates the system categories), but drawn in case the API answers an empty list: `Empty` with icon `Tags`, title "Nenhuma categoria cadastrada", text "Para que serve cada conta e cada lançamento. O resumo por categoria mostra quanto foi para cada uma." (the page description), and, with `category:create`, the button "Nova categoria" |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhuma categoria corresponde ao tipo escolhido.", button "Limpar filtros" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
@@ -122,7 +123,7 @@ When renaming, the title is "Renomear a categoria {nome}", the description "Só 
 
 ## Accessibility
 
-- Table `caption` "Lista de categorias"; the type and "Do sistema" are words in badges with icons.
+- Table `caption` "Lista de categorias"; the type and "Do sistema" are words in badges with icons (Despesa `ArrowUpFromLine`, Receita `ArrowDownToLine`, Do sistema `Lock`). The `Select` of the type lists "Todos", "Despesas", and "Receitas" (the plurals; the badges say the singulars).
 - The dialog's focus starts on "Nome" and returns to the button or menu item that opened it; the rename of a system category keeps its explanation as visible text.
 - Focus after a removal goes to the page heading.
 

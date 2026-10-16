@@ -70,7 +70,7 @@ The line in the `info` `Alert` is worked out from the ticket as the page knows i
 | Marcar | Aguardando vínculo | "Ao salvar, o ticket fica «Fora do estoque» e deixa de esperar vínculo. Não gera aviso para o responsável da balança." |
 | Marcar | Recusado pelo estoque or Lançamento desfeito | "Ao salvar, o ticket fica «Fora do estoque». O motivo da recusa do estoque deixa de aparecer." (for Lançamento desfeito: "Ao salvar, o ticket fica «Fora do estoque» e não volta para o estoque.") |
 | Desmarcar | links complete, with a product and a net weight above 0 | "O produto e o produtor estão vinculados: ao salvar, o ticket vai para o estoque ({entrada\|saída} de {18.000 kg})." |
-| Desmarcar | the product or the producer is not linked | "Falta vincular {o produto\|o produtor}: ao salvar, o ticket fica aguardando vínculo." |
+| Desmarcar | the product or the producer is not linked | "Falta vincular {o produto\|o produtor\|o produto e o produtor}: ao salvar, o ticket fica aguardando vínculo." |
 | Desmarcar | no product, or net weight 0 | "O ticket não tem {produto\|peso líquido}: ao salvar, continua fora do estoque." |
 
 For a ticket in the stock the dialog does not open (the item is disabled). If it was opened from a page that was out of date, the API answers `ticket_in_stock` (see the states).
@@ -103,8 +103,9 @@ After unmarking, when the ticket goes to the stock the page waits for the answer
 | 422 `ticket_unchanged` | `Alert` (info) inside the dialog: the API's message ("A correção não altera nenhum campo do ticket."); the ticket already has this value |
 | 409 `conflict` | `Alert` (destructive) inside the dialog with the API's message (the ticket changed at the same time) and the button "Atualizar", which asks for the ticket again and closes the dialog |
 | 404 `not_found` | the ticket was removed: the dialog closes and the not-found state of the page applies (6.7); in the list, the row leaves and a toast says "Esse ticket não existe mais." |
-| 403 `forbidden` | `Alert` (destructive) in the dialog with the API's message; the member's permissions are refreshed (section 8) |
+| 403 `forbidden`, or a 422 `invalid` that is not on `reason` | `Alert` (destructive) in the dialog with the API's message; for the 403 the member's permissions are refreshed (section 8) |
 | Network failure | `Alert` (destructive) "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Any other error | toast (destructive) with the API's message |
 | Success | the dialog closes and the toast "Ticket corrigido." |
 
 ## Responsive
@@ -136,4 +137,4 @@ From `docs/product/features/ticket-correction.md`: AC-2 (the reason is required,
 ## Open points
 
 - The preview line is worked out on the client from what the page knows (links, product, net weight). If the API answered with the resulting situation in a dry-run, the line could be exact; the docs have no such call, so the line is only a preview and the toast plus the page show the result.
-- Nothing here is assumed any more: the `PATCH` body and the codes are the module's own (Q33 is in 14.1). The module is not in `backend/openapi.json` yet; `frontend-dev` confirms the names when it is.
+- Nothing here is assumed any more: the `PATCH` body and the codes are the module's own (Q33 is in 14.1). The module is in `backend/openapi.json`.

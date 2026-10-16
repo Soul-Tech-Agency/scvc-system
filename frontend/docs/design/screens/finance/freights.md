@@ -50,7 +50,7 @@ The default view is the last 30 days, newest first (the API's order: latest regi
 | Período | "Período: Últimos 30 dias" | the presets of 6.2 plus "Todo o período"; default Últimos 30 dias; on the registration date (Q41) | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`), taken on the registration in Brasília time |
 | Transportadora | "Transportadora: Todas" | `PartnerCombobox`, first option "Todas as transportadoras" | `transportadora` (the id) | `carrier_id` |
 | Quem paga | "Quem paga: Todos" | Todos; A companhia paga (`true`); O outro lado paga (`false`) | `paga` | `company_pays` |
-| (chip) Um ticket | "Só deste ticket: {código}" with an `X`, when opened from a ticket | none | `ticket` (the id) | `ticket_id` |
+| (chip) Um ticket | "Só deste ticket: {código}" with an `X` (`aria-hidden`); one `secondary` button named "Só deste ticket: 48213 (remover filtro)" (6.2; the code as built names it by the text alone, a code gap); when opened from a ticket | none | `ticket` (the id) | `ticket_id` |
 
 A change in any filter goes back to page 1. "Limpar filtros" clears them and the chip and puts the period back to Últimos 30 dias. A page opened with `ticket` has no period.
 

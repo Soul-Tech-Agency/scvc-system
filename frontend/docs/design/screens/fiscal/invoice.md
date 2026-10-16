@@ -126,7 +126,7 @@ A received note has no situation at SEFAZ for the company. The block is replaced
 | Total | `Money` | `total` |
 | Ambiente | "Homologação" or "Produção" (issued only) | `issue.environment` |
 | Regra fiscal | the rule's name as a link to `/fiscal/regras/{tax_rule_id}` (with `tax_rule:read`); issued only; a rule removed since (`tax_rule_name` is `null`) reads "Regra removida" | `issue.tax_rule_id`, `issue.tax_rule_name` |
-| Venda, Compra, Frete… | the operation as a link to its page (with the permission to read it): "Venda", "Compra de grão", "Compra de insumos", "Frete"; "—" when none (the API gives the kind and the id, no label) | `operation`, `operation_id` |
+| Vínculo | the operation as a link to its page (with the permission to read it; plain text without): "Venda", "Compra de grão", "Compra de insumos", "Frete"; "—" when none (the API gives the kind and the id, no label). The label is always "Vínculo", the same word as the column of `invoices.md` | `operation`, `operation_id` |
 
 ### Respostas da SEFAZ (issued notes)
 
@@ -229,7 +229,7 @@ The confirm button is `destructive`; pending "Cancelando…" with `Spinner`, bot
 
 - `h1` "Nota 12" (`<title>` "Nota 12 · {APP_NAME}"); the status block title and the sections are `h2`; the pairs are `dl`; the answers table has a hidden `caption` "Respostas da SEFAZ".
 - The situation is a word with an icon in the header and in the block; the variant is a second signal. When the situation changes after a wait or an action, a polite status says it.
-- The access key is real selectable text (not an image) labelled "Chave de acesso"; "Copiar" is named "Copiar a chave de acesso".
+- The access key is real selectable text (not an image) labelled "Chave de acesso"; "Copiar" is named "Copiar chave de acesso" (and "Copiado chave de acesso" for the 3 seconds it reads "Copiado"; both contain the visible word, 2.5.3). The icon changes from `Copy` to `Check`, so the state is not only a word change. The polite status "Chave de acesso copiada." is part of the component (7.11); `AccessKey` as built does not announce it yet (a code gap listed in the report).
 - Dialogs return focus to the button that opened them, or to the status block's heading when that button is gone.
 
 ## Acceptance criteria covered

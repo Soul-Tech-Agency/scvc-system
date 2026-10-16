@@ -106,7 +106,7 @@ The transfer, desktop:
 
 ## Accessibility
 
-- The kind is a `fieldset` with a legend and real radios; the explanation is tied by `aria-describedby`. When the kind changes, the fields that appear or go away are announced politely ("Campos de transferência mostrados") and focus stays on the radio the person used.
+- The kind is a `fieldset` with a legend and real radios; the explanation is tied by `aria-describedby`. When the kind changes, the fields that appear or go away are announced politely, in a hidden `aria-live="polite"` paragraph ("Campos de entrada mostrados", "Campos de saída mostrados", "Campos de transferência mostrados"; with a category cleared by the change, the announcement adds "Categoria limpa: ela é de outro tipo.") and focus stays on the radio the person used.
 - The balance and the "ficará com saldo negativo" lines are tied to the value field by `aria-describedby`.
 - After "Registrar e adicionar outro" focus lands on "Valor" and a polite status says "Entrada registrada. Formulário limpo."
 

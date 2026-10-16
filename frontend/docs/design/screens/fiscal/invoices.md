@@ -30,7 +30,7 @@ Desktop:
 |     2 notas foram rejeitadas pela SEFAZ e esperam correção.                          [ Ver notas ]  |
 |     1 nota ainda espera a resposta da SEFAZ.                                          [ Ver notas ]  |
 |                                                                                                      |
-| [ Período: Últimos 30 dias v ] [ Sentido: Todas v ] [ Espécie: Todas v ] [ Situação: Todas v ]      |
+| [ Últimos 30 dias v ] [ Sentido: Todas v ] [ Espécie: Todas v ] [ Situação: Todas v ]               |
 | [ CPF ou CNPJ                ]                                                         Limpar filtros |
 | +--------------------------------------------------------------------------------------------------+ |
 | | Nota                  Cliente ou fornecedor    Data        Total          Situação     Vínculo [..]| |
@@ -79,12 +79,12 @@ The default view is the last 30 days by the note's date, 20 per page, newest fir
 
 | Control | Label | Options | URL | API parameter |
 |---|---|---|---|---|
-| Período | "Período: Últimos 30 dias" | the presets of 6.2 plus "Todo o período"; on the note's date (`issued_on`) | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`, both included), not times; a `to` before `from` is a 422 `invalid`, and the popover's own message shows first |
+| Período | the shared `PeriodFilter` (6.2): the button shows "Últimos 30 dias" and its accessible name is "Período: Últimos 30 dias" (with "Todo o período" chosen it shows "Período: Todo o período") | the presets of 6.2 plus "Todo o período"; on the note's date (`issued_on`) | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`, both included), not times; a `to` before `from` is a 422 `invalid`, and the popover's own message shows first |
 | Sentido | "Sentido: Todas" | Todas; Emitidas (`issued`); Recebidas (`received`) | `sentido` (the API's value) | `direction` |
 | Espécie | "Espécie: Todas" | Todas; NF-e (`nfe`); CT-e (`cte`); Outra (`other`) | `especie` | `kind` |
 | Situação | "Situação: Todas" | Todas; Processando (`processing`); Autorizada (`authorized`); Rejeitada (`rejected`); Denegada (`denied`); Cancelada (`canceled`). It filters the issued notes only; with "Recebidas" chosen it is disabled with the helper "Só as notas emitidas têm situação." | `situacao` | `status` |
 | CPF ou CNPJ | an `InputGroup` with `Search`, label hidden "CPF ou CNPJ do cliente ou fornecedor", placeholder "CPF ou CNPJ", the mask of 7.6; applies when the document is complete (11 or 14 characters) or empty, with the message "Documento incompleto. Um CPF tem 11 caracteres e um CNPJ tem 14." | masked | `documento` (without punctuation) | `document`: the API matches the **issuer or the recipient** of the note |
-| (chip) Um vínculo | "Só desta venda" · "Só desta compra" · "Só desta compra de insumos" · "Só deste frete", with an `X`; appears only when opened from an operation | none | `operacao` (`sale`, `purchase`, `input_purchase`, `freight`) and `operacao_id` | `operation` and `operation_id` |
+| (chip) Um vínculo | "Só desta venda" · "Só desta compra" · "Só desta compra de insumos" · "Só deste frete", with an `X` (`aria-hidden`); the chip is one `secondary` button named "Só desta venda (remover filtro)" (6.2), and removing it sends focus to the page heading; appears only when opened from an operation | none | `operacao` (`sale`, `purchase`, `input_purchase`, `freight`) and `operacao_id` | `operation` and `operation_id` |
 
 A change in any filter goes back to page 1. "Limpar filtros" clears every filter and chip and puts the period back to Últimos 30 dias. The strip's buttons send `periodo=todos`, so the whole history of that situation shows.
 
@@ -160,7 +160,7 @@ As built (Q49 answered in part: flat fields, no `counterparty` object, no operat
 
 ## Accessibility
 
-- Table `caption` "Lista de notas fiscais"; the species, the direction, the situation, and "Homologação" are words with icons. The link of the first column is named "Nota 12, série 1".
+- Table `caption` "Lista de notas fiscais"; the species, the direction, the situation, and "Homologação" are words with icons. The link of the first column is named "Nota 12, série 1" (its visible text is the number alone, which the name contains). The menu button of a row is named "Ações da nota 12"; the actions column header is the hidden text "Ações".
 - The strip is `role="status"`. A download button announces "Baixando…" and, when it ends, "Arquivo baixado." politely.
 - Focus after a removal goes to the page heading.
 

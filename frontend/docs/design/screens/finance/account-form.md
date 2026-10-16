@@ -78,7 +78,8 @@ Register a place for money: a conta bancária or a caixa, with its opening balan
 | 422 `account_has_transactions` (the account got a lançamento meanwhile) | `Alert` destructive at the top with the API's message ("O tipo, o saldo inicial e a data de abertura não podem mudar depois do primeiro lançamento.") and the button "Atualizar", which reloads the account |
 | 422 `account_has_balance` on "Remover conta" | as in `accounts.md` |
 | Not found (edit) | the not-found state (6.7), "Voltar para contas e caixa" |
-| Read-only (edit without `account:update`) | the fields as `LabeledValue`s, no buttons except "Voltar", and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
+| Read-only (edit without `account:update`) | the fields as `LabeledValue`s ("Tipo", "Nome", the three bank fields when there are any, "Saldo inicial", "Data do saldo inicial"), no buttons except an `outline` "Voltar" (full width on a phone), and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
+| Opening balance locked (the account has a lançamento) | "Saldo inicial" and "Data do saldo inicial" as `LabeledValue`s with the line "Não podem mudar depois do primeiro lançamento." The type is always a `LabeledValue` in edit |
 | No permission | `ForbiddenState` |
 | Success | the toasts above |
 
@@ -88,7 +89,7 @@ Register a place for money: a conta bancária or a caixa, with its opening balan
 
 ## Accessibility
 
-- The type is a `fieldset` with a legend and real radios; the explanation of "Caixa" is tied by `aria-describedby`. When the type changes the fields that appear or go away are announced politely ("Campos da conta bancária mostrados").
+- The type is a `fieldset` with a legend and real radios; the explanation of "Caixa" is tied by `aria-describedby`. When the type changes the fields that appear or go away are announced politely, in a hidden `aria-live="polite"` paragraph: "Campos da conta bancária mostrados" and "Campos da conta bancária ocultos" (the same word as the fiscal form, "Campos da nota ocultos"; the code as built says "escondidos").
 - The "Saldo negativo" checkbox is tied to the value field by `aria-describedby`; the saved negative balance is read with its minus sign.
 - Locked values keep their reason as visible text.
 

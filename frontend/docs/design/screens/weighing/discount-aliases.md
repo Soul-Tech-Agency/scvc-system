@@ -21,7 +21,7 @@ Discount codes have nothing to link to. They exist so that every kind the scale 
 |                                                                              |
 | Participantes | Produtos | Descontos                                         |
 |                                                                              |
-| [ (lupa) Buscar pelo nome na balança  (x) ] [ Balança: Todas v ]             |
+| [ (lupa) Buscar pelo nome ou código na balança (x) ] [ Balança: Todas v ]    |
 | +--------------------------------------------------------------------------+ |
 | | Desconto                 Código       Balança                            | |
 | |--------------------------------------------------------------------------| |
@@ -45,7 +45,7 @@ No default filter. The order is the API's (newest code first: `created_at DESC, 
 
 | Control | Label / placeholder | Options | URL | API parameter |
 |---|---|---|---|---|
-| Search | placeholder "Buscar pelo nome na balança"; hidden label "Buscar descontos"; matches without accents or capitals | free text, 300 ms debounce | `busca` | `search` |
+| Search | placeholder "Buscar pelo nome ou código na balança"; hidden label "Buscar descontos"; matches part of the name or of the scale's code (`external_id`), without accents, capitals, or punctuation (Q70) | free text, 300 ms debounce | `busca` | `search` |
 | Balança | "Balança: Todas" | Todas as balanças; the company's scales by name. **Shown only when the member may read scales and the company has two or more** | `balanca` (the id) | `scale_id` |
 
 ## Columns
@@ -91,5 +91,5 @@ None (no feature spec). Derived from `weighing`: `list` filters `scale_id` and a
 
 ## Open points
 
-- Nothing here is assumed any more: the route, the parameters (`scale_id`, `search`), and the fields are the module's own (Q24 is in 14.1). The module is not in `backend/openapi.json` yet; `frontend-dev` confirms the names when it is. The search matches names only (Q70).
+- Nothing here is assumed any more: the route, the parameters (`scale_id`, `search`), and the fields are the module's own (Q24 is in 14.1). The module is in `backend/openapi.json`. The search matches the code too (Q70, answered in 14.1).
 - Whether this page is worth building before a report totals discounts by kind: the correction form needs the codes anyway (as a picker), but the list itself answers only a question that no one has asked yet. It is small, so it is specified; `frontend-dev` can build it last. It could also be dropped without touching any other screen.

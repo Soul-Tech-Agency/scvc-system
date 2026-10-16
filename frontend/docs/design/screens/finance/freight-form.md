@@ -63,11 +63,11 @@ A freight the company pays, with a ticket, desktop:
 
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Ticket (opcional) | a text `Input` "Código do ticket" with the button "Buscar"; the result is a one-line summary with "Trocar". One match: it is taken; more than one (two scales with the same code): a `Select` of "Ticket {código} · {balança} · {data}"; none: "Nenhum ticket com este código." Only for a grain merchant with `ticket:read`; without the permission the field says "Você não tem permissão para ver os tickets." and the freight is registered with no ticket | no | the URL's `ticket` | "Nenhum ticket com este código." · from the API: `not_found` | `ticket_id` |
+| Ticket (opcional) | a `fieldset` whose legend is "Ticket (opcional)", with a text `Input` labelled "Código do ticket" (`inputMode="numeric"`; Enter searches) and the button "Buscar"; the result is a one-line summary ("Ticket 48213 · Saída · Soja · 18.000 kg líquidos · 14/10/2026") with "Trocar", which empties the choice and puts the focus back on the code. One match: it is taken; more than one (two scales with the same code): a `Select` labelled "Escolha o ticket" (same placeholder) of "Ticket {código} · {balança} · {data}"; none: "Nenhum ticket com este código." Only for a grain merchant with `ticket:read`; without the permission the field says "Você não tem permissão para ver os tickets." and the freight is registered with no ticket | no | the URL's `ticket` | "Nenhum ticket com este código." · from the API: `not_found` | `ticket_id` |
 | Transportadora | `PartnerCombobox` (every partner, Q31) | yes | the partner linked to the ticket's carrier, when there is one ("Sugerida") | "Escolha a transportadora." | `carrier_id` |
 | Condição do frete | `RadioGroup`: "CIF" ("O vendedor paga o frete."), "FOB" ("O comprador paga o frete.") | yes | none | "Escolha a condição do frete." | `terms` (`cif`, `fob`) |
 | Quem paga | with a ticket: not a field, a sentence (below); without one: `RadioGroup` "A companhia paga", "O outro lado paga" | yes (without ticket) | none | "Escolha quem paga o frete." | `company_pays` (sent only without a ticket) |
-| Forma de cobrança | `Select`: Por km (`per_km`), Por tonelada (`per_ton`), Por hora (`per_hour`), Valor fixo (`fixed`) | when the company pays | none | "Escolha a forma de cobrança." | `payment.method` |
+| Forma de cobrança | `Select` with the placeholder "Escolha a forma de cobrança": Por km (`per_km`), Por tonelada (`per_ton`), Por hora (`per_hour`), Valor fixo (`fixed`) | when the company pays | none | "Escolha a forma de cobrança." | `payment.method` |
 | Valor por km, por tonelada, por hora, or Valor do frete (fixed) | `MoneyInput` with the addon "por km", "por tonelada", "por hora", or none for a fixed value | when the company pays | empty | "Informe o valor." · "Informe um valor maior que zero." | `payment.rate` (cents) |
 | Quilômetros, Toneladas, or Horas | `Input`, `inputMode="decimal"`, comma, up to 3 decimals, with the suffix "km", "t", or "h"; absent for a fixed value | when the company pays and the method is not fixed | for "Por tonelada" with a ticket: its net weight in tons | "Informe a medida." · "A medida deve ser maior que zero." · "Use até 3 casas decimais." | `payment.measure`: a **decimal string** with a dot and up to 3 places ("120.5"), built from the typed comma; absent for a fixed value (and, for "Por tonelada" with a ticket, the API takes the ticket's net weight when it is absent) |
 | Vencimento da conta a pagar | `DateInput` | when the company pays | empty | "Informe o vencimento." · "Data inválida. Use dd/mm/aaaa." | `payment.due_on` |
@@ -120,7 +120,7 @@ The register body is `ticket_id`, `carrier_id` (required without a ticket; defau
 | 404 `not_found` (the ticket or the carrier was removed) | the API answers with no `field`, so the screen does not guess: an `Alert` at the top with the API's message, and the pickers are refreshed (section 9) |
 | 422 `title_has_settlements` | `Alert` destructive at the top with the API's message and the link "Ver a conta a pagar" |
 | 422 `freight_payer_fixed` | `Alert` destructive at the top with the API's message; not expected, since the form locks it (it covers a page that was out of date) |
-| 409 `conflict` (the freight or its conta changed at the same time) | `Alert` destructive with "Atualizar", which reloads the freight; the typed changes are lost, and the alert says so |
+| 409 `conflict` (the freight or its conta changed at the same time) | `Alert` destructive with "Atualizar", which reloads the freight; the typed changes are lost, and the alert says so by adding to the API's message the sentence "Ao atualizar, o que você digitou se perde." |
 | Not found (edit) | the not-found state (6.7), "Voltar para fretes" |
 | Read-only (edit without `freight:update`) | the fields as `LabeledValue`s, no buttons except "Voltar", and the `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
 | A conta with a baixa | the carrier and the payment block as `LabeledValue`s and the `Alert` above; the rest of the form works |
@@ -137,7 +137,7 @@ The register body is `ticket_id`, `carrier_id` (required without a ticket; defau
 
 - The terms and who pays are `fieldset`s with legends and real radios; the meaning of CIF and FOB is visible text, not only a tooltip. When the terms change, the sentence of who pays is `role="status"` and updates politely; when "Quem paga" decides whether the payment block shows, the change is announced ("Campos do pagamento mostrados").
 - "Valor do frete" is plain text tied to its fields by `aria-describedby`, updated at most once per second.
-- The ticket lookup reports its result politely ("Ticket 48213 encontrado.", "Nenhum ticket com este código.").
+- The ticket lookup reports its result politely, in a hidden `role="status"` paragraph ("Ticket 48213 encontrado.", "Nenhum ticket com este código."); a failed lookup is a toast with the API's message. The not-found text is also the field's error, tied by `aria-describedby`.
 
 ## Acceptance criteria covered
 

@@ -104,4 +104,4 @@ None (no feature spec). Derived from `weighing`: `list` is ordered by `name, id`
 ## Open points
 
 - The module has no rule for a scale that goes quiet: the list shows the date and nothing more (Q71 in `design-system.md`, 14.2).
-- Nothing in this screen is assumed: the route, the parameters, and the fields are the module's own (Q24 and Q32 are in 14.1). The module is not in `backend/openapi.json` yet.
+- Nothing in this screen is assumed: the route, the parameters, and the fields are the module's own (Q24 and Q32 are in 14.1). The module is in `backend/openapi.json`.

@@ -40,7 +40,9 @@ Notas fiscais
 Nenhuma outra nota.                              [ Emitir nota fiscal ]
 ```
 
-The block is an `h2` "Notas fiscais" with a small table of the sale's issued notes (`GET /invoices?operation=sale&operation_id={id}&direction=issued`), newest first. Columns: Nota (the number as a link to `/fiscal/notas/{id}`), Situação (badge, plus "Homologação"), Data, Total, and the row menu ("Ver nota", "Baixar DANFE (PDF)" on an Autorizada one). On a phone each note is a list item.
+The block is an `h2` "Notas fiscais" with a small table of the sale's issued notes (`GET /invoices?operation=sale&operation_id={id}&direction=issued`), newest first. Columns: Nota (the number as a link to `/fiscal/notas/{id}`), Situação (badge, plus "Homologação"), Data, Total, and the row menu ("Ver nota", "Baixar DANFE (PDF)" on an Autorizada one). The menu button is named "Ações da nota {número}" (hidden header "Ações"). On a phone each note is a list item (the link "Nota {número}", the situation badges, "{data} · {total}", and the menu button at its right).
+
+When a note that was Processando settles, or the dialog's answer is Autorizada, a polite status says "Situação da nota {número}: {situação}." (for example "Situação da nota 12: Autorizada."), without a second toast.
 
 | The sale and its notes | What the block shows |
 |---|---|
@@ -59,7 +61,7 @@ Notas fiscais
 Nenhuma nota anexada a esta compra.                     [ Anexar nota ]
 ```
 
-The table lists the received notes linked to the operation (`GET /invoices?operation={kind}&operation_id={id}&direction=received`) with the same columns plus "Emitente" (who issued it). "Anexar nota" (owner or `invoice:create`, `outline`) goes to `/fiscal/notas/anexar?operacao={kind}&operacao_id={id}&retorno={path}` (`invoice-attach-form.md`). The producer issues the note of what he sells and not every purchase has one, so an empty block is normal and says only "Nenhuma nota anexada a esta compra." (not a warning).
+The table lists the received notes linked to the operation (`GET /invoices?operation={kind}&operation_id={id}&direction=received`) with the same columns plus "Emitente" (who issued it). "Anexar nota" (owner or `invoice:create`, `outline`) goes to `/fiscal/notas/anexar?operacao={kind}&operacao_id={id}&retorno={path}` (`invoice-attach-form.md`). The producer issues the note of what he sells and not every purchase has one, so an empty block is normal and says only "Nenhuma nota anexada a esta compra." (a purchase of grain or of supplies) or "Nenhuma nota anexada a este frete." (a freight), not a warning. On a phone the received notes also show the issuer's name under the link. The hidden caption of the table (the label of the list on a phone) is "Notas fiscais desta compra", "Notas fiscais desta compra" (supplies), or "Notas fiscais deste frete".
 
 ### The dialog
 
@@ -153,7 +155,7 @@ The module checks, in order, and the first failure answers 422 with a code and a
 | `nfe_not_buildable` | one of: "O {texto} passa de {n} caracteres, o limite da NF-e. Corrija antes de emitir a nota." (the API names the text and its limit: the client's name or address, the product's name or unit, the natureza da operação, the additional information); "O motor de NF-e ainda não emite pelo regime MEI (CRT 4)."; "Não foi possível montar a nota com estes dados." | for the first, the link to where the text lives (the buyer's cadastro, the product, the rule, or the field of this dialog, by what the message names; without the permission, "Peça a quem cuida desse cadastro para corrigir."); for the MEI sentence and the generic one, no link ("Fale com o seu contador" for the MEI one) |
 | `series_exhausted` | "A série chegou ao último número. Mude a série no perfil fiscal." | for an owner, the link "Abrir o perfil fiscal"; for anyone else, "Peça a um dono da companhia para mudar a série no perfil fiscal." |
 
-Other answers: 404 `not_found` (the sale, the product, or the profile was not found) is an `Alert` with the API's message and the button "Conferir as notas"; 409 `conflict` (another note took the number three times in a row) is an `Alert` with "Tente de novo", and the button stays enabled; 502 `gateway_error` (finance, party, inventory, or weighing could not be read, or the note could not be signed) is the same case as a network failure below, because a note already numbered stays Processando and is signed again by the module's 5-minute check.
+Other answers: 404 `not_found` (the sale, the product, or the profile was not found) is an `Alert` with the API's message and the button "Conferir as notas"; 409 `conflict` (another note took the number three times in a row) is an `Alert` with the API's message and, under it, the line "Tente de novo.", and the button stays enabled; 502 `gateway_error` (finance, party, inventory, or weighing could not be read, or the note could not be signed) is the same case as a network failure below, because a note already numbered stays Processando and is signed again by the module's 5-minute check.
 
 The dialog does not guess which rule would have been chosen, and it does not offer a way around a refusal.
 
@@ -177,7 +179,7 @@ The dialog does not guess which rule would have been chosen, and it does not off
 
 ## Accessibility
 
-- The block is an `h2` "Notas fiscais"; the table has a hidden `caption` "Notas fiscais desta venda"; the situation is a word with an icon.
+- The block is an `h2` "Notas fiscais"; the table has a hidden `caption` "Notas fiscais desta venda" (the list on a phone has it as its `aria-label`); the situation is a word with an icon. The menu button of a row is named "Ações da nota {número}", and a download from it announces its progress in a hidden `role="status"`. A visually hidden polite status beside the block says "Situação da nota {número}: {situação}." when a note settles.
 - The dialog's title and description name the sale. Focus starts on the text field and returns to "Emitir nota fiscal", or to the block's heading when that button is gone. While it sends, a visually hidden `aria-live` says "Enviando a nota para a SEFAZ."
 - Refusals are `role="alert"`; the result of a rejected note is announced when the view replaces the form, and focus goes to its title.
 - The disabled "Emitir nota fiscal" keeps its reason as visible text tied to the button.

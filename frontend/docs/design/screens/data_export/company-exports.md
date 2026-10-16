@@ -66,13 +66,13 @@ Phone (360 px): list rows, no table:
 | Tamanho | `FileSize` ("48,3 MB"); "—" when there is no file | right, `tabular-nums` | `size_bytes` |
 | Pronto em | `dd/MM/yyyy HH:mm`; "—" while building | right, `tabular-nums` | `ready_at` |
 | Disponível até | `dd/MM/yyyy`; for an expired row, the date it expired | right, `tabular-nums` | `expires_at` |
-| (Download) | the button "Baixar .zip" for a `Ready` row | right | — |
+| (Download) | the button "Baixar .zip" for a `Ready` row. The column header is the hidden text "Ações" | right | — |
 
 The order is the API's: newest first (the exports the user asked for). The list is small: `per_page=100`, with the pager only past 100 (`page` and `per_page` are its only parameters). The API never returns the storage key nor the file name. An `expired` row stays in the list without its file: `size_bytes` is `null`, `ready_at` and `expires_at` are kept. A row `building` has `size_bytes`, `ready_at`, and `expires_at` all `null`.
 
 ## Downloading (6.18)
 
-"Baixar .zip" is a **plain link** to the API (`GET /company-exports/{id}/download`, `NEXT_PUBLIC_API_URL`), styled as a `Button` with `Download`, accessible name "Baixar o arquivo de {companhia}, 48,3 MB". The file is large, so it is not read into the page's memory; the browser downloads it with the session cookie, and the API answers `200` with `Content-Type: application/zip`, `Content-Disposition: attachment; filename="<name>.zip"` (the file name is built by the API: `<nome da companhia>-<documento>-<aaaa-mm-dd>.zip`, with accents removed and every run of other characters turned into one hyphen, the date being the day the file was ready, in Brasília time; the screen does not build it and the list does not carry it), `Content-Length` when the storage gives it, and `Cache-Control: no-store`, so the page does not navigate away and no cache keeps the file. Only the user who asked for the purge can download: for anyone else, an export that is not ready, one past its 30 days, one whose requester was removed, or one whose file is gone, the answer is 404 `not_found`; a storage failure is 502 `gateway_error`. This route needs no `X-Company-Id` (the company no longer exists), only a logged-in user (an integration key gets 403), which is why a plain link works here and not for a note's XML.
+"Baixar .zip" is a **plain link** to the API (`GET /company-exports/{id}/download`, `NEXT_PUBLIC_API_URL`), styled as a `Button` with `Download`, accessible name "Baixar .zip de {companhia}, 48,3 MB" (it starts with the visible words "Baixar .zip", WCAG 2.5.3; the earlier "Baixar o arquivo de {companhia}, 48,3 MB" did not). The file is large, so it is not read into the page's memory; the browser downloads it with the session cookie, and the API answers `200` with `Content-Type: application/zip`, `Content-Disposition: attachment; filename="<name>.zip"` (the file name is built by the API: `<nome da companhia>-<documento>-<aaaa-mm-dd>.zip`, with accents removed and every run of other characters turned into one hyphen, the date being the day the file was ready, in Brasília time; the screen does not build it and the list does not carry it), `Content-Length` when the storage gives it, and `Cache-Control: no-store`, so the page does not navigate away and no cache keeps the file. Only the user who asked for the purge can download: for anyone else, an export that is not ready, one past its 30 days, one whose requester was removed, or one whose file is gone, the answer is 404 `not_found`; a storage failure is 502 `gateway_error`. This route needs no `X-Company-Id` (the company no longer exists), only a logged-in user (an integration key gets 403), which is why a plain link works here and not for a note's XML.
 
 - The button is drawn only for a `Ready` row whose `expires_at` has not passed on the page's clock; the list is refreshed when the window regains focus, so a stale button disappears soon.
 - If the link answers 404 or 502 (the 30 days passed between the list and the click, someone else's export, or the storage failed), the browser shows the API's error; the screen cannot catch it. The case is rare, and the row says "Expirado" after the next refresh (Q60).
@@ -89,7 +89,7 @@ If the build fails, the module retries on the next run and the row stays `Buildi
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | lists the user's exports | `GET /company-exports?page=1&per_page=100` (`data_export_company_export_list`; the module's route, not yet in `openapi.json`) |
+| Open the page | lists the user's exports | `GET /company-exports?page=1&per_page=100` (`data_export_company_export_list`; in `openapi.json`) |
 | Baixar .zip | the browser downloads the file | `GET /company-exports/{id}/download` (`data_export_company_export_download`) |
 | Atualizar | asks the list again | `GET /company-exports` |
 
@@ -118,7 +118,7 @@ No permission does not apply: the API lists only the user's own exports and answ
 ## Accessibility
 
 - `h1` "Dados exportados" (`<title>` "Dados exportados · {APP_NAME}"); the table has a hidden `caption` "Arquivos de dados das companhias apagadas"; the situation is a word with an icon.
-- The download link is a real link with a clear name, size included; it is not a `button` that opens a link. Its focus ring is the standard one.
+- The download link is a real link with a clear name, size included ("Baixar .zip de Cerealista Antiga, 48,3 MB"); it is not a `button` that opens a link. Its focus ring is the standard one. The actions column has the hidden header "Ações".
 - A change from Preparando to Pronto is announced politely.
 
 ## Acceptance criteria covered

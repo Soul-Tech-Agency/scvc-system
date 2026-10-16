@@ -33,7 +33,7 @@ The list shows the purchases, newest first, with the nota, the items in short, t
 +------------------------------------------------------------------------------+
 ```
 
-The first column has two lines: the supplier's name as the link to the purchase, and below it the date and "NF {número}" or "sem nota" in `text-muted-foreground`. "Itens" shows the first item's name and "e mais {n} itens" when there are more (the full list is on the page).
+The first column has two lines: the supplier's name as the link to the purchase, and below it the date and "NF {número}" or "sem nota" in `text-muted-foreground`. "Itens" shows the first item's name and "e mais {n} itens" when there are more ("e mais 1 item" for one more; the full list is on the page).
 
 Phone (360 px): the period and the situation inline; the other two filters inside a "Filtros" sheet. Each purchase is a list item: the supplier as the link and the badge at the top, the date and the nota below, the items, and the total last.
 
@@ -59,7 +59,7 @@ A change in any filter goes back to page 1. "Limpar filtros" clears them and put
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Compra | the supplier's name as a link to `/financeiro/compras-de-insumos/{id}` ("Fornecedor removido" when `supplier_name` is `null`); below it the date and the nota ("NF {número}", or "sem nota" when `invoice_number` is `null`) | left | `supplier_name`, `purchased_on`, `invoice_number` |
-| Itens | the first item's product name ("Produto removido" when `product_name` is `null`) and "e mais {n} itens" | left | `items[].product_name` |
+| Itens | the first item's product name ("Produto removido" when `product_name` is `null`) and "e mais {n} itens" ("e mais 1 item") | left | `items[].product_name` |
 | Total | `Money`, the sum of the items' costs | right, `tabular-nums` | `total` |
 | Situação | the badge of 6.9 (Registrada, Cancelada, Desfeita) | left | `status` |
 | (Ações) | `MoreHorizontal` menu | right | — |

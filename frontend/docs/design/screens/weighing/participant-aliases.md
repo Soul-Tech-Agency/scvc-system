@@ -24,7 +24,7 @@ The list does not create, rename, or remove a code: only the scale creates them,
 |                                                                              |
 | Participantes | Produtos | Descontos                                         |
 |                                                                              |
-| [ (lupa) Buscar pelo nome na balança  (x) ] [ Vínculo: Sem vínculo v ]       |
+| [ (lupa) Buscar pelo nome ou código na balança (x) ] [ Vínculo: Sem vínculo v ] |
 | [ Papel: Todos v ] [ Balança: Todas v ] [ Parceiro: Todos v ]  Limpar filtros|
 | +--------------------------------------------------------------------------+ |
 | | Na balança          Papel     Balança            Vínculo           [..]  | |
@@ -55,7 +55,7 @@ The default view is the codes without a link, in the API's order, 20 per page. T
 
 | Control | Label / placeholder | Options | URL | API parameter |
 |---|---|---|---|---|
-| Search | placeholder "Buscar pelo nome na balança"; hidden label "Buscar participantes"; matches the name without accents or capitals ("marco antonio" finds "MARCO ANTÔNIO") | free text, 300 ms debounce | `busca` | `search` |
+| Search | placeholder "Buscar pelo nome ou código na balança"; hidden label "Buscar participantes"; matches part of the name or of the scale's code (`external_id`), without accents, capitals, or punctuation ("marco antonio" finds "MARCO ANTÔNIO"; "15" finds the code 15) (Q70) | free text, 300 ms debounce | `busca` | `search` |
 | Vínculo | "Vínculo: Sem vínculo" | Sem vínculo (`false`, the default); Só vinculados (`true`); Todos (`todos`: the filter is not sent). A producer linked to the company's own stock counts as linked (the API says so) | `vinculado` | `linked` |
 | Papel | "Papel: Todos" | Todos; Produtor (`producer`); Cliente (`customer`); Transportadora (`carrier`); Cerealista (`grain_merchant`); Motorista (`driver`) | `papel` (the API's value) | `partner_type` |
 | Balança | "Balança: Todas" | Todas as balanças; the company's scales by name. **Shown only when the member may read scales and the company has two or more** | `balanca` (the id) | `scale_id` |
@@ -95,7 +95,7 @@ The inline buttons need `participant_alias:update`; without it the cell only sta
 | Ver tickets | owner or `ticket:read` | goes to `/balanca/tickets?participante={id}&periodo=todos` |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=participant_alias&registro={id}` |
 
-The menu button is named "Ações de {nome} (código {código})".
+The menu button is named "Ações de {nome} (código {código})", or "Ações do código {código}" when the scale sent no name. The inline button is named "Vincular o código 15, Marco" and, on a linked code, "Trocar vínculo do código 15, Marco" (without a name: "Vincular o código 15").
 
 ## Actions
 
@@ -138,6 +138,6 @@ None (no feature spec). Derived from `weighing`: `list` filters `scale_id`, `par
 
 ## Open points
 
-- Nothing here is assumed any more: the route, the parameters (`linked`, `partner_type`, `scale_id`, `partner_id`, `search`), and the fields are the module's own (Q24 and Q33 are in 14.1). The module is not in `backend/openapi.json` yet; `frontend-dev` confirms the names when it is.
+- Nothing here is assumed any more: the route, the parameters (`linked`, `partner_type`, `scale_id`, `partner_id`, `search`), and the fields are the module's own (Q24 and Q33 are in 14.1). The module is in `backend/openapi.json`.
 - Whether the picker should favor partners of the type of the code (Q31). The list shows the link only; the partner types are on the partners page.
-- The search matches names only, so a code without a name is found in the list and not by typing its code (Q70).
+- The search matches the scale's code too (Q70, answered in 14.1), so a code the scale sent without a name is found by typing it.

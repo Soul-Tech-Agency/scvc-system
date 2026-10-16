@@ -103,7 +103,7 @@ The word "{compra}" is the origin's: compra, venda, fixação, retirada, frete, 
 
 ### Baixas
 
-One row per baixa not removed, in the order the API sends (`settlements` of `GET /titles/{id}`: by date). A baixa that was estornada is not listed; the audit has it ("Ver o histórico desta conta").
+One row per baixa not removed, in the order the API sends (`settlements` of `GET /titles/{id}`: by date). A baixa that was estornada is not listed; the audit has it ("Ver o histórico desta conta"). With none, the section shows the line "Nenhuma baixa nesta conta." in `text-muted-foreground` instead of an empty table.
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|

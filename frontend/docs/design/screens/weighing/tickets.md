@@ -29,7 +29,7 @@ Desktop:
 |     12 tickets aguardam vínculo e ainda não entraram no estoque.  [Ver tickets] [Vincular códigos]   |
 |     3 tickets foram recusados pelo estoque.                        [Ver tickets]                      |
 |                                                                                                      |
-| [ (lupa) Buscar por código, placa ou nome (x) ] [ Período: Últimos 7 dias v ] [ Situação: Todas v ]  |
+| [ (lupa) Buscar por código, placa ou nome (x) ] [ Últimos 7 dias v ] [ Situação: Todas v ]  |
 | [ Sentido: Todos v ] [ Balança: Todas v ] [ Produto: Todos v ] [ Parceiro: Todos v ]                 |
 | [ Pesagem avulsa: Todas v ] [ Correção: Todos v ]   Limpar filtros                                   |
 | +--------------------------------------------------------------------------------------------------+ |
@@ -84,7 +84,7 @@ The default view is the last 7 days, newest second weighing first (the API's ord
 | Control | Label (the closed control says it) | Options | URL | API parameter |
 |---|---|---|---|---|
 | Busca | `SearchInput`, label hidden "Buscar tickets", placeholder "Buscar por código, placa ou nome" | free text; Enter applies at once, otherwise 300 ms after the last key. The API matches part of the ticket code, of the scale's own ticket id, of a plate (by its letters and digits), or of a participant's or the product's name, as it came on the ticket or as its code is named now, without accents or capitals (Q25). Trimmed; at most 200 characters, no control characters | `busca` | `search` |
-| Período | "Período: Últimos 7 dias" | the presets of 6.2 plus "Todo o período"; default Últimos 7 dias; on `second_weighing_at`, both ends included | `periodo`, `de`, `ate` | `from`, `to` (ISO 8601 with offset, built as 6.2 says) |
+| Período | "Últimos 7 dias" (accessible name "Período: Últimos 7 dias", 6.2) | the presets of 6.2 plus "Todo o período"; default Últimos 7 dias; on `second_weighing_at`, both ends included | `periodo`, `de`, `ate` | `from`, `to` (ISO 8601 with offset, built as 6.2 says) |
 | Situação | "Situação: Todas" | Todas; the seven situations of 6.9 in the same words (Fora do estoque, Aguardando vínculo, Aguardando o estoque, No estoque, Recusado pelo estoque, Desfazendo no estoque, Lançamento desfeito) | `situacao` (the API's value, `awaiting_links`) | `stock_status` |
 | Sentido | "Sentido: Todos" | Todos; Entrada (`inbound`); Saída (`outbound`) | `sentido` | `direction` |
 | Balança | "Balança: Todas" | Todas as balanças; the company's scales by name. **Shown only when the member may read scales and the company has two or more** | `balanca` (the id) | `scale_id` |
@@ -114,7 +114,7 @@ The search is the way to find "the truck with this plate", "ticket 48213", or "M
 | Situação | the situation badge (6.9); beside it the marks "Corrigido" and "Avulsa" when they apply, wrapping | left | `stock_status`, `corrected`, `third_party` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
-Weights are whole kilograms (7.2, `base="kg"`), shown without sacas in the list: the ticket's detail has the sacas of a grain ticket (the list response does not say whether the linked product is grain, Q69). The names are the ones the scale sent with this ticket; linking never rewrites them (`weighing` Linking, rule 5). The plate is the API's normalized one: uppercase letters and digits only ("ABC1D23").
+Weights are whole kilograms (7.2, `base="kg"`), shown without sacas in the list: the ticket's detail has the sacas of a grain ticket. The list's items carry `product.product_category`, `product_subcategory`, and `product_unit` like the detail (Q69), and the list does not use them: it stays in kilograms, as built. The names are the ones the scale sent with this ticket; linking never rewrites them (`weighing` Linking, rule 5). The plate is the API's normalized one: uppercase letters and digits only ("ABC1D23").
 
 ## Row actions
 
@@ -192,6 +192,6 @@ No feature spec for the rest (#6). Derived from `weighing`: `list` is ordered by
 
 ## Open points
 
-- Nothing on this screen is assumed any more: the list, the filters (`search`, `from`, `to`, `partner_type`), and the fields (`scale_name`, `product.name`, `participants[].name`, `corrected`, `third_party`) are the module's own (Q24 and Q25 are in 14.1). The module is not in `backend/openapi.json` yet; `frontend-dev` confirms the names when it is.
+- Nothing on this screen is assumed any more: the list, the filters (`search`, `from`, `to`, `partner_type`), and the fields (`scale_name`, `product.name`, `participants[].name`, `corrected`, `third_party`) are the module's own (Q24 and Q25 are in 14.1). The module is in `backend/openapi.json`.
 - A total of the weight of the filtered tickets is not in the API (Q26) and is not designed.
 - Whether a plate typed in the search may stay in the address is Q72.

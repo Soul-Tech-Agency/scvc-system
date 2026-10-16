@@ -69,6 +69,8 @@ What the system does after the code (not screens, but the page says it): the req
 +------------------------------------------------------------------+
 ```
 
+**For a farm** the first sentence of "O que vai no arquivo" leaves out the scale: "Planilhas (CSV) da companhia, do estoque, do financeiro, do fiscal e da auditoria, e o XML e o PDF de cada nota fiscal. Vão também o e-mail e o celular dos membros." A farm has no scale, and its .zip has no `balanca/` folder (`data_export` Contents), so the page must not promise one. The kind comes from the company the page already reads (`kind`); the wireframe above is the grain merchant's text. (The code as built says "da balança" for both kinds: see the code gaps.)
+
 `max-w-2xl`, the Form template with a breadcrumb ("Dados da companhia / Apagar a companhia"; below 640 px a single link "Dados da companhia"). The warning at the top is an `Alert` (`warning`) with the sentence "Apagar é definitivo." as its title. "Como funciona" is an ordered list (`ol`). The sections "Como funciona" and "O que vai no arquivo" are `h2`s.
 
 ### Step 2, the code
@@ -92,7 +94,7 @@ What the system does after the code (not screens, but the page says it): the req
 +------------------------------------------------------------------+
 ```
 
-The explanation is replaced by the code step (the host owns the title, the description, and the buttons; `CodeConfirmation` owns the field, the countdown, and the errors, 6.11). "Receber em outro lugar" is the optional back link of 6.11: it goes to step 1 with the choice kept. The primary button is `destructive` (it schedules the end of the company), named "Confirmar pedido". The request's id is kept in the URL as `pedido` (`/companhia/apagar?pedido={id}`) so a reload stays on step 2; the id is not a secret, and it works only for the owner that asked.
+With the e-mail chosen the sentence reads "Enviamos um código de 6 dígitos para l•••@fazenda.com.br. O código vale por 10 minutos. Depois de confirmado, você e os outros donos têm 24 horas para cancelar." (no channel word, because the address says it). The explanation is replaced by the code step (the host owns the title, the description, and the buttons; `CodeConfirmation` owns the field, the countdown, and the errors, 6.11). "Receber em outro lugar" is the optional back link of 6.11: it goes to step 1 with the choice kept. The primary button is `destructive` (it schedules the end of the company), named "Confirmar pedido". The request's id is kept in the URL as `pedido` (`/companhia/apagar?pedido={id}`) so a reload stays on step 2; the id is not a secret, and it works only for the owner that asked.
 
 ### Registering, then scheduled
 
@@ -115,13 +117,13 @@ After the code is accepted the page shows an `Alert` (`info`, `role="status"`, w
 +------------------------------------------------------------------+
 ```
 
-This is also what any owner sees when opening `/companhia/apagar` while a purge is scheduled, even if they did not ask. "Pedido por {nome}" is `purge.requested_by_name` of the company; the API sends `null` when that user was removed, and then the sentence is left out (the line reads only "A companhia será apagada em …"). The date and time are `purge.purge_at`, in Brasília time. "Cancelar o pedido" (`outline`) opens the confirmation of `purge-banner.md`.
+The paragraph above is for an **active** company. For a **removed** one it reads "Até lá, nada muda: a companhia continua removida, com os dados guardados. Qualquer dono pode cancelar o pedido. Depois do prazo, o pedido não pode mais ser cancelado." (the first version said that the company works as usual and that what is registered goes into the file, which is untrue for a company nobody opens, Q91). This is also what any owner sees when opening `/companhia/apagar` while a purge is scheduled, even if they did not ask. "Pedido por {nome}" is `purge.requested_by_name` of the company; the API sends `null` when that user was removed, and then the sentence is left out (the line reads only "A companhia será apagada em …"). The date and time are `purge.purge_at`, in Brasília time. "Cancelar o pedido" (`outline`) opens the confirmation of `purge-banner.md`.
 
 ### A removed company (`/companhias/removidas/{id}/apagar`)
 
-Bare layout, the title "Apagar os dados de {nome}", the breadcrumb "Companhias removidas / Apagar os dados". Same steps, with these differences:
+Bare layout, the title "Apagar os dados de {nome}", the description "{nome} · CNPJ 12.345.678/0001-95" (the same line as the active page, with "CPF" for a person; it repeats the name so the line stands alone when the title is cut on a phone), the breadcrumb "Companhias removidas / Apagar os dados" (3.5: the parent path of a page about a company that is gone; below 640 px a single link "Companhias removidas"). Same steps, with these differences:
 
-- The warning reads "Esta companhia já foi removida e ninguém a abre mais. Apagar os dados é definitivo: a única cópia fica no arquivo .zip que você vai baixar."
+- The warning reads (with no title) "Esta companhia já foi removida e ninguém a abre mais. Apagar os dados é definitivo: a única cópia fica no arquivo .zip que você vai baixar."
 - Step 2 of "Como funciona" reads "Passadas as 24 horas, reunimos os dados. Como a companhia já está fora de uso, não há aviso para os membros; qualquer dono pode cancelar em Companhias removidas." and the list has no sentence about the integration keys (they were revoked when it was removed).
 - The scheduled view lists "Preparando o arquivo" after the date, once the 24 hours are over, with the link "Dados exportados" (`/companhias/exportacoes`).
 - Reads and cancel use the routes of the removed company (below). The page is found from `removed-companies.md`.
@@ -143,7 +145,7 @@ Masking: the e-mail keeps its first letter and the domain ("l•••@fazenda.c
 
 ## Actions
 
-The routes and shapes below are the API as built (they are not in `backend/openapi.json` yet; `frontend-dev` confirms the operation ids when they are).
+The routes and shapes below are the API as built, and they are in `backend/openapi.json` (`/company/purge`, `/company/purge/cancel`, `/companies/{id}/purge`, `/companies/{id}/purge/cancel`, `/auth/company-purge-confirmations`, and `removed` on `GET /companies`).
 
 | Action | What it does | Call |
 |---|---|---|

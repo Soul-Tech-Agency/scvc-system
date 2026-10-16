@@ -49,7 +49,7 @@ Phone (360 px): the picker first, the filter below it. Each partner is a list it
 
 ## Components
 
-`PageHeader`, `SectionNav`, `PartnerCombobox` (6.12, "Ver ou mudar o perfil de um parceiro"), `FilterBar` (`Select`), `DataTable` with `mobileRow` and the pager, `Badge` (6.9, fiscal), `Document`, `DropdownMenu`, `Dialog` (the profile of one partner), `TaxProfileSelect`, `Alert`, `Empty`, `Skeleton`, `Button`, `RequirePermission`.
+`PageHeader`, `SectionNav` (the same `nav` as `tax-profiles.md`, named "Perfis de cliente"; drawn only with both `tax_profile:read` and `partner_tax_profile:read`), `PartnerCombobox` (6.12, "Ver ou mudar o perfil de um parceiro"), `FilterBar` (`Select`), `DataTable` with `mobileRow` and the pager, `Badge` (6.9, fiscal), `Document`, `DropdownMenu`, `Dialog` (the profile of one partner), `TaxProfileSelect`, `Alert`, `Empty`, `Skeleton`, `Button`, `RequirePermission`.
 
 ## The picker
 

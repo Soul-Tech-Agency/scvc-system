@@ -12,7 +12,7 @@ The company starts with the three profiles the system uses to choose a customer'
 
 The page also says **how each profile is chosen**, because that is what the clerk wonders when a note comes out with an unexpected rule.
 
-The sibling page `partner-tax-profiles.md` shows each partner's profile. A `SectionNav` ("Perfis" | "Parceiros") sits under the title when the member may open both.
+The sibling page `partner-tax-profiles.md` shows each partner's profile. A `SectionNav` ("Perfis" | "Parceiros") sits under the title when the member may open both (`tax_profile:read` and `partner_tax_profile:read`); the `nav` is named "Perfis de cliente" for a screen reader, since the two links alone do not say what they are about. The same `nav` is on `partner-tax-profiles.md`.
 
 ## Layout
 

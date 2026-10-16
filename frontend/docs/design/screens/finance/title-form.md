@@ -82,7 +82,7 @@ The total is a helper of the form: the module has no "total" field, only parcela
 | 422 `invalid` | the API's message under the field in `field`; a field not in the form goes to an `Alert` at the top (the form has more than 8 fields only with many parcelas, so the top summary of 6.3 applies from 8 rows on) |
 | 422 `category_kind_mismatch` | under "Categoria": the API's message and the line "Escolha uma categoria de despesa." (receita for a receber); the list is fetched again |
 | 422 `title_total_fixed`, `title_has_settlements` | `Alert` destructive at the top with the API's message and a link "Ver a conta" (they should not happen, since the form locks those cases; they cover a page that was out of date) |
-| 409 `conflict` (the conta changed since `version`, or the category was removed at the same time) | `Alert` destructive with "Atualizar", which reloads the conta and the categories; the typed changes are lost, and the alert says so |
+| 409 `conflict` (the conta changed since `version`, or the category was removed at the same time) | `Alert` destructive with "Atualizar", which reloads the conta and the categories; the typed changes are lost, and the alert says so by adding to the API's message the sentence "Ao atualizar, o que você digitou se perde." |
 | Not found (edit) | the not-found state (6.7), "Voltar para contas a pagar" |
 | Read-only (edit without `title:update`) | the fields as `LabeledValue`s, no buttons except "Voltar", and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
 | No permission | `ForbiddenState` |

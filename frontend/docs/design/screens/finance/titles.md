@@ -2,7 +2,7 @@
 
 **Routes:** `/financeiro/contas-a-pagar` and `/financeiro/contas-a-receber` (one screen, two routes; `{tipo}` below) · **Layout:** App · **Users:** the financial clerk (what falls due, gives the baixa), the owner or manager (what is overdue, what comes in and goes out); read-only for anyone with only `title:read` · **Permission to open:** owner or `title:read`; the actions need `title:create`, `title:update`, `title:delete`, and `settlement:create` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/CLAUDE.md` (Title, Installment, Settlement, Category, Title usecases, Settlement usecases, Routes), `backend/crates/finance/docs/stock-and-pricing.md` (Titles). Contract: the module as built (`backend/crates/finance/src/infra/http/title.rs`, operation ids `finance_title_*`); `openapi.json` does not carry finance yet, and `frontend-dev` confirms the names when it does. Patterns: `design-system.md` 6.1, 6.2 (due-date presets), 6.6, 6.9 (finance situations), 6.16 (attention strip), 7.1, 7.4, 8.
+Rules: `backend/crates/finance/CLAUDE.md` (Title, Installment, Settlement, Category, Title usecases, Settlement usecases, Routes), `backend/crates/finance/docs/stock-and-pricing.md` (Titles). Contract: the module as built (`backend/crates/finance/src/infra/http/title.rs`, operation ids `finance_title_*`), which is in `backend/openapi.json`. Patterns: `design-system.md` 6.1, 6.2 (due-date presets), 6.6, 6.9 (finance situations), 6.16 (attention strip), 7.1, 7.4, 8.
 
 ## Purpose
 
@@ -43,9 +43,9 @@ Desktop, contas a pagar:
 +------------------------------------------------------------------------------------------------------+
 ```
 
-The first column carries two lines: the description as the link to the conta, and below it, in `text-muted-foreground`, "{Parceiro} · {Categoria}". "Vencimento" is the date of the next parcela still open and, below it, "Parcela {n} de {total}". A settled conta shows "—" in "Vencimento" and "Em aberto" as "R$ 0,00". "Origem" (Manual, Compra, Venda…) is a column from 1280 px; below that it is the third line of the first column.
+The description under the title of the contas a receber reads "O que a companhia tem a receber, a mais urgente primeiro. Cada venda, fixação e retirada gera uma conta aqui; você também registra as suas." The first column carries two lines: the description as the link to the conta, and below it, in `text-muted-foreground`, "{Parceiro} · {Categoria}". "Vencimento" is the date of the next parcela still open and, below it, "Parcela {n} de {total}". A settled conta shows "—" in "Vencimento" and "Em aberto" as "R$ 0,00". "Origem" (Manual, Compra, Venda…) is a column from 1280 px; below that it is the third line of the first column.
 
-**The totals line** (under the filters, `text-sm`, `tabular-nums`, `Money`): "Em aberto {open_amount} · Vencido {overdue_amount} (nas {total} contas do filtro)", read from `meta.totals` of the list call, which sums the **whole filtered set**, not the page. It is hidden when `Situação` is Pagas or Recebidas (nothing is left to settle there), shows "Em aberto R$ 0,00" with no "Vencido" when the second is zero, and keeps the numbers from the previous filter at `opacity-60` while a new one loads. It is text, not a card, so the table stays the home of the screen.
+**The totals line** (under the filters, `text-sm`, `tabular-nums`, `Money`): "Em aberto {open_amount} · Vencido {overdue_amount} (nas {total} contas do filtro)" (with one conta, "(na única conta do filtro)", never "na 1 conta"), read from `meta.totals` of the list call, which sums the **whole filtered set**, not the page. It is hidden when `Situação` is Pagas or Recebidas (nothing is left to settle there), shows "Em aberto R$ 0,00" with no "Vencido" when the second is zero, and keeps the numbers from the previous filter at `opacity-60` while a new one loads. It is text, not a card, so the table stays the home of the screen.
 
 Phone (360 px): the period and the situation inline; the other three filters inside a "Filtros" sheet (five in all). Each conta is a list item:
 
@@ -82,12 +82,12 @@ The default view is **everything not yet settled** ("Em aberto"), with no period
 
 | Control | Label (the closed control says it) | Options | URL | API parameter |
 |---|---|---|---|---|
-| Vencimento | "Vencimento: Todo o período" | the due-date presets (6.2); default Todo o período | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`), not times; they keep the contas that have a parcela due in the period |
+| Vencimento | "Vencimento: Todo o período" (the accessible name of the button; the visible text is the period alone, and only "Todo o período" shows the word, 6.2). It passes `label="Vencimento"` and `description="Mostra as contas com alguma parcela que vence no período."` to the shared `PeriodFilter`; the build has no such props yet, so it shows "Período: Todo o período" (see the code gaps) | the due-date presets (6.2); default Todo o período | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`), not times; they keep the contas that have a parcela due in the period |
 | Situação | "Situação: Em aberto" | Em aberto (`open`, default; the API includes Parcial and Vencida in it); Vencidas (`overdue`: a parcela open and past its due date); Pagas or Recebidas (`settled`); Todas | `situacao` (the API's value; "Todas" is `todas` and sends no `status`) | `status` |
 | Parceiro | "Parceiro: Todos" | `PartnerCombobox`, first option "Todos os parceiros" | `parceiro` (the id) | `partner_id` |
 | Categoria | "Categoria: Todas" | `CategorySelect` of the kind (despesa for a pagar, receita for a receber), first option "Todas as categorias" | `categoria` (the id) | `category_id` |
 | Origem | "Origem: Todas" | for a pagar: Todas, Manual (`manual`), Compra de grão (`purchase`), Frete (`freight`), Compra de insumos (`input_purchase`); for a receber: Todas, Manual, Venda (`sale`), Fixação (`fixation`), Retirada (`withdrawal`) | `origem` (the API's value) | `origin` |
-| (chip) Uma origem | "Só esta origem: {nome}" with an `X`, when the page is opened from a purchase, a sale, or another operation | none | `origem`, `origem_id` | `origin`, `origin_id` |
+| (chip) Uma origem | "Só esta origem: {tipo}" ("Só esta origem: Compra de grão") with an `X` (`aria-hidden`); one `secondary` button named "Só esta origem: Compra de grão (remover filtro)" (6.2); when the page is opened from a purchase, a sale, or another operation | none | `origem`, `origem_id` | `origin`, `origin_id` |
 
 A change in any filter goes back to page 1. "Limpar filtros" puts the situation back to Em aberto and the period to Todo o período. A page opened with `origem_id` has no period and the situation Todas, so the conta shows even when it is settled. The `kind` is fixed by the route (`payable` or `receivable`) and is always sent. A period matches the contas that have **any** parcela due in it, so the "Vencimento" column (the next open parcela) can show a date outside the period; the filter's helper under the popover says "Mostra as contas com alguma parcela que vence no período."
 
@@ -95,7 +95,7 @@ A change in any filter goes back to page 1. "Limpar filtros" puts the situation 
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Conta | the `description` as a link to `/financeiro/{tipo}/{id}`; below it "{parceiro} · {categoria}" | left | `description`, `partner_name`, `category_name` |
+| Conta | the `description` as a link to `/financeiro/{tipo}/{id}`; below it "{parceiro} · {categoria}" ("Parceiro removido" and "Categoria removida" when the name came `null`) | left | `description`, `partner_name`, `category_name` |
 | Vencimento | the next open parcela's date; below it "Parcela {n} de {total}"; "—" when settled. In `text-destructive` with the word "Vencida" in the badge when overdue | right, `tabular-nums` | `next_due_on`; the parcela is the first of `installments` with `open` above 0 (`number`), and the total is the length of `installments` (the list items carry them) |
 | Total | `Money` | right, `tabular-nums` | `amount` |
 | Em aberto | `Money`: what is left to pay or receive | right, `tabular-nums` | `open_amount` |
