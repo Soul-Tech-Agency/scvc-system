@@ -127,7 +127,7 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 
 ## Responsive
 
-360 px: a full-width dialog; fields at 44 px; the value and the date stacked; the footer stacked with "Dar baixa" on top. With the on-screen keyboard open the dialog scrolls inside itself and the focused field is never hidden. The "Parcela" `Select` opens as a bottom sheet.
+360 px: a full-width dialog; fields at 44 px; the value and the date stacked; the footer stacked with "Dar baixa" on top. With the on-screen keyboard open the dialog scrolls inside itself and the focused field is never hidden. The "Parcela" and account pickers are `Select`s (`AccountSelect`, 6.12, finance pickers): the trigger is 44 px high and the list opens under it, not as a bottom sheet.
 
 ## Accessibility
 

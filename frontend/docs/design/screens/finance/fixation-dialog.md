@@ -69,7 +69,16 @@ The dialog takes the contract (its id, `partner_name`, `product_name`, `harvest_
 
 - **Valor da fixação:** `valueOf(quantity, price)` (7.1), "R$ 130.000,00".
 - **What it prices now:** with `unpriced_delivered` (the contract's response, Q42): "Hoje há {x} sc entregues sem preço: {valor} viram uma conta a receber…", where the value is the smaller of the fixation's quantity and `unpriced_delivered`, at the typed price. When `unpriced_delivered` is `null` (it is only given for a sale contract a fixar, which is the only contract this dialog opens on, so this is a defect) the line says "As entregas já feitas e ainda sem preço, da mais antiga à mais nova, recebem este preço e viram uma conta a receber."
-- **When it falls due,** from the contract's payment (the table in `contract-form.md`): por fixação, the date of the fixation plus the contract's days; sobre rodas, the date of the fixation; a prazo, the date plus the days, or the contract's fixed date and never before the fixation (Q40). The line gives the date: "…que vence 10 dias depois da fixação (20/03/2026)."
+- **When it falls due,** from the contract's payment (the table in `contract-form.md`): por fixação, the date of the fixation plus the contract's days; sobre rodas, the date of the fixation; a prazo, the date plus the days, or the contract's fixed date and never before the fixation (Q40). The line gives the date, in one of four forms:
+
+  | Case | The line ends with |
+  |---|---|
+  | Days above 1 | "…que vence 10 dias depois da fixação (20/03/2026)." |
+  | 1 day | "…que vence 1 dia depois da fixação (11/03/2026)." |
+  | 0 days, sobre rodas, or a fixed date that is already before the fixation's date | "…que vence no dia da fixação (10/03/2026)." |
+  | A fixed date that has not passed | "…que vence em 30/04/2026." |
+
+  While the date of the fixation is empty or invalid the due part is left out and the sentence ends at "…viram uma conta a receber." The whole info line waits for a quantity and a price above zero.
 - **What is left over:** "As próximas entregas usam o que sobrar desta fixação." It is always said, because the second half of the story (AC-9: "a later delivery of 400 sacas raises that receivable") is the one nobody expects.
 - If nothing was delivered yet, the line says "Ainda não há entregas sem preço. A conta a receber nasce quando as próximas entregas usarem esta fixação."
 

@@ -39,7 +39,7 @@ The page has two jobs, in this order: post a price fast ("Lançar lousa", the th
 
 "Em vigor agora" is a short table with one row per grain that has a lousa in effect now; it is not paginated. "Histórico" is the standard list (6.1).
 
-Phone (360 px): "Em vigor agora" as list rows with the product, the price at the right, "desde 14:00" below, and "Atualizar" as an `outline` button at 44 px; "Lançar lousa" under the title, full width, the page's one primary button. The history rows: the product and the price on the first line, the moment and "Lançada em" below.
+Phone (360 px): "Em vigor agora" as list rows with the product, the price at the right, "desde 14:00" below (an entry that took effect on another day reads "desde 09/03/2026 08:00"), and "Atualizar" as an `outline` button at 44 px; "Lançar lousa" under the title, full width, the page's one primary button. The history rows: the product and the price on the first line, "Vale desde {data e hora}" and "Lançada em {data e hora}" below.
 
 ## Components
 
@@ -65,7 +65,7 @@ The default view is the last 7 days, newest `effective_at` first (the API's orde
 | Produto | the name; a product the stock no longer finds (`product_name` is `null`) reads "Produto removido" | left | `product_name` |
 | Preço por saca | `Money` with `per="sc"` | right, `tabular-nums` | `price_per_sack` |
 | Vale desde | date and time | right, `tabular-nums` | `effective_at` |
-| (Ações) | "Atualizar" (`outline`, `sm`; owner or `board_price:create`): opens the dialog with the product chosen and the focus on the price | right | — |
+| (Ações) | "Atualizar" (`outline`, `sm`; owner or `board_price:create`): opens the dialog with the product chosen and the focus on the price. Its accessible name is "Atualizar a lousa de {produto}" (the visible word is its start, WCAG 2.5.3) | right | — |
 
 "Histórico":
 
@@ -119,9 +119,9 @@ There is no "Editar": under the header, the line "A lousa não se edita: um pre�
 |---|---|---|---|---|---|
 | Produto | `ProductCombobox` limited to grain | yes | the product of the row that opened the dialog, else the filter's, else empty | "Escolha o produto." · from the API: `product_not_grain` | `product_id` |
 | Preço por saca | `MoneyInput` with the addon "por saca" | yes | empty | "Informe o preço por saca." · "Informe um valor maior que zero." | `price_per_sack` (cents) |
-| Vale a partir de | `DateInput` and a time `Input` (`00:00`), in Brasília time | yes | now | "Informe a data e a hora." · "A lousa não pode valer a partir de um horário que ainda não chegou." · from the API on a duplicate (`board_price_exists`, 409, no `field`): "Já existe uma lousa deste produto valendo a partir desse momento." and, under it, "Mude a hora." | `effective_at` (ISO 8601 with the Brasília offset; optional in the API, where it defaults to now, but the dialog always sends it; a moment in the future is a 422 `invalid` on this field) |
+| Vale a partir de | a `fieldset` whose legend is "Vale a partir de", with a `DateInput` (hidden label "Data") and a time `Input` (`00:00`, hidden label "Hora"), in Brasília time | yes | now | "Informe a data e a hora." · "A lousa não pode valer a partir de um horário que ainda não chegou." · from the API on a duplicate (`board_price_exists`, 409, no `field`): "Já existe uma lousa deste produto valendo a partir desse momento." and, under it, "Mude a hora." | `effective_at` (ISO 8601 with the Brasília offset; optional in the API, where it defaults to now, but the dialog always sends it; a moment in the future is a 422 `invalid` on this field) |
 
-- **The line under the price** appears when a lousa of the chosen product is in effect (it needs `board_price:read`, which the page already needs): "Agora vale R$ 120,00 desde as 08:00. A mudança é de +R$ 1,50." (with the minus sign "−R$ 2,00" for a fall). The difference is `price now − new price`, in cents, integer math; it is display only. Without a lousa in effect: "Ainda não há lousa deste produto."
+- **The line under the price** appears when a lousa of the chosen product is in effect (it needs `board_price:read`, which the page already needs): "Agora vale R$ 120,00 desde as 08:00. A mudança é de +R$ 1,50." The difference is `new price − price now` (Q100), in cents, integer math: a rise is written with "+" ("+R$ 1,50"), a fall with the minus sign ("−R$ 2,00"), and no change as "R$ 0,00". It is display only, and it waits for a typed price above zero (until then the line stops after "desde …"). When the entry took effect on another day, the moment is written with the date: "Agora vale R$ 120,00 desde 09/03/2026 às 08:00." ("desde as 08:00" only for today). Without a lousa in effect: "Ainda não há lousa deste produto."
 - **A moment in the past** is allowed (the clerk forgot to post at 08:00). When the date and time are before now, an `Alert` (info) says "Este preço vale a partir de um horário que já passou. As compras e vendas já feitas continuam com o preço que usaram."
 - **The last line** of the dialog is always shown, because posting a lousa can price sales that were waiting for one (`stock-and-pricing.md`, Later).
 - **"Lançar e adicionar outra"** posts, shows the toast, clears the product and the price, puts the date and time back to now, and puts the focus on "Produto": the morning routine of posting soy, corn, and wheat in a row.
@@ -132,7 +132,7 @@ There is no "Editar": under the header, the line "A lousa não se edita: um pre�
 | Action | What it does | Call |
 |---|---|---|
 | Lançar lousa, Atualizar (`board_price:create`) | opens the dialog; on 201 it closes, toast "Lousa lançada.", both tables reload | `POST /board-prices` with `product_id`, `price_per_sack`, `effective_at` (`finance_board_price_register`) |
-| Open the page | "Em vigor agora" and the history | `GET /board-prices?in_effect_at={now}&per_page=100` (for each product, only the entry in effect at that moment) and `GET /board-prices?page=&per_page=&product_id=&from=&to=` (`finance_board_price_list`; latest `effective_at` first) |
+| Open the page | "Em vigor agora" and the history | `GET /board-prices?in_effect_at={now}&per_page=100` (for each product, only the entry in effect at that moment; `now` is the moment of each read, not the moment the page opened, so a refresh after a lousa took effect shows it) and `GET /board-prices?page=&per_page=&product_id=&from=&to=` (`finance_board_price_list`; latest `effective_at` first) |
 | Remover | the confirmation above | `DELETE /board-prices/{id}` (`finance_board_price_remove`; 422 `board_price_in_use`; 409 `conflict` when a purchase or sale used it at the same time) |
 | Limpar filtros | as above | same list call |
 

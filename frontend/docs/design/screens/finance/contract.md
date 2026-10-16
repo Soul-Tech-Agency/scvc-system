@@ -162,7 +162,7 @@ One row per fixation, oldest first. Registered with `fixation-dialog.md`.
 
 ### Fixações (purchase contract a fixar) and Entregas (the others)
 
-The rows are the contract's purchases (or sales), the latest 10, newest first, with the link "Ver todas as compras deste contrato" (or "vendas") to the list filtered by `contrato` and `periodo=todos`.
+The rows are the contract's purchases (or sales), the latest 10, newest first, with the link "Ver todas as compras deste contrato" (or "vendas") to the list filtered by `contrato` and `periodo=todos`. The section's heading says which: "Entregas (compras)" for a purchase contract with a fixed price, "Entregas (vendas)" for a sale contract, and "Fixações" for a purchase contract a fixar (the table's hidden caption is "Entregas do contrato" or "Fixações do contrato").
 
 Purchase contract a fixar, "Fixações":
 
@@ -176,7 +176,7 @@ Purchase contract a fixar, "Fixações":
 | Valor | `Money` | right | `value` |
 | Situação | the badge of 6.9 (a purchase: Sem preço, Precificada, Cancelada, Desfeita; a sale: Pendente, Precificada, Cancelada, Desfeita) | left | `status` (`pending`, `priced`, `canceled`, `reverted`) |
 
-A purchase or sale with a fixed price: "Entregas", the same without "Lousa usada" and "Adicional"; a sale shows "Preço" and "Valor" as "—" while Pendente (`value` and the item's `price_per_sack` are `null`). A sale's columns come from `sold_on`, `quantity`, `price_per_sack` (or its items' prices when a fixation priced it), `value`, `status`, and `unpriced_quantity`. A canceled one stays in the list with its badge (it does not count in "Entregue").
+A purchase or sale with a fixed price: "Entregas", the same without "Lousa usada" and "Adicional"; a sale shows "Preço" and "Valor" as "—" while Pendente (`value` and the item's `price_per_sack` are `null`). A sale's columns come from `sold_on`, `quantity`, `price_per_sack` (or its items' prices when a fixation priced it), `value`, `status`, and `unpriced_quantity`. When fixations at **different** prices priced one sale, "Preço" shows "—" (a single figure would be wrong; the sale's own page lists each price and the list of sales says "Vários preços"), and "Valor" still shows the total of the priced part. When every priced item has the same price, that price shows. A canceled one stays in the list with its badge (it does not count in "Entregue").
 
 The button "Registrar compra" (or "Registrar fixação") above the table goes to `/comercial/compras/nova?contrato={id}`. Sales have no button: they follow the stock.
 
@@ -197,7 +197,7 @@ When a mark shows, a line explains it: **Parcial**: "A margem usa só a parte qu
 | Contrato ligado | the partner's name as a link to that contract, with the kind badge and, in `text-muted-foreground`, "{produto} · {safra}" (the same product and harvest as this contract: the link carries them once) | left | the other side's `purchase_contract` (on a sale contract's page) or `sale_contract` (on a purchase contract's): `id`, `partner_id`, `partner_name`; and the link's `product_name`, `harvest_name`. The kind is the opposite of this contract's |
 | Preço | the linked contract's price ("R$ 60,00 / sc", or "A fixar" with the average so far: `effective_price`, "R$ 60,00 / sc até agora") | right | the other side's `pricing`, `price_per_sack`, `effective_price` |
 | Quantidade ligada | `Quantity` in sacas | right | `quantity` of the link |
-| (Ações) | menu "Ações da ligação com {parceiro}": "Alterar a quantidade" (owner or `contract_link:update`; opens `contract-link-dialog.md` in edit mode), "Remover a ligação" (owner or `contract_link:delete`, `text-destructive`) | right | — |
+| (Ações) | menu "Ações da ligação com {parceiro}": "Alterar a quantidade" (owner or `contract_link:update`; opens `contract-link-dialog.md` in edit mode; its accessible name is "Alterar a quantidade da ligação com {parceiro}", which starts with the visible words), "Remover a ligação" (owner or `contract_link:delete`, `text-destructive`) | right | — |
 
 **Remover a ligação (`simple`):** title "Remover a ligação com {parceiro}?"; text "Os dois contratos deixam de contar essa quantidade como coberta. Estoque, compras, vendas e contas não mudam. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Ligação removida." On a closed contract the links stay as history and the table has no actions.
 
@@ -213,7 +213,7 @@ Under the table: "A ligação é só de planejamento: não muda estoque, compras
 | Ligar a contrato, Alterar a quantidade | opens the dialog | see `contract-link-dialog.md` |
 | Remover a ligação | the confirmation above | `DELETE /contract-links/{id}` (finance, contract link remove) |
 | Remover a fixação | the confirmation above | `DELETE /fixations/{id}` (finance, fixation remove) |
-| Encerrar contrato | `simple` `ConfirmDialog` as in `contracts.md`; success: toast "Contrato encerrado." and the page reloads as closed | `POST /contracts/{id}/close` |
+| Encerrar contrato | `simple` `ConfirmDialog` as in `contracts.md` (pending "Encerrando…"); success: toast "Contrato encerrado." and the page reloads as closed | `POST /contracts/{id}/close` |
 | Remover | `simple` `ConfirmDialog` as in `contracts.md`; success: toast "Contrato removido." and back to the list | `DELETE /contracts/{id}` |
 | Editar; Ver histórico; the links to the deliveries | navigate | none |
 

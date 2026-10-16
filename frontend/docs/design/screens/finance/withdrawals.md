@@ -39,7 +39,7 @@ Desktop:
 +------------------------------------------------------------------------------------------------------+
 ```
 
-The second line of the strip, "A taxa de secagem e limpeza ainda não foi definida.", shows whenever the company has no default fee (read from the settings, which any member can read), even with no retirada waiting, because every new retirada will wait. Its button "Definir taxa" goes to `/financeiro/configuracoes` for an owner; for anyone else the line says "Peça a um dono da companhia para definir a taxa em Configurações." and has no button.
+The second line of the strip, "A taxa de secagem e limpeza ainda não foi definida.", shows whenever the company has no default fee (read from the settings, which any member can read), even with no retirada waiting, because every new retirada will wait. Its button "Definir taxa" goes to `/financeiro/configuracoes` for an owner. For anyone else the line is one text with both sentences and no button: "A taxa de secagem e limpeza ainda não foi definida. Peça a um dono da companhia para definir a taxa em Configurações."
 
 Phone (360 px): the period and the situation inline; the other three filters inside a "Filtros" sheet. Each retirada is a list item: the producer as the link and the badge at the top, "Milho · Milho 2025" and the quantity below, the fee and the value last.
 
@@ -72,14 +72,16 @@ The default view is the last 30 days, newest `withdrawn_on` first (the API's ord
 | (chip) Um ticket | "Só deste ticket: {código}" with an `X`, when opened from a ticket | none | `ticket` (the id) | `ticket_id` |
 | (chip) Um movimento | "Só deste movimento" with an `X`, when opened from a stock movement | none | `movimento` (the id) | `movement_id` |
 
-A change in any filter goes back to page 1. "Limpar filtros" clears them and the chips and puts the period back to Últimos 30 dias.
+A change in any filter goes back to page 1. "Limpar filtros" clears them and the chips and puts the period back to Últimos 30 dias. Each chip is one button, named "{texto} (remover filtro)" ("Só deste movimento (remover filtro)", Q90).
+
+**A filter whose id the screen does not find** (an old link, a record removed): the list is still filtered by that id, and the closed control says so instead of "Todos": "Produtor: Parceiro não encontrado" or "Produto: Produto não encontrado" (shown only after the registry answers that the record does not exist, and only to a member who may read partners or products). The list then shows "Nada encontrado" with its "Limpar filtros", and "Limpar filtros" removes the id. An unknown `safra` is dropped from the URL without a message (Q106).
 
 ## Columns
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Retirada | the producer's name as a link to `/comercial/retiradas/{id}` ("Produtor removido" when `producer_name` is `null`); below it `withdrawn_on` | left | `producer_name`, `withdrawn_on` |
-| Produto · Safra | the product's name, then the harvest's name or "Sem safra" (`harvest_id` is `null`) | left | `product_name`, `harvest_name` |
+| Produto · Safra | the product's name ("Produto removido" when `product_name` is `null`), then the harvest's name, "Sem safra" (`harvest_id` is `null`), or "Safra removida" (`harvest_id` is set and `harvest_name` is `null`) | left | `product_name`, `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos under it | right, `tabular-nums` | `quantity` |
 | Taxa | `Money` with `per="sc"`; "—" while Sem taxa (`charge` is `null`) | right, `tabular-nums` | `charge.fee_per_sack` |
 | Valor | `Money`; "—" while Sem taxa; "R$ 0,00" for a fee of zero | right, `tabular-nums` | `charge.value` |

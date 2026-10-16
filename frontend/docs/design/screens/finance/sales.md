@@ -73,14 +73,16 @@ The default view is the last 30 days, newest `sold_on` first (the API's order: `
 | (chip) Um ticket | "Só deste ticket: {código}" with an `X`, when opened from a ticket | none | `ticket` (the id) | `ticket_id` |
 | (chip) Um movimento | "Só deste movimento" with an `X`, when opened from a stock movement | none | `movimento` (the id) | `movement_id` |
 
-A change in any filter goes back to page 1. "Limpar filtros" clears them and the chips and puts the period back to Últimos 30 dias. A page opened with `contrato`, `ticket`, or `movimento` has no period.
+A change in any filter goes back to page 1. "Limpar filtros" clears them and the chips and puts the period back to Últimos 30 dias. A page opened with `contrato`, `ticket`, or `movimento` has no period. Each chip is one button, named "{texto} (remover filtro)" ("Só deste contrato: Empresa B (remover filtro)", Q90).
+
+**A filter whose id the screen does not find** (an old link, a record removed): the list is still filtered by that id, and the closed control says so instead of "Todos": "Comprador: Parceiro não encontrado" or "Produto: Produto não encontrado" (shown only after the registry answers that the record does not exist, and only to a member who may read partners or products). The list then shows "Nada encontrado" with its "Limpar filtros", and "Limpar filtros" removes the id. An unknown `safra` is dropped from the URL without a message (Q106).
 
 ## Columns
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Venda | the buyer's name as a link to `/comercial/vendas/{id}`, or "Sem comprador" (`buyer_id` is `null`); a buyer the registry no longer finds (`buyer_id` set, `buyer_name` `null`) reads "Parceiro removido"; below it `sold_on` | left | `buyer_id`, `buyer_name`, `sold_on` |
-| Produto · Safra | the product's name, then the harvest's name or "Sem safra" (`harvest_id` is `null`) | left | `product_name`, `harvest_name` |
+| Produto · Safra | the product's name ("Produto removido" when `product_name` is `null`), then the harvest's name, "Sem safra" (`harvest_id` is `null`), or "Safra removida" (`harvest_id` is set and `harvest_name` is `null`) | left | `product_name`, `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos under it | right, `tabular-nums` | `quantity` |
 | Preço | as described above: the price when every item has the same one; "Vários preços" when they differ; "Por fixação" with "{x} sc sem preço" under it while part waits; "—" when nothing is priced | right, `tabular-nums` | `price_per_sack`, `items[].price_per_sack`, `unpriced_quantity` |
 | Valor | `Money` of the priced part; under it "{x} sc sem preço" when part waits (`unpriced_quantity` above 0) | right, `tabular-nums` | `value`, `unpriced_quantity` |

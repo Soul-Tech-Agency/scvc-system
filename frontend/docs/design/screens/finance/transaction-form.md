@@ -102,7 +102,7 @@ The transfer, desktop:
 
 ## Responsive
 
-360 px: one column, every field full width at 44 px; the three kind options stacked; the origin and destination accounts stacked; `FormActions` is a sticky bottom bar with "Cancelar" and the primary button side by side; "Registrar e adicionar outro" moves to an `outline` button under the title. The pickers open as bottom sheets (6.12). The value field has `inputMode="numeric"`.
+360 px: one column, every field full width at 44 px; the three kind options stacked; the origin and destination accounts stacked; `FormActions` is a sticky bottom bar with "Cancelar" and the primary button side by side; "Registrar e adicionar outro" moves to an `outline` button under the title. The account and category pickers are `Select`s (6.12, finance pickers): the trigger is 44 px high and the list opens under it, not as a bottom sheet. The value field has `inputMode="numeric"`.
 
 ## Accessibility
 

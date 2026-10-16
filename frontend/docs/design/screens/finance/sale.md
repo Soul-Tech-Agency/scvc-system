@@ -77,7 +77,7 @@ Phone (360 px): the status block comes first and is the largest thing on the pag
 | Title | "Venda de {produto}" |
 | Badge | the situation (6.9: Pendente, Precificada, Cancelada, Desfeita) |
 | Description | "{comprador} · {data}", or "Sem comprador · {data}" |
-| Button "Definir comprador e preço" | `default`; owner or `sale:update`; only while Pendente. It is also in the status block, next to the words that explain it, and the header shows it only on phones |
+| Button "Definir comprador e preço" | `default`; owner or `sale:update`; only while Pendente. It is also in the status block, next to the words that explain it, and the header shows it only below 768 px (`md:hidden`), so a desktop page has one primary button (6.15) |
 | Menu "Mais ações" | "Ver o ticket" (owner or `ticket:read`; when it came from one); "Ver o movimento" (owner or `movement:read`); "Ver conta a receber" (when there is one); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Cancelar venda" (owner or `sale:update`, `text-destructive`; only while Pendente); "Estornar venda" (owner or `movement:create`, `text-destructive`; only for a Precificada sale that came from a sale transfer) |
 
 ## The status block
@@ -87,7 +87,7 @@ One block, always first. Its title is the situation's word, with the hidden pref
 | Situation | Sentence | Buttons |
 |---|---|---|
 | Pendente | "A venda ainda não gerou conta a receber." (or, when part is priced, "A venda ainda não tem preço em {x} sc, então essa parte não gerou conta a receber.") then "O que falta:" and a list with one item per missing thing (below) | "Definir comprador e preço" (`default`), and, for a missing price of a contract a fixar, "Registrar fixação no contrato" (`outline`, a link to the contract, with `contract:read`) |
-| Precificada | "A venda está registrada: {valor} a receber de {comprador}." and the link(s) to the conta(s) | none |
+| Precificada | "A venda está registrada: {valor} a receber de {comprador}." and the link(s) to the conta(s): "Ver a conta a receber" for one; when several fixations made the contas, one link per conta, each worded "Fixação de {produto} em {data}" (below) | none |
 | Cancelada | "Esta venda foi cancelada e não gera conta a receber." | none |
 | Desfeita | `warning`: "O estoque desfez o movimento desta venda, mas a conta a receber já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a receber" | none |
 
@@ -100,7 +100,7 @@ One block, always first. Its title is the situation's word, with the hidden pref
 | the price, with a contract a fixar | "O preço de {x} sc: elas esperam uma fixação do contrato com {parceiro}." | |
 | the price, a sale to a producer that came from a transfer and has no lousa to use | "O preço: não havia lousa de {produto} em vigor naquele momento." and the line "Se o preço é a lousa, lance a lousa de {produto} para aquele horário: a venda é precificada sozinha." with the button "Lançar lousa" (owner or `board_price:create`, opens the dialog of `board-prices.md`) | the screen knows the sale came from a transfer from the movement; without it, the line is not shown |
 
-**Waiting:** after the dialog or a fixation, the sale is priced in the same transaction as the change, so the page does not wait; it asks for the sale again once and shows the result. After a lousa is posted from here, the sale is priced by the same rule, and the page asks for it again every 5 seconds for up to 30 seconds (6.13) and says when it settles.
+**Waiting:** after the dialog or a fixation, the sale is priced in the same transaction as the change, so the page does not wait; it asks for the sale again once and shows the result. After a lousa is posted from here, the sale is priced by the same rule, and the page asks for it again every 5 seconds for up to 30 seconds (6.13) and says when it settles, in a hidden polite status ("Situação da venda: Precificada."; the same form after an estorno, with the new situation). If the sale is still Pendente after the 30 seconds, the status block adds, under the list, "O financeiro ainda não respondeu. Isso pode levar alguns minutos." and the `outline` `sm` button "Atualizar", which reads the sale again and restarts the 30 seconds.
 
 ## Content below the block
 
@@ -109,8 +109,8 @@ One block, always first. Its title is the situation's word, with the hidden pref
 | Label | Content | API field |
 |---|---|---|
 | Comprador | the name as a link to `/parceiros/{buyer_id}` (with `partner:read`); "Sem comprador" when `buyer_id` is `null`; "Parceiro removido" when it is set and `buyer_name` is `null` | `buyer_id`, `buyer_name` |
-| Produto | the name as a link to `/estoque/produtos/{product_id}` (with `product:read`) | `product_id`, `product_name` |
-| Safra | the name as a link to `/estoque/safras/{harvest_id}` (with `harvest:read`), or "Sem safra" | `harvest_id`, `harvest_name` |
+| Produto | the name as a link to `/estoque/produtos/{product_id}` (with `product:read`); "Produto removido" when `product_name` is `null` | `product_id`, `product_name` |
+| Safra | the name as a link to `/estoque/safras/{harvest_id}` (with `harvest:read`), "Sem safra" (`harvest_id` is `null`), or "Safra removida" (`harvest_id` is set and `harvest_name` is `null`) | `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos beside it | `quantity` |
 | Data | `sold_on` | `sold_on` |
 | Contrato | "Contrato de venda · {parceiro}" with its quantity and price, as a link to `/comercial/contratos/{contract_id}` (with `contract:read`); absent without a contract (`contract_id` is `null`) | `contract_id`, `contract_partner_name`, `contract_quantity`, `contract_pricing`, `contract_price_per_sack`, `contract_payment_modality` |
@@ -133,7 +133,7 @@ The last row, "Valor da parte com preço", is the sum of the items that have one
 
 | Label | Content | API field |
 |---|---|---|
-| Conta a receber | the description as a link to `/financeiro/contas-a-receber/{title_id}` with its value and situation badge (`title_description`, `title_amount`, `title_status`, `title_overdue`). For a sale priced by fixations there is no conta of its own (`title_id` is `null`): "O valor está na conta da fixação:" and one line per fixation that priced an item, from the item's `fixation_receivable_id`, `fixation_receivable_amount`, and `fixation_receivable_status`. "Ainda não há: ela nasce quando a venda tiver comprador e preço." while Pendente | `title_*`, `items[].fixation_receivable_*` |
+| Conta a receber | the description as a link to `/financeiro/contas-a-receber/{title_id}` with its value and situation badge (`title_description`, `title_amount`, `title_status`, `title_overdue`). For a sale priced by fixations there is no conta of its own (`title_id` is `null`): the label becomes **"Contas a receber"** (plural, even for one), the value starts with "O valor está na conta da fixação:" and has one line per fixation that priced an item, from the item's `fixation_receivable_id`, `fixation_receivable_amount`, and `fixation_receivable_status`. Each line is the link "Fixação de {produto} em {data}" ("Fixação de Soja em 10/03/2026"; "Fixação em 10/03/2026" when the product's name is not known; plain text without `title:read`), then "· {valor}" and the situation badge. "Ainda não há: ela nasce quando a venda tiver comprador e preço." while Pendente | `title_*`, `items[].fixation_receivable_*` |
 | Movimento | "Ver o movimento" (a link to `/estoque/movimentos/{movement_id}` with `movement:read`) | `movement_id` |
 | Ticket | "Ver o ticket {ticket_scale_code}" (a link to `/balanca/tickets/{ticket_id}` with `ticket:read`; a grain merchant only) | `ticket_id`, `ticket_scale_code` |
 
@@ -184,12 +184,13 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 | Contrato | `ContractSelect`: the buyer's open **sale** contracts for the product and the sale's harvest | when "Contrato de venda" | the only one, when there is one | "Escolha o contrato." · from the API: `contract_harvest_mismatch` | `contract_id` |
 
 - **Contract a fixar chosen:** the line says "O preço virá das fixações do contrato. A parte sem fixação continua pendente." With a fixed contract: "Preço do contrato: R$ 65,00 / sc." and the value.
-- **The contracts offered** are only those of the sale's harvest. With none: "Nenhum contrato aberto de {comprador} para a safra {safra}." If the sale has no harvest: "Esta venda saiu sem safra, e contratos são de uma safra." And, in both cases, "Se a venda saiu de outra safra, corrija a safra no estoque: no ticket, desfaça o lançamento e relance com a safra do contrato." (`contract_harvest_mismatch` explains why, from the module).
-- **The line under the fields** is the value (`valueOf`, 7.1) and when the conta falls due: with a typed price, the date of the sale; with a contract, by its modality (the table in `purchase-form.md`, with "cobrada" for a receivable). It is a preview; the API prices.
+- **The contracts offered** are only those of the sale's harvest. With none: "Nenhum contrato aberto de {comprador} para a safra {safra}." (a buyer or a harvest whose name the screen does not know reads "Parceiro removido" or "Safra removida" in its place, as everywhere). If the sale has no harvest: "Esta venda saiu sem safra, e contratos são de uma safra." And, in both cases, "Se a venda saiu de outra safra, corrija a safra no estoque: no ticket, desfaça o lançamento e relance com a safra do contrato." (`contract_harvest_mismatch` explains why, from the module).
+- **The line under the fields** is the value (`valueOf`, 7.1) and when the conta falls due: with a typed price, "Valor: R$ 26.100,00. A conta a receber vence em 11/03/2026." (the date of the sale); with a fixed contract, "Preço do contrato: R$ 65,00 / sc. Valor: R$ 29.250,00." and the due line of the contract's modality, worded as in the table of `purchase-form.md` with "A conta a receber" and "venda" ("…vence em 10/04/2026, 30 dias depois da venda."; the words are "vence", not "cobrada"). It is a preview; the API prices.
+- **Announcements and pending:** choosing "Preço digitado" announces "Campos do preço digitado mostrados" and "Contrato de venda" announces "Campos do contrato mostrados". The submit's pending label is "Salvando…"; the buyer's placeholder is "Escolha o comprador".
 
 | Action | What it does | Call |
 |---|---|---|
-| Definir comprador e preço (submit) | on 200 the dialog closes; toast "Venda precificada." when the answer's `status` is `priced`, otherwise "Alterações salvas."; the page asks for the sale again | `PATCH /sales/{id}` with `buyer_id` and either `price_per_sack` (cents) or `contract_id`; all three optional, any other field is a 400 (`finance_sale_update`) |
+| Definir comprador e preço (submit) | on 200 the dialog closes; toast "Venda precificada." when the answer's `status` is `priced`, otherwise "Alterações salvas."; the page asks for the sale again. When nothing changed since the dialog opened it sends nothing and says "Alterações salvas." | `PATCH /sales/{id}` with `buyer_id` and either `price_per_sack` (cents) or `contract_id`; all three optional, any other field is a 400 (`finance_sale_update`) |
 | Cancelar, `X`, Esc | closes with no question | none |
 
 Errors: `sale_not_pending` ("Esta venda já tem preço ou foi cancelada.") as an `Alert` destructive inside the dialog with "Atualizar"; `contract_harvest_mismatch`, `contract_mismatch` ("O contrato não é deste parceiro e deste produto, ou não é do tipo desta operação."), and `contract_closed` under "Contrato"; `title_has_settlements` ("A conta já tem baixas. Estorne as baixas antes.", a fixation's receivable already settled) as an `Alert` inside the dialog; 404 `not_found` (buyer or contract removed) as an `Alert` with the API's message, since it names no field; 409 `conflict` as an `Alert` with "Atualizar"; the rest as in section 9.

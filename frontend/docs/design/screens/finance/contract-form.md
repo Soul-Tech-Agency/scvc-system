@@ -1,6 +1,6 @@
 # Cadastrar ou editar contrato
 
-**Routes:** `/comercial/contratos/novo` (register; optional `tipo`, `parceiro`, `produto`, `safra` in the URL) and `/comercial/contratos/{id}/editar` (edit) · **Layout:** App · **Users:** the grain buyer and the office clerk, the owner · **Permission to open:** owner or `contract:create` (new), `contract:update` (edit); choosing partners, products, and harvests needs `partner:read`, `product:read`, and `harvest:read` · **Company kinds:** farm and grain merchant
+**Routes:** `/comercial/contratos/novo` (register; optional `tipo`, `parceiro`, `produto`, `safra` in the URL) and `/comercial/contratos/{id}/editar` (edit) · **Layout:** App · **Users:** the grain buyer and the office clerk, the owner · **Permission to open:** owner or `contract:create` (new); owner or `contract:read` (edit), where the page is read-only without `contract:update` and for a closed contract; choosing partners, products, and harvests needs `partner:read`, `product:read`, and `harvest:read` · **Company kinds:** farm and grain merchant
 
 Rules: `backend/crates/finance/CLAUDE.md` (Contract, Value objects: Pricing and PaymentModality, Contract usecases), `docs/product/features/contract-payment-modalities.md` (How each combination works; AC-1 to AC-3, AC-11), `backend/crates/finance/docs/stock-and-pricing.md` (Titles). Contract: `src/infra/http/contract.rs` (`finance_contract_register`, `finance_contract_update`). Patterns: `design-system.md` 6.3, 6.12, 7.1, 7.2, 7.5, 8, 9.
 
@@ -85,16 +85,16 @@ A new contract of sale a fixar, desktop:
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | Tipo de contrato | `RadioGroup`: "Venda" ("Você vende o grão a um comprador.", `sale`), "Compra" ("Você compra o grão de um produtor.", `purchase`) | yes | the URL's `tipo`, else none | "Escolha o tipo de contrato." | `kind` |
-| Produtor (compra) or Comprador (venda) | `PartnerCombobox` (every partner, Q31) | yes | the URL's `parceiro` | "Escolha o produtor." · "Escolha o comprador." | `partner_id` |
-| Produto | `ProductCombobox` limited to grain | yes | the URL's `produto` | "Escolha o produto." · from the API: `product_not_grain` ("Escolha um produto do tipo grão.") | `product_id` |
-| Safra | `HarvestSelect` of the product's crop, no "Sem safra" (every contract is for one safra). Disabled until a product is chosen, with the helper "Escolha o produto primeiro." | yes | the URL's `safra`; else the only harvest of that crop in progress today, marked "Sugerida"; else empty | "Escolha a safra do contrato." · from the API: `harvest_crop_mismatch` (its message, then "Escolha uma safra de {cultura}.") | `harvest_id` |
+| Produtor (compra) or Comprador (venda); "Parceiro" while no kind is chosen | `PartnerCombobox` (every partner, Q31) | yes | the URL's `parceiro`; an id the registry does not find clears the field | "Escolha o produtor." · "Escolha o comprador." · "Escolha o parceiro." (no kind chosen yet) | `partner_id` |
+| Produto | `ProductCombobox` limited to grain | yes | the URL's `produto`; an id the registry does not find clears the field (and the harvest with it) | "Escolha o produto." · from the API: `product_not_grain` ("Escolha um produto do tipo grão.") | `product_id` |
+| Safra | `HarvestSelect` of the product's crop, no "Sem safra" (every contract is for one safra). Disabled until a product is chosen, with the helper "Escolha o produto primeiro." | yes | the URL's `safra` (it counts only together with `produto`; an id the registry does not find clears the field); else the only harvest of that crop in progress today, marked "Sugerida"; else empty | "Escolha a safra do contrato." · from the API: `harvest_crop_mismatch` (its message, then "Escolha uma safra de {cultura}.") | `harvest_id` |
 | Quantidade | `QuantityInput` (7.2), `sc` by default | yes | empty | "Informe a quantidade." · "A quantidade deve ser maior que zero." · "Use até 2 casas decimais." · on edit: "Use pelo menos {x} sc: é o que já foi entregue, fixado ou ligado." | `quantity` (grams) |
 | Preço | `RadioGroup`: "Preço fixo" ("O contrato tem um preço por saca."), "A fixar" ("O preço será definido depois, em cada fixação.") | yes | Preço fixo | "Escolha como o preço será definido." | `pricing` (`fixed`, `to_be_fixed`) |
 | Preço por saca | `MoneyInput` with the addon "por saca" | when Preço fixo | empty | "Informe o preço por saca." · "Informe um valor maior que zero." | `price_per_sack` (cents) |
 | Adicional sobre a lousa | `MoneyInput` with the addon "por saca", zero allowed; only for a compra a fixar. Helper: "Somado à lousa do momento de cada fixação. Pode ser R$ 0,00." | when A fixar and Compra | R$ 0,00 | "Informe o adicional. Use R$ 0,00 se não houver." | `premium` (cents) |
 | Modalidade de pagamento | `RadioGroup` of three bordered options (below) | yes | none | "Escolha como será o pagamento." | `payment_modality` (`term`, `on_fixation`, `on_delivery`) |
-| Prazo | `RadioGroup`: "Dias depois de cada {compra\|venda\|fixação}" or "Numa data fixa"; only for A prazo | yes (A prazo) | "Dias depois…" | "Escolha o prazo: dias ou uma data." | exactly one of `payment_term_days` and `payment_due_on` |
-| Dias | `Input`, `inputMode="numeric"`, integer, with the suffix "dias" | when "Dias depois" or Por fixação | empty for A prazo; 0 for Por fixação | "Informe os dias. Use 0 para o mesmo dia." · "Use um número inteiro, de 0 em diante." | `payment_term_days` |
+| Prazo | `RadioGroup`: "Dias depois de cada {compra\|venda\|fixação}" ("operação" while no kind is chosen) or "Numa data fixa"; only for A prazo | yes (A prazo) | "Dias depois…" | "Escolha o prazo: dias ou uma data." | exactly one of `payment_term_days` and `payment_due_on` |
+| Dias | `Input`, text, `inputMode="numeric"`, integer, with the suffix "dias". Letters are dropped as the person types; the characters `,` `.` and `-` are kept so the message below can answer a "-1" or a "1,5" (Q105) | when "Dias depois" or Por fixação | empty for A prazo; 0 for Por fixação | "Informe os dias. Use 0 para o mesmo dia." · "Use um número inteiro, de 0 em diante." (for "-1", "1,5", or a number too large) | `payment_term_days` |
 | Data de vencimento | `DateInput` | when "Numa data fixa" | empty | "Informe a data de vencimento." · "Data inválida. Use dd/mm/aaaa." | `payment_due_on` |
 | Entrega, de | `DateInput` | yes | today | "Informe o início da entrega." | `delivery_from` |
 | Entrega, até | `DateInput` | yes | the end of the harvest's period, when a harvest is chosen | "Informe o fim da entrega." · "A data final não pode ser antes da inicial." | `delivery_until` |
@@ -117,7 +117,7 @@ A new contract of sale a fixar, desktop:
 
 ## How the payment is told
 
-One function builds the sentence of the form's last alert, the line on the contract's page, and the short text of the lists. The words follow the table of the feature ("How each combination works"). `{N}` is the days; with 0 the text says "no mesmo dia".
+One function builds the sentence of the form's last alert, the line on the contract's page, and the short text of the lists. The words follow the table of the feature ("How each combination works"). `{N} dias depois dela` is the days written out: with 0 the phrase is "no mesmo dia" (so "Cada compra é paga no mesmo dia.", "Cada fixação gera uma cobrança, no mesmo dia."), and with 1 it is "1 dia depois dela" (singular, no "dias"). The sentence waits until the days (or the fixed date) are valid.
 
 | Kind | Price | Modality | Sentence |
 |---|---|---|---|
@@ -137,7 +137,7 @@ One function builds the sentence of the form's last alert, the line on the contr
 
 A sentence with a fixed date adds, in `text-muted-foreground`, "Se a data já tiver passado quando a entrega acontecer, a conta vence no dia da entrega." as the preview of Q40 (the default A of that question; the line is removed if the answer is B).
 
-The **short form** for the lists: "A prazo · {N} dias", "A prazo · em {data}", "Por fixação · {N} dias" ("Por fixação · no dia" for 0), "Sobre rodas".
+The **short form** for the lists: "A prazo · {N} dias", "A prazo · em {data}", "Por fixação · {N} dias", "Sobre rodas". The days are written the same way for both modalities: "· 1 dia" for 1 and "· no dia" for 0 ("A prazo · no dia", "Por fixação · no dia").
 
 ## Editing a contract
 
@@ -152,7 +152,7 @@ The API lets some things change only while nothing happened to the contract. The
 | Prazo (dias ou data) | always; it applies to the compras and vendas from then on | the helper: "Vale para as compras e vendas daqui em diante. As que já existem mantêm o vencimento." |
 | Entrega, observações | always | — |
 
-A closed contract opens read-only with an `Alert` (info): "Este contrato foi encerrado em {data}. Ele não pode mais ser alterado." (the module allows `update` on it; the screen offers nothing on a closed contract because it takes no new allocations, fixations, or links. If the owner wants a closed contract's notes to be editable, say so.)
+A closed contract opens read-only with an `Alert` (info): "Este contrato foi encerrado em {data}. Ele não pode mais ser alterado." (the module allows `update` on it, but the screen offers nothing on a closed contract: it takes no new allocations, fixations, or links, and its notes are read-only too, Q103). A member without `contract:update` sees the same read-only page with the standard `Alert` of 6.3, "Você pode ver estes dados, mas não pode alterá-los."
 
 ## Actions
 
@@ -173,10 +173,10 @@ The register body is `kind` (`purchase`, `sale`), `partner_id`, `product_id`, `h
 | 422 `invalid` | the API's message under the field in `field` (`payment_modality` under the modality; a combination the form lets through goes there); a field not in the form goes to an `Alert` at the top (the form has more than 8 fields, so the top summary of 6.3 also shows: "Corrija os campos marcados para continuar.") |
 | 422 `harvest_crop_mismatch`, `product_not_grain` | under "Safra" and "Produto": the API's message with the line given above; the pickers are refreshed |
 | 404 `not_found` (partner, product, or harvest removed) | the API answers with no `field`, so the screen does not guess: an `Alert` at the top with the API's message, and the pickers are refreshed (section 9) |
-| 422 `contract_in_use`, `contract_linked`, `contract_quantity_below_used` (the contract got an entrega, a fixação, or a link meanwhile) | `Alert` destructive at the top with the API's message and "Atualizar", which reloads the contract; `contract_quantity_below_used` goes under "Quantidade" |
+| 422 `contract_in_use`, `contract_linked`, `contract_quantity_below_used` (the contract got an entrega, a fixação, or a link meanwhile) | `Alert` destructive at the top with the API's message, then "Ao atualizar, o que você digitou se perde." (editing only), and "Atualizar", which reloads the contract; `contract_quantity_below_used` goes under "Quantidade" |
 | 409 `conflict` (the contract changed or got an allocation at the same time) | the same `Alert` with "Atualizar" |
 | Not found (edit) | the not-found state (6.7), "Voltar para contratos" |
-| Read-only (edit without `contract:update`, or a closed contract) | the fields as `LabeledValue`s, no buttons except "Voltar", and the `Alert` above |
+| Read-only (edit with only `contract:read`, or a closed contract) | the fields as `LabeledValue`s (the adicional of a purchase contract a fixar as its own row), no buttons except an `outline` "Voltar" to the contract (full width on a phone), and the `Alert` above |
 | A picker without permission | "Você não tem permissão para ver os produtos." (or "os parceiros", "as safras"); a required one keeps the button disabled with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
@@ -209,4 +209,4 @@ Stories: "As a grain buyer, I want to register a purchase or sale contract with 
 
 - A contract number or reference (Q43), the due date when a fixed date has passed (Q40), and a quantity above the contract (Q45) are in `design-system.md`, 14.2.
 - The harvest is locked while the contract has links: the API's rule (`contract_linked`), no longer a precaution of the screen. The price, the adicional, and the modality are **not** locked by a link, only by a delivery or a fixation.
-- Whether a closed contract can have its notes edited is not in the docs; the form opens it read-only.
+- A closed contract's notes are read-only (decided, Q103). Reopening a contract is Q44 in `design-system.md`, 14.2.

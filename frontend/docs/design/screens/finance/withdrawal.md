@@ -67,6 +67,8 @@ Desktop, a retirada with the fee defined:
 | Description | "{produtor} · {data}" |
 | Menu "Mais ações" | "Definir taxa" (owner or `withdrawal:update`; Sem taxa or Taxa definida; disabled with "A cobrança já tem baixa." when it has one); "Ver o ticket" (owner or `ticket:read`); "Ver o movimento" (owner or `movement:read`); "Ver conta a receber" (owner or `title:read`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Não cobrar" (owner or `withdrawal:update`, `text-destructive`; Sem taxa or Taxa definida; disabled with "A cobrança já tem baixa." when it has one) |
 
+The header has no button of its own: "Definir taxa" is the status block's button (and an item of the menu), so the page has one primary button at every width.
+
 ## The status block
 
 One block, always first; its title is the situation's word with the hidden prefix "Situação: ". The variant follows 6.15.
@@ -86,8 +88,8 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Label | Content | API field |
 |---|---|---|
 | Produtor | the name as a link to `/parceiros/{producer_id}` (with `partner:read`); "Produtor removido" when `producer_name` is `null` | `producer_id`, `producer_name` |
-| Produto | the name as a link to `/estoque/produtos/{product_id}` (with `product:read`) | `product_id`, `product_name` |
-| Safra | the name as a link to `/estoque/safras/{harvest_id}` (with `harvest:read`), or "Sem safra" | `harvest_id`, `harvest_name` |
+| Produto | the name as a link to `/estoque/produtos/{product_id}` (with `product:read`); "Produto removido" when `product_name` is `null` | `product_id`, `product_name` |
+| Safra | the name as a link to `/estoque/safras/{harvest_id}` (with `harvest:read`), "Sem safra" (`harvest_id` is `null`), or "Safra removida" (`harvest_id` is set and `harvest_name` is `null`) | `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos beside it | `quantity` |
 | Data | `withdrawn_on` | `withdrawn_on` |
 | Taxa | `Money` with `per="sc"`; "—" while Sem taxa | `charge.fee_per_sack` |
@@ -146,7 +148,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 
 | Action | What it does | Call |
 |---|---|---|
-| Definir taxa (submit) | on 200 the dialog closes, toast "Taxa definida.", the page asks for the retirada again; the conta is made or updated by the API, and removed when the fee is 0 | `PATCH /withdrawals/{id}` with `fee_per_sack` (cents, 0 or more; the only field, any other is a 400) (`finance_withdrawal_update`) |
+| Definir taxa (submit; pending "Salvando…") | on 200 the dialog closes, toast "Taxa definida.", the page asks for the retirada again; the conta is made or updated by the API, and removed when the fee is 0. When the fee is the one the retirada already has it sends nothing and says "Alterações salvas." | `PATCH /withdrawals/{id}` with `fee_per_sack` (cents, 0 or more; the only field, any other is a 400) (`finance_withdrawal_update`) |
 | Cancelar, `X`, Esc | closes with no question | none |
 
 Errors: `title_has_settlements` ("A conta já tem baixas. Estorne as baixas antes.") as an `Alert` destructive inside the dialog: the API's message and the line "Estorne a baixa da conta a receber antes de mudar a taxa." with the link "Ver a conta a receber"; `withdrawal_undone` ("Esta retirada foi cancelada ou desfeita.") as an `Alert` with "Atualizar", which reads the retirada again; 409 `conflict` as an `Alert` with "Atualizar"; the rest as in section 9.

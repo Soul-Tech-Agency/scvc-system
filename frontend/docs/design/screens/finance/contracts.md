@@ -74,6 +74,8 @@ The default view is the **open contracts**, newest first, 20 per page. Closed co
 
 A change in any filter goes back to page 1. "Limpar filtros" puts the situation back to Abertos.
 
+**A filter whose id the screen does not find** (an old link, a record removed): the list is still filtered by that id, and the closed control says so instead of "Todos": "Parceiro: Parceiro não encontrado" or "Produto: Produto não encontrado" (shown only after the registry answers that the record does not exist, and only to a member who may read partners or products). The list then shows "Nada encontrado" with its "Limpar filtros", and "Limpar filtros" removes the id. An unknown `safra` is dropped from the URL without a message (Q106).
+
 ## Columns
 
 | Column | Content | Alignment | API field |
@@ -98,14 +100,14 @@ Each item shows only when the member may do it and the contract allows it. The m
 | Registrar fixação | owner or `fixation:create`; a sale contract a fixar, open | opens the dialog of `fixation-dialog.md` |
 | Registrar compra neste contrato (a contract a fixar: "Registrar fixação") | owner or `purchase:create`; a purchase contract, open | goes to `/comercial/compras/nova?contrato={id}` |
 | Ligar a contrato de venda (a sale contract: "Ligar a contrato de compra") | owner or `contract_link:create`; open | opens the dialog of `contract-link-dialog.md` |
-| Editar | owner or `contract:update` | goes to `/comercial/contratos/{id}/editar` |
+| Editar | owner or `contract:update`; open (a closed contract is not edited: the list does not offer "Editar" on it, and its edit page is read-only) | goes to `/comercial/contratos/{id}/editar` |
 | Encerrar contrato | owner or `contract:update`; open | the confirmation below |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=contract&registro={id}` |
 | Remover | owner or `contract:delete`; separated by a `Separator`, `text-destructive`. Disabled with the second line "Tem entregas ou fixações." when `delivered` or `fixed` is above zero | the confirmation below |
 
-**Encerrar confirmation (`simple`):** title "Encerrar o contrato de {compra|venda} com {parceiro}?"; text "Ele não recebe mais entregas, fixações nem ligações. O que já foi feito e as ligações continuam no histórico. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Encerrar contrato". Success: toast "Contrato encerrado." and the list reloads.
+**Encerrar confirmation (`simple`):** title "Encerrar o contrato de {compra|venda} com {parceiro}?"; text "Ele não recebe mais entregas, fixações nem ligações. O que já foi feito e as ligações continuam no histórico. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Encerrar contrato" (pending "Encerrando…"). Success: toast "Contrato encerrado." and the list reloads.
 
-**Remover confirmation (`simple`):** title "Remover o contrato de {compra|venda} com {parceiro}?"; text "Ele sai da lista de contratos, e as ligações dele também. Só é possível sem entregas nem fixações. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Contrato removido." If the API refuses with `contract_in_use` ("O contrato já tem compras, vendas ou fixações e não pode ser removido."), its message shows in an `Alert` inside the dialog and the dialog stays open; any other error is a toast (section 9).
+**Remover confirmation (`simple`):** title "Remover o contrato de {compra|venda} com {parceiro}?"; text "Ele sai da lista de contratos, e as ligações dele também. Só é possível sem entregas nem fixações. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Contrato removido." If the API refuses with `contract_in_use` ("O contrato já tem compras, vendas ou fixações e não pode ser removido."), its message shows in an `Alert` inside the dialog and the dialog stays open; any other error is a toast (section 9).
 
 ## Actions
 
@@ -144,7 +146,7 @@ The product's category, sub-item, and unit are not in the response (`product_nam
 
 ## Responsive
 
-360 px as above; the primary button "Novo contrato" goes under the title, full width. From 768 px the table shows its columns; between 768 and 1279 px "Cobertura" and "Margem" share one cell (cobertura on top, margem under it) and the payment text moves under "Entregue". The pager is the phone version on phones.
+360 px as above; the primary button "Novo contrato" goes under the title, full width. From 768 px the table shows its columns; between 768 and 1279 px "Cobertura" and "Margem" share one cell (cobertura on top, margem under it), the payment text moves under "Entregue", and the "Situação" badge leaves its column for the second line of the first column, beside the kind badge ("[Venda] [Aberto] Soja · Soja 2025/26"). From 1280 px every column has its own place. The pager is the phone version on phones.
 
 ## Accessibility
 
