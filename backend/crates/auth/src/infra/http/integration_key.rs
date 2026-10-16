@@ -1,3 +1,5 @@
+use std::fmt;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -10,7 +12,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{AuthState, NO_STORE, PageQuery};
+use super::{AuthState, NO_STORE, PageQuery, REDACTED};
 use crate::application::usecases::integration_key::get::GetIntegrationKeyRequest;
 use crate::application::usecases::integration_key::list::ListIntegrationKeysRequest;
 use crate::application::usecases::integration_key::register::RegisterIntegrationKeyRequest;
@@ -79,13 +81,23 @@ impl From<&IntegrationKey> for IntegrationKeyBody {
     }
 }
 
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Serialize, ToSchema)]
 pub struct NewIntegrationKeyBody {
     data: IntegrationKeyData,
     #[schema(
         example = "01960000-0000-7000-8000-000000000000.c2VjcmV0LW9mLTMyLWJ5dGVzLWluLWJhc2U2NHVybA"
     )]
     key: String,
+}
+
+impl fmt::Debug for NewIntegrationKeyBody {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("NewIntegrationKeyBody")
+            .field("data", &self.data)
+            .field("key", &REDACTED)
+            .finish()
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -302,5 +314,24 @@ mod tests {
 
         assert_eq!(body.name.as_deref(), Some("Balança"));
         assert!(body.permissions.is_none());
+    }
+    #[test]
+    fn the_new_key_body_never_shows_the_key_in_debug() {
+        let key = crate::application::usecases::fixtures::key(
+            Uuid::now_v7(),
+            "Balança",
+            &["ticket:create"],
+        );
+        let full = format!("{}.c2VjcmV0LW9mLTMyLWJ5dGVz", key.id());
+        let body = NewIntegrationKeyBody {
+            data: IntegrationKeyData::from(&key),
+            key: full.clone(),
+        };
+
+        let text = format!("{body:?}");
+
+        assert!(!text.contains(&full), "{text}");
+        assert!(!text.contains("c2VjcmV0LW9mLTMyLWJ5dGVz"), "{text}");
+        assert!(text.contains("[redacted]"), "{text}");
     }
 }

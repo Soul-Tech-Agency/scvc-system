@@ -1,3 +1,5 @@
+use std::fmt;
+
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Extension, Json};
@@ -8,7 +10,7 @@ use shared_kernel::{Caller, UseCaseError};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{AuthState, CurrentSession};
+use super::{AuthState, CurrentSession, REDACTED};
 use crate::application::usecases::login_code::confirm_company_purge::ConfirmCompanyPurgeRequest;
 use crate::application::usecases::login_code::confirm_contact_change::{
     ConfirmContactChangeRequest, NewContact,
@@ -33,7 +35,7 @@ pub struct CodeRequestedBody {
     data: CodeRequestedData,
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConfirmEmailBody {
     #[schema(example = "nova@example.com")]
@@ -42,13 +44,31 @@ pub struct ConfirmEmailBody {
     code: String,
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
+impl fmt::Debug for ConfirmEmailBody {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ConfirmEmailBody")
+            .field("code", &REDACTED)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConfirmPhoneBody {
     #[schema(example = "(14) 97777-6666")]
     phone: String,
     #[schema(example = "012345")]
     code: String,
+}
+
+impl fmt::Debug for ConfirmPhoneBody {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ConfirmPhoneBody")
+            .field("code", &REDACTED)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -79,11 +99,22 @@ pub struct ConfirmedContactChangeBody {
     data: ConfirmedContactChangeData,
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ConfirmCompanyPurgeBody {
     purge_request_id: Uuid,
     #[schema(example = "012345")]
     code: String,
+}
+
+impl fmt::Debug for ConfirmCompanyPurgeBody {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ConfirmCompanyPurgeBody")
+            .field("purge_request_id", &self.purge_request_id)
+            .field("code", &REDACTED)
+            .finish()
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -204,7 +235,7 @@ pub async fn confirm_contact_change(
     ),
     responses(
         (status = 200, description = "The code matched: the purge request is confirmed, and the company's purge is scheduled a moment later", body = ConfirmedCompanyPurgeBody),
-        (status = 400, description = "Malformed request (`bad_request`)", body = ErrorBody),
+        (status = 400, description = "Malformed request, or an unknown field (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "The caller is not a user (`forbidden`), or the `Origin` is not allowed (`forbidden`)", body = ErrorBody),
         (status = 422, description = "A wrong, expired, used, or replaced code, or a code of another request, of another user, or of another purpose (`invalid_code`); five wrong tries invalidate the code", body = ErrorBody),
@@ -234,4 +265,36 @@ pub async fn confirm_company_purge(
             purge_request_id: response.data.purge_request_id().unwrap_or(purge_request_id),
         },
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn the_bodies_with_a_code_never_show_it_or_the_contact_in_debug() {
+        let purge: ConfirmCompanyPurgeBody =
+            serde_json::from_value(json!({ "purge_request_id": Uuid::now_v7(), "code": "012345" }))
+                .unwrap();
+        let email: ConfirmContactChangeBody =
+            serde_json::from_value(json!({ "email": "nova@example.com", "code": "012345" }))
+                .unwrap();
+        let phone: ConfirmContactChangeBody =
+            serde_json::from_value(json!({ "phone": "(14) 97777-6666", "code": "012345" }))
+                .unwrap();
+
+        for text in [
+            format!("{purge:?}"),
+            format!("{email:?}"),
+            format!("{phone:?}"),
+        ] {
+            assert!(!text.contains("012345"), "{text}");
+            assert!(text.contains("[redacted]"), "{text}");
+            assert!(!text.contains("nova@example.com"), "{text}");
+            assert!(!text.contains("97777"), "{text}");
+        }
+        assert!(format!("{purge:?}").contains(&purge.purge_request_id.to_string()));
+    }
 }

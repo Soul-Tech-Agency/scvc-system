@@ -127,10 +127,10 @@ Rules for a key's permissions:
 
 - Codes have 6 digits, drawn uniformly from the operating system's random generator (`OsRng`), keeping leading zeros.
 - A code is valid for 10 minutes and works once. Five wrong attempts invalidate it. Asking for a new code invalidates the user's previous unused codes of the same purpose: only the newest code of a user and purpose can be confirmed. For `CompanyPurge`, the newest code is per purge request (user, purpose, and `purge_request_id`), so the codes of two requests don't replace each other.
-- At most 1 code per minute and 5 per hour for the same destination. Above that, `POST /auth/codes` still answers `202` but sends nothing.
+- At most 1 code per minute and 5 per hour for the same destination. The limit counts the codes of every purpose sent to that destination (`SignUp`, `Login`, `ContactChange`, and `CompanyPurge` together). Above that, `POST /auth/codes` still answers `202` but sends nothing, and the subscribers send nothing and record only the inbox entry.
 - A wrong code, an expired code, and a contact that doesn't exist all get the same answer: `DomainError::Rule` with code `invalid_code`.
 - Session tokens are 32 random bytes from `OsRng`. Codes, tokens, and key secrets are compared in constant time.
-- Codes, tokens, and key secrets never appear in logs, in audit records, or in any event other than `LoginCodeRequested`. The only exception: when `APP_ENV=development`, the code is also printed in the log, so `auth` can be used before `notification` exists.
+- Codes, tokens, and key secrets never appear in logs, in audit records, or in any event other than `LoginCodeRequested`. The `Debug` of every request or response body that carries one (`POST /auth/sessions`, `/auth/contact-changes`, `/auth/company-purge-confirmations`, and the new key of `POST /integration-keys`) shows it as `[redacted]`, and leaves out the contact. The only exception: when `APP_ENV=development`, the code is also printed in the log, so `auth` can be used before `notification` exists.
 - The session cookie is named `session`, with `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, and a `Max-Age` of 30 days.
 - An answer that carries a key secret or sets the session cookie (`POST /integration-keys`, `POST /auth/sessions`) has `Cache-Control: no-store` and `Pragma: no-cache`, so no cache keeps it.
 - A daily job (`CleanUpUseCase`, actor `System`) deletes codes older than 24 hours and sessions that ended or expired more than 30 days ago.
@@ -196,6 +196,7 @@ integration_key:create  integration_key:read  integration_key:update  integratio
 
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. An update that changes nothing writes nothing and records no `ActionPerformed`.
 - `POST /auth/contact-changes` takes exactly one of `email` or `phone`, plus `code`; anything else (neither, both, or another field) answers 400 `bad_request`.
+- `POST /auth/company-purge-confirmations` takes exactly `purge_request_id` and `code`; a missing or unknown field answers 400 `bad_request`.
 - The `/auth/*` routes take only the `Caller`, so they ignore `X-Company-Id`.
 
 ## Errors

@@ -44,6 +44,8 @@ pub struct CurrentSession(pub Uuid);
 
 const NO_STORE: [(HeaderName, &str); 2] = [(CACHE_CONTROL, "no-store"), (PRAGMA, "no-cache")];
 
+const REDACTED: &str = "[redacted]";
+
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct PageQuery {
@@ -1866,6 +1868,7 @@ mod tests {
             json!({ "purge_request_id": "not-a-uuid", "code": "123456" }),
             json!({ "code": "123456" }),
             json!({ "purge_request_id": Uuid::now_v7() }),
+            json!({ "purge_request_id": Uuid::now_v7(), "code": "123456", "user_id": Uuid::now_v7() }),
         ] {
             let reply = send(
                 &app,

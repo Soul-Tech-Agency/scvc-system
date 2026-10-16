@@ -1,3 +1,5 @@
+use std::fmt;
+
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
@@ -11,7 +13,7 @@ use shared_kernel::{Caller, PageMeta, RepositoryError, UseCaseError};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{AuthState, ClientIp, CurrentSession, NO_STORE, PageQuery};
+use super::{AuthState, ClientIp, CurrentSession, NO_STORE, PageQuery, REDACTED};
 use crate::application::usecases::session::list::ListSessionsRequest;
 use crate::application::usecases::session::register::RegisterSessionRequest;
 use crate::application::usecases::session::remove::RemoveSessionRequest;
@@ -22,12 +24,21 @@ use crate::enterprise::value_objects::secret::Secret;
 const COOKIE: &str = "session";
 const COOKIE_ATTRIBUTES: &str = "HttpOnly; Secure; SameSite=Lax; Path=/";
 
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Deserialize, ToSchema)]
 pub struct RegisterSessionBody {
     #[schema(example = "ana@example.com")]
     contact: String,
     #[schema(example = "012345")]
     code: String,
+}
+
+impl fmt::Debug for RegisterSessionBody {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("RegisterSessionBody")
+            .field("code", &REDACTED)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -312,4 +323,23 @@ pub async fn remove_all(
         }),
     )
         .into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_login_body_never_shows_the_code_or_the_contact_in_debug() {
+        let body: RegisterSessionBody = serde_json::from_value(
+            serde_json::json!({ "contact": "ana@example.com", "code": "012345" }),
+        )
+        .unwrap();
+
+        let text = format!("{body:?}");
+
+        assert!(!text.contains("012345"), "{text}");
+        assert!(!text.contains("ana@example.com"), "{text}");
+        assert!(text.contains("[redacted]"), "{text}");
+    }
 }
