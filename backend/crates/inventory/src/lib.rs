@@ -11,6 +11,7 @@ pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::queries::balance::BalanceKey;
 pub use application::queries::harvest::HarvestSummary;
 pub use application::queries::product::ProductSummary;
+pub use infra::database::export::export_company;
 pub use infra::database::queries::{find_balances, find_harvests, find_products};
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};

@@ -1,4 +1,5 @@
 pub mod company_stock_repository;
+pub mod export;
 pub mod harvest_repository;
 pub mod movement_repository;
 pub mod product_repository;
