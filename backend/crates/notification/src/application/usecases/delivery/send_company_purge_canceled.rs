@@ -4,7 +4,7 @@ use shared_kernel::events::InboxEntry;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{Outgoing, deliver, name_in, owners, require_system};
+use super::{Outgoing, deliver, name_among_owners_or_members, require_system};
 use crate::application::gateways::message_gateway::MessageGateway;
 use crate::application::ports::recipient_directory::RecipientDirectory;
 use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
@@ -57,18 +57,28 @@ impl SendCompanyPurgeCanceledUseCase {
             return Ok(SendCompanyPurgeCanceledResponse { data: Vec::new() });
         }
 
-        let members = self.recipient_directory.members(actor.company_id()).await?;
+        let owners = self.recipient_directory.owners(actor.company_id()).await?;
         let mut outgoing = Vec::new();
-        if owners(&members).next().is_some() {
+        if !owners.is_empty() {
+            let canceled_by_name = match request.canceled_by {
+                Some(user_id) => Some(
+                    name_among_owners_or_members(
+                        self.recipient_directory.as_ref(),
+                        actor.company_id(),
+                        &owners,
+                        user_id,
+                    )
+                    .await?,
+                ),
+                None => None,
+            };
             let content = Content::CompanyPurgeCanceled {
                 company_name: request.company_name,
-                canceled_by_name: request
-                    .canceled_by
-                    .map(|user_id| name_in(&members, user_id))
-                    .transpose()?,
+                canceled_by_name,
             };
             outgoing.extend(
-                owners(&members)
+                owners
+                    .iter()
                     .flat_map(|owner| Outgoing::by_email_and_whatsapp(owner, content.clone())),
             );
         }
@@ -213,7 +223,56 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_removed_company_records_only_the_inbox_entry() {
+    async fn the_owners_of_a_removed_company_are_told_with_the_name_of_who_canceled() {
+        let company_id = Uuid::now_v7();
+        let (ana, bruno) = (ana(), bruno());
+        let setup = setup(
+            FakeRecipientDirectory::default()
+                .with_owners(company_id, vec![ana.clone(), bruno.clone()]),
+        );
+
+        setup
+            .usecase
+            .handle(
+                &Actor::system(None, company_id),
+                request(Some(bruno.user_id)),
+            )
+            .await
+            .unwrap();
+
+        let sent = setup.gateway.sent();
+        assert_eq!(sent.len(), 4);
+        assert_eq!(sent[0].destination, "ana@example.com");
+        assert_eq!(sent[2].destination, "bruno@example.com");
+        assert_eq!(
+            sent[0].body,
+            "Bruno cancelou o pedido para apagar a companhia Fazenda Santa Rita. Nada foi apagado."
+        );
+    }
+
+    #[tokio::test]
+    async fn who_canceled_may_be_named_from_a_member_who_is_not_an_owner() {
+        let company_id = Uuid::now_v7();
+        let carla = carla();
+        let setup = setup(
+            FakeRecipientDirectory::default()
+                .with_members(company_id, vec![owner(&ana()), member(&carla)]),
+        );
+
+        setup
+            .usecase
+            .handle(
+                &Actor::system(None, company_id),
+                request(Some(carla.user_id)),
+            )
+            .await
+            .unwrap();
+
+        assert!(setup.gateway.sent()[0].body.starts_with("Carla cancelou"));
+    }
+
+    #[tokio::test]
+    async fn a_company_without_owners_records_only_the_inbox_entry() {
         let setup = setup(FakeRecipientDirectory::default());
         let request = request(Some(Uuid::now_v7()));
         let entry = request.inbox;

@@ -12,6 +12,7 @@ use crate::application::ports::recipient_directory::{
 #[derive(Default)]
 pub struct FakeRecipientDirectory {
     members: HashMap<Uuid, Vec<MemberRecipient>>,
+    owners: HashMap<Uuid, Vec<Recipient>>,
     users: Vec<Recipient>,
 }
 
@@ -30,6 +31,11 @@ impl FakeRecipientDirectory {
         self
     }
 
+    pub fn with_owners(mut self, company_id: Uuid, owners: Vec<Recipient>) -> Self {
+        self.owners.insert(company_id, owners);
+        self
+    }
+
     pub fn with_users(mut self, users: Vec<Recipient>) -> Self {
         self.users = users;
         self
@@ -40,6 +46,20 @@ impl FakeRecipientDirectory {
 impl RecipientDirectory for FakeRecipientDirectory {
     async fn members(&self, company_id: Uuid) -> Result<Vec<MemberRecipient>, UseCaseError> {
         Ok(self.members.get(&company_id).cloned().unwrap_or_default())
+    }
+
+    async fn owners(&self, company_id: Uuid) -> Result<Vec<Recipient>, UseCaseError> {
+        if let Some(owners) = self.owners.get(&company_id) {
+            return Ok(owners.clone());
+        }
+        Ok(self
+            .members
+            .get(&company_id)
+            .into_iter()
+            .flatten()
+            .filter(|member| member.owner)
+            .map(|member| member.recipient.clone())
+            .collect())
     }
 
     async fn users(&self, ids: &[Uuid]) -> Result<Vec<Recipient>, UseCaseError> {

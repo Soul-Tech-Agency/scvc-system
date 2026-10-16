@@ -16,7 +16,9 @@ use shared_kernel::{CallerKind, DomainError, Origin, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::gateways::message_gateway::{Message, MessageGateway};
-use crate::application::ports::recipient_directory::{MemberRecipient, Recipient};
+use crate::application::ports::recipient_directory::{
+    MemberRecipient, Recipient, RecipientDirectory,
+};
 use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
 use crate::enterprise::entities::delivery::Delivery;
 use crate::enterprise::value_objects::delivery::content::Content;
@@ -73,6 +75,18 @@ fn name_in(members: &[MemberRecipient], user_id: Uuid) -> Result<String, UseCase
         .find(|member| member.recipient.user_id == user_id)
         .map(|member| member.recipient.name.clone())
         .ok_or(UseCaseError::NotFound("user"))
+}
+
+async fn name_among_owners_or_members(
+    recipient_directory: &dyn RecipientDirectory,
+    company_id: Uuid,
+    owners: &[Recipient],
+    user_id: Uuid,
+) -> Result<String, UseCaseError> {
+    match owners.iter().find(|owner| owner.user_id == user_id) {
+        Some(owner) => Ok(owner.name.clone()),
+        None => name_in(&recipient_directory.members(company_id).await?, user_id),
+    }
 }
 
 fn registered(origin: &impl Origin, delivery: &Delivery) -> ActionPerformed {

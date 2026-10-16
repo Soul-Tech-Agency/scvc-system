@@ -27,10 +27,10 @@ Business terms (as users say them, in Portuguese) and their names in code.
    - **Alert** (`TicketsAwaitingStockDetected`): the scale's responsible, if they are still a member of the company, or else the company's owners, found with `RecipientDirectory.members`; by WhatsApp, at each one's phone.
    - **Certificate warning** (`CertificateExpiryDetected`): the company's owners (`members`), each one by e-mail and by WhatsApp.
    - **Member added** (`MemberAdded`): the user in the event, if still a member of the company (`members`), by e-mail and by WhatsApp.
-   - **Purge scheduled or canceled** (`CompanyPurgeScheduled`, `CompanyPurgeCanceled`): the company's owners (`members`), each one by e-mail and by WhatsApp; the names of who asked and who canceled come from the same list.
+   - **Purge scheduled or canceled** (`CompanyPurgeScheduled`, `CompanyPurgeCanceled`): the company's owners (`RecipientDirectory.owners`, which also finds them when the company is removed, since its owners can still ask for its purge), each one by e-mail and by WhatsApp; the names of who asked and who canceled come from the same list or, when not there, from `members`.
    - **Export ready** (`CompanyExportReady`): the company is already removed, so the contacts come from `RecipientDirectory.users`: the owner who asked (`requested_by`) gets `CompanyExportReady`, and every other owner in `owner_ids` gets `CompanyPurgedNotice`, each one by e-mail and by WhatsApp.
    - With nobody to send to (the company was removed, the user left or was removed), it records only the inbox entry.
-   - A name the template needs that can't be found (who asked or who canceled is no longer in `members`, or who asked no longer exists in `users` while other owners must get `CompanyPurgedNotice`) fails the event with `UseCaseError::NotFound("user")`, without sending anything: the outbox retries it and, after the 10th attempt, keeps it as failed. What to send instead is an open question (see Pending).
+   - A name the template needs that can't be found (who asked or who canceled is neither among the owners nor in `members`, or who asked no longer exists in `users` while other owners must get `CompanyPurgedNotice`) fails the event with `UseCaseError::NotFound("user")`, without sending anything: the outbox retries it and, after the 10th attempt, keeps it as failed. What to send instead is an open question (see Pending).
    - Invalid event data is rejected with `DomainError::Invalid` (field `ticket_count` for a `ticket_count` below 1, field `days_left` for a `days_left` below 0), without sending anything, and the event ends failed in the outbox the same way. The publishers never send such data.
 3. For each recipient and channel without a delivery for this event yet, it renders the template, sends it through the `MessageGateway`, and saves the `Delivery`. The inbox entry is recorded once every recipient has a delivery.
 4. If a send fails, it returns the error, and the outbox tries again later; the retry skips the recipients that already have a delivery. For a code, step 2 ends the retries once it expires.
@@ -106,7 +106,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `RecipientDirectory` | `members(company_id)`: the `user_id`, `name`, `phone`, `email`, and whether they are an owner, of each member of the company (none if the company is removed); `users(ids)`: the `user_id`, `name`, `phone`, and `email` of the users that exist and aren't removed | `party::find_member_contacts` and `party::find_user_contacts` |
+| `RecipientDirectory` | `members(company_id)`: the `user_id`, `name`, `phone`, `email`, and whether they are an owner, of each member of the company (none if the company is removed); `owners(company_id)`: the `user_id`, `name`, `phone`, and `email` of the company's owners (memberships and users not removed), even when the company is removed; `users(ids)`: the `user_id`, `name`, `phone`, and `email` of the users that exist and aren't removed | `party::find_member_contacts`, `party::find_owner_contacts`, and `party::find_user_contacts` |
 
 ## This module's permissions
 
@@ -159,4 +159,4 @@ All tables live in the `notification` schema (see Migrations in `backend/CLAUDE.
 ## Pending (do not implement until defined)
 
 1. **SMS:** not used for now. Adding it means a `Channel::Sms` variant, its templates, and a gateway.
-2. **A name that can't be found:** when who asked or who canceled a company purge is no longer in `members`, or who asked an export no longer exists while other owners must get `CompanyPurgedNotice`, the notice can't be rendered. Today the event fails (see How a message is sent); the user decides what to send instead (e.g., the notice without the name, or the name from `users`).
+2. **A name that can't be found:** when who asked or who canceled a company purge is neither among the owners nor in `members`, or who asked an export no longer exists while other owners must get `CompanyPurgedNotice`, the notice can't be rendered. Today the event fails (see How a message is sent); the user decides what to send instead (e.g., the notice without the name, or the name from `users`).

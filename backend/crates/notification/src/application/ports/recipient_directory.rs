@@ -20,5 +20,6 @@ pub struct MemberRecipient {
 #[async_trait]
 pub trait RecipientDirectory: Send + Sync {
     async fn members(&self, company_id: Uuid) -> Result<Vec<MemberRecipient>, UseCaseError>;
+    async fn owners(&self, company_id: Uuid) -> Result<Vec<Recipient>, UseCaseError>;
     async fn users(&self, ids: &[Uuid]) -> Result<Vec<Recipient>, UseCaseError>;
 }
