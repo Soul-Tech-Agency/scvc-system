@@ -7,6 +7,7 @@ macro_rules! normalized_code {
 
 pub mod company_data_repository;
 pub mod discount_alias_repository;
+pub mod export;
 pub mod participant_alias_repository;
 pub mod product_alias_repository;
 pub mod queries;

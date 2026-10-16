@@ -10,6 +10,7 @@ pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::ports::product_catalog::{CatalogProduct, ProductCatalog};
 pub use application::queries::ticket::TicketSummary;
+pub use infra::database::export::export_company;
 pub use infra::database::queries::find_tickets;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
