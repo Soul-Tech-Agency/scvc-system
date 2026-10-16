@@ -1,5 +1,6 @@
 use std::collections::{HashMap, VecDeque};
-use std::net::{IpAddr, Ipv4Addr};
+use std::hash::Hash;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -9,47 +10,48 @@ use axum::middleware::Next;
 use axum::response::Response;
 use shared_kernel::http::error_response;
 
-use crate::config::ClientIpHeader;
+use crate::config::ClientIpSource;
 use crate::middleware::client_ip::client_ip;
 
 const LIMIT: usize = 20;
 const WINDOW: Duration = Duration::from_secs(60);
+const IPV6_NETWORK_MASK: u128 = u128::MAX << 64;
 
-pub struct RateLimiter {
+pub struct RateLimiter<K> {
     limit: usize,
     window: Duration,
-    state: Mutex<Hits>,
+    state: Mutex<Hits<K>>,
 }
 
-struct Hits {
-    by_ip: HashMap<IpAddr, VecDeque<Instant>>,
+struct Hits<K> {
+    by_key: HashMap<K, VecDeque<Instant>>,
     last_prune: Instant,
 }
 
-impl RateLimiter {
+impl<K: Eq + Hash> RateLimiter<K> {
     pub fn new(limit: usize, window: Duration, now: Instant) -> Self {
         Self {
             limit,
             window,
             state: Mutex::new(Hits {
-                by_ip: HashMap::new(),
+                by_key: HashMap::new(),
                 last_prune: now,
             }),
         }
     }
 
-    pub fn allow(&self, ip: IpAddr, now: Instant) -> bool {
+    pub fn allow(&self, key: K, now: Instant) -> bool {
         let mut hits = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let window = self.window;
         let is_recent = |hit: &Instant| now.saturating_duration_since(*hit) < window;
 
         if now.saturating_duration_since(hits.last_prune) >= window {
-            hits.by_ip
+            hits.by_key
                 .retain(|_, times| times.back().is_some_and(is_recent));
             hits.last_prune = now;
         }
 
-        let times = hits.by_ip.entry(ip).or_default();
+        let times = hits.by_key.entry(key).or_default();
         while times.front().is_some_and(|hit| !is_recent(hit)) {
             times.pop_front();
         }
@@ -65,15 +67,15 @@ impl RateLimiter {
 
 #[derive(Clone)]
 pub struct RateLimit {
-    limiter: Arc<RateLimiter>,
-    client_ip_header: ClientIpHeader,
+    limiter: Arc<RateLimiter<IpAddr>>,
+    client_ip: ClientIpSource,
 }
 
 impl RateLimit {
-    pub fn new(client_ip_header: ClientIpHeader) -> Self {
+    pub fn new(client_ip: ClientIpSource) -> Self {
         Self {
             limiter: Arc::new(RateLimiter::new(LIMIT, WINDOW, Instant::now())),
-            client_ip_header,
+            client_ip,
         }
     }
 }
@@ -82,7 +84,17 @@ fn is_limited(method: &Method, path: &str) -> bool {
     path == "/auth"
         || path.starts_with("/auth/")
         || (method == Method::POST
-            && (path == "/users" || path == "/me/contact-changes" || is_company_purge(path)))
+            && (path == "/users"
+                || path == "/me/contact-changes"
+                || path == "/members"
+                || is_company_purge(path)))
+}
+
+fn client_key(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(address) => IpAddr::V6(Ipv6Addr::from(u128::from(address) & IPV6_NETWORK_MASK)),
+        address => address,
+    }
 }
 
 fn is_company_purge(path: &str) -> bool {
@@ -98,10 +110,9 @@ pub async fn limit(State(rate_limit): State<RateLimit>, request: Request, next: 
         return next.run(request).await;
     }
 
-    let ip = client_ip(&request, rate_limit.client_ip_header)
-        .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+    let ip = client_ip(&request, rate_limit.client_ip).unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
 
-    if rate_limit.limiter.allow(ip, Instant::now()) {
+    if rate_limit.limiter.allow(client_key(ip), Instant::now()) {
         next.run(request).await
     } else {
         error_response(
@@ -175,6 +186,7 @@ mod tests {
             (Method::POST, "/auth"),
             (Method::POST, "/users"),
             (Method::POST, "/me/contact-changes"),
+            (Method::POST, "/members"),
             (Method::POST, "/company/purge"),
             (
                 Method::POST,
@@ -188,6 +200,11 @@ mod tests {
             (Method::GET, "/me"),
             (Method::PATCH, "/me"),
             (Method::GET, "/me/contact-changes"),
+            (Method::GET, "/members"),
+            (
+                Method::PATCH,
+                "/members/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5",
+            ),
             (Method::POST, "/me/purge"),
             (Method::GET, "/authors"),
             (Method::GET, "/partners"),
@@ -221,7 +238,114 @@ mod tests {
         limiter.allow(ip("198.51.100.4"), start + Duration::from_secs(61));
 
         let hits = limiter.state.lock().unwrap();
-        assert!(!hits.by_ip.contains_key(&ip("203.0.113.7")));
-        assert!(hits.by_ip.contains_key(&ip("198.51.100.4")));
+        assert!(!hits.by_key.contains_key(&ip("203.0.113.7")));
+        assert!(hits.by_key.contains_key(&ip("198.51.100.4")));
+    }
+
+    #[test]
+    fn an_ipv6_client_is_counted_by_its_64_network() {
+        assert_eq!(
+            client_key(ip("2001:db8:aa:bb:1:2:3:4")),
+            ip("2001:db8:aa:bb::")
+        );
+        assert_eq!(
+            client_key(ip("2001:db8:aa:bb:ffff:ffff:ffff:ffff")),
+            client_key(ip("2001:db8:aa:bb::1"))
+        );
+        assert_ne!(
+            client_key(ip("2001:db8:aa:bb::1")),
+            client_key(ip("2001:db8:aa:bc::1"))
+        );
+    }
+
+    #[test]
+    fn an_ipv4_client_is_counted_by_its_full_address() {
+        assert_eq!(client_key(ip("203.0.113.7")), ip("203.0.113.7"));
+        assert_ne!(client_key(ip("203.0.113.7")), client_key(ip("203.0.113.8")));
+    }
+
+    #[test]
+    fn an_ipv4_mapped_ipv6_client_is_counted_as_its_ipv4_address() {
+        assert_eq!(client_key(ip("::ffff:203.0.113.7")), ip("203.0.113.7"));
+        assert_ne!(
+            client_key(ip("::ffff:203.0.113.7")),
+            client_key(ip("::ffff:203.0.113.8"))
+        );
+    }
+
+    #[test]
+    fn every_address_of_an_ipv6_network_shares_the_budget() {
+        let start = Instant::now();
+        let limiter = RateLimiter::new(2, WINDOW, start);
+
+        assert!(limiter.allow(client_key(ip("2001:db8:aa:bb::1")), start));
+        assert!(limiter.allow(client_key(ip("2001:db8:aa:bb::2")), start));
+        assert!(!limiter.allow(client_key(ip("2001:db8:aa:bb::3")), start));
+        assert!(limiter.allow(client_key(ip("2001:db8:aa:bc::1")), start));
+    }
+
+    #[test]
+    fn a_key_that_keeps_trying_never_holds_more_hits_than_the_limit() {
+        let start = Instant::now();
+        let limiter = RateLimiter::new(3, WINDOW, start);
+
+        for millisecond in 0..5_000 {
+            limiter.allow(
+                ip("203.0.113.7"),
+                start + Duration::from_millis(millisecond),
+            );
+        }
+
+        let hits = limiter.state.lock().unwrap();
+        assert_eq!(hits.by_key[&ip("203.0.113.7")].len(), 3);
+    }
+
+    #[test]
+    fn a_flood_of_distinct_addresses_is_forgotten_by_the_first_call_after_the_window() {
+        let start = Instant::now();
+        let limiter = RateLimiter::new(1, WINDOW, start);
+        for host in 0..10_000u32 {
+            limiter.allow(IpAddr::from(host.to_be_bytes()), start);
+        }
+        assert_eq!(limiter.state.lock().unwrap().by_key.len(), 10_000);
+
+        limiter.allow(ip("198.51.100.4"), start + WINDOW);
+
+        assert_eq!(limiter.state.lock().unwrap().by_key.len(), 1);
+    }
+
+    #[test]
+    fn a_key_still_inside_its_window_survives_the_cleanup() {
+        let start = Instant::now();
+        let limiter = RateLimiter::new(1, WINDOW, start);
+        limiter.allow(ip("203.0.113.7"), start + Duration::from_secs(30));
+
+        let other = limiter.allow(ip("198.51.100.4"), start + Duration::from_secs(61));
+        let kept = limiter.allow(ip("203.0.113.7"), start + Duration::from_secs(61));
+
+        assert!(other);
+        assert!(!kept);
+    }
+
+    #[test]
+    fn every_address_of_one_ipv6_network_takes_one_entry() {
+        let start = Instant::now();
+        let limiter = RateLimiter::new(1, WINDOW, start);
+
+        for host in 0..10_000u128 {
+            let address = Ipv6Addr::from((0x2001_0db8_00aa_00bb_u128 << 64) | host);
+            limiter.allow(client_key(IpAddr::V6(address)), start);
+        }
+
+        assert_eq!(limiter.state.lock().unwrap().by_key.len(), 1);
+    }
+
+    #[test]
+    fn an_ipv4_mapped_address_and_the_ipv4_address_share_the_entry() {
+        let start = Instant::now();
+        let limiter = RateLimiter::new(1, WINDOW, start);
+
+        assert!(limiter.allow(client_key(ip("203.0.113.7")), start));
+        assert!(!limiter.allow(client_key(ip("::ffff:203.0.113.7")), start));
     }
 }

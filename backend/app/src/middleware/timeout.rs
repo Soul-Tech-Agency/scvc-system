@@ -1,0 +1,474 @@
+use std::time::Duration;
+
+use axum::extract::{Request, State};
+use axum::http::{Method, StatusCode};
+use axum::middleware::Next;
+use axum::response::Response;
+use shared_kernel::http::error_response;
+
+const DEFAULT: Duration = Duration::from_secs(30);
+const UPLOAD: Duration = Duration::from_secs(5 * 60);
+const SEFAZ: Duration = Duration::from_secs(2 * 60);
+
+#[derive(Clone, Copy)]
+pub struct Timeouts {
+    default: Duration,
+    upload: Duration,
+    sefaz: Duration,
+}
+
+impl Timeouts {
+    pub fn new() -> Self {
+        Self {
+            default: DEFAULT,
+            upload: UPLOAD,
+            sefaz: SEFAZ,
+        }
+    }
+
+    fn for_request(&self, method: &Method, path: &str) -> Duration {
+        if is_upload(method, path) {
+            self.upload
+        } else if calls_sefaz(method, path) {
+            self.sefaz
+        } else {
+            self.default
+        }
+    }
+}
+
+fn is_upload(method: &Method, path: &str) -> bool {
+    method == Method::POST && (path == "/invoices" || path == "/fiscal-profile/certificate")
+}
+
+fn calls_sefaz(method: &Method, path: &str) -> bool {
+    method == Method::POST
+        && (path == "/invoices/issue"
+            || is_invoice_action(path, "retry")
+            || is_invoice_action(path, "cancel"))
+}
+
+fn is_invoice_action(path: &str, action: &str) -> bool {
+    path.strip_prefix("/invoices/")
+        .and_then(|rest| rest.strip_suffix(action))
+        .and_then(|rest| rest.strip_suffix('/'))
+        .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+}
+
+pub async fn limit(State(timeouts): State<Timeouts>, request: Request, next: Next) -> Response {
+    let timeout = timeouts.for_request(request.method(), request.uri().path());
+
+    match tokio::time::timeout(timeout, next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => {
+            tracing::warn!(
+                timeout_seconds = timeout.as_secs(),
+                "the request took longer than its timeout"
+            );
+            error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "timeout",
+                "A requisição demorou demais. Tente novamente em instantes.",
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::Router;
+    use axum::body::{Body, to_bytes};
+    use axum::routing::{get, post};
+    use futures_util::stream;
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+
+    use super::*;
+
+    const SHORT: Duration = Duration::from_millis(100);
+    const SLOW: Duration = Duration::from_millis(300);
+
+    fn short_timeouts() -> Timeouts {
+        Timeouts {
+            default: SHORT,
+            upload: Duration::from_secs(5),
+            sefaz: Duration::from_secs(5),
+        }
+    }
+
+    async fn slow() -> &'static str {
+        tokio::time::sleep(SLOW).await;
+        "ok"
+    }
+
+    async fn streamed() -> Body {
+        Body::from_stream(stream::unfold(0, |sent| async move {
+            if sent == 3 {
+                return None;
+            }
+            tokio::time::sleep(SHORT).await;
+            Some((Ok::<_, std::io::Error>(format!("part {sent};")), sent + 1))
+        }))
+    }
+
+    fn router() -> Router {
+        Router::new()
+            .route("/fast", get(|| async { "ok" }))
+            .route("/slow", get(slow))
+            .route("/download", get(streamed))
+            .route("/invoices", post(slow))
+            .route("/invoices/issue", post(slow))
+            .route("/invoices/{id}/cancel", post(slow))
+            .layer(axum::middleware::from_fn_with_state(
+                short_timeouts(),
+                limit,
+            ))
+    }
+
+    async fn send(method: Method, path: &str) -> axum::response::Response {
+        router()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_request_within_its_timeout_answers_normally() {
+        assert_eq!(send(Method::GET, "/fast").await.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_request_past_its_timeout_answers_503_with_the_error_body() {
+        let response = send(Method::GET, "/slow").await;
+
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap(),
+            json!({ "error": {
+                "code": "timeout",
+                "message": "A requisição demorou demais. Tente novamente em instantes."
+            } })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_streamed_body_is_not_cut_by_the_timeout() {
+        let response = send(Method::GET, "/download").await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(&bytes[..], b"part 0;part 1;part 2;");
+    }
+
+    #[tokio::test]
+    async fn the_upload_and_the_sefaz_routes_have_longer_timeouts() {
+        for path in [
+            "/invoices",
+            "/invoices/issue",
+            "/invoices/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/cancel",
+        ] {
+            assert_eq!(
+                send(Method::POST, path).await.status(),
+                StatusCode::OK,
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_route_gets_its_timeout() {
+        let timeouts = Timeouts::new();
+        let id = "0192f1c2-7a3b-7c4d-8e5f-60718293a4b5";
+
+        for (method, path) in [
+            (Method::POST, "/invoices".to_string()),
+            (Method::POST, "/fiscal-profile/certificate".to_string()),
+        ] {
+            assert_eq!(timeouts.for_request(&method, &path), UPLOAD, "{path}");
+        }
+        for (method, path) in [
+            (Method::POST, "/invoices/issue".to_string()),
+            (Method::POST, format!("/invoices/{id}/retry")),
+            (Method::POST, format!("/invoices/{id}/cancel")),
+        ] {
+            assert_eq!(timeouts.for_request(&method, &path), SEFAZ, "{path}");
+        }
+        for (method, path) in [
+            (Method::GET, "/invoices".to_string()),
+            (Method::GET, format!("/invoices/{id}")),
+            (Method::PATCH, format!("/invoices/{id}")),
+            (Method::POST, "/invoices//cancel".to_string()),
+            (Method::POST, format!("/invoices/{id}/x/cancel")),
+            (Method::POST, "/invoices/cancel".to_string()),
+            (Method::GET, format!("/company-exports/{id}/download")),
+            (Method::POST, "/partners".to_string()),
+        ] {
+            assert_eq!(
+                timeouts.for_request(&method, &path),
+                DEFAULT,
+                "{method} {path}"
+            );
+        }
+    }
+
+    struct Dropped(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+    impl Drop for Dropped {
+        fn drop(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    fn router_with(timeouts: Timeouts) -> Router {
+        Router::new()
+            .route("/slow", get(slow))
+            .route("/invoices", post(slow))
+            .route("/fiscal-profile/certificate", post(slow))
+            .route("/invoices/issue", post(slow))
+            .route("/invoices/{id}/retry", post(slow))
+            .layer(axum::middleware::from_fn_with_state(timeouts, limit))
+    }
+
+    async fn status_of(router: &Router, method: Method, path: &str) -> StatusCode {
+        router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .status()
+    }
+
+    #[tokio::test]
+    async fn the_handler_is_dropped_when_the_timeout_passes() {
+        let dropped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let guard = dropped.clone();
+        let router = Router::new()
+            .route(
+                "/hang",
+                get(move || {
+                    let guard = Dropped(guard.clone());
+                    async move {
+                        let _guard = guard;
+                        std::future::pending::<()>().await;
+                    }
+                }),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                short_timeouts(),
+                limit,
+            ));
+
+        let response = router
+            .oneshot(Request::get("/hang").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(dropped.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn the_upload_routes_are_cut_at_their_own_limit() {
+        let router = router_with(Timeouts {
+            default: SHORT,
+            upload: Duration::from_millis(200),
+            sefaz: Duration::from_secs(5),
+        });
+
+        for path in ["/invoices", "/fiscal-profile/certificate"] {
+            assert_eq!(
+                status_of(&router, Method::POST, path).await,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "{path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_sefaz_routes_are_cut_at_their_own_limit() {
+        let router = router_with(Timeouts {
+            default: SHORT,
+            upload: Duration::from_secs(5),
+            sefaz: Duration::from_millis(200),
+        });
+        let id = "0192f1c2-7a3b-7c4d-8e5f-60718293a4b5";
+
+        for path in [
+            "/invoices/issue".to_string(),
+            format!("/invoices/{id}/retry"),
+        ] {
+            assert_eq!(
+                status_of(&router, Method::POST, &path).await,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "{path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_get_on_an_upload_route_keeps_the_default_limit() {
+        let router = Router::new()
+            .route("/invoices", get(slow).post(slow))
+            .layer(axum::middleware::from_fn_with_state(
+                Timeouts {
+                    default: SHORT,
+                    upload: Duration::from_secs(5),
+                    sefaz: Duration::from_secs(5),
+                },
+                limit,
+            ));
+
+        assert_eq!(
+            status_of(&router, Method::GET, "/invoices").await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            status_of(&router, Method::POST, "/invoices").await,
+            StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
+    async fn the_503_carries_the_security_headers_of_the_outer_layer() {
+        let router = router_with(short_timeouts()).layer(axum::middleware::from_fn_with_state(
+            crate::middleware::response_headers::ResponseHeaders::new(
+                crate::config::Environment::Production,
+            ),
+            crate::middleware::response_headers::set,
+        ));
+
+        let response = router
+            .oneshot(Request::get("/slow").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert_eq!(
+            response.headers()["strict-transport-security"],
+            "max-age=63072000; includeSubDomains"
+        );
+        assert_eq!(response.headers()["content-type"], "application/json");
+    }
+
+    mod over_the_wire {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::{TcpListener, TcpStream};
+
+        use super::*;
+
+        async fn serve_router(router: Router) -> std::net::SocketAddr {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            tokio::spawn(crate::server::serve(
+                listener,
+                router,
+                Duration::from_secs(5),
+                std::future::pending::<()>(),
+            ));
+            address
+        }
+
+        async fn read_until_closed(stream: &mut TcpStream) -> String {
+            let mut answer = Vec::new();
+            let closed =
+                tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut answer)).await;
+            assert!(matches!(closed, Ok(Ok(_))), "the connection stayed open");
+            String::from_utf8_lossy(&answer).into_owned()
+        }
+
+        #[tokio::test]
+        async fn a_client_that_stops_sending_the_body_gets_503_and_is_disconnected() {
+            let router = Router::new()
+                .route(
+                    "/upload",
+                    post(|body: axum::body::Bytes| async move { body.len().to_string() }),
+                )
+                .layer(axum::middleware::from_fn_with_state(
+                    short_timeouts(),
+                    limit,
+                ));
+            let address = serve_router(router).await;
+            let mut stream = TcpStream::connect(address).await.unwrap();
+            stream
+                .write_all(
+                    b"POST /upload HTTP/1.1\r\nHost: api\r\nContent-Length: 100000\r\n\r\nabc",
+                )
+                .await
+                .unwrap();
+
+            let answer = read_until_closed(&mut stream).await;
+
+            assert!(answer.starts_with("HTTP/1.1 503"), "{answer}");
+            assert!(answer.contains("\"code\":\"timeout\""), "{answer}");
+        }
+
+        #[tokio::test]
+        async fn a_body_that_keeps_trickling_is_cut_at_the_limit_not_waited_for() {
+            let router = Router::new()
+                .route(
+                    "/upload",
+                    post(|body: axum::body::Bytes| async move { body.len().to_string() }),
+                )
+                .layer(axum::middleware::from_fn_with_state(
+                    short_timeouts(),
+                    limit,
+                ));
+            let address = serve_router(router).await;
+            let mut stream = TcpStream::connect(address).await.unwrap();
+            stream
+                .write_all(b"POST /upload HTTP/1.1\r\nHost: api\r\nContent-Length: 100000\r\n\r\n")
+                .await
+                .unwrap();
+            let (mut reader, mut writer) = stream.into_split();
+            let trickle = tokio::spawn(async move {
+                for _ in 0..50 {
+                    if writer.write_all(b"x").await.is_err() {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_millis(40)).await;
+                }
+            });
+            let started = std::time::Instant::now();
+
+            let mut answer = Vec::new();
+            let closed =
+                tokio::time::timeout(Duration::from_secs(5), reader.read_to_end(&mut answer)).await;
+
+            assert!(matches!(closed, Ok(Ok(_))), "the connection stayed open");
+            assert!(String::from_utf8_lossy(&answer).starts_with("HTTP/1.1 503"));
+            assert!(started.elapsed() < Duration::from_millis(1500));
+            trickle.abort();
+        }
+
+        #[tokio::test]
+        async fn a_streamed_download_longer_than_the_limit_reaches_the_client_whole() {
+            let address = serve_router(router()).await;
+            let mut stream = TcpStream::connect(address).await.unwrap();
+            stream
+                .write_all(b"GET /download HTTP/1.1\r\nHost: api\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+
+            let answer = read_until_closed(&mut stream).await;
+
+            assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+            assert!(answer.contains("part 0;"), "{answer}");
+            assert!(answer.contains("part 2;"), "{answer}");
+        }
+    }
+}

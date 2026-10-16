@@ -6,9 +6,9 @@ mod jobs;
 mod middleware;
 mod openapi;
 mod router;
+mod server;
 
 use std::error::Error;
-use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,7 +32,6 @@ use crate::gateways::Gateways;
 
 type BoxError = Box<dyn Error + Send + Sync>;
 
-const MAX_CONNECTIONS: u32 = 10;
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Parser)]
@@ -91,7 +90,7 @@ fn init_tracing() {
 async fn serve() -> Result<(), BoxError> {
     let config = Config::from_env()?;
     let gateways = Gateways::build(&config)?;
-    let pool = connect(&config.database_url).await?;
+    let pool = connect(&config.database_url, config.database_max_connections).await?;
     migrate(&pool).await?;
 
     let messages = message_gateway(&config.messaging)?;
@@ -108,12 +107,13 @@ async fn serve() -> Result<(), BoxError> {
 
     let listener = TcpListener::bind(config.bind_address).await?;
     tracing::info!(address = %config.bind_address, "listening");
-    axum::serve(
+    server::serve(
         listener,
-        router.into_make_service_with_connect_info::<SocketAddr>(),
+        router,
+        server::HEADER_READ_TIMEOUT,
+        shutdown_signal(),
     )
-    .with_graceful_shutdown(shutdown_signal())
-    .await?;
+    .await;
 
     tracing::info!("requests finished: stopping the dispatcher and the jobs");
     shutdown.cancel();
@@ -126,9 +126,9 @@ async fn serve() -> Result<(), BoxError> {
     Ok(())
 }
 
-async fn connect(database_url: &str) -> Result<PgPool, sqlx::Error> {
+async fn connect(database_url: &str, max_connections: u32) -> Result<PgPool, sqlx::Error> {
     PgPoolOptions::new()
-        .max_connections(MAX_CONNECTIONS)
+        .max_connections(max_connections)
         .acquire_timeout(ACQUIRE_TIMEOUT)
         .connect(database_url)
         .await
@@ -249,7 +249,11 @@ async fn shutdown_signal() {
 }
 
 async fn requeue_failed(args: RequeueArgs) -> Result<(), BoxError> {
-    let pool = connect(&config::database_url_from_env()?).await?;
+    let pool = connect(
+        &config::database_url_from_env()?,
+        config::DEFAULT_DATABASE_MAX_CONNECTIONS,
+    )
+    .await?;
 
     let requeued = dispatcher::requeue_failed(&pool, args.id, args.event_type.as_deref()).await?;
     pool.close().await;

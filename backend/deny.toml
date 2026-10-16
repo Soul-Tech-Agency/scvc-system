@@ -1,0 +1,40 @@
+[graph]
+all-features = false
+no-default-features = false
+
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 (through fiscal-crypto), Marvin timing attack with no fixed release; the key only signs XML inside the process, accepted in crates/fiscal/CLAUDE.md" },
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz is unmaintained; it only shapes the fixed fonts of the DANFE PDF (krilla), never text from outside" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained; it only reads the fixed fonts of the DANFE PDF (krilla), never a font from outside" },
+]
+
+[licenses]
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.8
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

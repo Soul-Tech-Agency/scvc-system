@@ -7,17 +7,24 @@ mod cors;
 mod csrf;
 mod rate_limit;
 mod request_id;
+mod response_headers;
+mod timeout;
+mod user_rate_limit;
 
 use axum::Router;
 use axum::middleware::{from_fn, from_fn_with_state};
 use sqlx::PgPool;
 
-use crate::config::Config;
+use crate::config::{Config, Environment};
 
 pub fn apply(router: Router, config: &Config, pool: &PgPool) -> Router {
     router
         .layer(from_fn_with_state(
-            caller::Identify::new(pool.clone(), config.client_ip_header),
+            user_rate_limit::UserRateLimit::new(),
+            user_rate_limit::limit,
+        ))
+        .layer(from_fn_with_state(
+            caller::Identify::new(pool.clone(), config.client_ip()),
             caller::identify,
         ))
         .layer(from_fn_with_state(
@@ -29,15 +36,23 @@ pub fn apply(router: Router, config: &Config, pool: &PgPool) -> Router {
             authentication::authenticate,
         ))
         .layer(from_fn_with_state(
-            rate_limit::RateLimit::new(config.client_ip_header),
+            rate_limit::RateLimit::new(config.client_ip()),
             rate_limit::limit,
         ))
+        .layer(from_fn_with_state(timeout::Timeouts::new(), timeout::limit))
         .layer(cors::layer(&config.allowed_origins))
         .layer(from_fn_with_state(
-            audit::Audit::new(pool.clone(), config.client_ip_header),
+            audit::Audit::new(pool.clone(), config.client_ip()),
             audit::record,
         ))
         .layer(from_fn(request_id::assign))
+}
+
+pub fn secure_responses(router: Router, environment: Environment) -> Router {
+    router.layer(from_fn_with_state(
+        response_headers::ResponseHeaders::new(environment),
+        response_headers::set,
+    ))
 }
 
 #[cfg(test)]
@@ -57,10 +72,12 @@ mod tests {
     fn config() -> Config {
         Config {
             database_url: String::new(),
+            database_max_connections: 20,
             bind_address: "127.0.0.1:0".parse().unwrap(),
             environment: Environment::Production,
             allowed_origins: vec![HeaderValue::from_static("https://app.example.com")],
             client_ip_header: ClientIpHeader::XForwardedFor,
+            trusted_proxy_hops: 1,
             auth: auth::Settings {
                 code_secret: auth::CodeSecret::new(&[7; 32]).unwrap(),
                 log_codes: false,
@@ -407,6 +424,16 @@ mod tests {
     }
 
     fn router_with(pool: &PgPool, client_ip_header: ClientIpHeader) -> Router {
+        router_with_config(
+            pool,
+            Config {
+                client_ip_header,
+                ..config()
+            },
+        )
+    }
+
+    fn router_with_config(pool: &PgPool, config: Config) -> Router {
         use axum::routing::{delete, patch, put};
 
         apply(
@@ -428,11 +455,10 @@ mod tests {
                 .route("/patched", patch(|| async { "ok" }))
                 .route("/deleted", delete(|| async { "ok" }))
                 .route("/replaced", put(|| async { "ok" }))
+                .route("/members", post(|| async { "ok" }))
+                .route("/fiscal-profile/certificate", post(|| async { "ok" }))
                 .fallback(not_found),
-            &Config {
-                client_ip_header,
-                ..config()
-            },
+            &config,
             pool,
         )
     }
@@ -578,11 +604,11 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn the_first_address_of_x_forwarded_for_is_the_one_counted(pool: PgPool) {
+    async fn the_address_the_trusted_proxy_appended_is_the_one_counted(pool: PgPool) {
         let router = router_with(&pool, ClientIpHeader::XForwardedFor);
-        for hop in 0..20 {
-            let chain = format!("203.0.113.7, 10.0.0.{hop}");
-            send(
+        for forged in 0..20 {
+            let chain = format!("10.0.0.{forged}, 203.0.113.7");
+            let response = send(
                 &router,
                 call(
                     "POST",
@@ -591,6 +617,7 @@ mod tests {
                 ),
             )
             .await;
+            assert_eq!(response.status(), StatusCode::OK);
         }
 
         let response = send(
@@ -598,12 +625,321 @@ mod tests {
             call(
                 "POST",
                 "/auth/login",
-                &[("x-forwarded-for", "203.0.113.7, 10.0.0.99")],
+                &[("x-forwarded-for", "10.0.0.99, 203.0.113.7")],
             ),
         )
         .await;
 
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[sqlx::test]
+    async fn without_trusted_proxies_a_forged_x_forwarded_for_does_not_dodge_the_limit(
+        pool: PgPool,
+    ) {
+        let router = router_with_config(
+            &pool,
+            Config {
+                trusted_proxy_hops: 0,
+                ..config()
+            },
+        );
+        for attempt in 0..20 {
+            let forged = format!("198.51.100.{attempt}");
+            let response = send(
+                &router,
+                call(
+                    "POST",
+                    "/auth/login",
+                    &[("x-forwarded-for", forged.as_str())],
+                ),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        let response = send(
+            &router,
+            call("POST", "/auth/login", &[("x-forwarded-for", "192.0.2.200")]),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[sqlx::test]
+    async fn ipv6_clients_of_the_same_64_network_share_the_budget(pool: PgPool) {
+        let router = router_with(&pool, ClientIpHeader::XForwardedFor);
+        for host in 0..20 {
+            let address = format!("2001:db8:aa:bb::{host:x}");
+            let response = send(
+                &router,
+                call(
+                    "POST",
+                    "/auth/login",
+                    &[("x-forwarded-for", address.as_str())],
+                ),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        let same_network = send(
+            &router,
+            call(
+                "POST",
+                "/auth/login",
+                &[("x-forwarded-for", "2001:db8:aa:bb:ffff::1")],
+            ),
+        )
+        .await;
+        let next_network = send(
+            &router,
+            call(
+                "POST",
+                "/auth/login",
+                &[("x-forwarded-for", "2001:db8:aa:bc::1")],
+            ),
+        )
+        .await;
+
+        assert_eq!(same_network.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(next_network.status(), StatusCode::OK);
+    }
+
+    fn post_as(path: &str, cookie: &str, ip: &str) -> Request<Body> {
+        call(
+            "POST",
+            path,
+            &[
+                ("cookie", cookie),
+                ("origin", "https://app.example.com"),
+                ("x-forwarded-for", ip),
+            ],
+        )
+    }
+
+    #[sqlx::test]
+    async fn adding_members_shares_the_ip_budget_of_the_auth_routes(pool: PgPool) {
+        let router = router_with(&pool, ClientIpHeader::XForwardedFor);
+        let cookie = session_cookie(&pool).await;
+        for _ in 0..19 {
+            send(
+                &router,
+                call("POST", "/auth/login", &[("x-forwarded-for", "203.0.113.7")]),
+            )
+            .await;
+        }
+
+        let last = send(&router, post_as("/members", &cookie, "203.0.113.7")).await;
+        let over = send(&router, post_as("/members", &cookie, "203.0.113.7")).await;
+
+        assert_eq!(last.status(), StatusCode::OK);
+        assert_eq!(over.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[sqlx::test]
+    async fn a_user_adds_at_most_twenty_members_per_hour_from_any_ip(pool: PgPool) {
+        let router = router_with(&pool, ClientIpHeader::XForwardedFor);
+        let (ana, bruno) = (session_cookie(&pool).await, session_cookie(&pool).await);
+        for attempt in 0..20 {
+            let ip = format!("198.51.100.{attempt}");
+            let response = send(&router, post_as("/members", &ana, &ip)).await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        let over = send(&router, post_as("/members", &ana, "192.0.2.1")).await;
+        let other_user = send(&router, post_as("/members", &bruno, "192.0.2.2")).await;
+
+        assert_eq!(over.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            body_of(over).await,
+            json!({ "error": {
+                "code": "too_many_requests",
+                "message": "Muitas tentativas. Tente novamente mais tarde."
+            } })
+        );
+        assert_eq!(other_user.status(), StatusCode::OK);
+    }
+
+    #[sqlx::test]
+    async fn a_user_uploads_at_most_five_certificates_per_ten_minutes(pool: PgPool) {
+        let router = router_with(&pool, ClientIpHeader::XForwardedFor);
+        let (ana, bruno) = (session_cookie(&pool).await, session_cookie(&pool).await);
+        for _ in 0..5 {
+            let response = send(
+                &router,
+                post_as("/fiscal-profile/certificate", &ana, "203.0.113.7"),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        let over = send(
+            &router,
+            post_as("/fiscal-profile/certificate", &ana, "203.0.113.7"),
+        )
+        .await;
+        let other_user = send(
+            &router,
+            post_as("/fiscal-profile/certificate", &bruno, "203.0.113.7"),
+        )
+        .await;
+
+        assert_eq!(over.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(other_user.status(), StatusCode::OK);
+    }
+
+    fn post_with_key(path: &str, key: &str, ip: &str) -> Request<Body> {
+        call(
+            "POST",
+            path,
+            &[("authorization", key), ("x-forwarded-for", ip)],
+        )
+    }
+
+    #[sqlx::test]
+    async fn an_integration_key_has_a_member_budget_apart_from_every_user(pool: PgPool) {
+        let router = router_with(&pool, ClientIpHeader::XForwardedFor);
+        let key = integration_key(&pool).await;
+        let cookie = session_cookie(&pool).await;
+        for attempt in 0..20 {
+            let ip = format!("198.51.100.{attempt}");
+            let response = send(&router, post_with_key("/members", &key, &ip)).await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        let key_over = send(&router, post_with_key("/members", &key, "192.0.2.1")).await;
+        let user = send(&router, post_as("/members", &cookie, "192.0.2.2")).await;
+
+        assert_eq!(key_over.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(user.status(), StatusCode::OK);
+    }
+
+    #[sqlx::test]
+    async fn a_user_and_a_key_do_not_share_the_certificate_budget(pool: PgPool) {
+        let router = router_with(&pool, ClientIpHeader::XForwardedFor);
+        let key = integration_key(&pool).await;
+        let cookie = session_cookie(&pool).await;
+        for _ in 0..5 {
+            let response = send(
+                &router,
+                post_with_key("/fiscal-profile/certificate", &key, "203.0.113.7"),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        let key_over = send(
+            &router,
+            post_with_key("/fiscal-profile/certificate", &key, "203.0.113.7"),
+        )
+        .await;
+        let user = send(
+            &router,
+            post_as("/fiscal-profile/certificate", &cookie, "203.0.113.7"),
+        )
+        .await;
+
+        assert_eq!(key_over.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(user.status(), StatusCode::OK);
+    }
+
+    #[sqlx::test]
+    async fn a_forged_origin_does_not_use_up_the_budget_of_the_user_it_targets(pool: PgPool) {
+        let router = router_with(&pool, ClientIpHeader::XForwardedFor);
+        let cookie = session_cookie(&pool).await;
+        for attempt in 0..25 {
+            let ip = format!("198.51.100.{attempt}");
+            let forged = send(
+                &router,
+                call(
+                    "POST",
+                    "/fiscal-profile/certificate",
+                    &[
+                        ("cookie", cookie.as_str()),
+                        ("origin", "https://evil.example.com"),
+                        ("x-forwarded-for", ip.as_str()),
+                    ],
+                ),
+            )
+            .await;
+            assert_eq!(forged.status(), StatusCode::FORBIDDEN);
+        }
+
+        for _ in 0..5 {
+            let response = send(
+                &router,
+                post_as("/fiscal-profile/certificate", &cookie, "203.0.113.7"),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+    }
+
+    #[sqlx::test]
+    async fn the_query_string_does_not_give_a_new_budget(pool: PgPool) {
+        let router = router_with(&pool, ClientIpHeader::XForwardedFor);
+        let cookie = session_cookie(&pool).await;
+        for attempt in 0..20 {
+            let path = format!("/members?attempt={attempt}");
+            let ip = format!("198.51.100.{attempt}");
+            let response = send(&router, post_as(&path, &cookie, &ip)).await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        let over = send(
+            &router,
+            post_as("/members?attempt=again", &cookie, "192.0.2.1"),
+        )
+        .await;
+
+        assert_eq!(over.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[sqlx::test]
+    async fn other_spellings_of_a_limited_path_reach_no_handler(pool: PgPool) {
+        let router = router_with(&pool, ClientIpHeader::XForwardedFor);
+        let cookie = session_cookie(&pool).await;
+
+        for path in [
+            "/%6Dembers",
+            "/members/",
+            "//members",
+            "/Members",
+            "/MEMBERS",
+            "/members%2F",
+            "/members;x=1",
+            "/./members",
+            "/members/.",
+            "/fiscal-profile/%63ertificate",
+            "/fiscal-profile/certificate/",
+            "/auth%2Fcodes",
+            "/%61uth/codes",
+        ] {
+            let response = send(&router, post_as(path, &cookie, "203.0.113.7")).await;
+
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn a_user_stopped_by_the_member_limit_is_recorded_as_that_user(pool: PgPool) {
+        let (cookie, user_id, _) = member_session(&pool, "owner").await;
+        let router = router_with(&pool, ClientIpHeader::XForwardedFor);
+        for attempt in 0..20 {
+            let ip = format!("198.51.100.{attempt}");
+            send(&router, post_as("/members", &cookie, &ip)).await;
+        }
+
+        let over = send(&router, post_as("/members", &cookie, "192.0.2.1")).await;
+
+        assert_eq!(over.status(), StatusCode::TOO_MANY_REQUESTS);
+        let records = request_records(&pool).await;
+        let last = records.last().unwrap();
+        assert_eq!(last["status"], 429);
+        assert_eq!(last["route"], "/members");
+        assert_eq!(last["actor"], json!({ "kind": "user", "id": user_id }));
     }
 
     #[sqlx::test]
@@ -1316,6 +1652,33 @@ mod tests {
         assert_eq!(record["ip"], "203.0.113.7");
         assert_eq!(record["user_agent"], "Mozilla/5.0");
         assert!(!record.to_string().contains(&cookie));
+    }
+
+    #[sqlx::test]
+    async fn a_route_that_takes_only_the_caller_is_recorded_without_the_company(pool: PgPool) {
+        let (cookie, user_id, company_id) = member_session(&pool, "owner").await;
+
+        let response = send(
+            &router(&pool),
+            get_with(
+                "/caller/kind",
+                &[
+                    ("cookie", cookie.as_str()),
+                    ("x-company-id", &company_id.to_string()),
+                ],
+            ),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.extensions().get::<Actor>().is_none());
+        let records = request_records(&pool).await;
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            records[0]["actor"],
+            json!({ "kind": "user", "id": user_id })
+        );
+        assert_eq!(records[0]["company_id"], Value::Null);
     }
 
     #[sqlx::test]

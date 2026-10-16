@@ -4,10 +4,15 @@ use shared_kernel::PageMeta;
 use shared_kernel::http::{ErrorBody, ErrorDetail};
 use utoipa::openapi::path::{ParameterBuilder, ParameterIn};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, Http, HttpAuthScheme, SecurityScheme};
-use utoipa::openapi::{KnownFormat, ObjectBuilder, Required, SchemaFormat, Type};
+use utoipa::openapi::{
+    Content, KnownFormat, ObjectBuilder, Ref, RefOr, Required, Response, ResponseBuilder,
+    SchemaFormat, Type,
+};
 use utoipa::{Modify, OpenApi};
 
 pub const COMPANY_HEADER_PARAMETER: &str = "XCompanyId";
+const TIMEOUT_RESPONSE: &str = "Timeout";
+const OUTSIDE_THE_MIDDLEWARE: [&str; 1] = ["/health"];
 
 #[derive(OpenApi)]
 #[openapi(
@@ -68,7 +73,51 @@ pub fn spec() -> utoipa::openapi::OpenApi {
     spec.merge(finance::ApiDoc::openapi());
     spec.merge(fiscal::ApiDoc::openapi());
     spec.merge(data_export::ApiDoc::openapi());
+    document_the_timeout(&mut spec);
     spec
+}
+
+fn timeout_response() -> Response {
+    ResponseBuilder::new()
+        .description("The request took longer than its time limit and was canceled (`timeout`)")
+        .content(
+            "application/json",
+            Content::new(Some(Ref::from_schema_name("ErrorBody"))),
+        )
+        .build()
+}
+
+fn document_the_timeout(spec: &mut utoipa::openapi::OpenApi) {
+    spec.components
+        .get_or_insert_with(Default::default)
+        .responses
+        .insert(TIMEOUT_RESPONSE.to_string(), RefOr::T(timeout_response()));
+
+    for (path, item) in spec.paths.paths.iter_mut() {
+        if OUTSIDE_THE_MIDDLEWARE.contains(&path.as_str()) {
+            continue;
+        }
+        let operations = [
+            &mut item.get,
+            &mut item.put,
+            &mut item.post,
+            &mut item.delete,
+            &mut item.options,
+            &mut item.head,
+            &mut item.patch,
+            &mut item.trace,
+            &mut item.query,
+        ]
+        .into_iter()
+        .flatten()
+        .chain(item.additional_operations.values_mut());
+        for operation in operations {
+            operation.responses.responses.insert(
+                "503".to_string(),
+                RefOr::Ref(Ref::from_response_name(TIMEOUT_RESPONSE)),
+            );
+        }
+    }
 }
 
 pub fn spec_json() -> Result<String, serde_json::Error> {
@@ -136,6 +185,7 @@ mod tests {
                 assert!(!tags.is_empty(), "{method} {path} has no tag");
 
                 for (status, response) in operation["responses"].as_object().unwrap() {
+                    let response = resolved(&spec, response);
                     let is_error = status
                         .parse::<u16>()
                         .map(|status| status >= 400)
@@ -152,6 +202,19 @@ mod tests {
         }
     }
 
+    fn resolved<'a>(
+        spec: &'a serde_json::Value,
+        response: &'a serde_json::Value,
+    ) -> &'a serde_json::Value {
+        match response["$ref"]
+            .as_str()
+            .and_then(|reference| reference.strip_prefix("#/components/responses/"))
+        {
+            Some(name) => &spec["components"]["responses"][name],
+            None => response,
+        }
+    }
+
     #[test]
     fn the_health_route_documents_its_success_and_its_failure() {
         let spec = serde_json::to_value(spec()).unwrap();
@@ -163,6 +226,28 @@ mod tests {
         );
         assert!(responses["500"].is_object());
         assert_eq!(spec["paths"]["/health"]["get"]["tags"][0], "app");
+    }
+
+    #[test]
+    fn the_timeout_is_one_shared_response_and_health_does_not_have_it() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let timeout = &spec["components"]["responses"]["Timeout"];
+
+        assert_eq!(
+            timeout["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/ErrorBody"
+        );
+        assert!(
+            timeout["description"]
+                .as_str()
+                .unwrap()
+                .contains("`timeout`")
+        );
+        assert!(spec["paths"]["/health"]["get"]["responses"]["503"].is_null());
+        assert_eq!(
+            spec["paths"]["/permissions"]["get"]["responses"]["503"]["$ref"],
+            "#/components/responses/Timeout"
+        );
     }
 
     #[test]
@@ -236,6 +321,12 @@ mod tests {
                     .any(|parameter| parameter["name"] == "per_page");
 
                 assert!(has("500"), "{method} {path} has no 500");
+                if !OUTSIDE_THE_MIDDLEWARE.contains(&path.as_str()) {
+                    assert_eq!(
+                        responses["503"]["$ref"], "#/components/responses/Timeout",
+                        "{method} {path} has no 503"
+                    );
+                }
                 if operation["security"].is_array() {
                     assert!(has("401"), "{method} {path} has no 401");
                 }
@@ -269,6 +360,8 @@ mod tests {
         assert!(has("/me/contact-changes", "post", "429"));
         assert!(has("/company/purge", "post", "429"));
         assert!(has("/companies/{id}/purge", "post", "429"));
+        assert!(has("/members", "post", "429"));
+        assert!(has("/fiscal-profile/certificate", "post", "429"));
         assert!(!has("/company/purge/cancel", "post", "429"));
         assert!(!has("/companies/{id}/purge/cancel", "post", "429"));
         for path in ["/users", "/auth/codes", "/auth/sessions"] {

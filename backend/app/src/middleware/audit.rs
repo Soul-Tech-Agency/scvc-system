@@ -12,7 +12,7 @@ use shared_kernel::{Actor, Caller, CallerKind, RepositoryError, UseCaseError, ou
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::config::ClientIpHeader;
+use crate::config::ClientIpSource;
 use crate::middleware::client_ip::client_ip;
 use crate::middleware::request_id::RequestId;
 
@@ -22,15 +22,12 @@ const ANONYMIZED_PARAMS: [&str; 2] = ["search", "document"];
 #[derive(Clone)]
 pub struct Audit {
     pool: PgPool,
-    client_ip_header: ClientIpHeader,
+    client_ip: ClientIpSource,
 }
 
 impl Audit {
-    pub fn new(pool: PgPool, client_ip_header: ClientIpHeader) -> Self {
-        Self {
-            pool,
-            client_ip_header,
-        }
+    pub fn new(pool: PgPool, client_ip: ClientIpSource) -> Self {
+        Self { pool, client_ip }
     }
 }
 
@@ -59,7 +56,7 @@ pub async fn record(
         })
         .unwrap_or_default();
     let query = request.uri().query().map(str::to_string);
-    let ip = client_ip(&request, audit.client_ip_header).map(|ip| ip.to_string());
+    let ip = client_ip(&request, audit.client_ip).map(|ip| ip.to_string());
     let user_agent = request
         .headers()
         .get(USER_AGENT)

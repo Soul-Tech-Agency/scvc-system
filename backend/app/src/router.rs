@@ -218,9 +218,12 @@ pub fn build(
         Environment::Production => router,
     };
 
-    router
-        .method_not_allowed_fallback(method_not_allowed)
-        .merge(api)
+    middleware::secure_responses(
+        router
+            .method_not_allowed_fallback(method_not_allowed)
+            .merge(api),
+        config.environment,
+    )
 }
 
 #[cfg(test)]
@@ -237,10 +240,12 @@ mod tests {
     fn config(environment: Environment) -> Config {
         Config {
             database_url: String::new(),
+            database_max_connections: 20,
             bind_address: "127.0.0.1:0".parse().unwrap(),
             environment,
             allowed_origins: vec![HeaderValue::from_static("https://app.example.com")],
             client_ip_header: ClientIpHeader::XForwardedFor,
+            trusted_proxy_hops: 1,
             auth: auth::Settings {
                 code_secret: auth::CodeSecret::new(&[7; 32]).unwrap(),
                 log_codes: false,
@@ -305,6 +310,44 @@ mod tests {
         let response = get_path(router, "/health").await;
 
         assert!(!response.headers().contains_key("x-request-id"));
+    }
+
+    #[sqlx::test]
+    async fn every_response_carries_nosniff_no_store_and_in_production_hsts(pool: PgPool) {
+        let router = build(
+            pool,
+            &config(Environment::Production),
+            &gateways(),
+            openapi::spec(),
+        );
+
+        for path in ["/health", "/permissions", "/nothing/here"] {
+            let response = get_path(router.clone(), path).await;
+
+            let headers = response.headers();
+            assert_eq!(headers["x-content-type-options"], "nosniff", "{path}");
+            assert_eq!(headers["cache-control"], "no-store", "{path}");
+            assert_eq!(
+                headers["strict-transport-security"], "max-age=63072000; includeSubDomains",
+                "{path}"
+            );
+        }
+    }
+
+    #[sqlx::test]
+    async fn development_answers_without_hsts(pool: PgPool) {
+        let router = build(
+            pool,
+            &config(Environment::Development),
+            &gateways(),
+            openapi::spec(),
+        );
+
+        let response = get_path(router, "/permissions").await;
+
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert!(!response.headers().contains_key("strict-transport-security"));
     }
 
     #[sqlx::test]
@@ -2280,6 +2323,24 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["content-type"], "application/zip");
         assert_eq!(response.headers()["cache-control"], "no-store");
+        assert_eq!(
+            response.headers().get_all("cache-control").iter().count(),
+            1
+        );
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(
+            response.headers()["strict-transport-security"],
+            "max-age=63072000; includeSubDomains"
+        );
+        assert_eq!(response.headers().get_all("content-type").iter().count(), 1);
+        assert_eq!(
+            response
+                .headers()
+                .get_all("content-disposition")
+                .iter()
+                .count(),
+            1
+        );
         let disposition = response.headers()["content-disposition"]
             .to_str()
             .unwrap()
@@ -3317,5 +3378,480 @@ mod tests {
             .await;
         let (status, _, _) = api.call("GET", "/me", Some(&token), None, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    async fn session_of(pool: &PgPool, user_id: Uuid) -> String {
+        let token = Uuid::now_v7().to_string();
+        sqlx::query(
+            "INSERT INTO auth.sessions (id, user_id, token_hash, created_at, expires_at)
+             VALUES ($1, $2, encode(sha256(convert_to($3, 'UTF8')), 'hex'), now(),
+                     now() + interval '1 day')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(user_id)
+        .bind(&token)
+        .execute(pool)
+        .await
+        .unwrap();
+        token
+    }
+
+    async fn company_of_record(api: &Running, headers: &axum::http::HeaderMap) -> Option<Uuid> {
+        api.dispatcher.deliver_pending().await;
+        let request_id: Uuid = headers["x-request-id"].to_str().unwrap().parse().unwrap();
+        sqlx::query_scalar("SELECT company_id FROM audit.request_records WHERE request_id = $1")
+            .bind(request_id)
+            .fetch_one(&api.pool)
+            .await
+            .unwrap()
+    }
+
+    fn routes_without_a_company(spec: &Value) -> Vec<(String, String)> {
+        let mut routes = Vec::new();
+        for (path, item) in spec["paths"].as_object().unwrap() {
+            for (method, operation) in item.as_object().unwrap() {
+                if !["get", "post", "put", "patch", "delete"].contains(&method.as_str()) {
+                    continue;
+                }
+                let takes_company = operation["parameters"]
+                    .as_array()
+                    .is_some_and(|parameters| {
+                        parameters.iter().any(|parameter| {
+                            parameter["$ref"] == "#/components/parameters/XCompanyId"
+                        })
+                    });
+                if !takes_company && path != "/health" {
+                    routes.push((method.to_uppercase(), path.clone()));
+                }
+            }
+        }
+        routes.sort_by_key(|(method, path)| (method == "DELETE" && path == "/me", path.clone()));
+        routes
+    }
+
+    #[sqlx::test]
+    async fn every_route_that_takes_only_the_caller_is_recorded_without_the_company(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let user_id: Uuid = api.after_delivery("SELECT id FROM party.users").await;
+        let foreign = Uuid::now_v7().to_string();
+        let routes = routes_without_a_company(&serde_json::to_value(openapi::spec()).unwrap());
+        for expected in [
+            ("GET", "/me"),
+            ("GET", "/permissions"),
+            ("GET", "/auth/sessions"),
+            ("GET", "/companies"),
+            ("POST", "/companies/{id}/purge"),
+            ("GET", "/company-exports/{id}/download"),
+        ] {
+            assert!(
+                routes.contains(&(expected.0.to_string(), expected.1.to_string())),
+                "{expected:?} is not a route without a company"
+            );
+        }
+
+        for (method, template) in &routes {
+            for header_company in [company.as_str(), foreign.as_str()] {
+                let path = template.replace("{id}", &Uuid::now_v7().to_string());
+                let session = session_of(&api.pool, user_id).await;
+
+                let (status, headers, _) = api
+                    .call(
+                        method,
+                        &path,
+                        Some(&session),
+                        Some(header_company),
+                        Some(json!({})),
+                    )
+                    .await;
+
+                assert_ne!(
+                    status,
+                    StatusCode::FORBIDDEN,
+                    "{method} {template} with {header_company} was refused for the company header"
+                );
+                assert_eq!(
+                    company_of_record(&api, &headers).await,
+                    None,
+                    "{method} {template} with {header_company} was recorded with a company"
+                );
+            }
+        }
+    }
+
+    #[sqlx::test]
+    async fn the_purge_of_a_company_is_recorded_without_the_company_even_for_its_own_id(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let (removed, removal_headers, _) = api
+            .call("DELETE", "/company", Some(&token), Some(&company), None)
+            .await;
+        assert_eq!(removed, StatusCode::OK);
+
+        let (status, headers, body) = api
+            .call(
+                "POST",
+                &format!("/companies/{company}/purge"),
+                Some(&token),
+                Some(&company),
+                Some(json!({ "channel": "email" })),
+            )
+            .await;
+
+        assert!(status.is_success(), "{status} {body}");
+        assert_eq!(
+            company_of_record(&api, &removal_headers).await,
+            Some(company.parse().unwrap())
+        );
+        assert_eq!(company_of_record(&api, &headers).await, None);
+    }
+
+    #[sqlx::test]
+    async fn an_integration_key_on_a_route_without_a_company_is_recorded_without_the_company(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let (_, _, created) = api
+            .call(
+                "POST",
+                "/integration-keys",
+                Some(&token),
+                Some(&company),
+                Some(json!({ "name": "Automação", "permissions": ["partner:read"] })),
+            )
+            .await;
+        let key = format!("Bearer {}", created["key"].as_str().unwrap());
+
+        let (status, headers, _) = api
+            .call("GET", "/permissions", Some(&key), None, None)
+            .await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(company_of_record(&api, &headers).await, None);
+    }
+
+    #[sqlx::test]
+    async fn the_routes_that_take_the_actor_are_recorded_with_the_company_even_when_refused(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let company_id: Uuid = company.parse().unwrap();
+        let (_, _, created) = api
+            .call(
+                "POST",
+                "/integration-keys",
+                Some(&token),
+                Some(&company),
+                Some(json!({ "name": "Automação", "permissions": ["partner:read"] })),
+            )
+            .await;
+        let key = format!("Bearer {}", created["key"].as_str().unwrap());
+        let missing = Uuid::now_v7();
+
+        let reads = api
+            .call("GET", "/partners", Some(&token), Some(&company), None)
+            .await;
+        let not_found = api
+            .call(
+                "GET",
+                &format!("/partners/{missing}"),
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        let malformed = api
+            .call("POST", "/partners", Some(&token), Some(&company), None)
+            .await;
+        let refused = api.call("GET", "/members", Some(&key), None, None).await;
+        let allowed = api.call("GET", "/partners", Some(&key), None, None).await;
+
+        assert_eq!(reads.0, StatusCode::OK);
+        assert_eq!(not_found.0, StatusCode::NOT_FOUND);
+        assert_eq!(malformed.0, StatusCode::BAD_REQUEST);
+        assert_eq!(refused.0, StatusCode::FORBIDDEN);
+        assert_eq!(allowed.0, StatusCode::OK);
+        for (name, reply) in [
+            ("a list", &reads),
+            ("a missing record", &not_found),
+            ("a malformed body", &malformed),
+            ("a refused key", &refused),
+            ("an allowed key", &allowed),
+        ] {
+            assert_eq!(
+                company_of_record(&api, &reply.1).await,
+                Some(company_id),
+                "{name}"
+            );
+        }
+    }
+
+    #[sqlx::test]
+    async fn a_request_stopped_before_its_handler_is_recorded_without_the_company(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+
+        let (anonymous, anonymous_headers, _) = api
+            .call("GET", "/partners", None, Some(&company), None)
+            .await;
+        let (unknown_route, unknown_headers, _) = api
+            .call("GET", "/nothing-here", Some(&token), Some(&company), None)
+            .await;
+
+        assert_eq!(anonymous, StatusCode::UNAUTHORIZED);
+        assert_eq!(unknown_route, StatusCode::NOT_FOUND);
+        assert_eq!(company_of_record(&api, &anonymous_headers).await, None);
+        assert_eq!(company_of_record(&api, &unknown_headers).await, None);
+    }
+
+    fn assert_hardened(path: &str, label: &str, headers: &axum::http::HeaderMap) {
+        for (name, expected) in [
+            ("x-content-type-options", "nosniff"),
+            ("cache-control", "no-store"),
+            (
+                "strict-transport-security",
+                "max-age=63072000; includeSubDomains",
+            ),
+        ] {
+            let values: Vec<_> = headers.get_all(name).iter().collect();
+            assert_eq!(values.len(), 1, "{label} {path}: {name} {values:?}");
+            assert_eq!(values[0], expected, "{label} {path}: {name}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn every_kind_of_answer_carries_the_security_headers_once(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let (_, _, created) = api
+            .call(
+                "POST",
+                "/integration-keys",
+                Some(&token),
+                Some(&company),
+                Some(json!({ "name": "Automação", "permissions": ["partner:read"] })),
+            )
+            .await;
+        let key = format!("Bearer {}", created["key"].as_str().unwrap());
+        let oversized = format!(r#"{{"name":"{}"}}"#, "a".repeat(3 * 1024 * 1024));
+        let send = |request: Request<Body>| {
+            let router = api.router.clone();
+            async move { router.oneshot(request).await.unwrap() }
+        };
+        let json_request = |method: &str, path: &str, body: String| {
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header("content-type", "application/json")
+                .header("origin", "https://app.example.com")
+                .body(Body::from(body))
+                .unwrap()
+        };
+
+        let answers = [
+            (
+                "200",
+                send(Request::get("/health").body(Body::empty()).unwrap()).await,
+            ),
+            (
+                "200 api",
+                send(
+                    Request::get("/me")
+                        .header("cookie", format!("session={token}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await,
+            ),
+            (
+                "201",
+                send(
+                    Request::post("/partners")
+                        .header("cookie", format!("session={token}"))
+                        .header("x-company-id", company.as_str())
+                        .header("origin", "https://app.example.com")
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            json!({
+                                "name": "João da Silva",
+                                "phone": "(14) 98888-7777",
+                                "document": "529.982.247-25",
+                                "types": ["producer"]
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await,
+            ),
+            (
+                "401",
+                send(Request::get("/me").body(Body::empty()).unwrap()).await,
+            ),
+            (
+                "401 cleared cookie",
+                send(
+                    Request::get("/me")
+                        .header("cookie", "session=stale")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await,
+            ),
+            (
+                "403 csrf",
+                send(
+                    Request::post("/auth/sessions")
+                        .header("cookie", format!("session={token}"))
+                        .header("content-type", "application/json")
+                        .body(Body::from("{}"))
+                        .unwrap(),
+                )
+                .await,
+            ),
+            (
+                "403 permission",
+                send(
+                    Request::get("/members")
+                        .header("authorization", key.as_str())
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await,
+            ),
+            (
+                "404 route",
+                send(Request::get("/nothing/here").body(Body::empty()).unwrap()).await,
+            ),
+            (
+                "404 record",
+                send(
+                    Request::get(format!("/partners/{}", Uuid::now_v7()))
+                        .header("cookie", format!("session={token}"))
+                        .header("x-company-id", company.as_str())
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await,
+            ),
+            (
+                "405 api",
+                send(Request::put("/permissions").body(Body::empty()).unwrap()).await,
+            ),
+            (
+                "405 health",
+                send(Request::delete("/health").body(Body::empty()).unwrap()).await,
+            ),
+            (
+                "400 oversized body",
+                send(json_request("POST", "/users", oversized)).await,
+            ),
+            (
+                "422",
+                send(json_request(
+                    "POST",
+                    "/users",
+                    json!({
+                        "name": "",
+                        "email": "dora@example.com",
+                        "phone": "(14) 95555-5555",
+                        "document": "390.533.447-05",
+                        "confirmation_channel": "email"
+                    })
+                    .to_string(),
+                ))
+                .await,
+            ),
+            (
+                "preflight",
+                send(
+                    Request::builder()
+                        .method("OPTIONS")
+                        .uri("/partners")
+                        .header("origin", "https://app.example.com")
+                        .header("access-control-request-method", "POST")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await,
+            ),
+        ];
+
+        let statuses: Vec<_> = answers
+            .iter()
+            .map(|(label, response)| (*label, response.status().as_u16()))
+            .collect();
+        assert_eq!(
+            statuses,
+            [
+                ("200", 200),
+                ("200 api", 200),
+                ("201", 201),
+                ("401", 401),
+                ("401 cleared cookie", 401),
+                ("403 csrf", 403),
+                ("403 permission", 403),
+                ("404 route", 404),
+                ("404 record", 404),
+                ("405 api", 405),
+                ("405 health", 405),
+                ("400 oversized body", 400),
+                ("422", 422),
+                ("preflight", 200),
+            ]
+        );
+        for (label, response) in &answers {
+            assert_hardened("", label, response.headers());
+        }
+    }
+
+    #[sqlx::test]
+    async fn the_429_and_the_500_carry_the_security_headers_once(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let request = || {
+            Request::post("/auth/login")
+                .header("x-forwarded-for", "203.0.113.50")
+                .body(Body::empty())
+                .unwrap()
+        };
+        for _ in 0..20 {
+            api.router.clone().oneshot(request()).await.unwrap();
+        }
+
+        let limited = api.router.clone().oneshot(request()).await.unwrap();
+        api.pool.close().await;
+        let failed = api
+            .router
+            .clone()
+            .oneshot(
+                Request::get("/me")
+                    .header("cookie", "session=anything")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let unhealthy = get_path(api.router.clone(), "/health").await;
+
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(failed.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(unhealthy.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        for (label, response) in [
+            ("429", &limited),
+            ("500", &failed),
+            ("500 health", &unhealthy),
+        ] {
+            assert_hardened("", label, response.headers());
+        }
     }
 }

@@ -2,13 +2,13 @@ use axum::extract::{Request, State};
 use axum::http::HeaderMap;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use shared_kernel::http::CompanyRejection;
+use shared_kernel::http::{ActorUse, CompanyRejection};
 use shared_kernel::value_objects::CompanyKind;
 use shared_kernel::{Actor, Caller, CallerKind, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::config::ClientIpHeader;
+use crate::config::ClientIpSource;
 use crate::middleware::authentication::Identity;
 use crate::middleware::client_ip::client_ip;
 use crate::middleware::company_kind::ActiveCompanyKind;
@@ -19,15 +19,12 @@ const COMPANY_HEADER: &str = "x-company-id";
 #[derive(Clone)]
 pub struct Identify {
     pool: PgPool,
-    client_ip_header: ClientIpHeader,
+    client_ip: ClientIpSource,
 }
 
 impl Identify {
-    pub fn new(pool: PgPool, client_ip_header: ClientIpHeader) -> Self {
-        Self {
-            pool,
-            client_ip_header,
-        }
+    pub fn new(pool: PgPool, client_ip: ClientIpSource) -> Self {
+        Self { pool, client_ip }
     }
 }
 
@@ -66,7 +63,7 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
         .unwrap_or(Identity::Anonymous);
     let caller = Caller::new(request_id, caller_kind(&identity));
 
-    if let Some(ip) = client_ip(&request, state.client_ip_header) {
+    if let Some(ip) = client_ip(&request, state.client_ip) {
         request.extensions_mut().insert(auth::ClientIp(ip));
     }
     if let Identity::User { session_id, .. } = identity {
@@ -92,15 +89,19 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
             None
         }
         ActiveCompany::Resolved(actor, kind) => {
+            let actor_use = ActorUse::default();
             request.extensions_mut().insert(actor.clone());
+            request.extensions_mut().insert(actor_use.clone());
             request.extensions_mut().insert(ActiveCompanyKind(kind));
-            Some(actor)
+            Some((actor, actor_use))
         }
     };
 
     let mut response = next.run(request).await;
     response.extensions_mut().insert(caller);
-    if let Some(actor) = actor {
+    if let Some((actor, actor_use)) = actor
+        && actor_use.is_used()
+    {
         response.extensions_mut().insert(actor);
     }
     response

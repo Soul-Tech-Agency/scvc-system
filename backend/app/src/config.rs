@@ -22,6 +22,14 @@ pub enum ClientIpHeader {
     CfConnectingIp,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClientIpSource {
+    pub header: ClientIpHeader,
+    pub trusted_proxy_hops: usize,
+}
+
+pub const DEFAULT_DATABASE_MAX_CONNECTIONS: u32 = 20;
+
 pub enum Messaging {
     Log,
     Providers {
@@ -45,10 +53,12 @@ const S3_VARIABLES: [&str; 5] = [
 
 pub struct Config {
     pub database_url: String,
+    pub database_max_connections: u32,
     pub bind_address: SocketAddr,
     pub environment: Environment,
     pub allowed_origins: Vec<HeaderValue>,
     pub client_ip_header: ClientIpHeader,
+    pub trusted_proxy_hops: usize,
     pub auth: auth::Settings,
     pub notification: notification::Settings,
     pub messaging: Messaging,
@@ -76,10 +86,12 @@ impl Config {
         let environment = environment(&lookup)?;
         Ok(Self {
             database_url: required(&lookup, "DATABASE_URL")?,
+            database_max_connections: database_max_connections(&lookup)?,
             bind_address: bind_address(&lookup)?,
             environment,
             allowed_origins: allowed_origins(&lookup)?,
             client_ip_header: client_ip_header(&lookup)?,
+            trusted_proxy_hops: trusted_proxy_hops(&lookup, environment)?,
             auth: auth::Settings {
                 code_secret: code_secret(&lookup)?,
                 log_codes: environment == Environment::Development,
@@ -91,6 +103,13 @@ impl Config {
             certificate_key: certificate_key(&lookup)?,
             file_storage: file_storage(&lookup, environment)?,
         })
+    }
+
+    pub fn client_ip(&self) -> ClientIpSource {
+        ClientIpSource {
+            header: self.client_ip_header,
+            trusted_proxy_hops: self.trusted_proxy_hops,
+        }
     }
 }
 
@@ -115,6 +134,43 @@ fn invalid(variable: &'static str, reason: impl Into<String>) -> ConfigError {
     ConfigError::Invalid {
         variable,
         reason: reason.into(),
+    }
+}
+
+fn database_max_connections(lookup: &impl Fn(&str) -> Option<String>) -> Result<u32, ConfigError> {
+    optional(lookup, "DATABASE_MAX_CONNECTIONS").map_or(
+        Ok(DEFAULT_DATABASE_MAX_CONNECTIONS),
+        |value| {
+            value
+                .parse()
+                .ok()
+                .filter(|connections| *connections > 0)
+                .ok_or_else(|| {
+                    invalid(
+                        "DATABASE_MAX_CONNECTIONS",
+                        "expected a number of connections above 0, such as 20",
+                    )
+                })
+        },
+    )
+}
+
+fn trusted_proxy_hops(
+    lookup: &impl Fn(&str) -> Option<String>,
+    environment: Environment,
+) -> Result<usize, ConfigError> {
+    match optional(lookup, "TRUSTED_PROXY_HOPS") {
+        Some(value) => value.parse().map_err(|_| {
+            invalid(
+                "TRUSTED_PROXY_HOPS",
+                "expected the number of proxies in front of the API, such as 0 or 1",
+            )
+        }),
+        None if environment == Environment::Production => Err(invalid(
+            "TRUSTED_PROXY_HOPS",
+            "required in production: the number of proxies in front of the API that append to X-Forwarded-For, 1 behind Traefik or 0 with none",
+        )),
+        None => Ok(0),
     }
 }
 
@@ -328,6 +384,7 @@ mod tests {
             ("BIND_ADDRESS", "0.0.0.0:8080"),
             ("APP_ENV", "production"),
             ("ALLOWED_ORIGINS", "https://app.example.com"),
+            ("TRUSTED_PROXY_HOPS", "1"),
             (
                 "AUTH_CODE_SECRET",
                 "YS1kZXZlbG9wbWVudC1zZWNyZXQtb2YtYXQtbGVhc3QtMzItYnl0ZXM=",
@@ -395,6 +452,95 @@ mod tests {
             ]
         );
         assert_eq!(config.client_ip_header, ClientIpHeader::CfConnectingIp);
+    }
+
+    #[test]
+    fn trusted_proxy_hops_read_a_count_and_accept_zero() {
+        assert_eq!(
+            load(variables(&[("TRUSTED_PROXY_HOPS", " 1 ")]))
+                .unwrap()
+                .trusted_proxy_hops,
+            1
+        );
+        assert_eq!(
+            load(variables(&[("TRUSTED_PROXY_HOPS", "0")]))
+                .unwrap()
+                .trusted_proxy_hops,
+            0
+        );
+    }
+
+    #[test]
+    fn production_refuses_to_start_without_trusted_proxy_hops() {
+        for set in [
+            without("TRUSTED_PROXY_HOPS"),
+            variables(&[("TRUSTED_PROXY_HOPS", " ")]),
+        ] {
+            match load(set) {
+                Err(ConfigError::Invalid { variable, reason }) => {
+                    assert_eq!(variable, "TRUSTED_PROXY_HOPS");
+                    assert!(reason.contains("required in production"), "{reason}");
+                }
+                _ => panic!("expected TRUSTED_PROXY_HOPS to be required"),
+            }
+        }
+    }
+
+    #[test]
+    fn development_defaults_trusted_proxy_hops_to_zero() {
+        let mut variables = without("TRUSTED_PROXY_HOPS");
+        variables.insert("APP_ENV".to_string(), "development".to_string());
+
+        assert_eq!(load(variables).unwrap().trusted_proxy_hops, 0);
+    }
+
+    #[test]
+    fn the_client_ip_source_joins_the_header_and_the_hops() {
+        assert_eq!(
+            load(variables(&[
+                ("CLIENT_IP_HEADER", "x-forwarded-for"),
+                ("TRUSTED_PROXY_HOPS", "2"),
+            ]))
+            .unwrap()
+            .client_ip(),
+            ClientIpSource {
+                header: ClientIpHeader::XForwardedFor,
+                trusted_proxy_hops: 2,
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_trusted_proxy_hops_that_are_not_a_count() {
+        for value in ["-1", "one", "1.5"] {
+            assert_eq!(
+                invalid_variable(&[("TRUSTED_PROXY_HOPS", value)]),
+                Some("TRUSTED_PROXY_HOPS"),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn database_max_connections_default_to_twenty_and_read_a_count() {
+        assert_eq!(load(variables(&[])).unwrap().database_max_connections, 20);
+        assert_eq!(
+            load(variables(&[("DATABASE_MAX_CONNECTIONS", "40")]))
+                .unwrap()
+                .database_max_connections,
+            40
+        );
+    }
+
+    #[test]
+    fn rejects_database_max_connections_that_are_not_a_positive_count() {
+        for value in ["0", "-5", "many"] {
+            assert_eq!(
+                invalid_variable(&[("DATABASE_MAX_CONNECTIONS", value)]),
+                Some("DATABASE_MAX_CONNECTIONS"),
+                "{value}"
+            );
+        }
     }
 
     #[test]

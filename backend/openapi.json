@@ -100,6 +100,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -201,6 +204,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -294,6 +300,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -405,6 +414,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -527,6 +539,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -640,6 +655,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -760,6 +778,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -791,7 +812,7 @@
         },
         "responses": {
           "202": {
-            "description": "Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact held it back",
+            "description": "Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, held it back",
             "content": {
               "application/json": {
                 "schema": {
@@ -859,6 +880,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         }
       }
@@ -932,7 +956,7 @@
             }
           },
           "429": {
-            "description": "Too many requests from this IP (`too_many_requests`)",
+            "description": "Too many requests from this IP (`too_many_requests`), or the user made 20 wrong tries in 24 hours, or got 20 codes in 24 hours and has no code for this request (`too_many_attempts`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -950,6 +974,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -1028,7 +1055,7 @@
             }
           },
           "429": {
-            "description": "Too many requests from this IP (`too_many_requests`)",
+            "description": "Too many requests from this IP (`too_many_requests`), or the user made 20 wrong tries in 24 hours, or got 20 codes in 24 hours and has no code for this contact (`too_many_attempts`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1046,6 +1073,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -1156,6 +1186,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -1242,7 +1275,7 @@
             }
           },
           "422": {
-            "description": "A wrong, expired, or used code, or a contact without an account (`invalid_code`), or a contact that is not an e-mail or a phone (`invalid`, with `field`)",
+            "description": "A wrong, expired, or used code, a contact without an account, or an account with 20 wrong tries in 24 hours (`invalid_code`, the same answer for all of them), or a contact that is not an e-mail or a phone (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1270,6 +1303,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         }
       },
@@ -1336,6 +1372,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -1419,6 +1458,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -1516,6 +1558,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -1668,6 +1713,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -1780,6 +1828,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -1873,6 +1924,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -1984,6 +2038,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -2099,6 +2156,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -2200,6 +2260,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -2293,6 +2356,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -2404,6 +2470,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -2526,6 +2595,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -2697,6 +2769,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -2790,6 +2865,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -2901,6 +2979,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -3004,6 +3085,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -3132,6 +3216,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -3239,6 +3326,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -3319,6 +3409,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -3410,6 +3503,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -3518,6 +3614,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -3563,7 +3662,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The exports the user asked for, newest first: `building` while the .zip is being built, `ready` while it can be downloaded (`size_bytes`, `ready_at`, and `expires_at`, 30 days later), and `expired` once its file was deleted",
+            "description": "The exports the user asked for, newest first: `building` while the .zip is being built, `ready` while it can be downloaded (`size_bytes`, `ready_at`, and `expires_at`, 30 days later), and `expired` from `expires_at` on, even before its file is deleted, with `ready_at` and `expires_at` but no `size_bytes`",
             "content": {
               "application/json": {
                 "schema": {
@@ -3621,6 +3720,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -3737,6 +3839,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -3858,6 +3963,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -3948,6 +4056,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -4069,6 +4180,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -4180,6 +4294,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -4273,6 +4390,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -4364,6 +4484,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -4486,6 +4609,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -4646,6 +4772,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -4747,6 +4876,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -4840,6 +4972,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -4951,6 +5086,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -5073,6 +5211,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -5176,6 +5317,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -5300,6 +5444,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -5393,6 +5540,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -5496,6 +5646,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -5569,6 +5722,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -5671,6 +5827,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -5761,6 +5920,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -5880,6 +6042,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -5973,7 +6138,17 @@
             }
           },
           "422": {
-            "description": "The file is missing or too big, does not open with the password, is expired, or is not of the company's CNPJ root or CPF (`invalid`, with `field` `file` or `password`)",
+            "description": "The file is missing or too big, the password is missing or over 256 characters, the file does not open with the password, is expired, or is not of the company's CNPJ root or CPF; asks for more key derivation than allowed (an iteration count over 1,000,000, counts over 3,000,000 in all, or a MAC digest of the wrong length or algorithm), or has a structure that can't be read; took too long to open; or the system was busy and the upload never got its turn to open, which doesn't blame the file (`invalid`, with `field` `file` or `password`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 5 certificates sent by this user in 10 minutes (`too_many_requests`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6001,6 +6176,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -6121,6 +6299,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -6233,6 +6414,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -6344,6 +6528,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -6437,6 +6624,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -6548,6 +6738,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -6700,6 +6893,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -6802,6 +6998,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -6895,6 +7094,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -7006,6 +7208,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -7128,6 +7333,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -7253,6 +7461,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -7354,6 +7565,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -7447,6 +7661,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -7558,6 +7775,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -7680,6 +7900,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -7773,6 +7996,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -7886,6 +8112,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -8066,6 +8295,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -8178,6 +8410,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -8271,6 +8506,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -8387,6 +8625,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -8509,6 +8750,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -8599,6 +8843,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -8697,6 +8944,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -8816,6 +9066,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -9001,6 +9254,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -9123,6 +9379,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -9247,6 +9506,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -9350,6 +9612,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -9461,6 +9726,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -9593,6 +9861,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -9726,6 +9997,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -9834,6 +10108,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -9947,6 +10224,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -10084,6 +10364,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -10177,6 +10460,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -10245,6 +10531,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -10328,6 +10617,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -10431,6 +10723,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -10537,6 +10832,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -10622,6 +10920,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -10735,6 +11036,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -10837,6 +11141,16 @@
               }
             }
           },
+          "429": {
+            "description": "Too many requests from this IP, sharing the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`, or more than 20 members added by this user in an hour (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (`internal`)",
             "content": {
@@ -10846,6 +11160,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -10939,6 +11256,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -11050,6 +11370,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -11171,6 +11494,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -11284,6 +11610,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -11484,6 +11813,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -11596,6 +11928,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -11689,6 +12024,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -11802,6 +12140,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -11952,6 +12293,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -12045,6 +12389,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -12167,6 +12514,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -12292,6 +12642,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -12395,6 +12748,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -12517,6 +12873,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -12650,6 +13009,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -12761,6 +13123,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -12854,6 +13219,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -12955,6 +13323,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -13077,6 +13448,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -13180,6 +13554,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -13235,6 +13612,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -13373,6 +13753,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -13466,6 +13849,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -13588,6 +13974,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -13704,6 +14093,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -13807,6 +14199,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -13929,6 +14324,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -14062,6 +14460,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -14164,6 +14565,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -14257,6 +14661,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -14368,6 +14775,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -14490,6 +14900,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -14603,6 +15016,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -14771,6 +15187,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -14883,6 +15302,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -14976,6 +15398,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -15098,6 +15523,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -15263,6 +15691,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -15356,6 +15787,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -15545,6 +15979,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -15638,6 +16075,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -15760,6 +16200,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -15873,6 +16316,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -15979,6 +16425,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -16080,6 +16529,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -16173,6 +16625,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -16274,6 +16729,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -16396,6 +16854,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -16509,6 +16970,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -16650,6 +17114,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -16761,6 +17228,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -16854,6 +17324,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -16955,6 +17428,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -17130,6 +17606,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -17236,6 +17715,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -17337,6 +17819,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -17430,6 +17915,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -17541,6 +18029,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -17663,6 +18154,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -17805,6 +18299,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -17917,6 +18414,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -18010,6 +18510,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -18111,6 +18614,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -18233,6 +18739,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -18465,6 +18974,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -18587,6 +19099,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -18680,6 +19195,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -18791,6 +19309,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -18913,6 +19434,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -19023,6 +19547,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -19144,6 +19671,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -19257,6 +19787,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -19437,6 +19970,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -19548,6 +20084,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -19641,6 +20180,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -19752,6 +20294,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -19874,6 +20419,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -19987,6 +20535,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -20137,6 +20688,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -20248,6 +20802,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -20341,6 +20898,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -20452,6 +21012,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -20560,6 +21123,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         }
       }
@@ -20732,6 +21298,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -20825,6 +21394,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -20947,6 +21519,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -21060,6 +21635,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -29834,6 +30412,18 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      }
+    },
+    "responses": {
+      "Timeout": {
+        "description": "The request took longer than its time limit and was canceled (`timeout`)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
           }
         }
       }

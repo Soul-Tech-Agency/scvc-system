@@ -14,6 +14,7 @@ app/
     ├── main.rs        # startup
     ├── config.rs      # environment variables
     ├── router.rs      # GET /health, GET /permissions, the docs routes, the 404 and 405 fallbacks, and the middleware around the module routers
+    ├── server.rs      # the HTTP server: accepts connections, the header-read timeout, and the graceful shutdown
     ├── middleware/    # one file per layer
     ├── dispatcher.rs  # outbox dispatcher
     ├── openapi.rs     # merges the modules' OpenAPI docs
@@ -25,11 +26,15 @@ app/
 ## Startup
 
 1. Read the configuration from the environment; a missing or invalid required variable stops the startup with a clear message.
-2. Create the `PgPool`, run `app`'s migrations, then each module's `migrate`.
+2. Create the `PgPool` (at most `DATABASE_MAX_CONNECTIONS` connections, 20 by default: every job run holds one for its advisory lock, besides the requests, the dispatcher, and its `LISTEN`), run `app`'s migrations, then each module's `migrate`.
 3. Build the permission catalog: every module's `PERMISSIONS`, concatenated. `GET /permissions` serves it to logged-in users, as codes only (`{ "data": ["company:update", ...] }`); the pt-BR labels live in the frontend.
 4. Build the adapters and gateways, each module's router and subscribers, and the merged OpenAPI spec. The gateways shared by several parts are built once, before connecting to the database (`gateways::Gateways`): one `data_export::FileStorage` (the S3 storage, or the local folder in development; see Environment variables), used by `data_export`'s router, subscribers, and jobs; and `fiscal::FiscalGateways` (the NF-e engine and the certificate cipher), used by `fiscal`'s router and the notes-in-processing job.
    - The NF-e engine needs the ICP-Brasil root certificates bundled in `crates/fiscal/certs/icp-brasil` at build time. Without them, production stops the startup with a message saying so; development starts with a warning in the log, without `fiscal`'s routes (they answer 404 `not_found`) and without the notes-in-processing job. `fiscal`'s migrations, subscribers, and the certificate expiry job run either way.
 5. Start the dispatcher and the jobs, then serve. On `SIGTERM`, stop accepting requests, finish the ones in progress, and stop the dispatcher and the jobs.
+
+The server (`server.rs`, hyper's HTTP/1.1 server; the proxy in front speaks HTTP/1.1 to the API, and nothing uses HTTP/2) closes a connection whose request headers don't arrive whole within 10 seconds, so a slow client can't hold connections open. The same 10 seconds also close a connection left idle between two requests, so the proxy's idle timeout for its connections to the API must be shorter; otherwise the proxy may send a request on a connection the API is closing and answer 502.
+
+**Deploy:** Traefik's `serversTransport.forwardingTimeouts.idleConnTimeout` (90 seconds by default) must be below the API's 10-second header-read timeout, e.g., 5 seconds. How long a request may take once its headers arrived is the Timeout layer's (see Middleware).
 
 Run with a command (`requeue-failed`, see Outbox dispatcher; `export-openapi`, see OpenAPI), the binary runs it and exits instead of serving.
 
@@ -40,11 +45,13 @@ Logs use `tracing`. `GET /health` answers 200 when `SELECT 1` works; it sits out
 | Variable | Use |
 |---|---|
 | `DATABASE_URL` | Postgres |
+| `DATABASE_MAX_CONNECTIONS` | optional, the most connections the API opens to Postgres; 20 when unset. A number above 0, or the startup stops |
 | `BIND_ADDRESS` | where the API listens (e.g., `0.0.0.0:8080`) |
 | `APP_ENV` | `development` or `production`. In development, messages go to the log instead of being sent (`notification`), and `auth` also logs codes |
 | `APP_NAME` | the system's name in messages to users; required in every environment |
 | `ALLOWED_ORIGINS` | comma-separated origins of the frontend, for CORS and the CSRF check |
-| `CLIENT_IP_HEADER` | where the client's IP comes from: `x-forwarded-for` (the default, for EasyPanel's proxy) or `cf-connecting-ip` (behind Cloudflare) |
+| `CLIENT_IP_HEADER` | where the client's IP comes from: `x-forwarded-for` (the default, for EasyPanel's proxy) or `cf-connecting-ip` (behind Cloudflare); see the IP of a request under Middleware |
+| `TRUSTED_PROXY_HOPS` | how many proxies in front of the API append to `X-Forwarded-For`; 0 ignores the header and takes the connection's address. Required in production, where it is set explicitly (1 behind Traefik, 0 with no proxy) and the startup stops without it; in development, 0 when unset. A whole number, or the startup stops |
 | `RUST_LOG` | optional `tracing` filter (e.g., `info`, `app=debug`); `info` when unset. The `.env` is loaded before logging starts, so its value applies |
 | `AUTH_CODE_SECRET` | the HMAC secret of access codes: base64 of at least 32 random bytes (e.g., `openssl rand -base64 48`); anything else stops the startup |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | sending e-mail (`notification`); required only when `APP_ENV=production` (in development messages go to the log, and these aren't read). `SMTP_PORT` 465 uses implicit TLS; any other port uses STARTTLS |
@@ -57,17 +64,27 @@ Secrets live only in the environment: EasyPanel in production, a gitignored `.en
 
 ## Middleware
 
+Around the whole router, `GET /health` and the docs routes included, the response headers layer adds to every response `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` (unless the route set its own `Cache-Control`; a route's `Pragma: no-cache` and a download's `Content-Type` and `Content-Disposition` stay as they are), and, only with `APP_ENV=production`, `Strict-Transport-Security: max-age=63072000; includeSubDomains`.
+
 From the outermost layer in:
 
 1. **Request id:** a new UUID per request, returned in `X-Request-Id`.
 2. **Audit:** produces `RequestHandled` (see below).
 3. **CORS:** only `ALLOWED_ORIGINS`, with credentials; methods `GET`, `POST`, `PATCH`, and `DELETE`; request headers `Content-Type`, `Authorization`, and `X-Company-Id`; exposes `X-Request-Id` and `Content-Disposition` (the file name of a download). The frontend and the API must be on the same site (e.g., `app.example.com` and `api.example.com`), or the browser won't send the `SameSite=Lax` cookie.
-4. **Rate limit:** at most 20 requests per minute per IP on `/auth`, `/auth/*`, the sign-up (`POST /users`), the request for a contact change (`POST /me/contact-changes`), and the requests to purge a company (`POST /company/purge` and `POST /companies/{id}/purge`, not their `/cancel` routes), the last ones because they send a code, all sharing one budget per IP; above that, 429 `too_many_requests` ("Muitas tentativas. Aguarde um minuto.").
-5. **Authentication:** the `session` cookie is checked with `auth::authenticate_session`, and `Authorization: Bearer <key>` with `auth::authenticate_key`. A cookie or key that doesn't authenticate gets 401 `unauthenticated`; for a cookie, the 401 also clears it (`Set-Cookie` with `Max-Age=0`), so a browser holding an ended session can log in again. A request with both uses the key. An `Authorization` header of another scheme (e.g., `Basic` from a proxy) is ignored, as if absent, so the cookie still counts. A request with neither is anonymous.
-6. **CSRF:** a request that changes data (any method but `GET`, `HEAD`, and `OPTIONS`) and carries the cookie must have an `Origin` in `ALLOWED_ORIGINS`, or it gets 403 `forbidden`.
-7. **Caller and Actor:** puts a `Caller` in the request extensions, with the request id and who is calling, and an `Actor` when there is an active company:
+4. **Timeout:** a request that hasn't produced its response in time is canceled and answers 503 `timeout` ("A requisição demorou demais. Tente novamente em instantes."). The time covers everything up to the response's headers; a body streamed after them (the .zip of `GET /company-exports/{id}/download`) is never cut. The limits:
+   - 5 minutes for the uploads, whose body may come slowly: `POST /invoices` (up to 7 MB) and `POST /fiscal-profile/certificate`;
+   - 2 minutes for the routes that wait for SEFAZ (each call may take 90 seconds): `POST /invoices/issue`, `POST /invoices/{id}/retry`, and `POST /invoices/{id}/cancel`;
+   - 30 seconds for every other route.
+5. **Rate limit:** at most 20 requests per minute per IP on `/auth`, `/auth/*`, the sign-up (`POST /users`), the request for a contact change (`POST /me/contact-changes`), adding a member (`POST /members`, which tells the person by e-mail and WhatsApp), and the requests to purge a company (`POST /company/purge` and `POST /companies/{id}/purge`, not their `/cancel` routes), the last ones because they send a code, all sharing one budget per IP; above that, 429 `too_many_requests` ("Muitas tentativas. Aguarde um minuto."). An IPv4 client is counted by its address, and an IPv6 client by its /64 network, the block a single home or phone usually gets; an IPv4-mapped IPv6 address (`::ffff:203.0.113.7`) counts as its IPv4 address.
+6. **Authentication:** the `session` cookie is checked with `auth::authenticate_session`, and `Authorization: Bearer <key>` with `auth::authenticate_key`. A cookie or key that doesn't authenticate gets 401 `unauthenticated`; for a cookie, the 401 also clears it (`Set-Cookie` with `Max-Age=0`), so a browser holding an ended session can log in again. A request with both uses the key. An `Authorization` header of another scheme (e.g., `Basic` from a proxy) is ignored, as if absent, so the cookie still counts. A request with neither is anonymous.
+7. **CSRF:** a request that changes data (any method but `GET`, `HEAD`, and `OPTIONS`) and carries the cookie must have an `Origin` in `ALLOWED_ORIGINS`, or it gets 403 `forbidden`.
+8. **Caller and Actor:** puts a `Caller` in the request extensions, with the request id and who is calling, and an `Actor` when there is an active company:
    - an integration: the key's company and permissions, and the company's kind from `party::find_companies`; the `X-Company-Id` header is ignored; a key whose company is removed gets 401 `unauthenticated`;
    - a user with `X-Company-Id`: `party::find_membership` gives the role, the permissions, and the company's kind. When the header can't give an `Actor` (the user isn't a member, or it isn't a UUID), the layer puts the kernel's `CompanyRejection` in the extensions instead, and only the routes that take an `Actor` (company-scoped) answer it: 403 `forbidden` or 400 `bad_request`. Routes that take only the `Caller` (`/me`, `/companies`, `/permissions`, `/auth/*`) ignore the header, so a stale id never locks the user out.
+   - Next to an `Actor`, it puts the kernel's `ActorUse`, which the `Actor` extractor sets; the layer copies the `Actor` to the response extensions only when the handler took it (see RequestHandled).
+9. **Rate limit per user:** after the Caller is known, a budget per user (an integration key counts as one) on two routes: adding a member (`POST /members`), 20 per hour, against adding people in bulk to send them messages; and uploading the A1 certificate (`POST /fiscal-profile/certificate`), 5 per 10 minutes, since opening each file costs CPU. Above that, 429 `too_many_requests` ("Muitas tentativas. Tente novamente mais tarde."). Anonymous requests aren't counted (they get 401). `POST /members` is also under the limit per IP.
+
+The rate limits count in memory, per instance, in sliding windows: a restart forgets them, and with more than one instance each one counts on its own. Running more than one instance needs a shared store for the counters (Postgres or Redis) first.
 
 Each module's router is mounted behind a check that answers 404 `not_found` when the request has an active company whose kind isn't in the module's `COMPANY_KINDS` (see Company kinds in `backend/CLAUDE.md`). `data_export`'s router is the exception: its routes have no active company, so it is mounted without the check.
 
@@ -75,16 +92,17 @@ Each module's router is mounted behind a check that answers 404 `not_found` when
 
 The handlers take the `Actor` or the `Caller` with the kernel's extractors (see `crates/shared_kernel/CLAUDE.md`). Routes without a company (sign-up, `/auth/*`, the user's own profile, creating a company, listing the user's companies, and the exports of purged companies at `/company-exports`) take the `Caller`. An unknown route answers 404 `not_found` with the error body, and a known route called with a method it doesn't serve answers 405 `method_not_allowed` ("Método não permitido.") with the error body and the `Allow` header.
 
-The IP of a request comes from the header named in `CLIENT_IP_HEADER`, or from the connection's address when the header is missing (no proxy, in development):
+The IP of a request (for the rate limit, the audit, and `auth`'s sessions) comes from the header named in `CLIENT_IP_HEADER`, or from the connection's address when the header doesn't give one (no proxy, in development):
 
-- `x-forwarded-for`: its first address. This is safe only while the proxy in front of the API replaces any `X-Forwarded-For` the client sends; check it on every deploy change.
-- `cf-connecting-ip`: its value, set by Cloudflare. The server must then accept connections only from Cloudflare (a firewall with Cloudflare's IP ranges, or a Cloudflare Tunnel); otherwise anyone can forge the header and dodge the rate limit.
+- `x-forwarded-for`: read only when `TRUSTED_PROXY_HOPS` is above 0. Each proxy appends the address it received the request from, so with N trusted proxies the client's address is the Nth from the right (every `X-Forwarded-For` header, in order, counts as one list); what the client wrote itself sits to its left and is never taken. With fewer addresses than N, or one that isn't an IP there, the connection's address is used. With 0, the header is ignored. Set it to the number of proxies that really append (1 behind Traefik): a number too high lets a client choose its own IP, and too low counts every client as the proxy.
+- `cf-connecting-ip`: its value, set by Cloudflare (`TRUSTED_PROXY_HOPS` doesn't apply). The server must then accept connections only from Cloudflare (a firewall with Cloudflare's IP ranges, or a Cloudflare Tunnel); otherwise anyone can forge the header and dodge the rate limit.
+- An IPv4-mapped IPv6 address is read as its IPv4 address.
 
 ### RequestHandled
 
 - The audit layer turns every request into a `RequestHandled`: `request_id`, actor, company, method, route template (`/partners/{id}`, or the raw path when no route matched), route parameters and query string, status, duration, IP, and user agent. It is the outermost layer after the request id, so it also sees requests rejected with 401, 403, 404, and 429.
 - For `GET`, the event is written before the response goes out, and if the write fails, the request fails with 500. For the other methods, it is written after the response is built, and a failure is only logged, because the change is already recorded by its `ActionPerformed`.
-- The actor and company come from the response extensions, where the Caller and Actor layer copies them; a request rejected before that layer is recorded as anonymous.
+- The actor and company come from the response extensions, where the Caller and Actor layer copies them; a request rejected before that layer is recorded as anonymous. The company is recorded only when the handler took the `Actor`: a route that takes only the `Caller` (`/me`, `/auth/sessions`, `/auth/contact-changes`, `/company-exports/{id}/download`, `/companies/{id}/purge`, ...) is recorded with no company even when `X-Company-Id` is sent, and so is a request stopped before its handler (e.g., the 404 of a module the company's kind doesn't have).
 - Request bodies, cookies, codes, tokens, and keys are never recorded.
 - `params` is `{ "path": { ... }, "query": { ... } }`, with the values as text (a repeated query parameter becomes a list). Axum runs the router's layers after routing, so the audit layer reads the route template and its parameters itself, also for requests the middleware rejects.
 - In `params`, the values of `search` and `document` are recorded as `"[anonymized]"`, keeping the keys. A free-text search or a document can hold personal data of someone the record can never be linked to, so it couldn't be anonymized later. Ids, pagination, and the other filters stay as they came.
@@ -119,6 +137,7 @@ CREATE INDEX events_pending_idx ON outbox.events (created_at, id) WHERE failed_a
 ## OpenAPI
 
 - `openapi.rs` merges every module's `ApiDoc` into one spec, with the API's title and version, its security schemes (`session`: the `session` cookie; `integration_key`: `Authorization: Bearer`), and the `X-Company-Id` header, defined once as the component parameter `XCompanyId`. A module's operations that need an active company reference it (`#/components/parameters/XCompanyId`, added by a `Modify` in the module's `ApiDoc`) instead of declaring the header.
+- After the merge, `openapi.rs` adds to every operation but `GET /health` (outside the middleware) a 503 that references the one shared response `#/components/responses/Timeout` (the Timeout layer's 503 `timeout`, with `ErrorBody`), so no module declares it.
 - `export-openapi` writes the spec, pretty-printed, to `backend/openapi.json` and exits. It needs no database or environment variables.
 - With `APP_ENV=development`, the API also serves the spec at `GET /openapi.json` and a reference UI (`utoipa-scalar`) at `GET /docs`, outside the middleware. In production neither exists.
 

@@ -59,10 +59,9 @@ fn fiscal_gateways(
 ) -> Result<Option<fiscal::FiscalGateways>, BoxError> {
     match (built, environment) {
         (Ok(gateways), _) => Ok(Some(gateways)),
-        (Err(error), Environment::Production) => Err(format!(
-            "the fiscal NF-e gateway could not start: {error}. Bundle the ICP-Brasil root certificates in crates/fiscal/certs/icp-brasil (see its README.md) and build again"
-        )
-        .into()),
+        (Err(error), Environment::Production) => {
+            Err(format!("the fiscal NF-e gateway could not start: {error}").into())
+        }
         (Err(error), Environment::Development) => {
             tracing::warn!(
                 error = %error,
@@ -78,17 +77,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn production_refuses_to_start_without_the_fiscal_gateway_and_says_why() {
+    fn production_refuses_to_start_without_the_fiscal_gateway_and_says_why_once() {
         let error = fiscal_gateways(
             Environment::Production,
-            Err("no ICP-Brasil root certificate is bundled".to_string()),
+            Err("no ICP-Brasil root certificate is bundled in crates/fiscal/certs/icp-brasil (see its README.md)".to_string()),
         )
         .err()
         .unwrap()
         .to_string();
 
         assert!(error.contains("no ICP-Brasil root certificate is bundled"));
-        assert!(error.contains("crates/fiscal/certs/icp-brasil"));
+        assert_eq!(error.matches("crates/fiscal/certs/icp-brasil").count(), 1);
+        assert_eq!(error.matches("README.md").count(), 1);
     }
 
     #[test]
