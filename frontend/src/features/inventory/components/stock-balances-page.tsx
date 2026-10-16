@@ -1,0 +1,339 @@
+"use client";
+
+import { Boxes } from "lucide-react";
+import { parseAsBoolean, parseAsString } from "nuqs";
+
+import {
+  DataTable,
+  createDataTableColumnHelper,
+} from "@/components/shared/data-table";
+import { EmptyState } from "@/components/shared/empty-state";
+import { FilterBar } from "@/components/shared/filter-bar";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
+import { PageHeader } from "@/components/shared/page-header";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useCan } from "@/lib/account/active-company-context";
+import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { isGrain, productCategoryText } from "@/lib/product-categories";
+import type { StockBalance, StockBalanceListParams } from "@/lib/records/stock-balances";
+import { productUnitSymbol } from "@/lib/units";
+import { cn } from "@/lib/utils";
+
+import { useStockBalances } from "../api/stock-balances";
+import { NOT_FOR_GRAIN_TEXT, balanceCountText, harvestText, ownerText } from "../lib/labels";
+import { isForbidden } from "../lib/page-errors";
+import { balanceQuery, harvestApiParams, ownerApiParams } from "../lib/stock-params";
+import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { RowActions, type RowAction } from "./row-actions";
+import {
+  CategoryFilter,
+  HarvestFilter,
+  OwnerFilter,
+  ProductFilter,
+  SubcategoryFilter,
+  ZeroBalancesSwitch,
+} from "./stock-filters";
+import { TextLink } from "./text-link";
+
+const AVERAGE_COST_NOTE =
+  "Custo médio: o valor do estoque dividido pela quantidade. Vale para o que não é grão; os preços dos grãos ficam no financeiro.";
+const ZERO_NOTE = "Saldos zerados aparecem em cinza.";
+
+const balanceFilters = {
+  produto: parseAsString,
+  dono: parseAsString,
+  safra: parseAsString,
+  zerados: parseAsBoolean.withDefault(false),
+  categoria: parseAsString,
+  tipo: parseAsString,
+};
+
+type FilterValues = {
+  produto: string | null;
+  dono: string | null;
+  safra: string | null;
+  zerados: boolean;
+  categoria: string | null;
+  tipo: string | null;
+};
+
+function balanceId(balance: StockBalance): string {
+  return `${balance.product_id}:${balance.owner_id ?? ""}:${balance.harvest_id ?? ""}`;
+}
+
+function productName(balance: StockBalance): string {
+  return balance.product_name ?? balance.product_id;
+}
+
+function BalanceQuantity({ balance, abbr }: { balance: StockBalance; abbr: boolean }) {
+  const unit = productUnitSymbol(balance.unit);
+  const zero = balance.quantity === 0;
+  if (!unit) return <span className="tabular-nums">{balance.quantity}</span>;
+  return (
+    <Quantity
+      value={balance.quantity}
+      unit={unit}
+      also={isGrain(balance.category) && unit === "kg" ? "sc" : undefined}
+      abbr={abbr}
+      className={cn("items-end", zero && "text-muted-foreground")}
+    />
+  );
+}
+
+function BalanceValue({ balance }: { balance: StockBalance }) {
+  if (isGrain(balance.category)) return <EmptyValue hiddenText={NOT_FOR_GRAIN_TEXT} />;
+  return <Money value={balance.value} />;
+}
+
+function AverageCost({ balance }: { balance: StockBalance }) {
+  if (isGrain(balance.category)) return <EmptyValue hiddenText={NOT_FOR_GRAIN_TEXT} />;
+  const unit = productUnitSymbol(balance.unit);
+  if (balance.quantity <= 0 || balance.average_cost === null || !unit) return <EmptyValue />;
+  return <Money value={balance.average_cost} per={unit} />;
+}
+
+function BalanceProduct({ balance }: { balance: StockBalance }) {
+  const canSeeMovements = useCan("movement:read");
+  const details = productCategoryText(balance.category, balance.subcategory);
+  const name = productName(balance);
+  return (
+    <span className="flex flex-col">
+      {canSeeMovements ? (
+        <TextLink href={`/estoque/movimentos?${balanceQuery(balance)}`} className="self-start">
+          {name}
+        </TextLink>
+      ) : (
+        <span className="font-medium">{name}</span>
+      )}
+      {details ? <span className="text-sm text-muted-foreground">{details}</span> : null}
+    </span>
+  );
+}
+
+function useBalanceActions() {
+  const canSeeMovements = useCan("movement:read");
+  const canRegister = useCan("movement:create");
+  return (balance: StockBalance): RowAction[] => [
+    ...(canSeeMovements
+      ? [{ label: "Ver movimentos", href: `/estoque/movimentos?${balanceQuery(balance)}` }]
+      : []),
+    ...(canRegister
+      ? [{ label: "Registrar movimento", href: `/estoque/movimentos/novo?${balanceQuery(balance)}` }]
+      : []),
+  ];
+}
+
+function actionsName(balance: StockBalance): string {
+  const harvest = harvestText(balance);
+  return [productName(balance), ownerText(balance), harvest].filter(Boolean).join(", ");
+}
+
+function averageCostHeader() {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="cursor-help underline decoration-dotted underline-offset-4">Custo médio</span>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-xs">{AVERAGE_COST_NOTE}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function BalancesList() {
+  const canRegister = useCan("movement:create");
+  const pagination = usePaginationParams();
+  const { filters, setFilters, clearFilters, isFiltered, activeKeys } =
+    useListFilters(balanceFilters);
+  const params: StockBalanceListParams = {
+    ...pagination.apiParams,
+    ...(filters.produto ? { product_id: filters.produto } : {}),
+    ...ownerApiParams(filters.dono),
+    ...harvestApiParams(filters.safra),
+    ...(filters.categoria ? { category: filters.categoria } : {}),
+    ...(filters.tipo ? { subcategory: filters.tipo } : {}),
+    ...(filters.zerados ? { include_zero: true } : {}),
+  };
+  const balances = useStockBalances(params);
+  const actionsFor = useBalanceActions();
+
+  if (isForbidden(balances.error)) return <ForbiddenState />;
+
+  const rows = balances.data?.data;
+  const firstGrain = rows?.find((balance) => isGrain(balance.category));
+  const helper = createDataTableColumnHelper<StockBalance>();
+  const columns = helper.columns([
+    helper.display({
+      id: "product",
+      header: "Produto",
+      meta: { className: "whitespace-normal" },
+      cell: (info) => <BalanceProduct balance={info.row.original} />,
+    }),
+    helper.display({
+      id: "owner",
+      header: "Dono",
+      meta: { className: "whitespace-normal" },
+      cell: (info) => ownerText(info.row.original),
+    }),
+    helper.display({
+      id: "harvest",
+      header: "Safra",
+      meta: { className: "whitespace-normal" },
+      cell: (info) => harvestText(info.row.original) ?? <EmptyValue />,
+    }),
+    helper.display({
+      id: "quantity",
+      header: "Quantidade",
+      meta: { align: "right" },
+      cell: (info) => (
+        <BalanceQuantity balance={info.row.original} abbr={info.row.original === firstGrain} />
+      ),
+    }),
+    helper.display({
+      id: "value",
+      header: "Valor",
+      meta: { align: "right", className: "max-lg:hidden" },
+      cell: (info) => <BalanceValue balance={info.row.original} />,
+    }),
+    helper.display({
+      id: "average",
+      header: averageCostHeader,
+      meta: { align: "right", className: "max-lg:hidden" },
+      cell: (info) => <AverageCost balance={info.row.original} />,
+    }),
+    helper.display({
+      id: "value-and-average",
+      header: "Valor e custo médio",
+      meta: { align: "right", className: "lg:hidden" },
+      cell: (info) => (
+        <span className="flex flex-col items-end">
+          <BalanceValue balance={info.row.original} />
+          <AverageCost balance={info.row.original} />
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "actions",
+      header: "Ações",
+      meta: { align: "right", hiddenHeader: true },
+      cell: (info) => (
+        <RowActions name={actionsName(info.row.original)} actions={actionsFor(info.row.original)} />
+      ),
+    }),
+  ]);
+
+  const total = balances.data?.meta.total;
+  const narrowed = activeKeys.some((key) => key !== "zerados");
+  const empty = narrowed ? (
+    <FilteredEmpty
+      description={
+        filters.zerados
+          ? "Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros."
+          : "Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros. Saldos zerados não aparecem; ligue \"Mostrar saldos zerados\" para vê-los."
+      }
+      onClear={clearFilters}
+    />
+  ) : (
+    <EmptyState
+      icon={Boxes}
+      title="Nenhum saldo ainda"
+      description="O estoque aparece aqui depois do primeiro movimento: uma entrada, um ticket ou uma compra."
+      action={
+        canRegister ? (
+          <CreateLink href="/estoque/movimentos/novo">Registrar movimento</CreateLink>
+        ) : null
+      }
+    />
+  );
+
+  return (
+    <div className="flex flex-col">
+      <PageHeader
+        title="Saldos"
+        count={<ListCount text={total === undefined ? null : balanceCountText(total)} />}
+        description={filters.zerados ? ZERO_NOTE : undefined}
+      />
+      <div className="mb-4">
+        <FilterBar<FilterValues>
+          values={filters}
+          onChange={(values) =>
+            setFilters({
+              ...values,
+              tipo: values.categoria === filters.categoria ? values.tipo : null,
+            })
+          }
+          renderFilters={(values, change) => (
+            <>
+              <ProductFilter value={values.produto} onChange={(produto) => change({ produto })} />
+              <OwnerFilter value={values.dono} onChange={(dono) => change({ dono })} />
+              <HarvestFilter value={values.safra} onChange={(safra) => change({ safra })} />
+              <CategoryFilter
+                value={values.categoria}
+                onChange={(categoria) => change({ categoria, tipo: null })}
+              />
+              <SubcategoryFilter
+                category={values.categoria}
+                value={values.tipo}
+                onChange={(tipo) => change({ tipo })}
+              />
+              <ZeroBalancesSwitch
+                checked={values.zerados}
+                onChange={(zerados) => change({ zerados })}
+              />
+            </>
+          )}
+          filterCount={6}
+          activeCount={activeKeys.length}
+          isFiltered={isFiltered}
+          onClear={clearFilters}
+        />
+      </div>
+      <DataTable<StockBalance>
+        caption="Saldos de estoque"
+        columns={columns}
+        data={rows}
+        total={total}
+        getRowId={balanceId}
+        isPending={balances.isPending}
+        isFetching={balances.isFetching}
+        error={balances.error}
+        onRetry={() => void balances.refetch()}
+        empty={empty}
+        pagination={{
+          page: pagination.page,
+          perPage: pagination.perPage,
+          onPageChange: pagination.setPage,
+          onPerPageChange: pagination.setPerPage,
+        }}
+        mobileRow={(balance) => (
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-col gap-1">
+              <BalanceProduct balance={balance} />
+              <span className="text-sm text-muted-foreground">
+                {[ownerText(balance), harvestText(balance)].filter(Boolean).join(" · ")}
+              </span>
+              {isGrain(balance.category) ? null : (
+                <span className="text-sm text-muted-foreground">
+                  Valor <BalanceValue balance={balance} /> · Custo médio{" "}
+                  <AverageCost balance={balance} />
+                </span>
+              )}
+            </div>
+            <div className="flex items-start gap-1">
+              <span className="pt-2 text-right text-sm">
+                <BalanceQuantity balance={balance} abbr={balance === firstGrain} />
+              </span>
+              <RowActions name={actionsName(balance)} actions={actionsFor(balance)} />
+            </div>
+          </div>
+        )}
+      />
+      <p className="mt-2 max-w-prose text-sm text-muted-foreground">{AVERAGE_COST_NOTE}</p>
+    </div>
+  );
+}
+
+export function StockBalancesPage() {
+  const canRead = useCan("stock_balance:read");
+  return canRead ? <BalancesList /> : <ForbiddenState />;
+}

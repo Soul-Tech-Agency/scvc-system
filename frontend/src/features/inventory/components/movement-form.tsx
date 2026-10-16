@@ -1,0 +1,1132 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, CircleAlert, Info } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useEffect, useId, useRef, useState, type MouseEvent, type Ref } from "react";
+import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
+
+import { DateInput } from "@/components/shared/date-input";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { Form } from "@/components/shared/form";
+import { FormActions } from "@/components/shared/form-actions";
+import { FormField } from "@/components/shared/form-field";
+import { HARVESTS_NO_PERMISSION, HarvestSelect } from "@/components/shared/harvest-select";
+import { MoneyInput } from "@/components/shared/money-input";
+import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
+import { PageHeader } from "@/components/shared/page-header";
+import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
+import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
+import { QuantityInput } from "@/components/shared/quantity-input";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { FieldLegend, FieldSet } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { useCan } from "@/lib/account/active-company-context";
+import { accountKeys } from "@/lib/account/keys";
+import { isApiError } from "@/lib/api/api-error";
+import type { ApiErrorOptions } from "@/lib/form-errors";
+import { formatMoney, formatTime } from "@/lib/formatters";
+import { notify } from "@/lib/notify";
+import { todayInBrasilia } from "@/lib/period";
+import { fetchHarvest, harvestKeys } from "@/lib/records/harvests";
+import { fetchPartner, partnerKeys } from "@/lib/records/partners";
+import { fetchProduct, productKeys } from "@/lib/records/products";
+import { stockBalanceKeys } from "@/lib/records/stock-balances";
+import { formatQuantity, isProductUnit, productUnitSymbol, type QuantityUnit } from "@/lib/units";
+import { cn } from "@/lib/utils";
+import { isCalendarDate } from "@/lib/validators";
+
+import { useRegisterMovement } from "../api/movements";
+import { balanceIn } from "../api/stock-balances";
+import { COMPANY_STOCK_LABEL, WITHOUT_HARVEST_LABEL } from "../lib/labels";
+import { isNotFound } from "../lib/page-errors";
+import { costPerUnit, estimatedCost } from "../lib/stock-math";
+import { COMPANY_OWNER, WITHOUT_HARVEST, harvestIdOf } from "../lib/stock-params";
+import { useFocusAfterSubmit } from "../lib/use-focus-after-submit";
+import {
+  DIRECTIONS,
+  MANUAL_KINDS,
+  movementBody,
+  movementFormSchema,
+  needsReason,
+  takesCost,
+  takesOut,
+  type ManualKind,
+  type MovementFormInput,
+  type MovementFormValues,
+  type TransferType,
+} from "../schemas/movement-schema";
+import {
+  useDestinationProductMatch,
+  useHarvestInProgress,
+  useSameOwnerCompanies,
+  useStockContext,
+} from "./movement-form-data";
+import { MOVEMENT_KIND_ICONS } from "./movement-kind-badge";
+import { RadioField } from "./radio-field";
+
+const LIST_PATH = "/estoque/movimentos";
+const TRAIL = [{ label: "Movimentos", href: LIST_PATH }] as const;
+const TITLE = "Registrar movimento";
+const SUGGESTED = "Sugerida";
+
+const KIND_TEXT: Record<
+  ManualKind,
+  { label: string; explain: string; submit: string; done: string; noun: string }
+> = {
+  entry: {
+    label: "Entrada",
+    explain: "Coloca no estoque. Use para o saldo inicial, por exemplo.",
+    submit: "Registrar entrada",
+    done: "Entrada registrada.",
+    noun: "entrada",
+  },
+  exit: {
+    label: "Saída",
+    explain: "Tira do estoque: venda, uso na lavoura ou outra retirada.",
+    submit: "Registrar saída",
+    done: "Saída registrada.",
+    noun: "saída",
+  },
+  transfer: {
+    label: "Transferência",
+    explain: "Muda o dono ou a safra do estoque, ou leva para outra companhia sua.",
+    submit: "Registrar transferência",
+    done: "Transferência registrada.",
+    noun: "transferência",
+  },
+  adjustment: {
+    label: "Ajuste",
+    explain: "Acerta o saldo depois de uma contagem. Precisa de um motivo.",
+    submit: "Registrar ajuste",
+    done: "Ajuste registrado.",
+    noun: "ajuste",
+  },
+  loss: {
+    label: "Perda",
+    explain: "Tira do estoque o que se perdeu. Precisa de um motivo.",
+    submit: "Registrar perda",
+    done: "Perda registrada.",
+    noun: "perda",
+  },
+};
+
+const TRANSFER_TEXT: Record<TransferType, string> = {
+  correction: "Correção de dono ou safra",
+  sale: "Venda",
+  company: "Para outra companhia",
+};
+
+const TRANSFER_EXPLAIN: Partial<Record<TransferType, string>> = {
+  correction:
+    "Muda o estoque de dono ou de safra dentro da companhia, por exemplo para consertar um lançamento errado.",
+};
+
+const DIRECTION_TEXT = { increase: "Aumentar o saldo", decrease: "Diminuir o saldo" } as const;
+
+const NO_OTHER_COMPANY = "Você não tem outra companhia do mesmo dono.";
+const COST_HELP =
+  "O valor de toda a quantidade, não o preço de uma unidade. Pode ser R$ 0,00 no saldo inicial.";
+
+type FormApi = UseFormReturn<MovementFormInput, unknown, MovementFormValues>;
+
+const urlParsers = {
+  tipo: parseAsStringLiteral(MANUAL_KINDS),
+  produto: parseAsString,
+  dono: parseAsString,
+  safra: parseAsString,
+  usada_na_safra: parseAsString,
+};
+
+function maskTime(text: string): string {
+  const digits = text.replace(/\D/g, "").slice(0, 4);
+  return digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits;
+}
+
+function apiErrors(transferType: TransferType | null): ApiErrorOptions<MovementFormInput> {
+  const sale = transferType === "sale";
+  return {
+    fields: {
+      "lines.0.quantity": "quantity",
+      "lines.1.quantity": "quantity",
+      "lines.0.cost": "cost",
+      "lines.1.cost": "cost",
+      "lines.0.product_id": "product",
+      "lines.1.product_id": transferType === "company" ? "destinationProduct" : "product",
+      ...(sale ? {} : { "lines.0.owner_id": "owner" }),
+      "lines.1.owner_id": "destinationOwner",
+      "lines.0.harvest_id": "harvest",
+      "lines.1.harvest_id": sale ? "harvest" : "destinationHarvest",
+      "lines.1.company_id": "destinationCompany",
+      transfer_purpose: "transferType",
+      occurred_at: "date",
+      counterparty_id: "counterparty",
+      used_in_harvest_id: "usedInHarvest",
+    },
+    codes: {
+      insufficient_stock: "quantity",
+      companies_not_same_owner: "destinationCompany",
+      not_found: "none",
+      forbidden: "alert",
+    },
+  };
+}
+
+function defaultsFrom(
+  url: { tipo: ManualKind | null; produto: string | null; dono: string | null; safra: string | null; usada_na_safra: string | null },
+  now: Date,
+): MovementFormInput {
+  return {
+    kind: url.tipo,
+    transferType: null,
+    direction: null,
+    product: url.produto,
+    productCategory: null,
+    owner: url.dono ?? COMPANY_OWNER,
+    harvest: url.safra,
+    quantity: null,
+    cost: null,
+    usedInHarvest: url.usada_na_safra,
+    destinationCompany: null,
+    destinationProduct: null,
+    destinationOwner: COMPANY_OWNER,
+    destinationHarvest: null,
+    reason: "",
+    counterparty: null,
+    date: todayInBrasilia(now),
+    time: formatTime(now.toISOString()),
+    whenChanged: false,
+  };
+}
+
+function quantityValue(value: unknown): number | null {
+  return typeof value === "number" ? value : null;
+}
+
+function BlockingNotice({ messages }: { messages: string[] }) {
+  if (messages.length === 0) return null;
+  return (
+    <Alert variant="info" role="status">
+      <Info aria-hidden="true" />
+      <AlertDescription>
+        {messages.map((message) => (
+          <p key={message}>{message}</p>
+        ))}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function MissingAlert({
+  message,
+  onRefresh,
+  alertRef,
+}: {
+  message: string;
+  onRefresh: () => void;
+  alertRef: Ref<HTMLDivElement>;
+}) {
+  return (
+    <Alert ref={alertRef} variant="destructive" role="alert" tabIndex={-1}>
+      <CircleAlert aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-3">
+        <p>{message}</p>
+        <Button type="button" variant="outline" className="text-foreground" onClick={onRefresh}>
+          Atualizar listas
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function OwnerPicker({
+  form,
+  name,
+  label,
+  optional = false,
+  companyId,
+  onPicked,
+}: {
+  form: FormApi;
+  name: "owner" | "destinationOwner";
+  label: string;
+  optional?: boolean;
+  companyId?: string;
+  onPicked?: () => void;
+}) {
+  return (
+    <FormField
+      control={form.control}
+      name={name}
+      label={label}
+      optional={optional}
+      render={({ field, controlProps }) => (
+        <PartnerCombobox
+          {...controlProps}
+          ref={field.ref}
+          value={field.value || null}
+          onChange={(next) => {
+            field.onChange(next ?? (optional ? COMPANY_OWNER : ""));
+            onPicked?.();
+          }}
+          onBlur={field.onBlur}
+          leadingOptions={[{ value: COMPANY_OWNER, label: COMPANY_STOCK_LABEL }]}
+          companyId={companyId}
+          clearLabel={optional ? `Limpar ${label.toLocaleLowerCase("pt-BR")}` : undefined}
+        />
+      )}
+    />
+  );
+}
+
+function BuyerPicker({ form }: { form: FormApi }) {
+  return (
+    <FormField
+      control={form.control}
+      name="destinationOwner"
+      label="Dono"
+      render={({ field, controlProps }) => (
+        <PartnerCombobox
+          {...controlProps}
+          ref={field.ref}
+          value={field.value === COMPANY_OWNER ? null : field.value}
+          onChange={(next) => field.onChange(next)}
+          onBlur={field.onBlur}
+        />
+      )}
+    />
+  );
+}
+
+function HarvestPicker({
+  form,
+  name,
+  label = "Safra",
+  crop,
+  companyId,
+  suggested,
+  note,
+  onPicked,
+}: {
+  form: FormApi;
+  name: "harvest" | "destinationHarvest";
+  label?: string;
+  crop: string | null;
+  companyId?: string;
+  suggested: boolean;
+  note?: (value: string) => string | null;
+  onPicked: () => void;
+}) {
+  return (
+    <FormField
+      control={form.control}
+      name={name}
+      label={label}
+      description={suggested ? SUGGESTED : undefined}
+      render={({ field, controlProps }) => (
+        <HarvestSelect
+          {...controlProps}
+          ref={field.ref}
+          value={field.value}
+          onChange={(next) => {
+            field.onChange(next);
+            onPicked();
+          }}
+          onBlur={field.onBlur}
+          crop={crop}
+          companyId={companyId}
+          trailingOptions={[{ value: WITHOUT_HARVEST, label: WITHOUT_HARVEST_LABEL }]}
+          optionNote={note}
+        />
+      )}
+    />
+  );
+}
+
+function MovementForm() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const formId = useId();
+  const [url] = useQueryStates(urlParsers);
+  const [initial] = useState(() => defaultsFrom(url, new Date()));
+  const register = useRegisterMovement();
+  const canReadProducts = useCan("product:read");
+  const canReadHarvests = useCan("harvest:read");
+  const canReadPartners = useCan("partner:read");
+  const form = useForm<MovementFormInput, unknown, MovementFormValues>({
+    resolver: zodResolver(movementFormSchema),
+    mode: "onTouched",
+    defaultValues: initial,
+  });
+  const focusLater = useFocusAfterSubmit(form.control);
+  const another = useRef(false);
+  const missingRef = useRef<HTMLDivElement>(null);
+  const [missing, setMissing] = useState<string | null>(null);
+  const [status, setStatus] = useState("");
+  const [announcement, setAnnouncement] = useState("");
+  const [harvestManual, setHarvestManual] = useState(initial.harvest !== null);
+  const [destinationHarvestManual, setDestinationHarvestManual] = useState(false);
+  const [usedInTouched, setUsedInTouched] = useState(initial.usedInHarvest !== null);
+  const [destinationProductTouched, setDestinationProductTouched] = useState(false);
+  const [quantityUnit, setQuantityUnit] = useState<QuantityUnit>("kg");
+  const [detailsOpen, setDetailsOpen] = useState(false);
+
+  const values = useWatch({ control: form.control });
+  const { errors } = useFormState({ control: form.control });
+  const kind = values.kind ?? null;
+  const transferType = values.transferType ?? null;
+  const direction = values.direction ?? null;
+  const productId = values.product ?? null;
+  const owner = values.owner ?? COMPANY_OWNER;
+  const harvest = values.harvest ?? null;
+  const quantity = quantityValue(values.quantity ?? null);
+  const today = todayInBrasilia();
+  const day = values.date && isCalendarDate(values.date) ? values.date : today;
+  const sale = kind === "transfer" && transferType === "sale";
+  const toCompany = kind === "transfer" && transferType === "company";
+  const correction = kind === "transfer" && transferType === "correction";
+
+  const stock = useStockContext({
+    kind,
+    direction,
+    transferType,
+    productId,
+    owner,
+    harvest,
+    quantity,
+    day,
+  });
+  const product = stock.product;
+  const grain = stock.grain;
+  const productUnit = product && isProductUnit(product.unit) ? product.unit : null;
+  const unitSymbol = productUnitSymbol(product?.unit) ?? "kg";
+  const shownUnit: QuantityUnit = grain ? quantityUnit : unitSymbol;
+  const inProgress = useHarvestInProgress(today, canReadHarvests);
+  const otherCompanies = useSameOwnerCompanies();
+  const destinationCompany = values.destinationCompany ?? null;
+  const destinationMatch = useDestinationProductMatch({
+    enabled: toCompany && canReadProducts && !destinationProductTouched,
+    companyId: destinationCompany,
+    name: product?.name ?? null,
+    category: product?.category ?? null,
+    subcategory: product?.subcategory ?? null,
+    unit: product?.unit ?? null,
+  });
+
+  useEffect(() => {
+    const category = product?.category ?? null;
+    if (form.getValues("productCategory") !== category) form.setValue("productCategory", category);
+  }, [product?.category, form]);
+
+  useEffect(() => {
+    if (!grain || harvestManual || stock.originSuggestion === undefined) return;
+    if (form.getValues("harvest") !== stock.originSuggestion) {
+      form.setValue("harvest", stock.originSuggestion);
+    }
+  }, [grain, harvestManual, stock.originSuggestion, form]);
+
+  useEffect(() => {
+    if (!correction || destinationHarvestManual || stock.destinationSuggestion === undefined) return;
+    if (form.getValues("destinationHarvest") !== stock.destinationSuggestion) {
+      form.setValue("destinationHarvest", stock.destinationSuggestion);
+    }
+  }, [correction, destinationHarvestManual, stock.destinationSuggestion, form]);
+
+  useEffect(() => {
+    if (usedInTouched || inProgress === null) return;
+    if (form.getValues("usedInHarvest") === null) form.setValue("usedInHarvest", inProgress);
+  }, [usedInTouched, inProgress, form]);
+
+  useEffect(() => {
+    if (!toCompany || destinationProductTouched || destinationMatch === null) return;
+    if (form.getValues("destinationProduct") !== destinationMatch) {
+      form.setValue("destinationProduct", destinationMatch);
+    }
+  }, [toCompany, destinationProductTouched, destinationMatch, form]);
+
+  const detailsHaveErrors = Boolean(
+    errors.date || errors.time || errors.counterparty || (!needsReason(kind) && errors.reason),
+  );
+  const showDetails = detailsOpen || detailsHaveErrors;
+
+  const blockers = [
+    ...(canReadProducts ? [] : [PRODUCTS_NO_PERMISSION]),
+    ...(grain && !canReadHarvests ? [HARVESTS_NO_PERMISSION] : []),
+    ...(sale && !canReadPartners ? [PARTNERS_NO_PERMISSION] : []),
+  ];
+
+  const chooseKind = (next: string) => {
+    const chosen = MANUAL_KINDS.find((each) => each === next);
+    if (!chosen) return;
+    form.setValue("transferType", null);
+    form.setValue("direction", null);
+    form.setValue("destinationCompany", null);
+    form.setValue("destinationProduct", null);
+    form.setValue("destinationOwner", COMPANY_OWNER);
+    form.setValue("destinationHarvest", null);
+    form.clearErrors();
+    setAnnouncement(`Campos de ${KIND_TEXT[chosen].noun} mostrados`);
+  };
+
+  const chooseTransferType = (next: string) => {
+    form.setValue("destinationCompany", null);
+    form.setValue("destinationProduct", null);
+    form.setValue("destinationOwner", next === "sale" ? null : COMPANY_OWNER);
+    form.setValue("destinationHarvest", next === "company" ? WITHOUT_HARVEST : null);
+    setDestinationHarvestManual(false);
+    setDestinationProductTouched(false);
+  };
+
+  const chooseProduct = () => {
+    form.setValue("destinationProduct", null);
+    setDestinationProductTouched(false);
+    setHarvestManual(false);
+    setDestinationHarvestManual(false);
+    setQuantityUnit("kg");
+    form.setValue("harvest", null);
+  };
+
+  const refreshLists = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: productKeys.all }),
+      queryClient.invalidateQueries({ queryKey: partnerKeys.all }),
+      queryClient.invalidateQueries({ queryKey: harvestKeys.all }),
+      queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
+      queryClient.invalidateQueries({ queryKey: accountKeys.companies() }),
+    ]);
+    const current = form.getValues();
+    const destination = current.destinationCompany ?? undefined;
+    const exists = async (check: () => Promise<unknown>) => {
+      try {
+        await check();
+        return true;
+      } catch (error) {
+        return !isNotFound(error);
+      }
+    };
+    const checks: [keyof MovementFormInput, string | null, () => Promise<unknown>, unknown][] = [
+      ["product", current.product, () => fetchProduct(current.product ?? ""), null],
+      [
+        "owner",
+        current.owner === COMPANY_OWNER ? null : current.owner,
+        () => fetchPartner(current.owner),
+        COMPANY_OWNER,
+      ],
+      ["harvest", harvestIdOf(current.harvest), () => fetchHarvest(current.harvest ?? ""), null],
+      [
+        "destinationProduct",
+        current.destinationProduct,
+        () => fetchProduct(current.destinationProduct ?? "", { companyId: destination }),
+        null,
+      ],
+      [
+        "destinationOwner",
+        current.destinationOwner === COMPANY_OWNER ? null : current.destinationOwner,
+        () => fetchPartner(current.destinationOwner ?? "", { companyId: destination }),
+        current.transferType === "sale" ? null : COMPANY_OWNER,
+      ],
+      [
+        "destinationHarvest",
+        harvestIdOf(current.destinationHarvest),
+        () => fetchHarvest(current.destinationHarvest ?? "", { companyId: destination }),
+        null,
+      ],
+      ["counterparty", current.counterparty, () => fetchPartner(current.counterparty ?? ""), null],
+      ["usedInHarvest", current.usedInHarvest, () => fetchHarvest(current.usedInHarvest ?? ""), null],
+    ];
+    for (const [field, id, check, empty] of checks) {
+      if (id && !(await exists(check))) {
+        form.setValue(field, empty as never);
+        if (field === "harvest") setHarvestManual(false);
+      }
+    }
+    if (
+      current.destinationCompany &&
+      !otherCompanies.some((company) => company.id === current.destinationCompany)
+    ) {
+      form.setValue("destinationCompany", null);
+    }
+    setMissing(null);
+  };
+
+  const onSubmit = async (valid: MovementFormValues) => {
+    setMissing(null);
+    setStatus("");
+    const again = another.current;
+    another.current = false;
+    if (blockers.length > 0) return;
+    try {
+      await register.mutateAsync(movementBody(valid));
+    } catch (error) {
+      if (isApiError(error) && error.status === 404 && error.code === "not_found" && !error.field) {
+        setMissing(error.message);
+        focusLater(() => missingRef.current?.focus());
+      }
+      throw error;
+    }
+    const done = KIND_TEXT[valid.kind].done;
+    notify.success(done);
+    if (!again) {
+      router.push(LIST_PATH);
+      return;
+    }
+    const now = new Date();
+    form.reset({
+      ...defaultsFrom(
+        { tipo: valid.kind, produto: null, dono: null, safra: null, usada_na_safra: null },
+        now,
+      ),
+      owner: valid.owner,
+      usedInHarvest: valid.kind === "exit" || valid.kind === "loss" ? valid.usedInHarvest : null,
+    });
+    setHarvestManual(false);
+    setDestinationHarvestManual(false);
+    setDestinationProductTouched(false);
+    setDetailsOpen(false);
+    setQuantityUnit("kg");
+    setStatus(`${done} Formulário limpo.`);
+    focusLater(() => form.setFocus("product"));
+  };
+
+  const submitAnother = () => {
+    another.current = true;
+    const element = document.getElementById(formId);
+    if (element instanceof HTMLFormElement) element.requestSubmit();
+  };
+
+  const resetIntent = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.target instanceof Element && event.target.closest('button[type="submit"]')) {
+      another.current = false;
+    }
+  };
+
+  const availableText =
+    stock.available !== null ? formatQuantity(stock.available, shownUnit) : null;
+  const showAvailable = takesOut(kind, direction) && stock.available !== null && product !== undefined;
+  const loadingAvailable = takesOut(kind, direction) && stock.balancesLoading;
+  const estimate =
+    !grain && takesOut(kind, direction) ? estimatedCost(stock.originBalance, quantity) : null;
+  const perUnit =
+    !grain && takesCost(kind, direction) && productUnit
+      ? costPerUnit(values.cost ?? null, quantity, productUnit)
+      : null;
+  const harvestNote =
+    stock.canSeeBalances && stock.balances && takesOut(kind, direction)
+      ? (value: string) =>
+          formatQuantity(
+            balanceIn(stock.balances, harvestIdOf(value))?.quantity ?? 0,
+            grain ? quantityUnit : unitSymbol,
+          )
+      : undefined;
+  const crop = grain ? (product?.subcategory ?? null) : null;
+  const kindText = kind ? KIND_TEXT[kind] : null;
+
+  const quantityNote =
+    showAvailable || loadingAvailable || estimate !== null ? (
+      <span className="flex flex-col gap-1">
+        {loadingAvailable ? (
+          <span className="flex items-center gap-2">
+            Disponível:
+            <span data-slot="skeleton" className="block h-4 w-20 animate-pulse rounded-md bg-muted" />
+          </span>
+        ) : null}
+        {showAvailable ? (
+          <span className="flex flex-wrap items-center justify-between gap-2">
+            <span className="tabular-nums">{`Disponível: ${availableText}`}</span>
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto p-0 max-md:min-h-11"
+              onClick={() =>
+                form.setValue("quantity", stock.available, {
+                  shouldDirty: true,
+                  shouldValidate: true,
+                })
+              }
+            >
+              Usar tudo
+            </Button>
+          </span>
+        ) : null}
+        {estimate !== null && stock.originBalance?.average_cost != null ? (
+          <span aria-live="polite" className="tabular-nums">
+            {`Custo estimado: ${formatMoney(estimate)} (custo médio de ${formatMoney(stock.originBalance.average_cost)} por ${unitSymbol})`}
+          </span>
+        ) : null}
+      </span>
+    ) : undefined;
+
+  const quantityField = (
+    <FormField
+      control={form.control}
+      name="quantity"
+      label="Quantidade"
+      note={quantityNote}
+      errorHint={(type) =>
+        type === "insufficient_stock" && availableText ? `Disponível: ${availableText}.` : null
+      }
+      render={({ field, controlProps }) => (
+        <QuantityInput
+          {...controlProps}
+          ref={field.ref}
+          name={field.name}
+          value={field.value}
+          onChange={field.onChange}
+          onBlur={field.onBlur}
+          unit={shownUnit}
+          units={grain ? ["kg", "sc"] : undefined}
+          onUnitChange={setQuantityUnit}
+        />
+      )}
+    />
+  );
+
+  const productField = (
+    <FormField
+      control={form.control}
+      name="product"
+      label="Produto"
+      render={({ field, controlProps }) => (
+        <ProductCombobox
+          {...controlProps}
+          ref={field.ref}
+          value={field.value}
+          onChange={(next, record) => {
+            if (next && record) queryClient.setQueryData(productKeys.detail(next), record);
+            field.onChange(next);
+            chooseProduct();
+          }}
+          onBlur={field.onBlur}
+        />
+      )}
+    />
+  );
+
+  const originHarvest = grain ? (
+    <HarvestPicker
+      form={form}
+      name="harvest"
+      crop={crop}
+      suggested={!harvestManual && harvest !== null && harvest === stock.originSuggestion}
+      note={harvestNote}
+      onPicked={() => setHarvestManual(true)}
+    />
+  ) : null;
+
+  return (
+    <div
+      className={cn("mx-auto w-full", kind === "transfer" ? "max-w-3xl" : "max-w-2xl")}
+      onClickCapture={resetIntent}
+    >
+      <PageHeader
+        title={TITLE}
+        breadcrumb={<PageBreadcrumb trail={TRAIL} current={TITLE} />}
+        actions={
+          kind ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 w-full md:hidden"
+              disabled={blockers.length > 0}
+              onClick={submitAnother}
+            >
+              Registrar e adicionar outro
+            </Button>
+          ) : null
+        }
+      />
+      <p role="status" className="sr-only">
+        {status}
+      </p>
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+      <Form
+        id={formId}
+        form={form}
+        onSubmit={onSubmit}
+        apiErrors={apiErrors(transferType)}
+        className="gap-4"
+      >
+        {missing ? (
+          <MissingAlert message={missing} alertRef={missingRef} onRefresh={() => void refreshLists()} />
+        ) : null}
+        <BlockingNotice messages={kind ? blockers : []} />
+        <RadioField
+          control={form.control}
+          name="kind"
+          legend="Tipo de movimento"
+          options={MANUAL_KINDS.map((each) => ({
+            value: each,
+            label: KIND_TEXT[each].label,
+            icon: MOVEMENT_KIND_ICONS[each],
+          }))}
+          description={kindText ? kindText.explain : "Escolha o tipo de movimento para continuar."}
+          onValueChange={chooseKind}
+          className="grid-cols-2 md:grid-cols-1"
+        />
+        {kind === "adjustment" ? (
+          <RadioField
+            control={form.control}
+            name="direction"
+            legend="Direção"
+            options={DIRECTIONS.map((each) => ({ value: each, label: DIRECTION_TEXT[each] }))}
+            className="md:grid-cols-2"
+          />
+        ) : null}
+        {kind === "transfer" ? (
+          <RadioField
+            control={form.control}
+            name="transferType"
+            legend="Tipo de transferência"
+            options={(["correction", "sale", "company"] as const).map((each) => ({
+              value: each,
+              label: TRANSFER_TEXT[each],
+              disabled: each === "company" && otherCompanies.length === 0,
+            }))}
+            description={transferType ? TRANSFER_EXPLAIN[transferType] : undefined}
+            note={otherCompanies.length === 0 ? NO_OTHER_COMPANY : undefined}
+            onValueChange={chooseTransferType}
+            className="md:grid-cols-3"
+          />
+        ) : null}
+        {kind && kind !== "transfer" ? (
+          <>
+            {productField}
+            <OwnerPicker form={form} name="owner" label="De quem é o estoque" />
+            {originHarvest}
+            {quantityField}
+          </>
+        ) : null}
+        {kind === "transfer" && transferType ? (
+          <>
+            {productField}
+            {quantityField}
+            {sale ? originHarvest : null}
+            <div className="grid gap-4 md:grid-cols-2">
+              <FieldSet className="gap-4">
+                <FieldLegend variant="label" className="mb-0 text-base font-semibold">
+                  De
+                </FieldLegend>
+                {sale ? (
+                  <p className="text-sm">{COMPANY_STOCK_LABEL}</p>
+                ) : (
+                  <>
+                    <OwnerPicker form={form} name="owner" label="Dono" />
+                    {originHarvest}
+                  </>
+                )}
+              </FieldSet>
+              <FieldSet className="gap-4">
+                <FieldLegend variant="label" className="mb-0 text-base font-semibold">
+                  Para
+                </FieldLegend>
+                {sale ? <BuyerPicker form={form} /> : null}
+                {correction ? (
+                  <>
+                    <OwnerPicker form={form} name="destinationOwner" label="Dono" />
+                    {grain ? (
+                      <HarvestPicker
+                        form={form}
+                        name="destinationHarvest"
+                        crop={crop}
+                        suggested={
+                          !destinationHarvestManual &&
+                          values.destinationHarvest != null &&
+                          values.destinationHarvest === stock.destinationSuggestion
+                        }
+                        onPicked={() => setDestinationHarvestManual(true)}
+                      />
+                    ) : null}
+                  </>
+                ) : null}
+                {toCompany ? (
+                  <>
+                    <FormField
+                      control={form.control}
+                      name="destinationCompany"
+                      label="Companhia de destino"
+                      render={({ field, controlProps }) => (
+                        <Select
+                          value={field.value ?? ""}
+                          onValueChange={(next) => {
+                            field.onChange(next);
+                            form.setValue("destinationProduct", null);
+                            form.setValue("destinationOwner", COMPANY_OWNER);
+                            form.setValue("destinationHarvest", WITHOUT_HARVEST);
+                            setDestinationProductTouched(false);
+                          }}
+                          onOpenChange={(open) => {
+                            if (!open) field.onBlur();
+                          }}
+                        >
+                          <SelectTrigger {...controlProps} ref={field.ref} className="w-full">
+                            <SelectValue placeholder="Escolha a companhia" />
+                          </SelectTrigger>
+                          <SelectContent position="popper" align="start">
+                            {otherCompanies.map((company) => (
+                              <SelectItem key={company.id} value={company.id}>
+                                {company.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    />
+                    {destinationCompany ? (
+                      <>
+                        <FormField
+                          control={form.control}
+                          name="destinationProduct"
+                          label="Produto no destino"
+                          render={({ field, controlProps }) => (
+                            <ProductCombobox
+                              {...controlProps}
+                              ref={field.ref}
+                              value={field.value}
+                              onChange={(next) => {
+                                field.onChange(next);
+                                setDestinationProductTouched(true);
+                              }}
+                              onBlur={field.onBlur}
+                              companyId={destinationCompany}
+                              category={product?.category}
+                              subcategory={product?.subcategory ?? undefined}
+                              unit={product?.unit}
+                            />
+                          )}
+                        />
+                        <OwnerPicker
+                          form={form}
+                          name="destinationOwner"
+                          label="Dono no destino"
+                          optional
+                          companyId={destinationCompany}
+                        />
+                        {grain ? (
+                          <HarvestPicker
+                            form={form}
+                            name="destinationHarvest"
+                            label="Safra no destino"
+                            crop={crop}
+                            companyId={destinationCompany}
+                            suggested={false}
+                            onPicked={() => undefined}
+                          />
+                        ) : null}
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
+              </FieldSet>
+            </div>
+          </>
+        ) : null}
+        {kind && takesCost(kind, direction) && product && !grain ? (
+          <FormField
+            control={form.control}
+            name="cost"
+            label="Custo total"
+            description={COST_HELP}
+            note={
+              perUnit !== null ? (
+                <span aria-live="polite" className="tabular-nums">
+                  {`Custo por ${unitSymbol}: ${formatMoney(perUnit)}`}
+                </span>
+              ) : undefined
+            }
+            render={({ field, controlProps }) => (
+              <MoneyInput
+                {...controlProps}
+                ref={field.ref}
+                name={field.name}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
+        ) : null}
+        {(kind === "exit" || kind === "loss") && product && !grain ? (
+          <FormField
+            control={form.control}
+            name="usedInHarvest"
+            label="Usado na safra"
+            optional
+            render={({ field, controlProps }) => (
+              <HarvestSelect
+                {...controlProps}
+                aria-required={undefined}
+                ref={field.ref}
+                value={field.value}
+                onChange={(next) => {
+                  field.onChange(next);
+                  setUsedInTouched(true);
+                }}
+                onBlur={field.onBlur}
+                clearLabel="Limpar usado na safra"
+              />
+            )}
+          />
+        ) : null}
+        {kind && needsReason(kind) ? (
+          <FormField
+            control={form.control}
+            name="reason"
+            label="Motivo"
+            description="Explique em poucas palavras o que aconteceu."
+            render={({ field, controlProps }) => (
+              <Textarea {...controlProps} {...field} rows={2} maxLength={200} />
+            )}
+          />
+        ) : null}
+        {kind ? (
+          <Collapsible open={showDetails} onOpenChange={setDetailsOpen}>
+            <CollapsibleTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                className="-ml-2.5 h-auto min-h-11 flex-col items-start gap-0 py-2 md:min-h-10"
+              >
+                <span className="flex items-center gap-2">
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={cn("transition-transform", showDetails && "rotate-180")}
+                  />
+                  Mais detalhes <span className="font-normal text-muted-foreground">(opcional)</span>
+                </span>
+                <span className="pl-6 text-sm font-normal text-muted-foreground">
+                  {[
+                    "Data e hora",
+                    kind === "exit" ? "Comprador" : null,
+                    needsReason(kind) ? null : "Motivo",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="flex flex-col gap-4 pt-4">
+              <FieldSet className="gap-0">
+                <FieldLegend variant="label">Data e hora</FieldLegend>
+                <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
+                  <FormField
+                    control={form.control}
+                    name="date"
+                    label="Data"
+                    render={({ field, controlProps }) => (
+                      <DateInput
+                        {...controlProps}
+                        aria-required={undefined}
+                        ref={field.ref}
+                        name={field.name}
+                        value={field.value}
+                        onChange={(next) => {
+                          form.setValue("whenChanged", true);
+                          field.onChange(next);
+                        }}
+                        onBlur={field.onBlur}
+                      />
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="time"
+                    label="Hora"
+                    render={({ field, controlProps }) => (
+                      <Input
+                        {...controlProps}
+                        aria-required={undefined}
+                        {...field}
+                        inputMode="numeric"
+                        autoComplete="off"
+                        placeholder="00:00"
+                        className="tabular-nums"
+                        onChange={(event) => {
+                          form.setValue("whenChanged", true);
+                          field.onChange(maskTime(event.target.value));
+                        }}
+                      />
+                    )}
+                  />
+                </div>
+              </FieldSet>
+              {kind === "exit" ? (
+                <FormField
+                  control={form.control}
+                  name="counterparty"
+                  label="Comprador"
+                  optional
+                  render={({ field, controlProps }) => (
+                    <PartnerCombobox
+                      {...controlProps}
+                      aria-required={undefined}
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={(next) => field.onChange(next)}
+                      onBlur={field.onBlur}
+                      clearLabel="Limpar comprador"
+                    />
+                  )}
+                />
+              ) : null}
+              {needsReason(kind) ? null : (
+                <FormField
+                  control={form.control}
+                  name="reason"
+                  label="Motivo"
+                  optional
+                  description="Explique em poucas palavras o que aconteceu."
+                  render={({ field, controlProps }) => (
+                    <Textarea
+                      {...controlProps}
+                      aria-required={undefined}
+                      {...field}
+                      rows={2}
+                      maxLength={200}
+                    />
+                  )}
+                />
+              )}
+            </CollapsibleContent>
+          </Collapsible>
+        ) : null}
+        {kind && kindText ? (
+          <FormActions
+            submitLabel={kindText.submit}
+            pendingLabel="Registrando…"
+            onCancel={() => router.push(LIST_PATH)}
+            submitDisabled={blockers.length > 0}
+            secondaryAction={
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={blockers.length > 0}
+                onClick={submitAnother}
+              >
+                Registrar e adicionar outro
+              </Button>
+            }
+          />
+        ) : null}
+      </Form>
+    </div>
+  );
+}
+
+export function MovementFormPage() {
+  const canCreate = useCan("movement:create");
+  return canCreate ? <MovementForm /> : <ForbiddenState />;
+}

@@ -1,0 +1,135 @@
+import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
+import type { ReactElement } from "react";
+
+import type { ActiveCompany } from "@/lib/account/active-company-context";
+import type { components } from "@/lib/api/schema";
+import { aCompany } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { renderInCompany } from "@/test/render";
+
+type ProductData = components["schemas"]["ProductData"];
+type HarvestData = components["schemas"]["HarvestData"];
+type MovementData = components["schemas"]["MovementData"];
+type StockBalanceData = components["schemas"]["StockBalanceData"];
+type PartnerData = components["schemas"]["PartnerData"];
+
+export type Served = { queries: URLSearchParams[] };
+
+function meta(query: URLSearchParams, total: number) {
+  return { page: Number(query.get("page") ?? 1), per_page: Number(query.get("per_page") ?? 20), total };
+}
+
+export function serveProducts(
+  pick: (query: URLSearchParams) => ProductData[],
+  total?: number,
+): Served {
+  const served: Served = { queries: [] };
+  server.use(
+    http.get("/products", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      served.queries.push(query);
+      const rows = pick(query);
+      return response(200).json({ data: rows, meta: meta(query, total ?? rows.length) });
+    }),
+  );
+  return served;
+}
+
+export function serveHarvests(
+  pick: (query: URLSearchParams) => HarvestData[],
+  total?: number,
+): Served {
+  const served: Served = { queries: [] };
+  server.use(
+    http.get("/harvests", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      served.queries.push(query);
+      const rows = pick(query);
+      return response(200).json({ data: rows, meta: meta(query, total ?? rows.length) });
+    }),
+  );
+  return served;
+}
+
+export function serveMovements(
+  pick: (query: URLSearchParams) => MovementData[],
+  total?: number,
+): Served {
+  const served: Served = { queries: [] };
+  server.use(
+    http.get("/movements", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      served.queries.push(query);
+      const rows = pick(query);
+      return response(200).json({ data: rows, meta: meta(query, total ?? rows.length) });
+    }),
+  );
+  return served;
+}
+
+export function serveBalances(
+  pick: (query: URLSearchParams) => StockBalanceData[],
+  total?: number,
+): Served {
+  const served: Served = { queries: [] };
+  server.use(
+    http.get("/stock-balances", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      served.queries.push(query);
+      const rows = pick(query);
+      return response(200).json({ data: rows, meta: meta(query, total ?? rows.length) });
+    }),
+  );
+  return served;
+}
+
+export function servePartners(rows: PartnerData[]): Served {
+  const served: Served = { queries: [] };
+  server.use(
+    http.get("/partners", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      served.queries.push(query);
+      return response(200).json({ data: rows, meta: meta(query, rows.length) });
+    }),
+    http.get("/partners/{id}", ({ params, response }) => {
+      const partner = rows.find((row) => row.id === params.id);
+      return partner
+        ? response(200).json({ data: partner })
+        : response(404).json({
+            error: { code: "not_found", message: "Registro não encontrado.", field: null },
+          });
+    }),
+  );
+  return served;
+}
+
+export function lastQuery(served: Served): URLSearchParams {
+  const query = served.queries.at(-1);
+  if (!query) throw new Error("No request was made");
+  return query;
+}
+
+export const activeCompany = aCompany();
+
+export function renderPage(
+  ui: ReactElement,
+  {
+    membership,
+    company = activeCompany,
+    searchParams = "",
+    onUrlUpdate,
+  }: {
+    membership?: ActiveCompany["membership"];
+    company?: ActiveCompany["company"];
+    searchParams?: string;
+    onUrlUpdate?: OnUrlUpdateFunction;
+  } = {},
+) {
+  return renderInCompany(
+    <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={onUrlUpdate} hasMemory>
+      {ui}
+    </NuqsTestingAdapter>,
+    { company, ...(membership ? { membership } : {}) },
+  );
+}

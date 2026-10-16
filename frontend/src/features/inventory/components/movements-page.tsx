@@ -1,0 +1,350 @@
+"use client";
+
+import { ArrowLeftRight, X } from "lucide-react";
+import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useRef, useState } from "react";
+
+import {
+  DataTable,
+  createDataTableColumnHelper,
+} from "@/components/shared/data-table";
+import { EmptyState } from "@/components/shared/empty-state";
+import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterSelect } from "@/components/shared/filter-select";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { DateTime, EmptyValue, Quantity } from "@/components/shared/formatted-values";
+import { PageHeader } from "@/components/shared/page-header";
+import { PeriodFilter } from "@/components/shared/period-filter";
+import { Button } from "@/components/ui/button";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { focusPageHeading } from "@/lib/focus-page-heading";
+import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import type { Movement, MovementListParams } from "@/lib/records/movements";
+
+import { useMovements } from "../api/movements";
+import {
+  MOVEMENT_KINDS,
+  MOVEMENT_KIND_LABELS,
+  MOVEMENT_ORIGINS,
+  ORIGIN_LABELS,
+  movementCountText,
+} from "../lib/labels";
+import {
+  movementHarvestText,
+  movementOwnerText,
+  movementProduct,
+  movementQuantity,
+} from "../lib/movement-view";
+import { isForbidden } from "../lib/page-errors";
+import { harvestApiParams, ownerApiParams } from "../lib/stock-params";
+import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { MovementBadges } from "./movement-kind-badge";
+import { OriginText } from "./origin-text";
+import { HarvestFilter, OwnerFilter, ProductFilter } from "./stock-filters";
+import { TextLink } from "./text-link";
+
+const DESCRIPTION =
+  "Tudo o que entrou, saiu ou mudou de dono no estoque. Um movimento não é editado nem apagado: um erro se corrige com um novo movimento ou um estorno.";
+const DEFAULT_PERIOD = "30d";
+
+const movementFilters = {
+  tipo: parseAsStringLiteral(MOVEMENT_KINDS),
+  produto: parseAsString,
+  dono: parseAsString,
+  safra: parseAsString,
+  usada_na_safra: parseAsString,
+  origem: parseAsStringLiteral(MOVEMENT_ORIGINS),
+  origem_id: parseAsString,
+};
+
+const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
+
+const KIND_OPTIONS = MOVEMENT_KINDS.map((kind) => ({ value: kind, label: MOVEMENT_KIND_LABELS[kind] }));
+
+type FilterValues = {
+  period: PeriodValue;
+  tipo: (typeof MOVEMENT_KINDS)[number] | null;
+  produto: string | null;
+  dono: string | null;
+  safra: string | null;
+  usada_na_safra: string | null;
+};
+
+function MovementQuantity({ movement, companyId }: { movement: Movement; companyId: string }) {
+  const quantity = movementQuantity(movement, companyId);
+  if (!quantity) return <EmptyValue />;
+  if (!quantity.unit) return <span className="tabular-nums">{quantity.value}</span>;
+  return <Quantity value={quantity.value} unit={quantity.unit} signed={quantity.signed} />;
+}
+
+function MovementLink({ movement, companyId }: { movement: Movement; companyId: string }) {
+  return (
+    <TextLink href={`/estoque/movimentos/${movement.id}`} className="self-start">
+      {movementProduct(movement, companyId) || "Movimento"}
+    </TextLink>
+  );
+}
+
+function openPeriod(container: HTMLElement | null): void {
+  const buttons = Array.from(container?.querySelectorAll("button") ?? []);
+  const target =
+    buttons.find((button) => button.textContent?.startsWith("Período")) ??
+    buttons.find((button) => button.textContent?.startsWith("Filtros"));
+  target?.focus();
+  target?.click();
+}
+
+function MovementsList() {
+  const companyId = useActiveCompany()?.company.id ?? "";
+  const canCreate = useCan("movement:create");
+  const filtersRef = useRef<HTMLDivElement>(null);
+  const pagination = usePaginationParams();
+  const { filters, setFilters, clearFilters, activeKeys } = useListFilters(movementFilters);
+  const fromRecord = Boolean(filters.origem && filters.origem_id);
+  const [, setPeriodKeys] = useQueryStates(periodKeys);
+  const period = usePeriodParams({
+    defaultPreset: fromRecord ? "todos" : DEFAULT_PERIOD,
+    allowAll: fromRecord,
+  });
+  const [today] = useState(() => todayInBrasilia());
+  const params: MovementListParams = {
+    ...pagination.apiParams,
+    ...period.apiParams(today),
+    ...(filters.tipo ? { kind: filters.tipo } : {}),
+    ...(filters.produto ? { product_id: filters.produto } : {}),
+    ...ownerApiParams(filters.dono),
+    ...harvestApiParams(filters.safra),
+    ...(filters.usada_na_safra ? { used_in_harvest_id: filters.usada_na_safra } : {}),
+    ...(fromRecord && filters.origem && filters.origem_id
+      ? { origin: filters.origem, origin_id: filters.origem_id }
+      : {}),
+  };
+  const movements = useMovements(params);
+
+  if (isForbidden(movements.error)) return <ForbiddenState />;
+
+  const narrowed =
+    fromRecord || activeKeys.some((key) => key !== "origem" && key !== "origem_id");
+  const periodChanged = !fromRecord && period.value.preset !== DEFAULT_PERIOD;
+  const isFiltered = narrowed || periodChanged;
+  const activeCount =
+    activeKeys.filter((key) => key !== "origem" && key !== "origem_id").length +
+    (periodChanged ? 1 : 0);
+
+  const clearAll = () => {
+    clearFilters();
+    void setPeriodKeys(null);
+  };
+
+  const removeOrigin = () => {
+    setFilters({ origem: null, origem_id: null });
+    focusPageHeading();
+  };
+
+  const helper = createDataTableColumnHelper<Movement>();
+  const columns = helper.columns([
+    helper.display({
+      id: "product",
+      header: "Produto",
+      meta: { className: "whitespace-normal" },
+      cell: (info) => <MovementLink movement={info.row.original} companyId={companyId} />,
+    }),
+    helper.display({
+      id: "kind",
+      header: "Tipo",
+      cell: (info) => (
+        <span className="flex flex-col items-start gap-1">
+          <MovementBadges
+            kind={info.row.original.kind}
+            reversed={info.row.original.reversed_by_id !== null}
+          />
+          <span className="text-sm lg:hidden">
+            <OriginText movement={info.row.original} />
+          </span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "owner",
+      header: "Dono",
+      meta: { className: "whitespace-normal" },
+      cell: (info) => movementOwnerText(info.row.original, companyId),
+    }),
+    helper.display({
+      id: "harvest",
+      header: "Safra",
+      meta: { className: "whitespace-normal" },
+      cell: (info) => movementHarvestText(info.row.original, companyId) ?? <EmptyValue />,
+    }),
+    helper.display({
+      id: "origin",
+      header: "Origem",
+      meta: { className: "max-lg:hidden" },
+      cell: (info) => <OriginText movement={info.row.original} />,
+    }),
+    helper.display({
+      id: "quantity",
+      header: "Quantidade",
+      meta: { align: "right" },
+      cell: (info) => <MovementQuantity movement={info.row.original} companyId={companyId} />,
+    }),
+    helper.display({
+      id: "when",
+      header: "Quando",
+      meta: { align: "right" },
+      cell: (info) => <DateTime value={info.row.original.occurred_at} />,
+    }),
+  ]);
+
+  const total = movements.data?.meta.total;
+  const empty = isFiltered ? (
+    <FilteredEmpty
+      description="Nenhum movimento corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros."
+      onClear={clearAll}
+    />
+  ) : (
+    <EmptyState
+      icon={ArrowLeftRight}
+      title="Nenhum movimento neste período"
+      description="Cada entrada, saída, transferência, ajuste ou perda do estoque aparece aqui. Escolha um período maior para ver mais."
+      action={
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button type="button" variant="outline" onClick={() => openPeriod(filtersRef.current)}>
+            Mudar o período
+          </Button>
+          {canCreate ? (
+            <CreateLink href="/estoque/movimentos/novo">Registrar movimento</CreateLink>
+          ) : null}
+        </div>
+      }
+    />
+  );
+
+  const values: FilterValues = {
+    period: period.value,
+    tipo: filters.tipo,
+    produto: filters.produto,
+    dono: filters.dono,
+    safra: filters.safra,
+    usada_na_safra: filters.usada_na_safra,
+  };
+
+  return (
+    <div className="flex flex-col">
+      <PageHeader
+        title="Movimentos"
+        count={<ListCount text={total === undefined ? null : movementCountText(total)} />}
+        description={DESCRIPTION}
+        primaryAction={
+          canCreate ? (
+            <CreateLink href="/estoque/movimentos/novo">Registrar movimento</CreateLink>
+          ) : null
+        }
+      />
+      <div ref={filtersRef} className="mb-4 flex flex-col gap-3">
+        <FilterBar<FilterValues>
+          values={values}
+          onChange={({ period: nextPeriod, ...rest }) => {
+            setFilters(rest);
+            period.setValue(nextPeriod);
+          }}
+          renderFilters={(draft, change) => (
+            <>
+              <PeriodFilter
+                value={draft.period}
+                allowAll={fromRecord}
+                onChange={(next) => change({ period: next })}
+              />
+              <FilterSelect
+                label="Tipo"
+                allOptionLabel="Todos"
+                options={KIND_OPTIONS}
+                value={draft.tipo}
+                onChange={(next) =>
+                  change({ tipo: KIND_OPTIONS.find((option) => option.value === next)?.value ?? null })
+                }
+              />
+              <ProductFilter value={draft.produto} onChange={(produto) => change({ produto })} />
+              <OwnerFilter value={draft.dono} onChange={(dono) => change({ dono })} />
+              <HarvestFilter value={draft.safra} onChange={(safra) => change({ safra })} />
+              <HarvestFilter
+                label="Usado na safra"
+                withoutHarvest={false}
+                value={draft.usada_na_safra}
+                onChange={(usada_na_safra) => change({ usada_na_safra })}
+              />
+            </>
+          )}
+          filterCount={6}
+          activeCount={activeCount}
+          isFiltered={isFiltered}
+          onClear={clearAll}
+        />
+        {fromRecord && filters.origem ? (
+          <span className="inline-flex h-9 items-center gap-1 self-start rounded-md border pr-1 pl-3 text-sm max-md:h-11">
+            {`Origem: ${ORIGIN_LABELS[filters.origem]}`}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Remover o filtro: origem"
+              onClick={removeOrigin}
+              className="max-md:size-11"
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </span>
+        ) : null}
+      </div>
+      <DataTable<Movement>
+        caption="Movimentos de estoque"
+        columns={columns}
+        data={movements.data?.data}
+        total={total}
+        getRowId={(movement) => movement.id}
+        isPending={movements.isPending}
+        isFetching={movements.isFetching}
+        error={movements.error}
+        onRetry={() => void movements.refetch()}
+        empty={empty}
+        pagination={{
+          page: pagination.page,
+          perPage: pagination.perPage,
+          onPageChange: pagination.setPage,
+          onPerPageChange: pagination.setPerPage,
+        }}
+        mobileRow={(movement) => {
+          const harvest = movementHarvestText(movement, companyId);
+          return (
+            <div className="flex flex-col gap-1">
+              <div className="flex items-start justify-between gap-3">
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  <MovementLink movement={movement} companyId={companyId} />
+                  <MovementBadges kind={movement.kind} reversed={movement.reversed_by_id !== null} />
+                </span>
+                <span className="text-sm">
+                  <MovementQuantity movement={movement} companyId={companyId} />
+                </span>
+              </div>
+              <span className="text-sm text-muted-foreground">
+                {[movementOwnerText(movement, companyId), harvest].filter(Boolean).join(" · ")}
+              </span>
+              <span className="text-sm text-muted-foreground">
+                <DateTime value={movement.occurred_at} />
+              </span>
+              <span className="text-sm">
+                <OriginText movement={movement} />
+              </span>
+            </div>
+          );
+        }}
+      />
+    </div>
+  );
+}
+
+export function MovementsPage() {
+  const canRead = useCan("movement:read");
+  return canRead ? <MovementsList /> : <ForbiddenState />;
+}

@@ -1,0 +1,307 @@
+import { TZDate } from "@date-fns/tz";
+import { format } from "date-fns";
+import { z } from "zod";
+
+import {
+  DATE_MESSAGES,
+  QUANTITY_MESSAGES,
+  isInvalidNumber,
+  type NumberFieldValue,
+} from "@/lib/form-schemas";
+import { TIME_ZONE } from "@/lib/formatters";
+import { isGrain } from "@/lib/product-categories";
+import { isCalendarDate } from "@/lib/validators";
+
+import type { RegisterMovementBody } from "../api/movements";
+import { COMPANY_OWNER, harvestIdOf, ownerIdOf } from "../lib/stock-params";
+
+export const MANUAL_KINDS = ["entry", "exit", "transfer", "adjustment", "loss"] as const;
+export type ManualKind = (typeof MANUAL_KINDS)[number];
+
+export const TRANSFER_TYPES = ["correction", "sale", "company"] as const;
+export type TransferType = (typeof TRANSFER_TYPES)[number];
+
+export const DIRECTIONS = ["increase", "decrease"] as const;
+export type Direction = (typeof DIRECTIONS)[number];
+
+export const MOVEMENT_MESSAGES = {
+  kind: "Escolha o tipo de movimento.",
+  transferType: "Escolha o tipo de transferência.",
+  direction: "Escolha se o saldo aumenta ou diminui.",
+  product: "Escolha o produto.",
+  owner: "Escolha de quem é o estoque.",
+  harvest: "Escolha a safra ou marque Sem safra.",
+  cost: "Informe o custo. Use R$ 0,00 se não houver.",
+  sameSides: "Escolha outro dono ou outra safra para o destino.",
+  buyer: "Escolha o parceiro que comprou.",
+  destinationCompany: "Escolha a companhia de destino.",
+  destinationProduct: "Escolha o produto no destino.",
+  reason: "Informe o motivo.",
+  date: DATE_MESSAGES.invalid,
+  time: "Hora inválida. Use hh:mm.",
+  dateRequired: "Informe a data.",
+  future: "A data e a hora não podem ser no futuro.",
+};
+
+export type MovementFormInput = {
+  kind: ManualKind | null;
+  transferType: TransferType | null;
+  direction: Direction | null;
+  product: string | null;
+  productCategory: string | null;
+  owner: string;
+  harvest: string | null;
+  quantity: NumberFieldValue;
+  cost: number | null;
+  usedInHarvest: string | null;
+  destinationCompany: string | null;
+  destinationProduct: string | null;
+  destinationOwner: string | null;
+  destinationHarvest: string | null;
+  reason: string;
+  counterparty: string | null;
+  date: string;
+  time: string;
+  whenChanged: boolean;
+};
+
+export type MovementFormValues = Omit<MovementFormInput, "kind" | "product" | "quantity"> & {
+  kind: ManualKind;
+  product: string;
+  quantity: number;
+  occurredAt: string | null;
+};
+
+const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const INSTANT_FORMAT = "yyyy-MM-dd'T'HH:mm:ssxxx";
+
+export function isTime(value: string): boolean {
+  return TIME.test(value);
+}
+
+export function brasiliaInstant(date: string, time: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  const [hours, minutes] = (time === "" ? "00:00" : time).split(":").map(Number);
+  return format(new TZDate(year, month - 1, day, hours, minutes, 0, 0, TIME_ZONE), INSTANT_FORMAT);
+}
+
+export function takesCost(kind: ManualKind | null, direction: Direction | null): boolean {
+  return kind === "entry" || (kind === "adjustment" && direction === "increase");
+}
+
+export function takesOut(kind: ManualKind | null, direction: Direction | null): boolean {
+  return (
+    kind === "exit" ||
+    kind === "loss" ||
+    kind === "transfer" ||
+    (kind === "adjustment" && direction === "decrease")
+  );
+}
+
+export function needsReason(kind: ManualKind | null): boolean {
+  return kind === "adjustment" || kind === "loss";
+}
+
+type Issue = [keyof MovementFormInput, string];
+
+function quantityIssue(quantity: NumberFieldValue): string | null {
+  if (quantity === null) return QUANTITY_MESSAGES.required;
+  if (isInvalidNumber(quantity)) return quantity.invalid;
+  return quantity > 0 ? null : QUANTITY_MESSAGES.positive;
+}
+
+function whenIssues(values: MovementFormInput, now: Date): Issue[] {
+  if (!values.whenChanged) return [];
+  const date = values.date.trim();
+  const time = values.time.trim();
+  const issues: Issue[] = [];
+  if (date === "" && time !== "") issues.push(["date", MOVEMENT_MESSAGES.dateRequired]);
+  if (date !== "" && !isCalendarDate(date)) issues.push(["date", MOVEMENT_MESSAGES.date]);
+  if (time !== "" && !isTime(time)) issues.push(["time", MOVEMENT_MESSAGES.time]);
+  if (issues.length === 0 && date !== "" && new Date(brasiliaInstant(date, time)) > now) {
+    issues.push(["date", MOVEMENT_MESSAGES.future]);
+  }
+  return issues;
+}
+
+function transferIssues(values: MovementFormInput, grain: boolean): Issue[] {
+  const issues: Issue[] = [];
+  switch (values.transferType) {
+    case null:
+      issues.push(["transferType", MOVEMENT_MESSAGES.transferType]);
+      break;
+    case "correction": {
+      if (!values.destinationOwner) issues.push(["destinationOwner", MOVEMENT_MESSAGES.owner]);
+      if (grain && values.destinationHarvest === null) {
+        issues.push(["destinationHarvest", MOVEMENT_MESSAGES.harvest]);
+      }
+      const sameOwner = values.destinationOwner === values.owner;
+      const sameHarvest =
+        !grain || (values.destinationHarvest !== null && values.destinationHarvest === values.harvest);
+      if (values.destinationOwner && sameOwner && sameHarvest) {
+        issues.push(["destinationOwner", MOVEMENT_MESSAGES.sameSides]);
+      }
+      break;
+    }
+    case "sale":
+      if (!values.destinationOwner || values.destinationOwner === COMPANY_OWNER) {
+        issues.push(["destinationOwner", MOVEMENT_MESSAGES.buyer]);
+      }
+      break;
+    case "company":
+      if (values.destinationCompany === null) {
+        issues.push(["destinationCompany", MOVEMENT_MESSAGES.destinationCompany]);
+      }
+      if (values.destinationProduct === null) {
+        issues.push(["destinationProduct", MOVEMENT_MESSAGES.destinationProduct]);
+      }
+      if (grain && values.destinationHarvest === null) {
+        issues.push(["destinationHarvest", MOVEMENT_MESSAGES.harvest]);
+      }
+      break;
+  }
+  return issues;
+}
+
+export function movementIssues(values: MovementFormInput, now: Date = new Date()): Issue[] {
+  if (values.kind === null) return [["kind", MOVEMENT_MESSAGES.kind]];
+  const issues: Issue[] = [];
+  const grain = isGrain(values.productCategory);
+  const sale = values.kind === "transfer" && values.transferType === "sale";
+  if (values.kind === "adjustment" && values.direction === null) {
+    issues.push(["direction", MOVEMENT_MESSAGES.direction]);
+  }
+  if (values.product === null) issues.push(["product", MOVEMENT_MESSAGES.product]);
+  if (!sale && values.owner === "") issues.push(["owner", MOVEMENT_MESSAGES.owner]);
+  if (grain && values.harvest === null) issues.push(["harvest", MOVEMENT_MESSAGES.harvest]);
+  const quantity = quantityIssue(values.quantity);
+  if (quantity) issues.push(["quantity", quantity]);
+  const outsideGrain = values.productCategory !== null && !grain;
+  if (takesCost(values.kind, values.direction) && outsideGrain && values.cost === null) {
+    issues.push(["cost", MOVEMENT_MESSAGES.cost]);
+  }
+  if (values.kind === "transfer") issues.push(...transferIssues(values, grain));
+  if (needsReason(values.kind) && values.reason.trim() === "") {
+    issues.push(["reason", MOVEMENT_MESSAGES.reason]);
+  }
+  issues.push(...whenIssues(values, now));
+  return issues;
+}
+
+export const movementFormSchema = z
+  .object({
+    kind: z.enum(MANUAL_KINDS).nullable(),
+    transferType: z.enum(TRANSFER_TYPES).nullable(),
+    direction: z.enum(DIRECTIONS).nullable(),
+    product: z.string().nullable(),
+    productCategory: z.string().nullable(),
+    owner: z.string(),
+    harvest: z.string().nullable(),
+    quantity: z.custom<NumberFieldValue>(() => true),
+    cost: z.number().nullable(),
+    usedInHarvest: z.string().nullable(),
+    destinationCompany: z.string().nullable(),
+    destinationProduct: z.string().nullable(),
+    destinationOwner: z.string().nullable(),
+    destinationHarvest: z.string().nullable(),
+    reason: z.string(),
+    counterparty: z.string().nullable(),
+    date: z.string(),
+    time: z.string(),
+    whenChanged: z.boolean(),
+  })
+  .transform((values, context): MovementFormValues => {
+    const issues = movementIssues(values);
+    for (const [path, message] of issues) {
+      context.addIssue({ code: "custom", message, path: [path], input: values });
+    }
+    const { kind, product, quantity } = values;
+    if (issues.length > 0 || kind === null || product === null || typeof quantity !== "number") {
+      return z.NEVER;
+    }
+    const date = values.date.trim();
+    const occurredAt =
+      values.whenChanged && date !== "" ? brasiliaInstant(date, values.time.trim()) : null;
+    return { ...values, kind, product, quantity, occurredAt };
+  });
+
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]+/g;
+
+export function cleanReason(text: string): string | null {
+  const cleaned = text.replace(CONTROL_CHARACTERS, " ").replace(/ {2,}/g, " ").trim();
+  return cleaned === "" ? null : cleaned;
+}
+
+type Line = RegisterMovementBody["lines"][number];
+
+function transferLines(values: MovementFormValues, grain: boolean): Line[] {
+  const harvestOf = (harvest: string | null) => (grain ? harvestIdOf(harvest) : null);
+  const quantity = values.quantity;
+  if (values.transferType === "sale") {
+    return [
+      { product_id: values.product, owner_id: null, harvest_id: harvestOf(values.harvest), quantity },
+      {
+        product_id: values.product,
+        owner_id: ownerIdOf(values.destinationOwner ?? COMPANY_OWNER),
+        harvest_id: harvestOf(values.harvest),
+        quantity,
+      },
+    ];
+  }
+  const origin: Line = {
+    product_id: values.product,
+    owner_id: ownerIdOf(values.owner),
+    harvest_id: harvestOf(values.harvest),
+    quantity,
+  };
+  if (values.transferType === "company") {
+    return [
+      origin,
+      {
+        company_id: values.destinationCompany,
+        product_id: values.destinationProduct ?? values.product,
+        owner_id: ownerIdOf(values.destinationOwner ?? COMPANY_OWNER),
+        harvest_id: harvestOf(values.destinationHarvest),
+        quantity,
+      },
+    ];
+  }
+  return [
+    origin,
+    {
+      product_id: values.product,
+      owner_id: ownerIdOf(values.destinationOwner ?? COMPANY_OWNER),
+      harvest_id: harvestOf(values.destinationHarvest),
+      quantity,
+    },
+  ];
+}
+
+export function movementBody(values: MovementFormValues): RegisterMovementBody {
+  const grain = isGrain(values.productCategory);
+  const body: RegisterMovementBody = { kind: values.kind, lines: [] };
+  const reason = cleanReason(values.reason);
+  if (reason) body.reason = reason;
+  if (values.occurredAt) body.occurred_at = values.occurredAt;
+  if (values.kind === "transfer") {
+    body.lines = transferLines(values, grain);
+    if (values.transferType === "correction" || values.transferType === "sale") {
+      body.transfer_purpose = values.transferType;
+    }
+    return body;
+  }
+  const line: Line = {
+    product_id: values.product,
+    owner_id: ownerIdOf(values.owner),
+    harvest_id: grain ? harvestIdOf(values.harvest) : null,
+    quantity: values.quantity,
+  };
+  if (takesCost(values.kind, values.direction) && !grain) line.cost = values.cost ?? 0;
+  body.lines = [line];
+  if (values.kind === "adjustment" && values.direction) body.direction = values.direction;
+  if (values.kind === "exit" && values.counterparty) body.counterparty_id = values.counterparty;
+  if ((values.kind === "exit" || values.kind === "loss") && !grain && values.usedInHarvest) {
+    body.used_in_harvest_id = values.usedInHarvest;
+  }
+  return body;
+}
