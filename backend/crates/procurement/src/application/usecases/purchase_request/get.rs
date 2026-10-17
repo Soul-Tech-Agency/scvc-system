@@ -88,6 +88,7 @@ mod tests {
         let kit = Kit::new();
         let other = Kit::new();
         let request = other.waiting();
+        kit.adopt(&other);
 
         let result = usecase(&kit)
             .handle(&kit.owner(), GetPurchaseRequestRequest { id: request.id() })

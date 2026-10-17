@@ -188,4 +188,142 @@ mod tests {
             Err(UseCaseError::Forbidden("purchase_approval:create"))
         ));
     }
+
+    #[tokio::test]
+    async fn a_request_of_another_company_is_not_found() {
+        let kit = Kit::new();
+        let other = Kit::new();
+        let (foreign, _) = other.awaiting(None);
+        kit.adopt(&other);
+
+        let result = usecase(&kit)
+            .handle(&kit.owner(), reject(foreign.id(), None))
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::NotFound("purchase_request"))
+        ));
+        assert_eq!(
+            kit.stored(foreign.id()).status(),
+            PurchaseRequestStatus::AwaitingApproval
+        );
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_stale_version_is_a_conflict() {
+        let kit = Kit::new();
+        let (stored, _) = kit.awaiting(None);
+
+        let result = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                RejectPurchaseRequestRequest {
+                    version: Some(stored.version() + 1),
+                    ..reject(stored.id(), None)
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Conflict(_)
+            ))
+        ));
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn rejecting_ones_own_choice_tells_nobody() {
+        let kit = Kit::new();
+        let (stored, _) = kit.awaiting(Some(kit.owner_id));
+
+        let rejected = usecase(&kit)
+            .handle(&kit.owner(), reject(stored.id(), Some("Mudei de ideia")))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(rejected.status(), PurchaseRequestStatus::Rejected);
+        assert!(kit.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_choice_without_a_user_tells_nobody() {
+        let kit = Kit::new();
+        let (stored, _) = kit.awaiting(None);
+
+        usecase(&kit)
+            .handle(&kit.owner(), reject(stored.id(), None))
+            .await
+            .unwrap();
+
+        assert!(kit.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_rejected_request_is_rejected_only_once() {
+        let kit = Kit::new();
+        let (stored, _) = kit.awaiting(None);
+        usecase(&kit)
+            .handle(&kit.owner(), reject(stored.id(), None))
+            .await
+            .unwrap();
+
+        let again = usecase(&kit)
+            .handle(&kit.owner(), reject(stored.id(), None))
+            .await;
+
+        assert!(matches!(
+            again,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "purchase_request_not_awaiting_approval",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_note_above_the_limit_is_invalid() {
+        let kit = Kit::new();
+        let (stored, _) = kit.awaiting(None);
+
+        let result = usecase(&kit)
+            .handle(&kit.owner(), reject(stored.id(), Some(&"a".repeat(201))))
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "note",
+                ..
+            }))
+        ));
+        assert!(kit.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn without_the_company_name_the_decision_is_saved_and_nobody_is_told() {
+        let kit = Kit::new();
+        let (stored, _) = kit.awaiting(Some(Uuid::now_v7()));
+        let ports = Ports {
+            companies: std::sync::Arc::new(
+                crate::application::ports::fakes::company_directory::FakeCompanyDirectory::default(
+                ),
+            ),
+            ..kit.ports.clone()
+        };
+
+        let rejected = RejectPurchaseRequestUseCase::new(kit.repositories.clone(), ports)
+            .handle(&kit.owner(), reject(stored.id(), None))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(rejected.status(), PurchaseRequestStatus::Rejected);
+        assert!(kit.store.events().is_empty());
+    }
 }

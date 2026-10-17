@@ -215,6 +215,7 @@ mod tests {
         let kit = Kit::new();
         let other = Kit::new();
         let (stored, _) = other.bought();
+        kit.adopt(&other);
 
         let response = usecase(&kit)
             .handle(
@@ -225,8 +226,9 @@ mod tests {
             .unwrap();
 
         assert!(response.data.is_none());
-        assert!(other.stored(stored.id()).expense().is_none());
+        assert!(kit.stored(stored.id()).expense().is_none());
         assert_eq!(kit.store.state().inbox.len(), 1);
+        assert!(kit.store.actions().is_empty());
     }
 
     #[tokio::test]

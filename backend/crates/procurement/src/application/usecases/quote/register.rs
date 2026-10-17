@@ -192,4 +192,174 @@ mod tests {
             Err(UseCaseError::Forbidden("quote:create"))
         ));
     }
+
+    #[tokio::test]
+    async fn a_request_of_another_company_is_not_found() {
+        let kit = Kit::new();
+        let other = Kit::new();
+        let foreign = other.waiting();
+        kit.adopt(&other);
+
+        let result = usecase(&kit)
+            .handle(&kit.owner(), quote(foreign.id(), "Loja A", 1_000, 0))
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::NotFound("purchase_request"))
+        ));
+        assert!(kit.stored(foreign.id()).quotes().is_empty());
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_stale_version_is_a_conflict() {
+        let kit = Kit::new();
+        let stored = kit.waiting();
+
+        let result = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                RegisterQuoteRequest {
+                    version: Some(stored.version() + 1),
+                    ..quote(stored.id(), "Loja A", 1_000, 0)
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Conflict(_)
+            ))
+        ));
+        assert!(kit.stored(stored.id()).quotes().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_store_the_prices_and_the_negative_price_are_validated_on_their_field() {
+        let kit = Kit::new();
+        let stored = kit.waiting();
+        let cases = [
+            (quote(stored.id(), " ", 1_000, 0), "store_name"),
+            (quote(stored.id(), "Loja A", -1, 0), "product_unit_price"),
+            (
+                quote(stored.id(), "Loja A", 1_000, -1),
+                "service_unit_price",
+            ),
+            (quote(stored.id(), "Loja A", 0, 0), "product_unit_price"),
+        ];
+
+        for (request, field) in cases {
+            let result = usecase(&kit).handle(&kit.owner(), request).await;
+
+            assert!(
+                matches!(
+                    result,
+                    Err(UseCaseError::Domain(DomainError::Invalid { field: found, .. })) if found == field
+                ),
+                "{field}"
+            );
+        }
+        assert!(kit.stored(stored.id()).quotes().is_empty());
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_labor_only_quote_is_accepted() {
+        let kit = Kit::new();
+        let stored = kit.waiting();
+
+        let quoted = usecase(&kit)
+            .handle(&kit.owner(), quote(stored.id(), "Oficina do Zé", 0, 15_000))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(quoted.total_of(&quoted.quotes()[0]), 150_000);
+    }
+
+    #[tokio::test]
+    async fn a_rejected_request_takes_a_quote_and_stays_rejected() {
+        let kit = Kit::new();
+        let (mut stored, [_, _, c]) = kit.quoted_request();
+        stored
+            .choose(
+                &crate::application::usecases::fixtures::pick(c, Some("Entrega")),
+                true,
+                None,
+                chrono::Utc::now(),
+            )
+            .unwrap();
+        stored
+            .reject(None, kit.owner_id, chrono::Utc::now())
+            .unwrap();
+        kit.seed(&stored);
+
+        let quoted = usecase(&kit)
+            .handle(&kit.owner(), quote(stored.id(), "Loja D", 3_000, 0))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(quoted.status(), PurchaseRequestStatus::Rejected);
+        assert_eq!(quoted.quotes().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_bought_and_a_canceled_request_take_no_quote() {
+        let kit = Kit::new();
+        let (bought, _) = kit.bought();
+        let mut canceled = kit.new_request(30, "Areia");
+        canceled
+            .cancel(Some("Não precisa mais"), chrono::Utc::now())
+            .unwrap();
+        kit.seed(&canceled);
+
+        let on_bought = usecase(&kit)
+            .handle(&kit.owner(), quote(bought.id(), "Loja D", 1_000, 0))
+            .await;
+        let on_canceled = usecase(&kit)
+            .handle(&kit.owner(), quote(canceled.id(), "Loja D", 1_000, 0))
+            .await;
+
+        assert!(matches!(
+            on_bought,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "purchase_request_bought",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            on_canceled,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "purchase_request_canceled",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_quote_is_audited_with_the_request_before_and_after_and_publishes_no_event() {
+        let kit = Kit::new();
+        let stored = kit.waiting();
+
+        usecase(&kit)
+            .handle(
+                &kit.owner(),
+                quote(stored.id(), "Casa do Construtor", 3_800, 500),
+            )
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_eq!(action.before.as_ref().unwrap()["status"], "waiting");
+        assert_eq!(action.after.as_ref().unwrap()["status"], "quoting");
+        assert_eq!(
+            action.after.as_ref().unwrap()["quotes"][0]["store_name"],
+            "Casa do Construtor"
+        );
+        assert!(action.subject_ids.is_empty());
+        assert!(kit.store.events().is_empty());
+    }
 }

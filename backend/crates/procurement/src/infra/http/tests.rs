@@ -1376,3 +1376,333 @@ async fn a_caller_without_a_company_is_not_served(pool: PgPool) {
 
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
+
+#[sqlx::test(migrations = false)]
+async fn null_clears_the_product_and_the_notes_and_an_absent_field_keeps_them(pool: PgPool) {
+    let api = api(&pool).await;
+    let (_, created) = api
+        .owner_call(
+            Method::POST,
+            "/purchase-requests",
+            Some(json!({
+                "item": "Óleo 15W40",
+                "product_id": api.oil,
+                "quantity": "2",
+                "unit": "gallon",
+                "requested_by": "Zé",
+                "notes": "Urgente",
+            })),
+        )
+        .await;
+    let id = created["data"]["id"].as_str().unwrap();
+    let uri = format!("/purchase-requests/{id}");
+
+    let untouched = api
+        .ok(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "requested_by": "Maria" })),
+        )
+        .await;
+    let cleared = api
+        .ok(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "product_id": null, "notes": null })),
+        )
+        .await;
+
+    assert_eq!(untouched["product_id"], json!(api.oil));
+    assert_eq!(untouched["product_name"], "Óleo 15W40");
+    assert_eq!(untouched["notes"], "Urgente");
+    assert_eq!(cleared["product_id"], Value::Null);
+    assert_eq!(cleared["product_name"], Value::Null);
+    assert_eq!(cleared["notes"], Value::Null);
+    assert_eq!(cleared["item"], "Óleo 15W40");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_list_answers_invalid_for_a_bad_status_or_page(pool: PgPool) {
+    let api = api(&pool).await;
+    api.register("Areia").await;
+
+    for (query, field) in [
+        ("status=shipped", "status"),
+        ("status=waiting,shipped", "status"),
+        ("page=0", "page"),
+        ("per_page=0", "per_page"),
+        ("per_page=101", "per_page"),
+    ] {
+        let (status, body) = api
+            .owner_call(Method::GET, &format!("/purchase-requests?{query}"), None)
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+        assert_eq!(error(&body), ("invalid", Some(field)), "{query}");
+    }
+    let (status, body) = api
+        .owner_call(Method::GET, "/purchase-requests?per_page=100", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["meta"]["per_page"], 100);
+}
+
+#[sqlx::test(migrations = false)]
+async fn another_company_finds_nothing_to_change_on_any_route(pool: PgPool) {
+    let api = api(&pool).await;
+    let (id, [a, b, _]) = api.quoted().await;
+    let stranger = Actor::user(None, Uuid::now_v7(), Uuid::now_v7(), true, BTreeSet::new());
+    let routes = [
+        (Method::GET, format!("/purchase-requests/{id}"), None),
+        (
+            Method::PATCH,
+            format!("/purchase-requests/{id}"),
+            Some(json!({ "notes": "x" })),
+        ),
+        (
+            Method::POST,
+            format!("/purchase-requests/{id}/quotes"),
+            Some(
+                json!({ "store_name": "Loja Z", "product_unit_price": 1, "service_unit_price": 0 }),
+            ),
+        ),
+        (
+            Method::PATCH,
+            format!("/purchase-requests/{id}/quotes/{a}"),
+            Some(json!({ "product_unit_price": 1 })),
+        ),
+        (
+            Method::DELETE,
+            format!("/purchase-requests/{id}/quotes/{a}"),
+            None,
+        ),
+        (
+            Method::POST,
+            format!("/purchase-requests/{id}/choose"),
+            Some(json!({ "quote_id": b })),
+        ),
+        (
+            Method::POST,
+            format!("/purchase-requests/{id}/undo-choice"),
+            None,
+        ),
+        (
+            Method::POST,
+            format!("/purchase-requests/{id}/approve"),
+            None,
+        ),
+        (
+            Method::POST,
+            format!("/purchase-requests/{id}/reject"),
+            None,
+        ),
+        (
+            Method::POST,
+            format!("/purchase-requests/{id}/buy"),
+            Some(json!({ "quote_id": b, "bought_by": "Marquinho" })),
+        ),
+        (
+            Method::POST,
+            format!("/purchase-requests/{id}/undo-buy"),
+            None,
+        ),
+        (
+            Method::POST,
+            format!("/purchase-requests/{id}/cancel"),
+            Some(json!({ "reason": "x" })),
+        ),
+    ];
+
+    for (method, uri, body) in routes {
+        let (status, answer) = api
+            .as_actor(stranger.clone(), method.clone(), &uri, body)
+            .await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}: {answer}");
+        assert_eq!(error(&answer), ("not_found", None), "{method} {uri}");
+    }
+    let untouched = api
+        .ok(Method::GET, &format!("/purchase-requests/{id}"), None)
+        .await;
+    assert_eq!(untouched["status"], "quoting");
+    assert_eq!(untouched["version"], 3);
+    assert_eq!(untouched["quotes"].as_array().unwrap().len(), 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_approval_setting_is_kept_per_company(pool: PgPool) {
+    let api = api(&pool).await;
+    let stranger = Actor::user(None, Uuid::now_v7(), Uuid::now_v7(), true, BTreeSet::new());
+
+    let (status, changed) = api
+        .as_actor(
+            stranger.clone(),
+            Method::PATCH,
+            "/procurement/settings",
+            Some(json!({ "approval_required": true })),
+        )
+        .await;
+    let ours = api.ok(Method::GET, "/procurement/settings", None).await;
+    let (_, theirs) = api
+        .as_actor(stranger, Method::GET, "/procurement/settings", None)
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(changed["data"]["approval_required"], true);
+    assert_eq!(ours["approval_required"], false);
+    assert_eq!(theirs["data"]["approval_required"], true);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_quote_patch_with_an_unknown_field_is_a_bad_request_and_a_stale_delete_is_a_conflict(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let (id, [a, _, _]) = api.quoted().await;
+
+    let (patch_status, patch) = api
+        .owner_call(
+            Method::PATCH,
+            &format!("/purchase-requests/{id}/quotes/{a}"),
+            Some(json!({ "total": 1 })),
+        )
+        .await;
+    let (delete_status, delete) = api
+        .owner_call(
+            Method::DELETE,
+            &format!("/purchase-requests/{id}/quotes/{a}?version=0"),
+            None,
+        )
+        .await;
+    let (register_status, register) = api
+        .owner_call(
+            Method::POST,
+            &format!("/purchase-requests/{id}/quotes"),
+            Some(json!({
+                "version": 0,
+                "store_name": "Loja D",
+                "product_unit_price": 1,
+                "service_unit_price": 0,
+            })),
+        )
+        .await;
+
+    assert_eq!(patch_status, StatusCode::BAD_REQUEST);
+    assert_eq!(error(&patch), ("bad_request", None));
+    assert_eq!(delete_status, StatusCode::CONFLICT);
+    assert_eq!(error(&delete), ("conflict", None));
+    assert_eq!(register_status, StatusCode::CONFLICT);
+    assert_eq!(error(&register), ("conflict", None));
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_action_answers_the_whole_request_and_bumps_its_version(pool: PgPool) {
+    let api = api(&pool).await;
+    api.require_approval().await;
+    let (id, [_, b, _]) = api.quoted().await;
+    let base = format!("/purchase-requests/{id}");
+
+    let chosen = api
+        .ok(
+            Method::POST,
+            &format!("{base}/choose"),
+            Some(json!({ "quote_id": b, "version": 3 })),
+        )
+        .await;
+    let undone = api
+        .ok(
+            Method::POST,
+            &format!("{base}/undo-choice"),
+            Some(json!({ "version": 4 })),
+        )
+        .await;
+    let rechosen = api
+        .ok(
+            Method::POST,
+            &format!("{base}/choose"),
+            Some(json!({ "quote_id": b })),
+        )
+        .await;
+    let approved = api
+        .ok(
+            Method::POST,
+            &format!("{base}/approve"),
+            Some(json!({ "version": 6, "note": "Pode comprar" })),
+        )
+        .await;
+    let bought = api
+        .ok(
+            Method::POST,
+            &format!("{base}/buy"),
+            Some(json!({ "bought_by": "Marquinho", "version": 7 })),
+        )
+        .await;
+    let back = api
+        .ok(
+            Method::POST,
+            &format!("{base}/undo-buy"),
+            Some(json!({ "version": 8 })),
+        )
+        .await;
+
+    assert_eq!(chosen["version"], 4);
+    assert_eq!(undone["version"], 5);
+    assert_eq!(rechosen["version"], 6);
+    assert_eq!(approved["version"], 7);
+    assert_eq!(approved["approval"]["note"], "Pode comprar");
+    assert_eq!(bought["version"], 8);
+    assert_eq!(back["version"], 9);
+    assert_eq!(back["status"], "approved");
+    for request in [&chosen, &undone, &rechosen, &approved, &bought, &back] {
+        assert_eq!(request["quotes"].as_array().unwrap().len(), 3);
+        assert_eq!(request["id"], id.as_str());
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_operation_documents_the_responses_it_can_give(pool: PgPool) {
+    migrate(&pool).await;
+    let document = ApiDoc::openapi();
+
+    for (path, item) in &document.paths.paths {
+        let operations = [
+            ("get", &item.get),
+            ("post", &item.post),
+            ("patch", &item.patch),
+            ("delete", &item.delete),
+        ];
+        for (method, operation) in operations {
+            let Some(operation) = operation else { continue };
+            let name = format!("{method} {path}");
+            let statuses: Vec<&str> = operation
+                .responses
+                .responses
+                .keys()
+                .map(String::as_str)
+                .collect();
+            let is_read = method == "get";
+
+            assert!(operation.operation_id.is_some(), "{name}");
+            assert_eq!(
+                operation.tags.as_deref(),
+                Some(&["procurement".to_string()][..]),
+                "{name}"
+            );
+            assert!(operation.security.is_some(), "{name}");
+            for status in ["400", "401", "403", "500"] {
+                assert!(statuses.contains(&status), "{name} lacks {status}");
+            }
+            assert!(
+                statuses.contains(&"200") || statuses.contains(&"201"),
+                "{name} lacks its success"
+            );
+            if path.contains("{id}") {
+                assert!(statuses.contains(&"404"), "{name} lacks 404");
+            }
+            if !is_read && path.contains("{id}") {
+                assert!(statuses.contains(&"409"), "{name} lacks 409");
+                assert!(statuses.contains(&"422"), "{name} lacks 422");
+            }
+        }
+    }
+}

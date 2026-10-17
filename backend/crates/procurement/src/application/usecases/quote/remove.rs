@@ -169,4 +169,119 @@ mod tests {
             Err(UseCaseError::Forbidden("quote:delete"))
         ));
     }
+
+    #[tokio::test]
+    async fn a_request_of_another_company_is_not_found() {
+        let kit = Kit::new();
+        let other = Kit::new();
+        let (foreign, [a, _, _]) = other.quoted();
+        kit.adopt(&other);
+
+        let result = usecase(&kit)
+            .handle(&kit.owner(), remove(foreign.id(), a))
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::NotFound("purchase_request"))
+        ));
+        assert_eq!(kit.stored(foreign.id()).quotes().len(), 3);
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_stale_version_is_a_conflict() {
+        let kit = Kit::new();
+        let (stored, [a, _, _]) = kit.quoted();
+
+        let result = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                RemoveQuoteRequest {
+                    version: Some(stored.version() + 1),
+                    ..remove(stored.id(), a)
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Conflict(_)
+            ))
+        ));
+        assert_eq!(kit.stored(stored.id()).quotes().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn removing_one_of_three_quotes_keeps_the_request_quoting() {
+        let kit = Kit::new();
+        let (stored, [a, _, _]) = kit.quoted();
+
+        let removed = usecase(&kit)
+            .handle(&kit.owner(), remove(stored.id(), a))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(removed.status(), PurchaseRequestStatus::Quoting);
+        assert_eq!(removed.quotes().len(), 2);
+        assert!(removed.quote(a).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_chosen_request_keeps_its_quotes() {
+        let kit = Kit::new();
+        let (stored, [a, _, _]) = kit.awaiting(None);
+
+        let result = usecase(&kit)
+            .handle(&kit.owner(), remove(stored.id(), a))
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "purchase_request_choice_made",
+                ..
+            }))
+        ));
+        assert_eq!(kit.stored(stored.id()).quotes().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_removed_quote_stays_in_the_audit_record() {
+        let kit = Kit::new();
+        let (stored, [a, _, _]) = kit.quoted();
+
+        usecase(&kit)
+            .handle(&kit.owner(), remove(stored.id(), a))
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_eq!(action.action, "procurement.quote.remove");
+        assert_eq!(action.entity, "quote");
+        assert_eq!(action.entity_id, a);
+        assert_eq!(
+            action.before.as_ref().unwrap()["quotes"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(
+            action.after.as_ref().unwrap()["quotes"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(
+            action
+                .personal_fields
+                .contains(&"/quotes/0/store_name".to_string())
+        );
+        assert!(action.subject_ids.is_empty());
+        assert!(kit.store.events().is_empty());
+    }
 }

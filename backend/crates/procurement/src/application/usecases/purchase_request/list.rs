@@ -301,11 +301,14 @@ mod tests {
         let kit = Kit::new();
         let other = Kit::new();
         other.waiting();
+        kit.adopt(&other);
+        let own = kit.waiting();
 
         let response = usecase(&kit).handle(&kit.owner(), request()).await.unwrap();
 
-        assert!(response.data.is_empty());
-        assert_eq!(response.meta.total, 0);
+        assert_eq!(response.data.len(), 1);
+        assert_eq!(response.data[0].id(), own.id());
+        assert_eq!(response.meta.total, 1);
     }
 
     #[tokio::test]
@@ -357,5 +360,142 @@ mod tests {
             result,
             Err(UseCaseError::Forbidden("purchase_request:read"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_page_and_its_size_are_bounded() {
+        let kit = Kit::new();
+
+        for (page, per_page, field) in [
+            (Some(0), None, "page"),
+            (None, Some(0), "per_page"),
+            (None, Some(101), "per_page"),
+        ] {
+            let result = usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    ListPurchaseRequestsRequest {
+                        page,
+                        per_page,
+                        ..request()
+                    },
+                )
+                .await;
+
+            assert!(
+                matches!(
+                    result,
+                    Err(UseCaseError::Domain(DomainError::Invalid { field: found, .. })) if found == field
+                ),
+                "{field}"
+            );
+        }
+        let largest = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                ListPurchaseRequestsRequest {
+                    per_page: Some(100),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(largest.meta.per_page, 100);
+        assert_eq!(largest.meta.page, 1);
+    }
+
+    #[tokio::test]
+    async fn the_pages_follow_the_order_and_report_the_total() {
+        let kit = Kit::new();
+        for sequence in 1..=5 {
+            seed(&kit, sequence, |_| {});
+        }
+
+        let mut pages = Vec::new();
+        for page in 1..=3 {
+            let response = usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    ListPurchaseRequestsRequest {
+                        page: Some(page),
+                        per_page: Some(2),
+                        ..request()
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.meta.total, 5);
+            pages.push(
+                response
+                    .data
+                    .iter()
+                    .map(|request| request.number().sequence())
+                    .collect::<Vec<_>>(),
+            );
+        }
+
+        assert_eq!(pages, [vec![5, 4], vec![3, 2], vec![1]]);
+    }
+
+    #[tokio::test]
+    async fn the_newest_year_comes_first_whatever_the_sequence() {
+        let kit = Kit::new();
+        let mut last_year = kit.new_request(999, "Prego");
+        last_year.renumber(RequestNumber::new(year() - 1, 999).unwrap());
+        kit.seed(&last_year);
+        seed(&kit, 1, |_| {});
+
+        let listed = numbers(&kit, request()).await;
+
+        assert_eq!(
+            listed,
+            [format!("001/{}", year()), format!("999/{}", year() - 1)]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_reader_without_quote_read_lists_without_prices() {
+        let kit = Kit::new();
+        kit.bought();
+
+        let hidden = usecase(&kit)
+            .handle(&kit.member(&["purchase_request:read"]), request())
+            .await
+            .unwrap();
+        let shown = usecase(&kit)
+            .handle(
+                &kit.member(&["purchase_request:read", "quote:read"]),
+                request(),
+            )
+            .await
+            .unwrap();
+
+        assert!(!hidden.labels.shows_prices());
+        assert!(shown.labels.shows_prices());
+    }
+
+    #[tokio::test]
+    async fn the_period_includes_both_ends() {
+        let kit = Kit::new();
+        for (sequence, days_ago) in [(1, 3), (2, 2), (3, 1), (4, 0)] {
+            seed(&kit, sequence, |data| {
+                data.requested_on = Some(today() - Duration::days(days_ago));
+            });
+        }
+
+        let found = numbers(
+            &kit,
+            ListPurchaseRequestsRequest {
+                from: Some(today() - Duration::days(2)),
+                to: Some(today() - Duration::days(1)),
+                ..request()
+            },
+        )
+        .await;
+
+        assert_eq!(
+            found,
+            [format!("003/{}", year()), format!("002/{}", year())]
+        );
     }
 }

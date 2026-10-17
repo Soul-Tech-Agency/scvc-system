@@ -121,6 +121,7 @@ impl ChoosePurchaseRequestUseCase {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
     use shared_kernel::DomainError;
     use shared_kernel::events::{Event, PurchaseApprovalRequested};
 
@@ -327,5 +328,269 @@ mod tests {
             result,
             Err(UseCaseError::Forbidden("quote:update"))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_request_of_another_company_is_not_found() {
+        let kit = Kit::new();
+        kit.require_approval();
+        let other = Kit::new();
+        let (foreign, [_, b, _]) = other.quoted();
+        kit.adopt(&other);
+
+        let result = usecase(&kit)
+            .handle(&kit.owner(), quote(foreign.id(), b, None))
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::NotFound("purchase_request"))
+        ));
+        assert_eq!(
+            kit.stored(foreign.id()).status(),
+            PurchaseRequestStatus::Quoting
+        );
+        assert!(kit.store.actions().is_empty());
+        assert!(kit.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_stale_version_is_a_conflict() {
+        let kit = Kit::new();
+        kit.require_approval();
+        let (stored, [_, b, _]) = kit.quoted();
+
+        let result = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                ChoosePurchaseRequestRequest {
+                    version: Some(stored.version() + 1),
+                    ..quote(stored.id(), b, None)
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Conflict(_)
+            ))
+        ));
+        assert_eq!(
+            kit.stored(stored.id()).status(),
+            PurchaseRequestStatus::Quoting
+        );
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_store_already_chosen_is_not_chosen_again() {
+        let kit = Kit::new();
+        kit.require_approval();
+        let (stored, [_, b, _]) = kit.awaiting(None);
+
+        let result = usecase(&kit)
+            .handle(&kit.owner(), quote(stored.id(), b, None))
+            .await;
+
+        assert_eq!(rule_code(result), "purchase_request_choice_made");
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_dearer_quote_needs_a_reason_and_a_single_quote_does_not() {
+        let kit = Kit::new();
+        kit.require_approval();
+        let (dearer, [_, _, c]) = kit.quoted();
+        let mut single = kit.new_request(20, "Areia");
+        let only =
+            crate::enterprise::entities::quote::Quote::new(Some("Loja A"), 500, 0, Utc::now())
+                .unwrap();
+        let only_id = only.id();
+        single.add_quote(only).unwrap();
+        kit.seed(&single);
+
+        let without = usecase(&kit)
+            .handle(&kit.owner(), quote(dearer.id(), c, None))
+            .await;
+        let alone = usecase(&kit)
+            .handle(&kit.owner(), quote(single.id(), only_id, None))
+            .await
+            .unwrap()
+            .data;
+
+        assert!(matches!(
+            without,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "reason",
+                ..
+            }))
+        ));
+        assert_eq!(alone.status(), PurchaseRequestStatus::AwaitingApproval);
+        assert_eq!(alone.choice().unwrap().reason(), None);
+    }
+
+    #[tokio::test]
+    async fn a_typed_store_needs_its_name_and_a_value_above_zero() {
+        let kit = Kit::new();
+        kit.require_approval();
+        let stored = kit.waiting();
+
+        let no_store = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                ChoosePurchaseRequestRequest {
+                    store_name: None,
+                    ..typed(stored.id())
+                },
+            )
+            .await;
+        let no_amount = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                ChoosePurchaseRequestRequest {
+                    amount: Some(0),
+                    ..typed(stored.id())
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            no_store,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "store_name",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            no_amount,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "amount",
+                ..
+            }))
+        ));
+        assert_eq!(
+            kit.stored(stored.id()).status(),
+            PurchaseRequestStatus::Waiting
+        );
+    }
+
+    #[tokio::test]
+    async fn a_store_typed_beside_a_quote_is_ignored_and_the_quote_is_copied() {
+        let kit = Kit::new();
+        kit.require_approval();
+        let (stored, [_, b, _]) = kit.quoted();
+
+        let chosen = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                ChoosePurchaseRequestRequest {
+                    store_name: Some("Loja Z".to_string()),
+                    amount: Some(1),
+                    ..quote(stored.id(), b, None)
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let choice = chosen.choice().unwrap();
+        assert_eq!(choice.store_name(), "Loja B");
+        assert_eq!(choice.amount(), 41_000);
+        assert_eq!(choice.quote_id(), Some(b));
+    }
+
+    #[tokio::test]
+    async fn the_choice_is_audited_with_its_before_and_after() {
+        let kit = Kit::new();
+        kit.require_approval();
+        let (stored, [_, _, c]) = kit.quoted();
+
+        usecase(&kit)
+            .handle(
+                &kit.owner(),
+                quote(stored.id(), c, Some("Entrega no mesmo dia")),
+            )
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_eq!(action.action, "procurement.purchase_request.choose");
+        assert_eq!(action.entity, "purchase_request");
+        assert_eq!(action.entity_id, stored.id());
+        assert_eq!(action.before.as_ref().unwrap()["status"], "quoting");
+        assert_eq!(action.before.as_ref().unwrap()["choice"], Value::Null);
+        assert_eq!(
+            action.after.as_ref().unwrap()["status"],
+            "awaiting_approval"
+        );
+        assert_eq!(
+            action.after.as_ref().unwrap()["choice"]["store_name"],
+            "Loja C"
+        );
+        assert_eq!(action.after.as_ref().unwrap()["choice"]["amount"], 44_500);
+        assert!(
+            action
+                .personal_fields
+                .contains(&"/choice/reason".to_string())
+        );
+        assert!(
+            action
+                .personal_fields
+                .contains(&"/choice/store_name".to_string())
+        );
+        assert!(action.subject_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn without_the_company_name_the_choice_is_saved_and_nobody_is_told() {
+        let kit = Kit::new();
+        kit.require_approval();
+        kit.members.approver(kit.company_id, kit.owner_id);
+        let (stored, [_, b, _]) = kit.quoted();
+        let ports = Ports {
+            companies: std::sync::Arc::new(
+                crate::application::ports::fakes::company_directory::FakeCompanyDirectory::default(
+                ),
+            ),
+            ..kit.ports.clone()
+        };
+
+        let chosen = ChoosePurchaseRequestUseCase::new(kit.repositories.clone(), ports)
+            .handle(&kit.member(&["quote:update"]), quote(stored.id(), b, None))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(chosen.status(), PurchaseRequestStatus::AwaitingApproval);
+        assert!(kit.store.events().is_empty());
+        assert_eq!(kit.store.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_caller_without_a_user_chooses_and_tells_every_approver() {
+        let kit = Kit::new();
+        kit.require_approval();
+        let (marco, marquinho) = (kit.owner_id, Uuid::now_v7());
+        kit.members.approver(kit.company_id, marco);
+        kit.members.approver(kit.company_id, marquinho);
+        let (stored, [_, b, _]) = kit.quoted();
+
+        let chosen = usecase(&kit)
+            .handle(
+                &kit.integration(&["quote:update"]),
+                quote(stored.id(), b, None),
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(chosen.choice().unwrap().chosen_by(), None);
+        let notice: PurchaseApprovalRequested = kit.store.events()[0].decode().unwrap();
+        let mut expected = vec![marco, marquinho];
+        expected.sort();
+        assert_eq!(notice.recipient_ids, expected);
+        assert_eq!(notice.chosen_by, None);
+        assert_eq!(notice.lowest, Some(true));
     }
 }

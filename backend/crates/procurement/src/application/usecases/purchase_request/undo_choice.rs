@@ -148,4 +148,96 @@ mod tests {
             Err(UseCaseError::Forbidden("quote:update"))
         ));
     }
+
+    #[tokio::test]
+    async fn a_request_of_another_company_is_not_found() {
+        let kit = Kit::new();
+        let other = Kit::new();
+        let (foreign, _) = other.awaiting(None);
+        kit.adopt(&other);
+
+        let result = usecase(&kit).handle(&kit.owner(), undo(foreign.id())).await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::NotFound("purchase_request"))
+        ));
+        assert_eq!(
+            kit.stored(foreign.id()).status(),
+            PurchaseRequestStatus::AwaitingApproval
+        );
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_stale_version_is_a_conflict() {
+        let kit = Kit::new();
+        let (stored, _) = kit.awaiting(None);
+
+        let result = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                UndoChoiceRequest {
+                    version: Some(stored.version() + 1),
+                    ..undo(stored.id())
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Conflict(_)
+            ))
+        ));
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_approved_request_loses_its_choice_and_its_approval() {
+        let kit = Kit::new();
+        let (mut stored, [_, _, c]) = kit.quoted_request();
+        stored
+            .choose(
+                &crate::application::usecases::fixtures::pick(c, Some("Entrega")),
+                true,
+                None,
+                Utc::now(),
+            )
+            .unwrap();
+        stored.approve(None, kit.owner_id, Utc::now()).unwrap();
+        kit.seed(&stored);
+
+        let undone = usecase(&kit)
+            .handle(&kit.owner(), undo(stored.id()))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(undone.status(), PurchaseRequestStatus::Quoting);
+        assert!(undone.choice().is_none());
+        assert!(undone.approval().is_none());
+        let action = &kit.store.actions()[0];
+        assert_eq!(action.before.as_ref().unwrap()["status"], "approved");
+        assert_eq!(action.after.as_ref().unwrap()["status"], "quoting");
+        assert!(action.subject_ids.is_empty());
+        assert!(kit.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_bought_request_keeps_its_choice() {
+        let kit = Kit::new();
+        let (stored, _) = kit.bought();
+
+        let result = usecase(&kit).handle(&kit.owner(), undo(stored.id())).await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "purchase_request_bought",
+                ..
+            }))
+        ));
+        assert!(kit.stored(stored.id()).choice().is_some());
+    }
 }

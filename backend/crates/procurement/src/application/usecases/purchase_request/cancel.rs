@@ -154,4 +154,153 @@ mod tests {
             Err(UseCaseError::Forbidden("purchase_request:delete"))
         ));
     }
+
+    #[tokio::test]
+    async fn a_request_of_another_company_is_not_found() {
+        let kit = Kit::new();
+        let other = Kit::new();
+        let foreign = other.waiting();
+        kit.adopt(&other);
+
+        let result = usecase(&kit)
+            .handle(&kit.owner(), cancel(foreign.id(), Some("x")))
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::NotFound("purchase_request"))
+        ));
+        assert_eq!(
+            kit.stored(foreign.id()).status(),
+            PurchaseRequestStatus::Waiting
+        );
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_stale_version_is_a_conflict() {
+        let kit = Kit::new();
+        let stored = kit.waiting();
+
+        let result = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                CancelPurchaseRequestRequest {
+                    version: Some(stored.version() + 1),
+                    ..cancel(stored.id(), Some("x"))
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Conflict(_)
+            ))
+        ));
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_request_awaiting_approval_is_canceled_with_its_choice() {
+        let kit = Kit::new();
+        let (stored, _) = kit.awaiting(Some(Uuid::now_v7()));
+
+        let canceled = usecase(&kit)
+            .handle(&kit.owner(), cancel(stored.id(), Some("Não precisa mais")))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(canceled.status(), PurchaseRequestStatus::Canceled);
+        assert!(canceled.choice().is_some());
+        assert_eq!(
+            canceled.cancellation().unwrap().reason(),
+            "Não precisa mais"
+        );
+        assert!(kit.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_approved_request_is_canceled_with_its_choice_and_approval() {
+        let kit = Kit::new();
+        let (mut stored, [_, _, c]) = kit.quoted_request();
+        stored
+            .choose(
+                &crate::application::usecases::fixtures::pick(c, Some("Entrega")),
+                true,
+                None,
+                chrono::Utc::now(),
+            )
+            .unwrap();
+        stored
+            .approve(None, kit.owner_id, chrono::Utc::now())
+            .unwrap();
+        kit.seed(&stored);
+
+        let canceled = usecase(&kit)
+            .handle(&kit.owner(), cancel(stored.id(), Some("Não precisa mais")))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(canceled.status(), PurchaseRequestStatus::Canceled);
+        assert!(canceled.choice().is_some());
+        assert!(canceled.approval().is_some());
+        assert_eq!(canceled.quotes().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_rejected_request_is_canceled_with_its_rejection() {
+        let kit = Kit::new();
+        let (mut stored, [_, _, c]) = kit.quoted_request();
+        stored
+            .choose(
+                &crate::application::usecases::fixtures::pick(c, Some("Entrega")),
+                true,
+                None,
+                chrono::Utc::now(),
+            )
+            .unwrap();
+        stored
+            .reject(Some("Compre na Loja B"), kit.owner_id, chrono::Utc::now())
+            .unwrap();
+        kit.seed(&stored);
+
+        let canceled = usecase(&kit)
+            .handle(&kit.owner(), cancel(stored.id(), Some("Não precisa mais")))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(canceled.status(), PurchaseRequestStatus::Canceled);
+        assert!(canceled.choice().is_none());
+        assert_eq!(
+            canceled.approval().unwrap().note(),
+            Some("Compre na Loja B")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_canceled_request_is_not_canceled_again() {
+        let kit = Kit::new();
+        let stored = kit.waiting();
+        usecase(&kit)
+            .handle(&kit.owner(), cancel(stored.id(), Some("Não precisa mais")))
+            .await
+            .unwrap();
+
+        let again = usecase(&kit)
+            .handle(&kit.owner(), cancel(stored.id(), Some("De novo")))
+            .await;
+
+        assert!(matches!(
+            again,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "purchase_request_canceled",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.actions().len(), 1);
+    }
 }

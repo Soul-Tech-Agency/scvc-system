@@ -353,6 +353,7 @@ mod tests {
         let kit = Kit::new();
         let other = Kit::new();
         let stored = other.waiting();
+        kit.adopt(&other);
 
         let result = usecase(&kit)
             .handle(
@@ -368,6 +369,7 @@ mod tests {
             result,
             Err(UseCaseError::NotFound("purchase_request"))
         ));
+        assert_eq!(kit.stored(stored.id()).notes(), None);
     }
 
     #[tokio::test]

@@ -119,6 +119,11 @@ mod tests {
         let kit = Kit::new();
         let other = Kit::new();
         other.quoted();
+        kit.adopt(&other);
+        let mut own = kit.new_request(1, "Prego");
+        own.add_quote(Quote::new(Some("Loja Própria"), 1_000, 0, Utc::now()).unwrap())
+            .unwrap();
+        kit.seed(&own);
 
         let found = usecase(&kit)
             .handle(&kit.owner(), search("loja"))
@@ -126,7 +131,7 @@ mod tests {
             .unwrap()
             .data;
 
-        assert!(found.is_empty());
+        assert_eq!(found, ["Loja Própria"]);
     }
 
     #[tokio::test]

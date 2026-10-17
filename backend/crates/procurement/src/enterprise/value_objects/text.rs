@@ -147,4 +147,42 @@ mod tests {
             )
         );
     }
+
+    #[test]
+    fn every_typed_text_is_trimmed_and_limited_on_its_own_field() {
+        let rules = [
+            (&ITEM, "item"),
+            (&REQUESTED_BY, "requested_by"),
+            (&NOTES, "notes"),
+            (&STORE_NAME, "store_name"),
+            (&CHOICE_REASON, "reason"),
+            (&BOUGHT_BY, "bought_by"),
+            (&APPROVAL_NOTE, "note"),
+            (&CANCEL_REASON, "reason"),
+        ];
+
+        for (rule, field) in rules {
+            assert_eq!(rule.required(Some("  valor  ")).unwrap(), "valor");
+            assert_eq!(rule.required(Some(&"a".repeat(200))).unwrap().len(), 200);
+            for invalid in [Some("   "), None, Some("linha\nquebrada"), Some("com\ttab")] {
+                assert_eq!(message(rule.required(invalid).unwrap_err()).0, field);
+            }
+            assert_eq!(
+                message(rule.required(Some(&"a".repeat(201))).unwrap_err()).0,
+                field
+            );
+            assert_eq!(rule.optional(Some("  ")).unwrap(), None);
+            assert_eq!(rule.optional(None).unwrap(), None);
+            assert_eq!(
+                message(rule.optional(Some(&"a".repeat(201))).unwrap_err()).0,
+                field
+            );
+        }
+    }
+
+    #[test]
+    fn the_limit_counts_characters_not_bytes() {
+        assert!(ITEM.required(Some(&"é".repeat(200))).is_ok());
+        assert!(ITEM.required(Some(&"é".repeat(201))).is_err());
+    }
 }

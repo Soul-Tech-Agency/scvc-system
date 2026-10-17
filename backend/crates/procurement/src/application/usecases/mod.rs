@@ -306,4 +306,292 @@ mod tests {
         assert!(!hidden.shows_prices());
         assert!(shown.shows_prices());
     }
+
+    #[tokio::test]
+    async fn every_change_is_audited_with_its_action_entity_before_after_and_personal_fields() {
+        use crate::application::usecases::purchase_request::approve::{
+            ApprovePurchaseRequestRequest, ApprovePurchaseRequestUseCase,
+        };
+        use crate::application::usecases::purchase_request::buy::{
+            BuyPurchaseRequestRequest, BuyPurchaseRequestUseCase,
+        };
+        use crate::application::usecases::purchase_request::cancel::{
+            CancelPurchaseRequestRequest, CancelPurchaseRequestUseCase,
+        };
+        use crate::application::usecases::purchase_request::choose::{
+            ChoosePurchaseRequestRequest, ChoosePurchaseRequestUseCase,
+        };
+        use crate::application::usecases::purchase_request::register::{
+            RegisterPurchaseRequestRequest, RegisterPurchaseRequestUseCase,
+        };
+        use crate::application::usecases::purchase_request::undo_buy::{
+            UndoBuyRequest, UndoBuyUseCase,
+        };
+        use crate::application::usecases::purchase_request::undo_choice::{
+            UndoChoiceRequest, UndoChoiceUseCase,
+        };
+        use crate::application::usecases::purchase_request::update::{
+            UpdatePurchaseRequestRequest, UpdatePurchaseRequestUseCase,
+        };
+        use crate::application::usecases::quote::register::{
+            RegisterQuoteRequest, RegisterQuoteUseCase,
+        };
+        use crate::application::usecases::quote::remove::{RemoveQuoteRequest, RemoveQuoteUseCase};
+        use crate::application::usecases::quote::update::{UpdateQuoteRequest, UpdateQuoteUseCase};
+        use crate::application::usecases::settings::update::{
+            UpdateSettingsRequest, UpdateSettingsUseCase,
+        };
+
+        let kit = Kit::new();
+        let ana = Uuid::now_v7();
+        kit.members.approver(kit.company_id, kit.owner_id);
+        kit.members.approver(kit.company_id, ana);
+        let owner = kit.owner();
+        let buyer = kit.user(ana, &["quote:update"]);
+        let repositories = || kit.repositories.clone();
+        let ports = || kit.ports.clone();
+
+        let registered = RegisterPurchaseRequestUseCase::new(repositories(), ports())
+            .handle(
+                &owner,
+                RegisterPurchaseRequestRequest {
+                    requested_on: None,
+                    item: Some("Cimento CP-II 50 kg".to_string()),
+                    product_id: None,
+                    quantity: Some(rust_decimal::Decimal::from(10)),
+                    unit: Some("bag".to_string()),
+                    requested_by: Some("Zé (oficina)".to_string()),
+                    notes: Some("Para a obra".to_string()),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let id = registered.id();
+        let quote = |store: &str, price: i64| RegisterQuoteRequest {
+            request_id: id,
+            version: None,
+            store_name: Some(store.to_string()),
+            product_unit_price: price,
+            service_unit_price: 0,
+        };
+        let register_quote = RegisterQuoteUseCase::new(repositories(), ports());
+        register_quote
+            .handle(&owner, quote("Loja A", 3_800))
+            .await
+            .unwrap();
+        let quoted = register_quote
+            .handle(&owner, quote("Loja B", 4_100))
+            .await
+            .unwrap()
+            .data;
+        let (a, b) = (quoted.quotes()[0].id(), quoted.quotes()[1].id());
+        UpdateQuoteUseCase::new(repositories(), ports())
+            .handle(
+                &owner,
+                UpdateQuoteRequest {
+                    request_id: id,
+                    quote_id: b,
+                    version: None,
+                    store_name: None,
+                    product_unit_price: Some(4_000),
+                    service_unit_price: None,
+                },
+            )
+            .await
+            .unwrap();
+        RemoveQuoteUseCase::new(repositories(), ports())
+            .handle(
+                &owner,
+                RemoveQuoteRequest {
+                    request_id: id,
+                    quote_id: b,
+                    version: None,
+                },
+            )
+            .await
+            .unwrap();
+        UpdateSettingsUseCase::new(repositories())
+            .handle(
+                &owner,
+                UpdateSettingsRequest {
+                    approval_required: Some(true),
+                },
+            )
+            .await
+            .unwrap();
+        UpdatePurchaseRequestUseCase::new(repositories(), ports())
+            .handle(
+                &owner,
+                UpdatePurchaseRequestRequest {
+                    id,
+                    version: None,
+                    requested_on: None,
+                    item: None,
+                    product_id: None,
+                    quantity: None,
+                    unit: None,
+                    requested_by: Some("Marquinho".to_string()),
+                    notes: None,
+                    bought_on: None,
+                    bought_by: None,
+                },
+            )
+            .await
+            .unwrap();
+        let choose = ChoosePurchaseRequestUseCase::new(repositories(), ports());
+        let choice = || ChoosePurchaseRequestRequest {
+            id,
+            version: None,
+            quote_id: Some(a),
+            store_name: None,
+            amount: None,
+            reason: None,
+        };
+        choose.handle(&buyer, choice()).await.unwrap();
+        UndoChoiceUseCase::new(repositories(), ports())
+            .handle(&buyer, UndoChoiceRequest { id, version: None })
+            .await
+            .unwrap();
+        choose.handle(&buyer, choice()).await.unwrap();
+        ApprovePurchaseRequestUseCase::new(repositories(), ports())
+            .handle(
+                &owner,
+                ApprovePurchaseRequestRequest {
+                    id,
+                    version: None,
+                    note: Some("Pode comprar".to_string()),
+                },
+            )
+            .await
+            .unwrap();
+        BuyPurchaseRequestUseCase::new(repositories(), ports())
+            .handle(
+                &buyer,
+                BuyPurchaseRequestRequest {
+                    id,
+                    version: None,
+                    quote_id: None,
+                    store_name: None,
+                    amount: None,
+                    reason: None,
+                    bought_on: None,
+                    bought_by: Some("Ana".to_string()),
+                },
+            )
+            .await
+            .unwrap();
+        UndoBuyUseCase::new(repositories(), ports())
+            .handle(&buyer, UndoBuyRequest { id, version: None })
+            .await
+            .unwrap();
+        CancelPurchaseRequestUseCase::new(repositories(), ports())
+            .handle(
+                &owner,
+                CancelPurchaseRequestRequest {
+                    id,
+                    version: None,
+                    reason: Some("Não precisa mais".to_string()),
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = kit.store.actions();
+        let names: Vec<&str> = actions
+            .iter()
+            .map(|action| action.action.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "procurement.purchase_request.register",
+                "procurement.quote.register",
+                "procurement.quote.register",
+                "procurement.quote.update",
+                "procurement.quote.remove",
+                "procurement.settings.update",
+                "procurement.purchase_request.update",
+                "procurement.purchase_request.choose",
+                "procurement.purchase_request.undo_choice",
+                "procurement.purchase_request.choose",
+                "procurement.purchase_request.approve",
+                "procurement.purchase_request.buy",
+                "procurement.purchase_request.undo_buy",
+                "procurement.purchase_request.cancel",
+            ]
+        );
+        for action in &actions {
+            assert_eq!(action.company_id, Some(kit.company_id), "{}", action.action);
+            assert!(action.subject_ids.is_empty(), "{}", action.action);
+            assert!(action.after.is_some(), "{}", action.action);
+            assert_eq!(
+                action.before.is_none(),
+                action.action == "procurement.purchase_request.register",
+                "{}",
+                action.action
+            );
+            let (entity, entity_id) = match action.action.split('.').nth(1).unwrap() {
+                "quote" => ("quote", None),
+                "settings" => ("settings", Some(kit.company_id)),
+                _ => ("purchase_request", Some(id)),
+            };
+            assert_eq!(action.entity, entity, "{}", action.action);
+            if let Some(entity_id) = entity_id {
+                assert_eq!(action.entity_id, entity_id, "{}", action.action);
+            }
+            for path in &action.personal_fields {
+                let found = [action.before.as_ref(), action.after.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .any(|state| state.pointer(path).is_some_and(Value::is_string));
+                assert!(found, "{}: {path}", action.action);
+            }
+        }
+        assert!(actions[0].personal_fields.contains(&"/notes".to_string()));
+        assert!(
+            actions[1]
+                .personal_fields
+                .contains(&"/quotes/0/store_name".to_string())
+        );
+        assert!(
+            actions[10]
+                .personal_fields
+                .contains(&"/approval/note".to_string())
+        );
+        assert!(
+            actions[11]
+                .personal_fields
+                .contains(&"/bought/bought_by".to_string())
+        );
+        assert!(
+            actions[13]
+                .personal_fields
+                .contains(&"/cancellation/reason".to_string())
+        );
+        assert_eq!(actions[5].entity_id, kit.company_id);
+        assert_eq!(
+            actions[5].before.as_ref().unwrap()["approval_required"],
+            false
+        );
+        assert_eq!(
+            actions[5].after.as_ref().unwrap()["approval_required"],
+            true
+        );
+        assert!(actions[5].personal_fields.is_empty());
+
+        let events = kit.store.events();
+        let types: Vec<&str> = events
+            .iter()
+            .map(|event| event.event_type.as_str())
+            .collect();
+        assert_eq!(
+            types,
+            [
+                "PurchaseApprovalRequested",
+                "PurchaseApprovalRequested",
+                "PurchaseApprovalDecided",
+            ]
+        );
+    }
 }

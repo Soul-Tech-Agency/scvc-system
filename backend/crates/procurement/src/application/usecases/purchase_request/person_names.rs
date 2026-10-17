@@ -123,6 +123,8 @@ mod tests {
         let kit = Kit::new();
         let other = Kit::new();
         asked_by(&other, 1, "Zé de outra");
+        kit.adopt(&other);
+        asked_by(&kit, 1, "Zé da casa");
 
         let found = usecase(&kit)
             .handle(&kit.owner(), search("ze"))
@@ -130,7 +132,7 @@ mod tests {
             .unwrap()
             .data;
 
-        assert!(found.is_empty());
+        assert_eq!(found, ["Zé da casa"]);
     }
 
     #[tokio::test]

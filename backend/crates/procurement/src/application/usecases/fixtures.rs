@@ -143,6 +143,15 @@ impl Kit {
         self.store.seed(|state| state.requests.push(request));
     }
 
+    pub fn adopt(&self, other: &Kit) {
+        let requests = other.store.state().requests.clone();
+        let settings = other.store.state().settings.clone();
+        self.store.seed(|state| {
+            state.requests.extend(requests);
+            state.settings.extend(settings);
+        });
+    }
+
     pub fn stored(&self, id: Uuid) -> PurchaseRequest {
         self.store.stored(id).unwrap()
     }

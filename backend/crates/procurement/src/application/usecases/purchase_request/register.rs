@@ -171,6 +171,7 @@ mod tests {
         last_year.renumber(RequestNumber::new(year() - 1, 40).unwrap());
         kit.seed(&last_year);
         other.seed(&other.new_request(7, "Prego"));
+        kit.adopt(&other);
 
         let registered = usecase(&kit)
             .handle(&kit.owner(), request())
@@ -308,5 +309,71 @@ mod tests {
             result,
             Err(UseCaseError::Forbidden("purchase_request:create"))
         ));
+    }
+
+    #[tokio::test]
+    async fn gives_up_with_a_conflict_when_the_number_keeps_being_taken() {
+        let kit = Kit::new();
+        kit.store.seed(|state| state.register_conflicts = 5);
+
+        let result = usecase(&kit).handle(&kit.owner(), request()).await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Conflict(_)
+            ))
+        ));
+        assert!(kit.store.state().requests.is_empty());
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_past_date_is_kept_and_a_future_one_is_invalid() {
+        let kit = Kit::new();
+        let past = today() - chrono::Duration::days(3);
+
+        let registered = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequestRequest {
+                    requested_on: Some(past),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let future = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequestRequest {
+                    requested_on: Some(today() + chrono::Duration::days(1)),
+                    ..request()
+                },
+            )
+            .await;
+
+        assert_eq!(registered.requested_on(), past);
+        assert!(matches!(
+            future,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "requested_on",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.state().requests.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_member_without_quote_read_registers_and_gets_no_prices_back() {
+        let kit = Kit::new();
+
+        let response = usecase(&kit)
+            .handle(&kit.member(&["purchase_request:create"]), request())
+            .await
+            .unwrap();
+
+        assert!(!response.labels.shows_prices());
     }
 }
