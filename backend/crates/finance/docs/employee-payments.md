@@ -1,0 +1,73 @@
+# Employee payments
+
+## Employee payments
+
+What the company pays each employee, recorded as it is paid. Decided by the user: "record only what is paid", with no payroll computed, so the system deducts nothing and computes nothing. Each payment has its type and its month of reference. That gives each employee's cost per month, and a payroll computed later can fill the same records. Spec: `docs/product/features/employee-pay.md` (at the repository root).
+
+- **The drying cost** (`drying`) counts the dryer staff's pay through an expense category (see `crates/drying/docs/drying-cost.md`). Each payment's category is chosen, so a payment to a dryer operator recorded in that category (e.g., "Salários da secagem") counts there with no other change. Each employee's share, read from these records, is a later `drying` item, with a public query of this module defined then.
+
+- In one transaction, `register` saves the payment and its payable to the employee: one installment, due on `due_on`, in the payment's category, described `{tipo} {mm/aaaa}` (`Salário 09/2026`).
+- With `paid_from` (`account_id` and `settled_on`) the payment was already made: the installment is due and settled on that date, in the same transaction, as an input purchase already paid (`docs/input-purchases.md`).
+- The amount is what was paid that day, as is. An advance (vale) is a payment of its own, and the salary recorded afterwards is what was paid then: nothing is subtracted by the system.
+- **Diárias:** a diarista (`staff`'s `DayLaborer`) is paid per day worked. A `DailyWage` payment ("Diária") carries the number of days it pays (`days`, half days allowed: "meia diária") and the amount paid for them. The amount isn't computed from a daily rate; the screen shows the amount per day. The month of reference is the month of those days; days in two months are two payments. A diarista without an account isn't in the time clock, so this is where his days worked are recorded.
+- Any type can go to any employee: `finance` doesn't read `staff`, so it doesn't know whether a partner is a diarista. The screen proposes `Diária` for a diarista and `Salário` for a registered employee.
+- The payroll's INSS and FGTS are paid in one guide a month, to the government. They are not employee payments: the guide is a manual payable (e.g., in `Impostos`), not split per employee.
+- The payable is a generated title. Its total is fixed (`title_total_fixed`). Its due date changes through title `update` while it has no settlement. A wrong amount is fixed by canceling the payment and recording it again.
+- The payable's screen shows the employee's primary payment account (his PIX), as for any partner (Title routes in `docs/titles-and-settlements.md`).
+- **Who sees the pay** (decided: "only who can see the finance"): the list of payments needs `employee_payment:read`. The payable, its settlement, its transaction, and the category report show to whoever has the finance permissions that read them, as for any payable. Nothing is hidden from them.
+
+## Entities
+
+### EmployeePayment
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| employee_id | `Uuid` | a partner of the company, not removed, with the type `Employee` (`PartnerDirectory.types`); without it, `DomainError::Rule` with code `partner_not_employee`. A former employee too: a termination is paid after the person leaves |
+| kind | `EmployeePaymentKind` | required |
+| reference_month | `NaiveDate` | required; the first day of the month the pay is for (September's salary, paid on 05/10, is September) |
+| amount | `i64` | cents; greater than 0 |
+| half_days | `Option<i16>` | only for `DailyWage`, and required there: the days paid, in half days (`days` in the API: 5 or 4.5, a multiple of 0.5, from 0.5 to 31); `None` for every other kind (`DomainError::Invalid` on `days` otherwise) |
+| due_on | `NaiveDate` | the payable's due date; with `paid_from`, its `settled_on` |
+| category_id | `Uuid` | an `Expense` category (`category_kind_mismatch`); the screen proposes the company's `Salários`, when it has one |
+| notes | `Option<String>` | |
+| status | `EmployeePaymentStatus` | `Registered` or `Canceled`; it always has its payable while `Registered` (a title with this payment as origin) |
+| version | `i64` | concurrency control |
+| created_at | `DateTime<Utc>` | set in `new` |
+
+### Value objects
+
+- `EmployeePaymentKind`: `Salary`, `DailyWage`, `Advance`, `Overtime`, `Vacation`, `ThirteenthSalary`, `Termination`, `Bonus`, or `Other`. Stored as `salary` / `daily_wage` / `advance` / `overtime` / `vacation` / `thirteenth_salary` / `termination` / `bonus` / `other`. Shown as `Salário`, `Diária`, `Adiantamento (vale)`, `Hora extra`, `Férias`, `13º salário`, `Rescisão`, `Prêmio`, `Outros`. In the payable's description: `Salário`, `Diárias` (followed by the days: `Diárias 09/2026 (4,5 dias)`, `(1 dia)` for one, `(0,5 dia)` for a half), `Adiantamento`, `Hora extra`, `Férias`, `13º salário`, `Rescisão`, `Prêmio`, and `Pagamento` for `Other`. A fixed list, decided by the user, so a payroll can use it later.
+- `EmployeePaymentStatus`: `Registered` or `Canceled`. Stored as `registered` / `canceled`.
+
+## Usecases
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | owner or `employee_payment:create` | see Employee payments and EmployeePayment; the request has either `due_on` or `paid_from` |
+| get / list | owner or `employee_payment:read` | filters: `employee_id`, `kind`, `status`, and a range of months (`from_month`, `to_month`, as `yyyy-mm`); ordered by `reference_month DESC, created_at DESC, id DESC`; `meta.totals.amount` is the sum of the filtered payments `Registered` |
+| summary | owner or `employee_payment:read` | `EmployeePaymentSummaryUseCase`: for a range of months (both required), each employee and month as `{ employee_id, employee_name, month, total, by_kind: { <kind>: amount }, days }`, of the payments `Registered`; `days` is the sum of its `DailyWage` payments' days (a decimal, `0` when none), ordered by month, then name |
+| cancel | owner or `employee_payment:delete` | `CancelEmployeePaymentUseCase`: only while its payable has no settlement (`title_has_settlements`); the payment becomes `Canceled` and its payable is removed, in one transaction |
+| update / remove / purge | — | not exposed: see Employee payments |
+
+## Routes
+
+The standard routes `/employee-payments` (register, get, list), plus `POST /employee-payments/{id}/cancel` and `GET /employee-payments/summary?from_month=&to_month=`.
+
+- `POST /employee-payments` takes `employee_id`, `kind`, `reference_month` (`yyyy-mm`), `amount`, `days` (only for `daily_wage`, as a decimal: `4.5`), `category_id`, `notes`, and either `due_on` or `paid_from: { account_id, settled_on }`. Both, or neither, answers 422 `invalid` on `due_on`.
+- Responses embed `employee_name` (`PartnerDirectory.names`), `category_name`, `days` (a `Diária`'s, as a decimal; `null` for the other types), and the payable's `title_id`, `title_status`, `open_amount`, `title_next_due_on` (its installment's due date while open, `null` once settled), and `title_overdue` (open and past due, Brasília's today), as a title carries them (Title routes in `docs/titles-and-settlements.md`). A canceled payment carries the payable's fields as `null`.
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `partner_not_employee` | 422 | Esta pessoa não está cadastrada como funcionário. | `register` with a partner without the type `Employee` |
+
+An amount of 0 or less, a missing kind or month, or a month that isn't `yyyy-mm`, answers 422 `invalid` on that field; a `Diária` without `days`, with days not a multiple of 0.5 or outside 0.5 to 31, or `days` on another type, 422 `invalid` on `days` ("Informe os dias pagos, em dias ou meios dias, só para Diária."); an `Income` category, `category_kind_mismatch`; a canceled payment canceled again, `invalid` on `status` ("Este pagamento já foi cancelado.").
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `finance.employee_payments` | employee payments; with `version`; index on `(company_id, employee_id, reference_month)`; a `CHECK` that `half_days` is set only, and always, for `daily_wage` |

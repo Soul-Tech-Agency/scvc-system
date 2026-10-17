@@ -10,11 +10,16 @@ One .zip, named `<company name>-<document>-<yyyy-mm-dd>.zip` (the name with lett
 | `companhia/` | `party` | the company, its members (with their e-mails and phones), its partners, and the partners' payment accounts |
 | `estoque/` | `inventory` | products, harvests, movements and their lines, balances |
 | `balanca/` | `weighing` | scales, tickets, participants, discounts, corrections, scale codes |
-| `financeiro/` | `finance` | accounts, transactions, categories, titles, installments, settlements, contracts, fixations, links, purchases, sales, withdrawals, input purchases, the lousa's history, freight, settings, and the taxes withheld from purchases (the registry, the producers' settings, each purchase's withholdings, the months) |
+| `financeiro/` | `finance` | accounts, transactions, categories, titles, installments, settlements, contracts, fixations, links, purchases, sales, withdrawals, input purchases, the lousa's history, freight, settings, the payments to employees, the taxes withheld from purchases (the registry, the producers' settings, each purchase's withholdings, the months), and the classification standards (`padroes_de_classificacao.csv`, the items of each product's standard; `classificacao_dos_contratos.csv`, each sale contract's items) |
 | `fiscal/` | `fiscal` | the fiscal profile (never the certificate), tax profiles and rules, products' fiscal data, notes and SEFAZ's answers, and every note's XML and PDF |
+| `compras_internas/` | `procurement` | the purchase requests with their choice, approval, purchase, cancellation, and expense, their quotes, and the approval setting |
+| `tarefas/` | `tasks` | areas, sectors and their caretakers, tasks and their responsibles, observations, routines and their runs, the report's recipients, and every photo and video not removed, in `tarefas/fotos-e-videos/<aaaa-mm-dd>/<área>/<setor>/<ponto>/` |
+| `lavoura/` | `farming` | a farm's propriedades, talhões, plantios, applications and their items, and colheitas |
+| `funcionarios/` | `staff` | the employees, their punches and the punches' adjustments, the closed months, and, later, the face-check consents (never a photo) |
+| `secagem/` | `drying` | a cerealista's drying cost items, dryers, silos, shifts, and readings |
 | `auditoria/` | `audit` | the company's change records, one file per month of the change in Brasília time (`alteracoes-AAAA-MM.csv`), or `alteracoes.csv` with the header only when there are none |
 
-Each module's `export_company` lists its exact files (see Public queries in its `docs/integration.md`, or in `crates/audit/CLAUDE.md` for `audit`). Never in the .zip: the A1 certificate and its password, integration keys, sessions, codes, request records, and the messages sent.
+Each module's `export_company` lists its exact files (see Public queries in its `docs/integration.md`, or in `crates/audit/CLAUDE.md` for `audit`). Never in the .zip: the A1 certificate and its password, integration keys, sessions, codes, request records, the messages sent, and the face-check photos (biometric data, see `crates/staff/docs/face-check.md`).
 
 A folder appears only when its module hands at least one file: a farm's `weighing` source hands none, so its .zip has no `balanca/`. Every file a source hands must be inside the source's folder (`<folder>/...`), and no two files may share a path, compared without case (`estoque/Saldos.csv` and `estoque/saldos.csv` would overwrite each other when extracted on Windows or macOS); otherwise the build fails like any other failure (`source:<folder>/invalid:path` or `source:<folder>/duplicate_path`).
 
@@ -39,5 +44,5 @@ Every module's CSV files follow these rules:
 - Enum values as users read them, in pt-BR (`Entrada`, `Saída`, `A prazo`); booleans as `Sim` or `Não`; an empty field for none.
 - A field with `;`, `"`, or a line break is quoted with `"` (RFC 4180).
 - A text value that starts with `=`, `+`, `-`, `@`, a tab, or a carriage return gets a `'` in front, so a spreadsheet never runs it as a formula (OWASP's CSV injection guidance). Only text is guarded: money, quantities, decimals, whole numbers, and dates never are (a negative amount stays `-0,50`).
-- Files that aren't CSV (the notes' XML and PDF) go exactly as stored.
+- Files that aren't CSV (the notes' XML and PDF, the photos and videos) go exactly as stored; the photos and videos are streamed from the bucket (stored entries, see `crates/shared_kernel/docs/data-export.md`).
 - The kernel's `export` feature implements these rules: `ExportEntry`, `CsvWriter`, and `CsvField` (see `crates/shared_kernel/docs/data-export.md`).

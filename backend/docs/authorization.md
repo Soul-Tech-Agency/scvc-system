@@ -17,7 +17,8 @@ Each company has a kind (`CompanyKind`, from `shared_kernel`), and each module s
 
 | Module | `COMPANY_KINDS` |
 |---|---|
-| `party`, `auth`, `notification`, `audit`, `inventory`, `finance`, `fiscal`, `data_export` | `Farm`, `GrainMerchant` |
-| `weighing` | `GrainMerchant` |
+| `party`, `auth`, `notification`, `audit`, `inventory`, `finance`, `fiscal`, `data_export`, `tasks`, `staff`, `procurement` | `Farm`, `GrainMerchant` |
+| `weighing`, `drying` | `GrainMerchant` |
+| `farming` | `Farm` |
 
 A new kind means a `CompanyKind` variant, a migration that updates the `CHECK` constraint on `party.companies`, and adding it to the `COMPANY_KINDS` of each module that serves it.

@@ -1,6 +1,6 @@
 # Tickets and purchases
 
-The movements other modules ask for: `weighing`'s tickets, and `finance`'s grain purchases and input purchases. Their events are in `docs/integration.md`.
+The movements other modules ask for: `weighing`'s tickets, `finance`'s grain purchases, input purchases, and harvest closings' sobra técnica, and `farming`'s field applications. Their events are in `docs/integration.md`.
 
 ## Tickets
 
@@ -30,3 +30,34 @@ A grain purchase is registered in `finance`, with its price and payment, which p
 `finance` registers purchases of supplies and publishes `InputPurchaseRegistered` (see Events in `docs/integration.md`). `RegisterInputPurchaseEntriesUseCase` registers one `Entry` per item, with origin `InputPurchase(input_purchase_id)`, the event's `occurred_at`, and one line in the company's own stock (`owner_id` is `None`) with the item's `quantity` and `cost`, all in one transaction. The purchase already happened, so it registers them even if a product was removed since, but not if it was purged (see Concurrency in `docs/integration.md`). An item whose `quantity` isn't positive or whose `cost` is negative fails the event with a fixed error ("Um item da compra de insumos tem quantidade ou custo inválido."), registering nothing: there is no rejection event for input purchases, so the event is retried until it fails for good, to be investigated.
 
 A purchase typed wrong is undone by reversing any of its entries (see Reversing a movement in `docs/transfers-and-reversals.md`): all of its entries are reversed together, or none if the stock no longer has them all (`insufficient_stock`). `finance` then cancels the purchase.
+
+## A harvest's sobra técnica
+
+The sobra técnica is the grain that went out beyond what the ledger held: exits of the company's own stock the stock refused for lack of balance, because a balance is never negative. `finance` finds it when the owner closes the harvest (see `crates/finance/docs/harvest-position.md`) and publishes `HarvestClosed`. `RegisterHarvestSurplusUseCase` (`Actor::system(event.request_id, company_id)`):
+
+1. If the closing already has adjustments, it answers `HarvestSurplusRecorded` with them and writes nothing else.
+2. It checks, in this order, and at the first failure answers `HarvestSurplusRejected` with the code: no quantity is negative (`invalid`); each product with a quantity above 0 exists in the company, isn't removed, and is `Grain` (`product_not_found`); the harvest exists in the company, isn't removed, and is of each product's crop (`harvest_not_found`).
+3. Otherwise, it registers one `Adjustment` increase per product with a quantity above 0, all in one transaction: origin `HarvestClosing(closing_id)`; `occurred_at` = the event's; the reason "Sobra técnica do fechamento da safra {safra}"; one line in the company's own stock (`owner_id` `None`) in the harvest, with the quantity. It answers `HarvestSurplusRecorded` with each product's movement and the event's `ticket_ids`, in the same transaction; with no quantity above 0, it registers nothing and answers the same, with no movement. A quantity past the largest `BIGINT` answers `HarvestSurplusRejected` with `invalid`, writing nothing.
+
+- Each adjustment publishes its `MovementRegistered`, which `finance` ignores (an `Adjustment`; see Applying a movement in `crates/finance/docs/stock-and-pricing.md`). `weighing` then reposts the refused tickets in the harvest, and their exits take the sobra out as sales, like any ticket.
+- An answer without a movement changes no data: it writes only the inbox entry and the event, as for tickets.
+- A closing's adjustment isn't reversible: `POST /movements/{id}/reverse` answers `movement_not_reversible` (see Reversing a movement in `docs/transfers-and-reversals.md`). A wrong sobra is fixed with a manual adjustment.
+
+## Field applications
+
+A farm's application (`farming`, see `crates/farming/docs/applications.md`) takes its products out of the company's own stock: `farming` asks with `FieldApplicationStockRequested` and undoes it with `FieldApplicationReversalRequested` (payloads in Events in `docs/integration.md`). The subscribers call these usecases with `Actor::system(event.request_id, company_id)`.
+
+`PostFieldApplicationStockUseCase`:
+1. If the application already has exits not reversed, it answers `FieldApplicationStockPosted` with them and writes nothing else.
+2. It checks, in this order, and at the first failure answers `FieldApplicationStockRejected` with the code (and the item's `product_id`, when the code is about one): every quantity is positive (`invalid`); each product exists in the company and isn't removed (`product_not_found`); it is outside `Grain` (`product_is_grain`); the event's `harvest_id` is a harvest of the company, not removed (`harvest_not_found`).
+3. Otherwise, it registers one `Exit` per item, all in one transaction: origin `FieldApplication(application_id)`; `occurred_at` = the event's, or now if that is in the future; `used_in_harvest_id` = the event's `harvest_id`; one line in the company's own stock (`owner_id` and `harvest_id` `None`) with the item's quantity, negative, and the cost the average gives it (see Average cost in `docs/stock-balances.md`). It answers `FieldApplicationStockPosted` with each item's `product_id`, `movement_id`, and `cost`, in the same transaction. If any item hits `insufficient_stock` (see Concurrency in `docs/integration.md`), nothing is written, and it answers `FieldApplicationStockRejected` with that code and the item's product.
+
+`ReverseFieldApplicationStockUseCase`:
+1. It finds the application's `Exit`s (origin `FieldApplication(application_id)`) in the company; with none, it answers `FieldApplicationReversalRejected` with `movement_not_found`.
+2. If all of them were already reversed, it answers `FieldApplicationStockReversed` and does nothing else.
+3. Otherwise, it registers one `Reversal` per exit not yet reversed (origin `Reversal(movement_id)`, `occurred_at` = now), all in one transaction, each putting back the quantity and the cost its exit took; a product removed since still gets its stock back, as any reversal does. It answers `FieldApplicationStockReversed`. A reversal it can't build, or one past the largest `BIGINT`, answers `FieldApplicationReversalRejected` with `invalid`, writing nothing.
+
+- Each exit and reversal publishes its `MovementRegistered`, which `finance` ignores (a product outside `Grain`, in the company's own stock, with no input purchase).
+- The exits count in their harvest's costs (`GET /harvests/{id}/costs`), as any exit with that `used_in_harvest_id`.
+- An answer without a movement changes no data: it writes only the inbox entry and the event, as for tickets.
+- An application's exits are undone only through `farming`: `POST /movements/{id}/reverse` answers `movement_not_reversible` for them (see Reversing a movement in `docs/transfers-and-reversals.md`).

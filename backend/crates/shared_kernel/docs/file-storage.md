@@ -1,0 +1,88 @@
+# File storage (feature `storage`)
+
+The platform's private S3-compatible bucket, shared by every module that keeps files: `data_export`'s .zip and `tasks`' photos and videos (later #30's laudos and #36's photos). The gateway lives here; `app` builds one implementation and hands the same `Arc<dyn FileStorage>` to each module that needs it. The rules below hold for every module's users' files; each module's docs say how it applies them (`crates/tasks/docs/attachments.md`). Spec: `docs/product/features/file-storage.md` (at the repository root).
+
+## Gateway
+
+```rust
+pub type ByteStream = BoxStream<'static, Result<Bytes, UseCaseError>>;
+
+pub struct StoredFile {
+    pub size_bytes: Option<u64>,
+    pub body: ByteStream,
+}
+
+#[async_trait]
+pub trait FileStorage: Send + Sync {
+    async fn put(&self, key: &str, body: ByteStream) -> Result<(), UseCaseError>;
+    async fn get(&self, key: &str) -> Result<Option<StoredFile>, UseCaseError>;
+    async fn delete(&self, key: &str) -> Result<(), UseCaseError>;
+    async fn delete_prefix(&self, prefix: &str) -> Result<u64, UseCaseError>;
+}
+```
+
+- `put` stores the object only when the body ends cleanly; an error item in the body aborts the upload and is returned. `get` answers `None` for a missing object. `delete` of a missing object succeeds.
+- `delete_prefix` deletes every object whose key starts with `prefix` and answers how many; none is fine. The prefix is always a company's whole folder of one module (`tasks/<company_id>/`); anything shorter is refused with `UseCaseError::Unexpected`, so no call can empty the bucket.
+- A failure is `UseCaseError::Gateway` with service `file_storage`.
+- The feature also has `InMemoryFileStorage`, a fake for the modules' tests, which keeps the objects and the calls.
+
+## Keys
+
+- A company's file: `<module>/<company_id>/<file_id>`, and a file made from it (a photo's preview) the same key with a suffix (`.preview`). Ids are lowercase hyphenated UUIDs. Nothing a user typed, no name, and no date goes in a key.
+- `data_export`'s files keep their keys, `company-exports/<export_id>.zip`.
+- The bucket should have a lifecycle rule that aborts incomplete multipart uploads after a day or so: an upload cut by a crash or a restart leaves its parts in the bucket (billed, invisible as an object) until the rule removes them.
+
+## Implementations
+
+Built by `app` (`app/src/gateways/`) from the `S3_*` variables (see Environment variables in `app/CLAUDE.md`):
+
+| Implementation | Where | What it does |
+|---|---|---|
+| `S3FileStorage` | production, and development with every `S3_*` set | `rusty-s3` with path-style URLs (`<endpoint>/<bucket>/<key>`) signed for one hour, over `reqwest` without redirects. `put` is a multipart upload in 8 MiB parts (up to 10,000 parts, 80 GB), completed only after the whole body arrives and aborted on any failure; a completion answered with an `<Error>` body is a failure. `delete_prefix` lists the prefix (`ListObjectsV2`) and deletes in batches of up to 1,000 (`DeleteObjects`). Timeouts: 10 s to connect, 60 s between reads, 30 s per control request, 5 min per part; a download has no total limit |
+| the folder storage | development with no `S3_*` set | the gitignored folder `backend/.local-storage/`; a warning is logged |
+
+- Server-side encryption: with `S3_SERVER_SIDE_ENCRYPTION` on, the upload asks for `x-amz-server-side-encryption: AES256` (signed). It is off by default, because not every S3-compatible provider takes the header (some, like R2, encrypt every object at rest on their own). Turn it on only for a provider whose documentation says it supports SSE-S3 (`AES256`).
+- Plain AWS S3 answers 403, not 404, for a missing key when the access key lacks `s3:ListBucket` on the bucket. Grant it (with `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, and `s3:AbortMultipartUpload`); `delete_prefix` needs it anyway. R2 and B2 answer 404 either way.
+- A signed URL is never logged nor kept in an error (`reqwest::Error::without_url()`); failures are logged at `warn` with the operation and the status only. The settings' `Debug` hides the access key and the secret.
+
+## Users' files
+
+### Types and limits
+
+| Kind | Accepted, by the file's first bytes | Limit |
+|---|---|---|
+| Photo | JPEG (`image/jpeg`), PNG (`image/png`), WebP (`image/webp`) | 10 MB |
+| Video | MP4 (`video/mp4`), MOV (`video/quicktime`), WebM (`video/webm`) | 60 MB, about 30 seconds of 1080p from a phone |
+
+- The type is read from the bytes (`MediaType::sniff`, in this feature); the file's name and the browser's type are ignored. Each module sets how many files a record takes (`tasks`: 10 photos and 3 videos per observation).
+- Errors, all `DomainError::Invalid` on `file`: another type, "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."; a photo above its limit, "A foto passa de 10 MB."; a video above its limit, "O vídeo passa de 60 MB. Grave um vídeo mais curto."; an empty file, "O arquivo está vazio."; a photo that can't be decoded, "Não foi possível ler esta foto. Envie em JPG ou PNG.".
+
+### On the device
+
+The frontend reduces every photo before sending it: at most 2,048 px on the long side, as JPEG. The re-encoding also drops the photo's metadata (the GPS position, the phone's model), which is never kept. A HEIC photo the browser can read becomes JPEG; one it can't read is refused. A video goes as recorded, and the frontend refuses one above 60 MB before sending it.
+
+### Sending
+
+- The record is saved first; each file then goes in its own request, so a failed file is sent again without losing the record or the other files.
+- Who may send is checked before reading the body.
+- The body streams to the bucket, and reading stops at the limit; nothing half sent is stored (the upload is aborted). A photo (at most 10 MB) may be read whole to make its preview (320 px on the long side, JPEG); a video is never held in memory.
+- The original file name is never kept: the screens and the export name files by the system. The SHA-256 and the size are computed while storing.
+- The upload routes' time limit, body limit, and uploads at once are `app`'s (see `app/docs/middleware.md`).
+
+### Viewing
+
+Only through the API, behind the session, for whoever can read the record the file belongs to: never public, never a pre-signed link. Another company's file answers 404. A stored file never changes, so it goes with `Cache-Control: private, max-age=86400`. Videos are kept as sent: one the browser can't play (an iPhone's HEVC on a computer) is offered for download.
+
+### Removal, retention, and quotas
+
+- A file is removed for good: its objects are deleted first (a missing one is fine), then its record is marked removed, with who and when; the screens say who removed it. No trash.
+- A file is kept as long as its record. There is no quota per company; the operator watches each company's usage by its prefixes.
+
+### Export and purge
+
+- Each module hands its files to `data_export` in its own folder, as stored entries (see `docs/data-export.md`), in bounded pages; `data_export` streams each one from the bucket into the .zip.
+- On `CompanyPurged` (which comes only after the .zip is ready), each module deletes its company's folder (`delete_prefix`) and then its rows; a failure is retried until nothing is left.
+
+### Personal data
+
+A photo or video can show people (employees at work), plates, and voices: personal data under the LGPD. The company is the controller, and telling its employees that photos and videos are recorded at work is its duty. The content can't be anonymized, so removal and the company purge are how it leaves. An audit record of a file holds only its metadata (kind, type, size, SHA-256, who sent or removed it), never the content, the key, or a name.

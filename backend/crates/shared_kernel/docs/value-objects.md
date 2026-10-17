@@ -36,5 +36,11 @@ CPF or CNPJ. Input may come masked; the value is kept without punctuation, in up
 | `GrainMerchant` | `grain_merchant` | Cerealista |
 | `Driver` | `driver` | Motorista |
 | `Broker` | `broker` | Corretor |
+| `Employee` | `employee` | Funcionário |
+| `Supplier` | `supplier` | Fornecedor |
 
 `Broker` was added later: its migrations add `broker` to the `CHECK` on `party.partners.types` and on `weighing`'s `partner_type` columns (`weighing.participant_aliases`, `weighing.ticket_participants`), which only widens them. A broker is found among the partners and named on contracts (`finance`, see `crates/finance/docs/brokerage.md`); scales have no broker role.
+
+`Employee` was added the same way, with the same migrations (widening only). An employee is a partner of this type: his employment record and time clock live in `staff` (`crates/staff/docs/employees.md`), his pay in `finance` (`crates/finance/docs/employee-payments.md`); scales have no employee role.
+
+`Supplier` was added the same way, with the same migrations (widening only): a store or company the company buys from (an input purchase's supplier, a payable's partner in `finance`); scales have no supplier role. Nothing requires it: an input purchase or a payable still takes a partner of any type, so suppliers registered before under another type keep working.

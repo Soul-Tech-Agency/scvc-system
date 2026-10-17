@@ -1,0 +1,90 @@
+# Employees with access on their phones (funcionários)
+
+**Status:** ready · **Modules:** new `staff` (the employee's record); `party` (the person as a partner of the new type `Funcionário`; the access as a member; slice 2: removing the access); `shared_kernel` (`PartnerType::Employee`; slice 2: the event `EmployeeTerminated`); `data_export` (the folder `funcionarios/`); frontend: the employee's screens designed for the phone · **Company kinds:** `Farm`, `GrainMerchant`
+
+Backlog #34, employees 1 of 3. The user's order: this, then tasks and routines (#35, [tasks-and-routines](tasks-and-routines.md)), then the time clock (#36, [time-clock](time-clock.md)). The pay (#37, [employee-pay](employee-pay.md)) uses this feature's partner type. Before it, the shared change [accounts-without-email](accounts-without-email.md).
+
+Rules: [staff](../../../backend/crates/staff/CLAUDE.md) ([The employee himself](../../../backend/crates/staff/CLAUDE.md#the-employee-himself), [permissions](../../../backend/crates/staff/CLAUDE.md#this-modules-permissions)), [staff, employees](../../../backend/crates/staff/docs/employees.md) (Employee, Terminating, Usecases, Routes, Errors, Audit), [staff, integration](../../../backend/crates/staff/docs/integration.md) (ports, export, events, jobs), [party, Partner value objects](../../../backend/crates/party/docs/partners.md#value-objects), [party, Member usecases](../../../backend/crates/party/docs/companies-and-members.md#member-1) (`remove_employee_access`), [shared_kernel, PartnerType](../../../backend/crates/shared_kernel/docs/value-objects.md#the-others), [shared_kernel, Catalog](../../../backend/crates/shared_kernel/docs/events.md#catalog), [data_export, Contents](../../../backend/crates/data_export/docs/contents-and-format.md#contents).
+
+## Problem
+
+The cerealista has 3 employees and the farm 3 more (separate companies), plus diaristas (day laborers) when there is work for them. None of them is in the system, and none uses it: the time clock is on paper, tasks are passed by word of mouth, and the farm keeps a daily evaluation of each employee in a spreadsheet. The user wants the employees registered with access to the system on their own phones, as the base for the tasks (#35) and the time clock (#36). Not all of them have an e-mail, but all have WhatsApp.
+
+| Who | Has the problem |
+|---|---|
+| Owner or manager (gestor) | no list of who works in each company, since when, in which function; can't give an employee a narrow access |
+| Employee | has nothing to open on his phone; will need it to punch the clock and see his tasks |
+
+## Decisions
+
+| Topic | Decision | Where |
+|---|---|---|
+| The person | a partner of the new type `Funcionário` (name, CPF, phone, address, PIX for the pay) | party, Partner; shared_kernel, PartnerType |
+| Employment | the new module `staff`: function, admission, termination, notes, the linked account | staff, Employee |
+| Account | the employee signs up on his phone, with or without e-mail; a manager adds him as a member and links the account | accounts-without-email; party, Member; staff, Employee |
+| Without access | allowed: the account is optional | staff, Employee |
+| Kinds | `Registrado` (CLT) or `Diarista` (paid per day worked); the same fields and rules for both; a diarista stays active between the days he works and is terminated only when he won't come back; the kind never changes (a diarista later registered gets a new record) | staff, Diaristas |
+| His own data | read without any permission by the account linked to a current employee | staff, The employee himself |
+| Leaving | slice 1: the termination screen offers to remove the member; slice 2: removed automatically when the termination takes effect (never an owner) | staff, Terminating; party, `remove_employee_access` |
+| Sectors | owned by `tasks` (#35), with who looks after each; the employee has only his function | tasks |
+| A purged former employee | his records stay with the partner's id; the function and notes are cleared; his photos (#36) are deleted | staff, integration (PartnerPurged) |
+| The daily evaluation | a feature of its own, after #35, seen by the owners only (or a permission of its own) | new backlog idea |
+
+## Slices
+
+| Slice | Delivers |
+|---|---|
+| 0 (shared, first) | [accounts-without-email](accounts-without-email.md); `PartnerType::Employee` (`employee`, Funcionário) with the migrations adding it to the `CHECK` on `party.partners.types` and on `weighing`'s `partner_type` columns (widening, additive) |
+| 1 | the module `staff`: register, list, change, terminate, and remove employees, link an account, the employee's home on the phone, the audit, the export, the purges |
+| 2 | terminating removes the access when it takes effect: `EmployeeTerminated`, the daily job, `party`'s `remove_employee_access` |
+
+## User stories
+
+- As an owner, I want to register each employee with his function and admission date, so that I know who works in each company.
+- As an owner, I want to register the diaristas too, apart from the registered employees, so that the day laborers who come in the harvest are known and can punch the clock.
+- As an owner, I want to give an employee access with his phone and only the permissions he needs, so that he uses the system without seeing the company's money.
+- As an employee without e-mail, I want to sign up and log in with my phone, so that I can use the system.
+- As an employee, I want to open the system on my phone and see my own data, so that I have one place for my punches and tasks.
+- As an owner, I want a former employee to lose his access when he leaves, so that he can't see the company's data.
+
+## Acceptance criteria
+
+Rules in [staff, employees](../../../backend/crates/staff/docs/employees.md) unless noted.
+
+- **AC-1** Given the new partner type, when a partner is registered with the type `Funcionário`, then it is saved and the partner list filters by it; scale tickets refuse the type as a participant's role, as for `Corretor` ([party, Partner value objects](../../../backend/crates/party/docs/partners.md#value-objects), [weighing, tickets](../../../backend/crates/weighing/docs/tickets.md)).
+- **AC-2** Given the partner "José da Silva" of type `Funcionário`, when the manager registers him with function "Operador de secador" and admission 01/03/2024, then he appears in "Funcionários" as `Ativo` ([Employee](../../../backend/crates/staff/docs/employees.md#employee)). The screen's form "Cadastrar funcionário" does it in one step: it creates the partner with the type, or, when a partner with that CPF exists (e.g., a producer), adds the type to him.
+- **AC-2a** Given the partner "Antônio" of type `Funcionário`, when the manager registers him as `Diarista`, function "Colheita", start 05/05/2026, then he appears as `Diarista`, `Ativo`, and the list filters by kind; he stays `Ativo` on the days he doesn't come. Changing his kind answers 400; once registered (CLT), he is terminated as a diarista on the day before and registered again as `Registrado` ([Diaristas](../../../backend/crates/staff/docs/employees.md#diaristas)).
+- **AC-3** Given a partner without the type `Funcionário`, when the API registers him as an employee, then 422 `partner_not_employee` ("Marque esta pessoa como Funcionário no cadastro de parceiros."); a partner of another company, or removed, answers 404 `not_found` ([Errors](../../../backend/crates/staff/docs/employees.md#errors)).
+- **AC-4** Given José active, when a second employee is registered for the same partner, then 409 `employee_exists` ("Esta pessoa já é funcionário ativo desta companhia."); without a function or an admission date, 422 `invalid` on that field.
+- **AC-5** Given José signed up on his phone without e-mail, with phone (14) 99999-9999, when the manager taps "Dar acesso", types the phone, and chooses no permission, then José becomes a `Restricted` member without permissions, gets the notice by WhatsApp, his account is linked, and the page shows "Acesso pelo celular (14) 99999-9999". Without a confirmed account, the screen shows party's `user_not_found` ("Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar primeiro.") and how to sign up ([accounts-without-email](accounts-without-email.md), [Routes](../../../backend/crates/staff/docs/employees.md#routes)).
+- **AC-6** Given a user who isn't a member of the company, when the API links him, then 422 `not_a_member` ("Esta conta não é membro da companhia."); given a user already linked to another active employee of the company, then 409 `employee_account_in_use` ("Esta conta já está ligada a outro funcionário.").
+- **AC-7** Given José logged in on a phone 360 px wide, when he opens the system, then he lands on "Início" with his name, function, admission, and company (`GET /employees/me`), with no permission granted; another employee's record answers 404 to him ([The employee himself](../../../backend/crates/staff/CLAUDE.md#the-employee-himself)).
+- **AC-8** Given a member without `employee:read`, then he doesn't list or open employees (403); without `employee:create`, `employee:update`, or `employee:delete`, he can't change them; an integration key has no own record ([permissions](../../../backend/crates/staff/CLAUDE.md#this-modules-permissions)).
+- **AC-9** Given José active, when the manager taps "Desligar" with the date 30/09/2026, then José shows "Desligado em 30/09/2026" from 01/10, leaves the default filter (`Ativos`), and keeps his records. A date before the admission or before his last punch answers 422 `invalid` on `terminated_on` ("O desligamento não pode ser antes da admissão nem da última marcação de ponto."). Slice 1: the screen then asks "Remover o acesso de José à companhia?" and removes the member when confirmed ([Terminating](../../../backend/crates/staff/docs/employees.md#terminating)).
+- **AC-10** (slice 2) Given José terminated on 30/09/2026 with a linked account, then on 01/10 his membership is removed and he can no longer open the company; an owner linked to an employee is never removed; undoing the termination afterwards doesn't give the access back ([party, `remove_employee_access`](../../../backend/crates/party/docs/companies-and-members.md#member-1), [staff, Jobs](../../../backend/crates/staff/docs/integration.md#jobs)).
+- **AC-11** Given José terminated, when he is hired again with an admission after 30/09/2026, then a new employee is registered for the same partner and the old record stays; an admission on or before that date answers 422 `invalid` on `admitted_on`.
+- **AC-12** Given an employee registered by mistake, when he is removed, then he leaves the lists; once he has punches (#36), remove answers 422 `employee_has_records` ("O funcionário já tem marcações de ponto. Use Desligar.").
+- **AC-13** Every change records `staff.employee.register`, `.update`, `.terminate`, `.remove`, and `.purge`, with `/job_title` and `/notes` as personal fields and the partner and the linked user in `subject_ids` ([Audit](../../../backend/crates/staff/docs/employees.md#audit)).
+- **AC-14** Given José's partner purged by the owner, then his employee record keeps its dates and punches, its function and notes are cleared, and the screens show his name as absent ([staff, integration](../../../backend/crates/staff/docs/integration.md#events)).
+- **AC-15** The company's data export adds `funcionarios/funcionarios.csv` (id, partner id, kind, function, admission, termination, linked user id, notes, created at, removed at; the name and CPF in `companhia/parceiros.csv`); a company purge deletes the module's data ([Public queries](../../../backend/crates/staff/docs/integration.md#public-queries)).
+- **AC-16** The module serves `Farm` and `GrainMerchant`.
+
+## Out of scope
+
+- The pay ([employee-pay](employee-pay.md)) and a payroll.
+- Sectors and who looks after each (#35); the work schedule (jornada) and overtime.
+- The employee's documents (CTPS, ASO, contract) and their files.
+- Permission presets ("perfil Funcionário"); a native app (the web works on the phone; installing it as an app, a PWA, may come later).
+- The daily evaluation of employees: a backlog idea of its own.
+
+## Open questions
+
+None block this feature. For the evaluation's own spec: whether the employee sees his own grades. For the accountant (doesn't block): whether diaristas count towards the 20 workers of CLT art. 74 §2, and whether a diarista who comes regularly is legally an employee ([staff, To confirm](../../../backend/crates/staff/CLAUDE.md#to-confirm-with-the-accountant-or-a-labor-lawyer-doesnt-block)).
+
+## Notes for the team
+
+- **Shared changes, in order:** (1) [accounts-without-email](accounts-without-email.md); (2) `PartnerType::Employee` with its migrations in `party` and `weighing`, in the same integration task as `PartnerType::Supplier` (backlog #40) if both are ready, so each `CHECK` is widened once; (3) wiring `staff` in `app`: the workspace member, migrations, router, permissions catalog, `COMPANY_KINDS`, the adapters of `PartnerDirectory`, `MembershipDirectory`, and `CompanyDirectory`, the `export_company` source, the `CompanyPurged` and `PartnerPurged` subscribers, and the `staff` row in Company kinds in `backend/docs/authorization.md`; (4) slice 2: `EmployeeTerminated` in `shared_kernel`, `party`'s subscriber, and the daily job in `app`.
+- The employee's own data is a new pattern: no other module reads data without a permission inside a company ([The employee himself](../../../backend/crates/staff/CLAUDE.md#the-employee-himself)). `tasks` (#35) has the same need ("my tasks"); both find the caller by `actor.user_id()`.
+- `frontend/CLAUDE.md` says "desktop first, every screen works at 360 px". The employee's screens (Início, and later Meu ponto, Minhas tarefas) should be designed for the phone first. `ux-ui-designer` decides, and the rule may need an exception.
+- Sessions last 30 days and are never extended ([Session](../../../backend/crates/auth/docs/login-and-sessions.md#session)): the employee logs in again with a WhatsApp code each month.
+- Additive only: the new schema `staff`, one new partner type.

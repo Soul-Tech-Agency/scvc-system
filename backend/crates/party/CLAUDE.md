@@ -36,6 +36,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Parceiro | `Partner` |
 | Tipo de parceiro | `PartnerType` (shared_kernel) |
 | Corretor | `PartnerType::Broker` |
+| Fornecedor | `PartnerType::Supplier` |
+| Funcionário | `PartnerType::Employee` |
 | Conta para pagamento do parceiro | `PartnerPaymentAccount` |
 | Forma de pagamento (PIX, conta bancária, boleto, cheque, dinheiro) | `PaymentMethod` |
 | Conta principal / titular | `primary` / `holder` |

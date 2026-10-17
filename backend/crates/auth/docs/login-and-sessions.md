@@ -6,18 +6,19 @@
 2. If the user exists, `auth` creates a 6-digit code and publishes `LoginCodeRequested`, and `notification` sends it: by e-mail when the user typed an e-mail, by WhatsApp when they typed a phone. For a user who isn't confirmed yet, it is a `SignUp` code; otherwise, a `Login` code.
 3. The response is always `202` with the same body, whether the contact exists or not, so nobody can find out who is registered.
 4. The user sends the contact and the code (`POST /auth/sessions`). If they match, `auth` marks the code as used, creates a session, and sets the session cookie. A `SignUp` code also publishes `UserConfirmed`, and `party` confirms the account.
-   - The contact may be either one of the user's (the e-mail or the phone), whichever the code went to; only the user's newest usable `SignUp` or `Login` code is checked.
+   - The contact may be either one of the user's (the e-mail or the phone), whichever the code went to; only the user's newest usable `SignUp` or `Login` code is checked. A user without e-mail logs in with his phone only: an e-mail typed is nobody's, so it gets the uniform `202` and nothing is sent.
    - Every try is counted on that code before it is compared, atomically, so parallel guesses can never get more than 5 tries, and is audited as `auth.login_code.attempt` (the code never goes there).
    - Every try also counts towards the user's cap of wrong tries (see Security rules in `docs/codes-and-security.md`). While the user is capped, the answer is exactly the one of a wrong code.
 5. On every request, `app` authenticates through `auth`'s public queries (see Public queries in `docs/integration.md`).
 
 ## Sign-up
 
-1. `party` registers the user as unconfirmed and publishes `UserRegistered`, with the channel the user chose for the confirmation (`email` or `whatsapp`).
-2. `auth` consumes it and sends a `SignUp` code through that channel.
+1. `party` registers the user as unconfirmed and publishes `UserRegistered`, with the channel the user chose for the confirmation (`email` or `whatsapp`; always `whatsapp` for a user without e-mail).
+2. `auth` consumes it and sends a `SignUp` code through that channel, to the event's `email` or `phone`. An `email` channel with no `email` in the event (never published by `party`) records only the inbox entry and sends nothing.
 3. Confirming the code confirms the account and logs the user in (step 4 above).
 4. Asking for a new code (`POST /auth/codes`) for an unconfirmed user sends a new `SignUp` code.
 5. A user who doesn't confirm within 24 hours is purged by `party`, which frees the e-mail, phone, and document.
+6. Someone who typed a wrong contact signs up again with the same document: `party` replaces the unconfirmed user (see Unconfirmed users in `crates/party/docs/users.md`). `auth` sees a `UserPurged` for the old user, deleting his codes and tries, and a `UserRegistered` for the new one, which gets a `SignUp` code at the new contact. The limits per destination and per user apply as always (`docs/codes-and-security.md`).
 
 ## Entities
 

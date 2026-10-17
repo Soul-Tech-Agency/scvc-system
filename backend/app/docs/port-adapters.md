@@ -12,12 +12,13 @@ Each adapter implements a module's port by calling another module's public query
 | `weighing::ProductCatalog`, `finance::ProductCatalog`, and `fiscal::ProductCatalog` | `InventoryProductCatalog` | `inventory::find_products`; for `weighing`, `measured_in_kilograms` is `unit == "kilogram"` |
 | `weighing::HarvestCatalog` and `finance::HarvestCatalog` | `InventoryHarvestCatalog` | `inventory::find_harvests` |
 | `finance::StockDirectory` | `InventoryStockDirectory` | `inventory::find_balances` |
-| `inventory::CompanyDirectory` and `fiscal::CompanyDirectory` | `PartyCompanyDirectory` | `party::find_companies` (companies not removed) |
+| `inventory::CompanyDirectory`, `fiscal::CompanyDirectory`, and `tasks::CompanyDirectory` | `PartyCompanyDirectory` | `party::find_companies` (companies not removed; for `tasks`, the name) |
+| `tasks::MemberDirectory` | `PartyMemberDirectory` | `party::find_membership` (`allowed`), `party::find_member_contacts` (`members`, and who is a member in `people`), and `party::find_user_contacts` (the names in `people`, members who left included) |
 | `finance::TicketDirectory` and `fiscal::TicketDirectory` | `WeighingTicketDirectory` | `weighing::find_tickets`; for `finance`, the direction becomes its own `TicketDirection`; for `fiscal`, the plates are the tractor's, then the trailers' |
 | `fiscal::FinanceDirectory` | `FinanceOperationDirectory` | `finance::find_sales` (the freight terms `cif`/`fob` become `fiscal`'s `FreightTerms`) and `finance::find_operation_ids` |
 | `fiscal::PartnerDirectory` | `PartyPartnerDetails` | `party::find_partner_details` |
 | `data_export::CompanyDirectory` | `PartyCompanyDocument` | `party::find_company_document` (also a removed company) |
-| `data_export::CompanyDataSource` | one per module, in the order of the .zip: `PartyCompanyData` (`companhia`), `InventoryCompanyData` (`estoque`), `WeighingCompanyData` (`balanca`), `FinanceCompanyData` (`financeiro`), `FiscalCompanyData` (`fiscal`), and `AuditCompanyData` (`auditoria`) | `party::export_company`, `inventory::export_company`, `weighing::export_company`, and `finance::export_company` (everything on page 1); `fiscal::export_company_page` and `audit::export_company_page` (paged) |
+| `data_export::CompanyDataSource` | one per module, in the order of the .zip: `PartyCompanyData` (`companhia`), `InventoryCompanyData` (`estoque`), `WeighingCompanyData` (`balanca`), `FinanceCompanyData` (`financeiro`), `FiscalCompanyData` (`fiscal`), `TasksCompanyData` (`tarefas`), and `AuditCompanyData` (`auditoria`) | `party::export_company`, `inventory::export_company`, `weighing::export_company`, and `finance::export_company` (everything on page 1); `fiscal::export_company_page`, `tasks::export_company_page`, and `audit::export_company_page` (paged) |
 
 `adapters::fiscal_ports(pool)` builds `fiscal::FiscalPorts` and `adapters::company_data_sources(pool)` the sources in that order, so the router and the jobs build them the same way.
 

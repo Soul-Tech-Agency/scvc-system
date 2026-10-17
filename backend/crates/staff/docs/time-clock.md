@@ -1,0 +1,156 @@
+# staff: time clock
+
+Decided by the user: the paper time clock becomes digital. Each employee punches on his own phone and sees his own punches. At the end of the month a printed sheet is signed by the employee, agreeing. Each punch will also carry a photo checked by AI, in a second slice (`docs/face-check.md`).
+
+## Legal frame
+
+- **CLT art. 74 §2:** time records are mandatory only above 20 workers per establishment. The cerealista and the farm have 3 registered employees each, so the record is the company's choice, as the paper sheet is today. Diaristas (day laborers) may punch too (see Employee in `docs/employees.md`); whether they count towards the 20 is for the accountant (see `CLAUDE.md`).
+- **Portaria MTP 671/2021** regulates electronic time records (REP-C, REP-A, and REP-P, a program registered at the INPI, with the AFD and AEJ files and a receipt per punch). This module is an **internal control, not a REP-P**: the monthly sheet signed by the employee is the record, as with paper, and no screen calls it "REP" or claims compliance with the Portaria. Whether a company with up to 20 workers may do so is to be confirmed with the accountant or a labor lawyer (see `CLAUDE.md`).
+- The punch time is always the server's, never the phone's. There is signal where the employees work, so there is no offline punch: without a connection, no punch, and the manager adds the missing one with a reason.
+
+## Entities
+
+### TimePunch
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| employee_id | `Uuid` | an employee of the company |
+| punched_at | `DateTime<Utc>` | its current time: for the employee's own punch, the server's time when it arrives; for a punch a manager adds or changes, the time typed (to the minute), not in the future, on a day between the employee's `admitted_on` and `terminated_on` (Brasília) |
+| origin | `PunchOrigin` | `Employee` (his own punch) or `Manager` (added by a manager) |
+| disregarded | `bool` | set by a `Disregard` adjustment; a disregarded punch leaves the pairs and the hours, and stays on the sheet as "Desconsiderado" |
+| version | `i64` | concurrency control |
+| created_at | `DateTime<Utc>` | set in `new` |
+
+The face check's fields are in `docs/face-check.md`. A punch is never removed or purged by a usecase: a wrong one is disregarded.
+
+### TimePunchAdjustment
+
+One change a manager made to a punch, so its history keeps the original.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| punch_id | `Uuid` | |
+| kind | `AdjustmentKind` | `Add` (the punch was added by a manager), `Change` (its time changed), or `Disregard` |
+| before | `Option<DateTime<Utc>>` | the time before a `Change`; `None` for the others |
+| after | `Option<DateTime<Utc>>` | the time after an `Add` or a `Change`; `None` for `Disregard` |
+| reason | `String` | required, at least 3 characters ("Informe o motivo do ajuste."); see Text fields in `CLAUDE.md` |
+| adjusted_by | `Uuid` | the user |
+| created_at | `DateTime<Utc>` | set in `new` |
+
+A punch with an `Add` or a `Change` shows "Ajustado", with who, when, and why; the employee sees the same.
+
+### TimeSheetClosing
+
+A month closed after the employee signed its printed sheet.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| employee_id | `Uuid` | |
+| month | `NaiveDate` | the first day of the month; only a month already ended (`DomainError::Rule` with code `month_not_ended`); one closing not reopened per employee and month (`month_already_closed`) |
+| signed_on | `NaiveDate` | the day the employee signed the sheet; not before the month's last day, not in the future |
+| closed_by | `Uuid` | the user |
+| created_at | `DateTime<Utc>` | set in `new` |
+| reopened_at | `Option<DateTime<Utc>>` | set by `reopen`, with `reopened_by` and `reopen_reason` (required, see Text fields in `CLAUDE.md`); a reopened month can be closed again, with a new closing |
+
+### Value objects
+
+- `PunchOrigin`: `Employee` or `Manager`. Stored as `employee` / `manager`.
+- `AdjustmentKind`: `Add`, `Change`, or `Disregard`. Stored as `add` / `change` / `disregard`.
+
+## Pairs and hours
+
+- **Pairs:** an employee's punches not disregarded, in the order of `punched_at`, form pairs, regardless of the day. The first is an `Entrada`. The next punch is its `Saída` when it comes at most 24 hours after it. Otherwise the Entrada stays open and that punch is a new Entrada. After a Saída, the next punch is an Entrada. The employee never chooses Entrada or Saída. Decided by the user: shifts over 12 hours happen. The window is the same for every company: no shift lasts a whole day, so a setting would add nothing.
+- **Long pair:** a pair over 12 hours is marked "Jornada com mais de 12 horas" on the screens, for the manager to check. It counts in full. The mark is how a forgotten Saída shows up: without it, the next punch would silently close the Entrada as a long shift and shift the order of the punches after it. Adding the missing punch (an `Add` adjustment) sets them right, because pairs are always computed again from the punches.
+- **The day of a pair** is the Brasília date of its Entrada, also when its Saída is on the next day (a night shift at the dryer counts on the night it began). A month's sheet shows the pairs whose Entrada is in that month.
+- **Hours:** a pair counts its Saída minus its Entrada, both truncated to the minute ("8h04"). A day sums its pairs, and a month sums its days.
+- **Incomplete:** an Entrada still open more than 24 hours after it shows "Marcação incompleta" on its day and counts nothing. One open for less than that is "Em andamento".
+- Example: 07:58, 11:30, 13:00, 17:32 on 16/10 are Entrada, Saída, Entrada, Saída: 3h32 + 4h32 = 8h04. With only 07:58, 11:30, 13:00 on 16/10 and 07:00 on 17/10, 13:00–07:00 is a pair of 18h00 marked "Jornada com mais de 12 horas"; the manager adds the forgotten Saída at 17:30 on 16/10, and the day becomes 3h32 + 4h30 = 8h02, with 07:00 an Entrada of 17/10.
+
+## The monthly sheet (espelho de ponto)
+
+`TimeSheet`, computed for an employee and a calendar month. It holds:
+
+- **Header:** the company's name and document (`CompanyDirectory`), the employee's name and CPF (`PartnerDirectory`), his kind (Registrado or Diarista), his function and admission date, and the month.
+- **One line per day of the month:** the date and weekday, its pairs as Entrada and Saída (each marked when adjusted, and when over 12 hours), its disregarded punches, its hours, and "Marcação incompleta" when it applies.
+- **Totals:** the days with punches and the hours.
+- **The closing,** when the month is closed: `signed_on` and who closed it.
+- **Partial:** a sheet of a month not ended yet shows "Folha parcial", judged by `meta.server_time` (see Routes).
+
+The screen prints it on A4, never cutting a line between pages, with a legend for the marks, the declaration "Declaro que as marcações acima correspondem à minha jornada de trabalho neste mês.", and two signature lines: `Funcionário` and `Empregador`.
+
+**Closing:** after the employee signs the printed sheet, a manager closes the month with the date he signed. A closed month's punches can't be added, changed, or disregarded. That includes an adjustment that would change a pair counted in that month, such as a Saída early on the next month's first day (`DomainError::Rule` with code `month_closed`). Reopening needs a reason and is audited.
+
+## Usecases
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register_own | the employee himself | `RegisterOwnPunchUseCase`: a punch at the server's time, origin `Employee`; a caller who isn't a current employee of the company gets `DomainError::Rule` with code `not_an_employee`; answers the punch and its role (`entrada` or `saida`) |
+| add | owner or `time_punch:update` | `AddPunchUseCase`: a punch at the time typed, origin `Manager`, with its `Add` adjustment and reason |
+| change | owner or `time_punch:update` | `ChangePunchUseCase`: a new time, with its `Change` adjustment and reason; a disregarded punch can't change (`punch_disregarded`) |
+| disregard | owner or `time_punch:update` | `DisregardPunchUseCase`: with its `Disregard` adjustment and reason; once only (`punch_disregarded`) |
+| list | owner or `time_punch:read` | filters: `employee_id`, a period of dates (`from`, `to`, Brasília), `adjusted`; ordered by `punched_at, id`; each punch with its adjustments |
+| list_own | the employee himself | his own punches in a period, as `list` |
+| sheet | owner or `time_punch:read` | `GetTimeSheetUseCase`: an employee's sheet for a month |
+| sheet_own | the employee himself | his own sheet for a month |
+| day | owner or `time_punch:read` | `GetTimeSheetDayUseCase`: the manager's view of one day and the days to check (see The day view) |
+| close | owner or `time_punch:update` | `CloseTimeSheetUseCase`: see TimeSheetClosing |
+| reopen | owner or `time_punch:update` | `ReopenTimeSheetUseCase`: with a reason |
+
+Adding, changing, disregarding, closing, and reopening are never the employee's own: an employee without `time_punch:update` gets 403 on them, even for his own punches.
+
+## Routes
+
+| Usecases | Routes |
+|---|---|
+| register_own | `POST /time-punches` (201, no body) |
+| list_own, sheet_own | `GET /employees/me/time-punches?from=&to=`, `GET /employees/me/time-sheets/{yyyy-mm}` |
+| add | `POST /employees/{id}/time-punches`, with `punched_at` and `reason` |
+| change, disregard | `PATCH /time-punches/{id}` with `punched_at`, `reason`, and an optional `version`; `POST /time-punches/{id}/disregard` with `reason` |
+| list | `GET /time-punches` |
+| sheet, close, reopen | `GET /employees/{id}/time-sheets/{yyyy-mm}`; `POST /employees/{id}/time-sheets/{yyyy-mm}/close` with `signed_on`; `POST /employees/{id}/time-sheets/{yyyy-mm}/reopen` with `reason` |
+| day | `GET /time-sheets/day?date=` (`yyyy-mm-dd`; Brasília's today when absent) |
+
+- `POST /time-punches` answers 201 with `{ "data": { "id", "punched_at", "role" } }`, `role` being `entrada` or `saida` (its place in the pairs right after it is saved). The screen shows "Ponto registrado às {HH:mm}.".
+- **The server's time:** the punch lists, the sheets, and the day view carry `meta.server_time`, the server's time when it answered (the sheet and the day view are single answers, `{ "data", "meta" }`, an exception to `backend/docs/http.md`, where only lists have `meta`). Every screen rule that depends on "now" uses it, never the phone's clock: the 5-minute confirmation, "Em andamento desde {HH:mm}", and "Folha parcial" (a sheet of a month not ended yet).
+- The screen asks to confirm a punch less than 5 minutes after the employee's previous one ("Você já registrou o ponto às {HH:mm}. Registrar outro?"). It is a screen rule only: the API takes both.
+- **A pair**, in the sheets and the day view: `{ "entrada": { "punch_id", "at", "adjusted" }, "saida": { "punch_id", "at", "adjusted" } | null, "minutes", "long", "in_progress", "incomplete" }`. `long` is the mark of a pair over 12 hours; `saida` is `null` for an open Entrada, `in_progress` within 24 hours, `incomplete` after. A disregarded punch is listed apart, in its day's `disregarded`.
+- **Names:** each adjustment carries `adjusted_by_name`, and a closing `closed_by_name` and `reopened_by_name`, the users' names (`MembershipDirectory.user_names`); `null` for a user no longer found.
+- **The sheet's header** carries `company_name`, `company_document`, `employee_name`, `employee_document`, `employee_kind` (`registered` or `day_laborer`, "Registrado" or "Diarista" on the screen), `job_title`, `admitted_on`, and `month`.
+
+## The day view
+
+`GET /time-sheets/day?date=` answers, for the manager's screen:
+
+- **The day:** each employee current on that date (admitted on or before it, not terminated before it, not removed), with his name, kind, the day's pairs, its disregarded punches, and its minutes. Registered employees always appear, even with no punch, so a missing one shows. Diaristas appear only when they punched that day, because a diarista who didn't come isn't missing. Ordered by name.
+- **The days to check:** across the employees, every day of the last 30 days up to the server's today (Brasília) with a pair marked `long` or `incomplete`, as `{ employee_id, employee_name, date, reasons: ["long_pair" | "incomplete"] }`, newest first. Days in a closed month are left out: they can't be adjusted anymore.
+- Not paginated: a company's employees fit one answer. `meta.server_time` as above.
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `not_an_employee` | 422 | Você não está cadastrado como funcionário ativo desta companhia. | `register_own`, `list_own`, or `sheet_own` by a caller who isn't a current employee (an integration key included) |
+| `month_closed` | 422 | Este mês já foi fechado. Reabra o mês para ajustar. | an adjustment that touches a closed month |
+| `month_not_ended` | 422 | O mês ainda não terminou. | `close` of the current or a future month |
+| `month_already_closed` | 409 | Este mês já foi fechado. | `close` of a month already closed and not reopened |
+| `punch_disregarded` | 422 | Esta marcação foi desconsiderada. | `change` or `disregard` of a disregarded punch |
+| `invalid` (`punched_at`) | 422 | O horário não pode ser no futuro nem fora do período de trabalho do funcionário. | `add` or `change` with such a time |
+| `invalid` (`signed_on`) | 422 | A data da assinatura deve ser depois do fim do mês e não pode ser no futuro. | `close` with such a date |
+
+## Audit
+
+`staff.time_punch.register` (the own punch and an added one), `.change`, and `.disregard`; `staff.time_sheet_closing.register` and `.reopen`. The reasons are personal fields; the employee's partner and linked user are in `subject_ids`.
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `staff.time_punches` | punches; with `version`; index on `(company_id, employee_id, punched_at)` |
+| `staff.time_punch_adjustments` | each punch's adjustments; index on `punch_id` |
+| `staff.time_sheet_closings` | closed months; a partial unique index on `(employee_id, month)` among those not reopened; `CHECK` that `reopened_at`, `reopened_by`, and `reopen_reason` are set together |

@@ -59,6 +59,7 @@ A discount kind as registered in one scale's software (moisture, impurity, shrin
 | external_id | `String` | the discount's code in the scale; unique within the scale |
 | name | `Option<String>` | the latest name received for this code; `None` until a ticket brings one, and a ticket without a name never erases it |
 | normalized_name | `String` | used only for searching (see Linking) |
+| moisture | `bool` | the code means moisture (umidade); `false` when it arrives; a user marks it. `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer (see `crates/drying/docs/drying-cost.md`) |
 | created_at | `DateTime<Utc>` | set in `new` |
 
 ## Usecases
@@ -83,12 +84,13 @@ A discount kind as registered in one scale's software (moisture, impurity, shrin
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| get / list | owner or `discount_alias:read` | `list` filters: `scale_id` and a search by name or code |
-| register / update / remove / purge | — | not exposed: aliases are created by ticket `register` and deleted only with their scale or company |
+| get / list | owner or `discount_alias:read` | `list` filters: `scale_id`, `moisture`, and a search by name or code |
+| update | owner or `discount_alias:update` | marks or unmarks the code as moisture (`moisture`); nothing else changes; several codes of one scale may be marked |
+| register / remove / purge | — | not exposed: aliases are created by ticket `register` and deleted only with their scale or company |
 
 ## Routes
 
-- `PATCH /participant-aliases/{id}` takes `{ partner_id }` (a partner), `{ own_stock: true }` (a producer to the company's own stock), or `{ partner_id: null, own_stock: false }` (unlink); a field left out keeps its side of the link. `PATCH /product-aliases/{id}` takes `{ product_id }` or `{ product_id: null }`.
+- `PATCH /participant-aliases/{id}` takes `{ partner_id }` (a partner), `{ own_stock: true }` (a producer to the company's own stock), or `{ partner_id: null, own_stock: false }` (unlink); a field left out keeps its side of the link. `PATCH /product-aliases/{id}` takes `{ product_id }` or `{ product_id: null }`. `PATCH /discount-aliases/{id}` takes `{ moisture: true }` or `{ moisture: false }`, and a discount alias carries `moisture`.
 - Scales are listed by `name, id`; aliases newest first (`created_at DESC, id DESC`), with `linked` (`own_stock` counts as linked) and a `search` by part of the name or of the code (`external_id`), without accents, capitals, or punctuation (see Linking).
 
 ## Errors
@@ -104,4 +106,4 @@ A discount kind as registered in one scale's software (moisture, impurity, shrin
 |---|---|
 | `weighing.participant_aliases` | participants as registered in each scale; unique `(scale_id, partner_type, external_id)` |
 | `weighing.product_aliases` | products as registered in each scale; unique `(scale_id, external_id)` |
-| `weighing.discount_aliases` | discount kinds as registered in each scale; unique `(scale_id, external_id)` |
+| `weighing.discount_aliases` | discount kinds as registered in each scale; unique `(scale_id, external_id)`; `moisture BOOLEAN NOT NULL DEFAULT false`, added later (additive: every existing code starts unmarked) |

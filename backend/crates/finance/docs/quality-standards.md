@@ -22,20 +22,20 @@ One line of a standard or of a contract's standard. Exists only inside a `Qualit
 |---|---|---|
 | position | `i16` | 1, 2, 3... in the order given |
 | name | `String` | required (e.g., `Umidade`); unique within its list, compared trimmed and without case ("Este item já está no padrão.") |
-| limit | `QualityLimit` | `Maximum { value, unit }`: the most allowed, `value` a decimal of at least 0 with up to 2 places (at most 100 for `%`), `unit` `Percent` (%), `Celsius` (°C), or `Units` (unidades); `YesNo { allowed }`: whether it is allowed (e.g., `Insetos vivos`: não); `Text { text }`: a required text (e.g., `Tipo de produto`: `Declarado Intacta`) |
+| limit | `QualityLimit` | `Maximum { value, unit }`: the most allowed, `value` a decimal of at least 0 with up to 2 places, below 100.000 ("O valor máximo deve ser menor que 100.000.", the `NUMERIC(7,2)` column's limit), and at most 100 for `%`; `unit` `Percent` (%), `Celsius` (°C), or `Units` (unidades); `YesNo { allowed }`: whether it is allowed (e.g., `Insetos vivos`: não); `Text { text }`: a required text (e.g., `Tipo de produto`: `Declarado Intacta`) |
 
-Names and texts follow the module's text rules (trimmed; `invalid` with a control character or past 200 characters). The limit of 50 items is a technical guard.
+Names and texts follow the module's text rules (trimmed; `invalid` with a control character or past 200 characters). The limit of 50 items is a technical guard. A limit carries only its kind's fields: another kind's field with a value is `invalid` (a `Maximum` with `allowed: true`, for instance), and one sent as `null` is accepted, so a response can be sent back as it came.
 
 ### Value objects
 
-- `QualityLimit`: stored as `limit_kind` (`maximum` / `yes_no` / `text`) with `max_value` (`NUMERIC(7,2)`), `unit` (`percent` / `celsius` / `units`), `allowed`, and `text`, each set only for its kind. The API answers `max_value` as a decimal string without trailing zeros, as `weighing`'s measures.
+- `QualityLimit`: stored as `limit_kind` (`maximum` / `yes_no` / `text`) with `max_value` (`NUMERIC(7,2)`), `unit` (`percent` / `celsius` / `units`), `allowed`, and `text`, each set only for its kind. The API takes and answers a maximum as `limit.value`, a decimal string, answered without trailing zeros, as `weighing`'s measures.
 
 ## On a sale contract
 
 - A sale contract has `quality_items` (see Contract in `docs/contracts.md`). On `register`, the request's `quality_items` when given (an empty list for none); otherwise a copy of its product's standard, if there is one.
-- `update` replaces the whole list while the contract is open (`contract_closed`), whatever was delivered; every change is audited.
+- `update` replaces the whole list while the contract is open, whatever was delivered; every change is audited. On a closed contract, the same items as it has change nothing (no error), and different ones answer `contract_closed`.
 - Changing the company's standard never changes contracts already registered: only contracts registered from then on take the new one.
-- A purchase contract with `quality_items` is `invalid` on `quality_items` ("Só contratos de venda têm padrão de classificação.").
+- A purchase contract with `quality_items`, even `[]`, is `invalid` on `quality_items` ("Só contratos de venda têm padrão de classificação."): the request leaves the field out.
 - The contracts registered before this feature have no items until an update gives them some.
 
 ## Usecases
@@ -49,7 +49,7 @@ A contract's items follow `contract:create` and `contract:update`, and are read 
 
 ## Routes
 
-- `GET /quality-standards`, `GET /quality-standards/{product_id}`, and `PATCH /quality-standards/{product_id}` with `items: [{ name, limit: { kind, value, unit, allowed, text } }]`, the whole list in order. A standard carries `product_name`.
+- `GET /quality-standards`, `GET /quality-standards/{product_id}`, and `PATCH /quality-standards/{product_id}` with `items: [{ name, limit: { kind, value, unit, allowed, text } }]`, the whole list in order. A standard carries `product_name`. `GET /quality-standards/{product_id}` of a product without a standard answers 404 `not_found`, which the screen reads as "no standard".
 - `POST /contracts` and `PATCH /contracts/{id}` take `quality_items` in the same shape; a contract carries them in order (an empty list for none).
 
 ## Tables
