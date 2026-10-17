@@ -45,6 +45,7 @@ What the broker earns: one per delivery (a purchase or sale allocated to the con
 
 - **When a delivery earns one:** in the transaction that allocates a purchase or sale to a contract with a current brokerage (purchase `register` or `update`, sale `update`). `PerSack`: valued at once, the value of the delivery's quantity at the rate (Money, prices, and quantities in the module's `CLAUDE.md`), e.g., 30.000 kg (500 sacas) at R$ 0,10 is R$ 50,00. `Percentage`: created `Pending`, valued when the delivery is `Priced` (a purchase with a contract at once; a sale of a contract a fixar once its fixations price all of it), as the rate on the delivery's gross value, rounded half up.
 - **`Fixed`:** one commission of the amount, earned when the brokerage starts (with the contract, or when the broker is set).
+- **A broker set on a contract that already has deliveries:** while no brokerage of the contract ever had a payment, the change applies to the whole contract, so its deliveries not canceled earn their commissions too; after a payment, only the deliveries from then on earn.
 - **Undoing a delivery** (see Applying a movement in `docs/stock-and-pricing.md`, and sale `cancel`): when the purchase or sale is `Canceled`, its commission is `Canceled` and leaves the payable; if the payable would fall below what was already settled on it, the commission stays, as `Reverted`, for the user to settle by hand. When the purchase or sale is `Reverted` (its own title already had settlements and stays), its commission stays as it is, like that title.
 
 ## The payable
@@ -52,6 +53,7 @@ What the broker earns: one per delivery (a purchase or sale allocated to the con
 - One payable per brokerage, to its broker, in the system category `Comissão de corretagem` (`BrokerCommission`), with the brokerage as its origin (`TitleOrigin::Brokerage(id)`), described `Comissão de corretagem: contrato de {compra|venda} de {produto} ({safra})`.
 - Its one installment is the sum of the brokerage's `Earned` and `Reverted` commissions, due on `due_on`. It is generated, in the same transaction, once the brokerage has a `due_on` and that sum is above 0; it grows and shrinks with its commissions in the transaction that changes them; it is removed when the sum goes back to 0 without a settlement.
 - Without `due_on`, there is no payable: the commissions wait, shown as "a pagar, sem data" on the contract and in the commissions' list, until the date is set.
+- Its installments aren't edited through title `update`: its date comes from the brokerage's `due_on` (`invalid` on `installments`, "A data desta conta vem do contrato. Mude a data de pagamento do corretor no contrato.").
 
 ## Changing a brokerage
 
@@ -59,7 +61,7 @@ The broker, the rate, and the date can change at any time, through contract `upd
 
 - **No settlement yet** on the brokerage's payable (or no payable): the change applies to the whole brokerage. A new broker takes every commission and the payable; a new rate values every commission not `Canceled` again (switching to or from `Fixed` replaces them); a new date moves the payable's due date, or generates the payable. Removing the broker (`brokerage: null`) removes the brokerage, its commissions, and its payable.
 - **After a settlement:** the commissions already earned, their broker, and their date never change. A new broker, rate, or date ends the brokerage (`ended_at`), which keeps its commissions and its payable, and starts a new one with the new terms, for the deliveries from then on. Removing the broker ends it the same way, and later deliveries earn nothing.
-- **A `Fixed` amount** belongs to the whole contract, not to deliveries: after a settlement, changing the amount (same broker) changes that commission's value and the payable, never below what was already paid (`commission_below_paid`); a new broker starts a new brokerage with the amount given for him; the date doesn't change (`title_has_settlements`).
+- **A `Fixed` amount** belongs to the whole contract, not to deliveries: after a settlement, changing the amount (same broker) changes that commission's value and the payable, never below what was already paid (`commission_below_paid`); a new broker starts a new brokerage with the amount given for him (without it, `invalid` on `rate`, "Informe a comissão do corretor."); the date doesn't change (`title_has_settlements`).
 - Closing a contract keeps its brokerages. Removing a contract (only without allocations or fixations) removes its brokerages, commissions, and payables, and is refused while one of those payables has a settlement (`title_has_settlements`).
 
 ## The margin after the commission

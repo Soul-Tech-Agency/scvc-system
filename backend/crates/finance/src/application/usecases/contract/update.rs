@@ -1700,7 +1700,7 @@ mod tests {
                 rated.data.brokerage.unwrap().rate(),
                 CommissionRate::PerSack(12)
             );
-            assert!(kit.commissions().is_empty());
+            assert_eq!(values(&kit), [Some(6_000)]);
         }
 
         #[tokio::test]
@@ -1839,6 +1839,110 @@ mod tests {
                     ..
                 }))
             ));
+        }
+
+        #[tokio::test]
+        async fn after_a_payment_a_new_broker_of_a_fixed_amount_needs_the_amount_given_for_him() {
+            let kit = Kit::new();
+            let contract = fixed_contract(&kit).await;
+            let brokerage = current(&kit).unwrap();
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 30_000);
+            let other = Uuid::now_v7();
+            kit.partners.set(kit.company_id, other, "Outro Corretor");
+
+            let result = change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    broker_id: Some(other),
+                    ..BrokerageInput::default()
+                }),
+            )
+            .await;
+
+            match result {
+                Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                    assert_eq!(field, "rate");
+                    assert_eq!(message, "Informe a comissão do corretor.");
+                }
+                other => panic!("expected invalid rate, got {:?}", other.err()),
+            }
+            assert_eq!(kit.brokerages().len(), 1);
+            assert_eq!(current(&kit).unwrap().id(), brokerage.id());
+            assert_eq!(values(&kit), [Some(50_000)]);
+        }
+
+        #[tokio::test]
+        async fn a_broker_set_on_a_contract_with_deliveries_earns_on_those_not_canceled() {
+            let kit = Kit::new();
+            let contract = kit.contract(
+                ContractKind::Sale,
+                2_000,
+                Pricing::Fixed(13_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            deliver(&kit, &contract, "2026-03-10T15:00:00Z").await;
+            deliver(&kit, &contract, "2026-03-11T15:00:00Z").await;
+            let canceled = kit.sale(kit.buyer, 500, "2026-03-12T15:00:00Z");
+            let mut undone = canceled.clone();
+            undone.cancel().unwrap();
+            kit.store_sale(&undone);
+
+            let response = change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    broker_id: Some(kit.broker),
+                    rate: per_sack(10),
+                    due_on: Some(Some(date("2026-06-30"))),
+                }),
+            )
+            .await
+            .unwrap();
+
+            let brokerage = current(&kit).unwrap();
+            assert_eq!(values(&kit), [Some(5_000), Some(5_000)]);
+            let earned: Vec<_> = kit
+                .commissions()
+                .iter()
+                .map(Commission::earned_on)
+                .collect();
+            assert_eq!(earned, [date("2026-03-10"), date("2026-03-11")]);
+            assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 10_000);
+            assert_eq!(response.data.owed.unwrap().commissions_total, 10_000);
+        }
+
+        #[tokio::test]
+        async fn a_broker_set_again_after_a_paid_one_left_earns_only_on_later_deliveries() {
+            let kit = Kit::new();
+            let (contract, brokerage) = brokered(&kit, Some("2026-06-30")).await;
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 5_000);
+            change(&kit, &contract, Some(BrokeragePatch::Remove))
+                .await
+                .unwrap();
+            deliver(&kit, &contract, "2026-03-11T15:00:00Z").await;
+
+            change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    broker_id: Some(kit.broker),
+                    rate: per_sack(10),
+                    due_on: Some(Some(date("2026-07-31"))),
+                }),
+            )
+            .await
+            .unwrap();
+            deliver(&kit, &contract, "2026-03-12T15:00:00Z").await;
+
+            let next = current(&kit).unwrap();
+            assert_ne!(next.id(), brokerage.id());
+            assert_eq!(values(&kit), [Some(5_000), Some(5_000)]);
+            assert_eq!(kit.commissions()[1].brokerage_id(), next.id());
+            assert_eq!(kit.commissions()[1].earned_on(), date("2026-03-12"));
+            assert_eq!(kit.broker_payable(next.id()).unwrap().amount(), 5_000);
         }
     }
 }

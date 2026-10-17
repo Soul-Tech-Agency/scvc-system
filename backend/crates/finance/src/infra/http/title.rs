@@ -369,7 +369,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(TitleListQuery),
     responses(
-        (status = 200, description = "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), or `settled`; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, or `input_purchase`. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it", body = TitleListBody),
+        (status = 200, description = "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), or `settled`; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, or `monthly_withholding`. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it", body = TitleListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),
@@ -460,7 +460,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The title's id")),
     request_body(
         content = UpdateTitleBody,
-        description = "Only the fields that change: the description, the category, and the whole list of installments (only while none has a settlement; a generated title keeps its total). `version`, when sent, must be the title's current one"
+        description = "Only the fields that change: the description, the category, and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one"
     ),
     responses(
         (status = 200, description = "The title with the changes", body = TitleBody),
@@ -469,7 +469,7 @@ pub async fn get(
         (status = 403, description = "Missing `title:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such title or category in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version`, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

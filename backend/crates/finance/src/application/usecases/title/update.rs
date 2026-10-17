@@ -4,7 +4,9 @@ use uuid::Uuid;
 
 use super::{InstallmentInput, TitleView, check_version, drafts, label_ids, title_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::application::usecases::{Labels, Ports, Repositories, invalid, load_labels};
+use crate::enterprise::entities::title::{InstallmentDraft, Title};
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct UpdateTitleRequest {
     pub id: Uuid,
@@ -12,6 +14,20 @@ pub struct UpdateTitleRequest {
     pub description: Option<String>,
     pub category_id: Option<Uuid>,
     pub installments: Option<Vec<InstallmentInput>>,
+}
+
+fn changes_installments(title: &Title, drafts: &[InstallmentDraft]) -> bool {
+    let mut wanted: Vec<_> = drafts
+        .iter()
+        .map(|draft| (draft.due_on, draft.amount))
+        .collect();
+    wanted.sort();
+    let current: Vec<_> = title
+        .installments()
+        .iter()
+        .map(|installment| (installment.due_on(), installment.amount()))
+        .collect();
+    wanted != current
 }
 
 pub struct UpdateTitleResponse {
@@ -63,7 +79,16 @@ impl UpdateTitleUseCase {
             title.categorize(category.id());
         }
         if let Some(installments) = &request.installments {
-            title.replace_installments(drafts(installments))?;
+            let drafts = drafts(installments);
+            if matches!(title.origin(), TitleOrigin::Brokerage(_))
+                && changes_installments(&title, &drafts)
+            {
+                return Err(invalid(
+                    "installments",
+                    "A data desta conta vem do contrato. Mude a data de pagamento do corretor no contrato.",
+                ));
+            }
+            title.replace_installments(drafts)?;
         }
 
         if title != stored {
@@ -296,5 +321,86 @@ mod tests {
         let action = &kit.store.actions()[0];
         assert_typed_text_is_personal(action, &["Conta manual", "ICMS de março"]);
         assert_eq!(action.subject_ids, [kit.supplier]);
+    }
+
+    #[tokio::test]
+    async fn a_brokers_payable_keeps_its_installments() {
+        let kit = Kit::new();
+        let title = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: kit.broker,
+            description: "Comissão de corretagem: contrato de venda de Soja (Soja 2025/26)",
+            category_id: kit.expense().id(),
+            origin: TitleOrigin::Brokerage(Uuid::now_v7()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-06-30"),
+                amount: 5_000,
+            }],
+        })
+        .unwrap();
+        kit.store_title(&title);
+        let usecase = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let installments = |due_on: &str, amounts: &[i64]| {
+            Some(
+                amounts
+                    .iter()
+                    .map(|amount| InstallmentInput {
+                        due_on: date(due_on),
+                        amount: *amount,
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        };
+
+        let moved = usecase
+            .handle(
+                &kit.owner(),
+                UpdateTitleRequest {
+                    installments: installments("2026-08-01", &[5_000]),
+                    ..request(title.id())
+                },
+            )
+            .await;
+        let split = usecase
+            .handle(
+                &kit.owner(),
+                UpdateTitleRequest {
+                    installments: installments("2026-06-30", &[2_500, 2_500]),
+                    ..request(title.id())
+                },
+            )
+            .await;
+        let same = usecase
+            .handle(
+                &kit.owner(),
+                UpdateTitleRequest {
+                    installments: installments("2026-06-30", &[5_000]),
+                    description: Some("Comissão do Vinicius".to_string()),
+                    ..request(title.id())
+                },
+            )
+            .await;
+
+        for result in [moved, split] {
+            match result {
+                Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                    assert_eq!(field, "installments");
+                    assert_eq!(
+                        message,
+                        "A data desta conta vem do contrato. Mude a data de pagamento do corretor no contrato."
+                    );
+                }
+                other => panic!("expected invalid installments, got {:?}", other.err()),
+            }
+        }
+        assert_eq!(
+            same.unwrap().data.title.description(),
+            "Comissão do Vinicius"
+        );
+        assert_eq!(
+            kit.store.titles()[0].installments()[0].due_on(),
+            date("2026-06-30")
+        );
     }
 }

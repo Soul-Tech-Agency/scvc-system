@@ -842,9 +842,22 @@ pub async fn change_brokerage(
     let (input, mut book) = match (patch, current) {
         (BrokeragePatch::Remove, None) => return Ok(Vec::new()),
         (BrokeragePatch::Set(input), None) => {
-            return Ok(vec![
-                register_brokerage(repositories, ports, actor, contract, input).await?,
-            ]);
+            let terms = input.new_terms()?;
+            require_partner(ports, contract.company_id(), terms.broker_id).await?;
+            let mut book = Book::start(contract, terms);
+            let earlier = repositories
+                .brokerages
+                .of_contract(contract.company_id(), contract.id())
+                .await?;
+            if earlier.is_empty() {
+                for delivery in
+                    uncovered_deliveries(repositories, contract, book.brokerage.id()).await?
+                {
+                    book.earn(&delivery)?;
+                }
+            }
+            book.settle(repositories, ports, actor).await?;
+            return Ok(vec![book]);
         }
         (BrokeragePatch::Remove, Some(mut book)) => {
             if book.has_settlements() {
@@ -881,6 +894,9 @@ pub async fn change_brokerage(
         book.retune(repositories, terms).await?;
         book.settle(repositories, ports, actor).await?;
         return Ok(vec![book]);
+    }
+    if terms.rate.is_fixed() && input.rate.is_none() {
+        return Err(missing_rate().into());
     }
     book.end();
     let mut next = Book::start(contract, terms);
