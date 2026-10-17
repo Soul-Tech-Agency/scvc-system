@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use super::common::FinanceState;
 use super::settlement::SettlementData;
+use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::usecases::Labels;
 use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase};
 use crate::application::usecases::title::list::{ListTitlesRequest, ListTitlesUseCase};
@@ -189,6 +190,86 @@ pub struct TitleBody {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct TitlePaymentAccountPixData {
+    #[schema(example = "document")]
+    key_type: String,
+    #[schema(example = "52998224725")]
+    key: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitlePaymentAccountBankData {
+    #[schema(example = "001")]
+    bank_code: String,
+    #[schema(example = "1234-5")]
+    branch: String,
+    #[schema(example = "12345-6")]
+    number: String,
+    #[schema(example = "checking")]
+    kind: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitlePaymentAccountHolderData {
+    #[schema(example = "Maria da Silva")]
+    name: String,
+    #[schema(example = "11144477735")]
+    document: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitlePaymentAccountData {
+    #[schema(example = "pix")]
+    method: String,
+    #[schema(required = true)]
+    pix: Option<TitlePaymentAccountPixData>,
+    #[schema(required = true)]
+    bank_account: Option<TitlePaymentAccountBankData>,
+    #[schema(required = true)]
+    holder: Option<TitlePaymentAccountHolderData>,
+    #[schema(required = true, example = "o boleto chega por e-mail")]
+    notes: Option<String>,
+}
+
+impl From<PartnerPaymentAccount> for TitlePaymentAccountData {
+    fn from(account: PartnerPaymentAccount) -> Self {
+        Self {
+            method: account.method,
+            pix: account.pix.map(|pix| TitlePaymentAccountPixData {
+                key_type: pix.key_type,
+                key: pix.key,
+            }),
+            bank_account: account
+                .bank_account
+                .map(|bank| TitlePaymentAccountBankData {
+                    bank_code: bank.bank_code,
+                    branch: bank.branch,
+                    number: bank.number,
+                    kind: bank.kind,
+                }),
+            holder: account.holder.map(|holder| TitlePaymentAccountHolderData {
+                name: holder.name,
+                document: holder.document,
+            }),
+            notes: account.notes,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleWithPaymentAccountData {
+    #[serde(flatten)]
+    title: TitleDetailData,
+    #[schema(required = true)]
+    partner_payment_account: Option<TitlePaymentAccountData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleWithPaymentAccountBody {
+    data: TitleWithPaymentAccountData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct TitleTotalsData {
     #[schema(example = 2_500_000)]
     open_amount: i64,
@@ -344,7 +425,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The title's id")),
     responses(
-        (status = 200, description = "The title, with its installments and its settlements not removed", body = TitleBody),
+        (status = 200, description = "The title, with its installments and its settlements not removed, and `partner_payment_account`: on a payable, the partner's primary payment account, `null` when he has none or when the caller lacks `partner_payment_account:read`; always `null` on a receivable", body = TitleWithPaymentAccountBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),
@@ -356,12 +437,17 @@ pub async fn get(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-) -> Result<Json<TitleBody>, UseCaseError> {
+) -> Result<Json<TitleWithPaymentAccountBody>, UseCaseError> {
     let response = GetTitleUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(&actor, GetTitleRequest { id })
         .await?;
-    Ok(Json(TitleBody {
-        data: TitleDetailData::new(&response.data, &response.labels),
+    Ok(Json(TitleWithPaymentAccountBody {
+        data: TitleWithPaymentAccountData {
+            title: TitleDetailData::new(&response.data, &response.labels),
+            partner_payment_account: response
+                .partner_payment_account
+                .map(TitlePaymentAccountData::from),
+        },
     }))
 }
 

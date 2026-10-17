@@ -18,6 +18,9 @@ use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
 use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
 use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
 use crate::application::ports::harvest_catalog::HarvestInfo;
+use crate::application::ports::partner_directory::{
+    PartnerAccountHolder, PartnerBankAccount, PartnerPaymentAccount,
+};
 use crate::application::ports::product_catalog::ProductInfo;
 use crate::application::ports::ticket_directory::TicketInfo;
 use crate::application::queries::operation::OperationKind;
@@ -43,6 +46,7 @@ struct Api {
     old_harvest: Uuid,
     corn_harvest: Uuid,
     ticket: Uuid,
+    partners: Arc<FakePartnerDirectory>,
     stock: Arc<FakeStockDirectory>,
     events: Vec<Arc<dyn shared_kernel::events::EventSubscriber>>,
 }
@@ -138,7 +142,7 @@ async fn api(pool: &PgPool) -> Api {
         ),
         events: subscribers(
             pool.clone(),
-            partners,
+            partners.clone(),
             products,
             harvests,
             tickets,
@@ -156,6 +160,7 @@ async fn api(pool: &PgPool) -> Api {
         old_harvest,
         corn_harvest,
         ticket,
+        partners,
         stock,
     }
 }
@@ -499,6 +504,151 @@ async fn a_title_is_settled_listed_with_totals_and_its_estorno_reopens_it(pool: 
         .ok(Method::DELETE, &format!("/titles/{}", id(&title)), None)
         .await;
     assert!(gone["data"]["deleted_at"].is_string());
+}
+
+impl Api {
+    async fn payable_to_the_supplier(&self) -> Value {
+        let energy = self.category("Energia").await;
+        self.created(
+            "/titles",
+            json!({
+                "kind": "payable", "partner_id": self.supplier, "description": "Energia de março",
+                "category_id": energy,
+                "installments": [{ "due_on": "2026-04-10", "amount": 20_000 }]
+            }),
+        )
+        .await
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_titles_detail_carries_the_partners_primary_payment_account(pool: PgPool) {
+    let api = api(&pool).await;
+    let title = api.payable_to_the_supplier().await;
+    api.partners.set_payment_account(
+        api.company_id,
+        api.supplier,
+        PartnerPaymentAccount {
+            method: "bank_account".to_string(),
+            pix: None,
+            bank_account: Some(PartnerBankAccount {
+                bank_code: "001".to_string(),
+                branch: "1234-5".to_string(),
+                number: "12345-6".to_string(),
+                kind: "checking".to_string(),
+            }),
+            holder: Some(PartnerAccountHolder {
+                name: "Maria da Silva".to_string(),
+                document: "11144477735".to_string(),
+            }),
+            notes: None,
+        },
+    );
+
+    let (status, detail) = api
+        .call(
+            Some(&["title:read", "partner_payment_account:read"]),
+            Method::GET,
+            &format!("/titles/{}", id(&title)),
+            None,
+        )
+        .await;
+    let list = api.ok(Method::GET, "/titles", None).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail["data"]["partner_name"], "Posto Estrada");
+    assert_eq!(
+        detail["data"]["partner_payment_account"],
+        json!({
+            "method": "bank_account",
+            "pix": null,
+            "bank_account": { "bank_code": "001", "branch": "1234-5", "number": "12345-6", "kind": "checking" },
+            "holder": { "name": "Maria da Silva", "document": "11144477735" },
+            "notes": null
+        })
+    );
+    assert!(title.get("partner_payment_account").is_none());
+    assert!(list["data"][0].get("partner_payment_account").is_none());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_titles_payment_account_is_null_without_an_account_or_without_permission(pool: PgPool) {
+    let api = api(&pool).await;
+    let title = api.payable_to_the_supplier().await;
+    let uri = format!("/titles/{}", id(&title));
+
+    let (_, without_account) = api
+        .call(
+            Some(&["title:read", "partner_payment_account:read"]),
+            Method::GET,
+            &uri,
+            None,
+        )
+        .await;
+    api.partners.set_payment_account(
+        api.company_id,
+        api.supplier,
+        PartnerPaymentAccount {
+            method: "boleto".to_string(),
+            pix: None,
+            bank_account: None,
+            holder: None,
+            notes: Some("o boleto chega por e-mail".to_string()),
+        },
+    );
+    let (status, without_permission) = api
+        .call(Some(&["title:read"]), Method::GET, &uri, None)
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    for body in [&without_account, &without_permission] {
+        assert!(
+            body["data"]
+                .as_object()
+                .unwrap()
+                .contains_key("partner_payment_account")
+        );
+        assert_eq!(body["data"]["partner_payment_account"], Value::Null);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_receivables_payment_account_is_null_even_when_the_partner_has_one(pool: PgPool) {
+    let api = api(&pool).await;
+    let income = api.category("Outras receitas").await;
+    let title = api
+        .created(
+            "/titles",
+            json!({
+                "kind": "receivable", "partner_id": api.buyer, "description": "Aluguel do armazém",
+                "category_id": income,
+                "installments": [{ "due_on": "2026-04-10", "amount": 20_000 }]
+            }),
+        )
+        .await;
+    api.partners.set_payment_account(
+        api.company_id,
+        api.buyer,
+        PartnerPaymentAccount {
+            method: "boleto".to_string(),
+            pix: None,
+            bank_account: None,
+            holder: None,
+            notes: None,
+        },
+    );
+
+    let detail = api
+        .ok(Method::GET, &format!("/titles/{}", id(&title)), None)
+        .await;
+
+    assert!(
+        detail["data"]
+            .as_object()
+            .unwrap()
+            .contains_key("partner_payment_account")
+    );
+    assert_eq!(detail["data"]["partner_payment_account"], Value::Null);
 }
 
 #[sqlx::test(migrations = false)]
@@ -1546,6 +1696,7 @@ impl Api {
             old_harvest: self.old_harvest,
             corn_harvest: self.corn_harvest,
             ticket: self.ticket,
+            partners: self.partners.clone(),
             stock: self.stock.clone(),
             events: self.events.clone(),
         }

@@ -2,7 +2,9 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{TitleView, label_ids};
+use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::enterprise::value_objects::title_kind::TitleKind;
 
 pub struct GetTitleRequest {
     pub id: Uuid,
@@ -11,6 +13,7 @@ pub struct GetTitleRequest {
 pub struct GetTitleResponse {
     pub data: TitleView,
     pub labels: Labels,
+    pub partner_payment_account: Option<PartnerPaymentAccount>,
 }
 
 pub struct GetTitleUseCase {
@@ -51,10 +54,21 @@ impl GetTitleUseCase {
             label_ids(std::iter::once(&title), &settlements),
         )
         .await?;
+        let partner_payment_account =
+            if title.kind() == TitleKind::Payable && actor.has("partner_payment_account:read") {
+                self.ports
+                    .partners
+                    .primary_payment_accounts(actor.company_id(), &[title.partner_id()])
+                    .await?
+                    .remove(&title.partner_id())
+            } else {
+                None
+            };
 
         Ok(GetTitleResponse {
             data: TitleView { title, settlements },
             labels,
+            partner_payment_account,
         })
     }
 }
@@ -62,6 +76,7 @@ impl GetTitleUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::ports::partner_directory::PartnerPix;
     use crate::application::usecases::fixtures::{Kit, date};
     use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -107,6 +122,139 @@ mod tests {
                 .map(|category| category.name()),
             Some("Energia")
         );
+    }
+
+    fn pix() -> PartnerPaymentAccount {
+        PartnerPaymentAccount {
+            method: "pix".to_string(),
+            pix: Some(PartnerPix {
+                key_type: "document".to_string(),
+                key: "52998224725".to_string(),
+            }),
+            bank_account: None,
+            holder: None,
+            notes: Some("pagar até as 16h".to_string()),
+        }
+    }
+
+    async fn get_as(kit: &Kit, actor: &Actor, title: &Title) -> GetTitleResponse {
+        GetTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(actor, GetTitleRequest { id: title.id() })
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn shows_the_partners_primary_payment_account_to_a_member_who_reads_it() {
+        let kit = Kit::new();
+        let title = title(&kit);
+        kit.partners
+            .set_payment_account(kit.company_id, kit.supplier, pix());
+
+        let response = get_as(
+            &kit,
+            &kit.member(&["title:read", "partner_payment_account:read"]),
+            &title,
+        )
+        .await;
+
+        assert_eq!(response.partner_payment_account, Some(pix()));
+    }
+
+    #[tokio::test]
+    async fn the_owner_sees_the_partners_primary_payment_account() {
+        let kit = Kit::new();
+        let title = title(&kit);
+        kit.partners
+            .set_payment_account(kit.company_id, kit.supplier, pix());
+
+        let response = get_as(&kit, &kit.owner(), &title).await;
+
+        assert_eq!(response.partner_payment_account, Some(pix()));
+    }
+
+    #[tokio::test]
+    async fn payment_account_is_null_when_the_partner_has_none() {
+        let kit = Kit::new();
+        let title = title(&kit);
+
+        let response = get_as(
+            &kit,
+            &kit.member(&["title:read", "partner_payment_account:read"]),
+            &title,
+        )
+        .await;
+
+        assert_eq!(response.partner_payment_account, None);
+    }
+
+    #[tokio::test]
+    async fn payment_account_is_hidden_without_partner_payment_account_read() {
+        let kit = Kit::new();
+        let title = title(&kit);
+        kit.partners
+            .set_payment_account(kit.company_id, kit.supplier, pix());
+
+        let response = get_as(&kit, &kit.member(&["title:read"]), &title).await;
+
+        assert_eq!(response.partner_payment_account, None);
+        assert_eq!(response.data.title, title);
+    }
+
+    #[tokio::test]
+    async fn a_receivable_carries_no_payment_account() {
+        let kit = Kit::new();
+        let receivable = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Receivable,
+            partner_id: kit.buyer,
+            description: "Venda de milho",
+            category_id: kit.income().id(),
+            origin: TitleOrigin::Manual,
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-04-10"),
+                amount: 1_000,
+            }],
+        })
+        .unwrap();
+        kit.store
+            .seed(|state| state.titles.push(receivable.clone()));
+        kit.partners
+            .set_payment_account(kit.company_id, kit.buyer, pix());
+
+        let response = get_as(&kit, &kit.owner(), &receivable).await;
+
+        assert_eq!(response.partner_payment_account, None);
+        assert_eq!(response.data.title, receivable);
+    }
+
+    #[tokio::test]
+    async fn payment_account_of_the_partner_in_another_company_is_not_shown() {
+        let kit = Kit::new();
+        let title = title(&kit);
+        kit.partners
+            .set_payment_account(Uuid::now_v7(), kit.supplier, pix());
+
+        let response = get_as(&kit, &kit.owner(), &title).await;
+
+        assert_eq!(response.partner_payment_account, None);
+    }
+
+    #[tokio::test]
+    async fn reading_payment_accounts_alone_does_not_open_a_title() {
+        let kit = Kit::new();
+        let title = title(&kit);
+        kit.partners
+            .set_payment_account(kit.company_id, kit.supplier, pix());
+
+        let result = GetTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(&["partner_payment_account:read"]),
+                GetTitleRequest { id: title.id() },
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::Forbidden("title:read"))));
     }
 
     #[tokio::test]

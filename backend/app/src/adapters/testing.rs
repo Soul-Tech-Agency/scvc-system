@@ -111,6 +111,26 @@ pub async fn partner_of(
     created["data"]["id"].as_str().unwrap().parse().unwrap()
 }
 
+pub async fn payment_account_of(
+    pool: &PgPool,
+    owner: Uuid,
+    company_id: Uuid,
+    partner_id: Uuid,
+    body: Value,
+) {
+    call(
+        pool,
+        as_owner(
+            post(&format!("/partners/{partner_id}/payment-accounts")),
+            owner,
+            company_id,
+        )
+        .body(Body::from(body.to_string()))
+        .unwrap(),
+    )
+    .await;
+}
+
 pub async fn product_of(
     pool: &PgPool,
     company_id: Uuid,
