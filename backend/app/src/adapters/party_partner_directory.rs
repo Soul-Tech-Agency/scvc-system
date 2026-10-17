@@ -76,14 +76,62 @@ impl finance::PartnerDirectory for PartyPartnerDirectory {
     ) -> Result<HashMap<Uuid, String>, UseCaseError> {
         self.names_in(company_id, ids).await
     }
+
+    async fn primary_payment_accounts(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, finance::PartnerPaymentAccount>, UseCaseError> {
+        let accounts = party::find_primary_payment_accounts(&self.pool, company_id, ids).await?;
+        Ok(accounts
+            .into_iter()
+            .map(|account| (account.partner_id, payment_account(account)))
+            .collect())
+    }
+}
+
+fn payment_account(account: party::PaymentAccountSummary) -> finance::PartnerPaymentAccount {
+    finance::PartnerPaymentAccount {
+        method: account.method,
+        pix: account
+            .pix_key_type
+            .zip(account.pix_key)
+            .map(|(key_type, key)| finance::PartnerPix { key_type, key }),
+        bank_account: match (
+            account.bank_code,
+            account.branch,
+            account.number,
+            account.account_kind,
+        ) {
+            (Some(bank_code), Some(branch), Some(number), Some(kind)) => {
+                Some(finance::PartnerBankAccount {
+                    bank_code,
+                    branch,
+                    number,
+                    kind,
+                })
+            }
+            _ => None,
+        },
+        holder: account
+            .holder_name
+            .zip(account.holder_document)
+            .map(|(name, document)| finance::PartnerAccountHolder {
+                name,
+                document: document.as_str().to_string(),
+            }),
+        notes: account.notes,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use inventory::PartnerDirectory;
 
+    use serde_json::json;
+
     use super::*;
-    use crate::adapters::testing::{company_of, partner_of, sign_up};
+    use crate::adapters::testing::{company_of, partner_of, payment_account_of, sign_up};
 
     #[sqlx::test]
     async fn finds_the_partners_of_the_company_and_their_names(pool: PgPool) {
@@ -132,5 +180,176 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[sqlx::test]
+    async fn finance_gets_each_partners_primary_payment_account(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let joao = partner_of(&pool, ana, company_id, "João da Silva", "39053344705").await;
+        let pedro = partner_of(&pool, ana, company_id, "Pedro Souza", "11144477735").await;
+        let maria = partner_of(&pool, ana, company_id, "Maria Lima", "52998224725").await;
+        payment_account_of(
+            &pool,
+            ana,
+            company_id,
+            joao,
+            json!({ "method": "pix", "pix": { "key_type": "document", "key": "390.533.447-05" } }),
+        )
+        .await;
+        payment_account_of(
+            &pool,
+            ana,
+            company_id,
+            joao,
+            json!({
+                "method": "bank_account",
+                "bank_account": { "bank_code": "001", "branch": "1234-5", "number": "12345-6", "kind": "savings" },
+                "holder": { "name": "Maria da Silva", "document": "111.444.777-35" },
+                "notes": "conta da esposa",
+                "primary": true
+            }),
+        )
+        .await;
+        payment_account_of(&pool, ana, company_id, pedro, json!({ "method": "boleto" })).await;
+        let directory = PartyPartnerDirectory::new(pool);
+
+        let accounts = finance::PartnerDirectory::primary_payment_accounts(
+            &directory,
+            company_id,
+            &[joao, pedro, maria],
+        )
+        .await
+        .unwrap();
+        let elsewhere = finance::PartnerDirectory::primary_payment_accounts(
+            &directory,
+            Uuid::now_v7(),
+            &[joao],
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(accounts.len(), 2);
+        assert_eq!(
+            accounts[&joao],
+            finance::PartnerPaymentAccount {
+                method: "bank_account".to_string(),
+                pix: None,
+                bank_account: Some(finance::PartnerBankAccount {
+                    bank_code: "001".to_string(),
+                    branch: "1234-5".to_string(),
+                    number: "12345-6".to_string(),
+                    kind: "savings".to_string(),
+                }),
+                holder: Some(finance::PartnerAccountHolder {
+                    name: "Maria da Silva".to_string(),
+                    document: "11144477735".to_string(),
+                }),
+                notes: Some("conta da esposa".to_string()),
+            }
+        );
+        assert_eq!(
+            accounts[&pedro],
+            finance::PartnerPaymentAccount {
+                method: "boleto".to_string(),
+                pix: None,
+                bank_account: None,
+                holder: None,
+                notes: None,
+            }
+        );
+        assert!(elsewhere.is_empty());
+    }
+
+    #[sqlx::test]
+    async fn finance_gets_a_pix_key_with_its_type(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let joao = partner_of(&pool, ana, company_id, "João da Silva", "39053344705").await;
+        payment_account_of(
+            &pool,
+            ana,
+            company_id,
+            joao,
+            json!({ "method": "pix", "pix": { "key_type": "email", "key": "Joao@Example.com" } }),
+        )
+        .await;
+        let directory = PartyPartnerDirectory::new(pool);
+
+        let accounts =
+            finance::PartnerDirectory::primary_payment_accounts(&directory, company_id, &[joao])
+                .await
+                .unwrap();
+
+        assert_eq!(
+            accounts[&joao].pix,
+            Some(finance::PartnerPix {
+                key_type: "email".to_string(),
+                key: "joao@example.com".to_string(),
+            })
+        );
+    }
+
+    #[sqlx::test]
+    async fn finance_gets_documents_without_punctuation_and_phones_in_e164(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let joao = partner_of(&pool, ana, company_id, "João da Silva", "39053344705").await;
+        let pedro = partner_of(&pool, ana, company_id, "Pedro Souza", "11144477735").await;
+        payment_account_of(
+            &pool,
+            ana,
+            company_id,
+            joao,
+            json!({
+                "method": "pix",
+                "pix": { "key_type": "document", "key": "390.533.447-05" },
+                "holder": { "name": "Armazém Boa Safra", "document": "11.222.333/0001-81" }
+            }),
+        )
+        .await;
+        payment_account_of(
+            &pool,
+            ana,
+            company_id,
+            pedro,
+            json!({ "method": "pix", "pix": { "key_type": "phone", "key": "(14) 99999-8888" } }),
+        )
+        .await;
+        let directory = PartyPartnerDirectory::new(pool);
+
+        let accounts = finance::PartnerDirectory::primary_payment_accounts(
+            &directory,
+            company_id,
+            &[joao, pedro],
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            accounts[&joao].pix,
+            Some(finance::PartnerPix {
+                key_type: "document".to_string(),
+                key: "39053344705".to_string(),
+            })
+        );
+        assert_eq!(
+            accounts[&joao].holder,
+            Some(finance::PartnerAccountHolder {
+                name: "Armazém Boa Safra".to_string(),
+                document: "11222333000181".to_string(),
+            })
+        );
+        assert_eq!(
+            accounts[&pedro].pix,
+            Some(finance::PartnerPix {
+                key_type: "phone".to_string(),
+                key: "+5514999998888".to_string(),
+            })
+        );
+        assert_eq!(accounts[&pedro].holder, None);
     }
 }

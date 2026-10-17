@@ -746,6 +746,8 @@ mod tests {
         assert!(catalog.contains(&"ticket:create"));
         assert!(catalog.contains(&"sale:update"));
         assert!(catalog.contains(&"invoice:create"));
+        assert!(catalog.contains(&"partner_payment_account:read"));
+        assert!(catalog.contains(&"withholding_tax:create"));
     }
 
     #[test]
@@ -1224,6 +1226,306 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(pending, 0);
+    }
+
+    async fn partner_with_pix(api: &Running, token: &str, company: &str) -> String {
+        let (status, _, partner) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(token),
+                Some(company),
+                Some(json!({
+                    "name": "João da Silva",
+                    "phone": "(14) 98888-7777",
+                    "document": "529.982.247-25",
+                    "types": ["producer"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{partner}");
+        let partner = partner["data"]["id"].as_str().unwrap().to_string();
+        let (status, _, account) = api
+            .call(
+                "POST",
+                &format!("/partners/{partner}/payment-accounts"),
+                Some(token),
+                Some(company),
+                Some(json!({
+                    "method": "pix",
+                    "pix": { "key_type": "document", "key": "529.982.247-25" },
+                    "notes": "pagar até as 16h"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{account}");
+        partner
+    }
+
+    #[sqlx::test]
+    async fn the_owners_are_told_of_a_partners_new_payment_account_through_the_dispatcher(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+
+        partner_with_pix(&api, &token, &company).await;
+
+        let sent = api.sent_with("payment_account_changed").await;
+        let mut channels: Vec<(String, String)> = sent
+            .iter()
+            .map(|message| {
+                (
+                    message.channel.as_str().to_string(),
+                    message.destination.clone(),
+                )
+            })
+            .collect();
+        channels.sort();
+        assert_eq!(
+            channels,
+            [
+                ("email".to_string(), "dora@example.com".to_string()),
+                ("whatsapp".to_string(), "+5514955555555".to_string()),
+            ]
+        );
+        assert!(
+            sent.iter()
+                .all(|message| !message.body.contains("52998224725"))
+        );
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'PartnerPaymentAccountChanged'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(pending, 0);
+    }
+
+    #[sqlx::test]
+    async fn ac14_a_payable_shows_its_partners_primary_payment_account(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let partner = partner_with_pix(&api, &token, &company).await;
+        let (status, _, categories) = api
+            .call(
+                "GET",
+                "/categories?per_page=100",
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{categories}");
+        let energy = categories["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|category| category["name"] == "Energia")
+            .unwrap()["id"]
+            .clone();
+        let (status, _, title) = api
+            .call(
+                "POST",
+                "/titles",
+                Some(&token),
+                Some(&company),
+                Some(json!({
+                    "kind": "payable", "partner_id": partner, "description": "Adubo",
+                    "category_id": energy,
+                    "installments": [{ "due_on": "2026-04-10", "amount": 20_000 }]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{title}");
+
+        let (status, _, detail) = api
+            .call(
+                "GET",
+                &format!("/titles/{}", title["data"]["id"].as_str().unwrap()),
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{detail}");
+        assert_eq!(
+            detail["data"]["partner_payment_account"],
+            json!({
+                "method": "pix",
+                "pix": { "key_type": "document", "key": "52998224725" },
+                "bank_account": null,
+                "holder": null,
+                "notes": "pagar até as 16h"
+            })
+        );
+    }
+
+    async fn integration_key(
+        api: &Running,
+        token: &str,
+        company: &str,
+        permissions: &[&str],
+    ) -> String {
+        let (status, _, created) = api
+            .call(
+                "POST",
+                "/integration-keys",
+                Some(token),
+                Some(company),
+                Some(json!({ "name": format!("Leitura {}", permissions.join(" ")), "permissions": permissions })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        format!("Bearer {}", created["key"].as_str().unwrap())
+    }
+
+    async fn title_to(
+        api: &Running,
+        token: &str,
+        company: &str,
+        kind: &str,
+        category: &str,
+        partner: &str,
+    ) -> String {
+        let (status, _, categories) = api
+            .call(
+                "GET",
+                "/categories?per_page=100",
+                Some(token),
+                Some(company),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{categories}");
+        let category = categories["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|candidate| candidate["name"] == category)
+            .unwrap()["id"]
+            .clone();
+        let (status, _, title) = api
+            .call(
+                "POST",
+                "/titles",
+                Some(token),
+                Some(company),
+                Some(json!({
+                    "kind": kind, "partner_id": partner, "description": "Conta de teste",
+                    "category_id": category,
+                    "installments": [{ "due_on": "2026-04-10", "amount": 20_000 }]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{title}");
+        title["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    async fn title_detail(api: &Running, credential: &str, id: &str) -> (StatusCode, Value) {
+        let (status, _, body) = api
+            .call(
+                "GET",
+                &format!("/titles/{id}"),
+                Some(credential),
+                None,
+                None,
+            )
+            .await;
+        (status, body)
+    }
+
+    #[sqlx::test]
+    async fn ac14_the_payment_account_follows_the_callers_permission_and_a_receivable_never_carries_it(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let joao = partner_with_pix(&api, &token, &company).await;
+        let (status, _, maria) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&token),
+                Some(&company),
+                Some(json!({
+                    "name": "Maria Lima",
+                    "phone": "(14) 97777-6666",
+                    "document": "390.533.447-05",
+                    "types": ["producer"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{maria}");
+        let maria = maria["data"]["id"].as_str().unwrap().to_string();
+        let payable = title_to(&api, &token, &company, "payable", "Energia", &joao).await;
+        let receivable = title_to(
+            &api,
+            &token,
+            &company,
+            "receivable",
+            "Outras receitas",
+            &joao,
+        )
+        .await;
+        let without_account = title_to(&api, &token, &company, "payable", "Energia", &maria).await;
+        let reader = integration_key(
+            &api,
+            &token,
+            &company,
+            &["title:read", "partner_payment_account:read"],
+        )
+        .await;
+        let clerk = integration_key(&api, &token, &company, &["title:read"]).await;
+        let account = json!({
+            "method": "pix",
+            "pix": { "key_type": "document", "key": "52998224725" },
+            "bank_account": null,
+            "holder": null,
+            "notes": "pagar até as 16h"
+        });
+
+        let (status, read) = title_detail(&api, &reader, &payable).await;
+        assert_eq!(status, StatusCode::OK, "{read}");
+        assert_eq!(read["data"]["partner_payment_account"], account);
+        let (_, hidden) = title_detail(&api, &clerk, &payable).await;
+        assert!(hidden["data"]["partner_payment_account"].is_null());
+        assert!(
+            hidden["data"]
+                .as_object()
+                .unwrap()
+                .contains_key("partner_payment_account")
+        );
+        let (_, _, owner_sees) = api
+            .call(
+                "GET",
+                &format!("/titles/{payable}"),
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(owner_sees["data"]["partner_payment_account"], account);
+        let (_, income) = title_detail(&api, &reader, &receivable).await;
+        assert!(
+            income["data"]
+                .as_object()
+                .unwrap()
+                .contains_key("partner_payment_account")
+        );
+        assert!(income["data"]["partner_payment_account"].is_null());
+        let (_, none) = title_detail(&api, &reader, &without_account).await;
+        assert!(none["data"]["partner_payment_account"].is_null());
+        let (status, _, list) = api.call("GET", "/titles", Some(&reader), None, None).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        assert_eq!(list["data"].as_array().unwrap().len(), 3);
+        for row in list["data"].as_array().unwrap() {
+            assert!(row.get("partner_payment_account").is_none());
+        }
     }
 
     #[sqlx::test]

@@ -4,6 +4,35 @@ use async_trait::async_trait;
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerPix {
+    pub key_type: String,
+    pub key: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerBankAccount {
+    pub bank_code: String,
+    pub branch: String,
+    pub number: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerAccountHolder {
+    pub name: String,
+    pub document: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerPaymentAccount {
+    pub method: String,
+    pub pix: Option<PartnerPix>,
+    pub bank_account: Option<PartnerBankAccount>,
+    pub holder: Option<PartnerAccountHolder>,
+    pub notes: Option<String>,
+}
+
 #[async_trait]
 pub trait PartnerDirectory: Send + Sync {
     async fn exists(&self, company_id: Uuid, partner_id: Uuid) -> Result<bool, UseCaseError>;
@@ -13,4 +42,10 @@ pub trait PartnerDirectory: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, String>, UseCaseError>;
+
+    async fn primary_payment_accounts(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, PartnerPaymentAccount>, UseCaseError>;
 }

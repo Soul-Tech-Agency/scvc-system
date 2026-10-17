@@ -4,7 +4,7 @@ Each adapter implements a module's port by calling another module's public query
 
 | Port | Adapter | Calls |
 |---|---|---|
-| `weighing::PartnerDirectory`, `inventory::PartnerDirectory`, and `finance::PartnerDirectory` | `PartyPartnerDirectory` | `party::find_partners` |
+| `weighing::PartnerDirectory`, `inventory::PartnerDirectory`, and `finance::PartnerDirectory` | `PartyPartnerDirectory` | `party::find_partners`, and for `finance`'s `primary_payment_accounts`, `party::find_primary_payment_accounts` (the holder's document without punctuation) |
 | `inventory::MembershipDirectory` and `weighing::MembershipDirectory` | `PartyMembershipDirectory` | `party::find_membership`, and for `weighing`'s `names`, `party::find_member_contacts` |
 | `notification::RecipientDirectory` | `PartyRecipientDirectory` | `party::find_member_contacts`, `party::find_owner_contacts`, and `party::find_user_contacts` |
 | `auth::UserDirectory` | `PartyUserDirectory` | `party::find_user_by_contact` |

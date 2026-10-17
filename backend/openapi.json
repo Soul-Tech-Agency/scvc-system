@@ -13463,6 +13463,625 @@
         ]
       }
     },
+    "/partners/{id}/payment-accounts": {
+      "get": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_partner_payment_account_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The partner's accounts not removed, the primary first, then by creation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAccountListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_payment_account:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner in the company, or he was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_partner_payment_account_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The method's fields come in the object named after it (`pix` or `bank_account`), absent for `boleto`, `check`, and `cash`. The partner's first account is his primary; `primary: true` makes this one the primary instead",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterPaymentAccountBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAccountBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_payment_account:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner in the company, or he was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The partner already has this PIX key, this bank account, or an account of this method (`payment_account_exists`), or his accounts were changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`: `method`, `pix_key_type`, `pix_key`, `bank_code`, `branch`, `number`, `account_kind`, `holder`, `notes`, or `primary`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/partners/{id}/payment-accounts/{account_id}": {
+      "get": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_partner_payment_account_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAccountBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_payment_account:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner in the company, he was removed, or no such account of his (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_partner_payment_account_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account, removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAccountBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_payment_account:delete` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner in the company, he was removed, or no such account of his (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "His accounts were changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "It is the primary and the partner has other accounts (`primary_payment_account`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_partner_payment_account_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Only the fields that change, and only the object of the account's own method; `method`, or another method's object, is `invalid` on `method`. `null` in `holder` or `notes` clears it; `primary: true` makes it the primary",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePaymentAccountBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The account with the changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAccountBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_payment_account:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner in the company, he was removed, or no such account of his (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The partner already has this PIX key or this bank account (`payment_account_exists`), or his accounts were changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`: `method`, `pix_key_type`, `pix_key`, `bank_code`, `branch`, `number`, `account_kind`, `holder`, `notes`, or `primary`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/partners/{id}/purge": {
       "post": {
         "tags": [
@@ -13620,6 +14239,227 @@
         "security": [
           {
             "session": []
+          }
+        ]
+      }
+    },
+    "/producer-withholdings/{producer_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_producer_withholding_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "producer_id",
+            "in": "path",
+            "description": "The producer's id (a partner of the company)",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each tax not removed, by name: the producer's `setting` (`true`, `false`, or `null` when he has none) and whether it is `withheld` for him (an active tax, by his setting or, without one, by `withheld_by_default`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProducerWithholdingsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `withholding_tax:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_producer_withholding_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "producer_id",
+            "in": "path",
+            "description": "The producer's id (a partner of the company)",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The producer's setting for each tax given: `withheld` `true` or `false` (e.g., `false` for the Funrural of a producer who contributes on his payroll), or `null` to go back to the tax's default; the taxes left out keep theirs",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProducerWithholdingsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Each tax not removed with the producer's setting, as `finance_producer_withholding_get`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProducerWithholdingsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `withholding_tax:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner, or a tax not in the company or removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A tax was removed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A tax given twice (`invalid`, with `field` `taxes`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
           }
         ]
       }
@@ -15028,6 +15868,162 @@
         ]
       }
     },
+    "/purchase-withholdings": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_purchase_withholding_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-31"
+          },
+          {
+            "name": "tax_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "producer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "reverted"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled after its month was paid with it) of the priced purchases with `purchased_on` in the period (both dates required), latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id` and `title_status`, null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithheldAmountListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `purchase:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page or period, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is \"Situação inválida.\")",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/purchases": {
       "get": {
         "tags": [
@@ -15212,7 +16208,7 @@
           }
         ],
         "requestBody": {
-          "description": "A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the lousa entry in effect at the end of `purchased_on`, or another entry in effect at some moment of that date, plus the typed premium), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the lousa plus the contract's premium for one a fixar), or neither, to be priced later. `installments` only with a price, adding up to its value",
+          "description": "A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the lousa entry in effect at the end of `purchased_on`, or another entry in effect at some moment of that date, plus the typed premium), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the lousa plus the contract's premium for one a fixar), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. `installments` only with a price, adding up to its net value (the value minus the taxes withheld)",
           "content": {
             "application/json": {
               "schema": {
@@ -15224,7 +16220,7 @@
         },
         "responses": {
           "201": {
-            "description": "The purchase; once priced, its payable is generated. `inventory` then moves the grain (`stock_movement_id` is set) or refuses it (the purchase is canceled, with `rejection_code`)",
+            "description": "The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set) or refuses it (the purchase is canceled, with `rejection_code`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -15264,7 +16260,7 @@
             }
           },
           "404": {
-            "description": "The producer, the product, the harvest, the contract, or the lousa entry doesn't exist in the company (`not_found`)",
+            "description": "The producer, the product, the harvest, the contract, the lousa entry, or a withholding tax doesn't exist in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -15274,7 +16270,7 @@
             }
           },
           "409": {
-            "description": "The contract changed at the same time (`conflict`)",
+            "description": "The contract, or a month's withheld-tax payable, changed at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -15284,7 +16280,7 @@
             }
           },
           "422": {
-            "description": "The producer doesn't have the quantity of that harvest (`insufficient_stock`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), installments that don't add up (`installments_total_mismatch`), or invalid data (`invalid`, with `field`)",
+            "description": "The producer doesn't have the quantity of that harvest (`insufficient_stock`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -15433,7 +16429,7 @@
           }
         ],
         "requestBody": {
-          "description": "Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`; any other field answers 400",
+          "description": "Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `installments` only with `withholding_tax_ids`. Any other field answers 400",
           "content": {
             "application/json": {
               "schema": {
@@ -15445,7 +16441,7 @@
         },
         "responses": {
           "200": {
-            "description": "The purchase; once priced, its payable is generated",
+            "description": "The purchase; once priced, its payable is generated or revalued, and each month's withheld-tax payable grows or shrinks by the difference",
             "content": {
               "application/json": {
                 "schema": {
@@ -15485,7 +16481,7 @@
             }
           },
           "404": {
-            "description": "No such purchase, contract, or lousa entry in the company (`not_found`)",
+            "description": "No such purchase, contract, lousa entry, or withholding tax in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -15495,7 +16491,7 @@
             }
           },
           "409": {
-            "description": "It, or the contract, changed at the same time (`conflict`)",
+            "description": "It, the contract, its payable, or a month's withheld-tax payable changed at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -15505,7 +16501,7 @@
             }
           },
           "422": {
-            "description": "Not pending (`purchase_not_pending`), or the price rules of `finance_purchase_register`",
+            "description": "Not pending for a price, or canceled or reverted (`purchase_not_pending`), a payable with settlements (`title_has_settlements`), a change that would lower a month's withheld-tax payable below what was paid on it (`withholding_month_settled`), installments that don't add up to the new net value (`installments_total_mismatch`), the tax rules of `finance_purchase_register`, or the price rules of `finance_purchase_register`",
             "content": {
               "application/json": {
                 "schema": {
@@ -20122,11 +21118,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The title, with its installments and its settlements not removed",
+            "description": "The title, with its installments and its settlements not removed, and `partner_payment_account`: on a payable, the partner's primary payment account, `null` when he has none or when the caller lacks `partner_payment_account:read`; always `null` on a receivable",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TitleBody"
+                  "$ref": "#/components/schemas/TitleWithPaymentAccountBody"
                 }
               }
             }
@@ -21618,6 +22614,573 @@
           },
           "422": {
             "description": "Its receivable has settlements (`title_has_settlements`), or it was already canceled or undone (`withdrawal_undone`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/withholding-taxes": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_withholding_tax_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "active",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's taxes not removed, by `name`, then `id`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithholdingTaxListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `withholding_tax:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_withholding_tax_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "A tax the company withholds from its grain purchases: `rate` is a decimal string with up to 2 places, above 0 and up to 100 (`\"1.63\"`); `payee_id` is the partner it is paid to (e.g., the Receita Federal); `due_day` (1 to 31) is the day of the next month the month's payable is due",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterWithholdingTaxBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The tax",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithholdingTaxBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `withholding_tax:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The payee doesn't exist in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another tax has this name (`withholding_tax_name_in_use`), or one was registered with it at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`: `name`, `rate`, or `due_day`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/withholding-taxes/{id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_withholding_tax_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tax's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tax",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithholdingTaxBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `withholding_tax:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tax in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_withholding_tax_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tax's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tax, removed (with `payee_name` null), and the producers' settings for it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithholdingTaxBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `withholding_tax:delete` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tax in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A purchase withheld it at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Some purchase withheld it: deactivate it instead (`withholding_tax_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_withholding_tax_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tax's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWithholdingTaxBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The tax",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithholdingTaxBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `withholding_tax:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tax in the company, it was removed, or the new payee doesn't exist (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another tax has this name (`withholding_tax_name_in_use`), or it changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`: `name`, `rate`, or `due_day`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -25308,6 +26871,76 @@
           }
         }
       },
+      "PartnerBankAccountData": {
+        "type": "object",
+        "required": [
+          "bank_code",
+          "branch",
+          "number",
+          "kind"
+        ],
+        "properties": {
+          "bank_code": {
+            "type": "string",
+            "example": "001"
+          },
+          "branch": {
+            "type": "string",
+            "example": "1234-5"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PartnerBankAccountKind"
+          },
+          "number": {
+            "type": "string",
+            "example": "12345-6"
+          }
+        }
+      },
+      "PartnerBankAccountInput": {
+        "type": "object",
+        "properties": {
+          "bank_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "001"
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1234-5"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerBankAccountKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "12345-6"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PartnerBankAccountKind": {
+        "type": "string",
+        "enum": [
+          "checking",
+          "savings"
+        ]
+      },
       "PartnerBody": {
         "type": "object",
         "required": [
@@ -25400,6 +27033,64 @@
             "$ref": "#/components/schemas/PageMeta"
           }
         }
+      },
+      "PartnerPaymentMethod": {
+        "type": "string",
+        "enum": [
+          "pix",
+          "bank_account",
+          "boleto",
+          "check",
+          "cash"
+        ]
+      },
+      "PartnerPixData": {
+        "type": "object",
+        "required": [
+          "key_type",
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "52998224725"
+          },
+          "key_type": {
+            "$ref": "#/components/schemas/PartnerPixKeyType"
+          }
+        }
+      },
+      "PartnerPixInput": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "529.982.247-25"
+          },
+          "key_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerPixKeyType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PartnerPixKeyType": {
+        "type": "string",
+        "enum": [
+          "document",
+          "phone",
+          "email",
+          "random"
+        ]
       },
       "PartnerTaxProfileBody": {
         "type": "object",
@@ -25514,6 +27205,149 @@
           "broker"
         ]
       },
+      "PaymentAccountBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PaymentAccountData"
+          }
+        }
+      },
+      "PaymentAccountData": {
+        "type": "object",
+        "required": [
+          "id",
+          "partner_id",
+          "method",
+          "pix",
+          "bank_account",
+          "holder",
+          "notes",
+          "primary",
+          "created_at",
+          "deleted_at"
+        ],
+        "properties": {
+          "bank_account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerBankAccountData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "holder": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaymentAccountHolderData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "method": {
+            "$ref": "#/components/schemas/PartnerPaymentMethod"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pix": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerPixData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "primary": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PaymentAccountHolderData": {
+        "type": "object",
+        "required": [
+          "name",
+          "document"
+        ],
+        "properties": {
+          "document": {
+            "type": "string",
+            "example": "11144477735"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PaymentAccountHolderInput": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "111.444.777-35"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Maria da Silva"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PaymentAccountListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentAccountData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
       "PermissionsBody": {
         "type": "object",
         "required": [
@@ -25529,6 +27363,107 @@
               "partner:read",
               "integration_key:create"
             ]
+          }
+        }
+      },
+      "ProducerWithholdingSettingBody": {
+        "type": "object",
+        "required": [
+          "tax_id",
+          "withheld"
+        ],
+        "properties": {
+          "tax_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "withheld": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "example": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProducerWithholdingTaxData": {
+        "type": "object",
+        "required": [
+          "tax_id",
+          "name",
+          "rate",
+          "active",
+          "withheld_by_default",
+          "setting",
+          "withheld"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string",
+            "example": "Funrural"
+          },
+          "rate": {
+            "type": "string",
+            "example": "1.63"
+          },
+          "setting": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "example": false
+          },
+          "tax_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "withheld": {
+            "type": "boolean"
+          },
+          "withheld_by_default": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ProducerWithholdingsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProducerWithholdingsData"
+          }
+        }
+      },
+      "ProducerWithholdingsData": {
+        "type": "object",
+        "required": [
+          "producer_id",
+          "producer_name",
+          "taxes"
+        ],
+        "properties": {
+          "producer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "producer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João da Silva"
+          },
+          "taxes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProducerWithholdingTaxData"
+            }
           }
         }
       },
@@ -25920,12 +27855,24 @@
               "spot_price",
               "items",
               "value",
+              "withholdings",
+              "gross_value",
+              "withheld_value",
+              "net_value",
               "created_at"
             ],
             "properties": {
               "created_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "gross_value": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "example": 3000000
               },
               "harvest_id": {
                 "type": [
@@ -25950,6 +27897,14 @@
                 "items": {
                   "$ref": "#/components/schemas/PurchaseItemData"
                 }
+              },
+              "net_value": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "example": 2951100
               },
               "producer_id": {
                 "type": "string",
@@ -26015,6 +27970,20 @@
                   "null"
                 ],
                 "format": "int64"
+              },
+              "withheld_value": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "example": 48900
+              },
+              "withholdings": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PurchaseWithholdingData"
+                }
               }
             }
           }
@@ -26087,6 +28056,42 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "PurchaseWithholdingData": {
+        "type": "object",
+        "required": [
+          "tax_id",
+          "name",
+          "rate",
+          "amount",
+          "status"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 48900
+          },
+          "name": {
+            "type": "string",
+            "example": "Funrural"
+          },
+          "rate": {
+            "type": "string",
+            "example": "1.63"
+          },
+          "status": {
+            "type": "string",
+            "example": "withheld"
+          },
+          "tax_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -26647,6 +28652,60 @@
           }
         }
       },
+      "RegisterPaymentAccountBody": {
+        "type": "object",
+        "required": [
+          "method"
+        ],
+        "properties": {
+          "bank_account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerBankAccountInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "holder": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaymentAccountHolderInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "method": {
+            "$ref": "#/components/schemas/PartnerPaymentMethod"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "o boleto chega por e-mail"
+          },
+          "pix": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerPixInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "primary": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
       "RegisterProductBody": {
         "type": "object",
         "required": [
@@ -26738,6 +28797,16 @@
                 "type": "null"
               }
             ]
+          },
+          "withholding_tax_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -27084,6 +29153,44 @@
           "phone": {
             "type": "string",
             "example": "(14) 99999-9999"
+          }
+        }
+      },
+      "RegisterWithholdingTaxBody": {
+        "type": "object",
+        "required": [
+          "name",
+          "rate",
+          "withheld_by_default",
+          "active",
+          "payee_id",
+          "due_day"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "due_day": {
+            "type": "integer",
+            "format": "int32",
+            "example": 20,
+            "maximum": 31,
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "example": "Funrural"
+          },
+          "payee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rate": {
+            "type": "string",
+            "example": "1.63"
+          },
+          "withheld_by_default": {
+            "type": "boolean"
           }
         }
       },
@@ -29019,6 +31126,120 @@
           }
         }
       },
+      "TitlePaymentAccountBankData": {
+        "type": "object",
+        "required": [
+          "bank_code",
+          "branch",
+          "number",
+          "kind"
+        ],
+        "properties": {
+          "bank_code": {
+            "type": "string",
+            "example": "001"
+          },
+          "branch": {
+            "type": "string",
+            "example": "1234-5"
+          },
+          "kind": {
+            "type": "string",
+            "example": "checking"
+          },
+          "number": {
+            "type": "string",
+            "example": "12345-6"
+          }
+        }
+      },
+      "TitlePaymentAccountData": {
+        "type": "object",
+        "required": [
+          "method",
+          "pix",
+          "bank_account",
+          "holder",
+          "notes"
+        ],
+        "properties": {
+          "bank_account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TitlePaymentAccountBankData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "holder": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TitlePaymentAccountHolderData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "method": {
+            "type": "string",
+            "example": "pix"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "o boleto chega por e-mail"
+          },
+          "pix": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TitlePaymentAccountPixData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "TitlePaymentAccountHolderData": {
+        "type": "object",
+        "required": [
+          "name",
+          "document"
+        ],
+        "properties": {
+          "document": {
+            "type": "string",
+            "example": "11144477735"
+          },
+          "name": {
+            "type": "string",
+            "example": "Maria da Silva"
+          }
+        }
+      },
+      "TitlePaymentAccountPixData": {
+        "type": "object",
+        "required": [
+          "key_type",
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "52998224725"
+          },
+          "key_type": {
+            "type": "string",
+            "example": "document"
+          }
+        }
+      },
       "TitleSummaryData": {
         "type": "object",
         "required": [
@@ -29105,6 +31326,42 @@
             "example": 1000000
           }
         }
+      },
+      "TitleWithPaymentAccountBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TitleWithPaymentAccountData"
+          }
+        }
+      },
+      "TitleWithPaymentAccountData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TitleDetailData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "partner_payment_account"
+            ],
+            "properties": {
+              "partner_payment_account": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TitlePaymentAccountData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
       },
       "TransactionBody": {
         "type": "object",
@@ -29757,6 +32014,79 @@
         },
         "additionalProperties": false
       },
+      "UpdatePaymentAccountBody": {
+        "type": "object",
+        "properties": {
+          "bank_account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerBankAccountInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "holder": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaymentAccountHolderInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "method": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerPaymentMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pix": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerPixInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "primary": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateProducerWithholdingsBody": {
+        "type": "object",
+        "required": [
+          "taxes"
+        ],
+        "properties": {
+          "taxes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProducerWithholdingSettingBody"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateProductAliasBody": {
         "type": "object",
         "properties": {
@@ -29875,6 +32205,15 @@
               }
             ]
           },
+          "installments": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/InstallmentBody"
+            }
+          },
           "spot_price": {
             "oneOf": [
               {
@@ -29884,6 +32223,16 @@
                 "type": "null"
               }
             ]
+          },
+          "withholding_tax_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         },
         "additionalProperties": false
@@ -30194,6 +32543,53 @@
         },
         "additionalProperties": false
       },
+      "UpdateWithholdingTaxBody": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "due_day": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "maximum": 31,
+            "minimum": 1
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payee_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.50"
+          },
+          "withheld_by_default": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "UserBody": {
         "type": "object",
         "required": [
@@ -30415,6 +32811,266 @@
             "$ref": "#/components/schemas/PageMeta"
           }
         }
+      },
+      "WithheldAmountData": {
+        "type": "object",
+        "required": [
+          "purchase_id",
+          "purchased_on",
+          "producer_id",
+          "producer_name",
+          "product_id",
+          "product_name",
+          "gross_value",
+          "tax_id",
+          "tax_name",
+          "rate",
+          "amount",
+          "status",
+          "title_id",
+          "title_status"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 48900
+          },
+          "gross_value": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3000000
+          },
+          "producer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "producer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João da Silva"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "purchase_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purchased_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "rate": {
+            "type": "string",
+            "example": "1.63"
+          },
+          "status": {
+            "type": "string",
+            "example": "withheld"
+          },
+          "tax_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tax_name": {
+            "type": "string",
+            "example": "Funrural"
+          },
+          "title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "title_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "open"
+          }
+        }
+      },
+      "WithheldAmountListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WithheldAmountData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/WithheldAmountListMeta"
+          }
+        }
+      },
+      "WithheldAmountListMeta": {
+        "type": "object",
+        "required": [
+          "page",
+          "per_page",
+          "total",
+          "totals"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "per_page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WithheldTotalData"
+            }
+          }
+        }
+      },
+      "WithheldTotalData": {
+        "type": "object",
+        "required": [
+          "tax_id",
+          "name",
+          "amount",
+          "reverted"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 93900
+          },
+          "name": {
+            "type": "string",
+            "example": "Funrural"
+          },
+          "reverted": {
+            "type": "integer",
+            "format": "int64",
+            "example": 0
+          },
+          "tax_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "WithholdingTaxBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WithholdingTaxData"
+          }
+        }
+      },
+      "WithholdingTaxData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "rate",
+          "withheld_by_default",
+          "active",
+          "payee_id",
+          "payee_name",
+          "due_day",
+          "created_at",
+          "deleted_at"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "due_day": {
+            "type": "integer",
+            "format": "int32",
+            "example": 20
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Funrural"
+          },
+          "payee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payee_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Receita Federal"
+          },
+          "rate": {
+            "type": "string",
+            "example": "1.63"
+          },
+          "withheld_by_default": {
+            "type": "boolean"
+          }
+        }
+      },
+      "WithholdingTaxListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WithholdingTaxData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
       }
     },
     "responses": {
@@ -30490,7 +33146,7 @@
     },
     {
       "name": "finance",
-      "description": "Accounts, payables and receivables, contracts, the lousa, purchases, sales, withdrawals, input purchases, and freight"
+      "description": "Accounts, payables and receivables, contracts, the lousa, purchases, sales, withdrawals, input purchases, freight, and the taxes withheld on purchases"
     },
     {
       "name": "fiscal",
