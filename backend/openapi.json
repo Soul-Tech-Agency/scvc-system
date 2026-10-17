@@ -4710,11 +4710,20 @@
               "type": "string"
             },
             "example": "open"
+          },
+          {
+            "name": "number",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "004/2026"
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`. Each one comes with its figures (see `finance_contract_get`)",
+            "description": "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case. Each one comes with its figures (see `finance_contract_get`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4797,6 +4806,7 @@
           }
         ],
         "requestBody": {
+          "description": "Without `number`, the contract gets the next number of its kind and year (`NNN/AAAA`, the year of the registration in Brasília time) when it is saved, so it may be a later one than `finance_contract_next_number` answered; with `number`, it keeps the typed one, trimmed",
           "content": {
             "application/json": {
               "schema": {
@@ -4808,7 +4818,7 @@
         },
         "responses": {
           "201": {
-            "description": "The contract, open",
+            "description": "The contract, open, with its `number`",
             "content": {
               "application/json": {
                 "schema": {
@@ -4857,8 +4867,113 @@
               }
             }
           },
+          "409": {
+            "description": "Another contract of the same kind, not removed, has the typed number, compared trimmed and without case (`contract_number_in_use`), or the next number was taken at the same time too often (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on`",
+            "description": "A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on`, a `number` empty, past 30 characters, or with a control character",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/contracts/next-number": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_next_number",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "sale"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The number a new contract of that kind would get now: the highest `NNN/AAAA` of the kind and the current year in Brasília time among the company's contracts, removed ones included, plus 1 (`001/AAAA` when there is none). The number saved may be a later one if another contract takes it first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractNumberBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query or no `kind` (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `contract:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A kind other than `purchase` or `sale` (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5121,7 +5236,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the pricing, the premium, the modality, and the harvest, only before any purchase, sale, or fixation (the harvest also only without links)",
+          "description": "Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The number changes any time, also on a closed contract, trimmed, and never back to `null` once the contract has one (`null` on a contract without a number changes nothing); a typed `NNN/AAAA` moves the sequence of its kind and year. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the pricing, the premium, the modality, and the harvest, only before any purchase, sale, or fixation (the harvest also only without links)",
           "content": {
             "application/json": {
               "schema": {
@@ -5183,7 +5298,7 @@
             }
           },
           "409": {
-            "description": "It was changed, or got an allocation, at the same time (`conflict`)",
+            "description": "Another contract of the same kind, not removed, has the number, compared trimmed and without case (`contract_number_in_use`), or it was changed, or got an allocation, at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5193,7 +5308,7 @@
             }
           },
           "422": {
-            "description": "The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`)",
+            "description": "The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character",
             "content": {
               "application/json": {
                 "schema": {
@@ -24342,6 +24457,7 @@
         "required": [
           "id",
           "kind",
+          "number",
           "partner_id",
           "partner_name",
           "product_id",
@@ -24467,6 +24583,13 @@
               "string",
               "null"
             ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "004/2026"
           },
           "partner_id": {
             "type": "string",
@@ -24660,6 +24783,29 @@
           }
         }
       },
+      "ContractNumberBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ContractNumberData"
+          }
+        }
+      },
+      "ContractNumberData": {
+        "type": "object",
+        "required": [
+          "number"
+        ],
+        "properties": {
+          "number": {
+            "type": "string",
+            "example": "005/2026"
+          }
+        }
+      },
       "ContractPriceBody": {
         "type": "object",
         "required": [
@@ -24683,6 +24829,7 @@
         "type": "object",
         "required": [
           "contract_id",
+          "contract_number",
           "contract_kind",
           "contract_partner_name",
           "contract_quantity",
@@ -24705,6 +24852,13 @@
               "null"
             ],
             "example": "purchase"
+          },
+          "contract_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "004/2026"
           },
           "contract_partner_name": {
             "type": [
@@ -26034,6 +26188,7 @@
         "type": "object",
         "required": [
           "id",
+          "number",
           "partner_id",
           "partner_name",
           "quantity",
@@ -26059,6 +26214,13 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "004/2026"
           },
           "partner_id": {
             "type": "string",
@@ -28237,6 +28399,13 @@
               "string",
               "null"
             ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "004/2026"
           },
           "partner_id": {
             "type": "string",
@@ -31673,6 +31842,13 @@
               "string",
               "null"
             ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "CT-7781"
           },
           "payment_due_on": {
             "type": [
