@@ -6,7 +6,7 @@ type PurchaseData = components["schemas"]["PurchaseData"];
 type InputPurchaseData = components["schemas"]["InputPurchaseData"];
 type SaleData = components["schemas"]["SaleData"];
 type SaleItemData = components["schemas"]["SaleItemData"];
-type TitleDetailData = components["schemas"]["TitleDetailData"];
+type TitleDetailData = components["schemas"]["TitleWithPaymentAccountData"];
 type SettingsData = components["schemas"]["SettingsData"];
 
 export const TITLE_ID = "01960000-0000-7000-8000-000000000301";
@@ -56,6 +56,10 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
     status: "registered",
     stock_movement_id: "01960000-0000-7000-8000-000000000101",
     value: 21_960_000,
+    gross_value: 21_960_000,
+    withheld_value: 0,
+    net_value: 21_960_000,
+    withholdings: [],
     ...overrides,
   };
 }
@@ -147,6 +151,7 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     status: "partial",
     version: 1,
     settlements: [],
+    partner_payment_account: null,
     ...overrides,
   };
 }

@@ -1,24 +1,26 @@
 # Configurações do financeiro
 
-**Route:** `/financeiro/configuracoes` · **Layout:** App · **Users:** the owner (sets the fee and the acréscimo), the grain buyer and the clerk (see them); every member may open it · **Permission to open:** any member of the company (the module lets any member read the settings); only an owner changes them · **Company kinds:** farm and grain merchant
+**Route:** `/financeiro/configuracoes` (the sections are reached by `#socios` and `#prazos`) · **Layout:** App · **Users:** the owner (sets the fee, the acréscimo, the sócios, and the payment terms), the grain buyer and the clerk (see them); every member may open it · **Permission to open:** any member of the company (the module lets any member read the settings); only an owner changes them · **Company kinds:** farm and grain merchant; the section "Prazos de pagamento" only for a grain merchant
 
-Rules: `backend/crates/finance/docs/board-price-and-settings.md` (Settings, BoardPrice and Settings usecases), `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Withdrawal), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement, Pricing). Contract: `src/infra/http/settings.rs` (`finance_settings_get`, `finance_settings_update`). Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.5, 7.1, 8, 9.
+Rules: `backend/crates/finance/docs/board-price-and-settings.md` (Settings, BoardPrice and Settings usecases), `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Withdrawal), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement, Pricing), `backend/crates/finance/docs/receiving-capacity.md` (Terms), `backend/crates/finance/docs/harvest-position.md` (the owners' groups), `docs/product/features/receiving-capacity-panel.md` (AC-12, AC-13) and `docs/product/features/harvest-position.md` (slice 2). Contract: `src/infra/http/settings.rs` (`finance_settings_get`, `finance_settings_update`). Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.5, 6.12, 7.1, 8, 9.
 
 ## Purpose
 
-Two numbers the company sets once and the finance module uses on every retirada and every sale to a producer:
+What the company sets once and the finance module uses everywhere:
 
 - **Taxa de secagem e limpeza:** what a producer pays per saca when he takes his own grain out. While it is not set, retiradas wait without a fee.
 - **Acréscimo na compra para retirada:** what a producer pays over the lousa, per saca, for the grain he buys from the company when he wants to withdraw more than he has. It starts at R$ 10,00.
+- **Sócios:** the partners whose grain is the house's, like the company's own. Their grain never counts as third parties' in the receiving capacity (`receiving-capacity.md`) or in the harvest position (`harvest-position.md`). Empty for every company until the owner fills it.
+- **Prazos de pagamento (cerealista):** the business days the buyer takes to pay the company and the company takes to pay the producer. They only feed the "folga" of the receiving capacity.
 
-The page says what each number does and what saving it will cause, because setting the fee turns every retirada that was waiting into a conta a receber.
+The page says what each setting does and what saving it will cause, because setting the fee turns every retirada that was waiting into a conta a receber, and changing the sócios changes what the company owes producers on the panel.
 
 ## Layout
 
 ```
 +------------------------------------------------------------------+
 | Configurações do financeiro                                      |
-| Valores que a companhia cobra do produtor na retirada do grão.   |
+| Valores da retirada, quem são os sócios e os prazos de pagamento.|
 |                                                                  |
 | Taxa de secagem e limpeza                                        |
 | Cobrada por saca quando o produtor tira do armazém o grão que é  |
@@ -32,67 +34,147 @@ The page says what each number does and what saving it will cause, because setti
 |                                                                  |
 | A mudança vale daqui em diante. As retiradas e as vendas que já  |
 | têm taxa ou preço não mudam.                                     |
+|                                                [ Salvar ]        |
+| ---------------------------------------------------------------- |
+| Sócios                                                           |
+| O grão guardado para os sócios é da casa, como o da própria      |
+| companhia: não conta como de terceiros na capacidade de          |
+| recebimento nem na posição da safra.                             |
 |                                                                  |
+|   Marco Antonio Martins Ramos                       [ Remover ]  |
+|   Carlos Ribeiro da Silva Neto                      [ Remover ]  |
+|                                                                  |
+| Adicionar sócio                                                  |
+| [ Buscar parceiro                                            v ] |
+|                                                [ Salvar ]        |
+| ---------------------------------------------------------------- |
+| Prazos de pagamento                                (cerealista)  |
+| Servem só para calcular a folga na capacidade de recebimento.    |
+| Contam de segunda a sexta, sem feriados.                         |
+|                                                                  |
+| Prazo do comprador                                               |
+| [ 2 ] dias úteis                                                 |
+| Quantos dias úteis o comprador leva para pagar a companhia.      |
+|                                                                  |
+| Prazo do produtor                                                |
+| [ 3 ] dias úteis                                                 |
+| Quantos dias úteis a companhia leva para pagar o produtor.       |
+|                                                                  |
+| O painel só calcula a folga quando os dois prazos estão          |
+| informados. Os prazos não mudam o vencimento das contas.         |
 |                                                [ Salvar ]        |
 +------------------------------------------------------------------+
 ```
 
-`max-w-2xl`, the Settings template: one section per setting, each with an `h2`, a sentence, and its field; a single "Salvar" at the end because the two values are one record. Without permission to change them, the fields are `LabeledValue`s ("R$ 3,00 por saca", "Não definida"; the word "por saca" follows the value), the button is absent, and an `Alert` info says "Você pode ver estes valores, mas só um dono da companhia pode alterá-los."
+`max-w-2xl`, the Settings template: one section per subject, each with its `h2`, a sentence, and its fields. There are three forms, each with its own "Salvar" (the template's rule): the first holds the two withdrawal settings, which are one record and keep one button as before; "Sócios" and "Prazos de pagamento" each save alone, because they do different things and the API writes only the fields the request changes, so two saves never undo each other. Sections are separated by a `Separator` and `gap-8`. Without permission to change them, the fields are `LabeledValue`s ("R$ 3,00 por saca", "Não definida"; the sócios as a list; "2 dias úteis", "Não informado"), the buttons are absent, and an `Alert` info says "Você pode ver estes valores, mas só um dono da companhia pode alterá-los."
+
+On a farm the section "Prazos de pagamento" is absent (the receiving capacity is a cerealista's), and "Sócios" stays, because the harvest position uses it on both kinds.
+
+When the address has `#socios` or `#prazos` the page scrolls to that section and moves focus to its `h2` (`tabindex="-1"`): the panel and the position link here.
 
 ## Components
 
-`PageHeader`, `FieldGroup`, `Field`, `MoneyInput`, `LabeledValue`, `Alert`, `ConfirmDialog` (`simple`), `Button`, `Skeleton`, `Spinner`, `RequirePermission` (owner).
+`PageHeader`, `FieldGroup`, `Field`, `MoneyInput`, `PartnerCombobox` (6.12, to add a sócio), `Input` (the two terms), `InputGroup` (the suffix "dias úteis"), `LabeledValue`, `Alert`, `ConfirmDialog` (`simple`), `Button`, `Separator`, `Skeleton`, `Spinner`, `RequirePermission` (owner).
 
 ## Fields
+
+### Retirada (unchanged)
 
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | Taxa de secagem e limpeza (por saca) | `MoneyInput` with the addon "por saca", zero allowed | no | the current value; empty when not set, with the placeholder "Não definida" | "Informe um valor de R$ 0,00 em diante." | `drying_cleaning_fee_per_sack` (cents) |
 | Acréscimo na compra para retirada (por saca) | `MoneyInput` with the addon "por saca", zero allowed | yes | the current value (R$ 10,00 at first) | "Informe o acréscimo. Use R$ 0,00 se não houver." | `withdrawal_markup_per_sack` (cents) |
 
-- **The fee can be changed to R$ 0,00 but not cleared once set:** the API's `PATCH` takes a number or nothing for `drying_cleaning_fee_per_sack`, with no `null` to say "not set" again, so the helper under the field says "Use R$ 0,00 para não cobrar." When it was never set the field is empty and optional.
-- **A change of the fee is explained under the field** when the company has no fee yet and retiradas wait: "{n} retiradas estão esperando a taxa. Ao salvar, elas são cobradas com essa taxa." ("1 retirada está esperando a taxa. Ao salvar, ela é cobrada com essa taxa."; "essa taxa" and not "ela" twice, because the second "ela" would read as the retirada again). The count is `GET /withdrawals?status=pending&per_page=1`, with `withdrawal:read`; without that permission the line is "As retiradas que estão esperando serão cobradas com essa taxa." With no retirada waiting there is no line.
-- **The old values stay where they were used:** the sentence at the end says so (`backend/docs/production-data.md`: rules change forward).
+### Sócios
+
+| Label | Type and mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|
+| Sócios (the list) | a list of rows, each with the partner's name and the button "Remover" (its accessible name is "Remover o sócio {nome}"); empty is valid | no | the stored sócios | none | `shareholder_ids` (the whole list of partner ids; `[]` empties it) |
+| Adicionar sócio | `PartnerCombobox` (any type of partner; the search is "Buscar parceiro"); choosing one adds it to the list and clears the field; a partner already in the list is shown disabled with the second line "Já é sócio" | no | empty | none | adds to `shareholder_ids` |
+
+- **The list is edited in the form and sent whole on "Salvar".** Add and remove only change the page until then; a line in `text-muted-foreground` says "Mudanças ainda não salvas." while the list differs from the stored one, and "Salvar" is disabled while it does not.
+- **Whose names:** `GET` and `PATCH /finance/settings` answer `shareholders`, each with `partner_id` and `partner_name`, ordered by name; the page sends the ids back as `shareholder_ids`. A partner that no longer exists (`partner_name` is `null`) reads "Parceiro removido" in `text-muted-foreground`, and "Remover" takes it off.
+- **No limit of sócios** is in the module; the list grows as needed. A partner chosen twice is kept once by the API; the picker prevents it.
+- **Needs `partner:read`** to search; an owner always has it. A non-owner never edits.
+- **Empty list** (every company at first): the section's sentence adds "Nenhum sócio informado: todo o grão guardado para outras pessoas conta como de terceiros." in `text-muted-foreground`.
+
+**Confirmation when the list is saved (`simple`).** Changing who is a sócio changes what the panel says the company owes, so the page says it first. Title "Mudar os sócios?"; text: "Entram: {nomes}." and "Saem: {nomes}." (each line only when it applies; "Entra:" and "Sai:" for one name), then "O grão de quem entra passa a contar como da casa. O grão de quem sai passa a contar como de terceiros: entra na conta do que a companhia deve aos produtores, na capacidade de recebimento e na linha Terceiros da posição da safra. Os fechamentos de safra que já foram feitos não mudam." On a farm the sentence leaves out "na conta do que a companhia deve aos produtores, na capacidade de recebimento e". With no one leaving, only the first sentence of that paragraph stays. Buttons "Cancelar" and "Mudar sócios" (`default`, pending "Salvando…"). Success: toast "Alterações salvas." and the list shows the stored one.
+
+### Prazos de pagamento (cerealista)
+
+| Label | Type and mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|
+| Prazo do comprador | `Input` with `inputMode="numeric"`, digits only, up to 3, inside an `InputGroup` with the suffix "dias úteis"; placeholder "Não informado" | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `buyer_payment_business_days` (integer 0 to 365; `null` clears it) |
+| Prazo do produtor | the same | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `producer_payment_business_days` (the same) |
+
+- **Emptying a field and saving clears the term** (the API takes `null`). The helper under the fields says "Deixe em branco para limpar." The terms are saved by themselves, with no confirmation: they only feed the panel.
+- **Both are needed for the folga:** while either is empty the panel says "Informe os prazos de pagamento nas configurações do financeiro." (`receiving-capacity.md`), and the section says so: "O painel só calcula a folga quando os dois prazos estão informados."
+- **They change nothing else:** "Os prazos não mudam o vencimento das contas." is always in the section (the terms are not used to change real due dates).
+- A value outside 0 to 365 is also refused by the API with 422 `invalid` on the field; the screen's message is the same.
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
-| Salvar | sends only the fields that changed; toast "Alterações salvas."; the page shows the new values (the answer is the settings as stored). When the fee goes from "Não definida" to a value and retiradas are waiting, the confirmation below comes first | `PATCH /finance/settings` with `drying_cleaning_fee_per_sack` and/or `withdrawal_markup_per_sack` (cents); any other field is a 400; owner only (`finance_settings_update`) |
-| Open the page | loads the settings (the defaults while nothing was saved: a markup of R$ 10,00 and no fee) | `GET /finance/settings` (`finance_settings_get`; any member) |
+| Salvar (retirada) | sends only the fields that changed; toast "Alterações salvas."; the page shows the new values (the answer is the settings as stored). When the fee goes from "Não definida" to a value and retiradas are waiting, the confirmation below comes first | `PATCH /finance/settings` with `drying_cleaning_fee_per_sack` and/or `withdrawal_markup_per_sack` (cents); owner only (`finance_settings_update`) |
+| Salvar (sócios) | the confirmation above, then sends the whole list | `PATCH /finance/settings` with `shareholder_ids`; the audit record keeps the sócios before and after |
+| Salvar (prazos) | sends only the terms that changed, `null` for a cleared one; toast "Alterações salvas." | `PATCH /finance/settings` with `buyer_payment_business_days` and/or `producer_payment_business_days` |
+| Open the page | loads the settings (the defaults while nothing was saved: a markup of R$ 10,00, no fee, no sócios, no terms) | `GET /finance/settings` (`finance_settings_get`; any member) |
+
+Any field outside this list is a 400 `bad_request`; an unknown partner id is a 404 `not_found`.
 
 **Confirmation when the fee is set for the first time and retiradas are waiting (`simple`):** title "Definir a taxa de {R$ 3,00} por saca?"; text "{n} retiradas estão sem taxa. Ao definir, cada uma é cobrada com essa taxa e gera uma conta a receber do produtor." (singular: "1 retirada está sem taxa. Ao definir, ela é cobrada com essa taxa e gera uma conta a receber do produtor."); buttons "Cancelar" and "Definir taxa" (pending "Salvando…"; the button is `default`, not destructive). Success: toast "Taxa definida." (with the acréscimo changed too: "Alterações salvas."). Without waiting retiradas, or when only the acréscimo changed, there is no confirmation.
+
+- **The fee can be changed to R$ 0,00 but not cleared once set:** the API's `PATCH` takes a number or nothing for `drying_cleaning_fee_per_sack`, with no `null` to say "not set" again, so the helper under the field says "Use R$ 0,00 para não cobrar." When it was never set the field is empty and optional.
+- **A change of the fee is explained under the field** when the company has no fee yet and retiradas wait: "{n} retiradas estão esperando a taxa. Ao salvar, elas são cobradas com essa taxa." ("1 retirada está esperando a taxa. Ao salvar, ela é cobrada com essa taxa."). The count is `GET /withdrawals?status=pending&per_page=1`, with `withdrawal:read`; without that permission the line is "As retiradas que estão esperando serão cobradas com essa taxa." With no retirada waiting there is no line.
+- **The old values stay where they were used:** the sentence at the end of the first section says so (`backend/docs/production-data.md`: rules change forward).
 
 ## States and texts
 
 | State | What the user sees |
 |---|---|
-| Loading | skeleton of the two sections under the real title |
+| Loading | skeleton of the sections under the real title |
 | Loaded | as in the layout |
 | Fee not set | the field is empty, with the placeholder "Não definida"; an `Alert` (warning) above the first section: "A taxa de secagem e limpeza ainda não foi definida. As retiradas esperam por ela." |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
-| Saving | "Salvando…" on the button, the fields disabled |
-| 422 `invalid` (a negative value) | the API's message under the field in `field` |
+| Saving | "Salvando…" on the button of that section, its fields disabled; the other sections stay usable |
+| 422 `invalid` (a negative value; a term outside 0 to 365) | the API's message under the field in `field` |
+| 404 `not_found` on the sócios (a partner was removed meanwhile) | an `Alert` destructive in the section with the API's message and the line "Tire da lista quem não está mais no cadastro e salve de novo."; the settings are read again, and the removed partner reads "Parceiro removido" |
 | 409 `conflict` (a waiting retirada changed at the same time) | toast with the API's message; the page reads the settings again and the person saves again |
 | 403 `forbidden` | toast with the API's message ("Você não tem permissão para esta ação."); the member's permissions are refreshed (section 8) |
-| Read-only (not an owner) | as described above; the "Fee not set" `Alert` shows here too, and each value reads "R$ 3,00 por saca" or "Não definida" |
+| Read-only (not an owner) | as described above; the "Fee not set" `Alert` shows here too, and each value reads "R$ 3,00 por saca", "Não definida", "2 dias úteis", "Não informado"; the sócios as a list or "Nenhum sócio informado." |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | Success | the toasts above |
 
 ## Responsive
 
-360 px: single column; the fields are full width at 44 px; "Salvar" is full width. The confirmation is a full-width dialog with a stacked footer.
+360 px: single column; the fields are full width at 44 px; each "Salvar" is full width; each sócio's row is the name with "Remover" at 44 px under or beside it (wrapping); the combobox opens as a bottom sheet (6.12). The confirmations are full-width dialogs with a stacked footer.
 
 ## Accessibility
 
-- `h1` "Configurações do financeiro"; each setting is an `h2` with its sentence tied to the field by `aria-describedby`; the addon "por saca" is in the field's accessible name: the labels are hidden (the `h2` is the visible one) and read "Taxa de secagem e limpeza por saca" and "Acréscimo na compra para retirada por saca".
-- The waiting count and the not-set alert are plain text; the alert is `role="status"`.
+- `h1` "Configurações do financeiro"; each setting of the first section is an `h2` with its sentence tied to the field by `aria-describedby`; "Sócios" and "Prazos de pagamento" are `h2` too; the addon "por saca" is in the field's accessible name: the labels are hidden (the `h2` is the visible one) and read "Taxa de secagem e limpeza por saca" and "Acréscimo na compra para retirada por saca".
+- The three "Salvar" buttons keep the visible word and add hidden words for the name: "Salvar retirada", "Salvar sócios", "Salvar prazos".
+- The sócios are a real `ul`; the remove buttons are named "Remover o sócio {nome}"; after a removal, focus goes to the next row's button or, for the last one, to the combobox; a polite status says "{nome} saiu da lista. Falta salvar." and "{nome} entrou na lista. Falta salvar."
+- The two term fields have visible labels ("Prazo do comprador", "Prazo do produtor") and the suffix "dias úteis" in the accessible name ("Prazo do comprador em dias úteis"); their helpers are tied with `aria-describedby`.
+- The waiting count and the not-set alert are plain text; the alert is `role="status"`. The "Mudanças ainda não salvas." line is `role="status"` and polite.
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived from `Settings`: one per company, created with the defaults on the first read; any member reads it; only an owner updates it; setting `drying_cleaning_fee_per_sack` values the withdrawals that were Pending; `withdrawal_markup_per_sack` is zero or more and starts at R$ 10,00.
+From `docs/product/features/receiving-capacity-panel.md`:
+
+| AC | Where |
+|---|---|
+| AC-12 (the terms; a term outside 0 to 365 is 422 `invalid`) | the section "Prazos de pagamento" and its message |
+| AC-13 (the owner sets the sócios; an unknown partner is 404; a member who is not the owner can't, 403; the audit names the sócios before and after) | the section "Sócios": only an owner edits; the 404 row of the states |
+| AC-2 (taking a sócio off makes his grain count as third parties') | the confirmation of the sócios names this consequence |
+
+From `docs/product/features/harvest-position.md` (slice 2): the groups "Da casa" and "Terceiros" depend on the sócios; the position links here.
+
+None for the first section (no feature spec). Derived from `Settings`: one per company, created with the defaults on the first read; any member reads it; only an owner updates it; setting `drying_cleaning_fee_per_sack` values the withdrawals that were Pending; `withdrawal_markup_per_sack` is zero or more and starts at R$ 10,00; `shareholder_ids` is sent whole; the two terms are 0 to 365 or `null`.
 
 ## Open points
 
 - The fee cannot be cleared again after it was set: the API's body has no `null` for it; the form does not offer it.
 - The number of waiting retiradas in the confirmation depends on `withdrawal:read`; an owner always has it.
+- The settings answer carries the sócios as `shareholders` (`partner_id`, `partner_name`) and takes them as `shareholder_ids` (the module's doc settles it); the generated `schema.ts` confirms the names when the backend is built.
+- The menu entry "Configurações" shows to members who read sales or withdrawals; the panel and the position send only owners here, so the entry's rule does not change.

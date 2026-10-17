@@ -1,0 +1,287 @@
+import { expect, test } from "@playwright/test";
+
+import { aTitle } from "@/features/finance/test/factories";
+
+import { onPhone } from "./finance-commerce-world";
+import {
+  FUNRURAL_ID,
+  PARTNER_ID,
+  PRODUCER_ID,
+  PURCHASE_ID,
+  TITLE_ID,
+  aTax,
+  anInactiveTax,
+  expectAccessible,
+  openWithholdings,
+  pricedWithTax,
+  severalParcelas,
+} from "./finance-withholdings-world";
+import { wcagViolations } from "./support/axe";
+
+const MONTHLY = aTitle({
+  description: "Funrural retido em 03/2026",
+  partner_name: "Receita Federal",
+  category_name: "Impostos retidos",
+  category_system_key: "withheld_tax",
+  origin: "monthly_withholding",
+  origin_id: "01960000-0000-7000-8000-0000000004c1",
+});
+
+const PIX = {
+  method: "pix",
+  pix: { key_type: "phone", key: "+5514999991111" },
+  bank_account: null,
+  holder: null,
+  notes: null,
+};
+
+test.describe("Impostos retidos: the withheld amounts of the period", () => {
+  test("lists the period with the totals, the reverted row and its explanation", async ({ page }) => {
+    await openWithholdings(page, "/financeiro/impostos-retidos");
+
+    await expect(page).toHaveTitle("Impostos retidos · Management");
+    await expect(page.getByRole("heading", { level: 1, name: "Impostos retidos" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Pedro" }).first()).toBeVisible();
+    await expect(page.getByText("Revertido", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(/^Revertido: a compra foi desfeita depois de o imposto do mês/)).toBeVisible();
+    await expect(
+      page.getByText("Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da conta do mês."),
+    ).toBeVisible();
+    await expectAccessible(page);
+  });
+
+  test("shows the empty period and the way to the registry", async ({ page }) => {
+    await openWithholdings(page, "/financeiro/impostos-retidos", {}, { rows: [] });
+
+    await expect(page.getByRole("heading", { name: "Nenhum imposto retido neste período" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Ver os impostos cadastrados" })).toBeVisible();
+    await expectAccessible(page);
+  });
+
+  test("opens the filters and keeps the page accessible with a period chosen", async ({ page }) => {
+    await openWithholdings(page, "/financeiro/impostos-retidos");
+
+    await expect(page.getByRole("button", { name: "Período: Este mês" })).toBeVisible();
+    if (onPhone(page)) {
+      await page.getByRole("button", { name: "Filtros" }).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      expect(await wcagViolations(page)).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    } else {
+      await page.getByRole("button", { name: "Período: Este mês" }).click();
+      await expect(page.getByRole("radio", { name: "Mês passado" })).toBeVisible();
+      await expect(page.getByRole("radio", { name: "Todo o período" })).toHaveCount(0);
+      expect(await wcagViolations(page)).toEqual([]);
+      await page.keyboard.press("Escape");
+    }
+  });
+});
+
+test.describe("Impostos cadastrados: the registry", () => {
+  test("lists the taxes, active and inactive", async ({ page }) => {
+    await openWithholdings(page, "/financeiro/impostos-retidos/impostos");
+
+    await expect(page).toHaveTitle("Impostos cadastrados · Management");
+    await expect(page.getByRole("heading", { level: 1, name: "Impostos retidos" })).toBeVisible();
+    await expect(page.getByText("2 impostos")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Funrural" }).first()).toBeVisible();
+    await expect(page.getByText("Inativo", { exact: true }).first()).toBeVisible();
+    await expectAccessible(page);
+  });
+
+  test("opens the removal dialog of a tax without serious violations", async ({ page }) => {
+    await openWithholdings(page, "/financeiro/impostos-retidos/impostos");
+
+    await page.getByRole("button", { name: "Ações do imposto Funrural" }).first().click();
+    await page.getByRole("menuitem", { name: "Remover" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Remover o imposto Funrural?" });
+    await expect(dialog).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  });
+
+  test("shows the empty registry with the invitation", async ({ page }) => {
+    await openWithholdings(page, "/financeiro/impostos-retidos/impostos", {}, { taxes: [] });
+
+    await expect(page.getByRole("heading", { name: "Nenhum imposto cadastrado" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Cadastrar imposto" })).toBeVisible();
+    await expectAccessible(page);
+  });
+
+  test("shows the form to register a tax, empty and with its errors", async ({ page }) => {
+    await openWithholdings(page, "/financeiro/impostos-retidos/impostos/novo");
+
+    await expect(page).toHaveTitle("Novo imposto · Management");
+    await expect(page.getByRole("heading", { level: 1, name: "Novo imposto" })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Nome" })).toBeFocused();
+    await expect(page.getByRole("radio", { name: "Retido", exact: true })).not.toBeChecked();
+    await expect(page.getByRole("radio", { name: "Não retido" })).not.toBeChecked();
+    await expectAccessible(page);
+
+    await page.getByRole("button", { name: "Cadastrar imposto" }).click();
+    await expect(page.getByText("Informe o nome do imposto.")).toBeVisible();
+    await expect(page.getByText("Escolha como as compras novas começam.")).toBeVisible();
+    await expectAccessible(page);
+  });
+
+  test("shows the form to edit a tax with the notice, and the same tax read-only", async ({ page }) => {
+    await openWithholdings(page, `/financeiro/impostos-retidos/impostos/${FUNRURAL_ID}`);
+
+    await expect(page.getByRole("heading", { level: 1, name: "Funrural" })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Ativo" })).toBeChecked();
+    await expect(page.getByText(/^Mudar o percentual, o favorecido ou o dia vale para as compras novas/)).toBeVisible();
+    await expectAccessible(page);
+
+    await page.getByRole("button", { name: "Remover imposto" }).click();
+    await expect(page.getByRole("alertdialog", { name: "Remover o imposto Funrural?" })).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("shows an inactive tax unchecked", async ({ page }) => {
+    await openWithholdings(page, `/financeiro/impostos-retidos/impostos/${anInactiveTax().id}`);
+
+    await expect(page.getByRole("checkbox", { name: "Ativo" })).not.toBeChecked();
+    await expectAccessible(page);
+  });
+});
+
+test.describe("Impostos retidos de um parceiro", () => {
+  test("shows each tax with its three options, the inactive one disabled", async ({ page }) => {
+    await openWithholdings(page, `/parceiros/${PRODUCER_ID}/impostos-retidos`);
+
+    await expect(page.getByRole("heading", { level: 1, name: "Impostos retidos de Ana" })).toBeVisible();
+    await expect(page).toHaveTitle("Impostos retidos de Ana · Management");
+    await expect(page.getByRole("radio", { name: "Seguir o padrão do imposto: retido na nota" })).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Seguir o padrão do imposto: na folha" })).toBeDisabled();
+    await expectAccessible(page);
+  });
+
+  test("shows the empty registry", async ({ page }) => {
+    await openWithholdings(page, `/parceiros/${PRODUCER_ID}/impostos-retidos`, {}, { settings: [] });
+
+    await expect(page.getByRole("heading", { name: "Nenhum imposto cadastrado" })).toBeVisible();
+    await expectAccessible(page);
+  });
+});
+
+test.describe("A compra e os impostos retidos", () => {
+  test("shows the section of the taxes on the purchase's page", async ({ page }) => {
+    await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}`, {
+      "GET /purchases/*": () => ({ status: 200, body: { data: pricedWithTax() } }),
+    });
+
+    await expect(page.getByRole("heading", { level: 2, name: "Impostos retidos" })).toBeVisible();
+    await expect(page.getByText("R$ 29.511,00").first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Mudar os impostos retidos" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Ver os impostos retidos de 03/2026" })).toBeVisible();
+    await expectAccessible(page);
+  });
+
+  test("shows the page to change the taxes with one parcela", async ({ page }) => {
+    await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}/impostos`, {
+      "GET /purchases/*": () => ({ status: 200, body: { data: pricedWithTax() } }),
+    });
+
+    await expect(page.getByRole("heading", { level: 1, name: "Impostos retidos da compra de Soja" })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Funrural · 1,63%" })).toBeChecked();
+    await page.getByRole("checkbox", { name: "Funrural · 1,63%" }).uncheck();
+    await expect(
+      page.getByText("A parcela de R$ 29.511,00, que vence em 10/03/2026, passa a ser de R$ 30.000,00 e mantém o vencimento."),
+    ).toBeVisible();
+    await expectAccessible(page);
+  });
+
+  test("shows the page to change the taxes with several parcelas and the sum line", async ({ page }) => {
+    await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}/impostos`, {
+      "GET /purchases/*": () => ({ status: 200, body: { data: pricedWithTax({ title_installments_count: 2 }) } }),
+      "GET /titles/*": () => ({ status: 200, body: { data: severalParcelas() } }),
+    });
+
+    await page.getByRole("checkbox", { name: "Funrural · 1,63%" }).uncheck();
+    await expect(page.getByText("Faltam R$ 489,00 para fechar o valor.").first()).toBeVisible();
+    await expectAccessible(page);
+  });
+
+  test("shows the page locked when the conta already has a baixa", async ({ page }) => {
+    await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}/impostos`, {
+      "GET /purchases/*": () => ({ status: 200, body: { data: pricedWithTax({ title_has_settlements: true }) } }),
+    });
+
+    await expect(page.getByText(/^A conta a pagar desta compra já tem baixa, então os impostos não podem mudar/)).toBeVisible();
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
+    await expectAccessible(page);
+  });
+
+  test("shows the taxes block on the purchase form once the producer is chosen", async ({ page }) => {
+    await openWithholdings(page, "/comercial/compras/nova");
+
+    await expect(page.getByRole("heading", { level: 2, name: "Impostos retidos" })).toHaveCount(0);
+    await page.getByRole("combobox", { name: "Produtor" }).click();
+    await page.getByRole("option", { name: /^Ana/ }).first().click();
+    await expect(page.getByRole("heading", { level: 2, name: "Impostos retidos" })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Funrural · 1,63%" })).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: "Funrural · 1,63%" })).toHaveAccessibleDescription(
+      "Padrão do imposto: retido.",
+    );
+    await expectAccessible(page);
+  });
+});
+
+test.describe("A conta a pagar: Como pagar e o imposto do mês", () => {
+  test("shows the partner's principal account between the conta and the parcelas", async ({ page }) => {
+    await openWithholdings(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
+      "GET /titles/*": () => ({
+        status: 200,
+        body: { data: { ...aTitle({ partner_id: PARTNER_ID, partner_name: "João da Silva" }), partner_payment_account: PIX } },
+      }),
+    });
+
+    await expect(page.getByRole("heading", { level: 2, name: "Como pagar" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copiar chave PIX" })).toBeVisible();
+    await expectAccessible(page);
+  });
+
+  test("says the partner has no account and leads to register one", async ({ page }) => {
+    await openWithholdings(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
+      "GET /titles/*": () => ({
+        status: 200,
+        body: { data: { ...aTitle({ partner_id: PARTNER_ID, partner_name: "João da Silva" }), partner_payment_account: null } },
+      }),
+    });
+
+    await expect(page.getByText("João da Silva ainda não tem conta para pagamento.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Cadastrar conta para pagamento" })).toHaveAttribute(
+      "href",
+      `/parceiros/${PARTNER_ID}/contas-para-pagamento/nova`,
+    );
+    await expectAccessible(page);
+  });
+
+  test("explains the conta of a month's withheld tax", async ({ page }) => {
+    await openWithholdings(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
+      "GET /titles/*": () => ({ status: 200, body: { data: { ...MONTHLY, partner_payment_account: null } } }),
+    });
+
+    await expect(page.getByText(/^Esta conta soma o imposto retido nas compras do mês/)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Ver os impostos retidos" })).toHaveAttribute(
+      "href",
+      "/financeiro/impostos-retidos",
+    );
+    await expectAccessible(page);
+  });
+});
+
+test.describe("The registry's data stays inside the screen with long names", () => {
+  test("wraps a long tax and payee name without a horizontal scroll", async ({ page }) => {
+    const long = aTax({
+      name: "Contribuição previdenciária sobre a comercialização da produção rural da pessoa física (Funrural)",
+      payee_name: "Secretaria Especial da Receita Federal do Brasil — Delegacia da Receita Federal de Marília",
+    });
+    await openWithholdings(page, "/financeiro/impostos-retidos/impostos", {}, { taxes: [long, anInactiveTax()] });
+
+    await expect(page.getByRole("heading", { level: 1, name: "Impostos retidos" })).toBeVisible();
+    await expectAccessible(page);
+  });
+});

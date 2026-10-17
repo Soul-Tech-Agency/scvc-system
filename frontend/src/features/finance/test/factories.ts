@@ -5,7 +5,7 @@ type TransactionData = components["schemas"]["TransactionData"];
 type CategoryData = components["schemas"]["CategoryData"];
 type CategoryReportLineData = components["schemas"]["CategoryReportLineData"];
 type SettingsData = components["schemas"]["SettingsData"];
-type TitleDetailData = components["schemas"]["TitleDetailData"];
+type TitleDetailData = components["schemas"]["TitleWithPaymentAccountData"];
 type InstallmentData = components["schemas"]["InstallmentData"];
 type SettlementData = components["schemas"]["SettlementData"];
 type FreightData = components["schemas"]["FreightData"];
@@ -157,6 +157,7 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     settlements: [],
     created_at: "2026-10-01T12:00:00Z",
     deleted_at: null,
+    partner_payment_account: null,
     ...overrides,
   };
 }
@@ -507,6 +508,10 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
     rejection_code: null,
     stock_movement_id: null,
     created_at: "2026-03-12T12:00:00Z",
+    gross_value: 1_200_000,
+    withheld_value: 0,
+    net_value: 1_200_000,
+    withholdings: [],
     ...overrides,
   };
 }

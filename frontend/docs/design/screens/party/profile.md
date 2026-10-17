@@ -10,6 +10,8 @@ Show the person's own data, let them change their name, their e-mail, and their 
 
 The name changes here with a plain save. The e-mail and the celular change only with a code sent to the new contact, in the dialog of `contact-change.md`, opened by the "Alterar" button on each row. The document does not change.
 
+**An account without e-mail** (many employees have only WhatsApp) shows "Sem e-mail" on the e-mail row, with the button "Adicionar e-mail" instead of "Alterar". Adding one is the same contact change: the code goes to the new e-mail, and once it is confirmed the e-mail is set (`accounts-without-email.md`, AC-5). There is no way to remove an e-mail again (out of scope), so a row with an e-mail only offers "Alterar".
+
 ## Layout
 
 ```
@@ -23,8 +25,9 @@ The name changes here with a plain save. The e-mail and the celular change only 
 |   E-mail          luan@fazenda.com.br          [ Alterar ]       |
 |   Celular         (14) 99999-1111              [ Alterar ]       |
 |   CPF             123.456.789-09                                 |
-|   Ao trocar o e-mail ou o celular, enviamos um código para o     |
-|   novo contato. Você sai dos outros aparelhos.                   |
+|   Ao adicionar ou trocar o e-mail, ou ao trocar o celular,       |
+|   enviamos um código para o novo contato. Você sai dos outros    |
+|   aparelhos.                                                     |
 |                                              [ Salvar ]          |
 | ---------------------------------------------------------------- |
 | Remover minha conta                                              |
@@ -36,6 +39,17 @@ The name changes here with a plain save. The e-mail and the celular change only 
 ```
 
 `max-w-2xl`. The e-mail, celular, and document are `LabeledValue` rows (label left, value in the middle, the "Alterar" button at the end on desktop; stacked on a phone). "Salvar" belongs to the name only and is enabled only when the name changed; the "Alterar" buttons are independent of it and of the form's dirty state.
+
+The same page for an account without e-mail:
+
+```
+|   E-mail          Sem e-mail                   [ Adicionar e-mail ]  |
+|                   Com um e-mail você também recebe códigos e avisos  |
+|                   por ele.                                           |
+|   Celular         (14) 99999-1111              [ Alterar ]           |
+```
+
+"Sem e-mail" is plain text in `text-muted-foreground` (not "—": the absence is the information), with the helper line under it. The celular row is the same as ever: it is required, it is how the person logs in, and it cannot be removed.
 
 While a contact change is being applied (see `contact-change.md`, "After the confirmation"), an `Alert` sits right under the row it concerns:
 
@@ -53,7 +67,7 @@ While a contact change is being applied (see `contact-change.md`, "After the con
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
 | Nome | text, `autocomplete="name"` | none | yes | the current name | "Informe seu nome." | `name` (`PATCH /me`) |
-| E-mail | read-only `LabeledValue` with the button "Alterar" | — | — | — | — | `email` |
+| E-mail | read-only `LabeledValue` with the button "Alterar"; with `email: null`, the text "Sem e-mail" (`text-muted-foreground`), the helper "Com um e-mail você também recebe códigos e avisos por ele.", and the button "Adicionar e-mail" | — | — | — | — | `email` (`null` for an account without one) |
 | Celular | read-only `Phone` display with the button "Alterar" | — | — | — | — | `phone` |
 | CPF or CNPJ | read-only `Document` display; the label is "CPF" or "CNPJ" by its length | — | — | — | — | `document` |
 | Confirmation text (inside the removal dialog) | text | none | yes | empty | the button stays disabled until it reads "REMOVER" (case-insensitive) | none (client only) |
@@ -65,9 +79,10 @@ While a contact change is being applied (see `contact-change.md`, "After the con
 | Open the page | loads the person | `GET /me` (`party_user_get`) → `{ data: { id, name, email, phone, document, confirmed_at, created_at, deleted_at } }`; `phone` comes as `+55…` and `document` without punctuation |
 | Salvar | changes the name; toast "Alterações salvas."; the user menu updates | `PATCH /me` `{ name }` (`party_user_update`; `UpdateUserBody` has only `name`, any other field is a 400 `bad_request`; the e-mail and the phone change only through the contact change) |
 | Alterar (e-mail row) | opens `ContactChangeDialog` for the e-mail. Its accessible name is "Alterar e-mail" | the calls of `contact-change.md` |
+| Adicionar e-mail (e-mail row, only when there is none) | opens `ContactChangeDialog` for the e-mail in its "add" mode (no current e-mail to show or compare). Its accessible name is "Adicionar e-mail" | the calls of `contact-change.md` (`POST /me/contact-changes` `{ email }`, then `POST /auth/contact-changes` `{ email, code }`) |
 | Alterar (celular row) | opens `ContactChangeDialog` for the celular. Its accessible name is "Alterar celular" | the calls of `contact-change.md` |
 | Atualizar (in the "ainda não mudou" warning) | asks the profile again | `GET /me` |
-| Remover minha conta | opens a `strong` `ConfirmDialog`: title "Remover sua conta?"; text "Você perde o acesso a todas as companhias e não consegue mais entrar com este e-mail ou celular."; field "Para confirmar, digite REMOVER"; buttons "Cancelar" and "Remover minha conta" (destructive). On success, the session is already ended by the system: the app clears the cache and `active_company_id` and goes to `/entrar?motivo=conta-removida` | `DELETE /me` (`party_user_remove`) → 200 with the user, removed; the sessions end through an event a moment later, so the app does not wait for it: it clears its own state and goes to `/entrar` |
+| Remover minha conta | opens a `strong` `ConfirmDialog`: title "Remover sua conta?"; text "Você perde o acesso a todas as companhias e não consegue mais entrar com este e-mail ou celular." (for an account without e-mail, "…com este celular."); field "Para confirmar, digite REMOVER"; buttons "Cancelar" and "Remover minha conta" (destructive). On success, the session is already ended by the system: the app clears the cache and `active_company_id` and goes to `/entrar?motivo=conta-removida` | `DELETE /me` (`party_user_remove`) → 200 with the user, removed; the sessions end through an event a moment later, so the app does not wait for it: it clears its own state and goes to `/entrar` |
 
 If the person is the only owner of any company, the API refuses with 422 `last_owner` and its message ("A companhia precisa ter pelo menos um dono.") shows in an `Alert` inside the dialog (the screen cannot know this beforehand; the response does not name the company). The dialog then stays open with only "Fechar" as an action, and the text under the message sends the person to fix it: "Passe a posse para outra pessoa em Membros, ou remova a companhia em Dados da companhia." (when the screen has an active company).
 
@@ -82,9 +97,9 @@ If the person is the only owner of any company, the API refuses with 422 `last_o
 | 422 `invalid` | the API's message under the name |
 | 409 `conflict` (the person was changed at the same time) | `Alert` destructive with the API's message and the button "Atualizar", which reads `GET /me` again |
 | Contact change in progress | the dialog (`contact-change.md`); the profile behind it does not change |
-| Contact change being applied | `Alert` info with `Spinner` under the row: "Código confirmado. Estamos atualizando seu e-mail." (or "…seu celular."); the old value stays on the row; the "Alterar" button of that row is disabled meanwhile |
-| Contact changed | the row shows the new value, the alert goes away, toast "E-mail alterado." or "Celular alterado." |
-| Contact not changed after about 15 seconds | `Alert` warning with the title "Seu e-mail ainda não mudou" (or "Seu celular ainda não mudou"), the text and the buttons "Atualizar" and "Alterar e-mail" (or "Alterar celular") of `contact-change.md` |
+| Contact change being applied | `Alert` info with `Spinner` under the row: "Código confirmado. Estamos atualizando seu e-mail." (or "…seu celular."; for an e-mail being added, "Código confirmado. Estamos adicionando seu e-mail."); the old value stays on the row ("Sem e-mail" when adding); the button of that row is disabled meanwhile |
+| Contact changed | the row shows the new value, the alert goes away, toast "E-mail alterado." or "Celular alterado." (an e-mail added: "E-mail adicionado."); the helper "Sem e-mail" and the button "Adicionar e-mail" give way to the e-mail and "Alterar" |
+| Contact not changed after about 15 seconds | `Alert` warning with the title "Seu e-mail ainda não mudou" (or "Seu celular ainda não mudou"; adding: "Seu e-mail ainda não foi adicionado"), the text and the buttons "Atualizar" and "Alterar e-mail" (or "Alterar celular"; adding: "Adicionar e-mail") of `contact-change.md` |
 | Removing | "Removendo…" on the dialog button |
 | Removal refused: 422 `last_owner` | `Alert` destructive inside the dialog with the API's message; any other refusal is a toast (section 9) |
 | Success | toast "Alterações salvas." (name) or the redirect with the notice on `/entrar` (removal) |
@@ -98,10 +113,12 @@ If the person is the only owner of any company, the API refuses with 422 `last_o
 
 - `h1` "Meu perfil" (the `<title>` is "Meu perfil · {APP_NAME}"); `SectionNav` is a `nav` with `aria-label` "Minha conta" and the current link has `aria-current="page"`; the sections are `h2` ("Seus dados", "Remover minha conta").
 - The read-only rows are `dl` pairs, so a screen reader reads "E-mail, luan@fazenda.com.br". The "Alterar" buttons show the word "Alterar" and carry `aria-label` "Alterar e-mail" and "Alterar celular" (the visible text is part of the name).
-- The progress and warning alerts are polite statuses placed right after the row they concern, so they are read in context; when the new value arrives a hidden status says "E-mail atualizado para {novo e-mail}" or "Celular atualizado para {novo celular}" (the celular as the row shows it, "(14) 97777-6666").
+- The progress and warning alerts are polite statuses placed right after the row they concern, so they are read in context; when the new value arrives a hidden status says "E-mail atualizado para {novo e-mail}" ("E-mail adicionado: {e-mail}" when there was none) or "Celular atualizado para {novo celular}" (the celular as the row shows it, "(14) 97777-6666").
 - The strong dialog's disabled button has its reason in the text above the field.
 
 ## Acceptance criteria covered
+
+From `docs/product/features/accounts-without-email.md`: **AC-5** (`GET /me` answers `email: null`, the profile shows "Sem e-mail" with "Adicionar e-mail"; adding one sends the code to it and, once confirmed, sets it, as a contact change does) is the "Sem e-mail" row, the button, and the add mode of `contact-change.md`.
 
 The contact change (`docs/product/features/contact-change.md`, #2) is covered by `contact-change.md`. The profile itself has no feature spec; derived: only the name is edited here, the document never changes, and removing the account is blocked for the only owner of a company.
 

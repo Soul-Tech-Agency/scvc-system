@@ -35,6 +35,7 @@ describe("visibleNavigation", () => {
       "Lançamentos",
       "Compras de insumos",
       "Fretes",
+      "Impostos retidos",
       "Categorias",
       "Resumo por categoria",
       "Configurações",
@@ -92,6 +93,7 @@ describe("visibleNavigation", () => {
       ["/financeiro/lancamentos", "transaction:read"],
       ["/financeiro/compras-de-insumos", "input_purchase:read"],
       ["/financeiro/fretes", "freight:read"],
+      ["/financeiro/impostos-retidos", ["purchase:read", "withholding_tax:read"]],
       ["/financeiro/categorias", "category:read"],
       ["/financeiro/resumo-por-categoria", "finance_report:read"],
       ["/financeiro/configuracoes", ["sale:read", "withdrawal:read"]],
@@ -127,6 +129,18 @@ describe("visibleNavigation", () => {
     expect(labels(visibleNavigation("farm", restricted("withdrawal:read")))).toEqual([
       ["Comercial", ["Retiradas"]],
       ["Financeiro", ["Configurações"]],
+      ["Companhia", ["Dados da companhia"]],
+    ]);
+  });
+
+  it("shows the withheld taxes to whoever reads purchases or the taxes", () => {
+    expect(labels(visibleNavigation("farm", restricted("withholding_tax:read")))).toEqual([
+      ["Financeiro", ["Impostos retidos"]],
+      ["Companhia", ["Dados da companhia"]],
+    ]);
+    expect(labels(visibleNavigation("grain_merchant", restricted("purchase:read")))).toEqual([
+      ["Comercial", ["Compras de grão"]],
+      ["Financeiro", ["Impostos retidos"]],
       ["Companhia", ["Dados da companhia"]],
     ]);
   });

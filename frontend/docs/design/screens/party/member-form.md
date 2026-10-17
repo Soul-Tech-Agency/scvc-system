@@ -21,7 +21,8 @@ One primary action per mode: "Adicionar membro" or "Salvar".
 | E-mail ou celular da pessoa                                      |
 | [____________________________________________]                   |
 | A pessoa precisa ter uma conta confirmada. Se ainda não tem,     |
-| peça para ela se cadastrar primeiro.                             |
+| peça para ela se cadastrar primeiro. Quem não tem e-mail usa só  |
+| o celular.                                                       |
 |                                                                  |
 | Perfil                                                           |
 | +--------------------------+  +--------------------------+       |
@@ -38,7 +39,7 @@ One primary action per mode: "Adicionar membro" or "Salvar".
 +------------------------------------------------------------------+
 ```
 
-Edit mode: instead of the contact field, a block with the person's name, e-mail, and celular as `LabeledValue`s (they cannot be changed here). Title: the person's name. The rest is identical, and the button is "Salvar".
+Edit mode: instead of the contact field, a block with the person's name, e-mail, and celular as `LabeledValue`s (they cannot be changed here). A member without e-mail (`email` is `null`) reads "Sem e-mail" in the e-mail row, in `text-muted-foreground`. Title: the person's name. The rest is identical, and the button is "Salvar".
 
 When "Dono" is selected, the matrix is replaced by an `Alert` info: "Donos têm todas as permissões." The values chosen before in the matrix are kept in the form state in case the person goes back to "Restringido".
 
@@ -55,7 +56,7 @@ Who may open `/membros/{id}` but not change it (only `member:read`, or a restric
 | (i) Você pode ver estes dados, mas não pode alterá-los.          |
 |                                                                  |
 |   Nome          Ana Souza                                        |
-|   E-mail        ana@fazenda.com.br                               |
+|   E-mail        ana@fazenda.com.br   ("Sem e-mail" when none)    |
 |   Celular       (14) 99999-2222                                  |
 |   Perfil        [Restringido]                                    |
 |   Permissões    Parceiros: Ver, Criar                            |
@@ -74,7 +75,7 @@ Who may open `/membros/{id}` but not change it (only `member:read`, or a restric
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
-| E-mail ou celular da pessoa (add only) | `ContactInput` (7.8): a value with "@" is an e-mail, anything else a phone (Q62) | phone `(00) 00000-0000`, only while the text has no "@" and no letters | yes | empty; autofocus | "Informe o e-mail ou celular da pessoa." · with "@" and not an e-mail: "Confira o e-mail. Exemplo: nome@empresa.com.br." · without "@" and with no digits or too few ("+" alone included): "Informe o celular com DDD. Exemplo: (14) 99999-9999." · without "@" and anything else that is not a phone (7.7 and 7.8): "Confira o celular. Exemplo: (14) 99999-9999." | `contact` (`RegisterMemberBody`; the e-mail lowercased or the phone `+55…`; the API accepts a masked phone too) |
+| E-mail ou celular da pessoa (add only) | `ContactInput` (7.8): a value with "@" is an e-mail, anything else a phone (Q62). Adding by the celular is the normal way for a person without e-mail (an employee): the notice then goes by WhatsApp only | phone `(00) 00000-0000`, only while the text has no "@" and no letters | yes | empty; autofocus | "Informe o e-mail ou celular da pessoa." · with "@" and not an e-mail: "Confira o e-mail. Exemplo: nome@empresa.com.br." · without "@" and with no digits or too few ("+" alone included): "Informe o celular com DDD. Exemplo: (14) 99999-9999." · without "@" and anything else that is not a phone (7.7 and 7.8): "Confira o celular. Exemplo: (14) 99999-9999." | `contact` (`RegisterMemberBody`; the e-mail lowercased or the phone `+55…`; the API accepts a masked phone too) |
 | Perfil | `RadioGroup`: "Dono" (`owner`), "Restringido" (`restricted`) | none | yes | "Restringido" (add); the current role (edit) | none | `role` |
 | Permissões | `PermissionsField`; only when "Restringido" | — | no | none checked (add); the current ones (edit) | none from the screen; the API's message if it refuses | `permissions` (list of `resource:action`) |
 
@@ -129,12 +130,29 @@ From `docs/product/features/add-member.md`, as far as the screen is concerned:
 
 - **AC-1** adding by e-mail with a chosen permission: fields `contact`, `role`, `permissions`; 201 and the toast.
 - **AC-2** adding by a masked phone: the `ContactInput` mask (applied while the text has no "@") and the `+55` normalization.
+- accounts-without-email **AC-6** (an owner adds a person without e-mail by his phone; he becomes a member and gets the notice by WhatsApp only): the same field and call; the helper now says that a person without e-mail uses only the celular.
 - **AC-3** a contact with no confirmed account: the `user_not_found` message under the field.
 - **AC-4** a restricted member cannot grant more than they hold: disabled cells in the matrix; the API's refusal is shown if it happens anyway.
 - **AC-5** a restricted member cannot add an owner: the "Dono" card is disabled for them.
 - **AC-6** adding an existing member: the 409 `member_already_exists` under the contact field.
 
 AC-7 to AC-9 (messages sent to the person, the audit) are not screen behavior.
+
+## When the form is converted to steps (6.20)
+
+Adding a member has 6 questions by the count of 6.20 (the contact, the perfil, and the permissions matrix, a big block of 4), so the **add form is a step form** with `StepForm` (`components/shared/step-form.tsx`); editing a member stays one page, now with the sections of the steps. The form values are the ones of `member-schema.ts` (`contact`, `role`, `permissions`).
+
+| # | `id` | `title` | `fields` | `appliesWhen` | `optional` | `sensitive` | What the step shows |
+|---|---|---|---|---|---|---|---|
+| 1 | `pessoa` | A pessoa | `contact`, `role` | always | no | none | "E-mail ou celular da pessoa" (add only) with its helper, and "Perfil" (the two role cards). With "Dono" chosen, the `Alert` (info) "Donos têm todas as permissões." shows here, under "Perfil", because step 2 is gone |
+| 2 | `permissoes` | Permissões | `permissions` | `role === "restricted"` | no | none | the `PermissionsField` (6.10), with its loading skeleton and its error `Alert` with "Tentar de novo", as built |
+
+- **Props.** `mode="steps"`, `formId="membro"`, `draftVersion=1`, `submitLabel="Adicionar membro"`, `pendingLabel="Adicionando…"`, no `review` (two data steps and nothing worked out), no `another` (the spec has no "adicionar outro"), `hasPreset` false (the route takes no parameter). `onCancel` goes back to `/membros`.
+- **Opening.** The contact is empty on a new form, so step 1 fails validation and the form always opens on step 1. Step 2 can never fail (a restricted member with no permission ticked is allowed by the screen, and the API decides, Q14), so it is never the step the form opens on.
+- **"Dono" drops step 2** (`appliesWhen`): the progress goes away, step 1's button becomes "Adicionar membro", and two polite statuses are read, the role's own ("Donos têm todas as permissões", as built) and the component's "Agora é uma etapa só.". Choosing "Restringido" again brings step 2 back with what was ticked before: the matrix values stay in the form state and are not sent for an owner, as today.
+- **Sensitive:** none. The contact is the person's e-mail or celular, which 6.20 keeps in the draft.
+- **`apiErrors`.** `user_not_found` and `member_already_exists` go to `contact` (step 1; the link "Ver membros" stays the field's hint); `forbidden`, `conflict`, and `network` go to `"alert"`, the destructive `Alert` that `StepForm` draws at the top of the step where the person is (privilege escalation: the matrix and the role are read again, as today; a 409 `conflict` has nothing to "Atualizar" while adding, so the person tries again). `last_owner` exists only when editing.
+- **Edit (`/membros/{id}`)**: `mode="page"` with the same two definitions as sections (`h2` "A pessoa" and "Permissões", a `Separator` between). "A pessoa" shows the identity `LabeledValue`s (Nome, E-mail, Celular: the contact cannot change) and "Perfil" (`fields: ["role"]`); "Permissões" (`fields: ["permissions"]`, only for "Restringido"). The buttons are "Cancelar" and "Salvar", sending only what changed, as today. The `FocusedAlert`s of the edit (`conflict` with "Atualizar", `forbidden`, `last_owner` putting the card back on "Dono") stay as built. No draft in page mode, and the read-only view does not change.
 
 ## Open points
 

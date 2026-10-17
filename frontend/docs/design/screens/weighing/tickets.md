@@ -2,7 +2,7 @@
 
 **Route:** `/balanca/tickets` · **Layout:** App · **Users:** the scale operator (phone or tablet: checks the tickets and where each one stands in the stock), the office clerk (finds a ticket, sees what is missing, corrects, relaunches), the owner or manager (follows the weighing); read-only for anyone with only `ticket:read` · **Permission to open:** owner or `ticket:read` · **Company kind:** grain merchant only (a farm gets the "not available" state, 6.7)
 
-Rules: `backend/crates/weighing/docs/scales-and-import.md` (Import), `backend/crates/weighing/docs/tickets.md` (Ticket, Ticket usecases: get / list), `backend/crates/weighing/docs/stock.md` (Stock, Alerts), `backend/crates/weighing/docs/linking.md` (Linking scale codes to the system). Routes: the module's `utoipa` annotations (`backend/crates/weighing/src/infra/http/ticket.rs`) and its Routes section. Features: `docs/product/features/ticket-correction.md` (the "Corrigido" mark and filter), `docs/product/features/third-party-weighing.md` (the avulsa mark and filter). Patterns: `design-system.md` 6.1, 6.2 (period, with the optional preset "Todo o período"), 6.6, 6.9 (ticket situations and marks), 6.12, 7.2, 7.4, 7.10 (a name the scale left blank), 8.
+Rules: `backend/crates/weighing/docs/scales-and-import.md` (Import), `backend/crates/weighing/docs/tickets.md` (Ticket, Ticket usecases: get / list), `backend/crates/weighing/docs/stock.md` (Stock, Alerts), `backend/crates/weighing/docs/linking.md` (Linking scale codes to the system). Routes: the module's `utoipa` annotations (`backend/crates/weighing/src/infra/http/ticket.rs`) and its Routes section. Features: `docs/product/features/ticket-correction.md` (the "Corrigido" mark and filter), `docs/product/features/third-party-weighing.md` (the avulsa mark and filter), `docs/product/features/stock-final-weight.md` (the "Final" weight). Patterns: `design-system.md` 6.1, 6.2 (period, with the optional preset "Todo o período"), 6.6, 6.9 (ticket situations and marks), 6.12, 7.2, 7.4, 7.10 (a name the scale left blank), 8.
 
 ## Purpose
 
@@ -20,7 +20,7 @@ Desktop:
 
 ```
 +------------------------------------------------------------------------------------------------------+
-| Tickets                                                                                              |
+| Tickets                                                  [ (gauge) Ver capacidade de recebimento ]   |
 | 87 tickets                                                                                           |
 | Cada pesagem que a balança termina chega aqui sozinha. O ticket entra no estoque quando o produto    |
 | e o produtor estão vinculados ao cadastro do sistema.                                                |
@@ -42,6 +42,7 @@ Desktop:
 | | [Saída]                                                                                           | |
 | | 48210        13/10/2026 17:05  —         Transp. Alfa     GHI3H45  12.000 kg 12.000 kg [Fora do estoque] [Avulsa] | |
 | +--------------------------------------------------------------------------------------------------+ |
+| Final: o peso que vai para o estoque (o líquido menos os descontos).                                 |
 | 1–20 de 87        Linhas por página [20 v]               < Anterior 1 2 3 4 5 Próxima >              |
 +------------------------------------------------------------------------------------------------------+
 ```
@@ -55,16 +56,23 @@ Phone (360 px): the search and the period inline; the other filters inside a "Fi
 | 48213  [Entrada]            [..]|
 | Soja · João da Silva            |
 | 14/10/2026 09:12 · ABC1D23      |
+| Final 17.460 kg                 |
 | Líquido 18.000 kg               |
 | [No estoque] [Corrigido]        |
 +--------------------------------+
 ```
 
-The code is the link (44 px high target), the actions button is at the top right, the situation badges are at the bottom where the eye lands last and longest. The scale's name appears as a last line in `text-muted-foreground` only when the company has more than one scale.
+The code is the link (44 px high target), the actions button is at the top right, the situation badges are at the bottom where the eye lands last and longest. "Final" comes first and is `font-medium` because it is the weight the stock receives; the "Líquido" line is shown only when it differs from the final weight (the ticket has discounts), so a ticket without discounts has one weight line. The scale's name appears as a last line in `text-muted-foreground` only when the company has more than one scale.
 
 ## Components
 
-`PageHeader` (no primary button: a ticket is never created here), `FilterBar` (`SearchInput` for the code, plate, or name, `PeriodFilter` with "Todo o período" enabled, `Select`, `ProductCombobox`, `PartnerCombobox`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (warning, the attention strip), `DataTable` with `mobileRow` and the pager, `Badge` (direction, situation, marks; 6.9), `Quantity` (`base="kg"`, 7.2), `DateTime`, `DropdownMenu`, `ConfirmDialog` (`simple`), `Dialog` (the relaunch, the avulsa, the link, see Row actions), `Empty`, `Skeleton`, `Button`, `RequirePermission`.
+`PageHeader` (no primary button: a ticket is never created here; its one action is the outline link "Ver capacidade de recebimento", below), `FilterBar` (`SearchInput` for the code, plate, or name, `PeriodFilter` with "Todo o período" enabled, `Select`, `ProductCombobox`, `PartnerCombobox`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (warning, the attention strip), `DataTable` with `mobileRow` and the pager, `Badge` (direction, situation, marks; 6.9), `Quantity` (`base="kg"`, 7.2), `DateTime`, `DropdownMenu`, `ConfirmDialog` (`simple`), `Dialog` (the relaunch, the avulsa, the link, see Row actions), `Empty`, `Skeleton`, `Button`, `RequirePermission`.
+
+## The link to the receiving capacity
+
+The person at the scale decides whether to take a truck, and the answer is on the receiving-capacity panel of finance (`screens/finance/receiving-capacity.md`). So the header of this list carries one `outline` link-button, `Gauge` icon and the words "Ver capacidade de recebimento", at the right of the title (under the description, full width at 44 px, on phones). It goes to `/comercial/capacidade-de-recebimento` and shows only to an owner or a holder of `receiving_capacity:read` (the list is a cerealista's, so the panel's kind rule is already met). It is a link, not a button that calls anything: this list makes no call to finance, shows no figure of the panel, and keeps working when the panel does not answer. It is not the page's primary action (the page has none), so it is `outline`, and it is the first control after the title in the tab order.
+
+The link does not carry the panel's state: showing "SEM CAIXA" on this list would need a call to the panel on every visit to the busiest screen of the scale, and is not designed (see the open points).
 
 ## The attention strip
 
@@ -90,7 +98,7 @@ The default view is the last 7 days, newest second weighing first (the API's ord
 | Balança | "Balança: Todas" | Todas as balanças; the company's scales by name. **Shown only when the member may read scales and the company has two or more** | `balanca` (the id) | `scale_id` |
 | Produto | "Produto: Todos" | `ProductCombobox` (6.12), first option "Todos os produtos"; the tickets whose product code is linked to that stock product | `produto` (the id) | `product_id` |
 | Parceiro | "Parceiro: Todos" | `PartnerCombobox`, first option "Todos os parceiros"; the tickets in which any participant is linked to that partner | `parceiro` (the id) | `partner_id` |
-| Papel | "Papel: Qualquer" | appears only after a partner is chosen: Qualquer; Produtor (`producer`); Cliente (`customer`); Transportadora (`carrier`); Cerealista (`grain_merchant`); Motorista (`driver`). The API refuses `partner_type` without `partner_id` (422 `invalid`), so the control never sends it alone: clearing the partner clears the role | `papel` (the API's value) | `partner_type` |
+| Papel | "Papel: Qualquer" | appears only after a partner is chosen: Qualquer; Produtor (`producer`); Cliente (`customer`); Transportadora (`carrier`); Cerealista (`grain_merchant`); Motorista (`driver`); the types Corretor and Funcionário are not roles of a ticket (the scale tickets refuse them, employees AC-1). The API refuses `partner_type` without `partner_id` (422 `invalid`), so the control never sends it alone: clearing the partner clears the role | `papel` (the API's value) | `partner_type` |
 | Pesagem avulsa | "Pesagem avulsa: Todas" | Todas; Só avulsas (`true`); Sem as avulsas (`false`) | `avulsa` | `third_party` |
 | Correção | "Correção: Todos" | Todos; Só corrigidos (`true`); Sem correção (`false`) | `corrigido` | `corrected` |
 | (chip) Um código de produto | "Só este produto da balança: {nome}" with an `X` | none; appears only when opened from the product codes list | `produto_balanca` (the id) | `product_alias_id` |
@@ -109,12 +117,14 @@ The search is the way to find "the truck with this plate", "ticket 48213", or "M
 | Produto | the product's name as it came on the ticket, or "Código 3" in `text-muted-foreground` when the scale sent the code without a name (7.10); "—" when the ticket has no product | left | `product.name`, `product.external_id` |
 | Produtor | the `Producer` participant's name as it came, or "Código 15" when it has no name; below it, for an exit with a customer, "Cliente: {nome}" (or "Cliente: código 7") in `text-muted-foreground`; "Sem produtor" in `text-muted-foreground` when the ticket has none | left | `participants[]` with `partner_type` `producer` and `customer`: `name`, `external_id` |
 | Placa | the tractor plate; "—" when none. Hidden below 1024 px | left, `tabular-nums` | `tractor_plate` |
-| Líquido | `Quantity` in kg, the weight the stock uses | right, `tabular-nums` | `net_weight_kg` |
-| Final | `Quantity` in kg, after the discounts. Hidden below 1024 px (between 768 and 1023 px it shares the "Líquido" cell, under the net weight) | right, `tabular-nums` | `final_weight_kg` |
+| Líquido | `Quantity` in kg, the gross weight minus the tare, before the discounts. Hidden below 1024 px (between 768 and 1023 px it shares the "Final" cell, under the final weight, in `text-muted-foreground`) | right, `tabular-nums` | `net_weight_kg` |
+| Final | `Quantity` in kg, `font-medium`: the weight the stock uses, the net weight minus the discounts (the header has the hidden text "peso que vai para o estoque", and a line under the table says it, below). For a ticket the stock took before the final-weight rule (`stock_weight_kg` is `null` and the situation is Aguardando o estoque, No estoque, or Desfazendo no estoque) and that has discounts, a second line in `text-xs text-muted-foreground` says "lançado pelo líquido" (its `title` is "Lançado pelo peso líquido (regra anterior).") | right, `tabular-nums` | `final_weight_kg`, `stock_weight_kg`, `stock_status` |
 | Situação | the situation badge (6.9); beside it the marks "Corrigido" and "Avulsa" when they apply, wrapping | left | `stock_status`, `corrected`, `third_party` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
-Weights are whole kilograms (7.2, `base="kg"`), shown without sacas in the list: the ticket's detail has the sacas of a grain ticket. The list's items carry `product.product_category`, `product_subcategory`, and `product_unit` like the detail (Q69), and the list does not use them: it stays in kilograms, as built. The names are the ones the scale sent with this ticket; linking never rewrites them (`weighing` Linking, rule 5). The plate is the API's normalized one: uppercase letters and digits only ("ABC1D23").
+**"Final" is marked as the weight the stock uses** (since "Stock by the final weight", `docs/product/features/stock-final-weight.md`, AC-14): the column is `font-medium`, and a line in `text-sm text-muted-foreground` right under the table, above the pager, says it in words: "Final: o peso que vai para o estoque (o líquido menos os descontos)." The line is plain text, not a tooltip, and it is shown whenever the table has rows. It replaces the old reading of "Líquido" as the weight the stock uses.
+
+The gross, tare, and net weights are whole kilograms (7.2, `base="kg"`), but **the final weight is a decimal string of up to 3 places** (`final_weight_kg`, like `stock_weight_kg`, `discount_weight_kg`, and a discount's `weight_kg`), because the discounts are exact to the gram: the "Final" cell writes it from the string with a comma and no trailing zeros ("33.442,5 kg"), never through a float and never rounded to a whole kilogram; comparing "Final" with "Líquido" (to show or hide the second line) is done on grams. The weights are shown without sacas in the list: the ticket's detail has the sacas of a grain ticket. The list's items carry `product.product_category`, `product_subcategory`, and `product_unit` like the detail (Q69), and the list does not use them: it stays in kilograms, as built. The names are the ones the scale sent with this ticket; linking never rewrites them (`weighing` Linking, rule 5). The plate is the API's normalized one: uppercase letters and digits only ("ABC1D23").
 
 ## Row actions
 
@@ -163,16 +173,17 @@ After a row action succeeds, the list and the two counts are fetched again.
 
 ## Responsive
 
-360 px as above. From 768 px the table shows its columns; between 768 and 1023 px it keeps six: "Ticket" (code, direction, scale), "Quando" under the code, "Produto" with "Produtor" under it in one cell, "Líquido" with "Final" under it, "Situação", and the menu. From 1024 px all columns show. The filter bar is two rows from 768 px, and the "Filtros" sheet below, with "Aplicar" and "Limpar" in its footer and the count of active filters on its button ("Filtros (2)"). The pager is the phone version ("Anterior / Página 3 de 7 / Próxima").
+360 px as above. From 768 px the table shows its columns; between 768 and 1023 px it keeps six: "Ticket" (code, direction, scale), "Quando" under the code, "Produto" with "Produtor" under it in one cell, "Final" with "Líquido" under it (the final weight on top in `font-medium`, the net weight below in `text-muted-foreground`, each with its word: "Final 17.460 kg", "Líquido 18.000 kg"), "Situação", and the menu. From 1024 px all columns show. The filter bar is two rows from 768 px, and the "Filtros" sheet below, with "Aplicar" and "Limpar" in its footer and the count of active filters on its button ("Filtros (2)"). The pager is the phone version ("Anterior / Página 3 de 7 / Próxima").
 
 ## Accessibility
 
 - Table `caption` "Lista de tickets da balança"; the first column is the link, named by the code; the actions column header is the hidden text "Ações".
 - The situation, the direction, and the marks are words in badges with icons, never color alone; the situation of a ticket is read in the row ("48213, Entrada, No estoque, Corrigido").
-- The weights are right-aligned text with the unit ("18.000 kg"); a "—" has the hidden text "não informado".
+- The weights are right-aligned text with the unit ("18.000 kg", "33.442,5 kg"); a "—" has the hidden text "não informado". The header "Final" carries the hidden words "peso que vai para o estoque", so the column is named for what it is; the "lançado pelo líquido" line is text, and its `title` repeats it in full without being the only place it is said.
 - The strip is a polite status with a heading; its buttons are real buttons with text that says where they go; the count line is a sentence, not a badge.
 - The result count under the title is announced politely after a filter changes ("21 tickets encontrados"). The period popover, the comboboxes, and the chips behave as in `movements.md`; the chip has a button named "Remover o filtro: só este participante", and focus goes to the page heading after it is removed.
 - Disabled menu items keep their reason as visible text inside the item.
+- The link "Ver capacidade de recebimento" is a real link with the icon `aria-hidden`; its name is its words; on phones it is 44 px high with space around it.
 
 ## Acceptance criteria covered
 
@@ -188,6 +199,13 @@ From `docs/product/features/third-party-weighing.md`:
 |---|---|
 | AC-7 (the list filters by `third_party`) | the "Pesagem avulsa" filter and the "Avulsa" mark |
 
+From `docs/product/features/stock-final-weight.md`:
+
+| AC | Where |
+|---|---|
+| AC-14 (the tickets list marks "Final" as the weight the stock uses; weights with a fraction show it; a ticket sent before shows "Lançado pelo peso líquido (regra anterior).") | the `font-medium` "Final" column written with its decimals, the line under the table, and "lançado pelo líquido" (its `title` is the full sentence) |
+| AC-1 (a ticket answers `final_weight_kg` and `stock_weight_kg` as decimal strings) | the list reads `final_weight_kg`, `stock_weight_kg`, and `stock_status` to write the weight and to know a ticket was sent before the rule |
+
 No feature spec for the rest (#6). Derived from `weighing`: `list` is ordered by `second_weighing_at DESC, id DESC`; filters `scale_id`, a period by `second_weighing_at`, `scale_code`, `direction`, `third_party`, `corrected`, `stock_status`, `product_alias_id`, `participant_alias_id`, `product_id`, `partner_id` (optionally with a partner type), and `search`; removed tickets are not listed; a pesagem avulsa is `Skipped` and never alerted.
 
 ## Open points
@@ -195,3 +213,4 @@ No feature spec for the rest (#6). Derived from `weighing`: `list` is ordered by
 - Nothing on this screen is assumed any more: the list, the filters (`search`, `from`, `to`, `partner_type`), and the fields (`scale_name`, `product.name`, `participants[].name`, `corrected`, `third_party`) are the module's own (Q24 and Q25 are in 14.1). The module is in `backend/openapi.json`.
 - A total of the weight of the filtered tickets is not in the API (Q26) and is not designed.
 - Whether a plate typed in the search may stay in the address is Q72.
+- The link to the receiving capacity was decided by the user's team (the entry of the menu stays in the group Comercial, and this link is the shortcut for the person at the scale). Showing the panel's alarm on the link itself (for example a red dot) would need `receiving_capacity:read` and a call per visit; if the scale operators ask for it, it is a later change with its own spec.

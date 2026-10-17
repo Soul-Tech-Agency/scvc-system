@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { aMovement, aProduct, aStockBalance, errorBody, pageOf } from "@/test/factories";
+import { draftKey } from "@/lib/drafts";
+import { aMovement, aProduct, aStockBalance, aUser, errorBody, pageOf } from "@/test/factories";
 
+import { continueTo, seedDraft } from "./inventory-steps";
 import { wcagViolations } from "./support/axe";
 import {
   horizontalOverflow,
@@ -26,6 +28,8 @@ const dieselBalance = aStockBalance({
   value: 1_830_000,
   average_cost: 610,
 });
+const DRAFT_KEY = draftKey(aUser().id, owner.id, "movimento");
+const PRODUCT_STEP = "Produto e quantidade";
 
 function handlers(extra: Handlers = {}): Handlers {
   return {
@@ -52,19 +56,34 @@ async function chooseDiesel(page: Page) {
 }
 
 test.describe("Registrar movimento", () => {
-  test("starts on the kind and shows the fields of an exit, accessible at every width", async ({ page }) => {
+  test("starts on the kind and walks the two steps of an exit, accessible at every width", async ({ page }) => {
     await open(page, "/estoque/movimentos/novo");
 
     await expect(page).toHaveTitle("Registrar movimento · Management");
+    await expect(page.getByRole("heading", { level: 2, name: "Tipo" })).toBeVisible();
+    await expect(page.getByText("Etapa 1 de 2", { exact: true })).toBeVisible();
     await expect(page.getByText("Escolha o tipo de movimento para continuar.")).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
 
     await page.getByRole("radio", { name: "Saída" }).check();
     await expect(page.getByRole("radio", { name: "Saída" })).toBeFocused();
+    expect(await wcagViolations(page)).toEqual([]);
+    await continueTo(page, PRODUCT_STEP);
+    await expect(page.getByText("Etapa 2 de 2", { exact: true })).toBeVisible();
     await chooseDiesel(page);
     await expect(page.getByText("Disponível: 3.000 L")).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+
+  test("asks for the kind before leaving the first step", async ({ page }) => {
+    await open(page, "/estoque/movimentos/novo");
+
+    await page.getByRole("button", { name: "Continuar" }).click();
+
+    await expect(page.getByText("Escolha o tipo de movimento.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Tipo" })).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
   });
 
   test("registers an exit and goes back to the list", async ({ page }) => {
@@ -76,6 +95,7 @@ test.describe("Registrar movimento", () => {
       },
     });
 
+    await expect(page.getByRole("heading", { level: 2, name: PRODUCT_STEP })).toBeVisible();
     await chooseDiesel(page);
     await page.getByRole("textbox", { name: "Quantidade" }).fill("1200");
     await expect(page.getByText("Custo estimado: R$ 7.320,00 (custo médio de R$ 6,10 por L)")).toBeVisible();
@@ -123,14 +143,128 @@ test.describe("Registrar movimento", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows the transfer with its two sides", async ({ page }) => {
-    await open(page, "/estoque/movimentos/novo?tipo=transfer");
+  test("shows the transfer in three steps, one side on each", async ({ page }) => {
+    await open(page, "/estoque/movimentos/novo?tipo=transfer&produto=d1");
 
+    await expect(page.getByText("Etapa 1 de 3", { exact: true })).toBeVisible();
     await page.getByRole("radio", { name: "Correção de dono ou safra" }).check();
-    await expect(page.getByRole("group", { name: "De", exact: true })).toBeVisible();
-    await expect(page.getByRole("group", { name: "Para", exact: true })).toBeVisible();
     await expect(page.getByText("Você não tem outra companhia do mesmo dono.")).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
+
+    await continueTo(page, PRODUCT_STEP);
+    await expect(page.getByRole("group", { name: "De", exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Para", exact: true })).toHaveCount(0);
+    expect(await wcagViolations(page)).toEqual([]);
+    await page.getByRole("textbox", { name: "Quantidade" }).fill("10");
+
+    await continueTo(page, "Para onde");
+    await expect(page.getByText("Etapa 3 de 3", { exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Para", exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "De", exact: true })).toHaveCount(0);
+    expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+
+  test("goes back a step with Voltar and keeps what was typed", async ({ page }) => {
+    await open(page, "/estoque/movimentos/novo");
+
+    await page.getByRole("radio", { name: "Saída" }).check();
+    await continueTo(page, PRODUCT_STEP);
+    await chooseDiesel(page);
+    await page.getByRole("textbox", { name: "Quantidade" }).fill("12");
+    await page.getByRole("button", { name: "Voltar" }).click();
+
+    await expect(page.getByRole("heading", { level: 2, name: "Tipo" })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "Saída" })).toBeChecked();
+    await continueTo(page, PRODUCT_STEP);
+    await expect(page.getByRole("combobox", { name: "Produto", exact: true })).toHaveText(/Diesel S10/);
+    await expect(page.getByRole("textbox", { name: "Quantidade" })).toHaveValue("12");
+  });
+
+  test("goes to the previous step with the browser's Back and leaves the form from the first step", async ({
+    page,
+  }) => {
+    await open(page, "/estoque/movimentos/novo");
+
+    await page.getByRole("radio", { name: "Saída" }).check();
+    await continueTo(page, PRODUCT_STEP);
+    await expect(page).toHaveURL(/\/estoque\/movimentos\/novo\?etapa=2$/);
+
+    await page.goBack();
+    await expect(page.getByRole("heading", { level: 2, name: "Tipo" })).toBeVisible();
+    await expect(page).toHaveURL(/\/estoque\/movimentos\/novo$/);
+  });
+});
+
+test.describe("Registrar movimento, the draft of this tab", () => {
+  test("keeps the typed data in sessionStorage and never in localStorage", async ({ page }) => {
+    await open(page, "/estoque/movimentos/novo");
+
+    await page.getByRole("radio", { name: "Perda" }).check();
+    await continueTo(page, PRODUCT_STEP);
+    await page.getByRole("textbox", { name: "Motivo" }).fill("Vazamento no tanque");
+
+    await expect
+      .poll(() => page.evaluate((key) => window.sessionStorage.getItem(key), DRAFT_KEY))
+      .toContain("Vazamento no tanque");
+    expect(await page.evaluate((key) => window.localStorage.getItem(key), DRAFT_KEY)).toBeNull();
+  });
+
+  test("restores a draft on the step where the person was, tells so, and starts again on request", async ({
+    page,
+  }) => {
+    await seedDraft(page, DRAFT_KEY, {
+      step: "produto",
+      furthest: "produto",
+      values: { kind: "loss", product: "d1", productCategory: "fuel", reason: "Vazamento no tanque" },
+    });
+    await open(page, "/estoque/movimentos/novo");
+
+    await expect(page.getByRole("heading", { level: 2, name: PRODUCT_STEP })).toBeVisible();
+    await expect(page.getByText("Recuperamos o que você digitou.")).toBeVisible();
+    await expect(page.getByText(/^Guardado em \d{2}\/\d{2}\/\d{4} às \d{2}:\d{2}\.$/)).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Motivo" })).toHaveValue("Vazamento no tanque");
+    await expect(page.getByRole("combobox", { name: "Produto", exact: true })).toHaveText(/Diesel S10/);
+    expect(await wcagViolations(page)).toEqual([]);
+
+    await page.getByRole("button", { name: "Começar de novo" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Começar de novo?" });
+    await expect(dialog).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+    await dialog.getByRole("button", { name: "Começar de novo" }).click();
+
+    await expect(page.getByRole("heading", { level: 2, name: "Tipo" })).toBeVisible();
+    await expect(page.getByText("Recuperamos o que você digitou.")).toHaveCount(0);
+    expect(await page.evaluate((key) => window.sessionStorage.getItem(key), DRAFT_KEY)).toBeNull();
+  });
+
+  test("lets the link's purpose win over an old draft", async ({ page }) => {
+    await seedDraft(page, DRAFT_KEY, {
+      step: "produto",
+      furthest: "produto",
+      values: { kind: "loss", product: "d1", productCategory: "fuel", reason: "Vazamento no tanque" },
+    });
+    await open(page, "/estoque/movimentos/novo?tipo=entry");
+
+    await expect(page.getByRole("heading", { level: 2, name: PRODUCT_STEP })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Registrar entrada" })).toBeVisible();
+    await expect(page.getByText("Recuperamos o que você digitou.")).toHaveCount(0);
+  });
+
+  test("throws the draft away with Cancelar and Descartar", async ({ page }) => {
+    await open(page, "/estoque/movimentos/novo");
+
+    await page.getByRole("radio", { name: "Perda" }).check();
+    await expect
+      .poll(() => page.evaluate((key) => window.sessionStorage.getItem(key), DRAFT_KEY))
+      .not.toBeNull();
+    await page.getByRole("button", { name: "Cancelar" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Descartar as alterações?" });
+    await expect(dialog).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+    await dialog.getByRole("button", { name: "Descartar" }).click();
+
+    await expect(page).toHaveURL(/\/estoque\/movimentos$/);
+    expect(await page.evaluate((key) => window.sessionStorage.getItem(key), DRAFT_KEY)).toBeNull();
   });
 });

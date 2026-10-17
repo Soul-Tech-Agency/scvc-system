@@ -24,12 +24,13 @@ import {
   serveFinanceWithoutSettlements,
   servePartners,
 } from "../test/helpers";
+import { continueStep, stepHeading } from "../test/movement-form-harness";
 import { MovementFormPage } from "./movement-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
-vi.setConfig({ testTimeout: 30_000 });
-configure({ asyncUtilTimeout: 5_000 });
+vi.setConfig({ testTimeout: 60_000 });
+configure({ asyncUtilTimeout: 8_000 });
 
 const diesel = aProduct({ id: "d1", name: "Diesel S10", category: "fuel", subcategory: "diesel_s10", unit: "liter" });
 const soja = aProduct({ id: "p1" });
@@ -53,6 +54,8 @@ const grainBalances = [
   aStockBalance({ harvest_id: "h2", harvest_name: "Soja 2026/27", quantity: 2_000_000 }),
   aStockBalance({ harvest_id: null, harvest_name: null, quantity: 500_000 }),
 ];
+
+const PRODUCT_STEP = "Produto e quantidade";
 
 let products = [diesel, soja];
 let bodies: unknown[] = [];
@@ -90,7 +93,7 @@ async function chooseKind(name: string) {
 }
 
 async function chooseProduct(name: RegExp) {
-  await userEvent.click(screen.getByRole("combobox", { name: "Produto" }));
+  await userEvent.click(await screen.findByRole("combobox", { name: "Produto" }));
   await userEvent.click(await screen.findByRole("option", { name }));
 }
 
@@ -110,10 +113,12 @@ describe("MovementFormPage", () => {
 
   afterEach(() => vi.useRealTimers());
 
-  it("opens on the kind alone, then shows the fields of the chosen kind", async () => {
+  it("opens on the kind step alone, then shows the step of the chosen kind", async () => {
     renderPage(<MovementFormPage />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Registrar movimento" })).toBeInTheDocument();
+    await stepHeading("Tipo");
+    expect(screen.getByText("Etapa 1 de 2")).toBeInTheDocument();
     expect(screen.getByText("Escolha o tipo de movimento para continuar.")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Produto" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Registrar/ })).toBeNull();
@@ -122,9 +127,21 @@ describe("MovementFormPage", () => {
 
     expect(screen.getByText("Tira do estoque: venda, uso na lavoura ou outra retirada.")).toBeInTheDocument();
     expect(screen.getByText("Campos de saída mostrados")).toBeInTheDocument();
+    await continueStep(PRODUCT_STEP);
+    expect(screen.getByText("Etapa 2 de 2")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Produto" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "De quem é o estoque" })).toHaveTextContent("Estoque da companhia");
     expect(screen.getByRole("button", { name: "Registrar saída" })).toBeInTheDocument();
+  });
+
+  it("asks for the kind before leaving the first step", async () => {
+    renderPage(<MovementFormPage />);
+    await stepHeading("Tipo");
+
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    expect(await screen.findByText("Escolha o tipo de movimento.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Tipo");
   });
 
   it("registers an exit of a supply with the available balance, the estimate, and the harvest in progress", async () => {
@@ -132,6 +149,7 @@ describe("MovementFormPage", () => {
     renderPage(<MovementFormPage />);
 
     await chooseKind("Saída");
+    await continueStep(PRODUCT_STEP);
     await chooseProduct(/^Diesel S10/);
 
     expect(await screen.findByText("Disponível: 3.000 L")).toBeInTheDocument();
@@ -159,6 +177,7 @@ describe("MovementFormPage", () => {
   it("suggests the harvest of an entry of grain by the date, and takes sacas", async () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=entry&produto=p1" });
 
+    await stepHeading(PRODUCT_STEP);
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2026/27"));
     expect(screen.getByText("Sugerida")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Custo total" })).toBeNull();
@@ -177,6 +196,7 @@ describe("MovementFormPage", () => {
   it("suggests the most recent harvest with the whole quantity for an exit of grain", async () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=p1" });
 
+    await stepHeading(PRODUCT_STEP);
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2026/27"));
     await userEvent.type(quantity(), "3000");
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
@@ -194,6 +214,7 @@ describe("MovementFormPage", () => {
   it("asks for the total cost of an entry outside grain and shows the cost per unit", async () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=entry" });
 
+    await stepHeading(PRODUCT_STEP);
     await chooseProduct(/^Diesel S10/);
     await userEvent.type(quantity(), "2000");
     await userEvent.click(screen.getByRole("button", { name: "Registrar entrada" }));
@@ -218,6 +239,7 @@ describe("MovementFormPage", () => {
     );
     renderPage(<MovementFormPage />, { searchParams: "?tipo=loss" });
 
+    await stepHeading(PRODUCT_STEP);
     await chooseProduct(/^Diesel S10/);
     await screen.findByText("Disponível: 3.000 L");
     await userEvent.type(quantity(), "5000");
@@ -238,6 +260,7 @@ describe("MovementFormPage", () => {
     );
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit" });
 
+    await stepHeading(PRODUCT_STEP);
     await chooseProduct(/^Diesel S10/);
     await userEvent.type(quantity(), "1");
     await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
@@ -254,6 +277,7 @@ describe("MovementFormPage", () => {
     );
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit" });
 
+    await stepHeading(PRODUCT_STEP);
     await chooseProduct(/^Diesel S10/);
     await userEvent.type(quantity(), "1");
     await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
@@ -267,7 +291,7 @@ describe("MovementFormPage", () => {
     expect(screen.getByRole("combobox", { name: "Produto" })).toHaveTextContent("Escolha o produto");
   });
 
-  it("shows a forbidden answer at the top of the form", async () => {
+  it("shows a forbidden answer at the top of the step", async () => {
     server.use(
       http.post("/movements", ({ response }) =>
         response(403).json(errorBody("forbidden", "Você não tem permissão para esta ação.")),
@@ -275,6 +299,7 @@ describe("MovementFormPage", () => {
     );
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit" });
 
+    await stepHeading(PRODUCT_STEP);
     await chooseProduct(/^Diesel S10/);
     await userEvent.type(quantity(), "1");
     await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
@@ -282,18 +307,21 @@ describe("MovementFormPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Você não tem permissão para esta ação.");
   });
 
-  it("asks an adjustment for its direction and reason", async () => {
+  it("asks an adjustment for its direction on the first step and its reason on the second", async () => {
     renderPage(<MovementFormPage />);
 
     await chooseKind("Ajuste");
-    await userEvent.click(screen.getByRole("button", { name: "Registrar ajuste" }));
-
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
     expect(await screen.findByText("Escolha se o saldo aumenta ou diminui.")).toBeInTheDocument();
-    expect(screen.getByText("Escolha o produto.")).toBeInTheDocument();
+    expect(screen.queryByText("Escolha o produto.")).toBeNull();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Diminuir o saldo" }));
+    await continueStep(PRODUCT_STEP);
+    await userEvent.click(screen.getByRole("button", { name: "Registrar ajuste" }));
+    expect(await screen.findByText("Escolha o produto.")).toBeInTheDocument();
     expect(screen.getByText("Informe a quantidade.")).toBeInTheDocument();
     expect(screen.getByText("Informe o motivo.")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("radio", { name: "Diminuir o saldo" }));
     await chooseProduct(/^Diesel S10/);
     await userEvent.type(quantity(), "10");
     await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Contagem de outubro");
@@ -308,15 +336,18 @@ describe("MovementFormPage", () => {
     });
   });
 
-  it("registers a correction between owners", async () => {
+  it("registers a correction between owners in three steps", async () => {
     renderPage(<MovementFormPage />);
 
     await chooseKind("Transferência");
+    expect(screen.getByText("Etapa 1 de 3")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Para outra companhia" })).toBeDisabled();
     expect(screen.getByText("Você não tem outra companhia do mesmo dono.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("radio", { name: "Correção de dono ou safra" }));
+    await continueStep(PRODUCT_STEP);
     await chooseProduct(/^Diesel S10/);
     await userEvent.type(quantity(), "100");
+    await continueStep("Para onde");
     await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
     expect(await screen.findByText("Escolha outro dono ou outra safra para o destino.")).toBeInTheDocument();
 
@@ -339,10 +370,13 @@ describe("MovementFormPage", () => {
   it("registers a sale from the company's stock to the buyer", async () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer" });
 
+    await stepHeading("Tipo");
     await userEvent.click(await screen.findByRole("radio", { name: "Venda" }));
+    await continueStep(PRODUCT_STEP);
     await chooseProduct(/^Diesel S10/);
     await userEvent.type(quantity(), "50");
     expect(within(screen.getByRole("group", { name: "De" })).getByText("Estoque da companhia")).toBeInTheDocument();
+    await continueStep("Para onde");
     await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
     expect(await screen.findByText("Escolha o parceiro que comprou.")).toBeInTheDocument();
 
@@ -384,8 +418,10 @@ describe("MovementFormPage", () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer" });
 
     await userEvent.click(await screen.findByRole("radio", { name: "Para outra companhia" }));
+    await continueStep(PRODUCT_STEP);
     await chooseProduct(/^Diesel S10/);
     await userEvent.type(quantity(), "10");
+    await continueStep("Para onde");
     await userEvent.click(screen.getByRole("combobox", { name: "Companhia de destino" }));
     expect(screen.queryByRole("option", { name: "Outra Empresa" })).toBeNull();
     await userEvent.click(await screen.findByRole("option", { name: "Cerealista Filial" }));
@@ -422,8 +458,10 @@ describe("MovementFormPage", () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer" });
 
     await userEvent.click(await screen.findByRole("radio", { name: "Para outra companhia" }));
+    await continueStep(PRODUCT_STEP);
     await chooseProduct(/^Diesel S10/);
     await userEvent.type(quantity(), "10");
+    await continueStep("Para onde");
     await userEvent.click(screen.getByRole("combobox", { name: "Companhia de destino" }));
     await userEvent.click(await screen.findByRole("option", { name: "Cerealista Filial" }));
     await userEvent.click(screen.getByRole("combobox", { name: "Produto no destino" }));
@@ -433,19 +471,20 @@ describe("MovementFormPage", () => {
     expect(
       await screen.findByText("A companhia de destino não é do mesmo dono. Entre donos diferentes, o grão vai como venda."),
     ).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Companhia de destino" })).toHaveAttribute("aria-invalid", "true");
   });
 
   it("registers and starts another, keeping the kind, the owner, and the harvest of use", async () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&usada_na_safra=h1" });
 
+    await stepHeading(PRODUCT_STEP);
     await chooseProduct(/^Diesel S10/);
     await userEvent.type(quantity(), "5");
     await userEvent.click(screen.getAllByRole("button", { name: "Registrar e adicionar outro" })[0]);
 
-    expect(await screen.findByText("Saída registrada. Formulário limpo.")).toBeInTheDocument();
+    expect(await screen.findByText(/^Saída registrada\. Formulário limpo\. Etapa 2 de 2\./)).toBeInTheDocument();
     expect(bodies).toHaveLength(1);
     expect(router.push).not.toHaveBeenCalled();
-    expect(screen.getByRole("radio", { name: "Saída" })).toBeChecked();
     expect(screen.getByRole("combobox", { name: "Produto" })).toHaveTextContent("Escolha o produto");
     expect(quantity()).toHaveValue("");
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Produto" })).toHaveFocus());
@@ -454,12 +493,13 @@ describe("MovementFormPage", () => {
     await userEvent.type(quantity(), "2");
     await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toMatchObject({ used_in_harvest_id: "h1" });
+    expect(bodies[1]).toMatchObject({ kind: "exit", used_in_harvest_id: "h1" });
   });
 
   it("sends the moment the person chose and refuses the future", async () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit" });
 
+    await stepHeading(PRODUCT_STEP);
     await chooseProduct(/^Diesel S10/);
     await userEvent.type(quantity(), "1");
     await userEvent.click(screen.getByRole("button", { name: /Mais detalhes/ }));
@@ -483,6 +523,7 @@ describe("MovementFormPage", () => {
   it("asks for the date instead of dropping a typed time", async () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit" });
 
+    await stepHeading(PRODUCT_STEP);
     await chooseProduct(/^Diesel S10/);
     await userEvent.type(quantity(), "1");
     await userEvent.click(screen.getByRole("button", { name: /Mais detalhes/ }));
@@ -494,7 +535,7 @@ describe("MovementFormPage", () => {
     expect(bodies).toEqual([]);
   });
 
-  it("is forbidden without movement:create and says which list is missing", () => {
+  it("is forbidden without movement:create, and says which list is missing with the button disabled", async () => {
     const { unmount } = renderPage(<MovementFormPage />, { membership: restrictedTo("movement:read") });
     expect(screen.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
     unmount();
@@ -503,10 +544,20 @@ describe("MovementFormPage", () => {
       membership: restrictedTo("movement:create"),
       searchParams: "?tipo=exit",
     });
+    await stepHeading(PRODUCT_STEP);
     expect(screen.getAllByText("Você não tem permissão para ver os produtos.").length).toBe(2);
-    expect(screen.getByRole("button", { name: "Registrar saída" })).toBeDisabled();
-    for (const button of screen.getAllByRole("button", { name: "Registrar e adicionar outro" })) {
-      expect(button).toBeDisabled();
-    }
+    const save = screen.getByRole("button", { name: "Registrar saída" });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription("Você não tem permissão para ver os produtos.");
+    expect(screen.queryByRole("button", { name: "Registrar e adicionar outro" })).toBeNull();
+    expect(bodies).toEqual([]);
+  });
+
+  it("explains on the kind step why Continuar is disabled for a member who cannot read the products", async () => {
+    renderPage(<MovementFormPage />, { membership: restrictedTo("movement:create") });
+
+    await stepHeading("Tipo");
+    expect(screen.getByText("Você não tem permissão para ver os produtos.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
   });
 });

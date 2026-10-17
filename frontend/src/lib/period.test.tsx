@@ -27,13 +27,22 @@ const preset = (value: PeriodValue["preset"]): PeriodValue => ({
 
 describe("periodPresets", () => {
   it("lists the past presets, with Todo o período only when enabled", () => {
-    expect(periodPresets("past")).toEqual(["hoje", "ontem", "7d", "30d", "mes", "personalizado"]);
+    expect(periodPresets("past")).toEqual([
+      "hoje",
+      "ontem",
+      "7d",
+      "30d",
+      "mes",
+      "mes-passado",
+      "personalizado",
+    ]);
     expect(periodPresets("past", { allowAll: true })).toEqual([
       "hoje",
       "ontem",
       "7d",
       "30d",
       "mes",
+      "mes-passado",
       "todos",
       "personalizado",
     ]);
@@ -62,6 +71,7 @@ describe("periodRange", () => {
     ["proximos-7d", "2026-10-14", "2026-10-20"],
     ["proximos-30d", "2026-10-14", "2026-11-12"],
     ["mes", "2026-10-01", "2026-10-31"],
+    ["mes-passado", "2026-09-01", "2026-09-30"],
   ] as const)("resolves %s on the day it is used", (value, start, end) => {
     expect(periodRange(preset(value), TODAY)).toEqual({ start, end });
   });
@@ -71,6 +81,17 @@ describe("periodRange", () => {
     expect(
       periodRange({ preset: "personalizado", from: "2026-10-01", to: "2026-10-05" }, TODAY),
     ).toEqual({ start: "2026-10-01", end: "2026-10-05" });
+  });
+
+  it("takes last month across the turn of the year, on its first and last days", () => {
+    expect(periodRange(preset("mes-passado"), "2027-01-01")).toEqual({
+      start: "2026-12-01",
+      end: "2026-12-31",
+    });
+    expect(periodRange(preset("mes-passado"), "2028-03-31")).toEqual({
+      start: "2028-02-01",
+      end: "2028-02-29",
+    });
   });
 
   it("knows the end of February", () => {
@@ -97,6 +118,7 @@ describe("periodApiParams", () => {
 describe("periodLabel", () => {
   it("names the preset, the dates, or the whole period", () => {
     expect(periodLabel(preset("7d"))).toBe("Últimos 7 dias");
+    expect(periodLabel(preset("mes-passado"))).toBe("Mês passado");
     expect(
       periodLabel({ preset: "personalizado", from: "2026-10-01", to: "2026-10-14" }),
     ).toBe("01/10/2026 a 14/10/2026");
@@ -112,6 +134,10 @@ describe("periodDateParams", () => {
   it("sends the first and the last day as dates, with no time", () => {
     expect(periodDateParams(preset("7d"), TODAY)).toEqual({ from: "2026-10-08", to: "2026-10-14" });
     expect(periodDateParams(preset("mes"), TODAY)).toEqual({ from: "2026-10-01", to: "2026-10-31" });
+    expect(periodDateParams(preset("mes-passado"), TODAY)).toEqual({
+      from: "2026-09-01",
+      to: "2026-09-30",
+    });
     expect(
       periodDateParams({ preset: "personalizado", from: "2026-09-01", to: "2026-09-30" }, TODAY),
     ).toEqual({ from: "2026-09-01", to: "2026-09-30" });

@@ -109,6 +109,7 @@ describe("resource labels of the design system (6.10)", () => {
     ["company", "Dados da companhia"],
     ["member", "Membros"],
     ["partner", "Parceiros"],
+    ["partner_payment_account", "Contas para pagamento dos parceiros"],
     ["integration_key", "Chaves de integração"],
     ["product", "Produtos"],
     ["harvest", "Safras"],
@@ -136,6 +137,7 @@ describe("resource labels of the design system (6.10)", () => {
     ["input_purchase", "Compras de insumos"],
     ["category", "Categorias"],
     ["finance_report", "Relatórios financeiros"],
+    ["withholding_tax", "Impostos retidos"],
   ])("names %s as %s", (resource, label) => {
     expect(resourceLabel(resource)).toBe(label);
   });

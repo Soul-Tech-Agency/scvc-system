@@ -65,7 +65,7 @@ The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does th
 - **Initial state:** expanded from 1024 px; icon rail between 768 and 1023 px; sheet below 768 px. The user's choice is kept in the `sidebar_state` cookie (shadcn's own). `Ctrl/Cmd+B` toggles it (shadcn's own shortcut).
 - **Header:** the brand mark and `APP_NAME`. In the rail, only the mark.
 - **Groups:** `SidebarGroup` with a `SidebarGroupLabel` (sentence case, `text-xs`, `text-muted-foreground`), one per module area. Items are `SidebarMenuButton` with a 20 px icon and a label; in the rail, the label becomes a tooltip.
-- **Active item:** the route starts with the item's `href`.
+- **Active item:** the route starts with the item's `href` or with one of its `alsoActiveFor` prefixes.
 - **No footer.** The user menu is in the header.
 - **Navigation is data**, a registry in `lib/navigation.ts`; each module's specs add rows. A row:
 
@@ -75,10 +75,11 @@ The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does th
 | `label` | pt-BR text |
 | `href` | pt-BR path |
 | `icon` | lucide icon |
-| `kinds` | company kinds that see it (`farm`, `grain_merchant`), copied from the module's `COMPANY_KINDS` |
-| `requires` | the permission that makes it visible (`partner:read`), or none when every member sees it; a list means any one of them is enough; the word `owner` means only an owner sees it (the fiscal profile) |
+| `kinds` | company kinds that see it (`farm`, `grain_merchant`), copied from the module's `COMPANY_KINDS`. A row may be narrower than its group: the row's own `kinds` is the one that counts, and the narrower wins (4) |
+| `requires` | the permission that makes it visible (`partner:read`), or none when every member sees it; a list means any one of them is enough; the word `owner` means only an owner sees it (the fiscal profile); the word `employee` means only a member whose account is linked to a current employee of the company (the shell reads `GET /employees/me` once after the first paint, `staleTime` 5 minutes, and on a 404 or an error does not draw the entry, as 3.7 does for the removed companies) |
+| `alsoActiveFor` (optional) | extra route prefixes for which the item is the active one, for pages that belong to it and have another prefix ("Posição da safra" is also active on `/comercial/fechamentos-de-safra`) |
 
-An item shows only when the active company's `kind` is in `kinds` **and** the member is an owner or holds `requires` (any of them, when it is a list); with `requires: owner`, only an owner. A group with no visible item is not rendered.
+An item shows only when the active company's `kind` is in the row's `kinds` **and** the member is an owner or holds `requires` (any of them, when it is a list); with `requires: owner`, only an owner; with `requires: employee`, only a linked employee. A group with no visible item is not rendered. A page of a row that the company's kind does not serve shows the "not available" state (6.7) when someone opens it by its address.
 
 ### 3.3 Header
 
@@ -99,7 +100,7 @@ The same list is used by the `CompanyPickerDialog` that opens on `400 company_re
 
 | Item | Does |
 |---|---|
-| (label block) | full name, and the e-mail below in `text-muted-foreground`, truncated |
+| (label block) | full name, and below it in `text-muted-foreground`, truncated, the e-mail or, for an account without e-mail (`email` is `null`), the celular as `(14) 99999-9999` |
 | Meu perfil | `/perfil` |
 | Minhas sessões | `/perfil/sessoes` |
 | Dados exportados | `/companhias/exportacoes`; shown only when the user has an export being built or ready (3.7) |

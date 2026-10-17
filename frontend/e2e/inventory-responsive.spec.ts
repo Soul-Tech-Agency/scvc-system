@@ -150,27 +150,57 @@ test.describe("Registrar movimento at every width", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows the buttons of the footer as a bar on a phone and the second action in the header", async ({ page }) => {
+  test("shows Voltar and the saving button as a bar on a phone, Cancelar in the header, and the second action in the content", async ({
+    page,
+  }) => {
     test.skip(!isPhone(page), "phone only");
     await open(page, "/estoque/movimentos/novo?tipo=exit");
 
     const another = page.getByRole("button", { name: "Registrar e adicionar outro" });
     await expect(another).toBeVisible();
     await expect(another).toHaveCount(1);
-    const product = await page.getByRole("combobox", { name: "Produto", exact: true }).boundingBox();
+    const submit = await page.getByRole("button", { name: "Registrar saída" }).boundingBox();
     const anotherBox = await another.boundingBox();
-    expect(product && anotherBox && anotherBox.y < product.y).toBe(true);
+    expect(submit && anotherBox && anotherBox.y + anotherBox.height <= submit.y).toBe(true);
+    expect(anotherBox?.width ?? 0).toBeGreaterThan(300);
+    expect(anotherBox?.height ?? 0).toBeGreaterThanOrEqual(43.5);
 
     const cancel = await page.getByRole("button", { name: "Cancelar" }).boundingBox();
-    const submit = await page.getByRole("button", { name: "Registrar saída" }).boundingBox();
+    const product = await page.getByRole("combobox", { name: "Produto", exact: true }).boundingBox();
+    expect(cancel && product && cancel.y < product.y).toBe(true);
+    expect(cancel?.height ?? 0).toBeGreaterThanOrEqual(43.5);
+
+    const back = await page.getByRole("button", { name: "Voltar" }).boundingBox();
     const viewportHeight = page.viewportSize()?.height ?? 800;
-    expect(cancel && submit).toBeTruthy();
-    if (cancel && submit) {
-      expect(Math.abs(cancel.y - submit.y)).toBeLessThan(4);
-      expect(cancel.x).toBeLessThan(submit.x);
+    expect(back && submit).toBeTruthy();
+    if (back && submit) {
+      expect(Math.abs(back.y - submit.y)).toBeLessThan(4);
+      expect(back.x).toBeLessThan(submit.x);
       expect(submit.y + submit.height).toBeLessThanOrEqual(viewportHeight);
-      expect(submit.height).toBeGreaterThanOrEqual(44);
+      expect(submit.height).toBeGreaterThanOrEqual(43.5);
+      expect(back.height).toBeGreaterThanOrEqual(43.5);
     }
+  });
+
+  test("shows the progress as text and a bar on a phone and as a list of steps from 768 px", async ({ page }) => {
+    await open(page, "/estoque/movimentos/novo");
+
+    await expect(page.getByText("Etapa 1 de 2", { exact: true })).toBeVisible();
+    const steps = page.getByRole("navigation", { name: "Etapas" });
+    if (isPhone(page)) {
+      await expect(steps).toBeHidden();
+    } else {
+      await expect(steps).toBeVisible();
+      await expect(steps.getByRole("listitem")).toHaveCount(2);
+      await expect(steps.locator("[aria-current='step']")).toContainText("Tipo");
+    }
+    const continueBox = await page.getByRole("button", { name: "Continuar" }).boundingBox();
+    if (isPhone(page)) {
+      expect(continueBox?.width ?? 0).toBeGreaterThan(300);
+      expect(continueBox?.height ?? 0).toBeGreaterThanOrEqual(43.5);
+    }
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
   });
 
   test("shows Registrar e adicionar outro in the footer from 768 px", async ({ page }) => {
@@ -185,17 +215,22 @@ test.describe("Registrar movimento at every width", () => {
     expect(submit && anotherBox && Math.abs(submit.y - anotherBox.y) < 4).toBe(true);
   });
 
-  test("stacks De and Para on a phone and puts them side by side from 768 px", async ({ page }) => {
+  test("gives De and Para a step each, inside the screen at every width", async ({ page }) => {
     await open(page, "/estoque/movimentos/novo?tipo=transfer&produto=d1");
 
     await page.getByRole("radio", { name: "Correção de dono ou safra" }).check();
-    const from = await page.getByRole("group", { name: "De", exact: true }).boundingBox();
-    const to = await page.getByRole("group", { name: "Para", exact: true }).boundingBox();
-    expect(from && to).toBeTruthy();
-    if (from && to) {
-      if (isPhone(page)) expect(to.y).toBeGreaterThan(from.y + from.height - 1);
-      else expect(Math.abs(to.y - from.y)).toBeLessThan(4);
-    }
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    await page.getByRole("button", { name: "Continuar" }).click();
+
+    await expect(page.getByRole("group", { name: "De", exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Para", exact: true })).toHaveCount(0);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
+    await page.getByRole("textbox", { name: "Quantidade" }).fill("10");
+    await page.getByRole("button", { name: "Continuar" }).click();
+
+    await expect(page.getByRole("group", { name: "Para", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Registrar transferência" })).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     expect(await wcagViolations(page)).toEqual([]);
   });

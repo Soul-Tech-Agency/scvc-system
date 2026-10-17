@@ -28,6 +28,7 @@ import { isApiError } from "@/lib/api/api-error";
 import { formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
+import { formatPercent } from "@/lib/percent";
 import { todayInBrasilia } from "@/lib/period";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { harvestKeys } from "@/lib/records/harvests";
@@ -38,8 +39,13 @@ import { formatQuantity } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
 import { contractQueryOptions, type Contract } from "../api/contracts";
-import { boardPriceKeys, contractKeys } from "../api/keys";
+import { boardPriceKeys, contractKeys, producerWithholdingKeys } from "../api/keys";
 import { useRegisterPurchase } from "../api/purchases";
+import {
+  useProducerWithholdings,
+  type ProducerWithholdingTax,
+  type ProducerWithholdings,
+} from "../api/withholdings";
 import {
   LATER_DUE_SENTENCE,
   contractDueDate,
@@ -51,6 +57,13 @@ import { isPricing, termsOf } from "../lib/contracts";
 import { COMMERCIAL_PATHS, WITHOUT_HARVEST_PARAM, contractPath, purchasePath } from "../lib/paths";
 import { useMissingHarvest, useMissingPartner, useMissingProduct } from "../lib/missing-records";
 import { usePoliteText } from "../lib/use-polite-text";
+import {
+  WITHHOLDING_TEXTS,
+  withholdingBreakdown,
+  withholdingSourceLine,
+  type WithholdingChoice,
+  type WithholdingOption,
+} from "../lib/withholdings";
 import { QUANTITY_UNITS } from "../schemas/contract-schema";
 import {
   EMPTY_PRICE,
@@ -69,6 +82,7 @@ import { InfoNotice } from "./detail-parts";
 import { InstallmentsField } from "./installments-field";
 import { PurchasePriceFields, announcementFor, useChosenContract } from "./purchase-price-fields";
 import { RadioField } from "./radio-field";
+import { WithholdingTaxesField } from "./withholding-taxes-field";
 
 export const PURCHASE_FORM_TEXTS = {
   title: "Registrar compra",
@@ -102,6 +116,14 @@ export const PURCHASE_FORM_TEXTS = {
   priceLabel: "Preço",
   valueLabel: "Valor",
   dueLabel: "Vencimento",
+  taxes: "Impostos retidos",
+  taxesNoPermission:
+    "Os impostos do produtor serão retidos como o cadastro dele manda. Você não tem permissão para ver quais são.",
+  taxesShown: "Impostos retidos mostrados",
+  taxesUpdated: "Impostos retidos atualizados para o novo produtor.",
+  taxesRetry: "Não foi possível carregar. Tentar de novo.",
+  grossLabel: "Valor da compra",
+  netLabel: "A pagar ao produtor",
 };
 
 const prefillParsers = {
@@ -121,6 +143,7 @@ const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
     contract_closed: "contract",
     harvest_crop_mismatch: "harvest",
     product_not_grain: "product",
+    withholding_tax_inactive: "withholdings",
     installments_total_mismatch: "none",
     not_found: "alert",
     forbidden: "alert",
@@ -138,6 +161,7 @@ const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
     contract: "contract",
     "contract.contract_id": "contract",
     "contract.board_price_id": "boardPrice",
+    withholding_tax_ids: "withholdings",
   },
 };
 
@@ -179,7 +203,68 @@ function defaultsOf(today: string, prefill: Prefill, locked: Contract | null): P
     date: today,
     payment: "single",
     installments: [{ due_on: today, amount: null }],
+    withholdings: null,
   };
+}
+
+function choiceOf(tax: ProducerWithholdingTax): WithholdingChoice {
+  return { tax_id: tax.tax_id, name: tax.name, rate: tax.rate };
+}
+
+function defaultChoices(data: ProducerWithholdings): WithholdingChoice[] {
+  return data.taxes.filter((tax) => tax.active && tax.withheld).map(choiceOf);
+}
+
+function refreshedChoices(
+  current: readonly WithholdingChoice[],
+  options: readonly WithholdingOption[],
+): WithholdingChoice[] | null {
+  const byId = new Map(options.map((option) => [option.tax_id, option]));
+  const next = current.flatMap((choice) => {
+    const option = byId.get(choice.tax_id);
+    return option ? [{ tax_id: option.tax_id, name: option.name, rate: option.rate }] : [];
+  });
+  const same =
+    next.length === current.length &&
+    next.every((choice, index) => choice.name === current[index]?.name && choice.rate === current[index]?.rate);
+  return same ? null : next;
+}
+
+type TaxDefaults = { producer: string | null; defaults: WithholdingChoice[] | null; notice: string };
+
+function TaxesBlock({
+  form,
+  canRead,
+  query,
+  options,
+  onToggle,
+}: {
+  form: PurchaseFormApi;
+  canRead: boolean;
+  query: { isPending: boolean; isError: boolean; refetch: () => unknown };
+  options: readonly WithholdingOption[];
+  onToggle: () => void;
+}) {
+  if (!canRead) return <p className="max-w-prose text-sm text-muted-foreground">{PURCHASE_FORM_TEXTS.taxesNoPermission}</p>;
+  if (query.isPending) {
+    return (
+      <div role="status" aria-busy="true" className="flex flex-col gap-2">
+        <span className="sr-only">Carregando…</span>
+        <Skeleton className="h-5 w-48" />
+        <Skeleton className="h-4 w-64" />
+      </div>
+    );
+  }
+  if (query.isError) {
+    return (
+      <Button type="button" variant="outline" className="self-start max-md:h-11" onClick={() => void query.refetch()}>
+        {PURCHASE_FORM_TEXTS.taxesRetry}
+      </Button>
+    );
+  }
+  return (
+    <WithholdingTaxesField control={form.control} name="withholdings" options={options} hideLegend onToggle={onToggle} />
+  );
 }
 
 function balanceOf(balances: readonly StockBalance[] | undefined, harvest: string | null): StockBalance | null {
@@ -276,13 +361,17 @@ function PurchaseForm({
   const canReadHarvests = useCan("harvest:read");
   const canReadBoardPrices = useCan("board_price:read");
   const canReadContracts = useCan("contract:read");
+  const canReadTaxes = useCan("withholding_tax:read");
   const another = useRef(false);
   const focusAfterSave = useRef(false);
   const [harvestManual, setHarvestManual] = useState(locked !== null || prefill.harvest !== null);
   const [resetKey, setResetKey] = useState(0);
   const [status, setStatus] = useState("");
   const [announcement, setAnnouncement] = useState("");
+  const [taxesTouched, setTaxesTouched] = useState(false);
+  const [taxDefaults, setTaxDefaults] = useState<TaxDefaults>({ producer: null, defaults: null, notice: "" });
   const values = useWatch({ control: form.control });
+  const chosenTaxes = useWatch({ control: form.control, name: "withholdings" });
   const producer = values.producer ?? null;
   const product = values.product ?? null;
   const harvest = values.harvest ?? null;
@@ -320,6 +409,31 @@ function PurchaseForm({
   const price = pricePerSackOf(priceInput);
   const value = purchaseValueOf(quantity, price);
   const priced = pricing === "spot" || pricing === "contract";
+  const producerTaxes = useProducerWithholdings(producer, { enabled: canReadTaxes });
+  const taxData = producerTaxes.data && producerTaxes.data.producer_id === producer ? producerTaxes.data : null;
+  const taxOptions: WithholdingOption[] = (taxData?.taxes ?? [])
+    .filter((tax) => tax.active)
+    .map((tax) => ({ ...choiceOf(tax), line: withholdingSourceLine(tax) }));
+  const taxesLoading = canReadTaxes && producer !== null && !taxData && !producerTaxes.isError;
+  const showTaxes =
+    producer !== null && (!canReadTaxes || taxesLoading || producerTaxes.isError || taxOptions.length > 0);
+  const shownChoices = canReadTaxes && producer !== null && chosenTaxes ? chosenTaxes : [];
+  const withTaxes = shownChoices.length > 0;
+  const breakdown = withholdingBreakdown(value, shownChoices);
+  const net = withTaxes ? breakdown.net : value;
+
+  if (canReadTaxes && producer === null && taxDefaults.producer !== null) {
+    setTaxDefaults({ producer: null, defaults: null, notice: "" });
+  } else if (canReadTaxes && taxData && taxData.producer_id !== taxDefaults.producer) {
+    const first = taxDefaults.producer === null;
+    const apply = first || !taxesTouched;
+    const hasActive = taxData.taxes.some((tax) => tax.active);
+    setTaxDefaults({
+      producer: taxData.producer_id,
+      defaults: apply ? defaultChoices(taxData) : null,
+      notice: !hasActive ? "" : first ? PURCHASE_FORM_TEXTS.taxesShown : apply ? PURCHASE_FORM_TEXTS.taxesUpdated : "",
+    });
+  }
   const fixation = pricing === "contract" && priceInput.contractPricing === "to_be_fixed";
   const dueDate = date ? (pricing === "contract" && terms ? contractDueDate(terms, date) : date) : today;
   const installmentDates = (values.installments ?? []).map((row) => row?.due_on ?? "").filter(isCalendarDate);
@@ -330,9 +444,22 @@ function PurchaseForm({
     else if (terms) dueSentence = contractDueSentence(terms, date, "pagar");
   }
   const detail = priceDetail(priceInput);
+  const taxRows = withTaxes && price !== null;
+  const taxSummary = taxRows
+    ? [
+        ...breakdown.lines.map((line) =>
+          line.amount !== null ? `${line.choice.name} ${formatMoney(line.amount)}` : null,
+        ),
+        net !== null ? `${PURCHASE_FORM_TEXTS.netLabel} ${formatMoney(net)}` : null,
+      ]
+    : [];
   const summaryText = [
     price !== null ? `${PURCHASE_FORM_TEXTS.priceLabel} ${formatMoney(price)} / sc ${detail ?? ""}` : null,
-    value !== null ? `${PURCHASE_FORM_TEXTS.valueLabel} ${formatMoney(value)}` : null,
+    value !== null
+      ? `${taxRows ? PURCHASE_FORM_TEXTS.grossLabel : PURCHASE_FORM_TEXTS.valueLabel} ${formatMoney(value)}`
+      : null,
+    ...(value !== null ? taxSummary : []),
+    withTaxes && !priced ? WITHHOLDING_TEXTS.laterAmounts : null,
     priced ? dueSentence : LATER_DUE_SENTENCE,
   ]
     .filter(Boolean)
@@ -380,6 +507,24 @@ function PurchaseForm({
     if (form.getValues("harvest") !== suggestion) form.setValue("harvest", suggestion);
   }, [harvestManual, suggestion, product, form]);
 
+  useEffect(() => {
+    if (!canReadTaxes) return;
+    if (taxDefaults.producer === null) {
+      if (form.getValues("withholdings") !== null) form.setValue("withholdings", null);
+      return;
+    }
+    if (taxDefaults.defaults) form.setValue("withholdings", taxDefaults.defaults);
+  }, [canReadTaxes, taxDefaults, form]);
+
+  useEffect(() => {
+    if (!taxData) return;
+    const current = form.getValues("withholdings");
+    if (!current) return;
+    const options = taxData.taxes.filter((tax) => tax.active).map((tax) => ({ ...choiceOf(tax), line: null }));
+    const next = refreshedChoices(current, options);
+    if (next) form.setValue("withholdings", next);
+  }, [taxData, form]);
+
   const clearContract = () => {
     if (form.getValues("contract") === null) return;
     form.setValue("contract", null);
@@ -410,6 +555,9 @@ function PurchaseForm({
     }
     if (error.code === "installments_total_mismatch") {
       form.setError("root.installments", { type: error.code, message: error.message });
+    }
+    if (error.code === "withholding_tax_inactive") {
+      void queryClient.invalidateQueries({ queryKey: producerWithholdingKeys.all });
     }
   };
 
@@ -442,7 +590,9 @@ function PurchaseForm({
       contractPremium: locked ? current.contractPremium : null,
       premium: 0,
       installments: [{ due_on: current.date, amount: null }],
+      withholdings: locked ? current.withholdings : null,
     });
+    if (!locked) setTaxesTouched(false);
     setResetKey((key) => key + 1);
     focusAfterSave.current = true;
     setStatus(`${done} ${PURCHASE_FORM_TEXTS.cleared}`);
@@ -520,7 +670,10 @@ function PurchaseForm({
                     ref={field.ref}
                     value={field.value}
                     onChange={(next) => {
-                      if (next !== field.value) clearContract();
+                      if (next !== field.value) {
+                        clearContract();
+                        if (!taxesTouched) form.setValue("withholdings", null);
+                      }
                       field.onChange(next);
                     }}
                     onBlur={field.onBlur}
@@ -672,6 +825,27 @@ function PurchaseForm({
             onPricingChange={(next) => setAnnouncement(announcementFor(next))}
           />
         </section>
+        {showTaxes ? (
+          <>
+            <Separator />
+            <section aria-labelledby={`${formId}-taxes`} className="flex min-w-0 flex-col gap-4">
+              <h2 id={`${formId}-taxes`} className="text-lg font-semibold">
+                {PURCHASE_FORM_TEXTS.taxes}
+              </h2>
+              <TaxesBlock
+                form={form}
+                canRead={canReadTaxes}
+                query={{
+                  isPending: taxesLoading,
+                  isError: producerTaxes.isError,
+                  refetch: () => producerTaxes.refetch(),
+                }}
+                options={taxOptions}
+                onToggle={() => setTaxesTouched(true)}
+              />
+            </section>
+          </>
+        ) : null}
         {priced ? (
           <>
             <Separator />
@@ -697,7 +871,7 @@ function PurchaseForm({
                 className="sm:grid-cols-2"
               />
               {payment === "installments" ? (
-                <InstallmentsField key={`installments-${resetKey}`} expectedTotal={value} defaultDueOn={dueDate} />
+                <InstallmentsField key={`installments-${resetKey}`} expectedTotal={net} defaultDueOn={dueDate} />
               ) : null}
             </section>
           </>
@@ -719,9 +893,40 @@ function PurchaseForm({
                 ) : null
               }
             />
-            <LabeledValue label={PURCHASE_FORM_TEXTS.valueLabel} value={value !== null ? <Money value={value} /> : null} />
+            <LabeledValue
+              label={taxRows ? PURCHASE_FORM_TEXTS.grossLabel : PURCHASE_FORM_TEXTS.valueLabel}
+              value={value !== null ? <Money value={value} /> : null}
+            />
+            {taxRows
+              ? breakdown.lines.map((line) => (
+                  <LabeledValue
+                    key={line.choice.tax_id}
+                    label={`${line.choice.name} (${formatPercent(line.choice.rate)})`}
+                    value={
+                      line.amount !== null ? (
+                        <span className="tabular-nums">
+                          {"− "}
+                          <Money value={line.amount} />
+                        </span>
+                      ) : null
+                    }
+                  />
+                ))
+              : null}
+            {taxRows ? (
+              <LabeledValue
+                label={PURCHASE_FORM_TEXTS.netLabel}
+                value={net !== null ? <Money value={net} className="font-semibold" /> : null}
+              />
+            ) : null}
             {priced ? null : <LabeledValue label={PURCHASE_FORM_TEXTS.dueLabel} value={LATER_DUE_SENTENCE} />}
           </LabeledValueList>
+          {withTaxes && !priced ? (
+            <p className="text-sm text-muted-foreground">{WITHHOLDING_TEXTS.laterAmounts}</p>
+          ) : null}
+          <p role="status" className="sr-only">
+            {taxDefaults.notice}
+          </p>
           <p role="status" className="sr-only">
             {politeSummary}
           </p>

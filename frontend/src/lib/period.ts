@@ -16,6 +16,7 @@ export const PERIOD_PRESETS = [
   "proximos-7d",
   "proximos-30d",
   "mes",
+  "mes-passado",
   "todos",
   "personalizado",
 ] as const;
@@ -43,6 +44,7 @@ export const PERIOD_PRESET_LABELS: Record<PeriodPreset, string> = {
   "proximos-7d": "Próximos 7 dias",
   "proximos-30d": "Próximos 30 dias",
   mes: "Este mês",
+  "mes-passado": "Mês passado",
   todos: "Todo o período",
   personalizado: "Personalizado",
 };
@@ -66,6 +68,7 @@ export function periodPresets(
     "7d",
     "30d",
     "mes",
+    "mes-passado",
     ...(allowAll ? (["todos"] as const) : []),
     "personalizado",
   ];
@@ -119,6 +122,10 @@ export function periodRange(value: PeriodValue, today: string): PeriodRange {
       return { start: today, end: addDays(today, 29) };
     case "mes":
       return { start: startOfMonth(today), end: endOfMonth(today) };
+    case "mes-passado": {
+      const lastMonth = addDays(startOfMonth(today), -1);
+      return { start: startOfMonth(lastMonth), end: lastMonth };
+    }
     case "todos":
       return { start: null, end: null };
     case "personalizado":

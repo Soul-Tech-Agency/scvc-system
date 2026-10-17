@@ -15,8 +15,6 @@ import { DownloadButton } from "@/components/shared/download-button";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { FileInput } from "@/components/shared/file-input";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
-import { Form } from "@/components/shared/form";
-import { FormActions } from "@/components/shared/form-actions";
 import { FormField } from "@/components/shared/form-field";
 import { Document, FileSize, Money } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
@@ -24,12 +22,13 @@ import { MoneyInput } from "@/components/shared/money-input";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
+import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
+import { isInvalidNumber } from "@/lib/form-schemas";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { downloadInvoiceFile, type Invoice } from "@/lib/records/invoices";
@@ -61,6 +60,8 @@ import { TextLink } from "./text-link";
 
 const LIST_PATH = "/fiscal/notas";
 const TRAIL = [{ label: "Notas", href: LIST_PATH }] as const;
+const FORM_ID = "nota-recebida";
+const DRAFT_VERSION = 1;
 
 export const ATTACH_TEXTS = {
   title: "Anexar nota recebida",
@@ -68,10 +69,10 @@ export const ATTACH_TEXTS = {
   filesHelp: "Envie o XML, o PDF ou os dois. Com o XML, lemos os dados da nota sozinhos; só com o PDF, você digita.",
   xml: "XML da nota",
   pdf: "PDF da nota",
-  data: "Dados da nota",
+  note: "A nota",
+  issuer: "Emitente e valor",
+  link: "A que se refere",
   fromXml: "Vamos ler os dados da nota no XML. Se houver diferença com o que está no sistema, avisamos.",
-  shown: "Campos da nota mostrados",
-  hidden: "Campos da nota ocultos",
   kind: "Espécie",
   accessKey: "Chave de acesso",
   number: "Número",
@@ -101,15 +102,28 @@ const KIND_OPTIONS = INVOICE_KINDS.map((value) => ({ value, label: INVOICE_KIND_
 
 const HANDLED_CODES = ["conflict", "not_found", "invoice_read_from_xml", "invoice_issued", "gateway_error"];
 
-const API_ERRORS: ApiErrorOptions<InvoiceNoteInput> = {
+const EDIT_API_ERRORS: ApiErrorOptions<InvoiceNoteInput> = {
   codes: Object.fromEntries(HANDLED_CODES.map((code) => [code, "none" as const])),
 };
 
-const TYPED_ATTACH_ERRORS: ApiErrorOptions<InvoiceNoteInput> = {
-  codes: { ...API_ERRORS.codes, conflict: "access_key" },
-};
+function attachApiErrors(withXml: boolean): ApiErrorOptions<InvoiceNoteInput> {
+  return {
+    codes: {
+      conflict: withXml ? "none" : "access_key",
+      not_found: "alert",
+      invoice_read_from_xml: "alert",
+      invoice_issued: "alert",
+      gateway_error: "toast",
+    },
+  };
+}
 
+type InvoiceControl = Control<InvoiceNoteInput, unknown, InvoiceNoteValues>;
 type TopAlert = { message: string; search: boolean; refresh: boolean };
+
+function chosenXml(value: InvoiceNoteInput["xml"]): boolean {
+  return value instanceof File || isInvalidNumber(value);
+}
 
 function typedParts(typed: TypedInvoiceFields | null): Record<string, string> {
   if (!typed) return {};
@@ -126,7 +140,7 @@ function typedParts(typed: TypedInvoiceFields | null): Record<string, string> {
   };
 }
 
-function TypedFields({ control }: { control: Control<InvoiceNoteInput, unknown, InvoiceNoteValues> }) {
+function NoteFields({ control }: { control: InvoiceControl }) {
   const kind = useWatch({ control, name: "kind" });
   return (
     <div className="flex flex-col gap-4">
@@ -170,6 +184,13 @@ function TypedFields({ control }: { control: Control<InvoiceNoteInput, unknown, 
           )}
         />
       </div>
+    </div>
+  );
+}
+
+function IssuerFields({ control }: { control: InvoiceControl }) {
+  return (
+    <div className="flex flex-col gap-4">
       <FormField
         control={control}
         name="issuer_name"
@@ -249,6 +270,33 @@ function TypedFields({ control }: { control: Control<InvoiceNoteInput, unknown, 
   );
 }
 
+function typedSteps(
+  control: InvoiceControl,
+  appliesWhen: (values: InvoiceNoteInput) => boolean,
+): StepDefinition<InvoiceNoteInput>[] {
+  return [
+    {
+      id: "nota",
+      title: ATTACH_TEXTS.note,
+      fields: ["kind", "access_key", "number", "series"],
+      sensitive: [{ name: "access_key", label: ATTACH_TEXTS.accessKey }],
+      appliesWhen,
+      render: () => <NoteFields control={control} />,
+    },
+    {
+      id: "emitente",
+      title: ATTACH_TEXTS.issuer,
+      fields: ["issuer_name", "issuer_document", "recipient_document", "issued_on", "total"],
+      sensitive: [
+        { name: "issuer_document", label: ATTACH_TEXTS.issuerDocument },
+        { name: "recipient_document", label: ATTACH_TEXTS.recipientDocument },
+      ],
+      appliesWhen,
+      render: () => <IssuerFields control={control} />,
+    },
+  ];
+}
+
 function useTopAlert(editing: boolean) {
   const queryClient = useQueryClient();
   const [alert, setAlert] = useState<TopAlert | null>(null);
@@ -280,10 +328,12 @@ function TopAlertView({ alert, onRefresh }: { alert: TopAlert; onRefresh: () => 
 
 function AttachForm({ operation, operationId, returnPath }: { operation: string | null; operationId: string | null; returnPath: string | null }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const attach = useAttachInvoice();
   const filesHelpId = useId();
   const presetOperation = asInvoiceOperation(operation);
   const preset = presetOperation !== null && operationId !== null;
+  const [hasPreset] = useState(operation !== null || operationId !== null);
   const form = useForm<InvoiceNoteInput, unknown, InvoiceNoteValues>({
     resolver: zodResolver(invoiceNoteSchema({ files: true, typed: "without-xml" })),
     mode: "onTouched",
@@ -292,22 +342,15 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
       operation: preset ? presetOperation : null,
       operation_id: preset ? operationId : null,
     },
+    shouldUnregister: false,
   });
   const xml = useWatch({ control: form.control, name: "xml" });
-  const withXml = xml instanceof File;
-  const [announced, setAnnounced] = useState<boolean | null>(null);
-  const top = useTopAlert(false);
-
-  useEffect(() => {
-    form.setFocus("xml");
-  }, [form]);
-
-  if (announced !== null ? announced !== withXml : withXml) setAnnounced(withXml);
+  const [duplicate, setDuplicate] = useState<string | null>(null);
 
   const leave = () => router.push(returnPath ?? LIST_PATH);
 
   const onSubmit = async (values: InvoiceNoteValues) => {
-    top.setAlert(null);
+    setDuplicate(null);
     const fields: Record<string, string> = {
       ...typedParts(values.typed),
       ...(values.operation && values.operation_id
@@ -319,22 +362,28 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
       notify.success(ATTACH_TEXTS.attached);
       router.push(returnPath ?? invoiceHref(invoice));
     } catch (error) {
-      top.handle(error, values.typed !== null);
+      if (isApiError(error) && error.code === "conflict" && values.typed === null) {
+        setDuplicate(error.message || ATTACH_TEXTS.duplicate);
+      } else if (isApiError(error) && error.code === "not_found") {
+        void queryClient.invalidateQueries({ queryKey: operationKeys.all });
+      }
       throw error;
     }
   };
 
   const describe = (base: string | undefined) => [base, filesHelpId].filter(Boolean).join(" ");
 
-  return (
-    <div className="mx-auto w-full max-w-2xl">
-      <PageHeader title={ATTACH_TEXTS.title} breadcrumb={<PageBreadcrumb trail={TRAIL} current={ATTACH_TEXTS.title} />} />
-      <Form form={form} onSubmit={onSubmit} apiErrors={withXml ? API_ERRORS : TYPED_ATTACH_ERRORS} className="gap-6">
-        {top.alert ? <TopAlertView alert={top.alert} onRefresh={() => top.setAlert(null)} /> : null}
-        <section aria-labelledby="arquivos" className="flex flex-col gap-4">
-          <h2 id="arquivos" className="text-lg font-semibold tracking-tight">
-            {ATTACH_TEXTS.files}
-          </h2>
+  const steps: StepDefinition<InvoiceNoteInput>[] = [
+    {
+      id: "arquivos",
+      title: ATTACH_TEXTS.files,
+      fields: ["xml", "pdf"],
+      sensitive: [
+        { name: "xml", label: ATTACH_TEXTS.xml, file: true },
+        { name: "pdf", label: ATTACH_TEXTS.pdf, file: true },
+      ],
+      render: () => (
+        <>
           <p id={filesHelpId} className="text-sm text-muted-foreground">
             {ATTACH_TEXTS.filesHelp}
           </p>
@@ -380,21 +429,50 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
               />
             )}
           />
-        </section>
-        <Separator />
-        <section aria-labelledby="dados-da-nota" className="flex flex-col gap-4">
-          <h2 id="dados-da-nota" className="text-lg font-semibold tracking-tight">
-            {ATTACH_TEXTS.data}
-          </h2>
-          {withXml ? <p className="text-muted-foreground">{ATTACH_TEXTS.fromXml}</p> : <TypedFields control={form.control} />}
-          <p role="status" className="sr-only">
-            {announced === null ? "" : announced ? ATTACH_TEXTS.hidden : ATTACH_TEXTS.shown}
-          </p>
-        </section>
-        <Separator />
-        <OperationPicker preset={preset} />
-        <FormActions submitLabel={ATTACH_TEXTS.submit} pendingLabel={ATTACH_TEXTS.pending} onCancel={leave} />
-      </Form>
+          {xml instanceof File ? <p className="text-sm text-muted-foreground">{ATTACH_TEXTS.fromXml}</p> : null}
+        </>
+      ),
+    },
+    ...typedSteps(form.control, (values) => !chosenXml(values.xml)),
+    {
+      id: "vinculo",
+      title: ATTACH_TEXTS.link,
+      optional: true,
+      fields: ["operation", "operation_id"],
+      render: () => (
+        <>
+          {duplicate ? (
+            <TopAlertView alert={{ message: duplicate, search: true, refresh: false }} onRefresh={() => setDuplicate(null)} />
+          ) : null}
+          <OperationPicker preset={preset} />
+        </>
+      ),
+    },
+  ];
+
+  return (
+    <div className="mx-auto w-full max-w-2xl">
+      <PageHeader
+        title={ATTACH_TEXTS.title}
+        breadcrumb={
+          <div className="max-sm:hidden">
+            <PageBreadcrumb trail={TRAIL} current={ATTACH_TEXTS.title} />
+          </div>
+        }
+      />
+      <StepForm
+        form={form}
+        steps={steps}
+        mode="steps"
+        formId={FORM_ID}
+        draftVersion={DRAFT_VERSION}
+        submitLabel={ATTACH_TEXTS.submit}
+        pendingLabel={ATTACH_TEXTS.pending}
+        onSubmit={onSubmit}
+        onCancel={leave}
+        apiErrors={attachApiErrors(chosenXml(xml))}
+        hasPreset={hasPreset}
+      />
     </div>
   );
 }
@@ -437,14 +515,11 @@ function changesOf(values: InvoiceNoteValues, invoice: Invoice): UpdateInvoiceBo
   return body;
 }
 
-function FilesFixed({ invoice }: { invoice: Invoice }) {
+function FilesList({ invoice }: { invoice: Invoice }) {
   const xml = fileOf(invoice, "received_xml");
   const pdf = fileOf(invoice, "received_pdf");
   return (
-    <section aria-labelledby="arquivos" className="flex flex-col gap-3">
-      <h2 id="arquivos" className="text-lg font-semibold tracking-tight">
-        {ATTACH_TEXTS.files}
-      </h2>
+    <>
       <ul className="flex flex-col divide-y">
         {xml ? (
           <li className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:justify-between">
@@ -468,6 +543,17 @@ function FilesFixed({ invoice }: { invoice: Invoice }) {
         ) : null}
       </ul>
       <p className="text-sm text-muted-foreground">{ATTACH_TEXTS.filesFixed}</p>
+    </>
+  );
+}
+
+function FilesFixed({ invoice }: { invoice: Invoice }) {
+  return (
+    <section aria-labelledby="arquivos" className="flex flex-col gap-3">
+      <h2 id="arquivos" className="text-lg font-semibold tracking-tight">
+        {ATTACH_TEXTS.files}
+      </h2>
+      <FilesList invoice={invoice} />
     </section>
   );
 }
@@ -503,25 +589,39 @@ function EditForm({ invoice }: { invoice: Invoice }) {
     top.setAlert(null);
   };
 
+  const steps: StepDefinition<InvoiceNoteInput>[] = [
+    {
+      id: "arquivos",
+      title: ATTACH_TEXTS.files,
+      fields: [],
+      render: () => <FilesList invoice={invoice} />,
+    },
+    ...typedSteps(form.control, () => typedAllowed),
+    {
+      id: "vinculo",
+      title: ATTACH_TEXTS.link,
+      optional: true,
+      fields: ["operation", "operation_id"],
+      render: () => <OperationPicker />,
+    },
+  ];
+
   return (
-    <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} className="gap-6">
+    <div className="flex flex-col gap-6">
       {top.alert ? <TopAlertView alert={top.alert} onRefresh={() => void refresh()} /> : null}
-      <FilesFixed invoice={invoice} />
-      {typedAllowed ? (
-        <>
-          <Separator />
-          <section aria-labelledby="dados-da-nota" className="flex flex-col gap-4">
-            <h2 id="dados-da-nota" className="text-lg font-semibold tracking-tight">
-              {ATTACH_TEXTS.data}
-            </h2>
-            <TypedFields control={form.control} />
-          </section>
-        </>
-      ) : null}
-      <Separator />
-      <OperationPicker />
-      <FormActions submitLabel={ATTACH_TEXTS.save} pendingLabel={ATTACH_TEXTS.saving} onCancel={back} />
-    </Form>
+      <StepForm
+        form={form}
+        steps={steps}
+        mode="page"
+        formId={FORM_ID}
+        draftVersion={DRAFT_VERSION}
+        submitLabel={ATTACH_TEXTS.save}
+        pendingLabel={ATTACH_TEXTS.saving}
+        onSubmit={(values) => onSubmit(values)}
+        onCancel={back}
+        apiErrors={EDIT_API_ERRORS}
+      />
+    </div>
   );
 }
 
@@ -625,4 +725,3 @@ export function InvoiceEditPage({ id }: { id: string }) {
   const canUpdate = useCan("invoice:update");
   return canRead || canUpdate ? <InvoiceEdit id={id} /> : <ForbiddenState />;
 }
-

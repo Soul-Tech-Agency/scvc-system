@@ -10,4 +10,10 @@ export const handlers = [
   http.get("/fiscal-profile", ({ response }) =>
     response(404).json({ error: { code: "not_found", message: "Registro não encontrado.", field: null } }),
   ),
+  http.get("/producer-withholdings/{producer_id}", ({ params, response }) =>
+    response(200).json({ data: { producer_id: params.producer_id, producer_name: null, taxes: [] } }),
+  ),
+  http.get("/harvests", ({ response }) =>
+    response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } }),
+  ),
 ];

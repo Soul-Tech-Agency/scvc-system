@@ -100,6 +100,7 @@ export const TITLE_ORIGINS = [
   "withdrawal",
   "freight",
   "input_purchase",
+  "monthly_withholding",
 ] as const;
 export type TitleOrigin = (typeof TITLE_ORIGINS)[number];
 
@@ -115,6 +116,7 @@ export const TITLE_ORIGIN_LABELS: Readonly<Record<TitleOrigin, string>> = {
   withdrawal: "Retirada",
   freight: "Frete",
   input_purchase: "Compra de insumos",
+  monthly_withholding: "Imposto retido",
 };
 
 export function titleOriginLabel(origin: string): string {
@@ -123,7 +125,19 @@ export function titleOriginLabel(origin: string): string {
 
 type OriginWords = { indefinite: string; definite: string };
 
-const ORIGIN_WORDS: Readonly<Record<Exclude<TitleOrigin, "manual">, OriginWords>> = {
+type OperationOrigin = Exclude<TitleOrigin, "manual" | "monthly_withholding">;
+
+export const WITHHELD_TAX_ORIGIN = "monthly_withholding";
+
+export const WITHHELD_TAX_TOTAL_NOTICE =
+  "Esta conta soma os impostos retidos nas compras do mês. O valor muda quando uma compra do mês muda.";
+
+export const WITHHELD_TAX_HINTS = {
+  short: "Vem dos impostos retidos.",
+  full: "Vem dos impostos retidos: sai quando as compras do mês forem desfeitas.",
+};
+
+const ORIGIN_WORDS: Readonly<Record<OperationOrigin, OriginWords>> = {
   purchase: { indefinite: "uma compra", definite: "a compra" },
   sale: { indefinite: "uma venda", definite: "a venda" },
   fixation: { indefinite: "uma fixação", definite: "a fixação" },
@@ -133,7 +147,7 @@ const ORIGIN_WORDS: Readonly<Record<Exclude<TitleOrigin, "manual">, OriginWords>
 };
 
 export function originWords(origin: string): OriginWords {
-  if (isTitleOrigin(origin) && origin !== "manual") return ORIGIN_WORDS[origin];
+  if (isTitleOrigin(origin) && origin !== "manual" && origin !== WITHHELD_TAX_ORIGIN) return ORIGIN_WORDS[origin];
   return { indefinite: "uma operação", definite: "a operação" };
 }
 
@@ -141,7 +155,8 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export function generatedTitleHint(origin: string): string {
+export function generatedTitleHint(origin: string, { full = false }: { full?: boolean } = {}): string {
+  if (origin === WITHHELD_TAX_ORIGIN) return full ? WITHHELD_TAX_HINTS.full : WITHHELD_TAX_HINTS.short;
   const words = originWords(origin);
   return `Vem de ${words.indefinite}: desfaça ${words.definite}.`;
 }

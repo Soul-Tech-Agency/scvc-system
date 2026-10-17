@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import type { ReactElement } from "react";
 
@@ -130,17 +131,19 @@ export function renderPage(
     company = activeCompany,
     searchParams = "",
     onUrlUpdate,
+    queryClient,
   }: {
     membership?: ActiveCompany["membership"];
     company?: ActiveCompany["company"];
     searchParams?: string;
     onUrlUpdate?: OnUrlUpdateFunction;
+    queryClient?: QueryClient;
   } = {},
 ) {
   return renderInCompany(
     <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={onUrlUpdate} hasMemory>
       {ui}
     </NuqsTestingAdapter>,
-    { company, ...(membership ? { membership } : {}) },
+    { company, ...(membership ? { membership } : {}), ...(queryClient ? { queryClient } : {}) },
   );
 }

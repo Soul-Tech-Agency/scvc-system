@@ -23,6 +23,7 @@ Register a partner with what is needed to do business and, optionally, what is n
 | Tipo de parceiro                                                 |
 | [ ] Cliente  [ ] Produtor  [ ] Transportadora                    |
 | [ ] Cerealista  [ ] Motorista  [ ] Corretor                      |
+| [ ] Fornecedor  [ ] Funcionário                                  |
 | Escolha pelo menos um.                                           |
 |                                                                  |
 | Inscrição estadual (opcional)                                    |
@@ -57,9 +58,11 @@ In edit and view mode, the partner is a small group of sibling pages, reached wi
 
 The `SectionNav` is not drawn on `/parceiros/novo` (a partner that does not exist yet has no other page) and not when only "Dados" is visible. Each page keeps its own `h1` and `<title>` ("Dados" keeps the partner's name; the others say "Contas para pagamento de {nome}" and "Impostos retidos de {nome}"), and the breadcrumb is `Parceiros / {nome}` on all three. "Impostos retidos" shows for every partner and not only for producers: the module requires no type, and a partner who is a cerealista can sell grain too (Q31). The member who may not open a page does not see its link; a direct link shows `ForbiddenState`.
 
+**A member who can register accounts but not read them (Q122).** A member with `partner_payment_account:create` and without `:read` has no "Contas para pagamento" link and cannot open the accounts list, which is where "Nova conta para pagamento" lives. So the header of "Dados" (edit and read-only views, never `/parceiros/novo`) gets the button **"Nova conta para pagamento"** (`outline`, icon `Plus`, a link to `/parceiros/{id}/contas-para-pagamento/nova`), beside "Remover parceiro" when that one shows. It is shown **only** when the member has `:create` and does not have `:read` (an owner has `:read`, so never to an owner): whoever reads the accounts uses the button of the list. It does not depend on `partner:update`. Below 640 px it is a full-width 44 px button under the title, above "Remover parceiro". It is a link like the ones of the `SectionNav`: it leaves the page without asking, as they do (6.3 asks only on `Cancelar`). The form it opens returns to this page (`payment-account-form.md`, "Where the page goes back to").
+
 ## Components
 
-`PageHeader` with `Breadcrumb`, `SectionNav`, `FieldGroup`, `Field`, `Input`, `DocumentInput`, `PhoneInput`, `FieldSet` with a group of `Checkbox`, `Checkbox` ("Isento"), `Collapsible`, `CepInput`, `Select` (UF), a combobox (`Popover` + `Command`) for the município, `FormActions`, `ConfirmDialog` (`simple`), `Alert`, `Skeleton`, `Spinner`, `LabeledValue` (read-only mode).
+`PageHeader` (its actions: "Remover parceiro", "Nova conta para pagamento") with `Breadcrumb`, `SectionNav`, `FieldGroup`, `Field`, `Input`, `DocumentInput`, `PhoneInput`, `FieldSet` with a group of `Checkbox`, `Checkbox` ("Isento"), `Collapsible`, `CepInput`, `Select` (UF), a combobox (`Popover` + `Command`) for the município, `FormActions`, `ConfirmDialog` (`simple`), `Alert`, `Skeleton`, `Spinner`, `LabeledValue` (read-only mode).
 
 ## Fields
 
@@ -68,7 +71,7 @@ The `SectionNav` is not drawn on `/parceiros/novo` (a partner that does not exis
 | Nome | text | none | yes | empty; autofocus (new) | "Informe o nome." | `name` |
 | CPF ou CNPJ | `DocumentInput` | CPF `000.000.000-00` or CNPJ `AA.AAA.AAA/AAAA-00` | yes | empty | "Informe um CPF ou CNPJ." · "CPF inválido. Confira os números." · "CNPJ inválido. Confira os caracteres." · "Documento incompleto. Um CPF tem 11 caracteres e um CNPJ tem 14." | `document` (no punctuation, uppercase) |
 | Telefone | `PhoneInput` | `(00) 0000-0000` or `(00) 00000-0000` | yes | empty | "Informe o telefone com DDD." · "Confira o telefone. Exemplo: (14) 99999-9999." | `phone` (`+55…`) |
-| Tipo de parceiro | group of `Checkbox`: Cliente (`customer`), Produtor (`producer`), Transportadora (`carrier`), Cerealista (`grain_merchant`), Motorista (`driver`), **Corretor** (`broker`: the person or company that earns a commission on a contract, `contract-form.md`) | none | at least one | none checked; the URL's `tipo` (`broker`, `producer`, and the others' API values) checks that one when the form opens, which is how "Cadastrar corretor" leads here from a contract | "Escolha pelo menos um tipo." | `types` (no duplicates) |
+| Tipo de parceiro | group of `Checkbox`: Cliente (`customer`), Produtor (`producer`), Transportadora (`carrier`), Cerealista (`grain_merchant`), Motorista (`driver`), **Corretor** (`broker`: the person or company that earns a commission on a contract, `contract-form.md`), **Fornecedor** (`supplier`: a store or company the company buys from, `screens/procurement/`), **Funcionário** (`employee`: a person who works for the company; his work data is in `screens/staff/employee.md`, and a partner of this type can also be registered in one step from `screens/staff/employee-form.md`) | none | at least one | none checked; the URL's `tipo` (`broker`, `producer`, `supplier`, and the others' API values) checks that one when the form opens, which is how "Cadastrar corretor" leads here from a contract and "Cadastrar fornecedor" from a purchase request | "Escolha pelo menos um tipo." | `types` (no duplicates) |
 | Inscrição estadual (opcional) | text; typing keeps only digits, at most 14 (the backend's limit: 1 to 14 digits), or the letters of the word ISENTO in uppercase | digits only | no | empty | "Use só números ou escreva ISENTO." (for example when only "ISE" was typed) | `state_registration` (`null` in the `PATCH` clears it) |
 | Isento | `Checkbox` beside the field; checked sets the value to `ISENTO` and disables the text field; unchecked clears it | — | no | unchecked | — | `state_registration` (`ISENTO`) |
 | CEP | `CepInput` | `00000-000` | when the address has any field | empty | "Informe o CEP." · "CEP inválido. Use 8 números." | `address.zip` (8 digits) |
@@ -88,6 +91,18 @@ The `SectionNav` is not drawn on `/parceiros/novo` (a partner that does not exis
 - The document must be unique within the company (the API refuses a duplicate).
 - The partner has at least one type and no duplicates (the checkboxes make duplicates impossible).
 - The state registration is 1 to 14 digits, or `ISENTO`. The field stops at 14 digits, so a longer number pasted is cut at the fourteenth; dots, dashes, slashes, and spaces typed or pasted are dropped (the API drops them too). Letters are accepted only as the start of the word ISENTO ("I", "IS", "ISE"...), in uppercase, and only while there are no digits.
+
+## What the link can preset (`/parceiros/novo`)
+
+The form reads these parameters when it opens:
+
+| Parameter | Does |
+|---|---|
+| `tipo` | checks that type (the API's value: `broker`, `supplier`, `producer`, ...) |
+| `nome` | fills "Nome" (trimmed, up to 200 characters); used when a purchase request sends the clerk to register a supplier whose name was already typed |
+| `retorno` | a relative path (only a value that starts with a single `/`, as in 12's `retorno`): after a successful save the form goes there with `parceiro={id}` added, and "Cancelar" goes there too |
+
+This is what lets the finance forms opened from a purchase request (`screens/procurement/expense-from-request.md`) send the clerk to register the supplier and bring him back with the new supplier chosen (`title-form.md` reads `parceiro` for "Pagar a"; `input-purchase-form.md` reads it for "Fornecedor" when it is opened with `pedido`). Without these parameters the link "Cadastrar fornecedor" still works (`/parceiros/novo?tipo=supplier`); the clerk returns to the request by hand.
 
 ## Read-only view
 
@@ -112,18 +127,19 @@ Who has `partner:read` but not `partner:update` sees the same page without a for
 - **Inscrição estadual:** the digits as saved; "Isento" for `ISENTO`; "Sem inscrição" when the partner has none.
 - **Address, when there is one:** eight rows in this order: "CEP" (masked), "Rua", "Número", "Complemento" (a "—" with the hidden text "não informado" when empty), "Bairro", "UF" ("SP · São Paulo"), "Município", "Código IBGE do município".
 - **No address:** a single row, "Endereço", with the value "—" (hidden text "não informado"), so the screen says there is none instead of leaving a gap.
-- The types are outline `Badge`s, as in the list. A member with `partner:delete` and without `partner:update` still gets "Remover parceiro" in the header of this view, as in the read-only views of products and harvests (`inventory/product-form.md`).
+- The types are outline `Badge`s, as in the list. A member with `partner:delete` and without `partner:update` still gets "Remover parceiro" in the header of this view, as in the read-only views of products and harvests (`inventory/product-form.md`), and a member with `partner_payment_account:create` and without `:read` gets "Nova conta para pagamento" (see "The partner's pages").
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
 | Open the page (edit) | loads the partner | `GET /partners/{id}` (`party_partner_get`) → the same item as the list, `address` being `null` when there is none |
-| Cadastrar parceiro (submit; Enter) | on 201: toast "Parceiro cadastrado.", back to `/parceiros` | `POST /partners` `{ name, phone, document, types, state_registration?, address? }` (`party_partner_register`; `RegisterPartnerBody`) → 201 with the partner. `address` is `{ street, number, complement?, district, city, city_code, state, zip }` |
+| Cadastrar parceiro (submit; Enter) | on 201: toast "Parceiro cadastrado.", back to `/parceiros` (or to `retorno`, with `parceiro={id}` added) | `POST /partners` `{ name, phone, document, types, state_registration?, address? }` (`party_partner_register`; `RegisterPartnerBody`) → 201 with the partner. `address` is `{ street, number, complement?, district, city, city_code, state, zip }` |
 | Salvar e cadastrar outro (new only) | saves, toast "Parceiro cadastrado.", empties the form, focus on "Nome" | `POST /partners` |
 | Salvar (edit) | sends only the changed fields. The address goes as a whole object when any of its fields changed, and as `address: null` when "Limpar endereço" emptied it; an inscrição estadual that was emptied goes as `state_registration: null`; a field that did not change is not sent. When nothing changed, no request is made at all, and the screen still shows the toast and goes back, as if it had saved. Toast "Alterações salvas."; back to `/parceiros` | `PATCH /partners/{id}` (`party_partner_update`; `UpdatePartnerBody` in `openapi.json`) → 200 with the partner. The document may be changed (same uniqueness rule); an unknown field is a 400 `bad_request` |
 | Remover parceiro (edit) | `simple` `ConfirmDialog` as in `partners.md`; success toast "Parceiro removido." and back to the list | `DELETE /partners/{id}` (`party_partner_remove`) |
-| Cancelar | back to `/parceiros`; with unsaved changes, asks "Descartar as alterações?" | none |
+| Nova conta para pagamento (header, edit and read-only views; `partner_payment_account:create` without `:read`) | goes to `/parceiros/{id}/contas-para-pagamento/nova` (Q122) | none |
+| Cancelar | back to `/parceiros` (or to `retorno`); with unsaved changes, asks "Descartar as alterações?" | none |
 
 ## States and texts
 

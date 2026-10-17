@@ -16,6 +16,7 @@ import {
   categoryReportKeys,
   contractKeys,
   purchaseKeys,
+  purchaseWithholdingKeys,
   titleKeys,
   type PurchaseListParams,
 } from "./keys";
@@ -78,6 +79,7 @@ function refreshAfterPurchase(queryClient: ReturnType<typeof useQueryClient>) {
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
     queryClient.invalidateQueries({ queryKey: contractKeys.all }),
     queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
+    queryClient.invalidateQueries({ queryKey: purchaseWithholdingKeys.all }),
     queryClient.invalidateQueries({ queryKey: movementKeys.all }),
     queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
   ]);

@@ -83,7 +83,7 @@ The `(public)` layout keeps a small in-memory flow state (a React context, lost 
 |---|---|---|
 | Entrar (submit; also automatic on the 6th digit) | sends the contact and the code. On 201 the API has set the `session` cookie (`HttpOnly`, 30 days) and answers the session: the client clears the query cache, loads `GET /me` and `GET /companies?per_page=100`, and decides where to go (below). A `SignUp` code also confirms the account in the same call | `POST /auth/sessions` `{ contact, code }` (`auth_session_register`) → 201 |
 | Pedir novo código | asks for another code to the same contact, then starts a 60-second wait before it can be used again. A toast says "Pedimos um novo código. Ele pode levar alguns instantes para chegar." The screen can not tell whether a code was really sent (the API answers 202 even above its limits of 1 per minute and 5 per hour per contact), so it never says "enviado". A new code makes the earlier unused ones stop working | `POST /auth/codes` `{ contact }` → 202 |
-| Receber por WhatsApp / Receber por e-mail (sign-up flow, when the other contact is in memory) | asks the code at the other contact the person gave, and switches the screen to it ("Enviamos um código de 6 dígitos para (14) 99999-9999."). The code that matches may have gone to either contact of the account, so the session call accepts the code with whichever contact the screen holds | `POST /auth/codes` with the other contact |
+| Receber por WhatsApp / Receber por e-mail (sign-up flow, **only when the other contact is in memory**: a sign-up without e-mail has no `alternate`, so the link is not drawn and the only way to get a new code is "Pedir novo código" to the celular) | asks the code at the other contact the person gave, and switches the screen to it ("Enviamos um código de 6 dígitos para (14) 99999-9999."). The code that matches may have gone to either contact of the account, so the session call accepts the code with whichever contact the screen holds | `POST /auth/codes` with the other contact |
 | Usar outro contato (sign-in flow) | goes back to `/entrar` | none |
 
 **Where to go after the session exists:**
@@ -109,8 +109,8 @@ Texts by flow:
 
 | Flow | Title | Description |
 |---|---|---|
-| Came from sign-up | "Confirme seu cadastro" | "Enviamos um código de 6 dígitos para {contato}. O código vale por 10 minutos." |
-| Came from sign-in | "Digite o código" | "Se {contato} tiver uma conta, enviamos um código de 6 dígitos. O código vale por 10 minutos." |
+| Came from sign-up | "Confirme seu cadastro" | "Enviamos um código de 6 dígitos para {contato}. O código vale por 10 minutos." With no e-mail, {contato} is the celular as typed and the sentence says the channel: "Enviamos um código de 6 dígitos por WhatsApp para (14) 99999-9999. O código vale por 10 minutos." |
+| Came from sign-in | "Digite o código" | "Se {contato} tiver uma conta, enviamos um código de 6 dígitos. O código vale por 10 minutos." When the contact is an e-mail, a line follows: "Cadastrou só com o celular? Use outro contato e digite o celular." (it reveals nothing about who has an account; it is the way back for a person without e-mail who typed an e-mail by mistake) |
 | Contact unknown (reload) | "Digite o código" | "Use o código de 6 dígitos que enviamos. Ele vale por 10 minutos." |
 
 The sign-in description is conditional on purpose: the screen never confirms that the contact has an account.
@@ -130,7 +130,7 @@ The sign-in description is conditional on purpose: the screen never confirms tha
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived from auth: the same answer for a wrong code, an expired code, and a contact that does not exist; five wrong attempts invalidate a code; a new code invalidates the previous; the 1-per-minute and 5-per-hour limits per contact; a `ContactChange` or `CompanyPurge` code never opens a session (they have no screen here).
+From `docs/product/features/accounts-without-email.md`: **AC-1** (the sign-up without e-mail: the code goes by WhatsApp and confirming it logs the person in) and **AC-4** (the login by phone): the texts above for the celular, and no alternate contact. Derived from auth: the same answer for a wrong code, an expired code, and a contact that does not exist; five wrong attempts invalidate a code; a new code invalidates the previous; the 1-per-minute and 5-per-hour limits per contact; a `ContactChange` or `CompanyPurge` code never opens a session (they have no screen here).
 
 ## Open points
 

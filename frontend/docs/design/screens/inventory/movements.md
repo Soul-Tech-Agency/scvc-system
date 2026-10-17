@@ -6,7 +6,7 @@ Rules: `backend/crates/inventory/docs/movements.md` (Movement, MovementLine, Val
 
 ## Purpose
 
-The stock's ledger: every entry, exit, transfer, adjustment, loss, and reversal, with the product, whose stock it was, the harvest, the quantity, where it came from (typed by hand, a scale ticket, a purchase, a purchase of supplies, a reversal), and when. A movement is never edited or deleted: a mistake is fixed with a new movement or a reversal, so this list is also the trail of how a balance got to be what it is.
+The stock's ledger: every entry, exit, transfer, adjustment, loss, and reversal, with the product, whose stock it was, the harvest, the quantity, where it came from (typed by hand, a scale ticket, a purchase, a purchase of supplies, an application on a talhão, a harvest closing, a reversal), and when. A movement is never edited or deleted: a mistake is fixed with a new movement or a reversal, so this list is also the trail of how a balance got to be what it is.
 
 It answers "what happened to the stock of this product?" and is the target of the links in the balances, products, harvests, and costs pages.
 
@@ -51,7 +51,7 @@ The default view is the last 30 days, newest registered first (the API's order),
 | Dono | "Dono: Todos" | `PartnerCombobox` with "Todos os donos" and "Estoque da companhia" first; matches a movement with a line of that owner | `dono` (an id, or `companhia`) | `owner_id`, or `company_stock=true` for "Estoque da companhia" (never both; Q17) |
 | Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" and "Sem safra"; matches a movement with a line in that harvest | `safra` (an id, or `sem-safra`) | `harvest_id`, or `without_harvest=true` for "Sem safra" (never both; Q17) |
 | Usado na safra | "Usado na safra: Todas" | `HarvestSelect`; the harvest an exit or loss of a supply was used in | `usada_na_safra` (an id) | `used_in_harvest_id` |
-| (chip) Origem | "Origem: Ticket" (or "Compra", "Compra de insumo", "Estorno", "Manual") with an `X` | none; it appears only when the page is opened from a record that has movements (a ticket, a purchase) | `origem`, `origem_id` | `origin`, `origin_id` |
+| (chip) Origem | "Origem: Ticket" (or "Compra", "Compra de insumo", "Aplicação no talhão", "Fechamento de safra", "Estorno", "Manual") with an `X` | none; it appears only when the page is opened from a record that has movements (a ticket, a purchase) | `origem`, `origem_id` | `origin`, `origin_id` |
 
 A change in a filter goes back to page 1. "Limpar filtros" clears every filter and the chip, and puts the period back to Últimos 30 dias. A page opened with `origem_id` has no period (the whole history of that record), as in 6.2.
 
@@ -63,7 +63,7 @@ A change in a filter goes back to page 1. "Limpar filtros" clears every filter a
 | Tipo | the kind `Badge` (6.9); for a movement already reversed (`reversed_by_id` is not `null`), the extra badge "Estornado" | left | `kind`, `reversed_by_id` (Q21, decided) |
 | Dono | see below | left | the lines' `owner_id`, `owner_name`, `counterparty_name` |
 | Safra | see below | left | the lines' `harvest_id`, `harvest_name`, `used_in_harvest_name` |
-| Origem | plain text: "Manual", "Ticket", "Compra", "Compra de insumo", "Estorno"; "Ticket" is a link to `/balanca/tickets/{origin_id}` for a member with `ticket:read`; "Compra" is a link to `/comercial/compras/{origin_id}` for a member with `purchase:read`; "Compra de insumo" is a link to `/financeiro/compras-de-insumos/{origin_id}` for a member with `input_purchase:read` | left | `origin`, `origin_id` |
+| Origem | plain text: "Manual", "Ticket", "Compra", "Compra de insumo", "Aplicação no talhão", "Fechamento de safra", "Estorno"; "Ticket" is a link to `/balanca/tickets/{origin_id}` for a member with `ticket:read`; "Compra" is a link to `/comercial/compras/{origin_id}` for a member with `purchase:read`; "Compra de insumo" is a link to `/financeiro/compras-de-insumos/{origin_id}` for a member with `input_purchase:read`; "Aplicação no talhão" is a link to `/lavoura/aplicacoes/{origin_id}` for a member with `field_application:read`; "Fechamento de safra" is a link to `/comercial/fechamentos-de-safra/{origin_id}` for a member with `finance_report:read` | left | `origin`, `origin_id` |
 | Quantidade | `Quantity` in the product's unit, signed by the first line: "+12.500 kg" for what enters, "−1.200 L" for what leaves; a transfer shows the quantity moved with no sign. A grain quantity is only in kg here; the saca view is in the detail. The unit is the line's `unit` | right, `tabular-nums` | the line's `quantity` (an integer in the smallest unit, signed by the API: positive adds, negative takes out) and `unit` |
 | Quando | `DateTime` (`occurred_at`) | right, `tabular-nums` | `occurred_at` |
 
@@ -83,7 +83,7 @@ The list has no actions column: the first column is the link, and the detail has
 | Action | What it does | Call |
 |---|---|---|
 | Registrar movimento (`movement:create`) | goes to `/estoque/movimentos/novo` | none |
-| Open the list; filter; page | changes the URL, then the query | `GET /movements?page=&per_page=&kind=&product_id=&owner_id=&company_stock=&harvest_id=&without_harvest=&used_in_harvest_id=&origin=&origin_id=&from=&to=` (`inventory_movement_list`) → `{ data, meta }`, each movement with its `lines`, newest registered first (`created_at`, then `id`). `product_id`, the owner, and the harvest match one same line of the active company; `origin_id` needs `origin` (`manual`, `ticket`, `purchase`, `input_purchase`, `reversal`); a 400 `bad_request` for an unknown kind or a time without its offset, a 422 `invalid` for filters that exclude each other |
+| Open the list; filter; page | changes the URL, then the query | `GET /movements?page=&per_page=&kind=&product_id=&owner_id=&company_stock=&harvest_id=&without_harvest=&used_in_harvest_id=&origin=&origin_id=&from=&to=` (`inventory_movement_list`) → `{ data, meta }`, each movement with its `lines`, newest registered first (`created_at`, then `id`). `product_id`, the owner, and the harvest match one same line of the active company; `origin_id` needs `origin` (`manual`, `ticket`, `purchase`, `input_purchase`, `field_application`, `harvest_closing`, `reversal`; the filter `origem` takes the same values); a 400 `bad_request` for an unknown kind or a time without its offset, a 422 `invalid` for filters that exclude each other |
 | Limpar filtros | as above | same list call |
 
 ## States and texts
@@ -118,3 +118,4 @@ None (no feature spec). Derived: `list` returns the movements with a line in the
 - Names and units with each line (Q15), the filters for the company's own stock and "sem safra" (Q17), the optional period (Q22), and the reversed mark (`reversed_by_id`, Q21) were answered by the API (`design-system.md`, 14.1). The period parameters are `from` and `to`, confirmed.
 - A line of another company (a transfer between companies) has `null` names and unit; the list reads the line of the active company and shows "Outra companhia" for the other side.
 - The ticket in "Origem: Ticket" links to the ticket page (`screens/weighing/ticket.md`); without `ticket:read`, or for a company that is not a grain merchant, it stays plain text. "Compra" and "Compra de insumo" link to the finance pages (`screens/finance/purchase.md`, `input-purchase.md`) in the same way, and the page of a purchase of supplies links back to this list with the chip "Origem" (`origem=input_purchase&origem_id={id}`).
+- An application's exits (origin "Aplicação no talhão", one Saída per item) and a harvest closing's sobra (origin "Fechamento de safra", an Ajuste that increases the company's own stock) are written by the system and cannot be reversed; `movement.md` says how each is undone. Their links go to `screens/farming/application.md` and `screens/finance/harvest-closing.md`; without the permission to read the target each stays plain text.

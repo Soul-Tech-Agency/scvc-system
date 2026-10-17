@@ -8,7 +8,7 @@ Rules: `backend/crates/finance/docs/titles-and-settlements.md` (Title, Installme
 
 Show one conta completely, say where it came from, and let the clerk do the two things that happen to it: give a baixa on a parcela and, when it was a mistake, estornar the baixa. It also leads to editing the description, the category, and, while there is no baixa, the parcelas.
 
-A conta that came from an operation (a purchase, a sale, a fixação, a withdrawal, a freight, a purchase of supplies, a broker's commissions, a month's withheld tax) has its **total fixed** by that operation: the parcelas can be moved around but not added up to another value. A conta typed by hand has no such limit.
+A conta that came from an operation (a purchase, a sale, a fixação, a withdrawal, a freight, a purchase of supplies, a broker's commissions, a month's withheld tax, a payment to an employee) has its **total fixed** by that operation: the parcelas can be moved around but not added up to another value. A conta typed by hand has no such limit.
 
 Two of the generated contas **grow by themselves**: the one of a **broker** (one per contract and broker, which each delivery's commission raises) and the one of a **withheld tax** (one per tax and month, which each purchase of the month raises). The page says so in a notice, so a clerk who paid it once is not surprised when it has something open again. A conta a pagar also shows, for the person about to pay it, **the partner's principal payment account** (`docs/product/features/partner-payment-accounts.md`, slice 2): where the money goes.
 
@@ -70,7 +70,7 @@ Phone (360 px): the pairs stack; each parcela is a block (number and due date as
 | Badges | the kind, the situation, the mark Vencida (6.9) |
 | Button "Dar baixa" | `default`; owner or `settlement:create`; the conta is not settled; opens the dialog on the next open parcela |
 | Button "Editar" | `outline`; owner or `title:update`; goes to `/financeiro/{tipo}/{id}/editar` |
-| Menu "Mais ações" | "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `title:delete`, `text-destructive`; disabled with a second line when the conta is generated: "Vem de {uma compra}: desfaça a compra." (a broker's conta: "Vem das comissões do corretor: sai quando o corretor ou as entregas saírem do contrato."; a month's withheld tax: "Vem dos impostos retidos: sai quando as compras do mês forem desfeitas.") or has a baixa: "Estorne as baixas antes.") |
+| Menu "Mais ações" | "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `title:delete`, `text-destructive`; disabled with a second line when the conta is generated: "Vem de {uma compra}: desfaça a compra." (a broker's conta: "Vem das comissões do corretor: sai quando o corretor ou as entregas saírem do contrato."; a month's withheld tax: "Vem dos impostos retidos: sai quando as compras do mês forem desfeitas."; a payment to an employee: "Vem de um pagamento a funcionário: cancele o pagamento.") or has a baixa: "Estorne as baixas antes.") |
 
 ## The status notices
 
@@ -84,12 +84,13 @@ Above "A conta", in this order, only the ones that apply (each an `Alert`, `role
 
 The word "{compra}" is the origin's: compra, venda, fixação, retirada, frete, compra de insumos.
 
-Two notices come with the origins that grow (each an `Alert`, `info`, `role="status"`, after the ones above):
+Three notices come with the origins that grow (the first two) and with a payment to an employee (the third); each is an `Alert`, `info`, `role="status"`, after the ones above:
 
 | Notice | Shown when | Text |
 |---|---|---|
 | A broker's conta | `origin` is `brokerage` | "Esta conta soma as comissões do corretor neste contrato. Ela cresce a cada entrega do contrato e diminui se uma entrega for desfeita." and, for a member with `commission:read`, the link "Ver as comissões" (goes to `/financeiro/comissoes?corretagem={origin_id}&periodo=todos`) |
 | A month's withheld tax | `origin` is `monthly_withholding` | "Esta conta soma o imposto retido nas compras do mês. Ela cresce a cada compra e diminui se uma compra for desfeita antes de o mês ser pago. Se ela já foi paga e cresceu, o que falta é o que ainda se deve." and, for a member with `purchase:read`, the link "Ver os impostos retidos" (goes to `/financeiro/impostos-retidos`). A line adds: "O vencimento pode ser mudado à mão enquanto não houver baixa." |
+| A payment to an employee | `origin` is `employee_payment` | "Esta conta é de um pagamento a funcionário. O valor não muda: para corrigir, cancele o pagamento e registre de novo. O vencimento pode ser mudado enquanto não houver baixa." and, for a member with `employee_payment:read`, the link "Ver o pagamento" (goes to `/financeiro/pagamentos-a-funcionarios/{origin_id}`). Without that permission the notice has the first three sentences only |
 
 ## Content
 
@@ -99,7 +100,8 @@ Two notices come with the origins that grow (each an `Alert`, `info`, `role="sta
 |---|---|---|
 | Pagar a / Receber de | the partner's name as a link to `/parceiros/{partner_id}` (with `partner:read`); a partner the registry no longer finds (`partner_name` is `null`) reads "Parceiro removido" | `partner_id`, `partner_name` |
 | Categoria | the category's name, with the badge "Do sistema" beside it when the category is one the system uses | `category_name`, `category_system_key` |
-| Origem | "Manual" (plain text), or the kind of origin as a link: "Compra de grão" → `/comercial/compras/{origin_id}`; "Venda" → `/comercial/vendas/{origin_id}`; "Retirada" → `/comercial/retiradas/{origin_id}`; "Frete" → `/financeiro/fretes/{origin_id}`; "Compra de insumos" → `/financeiro/compras-de-insumos/{origin_id}`; "Comissão de corretagem" (`brokerage`) → `/financeiro/comissoes?corretagem={origin_id}&periodo=todos` (with `commission:read`); "Imposto retido" (`monthly_withholding`) is **plain text**: a month of a tax has no page of its own, and the notice above leads to the list. The API gives the kind and the id and no label or date, so the cell has no "de 14/10/2026". **"Fixação"** is a link to the contract: its `origin_id` is the fixação's, so the page reads `GET /fixations/{origin_id}` (needs `fixation:read`) once and links `/comercial/contratos/{contract_id}`; while that read loads, or without `fixation:read` or `contract:read`, it is plain text. Plain text, too, when the member may not read the target | `origin`, `origin_id` |
+| Origem | "Manual" (plain text), or the kind of origin as a link: "Compra de grão" → `/comercial/compras/{origin_id}`; "Venda" → `/comercial/vendas/{origin_id}`; "Retirada" → `/comercial/retiradas/{origin_id}`; "Frete" → `/financeiro/fretes/{origin_id}`; "Compra de insumos" → `/financeiro/compras-de-insumos/{origin_id}`; "Comissão de corretagem" (`brokerage`) → `/financeiro/comissoes?corretagem={origin_id}&periodo=todos` (with `commission:read`); "Imposto retido" (`monthly_withholding`) is **plain text**: a month of a tax has no page of its own, and the notice above leads to the list. "Pagamento a funcionário" (`employee_payment`) → `/financeiro/pagamentos-a-funcionarios/{origin_id}`, with `employee_payment:read` (plain text without it). The API gives the kind and the id and no label or date, so the cell has no "de 14/10/2026". **"Fixação"** is a link to the contract: its `origin_id` is the fixação's, so the page reads `GET /fixations/{origin_id}` (needs `fixation:read`) once and links `/comercial/contratos/{contract_id}`; while that read loads, or without `fixation:read` or `contract:read`, it is plain text. Plain text, too, when the member may not read the target | `origin`, `origin_id` |
+| Pedido de compra | only when the conta is the expense of a purchase request (a manual payable; slice 2 of `purchase-requests-and-quotes.md`): "Pedido 012/2026" as a link to `/comercial/compras/pedidos/{purchase_request_id}` (with `purchase_request:read`; plain text otherwise); "Pedido não encontrado" when `purchase_request_number` is `null` and the id is not. Under it, in `text-muted-foreground`: "Esta conta é a despesa do pedido. Se ela for removida, o pedido volta para «Falta lançar»." | `purchase_request_id`, `purchase_request_number` |
 | Total | `Money` | `amount` |
 | Pago (or Recebido) | `Money`: the sum of the parcelas' settled values | `settled_amount` |
 | Em aberto | `Money` | `open_amount` |
@@ -181,7 +183,7 @@ As built (flat names, Q34):
 
 | Part | Fields |
 |---|---|
-| Conta | `id`, `kind` (`payable` or `receivable`), `description`, `partner_id`, `partner_name`, `category_id`, `category_name`, `category_system_key`, `origin` (`manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`), `origin_id`, `origin_status` (the operation's situation, `null` for a manual conta), `amount`, `settled_amount`, `open_amount`, `status`, `overdue`, `has_settlements`, `next_due_on`, `version`, `installments`, `settlements`, `created_at`, `deleted_at` |
+| Conta | `id`, `kind` (`payable` or `receivable`), `description`, `partner_id`, `partner_name`, `category_id`, `category_name`, `category_system_key`, `purchase_request_id`, `purchase_request_number`, `origin` (`manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`), `origin_id`, `origin_status` (the operation's situation, `null` for a manual conta), `amount`, `settled_amount`, `open_amount`, `status`, `overdue`, `has_settlements`, `next_due_on`, `version`, `installments`, `settlements`, `created_at`, `deleted_at` |
 | Payment account (the partner's principal) | `partner_payment_account`: the method, `pix` (`key_type`, `key`) or `bank_account` (`bank_code`, `branch`, `number`, `kind`), `holder` (`name`, `document`), `notes`; `null` without the permission or without an account. Only on `GET /titles/{id}`, never in the list |
 | Parcela | `number`, `due_on`, `amount`, `settled`, `open`, `status`, `overdue` |
 | Baixa | `id`, `title_id`, `installment_number`, `account_id`, `account_name`, `amount`, `interest`, `discount`, `net`, `settled_on`, `created_at`, `deleted_at` |
@@ -221,6 +223,7 @@ No feature spec covers the conta itself. The batch-1 features add to it:
 | `purchase-tax-withholding.md` AC-19 and AC-24 (one conta `Funrural retido em 03/2026` per tax and month, growing with each purchase, in the category `Impostos retidos`; its due date can be moved by hand while it has no baixa) | the notice of a month's withheld tax, the origin "Imposto retido", and the existing edit of the parcelas |
 | `purchase-tax-withholding.md` AC-21 to AC-23 (the conta shrinks, stays as paid, or grows after a payment) | the same notice; the situation and the open amount are the API's |
 | `contract-broker.md` AC-2 and AC-4 (one conta per contract and broker, `Comissão de corretagem: contrato de venda de Soja (Soja 2025/26)`, growing with the commissions) | the notice of a broker's conta and the origin link |
+| `employee-pay.md` AC-1 and AC-7 (a payment makes a conta to the employee, described `Salário 09/2026`; its total is fixed, its due date changes while unpaid) | the origin "Pagamento a funcionário", its notice, and the existing edit of the parcelas (the total is locked: `title_total_fixed`, `title-form.md`) |
 
 Derived: `Installment.status` is computed (Open, Partial, Settled) and overdue when it is not settled and before today; a baixa takes at most what the parcela still owes; a baixa makes one lançamento of `amount + interest − discount`; estornar a baixa removes it and its lançamento; a generated conta keeps its total (`title_total_fixed`) and is not removed (`title_generated`); a conta with a baixa is not removed (`title_has_settlements`).
 

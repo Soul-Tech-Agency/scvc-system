@@ -1,0 +1,154 @@
+# Um pagamento a funcionário
+
+**Route:** `/financeiro/pagamentos-a-funcionarios/{id}` · **Layout:** App · **Users:** the financial clerk (checks what was typed, cancels a mistake), the owner · **Permission to open:** owner or `employee_payment:read`; canceling needs `employee_payment:delete`; the links need `title:read` and `employee:read` · **Company kinds:** farm and grain merchant · Desktop first
+
+Rules: `backend/crates/finance/docs/employee-payments.md` (Employee payments, EmployeePayment, Usecases: get, cancel, Routes, Errors), `backend/crates/finance/docs/titles-and-settlements.md` (Title, Settlement). Feature: `docs/product/features/employee-pay.md` (AC-2a, AC-6, AC-7, AC-8). Contract: the module's own, as documented; not in `openapi.json` yet (`finance_employee_payment_get`, `finance_employee_payment_cancel`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9, 7.1, 8, 9. Model: `input-purchase.md`.
+
+## Purpose
+
+Show one payment as it was recorded and say where it stands: still to pay, partly paid, paid, or canceled. A payment is **never edited**: the amount, the type, the month, and the days are fixed by the conta they made (`title_total_fixed`). What the page offers is the way out of a mistake: cancel the payment (its conta is removed) and record it again.
+
+## Layout
+
+```
++------------------------------------------------------------------------------+
+| Pagamentos a funcionários / Salário 09/2026                                  |
+|                                                                              |
+| Pagamento a José da Silva  [Registrado]                [Mais ações v]        |
+| Salário · 09/2026                                                            |
+|                                                                              |
+| +--------------------------------------------------------------------------+ |
+| | (v) Registrado                                                           | |
+| |     R$ 2.500,00 a pagar a José da Silva, vence em 05/10/2026.            | |
+| |     Ver a conta a pagar                                                  | |
+| +--------------------------------------------------------------------------+ |
+|                                                                              |
+| O pagamento                                                                  |
+|   Funcionário      José da Silva                                             |
+|   Tipo             Salário                                                   |
+|   Mês de referência 09/2026                                                  |
+|   Valor            R$ 2.500,00                                               |
+|   Categoria        Salários                                                  |
+|   Observações      —                                                         |
+|   Registrado em    05/10/2026                                                |
+|                                                                              |
+| A conta a pagar                                                              |
+|   Situação         [Em aberto]                                               |
+|   Em aberto        R$ 2.500,00                                               |
+|   Vencimento       05/10/2026                                                |
+|                                                                              |
+| Como corrigir                                                                |
+|   Se o valor, o tipo ou o mês estiverem errados, cancele o pagamento e       |
+|   registre de novo.                                  [ Cancelar pagamento ]  |
++------------------------------------------------------------------------------+
+```
+
+A **Diária** adds two rows to "O pagamento": "Dias pagos" ("4,5 dias") and "Valor de um dia" ("R$ 100,00": the amount divided by the days, rounded to the cent, display only). Its title line reads "Diárias · 09/2026 (4,5 dias)", the same words as its conta.
+
+`max-w-3xl`. Phone (360 px): the pairs stack; "Cancelar pagamento" is an `outline` button, full width at 44 px.
+
+## Components
+
+`PageHeader` with `Breadcrumb`, `Alert` (the status block), `Badge` (6.9), `LabeledValue` (`dl`), `Money`, `DateTime`, `Button`, `DropdownMenu`, `ConfirmDialog` (`simple`), `Skeleton`, `RequirePermission`.
+
+## Header
+
+| Part | Content |
+|---|---|
+| Breadcrumb | "Pagamentos a funcionários / {Tipo} {mm/aaaa}"; below 640 px a single link "Pagamentos a funcionários" |
+| Title | "Pagamento a {nome}" ("Pagamento a uma pessoa removida" when `employee_name` is `null`) |
+| Badge | the situation of the payment: **Registrado** (`success`, `CheckCircle2`) or **Cancelado** (`outline` neutral, `Ban`) |
+| Description | "{Tipo} · {mm/aaaa}", and for a Diária "Diárias · {mm/aaaa} ({n} dias)" |
+| Menu "Mais ações" | "Ver conta a pagar" (owner or `title:read`, while Registered); "Ver funcionário" (owner or `employee:read`; `/funcionarios?parceiro={employee_id}&situacao=all`); a `Separator`; "Cancelar pagamento" (owner or `employee_payment:delete`, `text-destructive`, while Registered) |
+
+## The status block
+
+One block, always first; its title is the situation in words with the hidden prefix "Situação: ".
+
+| Situation | Variant | Sentence |
+|---|---|---|
+| Registered, the conta open or partly paid | `success` | "{valor} a pagar a {nome}, vence em {data}." and the link "Ver a conta a pagar" (with `title:read`) |
+| Registered, the conta paid | `success` | "{valor} pago a {nome} em {data}." and the link "Ver a conta a pagar" |
+| Registered, the conta overdue | `warning` | "{valor} a pagar a {nome}, venceu em {data}." |
+| Canceled | neutral (`Alert` default) | "Este pagamento foi cancelado e não gera conta a pagar." |
+
+The due date and the overdue mark come from the conta (`title_next_due_on`, `title_overdue`, proposed); until the API sends them, from the payment's `due_on` (see the open points).
+
+## Content
+
+### O pagamento
+
+| Label | Content | API field |
+|---|---|---|
+| Funcionário | the name as a link to `/funcionarios?parceiro={employee_id}&situacao=all` (with `employee:read`; plain text otherwise); "Pessoa removida" in `text-muted-foreground` when `employee_name` is `null` | `employee_id`, `employee_name` |
+| Tipo | the word of the type (Salário, Diária, Adiantamento (vale), Hora extra, Férias, 13º salário, Rescisão, Prêmio, Outros) | `kind` |
+| Dias pagos (Diária only) | "4,5 dias" ("1 dia", "0,5 dia") | `days` |
+| Valor de um dia (Diária only) | `Money` per day, display only | derived |
+| Mês de referência | `mm/aaaa` | `reference_month` |
+| Valor | `Money` | `amount` |
+| Categoria | the category's name | `category_id`, `category_name` |
+| Observações | the text, or "—" | `notes` |
+| Registrado em | `DateTime` (date only) | `created_at` |
+
+### A conta a pagar
+
+Shown while the payment is Registered. The situation badge (6.9: Em aberto, Parcial, Paga, and the mark Vencida), "Em aberto" (`open_amount`), and the due date. The link "Ver a conta a pagar" (owner or `title:read`) goes to `/financeiro/contas-a-pagar/{title_id}`, where the baixa is given. The employee's PIX and the rest of "Como pagar" are on the conta's page (`title.md`).
+
+### Como corrigir
+
+| The payment | Text | Action |
+|---|---|---|
+| Registered, the conta without baixa | "Se o valor, o tipo ou o mês estiverem errados, cancele o pagamento e registre de novo. Só o vencimento pode ser mudado direto na conta a pagar." | "Cancelar pagamento" |
+| Registered, the conta with a baixa | the text above and an `Alert` (`warning`): "A conta a pagar tem baixa. Estorne a baixa antes de cancelar o pagamento." | the button stays available; the API refuses with `title_has_settlements` and the dialog says it |
+| Canceled | "Nada a corrigir: este pagamento não vale." | none |
+
+## Cancelar pagamento
+
+`simple` `ConfirmDialog`: title "Cancelar o pagamento de {tipo} de {nome}?" (for a Diária, "Cancelar as diárias de {mm/aaaa} de {nome}?"); text "O pagamento fica como Cancelado e a conta a pagar dele é removida. Se a conta já tem baixa, estorne a baixa antes."; the dismiss button is "Voltar" and the confirm is "Cancelar pagamento" (`destructive`), so the two words are never side by side (6.5). Pending "Cancelando…". On success: toast "Pagamento cancelado.", and the page reads the payment again.
+
+## Actions
+
+| Action | What it does | Call |
+|---|---|---|
+| Open the page | loads the payment with its conta (`title_id`, `title_status`, `open_amount`) | `GET /employee-payments/{id}` (`finance_employee_payment_get`) |
+| Cancelar pagamento | the confirmation above | `POST /employee-payments/{id}/cancel` (`finance_employee_payment_cancel`) → 200 |
+| Ver conta a pagar; Ver funcionário | navigate | none |
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Loading | the breadcrumb and the title area at once; skeleton of the block and two `dl`s |
+| Loaded | as in the layout |
+| Not found | `Not found` state (6.7): "Registro não encontrado", button "Voltar para pagamentos a funcionários" |
+| Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
+| No permission | `ForbiddenState` |
+| 422 `title_has_settlements` (canceling) | `Alert` destructive inside the dialog: the API's message, "A conta já tem baixas. Estorne as baixas antes."; the link "Ver a conta a pagar"; the dialog stays open and the confirm button becomes "Fechar" |
+| 422 `invalid` on `status` (already canceled) | info toast "Esse pagamento já tinha sido cancelado."; the page reads the payment again |
+| 409 `conflict` | toast with the API's message; the page reads the payment again |
+| 403 | toast with the API's message |
+| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo." |
+| Success | the toast above and the new state of the page (the badge becomes Cancelado) |
+
+## Responsive
+
+360 px as above. The dialog is full width with 16 px margins and a stacked footer.
+
+## Accessibility
+
+- `h1` "Pagamento a {nome}" (`<title>` "Pagamento a {nome} · {APP_NAME}"); the status block title and the sections are `h2`; the pairs are `dl`.
+- The situation is a word with an icon; the money values carry "R$". Focus returns to the button that opened the dialog, or to the status block's heading when that button is gone.
+
+## Acceptance criteria covered
+
+| AC | Where |
+|---|---|
+| employee-pay AC-2a (a Diária shows its days and R$ 100,00 per day; the conta "Diárias 09/2026 (4,5 dias)") | the Diária rows and the title line |
+| AC-6 (canceling an unpaid payment: "Cancelado", its conta gone; one already paid: `title_has_settlements`) | "Cancelar pagamento" and its `Alert` |
+| AC-7 (the generated conta's total is fixed; the due date can be changed while unpaid) | "Como corrigir" |
+| AC-8 (without `:delete` no cancel; without `:read` no page) | the menu item is hidden; `ForbiddenState` |
+
+## Open points
+
+- The conta's current due date and overdue mark are not in the payment's response (only `due_on`, which the clerk can move on the conta). Recommendation: add `title_next_due_on` and `title_overdue`, as a purchase of supplies carries `title_*`.
+- A canceled payment has no conta, so "A conta a pagar" is not drawn for it.

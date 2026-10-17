@@ -186,7 +186,7 @@ describe("the sheets on a phone (design-system 11)", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Período/ }));
 
     expect(screen.getByRole("radio", { name: "Últimos 7 dias" })).toBeChecked();
-    expect(screen.getAllByRole("radio")).toHaveLength(6);
+    expect(screen.getAllByRole("radio")).toHaveLength(7);
   });
 });
 

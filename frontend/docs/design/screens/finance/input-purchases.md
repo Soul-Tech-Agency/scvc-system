@@ -74,6 +74,7 @@ The menu button is named "Ações da compra de insumos de {fornecedor}".
 | Ver conta a pagar | owner or `title:read` | goes to `/financeiro/contas-a-pagar/{title_id}` (a purchase of supplies always has one) |
 | Ver movimentos | owner or `movement:read` | goes to `/estoque/movimentos?origem=input_purchase&origem_id={id}` |
 | Estornar compra | owner or `movement:create`, and the status is Registrada | opens the `ReverseMovementDialog` (kind "input_purchase") on one of the purchase's entries |
+| Ver pedido | the purchase is the expense of a purchase request (`purchase_request_id` is not `null`) and the member is an owner or holds `purchase_request:read` | goes to `/comercial/compras/pedidos/{purchase_request_id}` |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=input_purchase&registro={id}` |
 
 ## Actions

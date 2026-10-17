@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { clearCompanyDrafts } from "@/lib/drafts";
+
 export const ACTIVE_COMPANY_KEY = "active_company_id";
 
 const listeners = new Set<() => void>();
@@ -25,8 +27,14 @@ export function getActiveCompanyId(): string | null {
   }
 }
 
+function leaveCompany(next: string | null): void {
+  const previous = getActiveCompanyId();
+  if (previous && previous !== next) clearCompanyDrafts(previous);
+}
+
 export function setActiveCompanyId(companyId: string): void {
   try {
+    leaveCompany(companyId);
     storage()?.setItem(ACTIVE_COMPANY_KEY, companyId);
   } catch {
     return;
@@ -37,6 +45,7 @@ export function setActiveCompanyId(companyId: string): void {
 
 export function clearActiveCompanyId(): void {
   try {
+    leaveCompany(null);
     storage()?.removeItem(ACTIVE_COMPANY_KEY);
   } catch {
     return;
@@ -47,6 +56,9 @@ export function clearActiveCompanyId(): void {
 
 export function subscribeActiveCompany(listener: () => void): () => void {
   const onStorage = (event: StorageEvent) => {
+    if (event.key === ACTIVE_COMPANY_KEY && event.oldValue && event.oldValue !== event.newValue) {
+      clearCompanyDrafts(event.oldValue);
+    }
     if (event.key === ACTIVE_COMPANY_KEY || event.key === null) listener();
   };
   listeners.add(listener);

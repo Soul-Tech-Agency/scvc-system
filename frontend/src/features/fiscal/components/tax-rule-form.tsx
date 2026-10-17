@@ -21,6 +21,7 @@ import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-valu
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
+import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -136,6 +137,24 @@ export function scopeConflictText(rule: TaxRule): string {
 }
 
 type TopAlert = { message: string; ruleId: string | null; refresh: boolean };
+type TaxRuleControl = Control<TaxRuleInput, unknown, TaxRuleValues>;
+type Preset = { operation: string | null; profile: string | null; destination: string | null };
+
+const NO_PRESET: Preset = { operation: null, profile: null, destination: null };
+const FORM_ID = "regra-fiscal";
+const DRAFT_VERSION = 1;
+
+function TaxGroups() {
+  return (
+    <ul className="flex flex-col gap-1 md:flex-row md:flex-wrap md:gap-x-4">
+      {TAX_RULE_FORM_TEXTS.taxGroups.map((group) => (
+        <li key={group} className="text-sm font-medium">
+          {group}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function TaxRuleTaxesFields() {
   return (
@@ -144,14 +163,104 @@ function TaxRuleTaxesFields() {
         {TAX_RULE_FORM_TEXTS.taxes}
       </h2>
       <p className="text-sm text-muted-foreground">{TAX_RULE_FORM_TEXTS.taxesHelp}</p>
-      <ul className="flex flex-col gap-1 md:flex-row md:flex-wrap md:gap-x-4">
-        {TAX_RULE_FORM_TEXTS.taxGroups.map((group) => (
-          <li key={group} className="text-sm font-medium">
-            {group}
-          </li>
-        ))}
-      </ul>
+      <TaxGroups />
     </section>
+  );
+}
+
+function NcmField({ control }: { control: TaxRuleControl }) {
+  return (
+    <FormField
+      control={control}
+      name="ncm"
+      label={TAX_RULE_FORM_TEXTS.ncm}
+      optional
+      description={TAX_RULE_FORM_TEXTS.ncmHelp}
+      render={({ field, controlProps }) => (
+        <NcmInput
+          {...controlProps}
+          ref={field.ref}
+          name={field.name}
+          value={field.value}
+          onChange={field.onChange}
+          onBlur={field.onBlur}
+          className="max-md:h-11 max-md:max-w-none"
+        />
+      )}
+    />
+  );
+}
+
+function NameField({ control, onType }: { control: TaxRuleControl; onType?: () => void }) {
+  return (
+    <FormField
+      control={control}
+      name="name"
+      label={TAX_RULE_FORM_TEXTS.name}
+      render={({ field, controlProps }) => (
+        <Input
+          {...controlProps}
+          {...field}
+          onChange={(event) => {
+            onType?.();
+            field.onChange(event);
+          }}
+          maxLength={TAX_RULE_NAME_MAX_LENGTH}
+          autoComplete="off"
+          className="max-md:h-11"
+        />
+      )}
+    />
+  );
+}
+
+function OutputFields({ control }: { control: TaxRuleControl }) {
+  return (
+    <>
+      <div className="grid gap-4 md:grid-cols-[1fr_8rem]">
+        <FormField
+          control={control}
+          name="nature"
+          label={TAX_RULE_FORM_TEXTS.nature}
+          render={({ field, controlProps }) => (
+            <Input {...controlProps} {...field} maxLength={NATURE_MAX_LENGTH} autoComplete="off" className="max-md:h-11" />
+          )}
+        />
+        <FormField
+          control={control}
+          name="cfop"
+          label={TAX_RULE_FORM_TEXTS.cfop}
+          render={({ field, controlProps }) => (
+            <Input
+              {...controlProps}
+              {...field}
+              onChange={(event) => field.onChange(onlyDigits(event.target.value).slice(0, CFOP_LENGTH))}
+              inputMode="numeric"
+              autoComplete="off"
+              className="max-w-32 tabular-nums max-md:h-11 max-md:max-w-none"
+            />
+          )}
+        />
+      </div>
+      <FormField
+        control={control}
+        name="additional_info"
+        label={TAX_RULE_FORM_TEXTS.additionalInfo}
+        optional
+        render={({ field, controlProps }) => (
+          <Textarea {...controlProps} {...field} rows={3} maxLength={ADDITIONAL_INFO_MAX_LENGTH} />
+        )}
+      />
+    </>
+  );
+}
+
+function TopAlertView({ top, onRefresh }: { top: TopAlert; onRefresh: () => void }) {
+  return (
+    <ErrorNotice message={top.message}>
+      {top.ruleId ? <TextLink href={`/fiscal/regras/${top.ruleId}`}>{TAX_RULE_FORM_TEXTS.openRule}</TextLink> : null}
+      {top.refresh ? <AlertButton onClick={onRefresh}>{REFRESH_LABEL}</AlertButton> : null}
+    </ErrorNotice>
   );
 }
 
@@ -176,12 +285,12 @@ function useNameSuggestion(form: UseFormReturn<TaxRuleInput, unknown, TaxRuleVal
 
 function ScopeFields({
   control,
-  fromCell,
+  fromCell = false,
   onChangeScope,
 }: {
-  control: Control<TaxRuleInput, unknown, TaxRuleValues>;
-  fromCell: boolean;
-  onChangeScope: () => void;
+  control: TaxRuleControl;
+  fromCell?: boolean;
+  onChangeScope?: () => void;
 }) {
   const [operation, profileId, destination] = useWatch({ control, name: ["operation", "profile_id", "destination"] });
   const canReadProfiles = useCan("tax_profile:read");
@@ -248,7 +357,7 @@ function ScopeFields({
   );
 }
 
-function inputOf(rule: TaxRule | null, preset: { operation: string | null; profile: string | null; destination: string | null }): TaxRuleInput {
+function inputOf(rule: TaxRule | null, preset: Preset): TaxRuleInput {
   return {
     operation: rule?.operation ?? asFiscalOperation(preset.operation) ?? "sale",
     profile_id: rule?.profile_id ?? preset.profile,
@@ -274,37 +383,74 @@ function changesOf(values: TaxRuleValues, rule: TaxRule): UpdateTaxRuleBody {
   };
 }
 
-function TaxRuleForm({
-  rule,
-  preset,
-}: {
-  rule: TaxRule | null;
-  preset: { operation: string | null; profile: string | null; destination: string | null };
-}) {
+function TaxRuleCreateForm({ preset }: { preset: Preset }) {
   const router = useRouter();
-  const queryClient = useQueryClient();
   const pendingId = useId();
-  const canReadProfiles = useCan("tax_profile:read");
-  const update = useUpdateTaxRule(rule?.id ?? "");
-  const loaded = useTaxRules({ operation: "sale", per_page: TAX_RULE_PAGE_SIZE });
-  const fromCellStart = rule === null && preset.profile !== null && asDestination(preset.destination) !== null;
+  const fromCellStart = preset.profile !== null && asDestination(preset.destination) !== null;
   const [fromCell, setFromCell] = useState(fromCellStart);
-  const [top, setTop] = useState<TopAlert | null>(null);
   const form = useForm<TaxRuleInput, unknown, TaxRuleValues>({
     resolver: zodResolver(taxRuleSchema),
     mode: "onTouched",
-    defaultValues: inputOf(rule, preset),
+    defaultValues: inputOf(null, preset),
   });
-  const nameTyped = useNameSuggestion(form, rule === null);
-  const editing = rule !== null;
+  const nameTyped = useNameSuggestion(form, true);
   const leave = () => router.push(LIST_PATH);
 
   useEffect(() => {
     if (fromCellStart) form.setFocus("nature");
   }, [fromCellStart, form]);
 
+  return (
+    <Form form={form} onSubmit={() => undefined} apiErrors={API_ERRORS} className="gap-6">
+      <InfoNotice>{TAX_RULE_FORM_TEXTS.accountant}</InfoNotice>
+      <Alert variant="info" role="note">
+        <Info aria-hidden="true" />
+        <AlertDescription id={pendingId}>{TAX_RULE_FORM_TEXTS.taxesPending}</AlertDescription>
+      </Alert>
+      <section aria-labelledby="a-que-se-aplica" className="flex flex-col gap-4">
+        <h2 id="a-que-se-aplica" className="text-lg font-semibold tracking-tight">
+          {TAX_RULE_FORM_TEXTS.scope}
+        </h2>
+        <ScopeFields control={form.control} fromCell={fromCell} onChangeScope={() => setFromCell(false)} />
+        <NcmField control={form.control} />
+      </section>
+      <Separator />
+      <NameField control={form.control} onType={nameTyped} />
+      <Separator />
+      <section aria-labelledby="o-que-sai-na-nota" className="flex flex-col gap-4">
+        <h2 id="o-que-sai-na-nota" className="text-lg font-semibold tracking-tight">
+          {TAX_RULE_FORM_TEXTS.output}
+        </h2>
+        <OutputFields control={form.control} />
+      </section>
+      <Separator />
+      <TaxRuleTaxesFields />
+      <FormActions
+        submitLabel={TAX_RULE_FORM_TEXTS.register}
+        pendingLabel={TAX_RULE_FORM_TEXTS.registering}
+        submitDisabled
+        submitDescribedBy={pendingId}
+        onCancel={leave}
+      />
+    </Form>
+  );
+}
+
+function TaxRuleEditForm({ rule }: { rule: TaxRule }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const canReadProfiles = useCan("tax_profile:read");
+  const update = useUpdateTaxRule(rule.id);
+  const loaded = useTaxRules({ operation: "sale", per_page: TAX_RULE_PAGE_SIZE });
+  const [top, setTop] = useState<TopAlert | null>(null);
+  const form = useForm<TaxRuleInput, unknown, TaxRuleValues>({
+    resolver: zodResolver(taxRuleSchema),
+    mode: "onTouched",
+    defaultValues: inputOf(rule, NO_PRESET),
+  });
+  const leave = () => router.push(LIST_PATH);
+
   const onSubmit = async (values: TaxRuleValues) => {
-    if (!rule) return;
     setTop(null);
     try {
       await update.mutateAsync(changesOf(values, rule));
@@ -338,122 +484,61 @@ function TaxRuleForm({
   const refresh = async () => {
     setTop(null);
     void queryClient.invalidateQueries({ queryKey: taxRuleKeys.lists() });
-    if (!rule) return;
     const fresh = await queryClient.fetchQuery({ ...taxRuleQueryOptions(rule.id), staleTime: 0 });
-    form.reset(inputOf(fresh, preset));
+    form.reset(inputOf(fresh, NO_PRESET));
   };
 
-  const blocked = !editing || !canReadProfiles;
+  const steps: StepDefinition<TaxRuleInput>[] = [
+    {
+      id: "escopo",
+      title: TAX_RULE_FORM_TEXTS.scope,
+      fields: ["operation", "profile_id", "destination", "ncm"],
+      render: () => (
+        <>
+          <ScopeFields control={form.control} />
+          <NcmField control={form.control} />
+        </>
+      ),
+    },
+    {
+      id: "nota",
+      title: TAX_RULE_FORM_TEXTS.output,
+      fields: ["name", "nature", "cfop", "additional_info"],
+      render: () => (
+        <>
+          <NameField control={form.control} />
+          <OutputFields control={form.control} />
+        </>
+      ),
+    },
+    {
+      id: "tributos",
+      title: TAX_RULE_FORM_TEXTS.taxes,
+      description: TAX_RULE_FORM_TEXTS.taxesHelp,
+      fields: [],
+      render: () => <TaxGroups />,
+    },
+  ];
 
   return (
-    <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} className="gap-6">
+    <div className="flex flex-col gap-6">
       <InfoNotice>{TAX_RULE_FORM_TEXTS.accountant}</InfoNotice>
-      {!editing ? (
-        <Alert variant="info" role="note">
-          <Info aria-hidden="true" />
-          <AlertDescription id={pendingId}>{TAX_RULE_FORM_TEXTS.taxesPending}</AlertDescription>
-        </Alert>
-      ) : null}
-      {editing ? <InfoNotice>{TAX_RULE_FORM_TEXTS.editNotice}</InfoNotice> : null}
-      {top ? (
-        <ErrorNotice message={top.message}>
-          {top.ruleId ? <TextLink href={`/fiscal/regras/${top.ruleId}`}>{TAX_RULE_FORM_TEXTS.openRule}</TextLink> : null}
-          {top.refresh ? <AlertButton onClick={() => void refresh()}>{REFRESH_LABEL}</AlertButton> : null}
-        </ErrorNotice>
-      ) : null}
-      <section aria-labelledby="a-que-se-aplica" className="flex flex-col gap-4">
-        <h2 id="a-que-se-aplica" className="text-lg font-semibold tracking-tight">
-          {TAX_RULE_FORM_TEXTS.scope}
-        </h2>
-        <ScopeFields control={form.control} fromCell={fromCell} onChangeScope={() => setFromCell(false)} />
-        <FormField
-          control={form.control}
-          name="ncm"
-          label={TAX_RULE_FORM_TEXTS.ncm}
-          optional
-          description={TAX_RULE_FORM_TEXTS.ncmHelp}
-          render={({ field, controlProps }) => (
-            <NcmInput
-              {...controlProps}
-              ref={field.ref}
-              name={field.name}
-              value={field.value}
-              onChange={field.onChange}
-              onBlur={field.onBlur}
-              className="max-md:h-11 max-md:max-w-none"
-            />
-          )}
-        />
-      </section>
-      <Separator />
-      <FormField
-        control={form.control}
-        name="name"
-        label={TAX_RULE_FORM_TEXTS.name}
-        render={({ field, controlProps }) => (
-          <Input
-            {...controlProps}
-            {...field}
-            onChange={(event) => {
-              nameTyped();
-              field.onChange(event);
-            }}
-            maxLength={TAX_RULE_NAME_MAX_LENGTH}
-            autoComplete="off"
-            className="max-md:h-11"
-          />
-        )}
-      />
-      <Separator />
-      <section aria-labelledby="o-que-sai-na-nota" className="flex flex-col gap-4">
-        <h2 id="o-que-sai-na-nota" className="text-lg font-semibold tracking-tight">
-          {TAX_RULE_FORM_TEXTS.output}
-        </h2>
-        <div className="grid gap-4 md:grid-cols-[1fr_8rem]">
-          <FormField
-            control={form.control}
-            name="nature"
-            label={TAX_RULE_FORM_TEXTS.nature}
-            render={({ field, controlProps }) => (
-              <Input {...controlProps} {...field} maxLength={NATURE_MAX_LENGTH} autoComplete="off" className="max-md:h-11" />
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="cfop"
-            label={TAX_RULE_FORM_TEXTS.cfop}
-            render={({ field, controlProps }) => (
-              <Input
-                {...controlProps}
-                {...field}
-                onChange={(event) => field.onChange(onlyDigits(event.target.value).slice(0, CFOP_LENGTH))}
-                inputMode="numeric"
-                autoComplete="off"
-                className="max-w-32 tabular-nums max-md:h-11 max-md:max-w-none"
-              />
-            )}
-          />
-        </div>
-        <FormField
-          control={form.control}
-          name="additional_info"
-          label={TAX_RULE_FORM_TEXTS.additionalInfo}
-          optional
-          render={({ field, controlProps }) => (
-            <Textarea {...controlProps} {...field} rows={3} maxLength={ADDITIONAL_INFO_MAX_LENGTH} />
-          )}
-        />
-      </section>
-      <Separator />
-      <TaxRuleTaxesFields />
-      <FormActions
-        submitLabel={editing ? TAX_RULE_FORM_TEXTS.save : TAX_RULE_FORM_TEXTS.register}
-        pendingLabel={editing ? TAX_RULE_FORM_TEXTS.saving : TAX_RULE_FORM_TEXTS.registering}
-        submitDisabled={blocked}
-        submitDescribedBy={editing ? undefined : pendingId}
+      <InfoNotice>{TAX_RULE_FORM_TEXTS.editNotice}</InfoNotice>
+      {top ? <TopAlertView top={top} onRefresh={() => void refresh()} /> : null}
+      <StepForm
+        form={form}
+        steps={steps}
+        mode="page"
+        formId={FORM_ID}
+        draftVersion={DRAFT_VERSION}
+        submitLabel={TAX_RULE_FORM_TEXTS.save}
+        pendingLabel={TAX_RULE_FORM_TEXTS.saving}
+        onSubmit={(values) => onSubmit(values)}
         onCancel={leave}
+        apiErrors={API_ERRORS}
+        submitDisabled={!canReadProfiles}
       />
-    </Form>
+    </div>
   );
 }
 
@@ -532,7 +617,7 @@ function TaxRuleEdit({ id }: { id: string }) {
           ) : null
         }
       />
-      {canUpdate ? <TaxRuleForm rule={data} preset={{ operation: null, profile: null, destination: null }} /> : <TaxRuleReadOnly rule={data} />}
+      {canUpdate ? <TaxRuleEditForm rule={data} /> : <TaxRuleReadOnly rule={data} />}
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
@@ -567,8 +652,7 @@ export function TaxRuleCreatePage({
         title={TAX_RULE_FORM_TEXTS.newTitle}
         breadcrumb={<PageBreadcrumb trail={TRAIL} current={TAX_RULE_FORM_TEXTS.newCrumb} />}
       />
-      <TaxRuleForm
-        rule={null}
+      <TaxRuleCreateForm
         preset={{ operation: operation ?? null, profile: profile ?? null, destination: destination ?? null }}
       />
     </div>

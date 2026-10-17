@@ -2,7 +2,9 @@
 
 ### 6.17 Choosing a file to send (`FileInput`)
 
-Used by the certificate (`screens/fiscal/certificate-dialog.md`) and by the XML and PDF of a received note (`screens/fiscal/invoice-attach-form.md`). The file stays in the browser until the form is submitted; nothing uploads on choosing.
+Two variants of one control. The **single** variant chooses one file that stays in the browser until the form is submitted (the certificate, `screens/fiscal/certificate-dialog.md`; the XML and PDF of a received note, `screens/fiscal/invoice-attach-form.md`); nothing uploads on choosing. The **multiple** variant chooses photos and videos for a record that already exists or is about to be saved (the observations of `tasks`, `screens/tasks/attachments.md`); the screen keeps the list, shows each file's state and progress, and sends each file in its own request.
+
+**Single variant:**
 
 ```
 XML da nota (opcional)
@@ -17,10 +19,23 @@ Arquivo (after choosing):  [ Trocar arquivo ]  nf-4821.xml  (310 KB)  [x]
 - **Accessibility:** the visible button is the native input's label and takes the focus ring; the choice is announced politely ("Arquivo escolhido: nf-4821.xml, 310 KB"); the error is tied with `aria-describedby`.
 - **Sending:** a form with files is submitted as `multipart/form-data`, with the submit button's pending label; a file is never read into the page's memory beyond what the browser needs.
 
-### 6.18 Downloading a file
+**Multiple variant** (photos and videos):
 
-Two cases, both a button (or a link styled as one) that says what it downloads and, when it is large, its size: "Baixar XML", "Baixar DANFE (PDF)", "Baixar PDF", "Baixar .zip".
+- **Props:** `multiple`, `kinds` (`photo`, `video`), `maxPhotos`, `maxVideos`, `maxVideoBytes`, `existing` (how many of each the record already has), and `onFiles(files)`. The component only **chooses** and hands the `File`s up; the screen owns the list, the reduction, the queue, and the sending (`screens/tasks/attachments.md`).
+- **On a phone** (`pointer: coarse`): three buttons in a `fieldset` named "Adicionar fotos e vídeos", each a real `<input type="file">` with a visible button as its label: "Tirar foto" (`accept="image/*"`, `capture="environment"`), "Gravar vídeo" (`accept="video/*"`, `capture="environment"`), side by side at 44 px (`outline`, icons `Camera` and `Video`), and "Escolher da galeria" (`accept="image/*,video/*"`, `multiple`), full width under them (`ghost`, `ImagePlus`). The camera opens through the file picker: **the page never opens the camera itself** (no `getUserMedia`, no in-page preview), so `Permissions-Policy: camera=()` stays. The permission and the interface of the camera are the phone's.
+- **On a computer:** one button "Escolher arquivos" (`accept` the six types, `multiple`); no `capture`.
+- **At a limit** the button of that kind is disabled and a visible line says why ("Esta observação já tem 10 fotos."). Choosing more than fits keeps the first ones that fit and says so in an `Alert` (info).
+- **A file's name is never shown or sent**: the camera's names mean nothing. The list says "Foto 1", "Vídeo 1", and the size.
+- **Checks on the device** (the API stays the authority), with the wording of the API: "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)." · "O arquivo está vazio." · "A foto passa de 10 MB." · "O vídeo passa de 60 MB. Grave um vídeo mais curto." · "Não foi possível ler esta foto. Envie em JPG ou PNG." A refused file is shown as a refused row and is not kept.
+- **Photos are reduced on the device** before they are queued: the long side at most 2,048 px, as JPEG, with the orientation applied; the re-encoding drops the GPS position and the phone's model. A video goes as recorded. The helpers are `reducePhoto` and the upload with progress in `lib/` (listed in "Code for the integration task" of `screens/tasks/attachments.md`).
+- **Accessibility:** each button is the label of its input, with the focus ring; the choice is announced politely ("3 arquivos adicionados."); every row has a remove button named with the file ("Remover a foto 2 da lista"); progress is written in words and a polite status says when a file ends, never at every percent.
+- **Not kept in a draft:** the files of a step form are never written to `sessionStorage` (6.20).
+
+### 6.18 Downloading and viewing a file
+
+Three cases. The first two are a button (or a link styled as one) that says what it downloads and, when it is large, its size: "Baixar XML", "Baixar DANFE (PDF)", "Baixar PDF", "Baixar .zip".
 
 - **A company file** (a note's XML or PDF, `GET /invoices/{id}/xml`): the route needs the session and `X-Company-Id`, which a plain link cannot send. The button calls the API client, shows `Spinner` and "Baixando…", saves the blob with the name from `Content-Disposition` (fallback "nota-{chave de acesso}.xml"), and says "Arquivo baixado." in a polite status. An error is a toast with the API's message. These files are small (an XML up to 1 MB, a PDF up to 5 MB).
 - **A user's file with no company** (the company export, `GET /company-exports/{id}/download`): large, and it needs only the session cookie. It is a plain `<a href>` to the API styled as a `Button` with `Download`: the browser downloads it without loading it into memory, and `Content-Disposition: attachment` keeps the page where it is. The page cannot show the API's message if it answers 404; it refreshes its list on focus and draws the link only for a file that still exists.
+- **A photo or video of a record** (`GET /observations/{id}/attachments/{attachment_id}` and `/preview`): like a company file, the route needs the session and `X-Company-Id`, so the component fetches it through the API client and shows or saves a `blob:` URL. A **preview** (320 px, a photo only) is fetched when its tile scrolls into view. A **whole photo** is fetched when the viewer opens, with the preview shown meanwhile. A **video** is fetched whole, with a progress bar ("Baixando o vídeo… 40%"), and then played from the `blob:` URL; it is held in memory (up to 60 MB) and the URL is revoked on closing the viewer. A video the browser cannot play (an iPhone's HEVC on a computer) is offered as "Baixar vídeo" (the button of the first case, with the size). The first case's "These files are small" does not hold for videos. The screens: `screens/tasks/attachments.md` (`MediaViewer`). This case needs `img-src blob:` and `media-src blob:` in the CSP of `next.config`.
 - The button is drawn only for a file that exists and that the member may read; the size is shown from the response when known.

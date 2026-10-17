@@ -33,7 +33,7 @@ A record that was reversed carries the extra badge `Estornado` (`secondary`, `Un
 
 | Situation | Variant | Icon | API value (`stock_status`) | Meaning |
 |---|---|---|---|---|
-| Fora do estoque | `outline` neutral | `CircleSlash` | `skipped` | never goes to the stock: pesagem avulsa, no product, or a net weight of 0 |
+| Fora do estoque | `outline` neutral | `CircleSlash` | `skipped` | never goes to the stock: pesagem avulsa, no product, or a final weight of 0 (the net weight minus the discounts) |
 | Aguardando vínculo | `warning` | `Link2Off` | `awaiting_links` | the product or the producer is not linked to the system yet; needs a person |
 | Aguardando o estoque | `info` | `Hourglass` | `requested` | sent to the stock, waiting for its answer (transitional) |
 | No estoque | `success` | `CheckCircle2` | `posted` | the stock recorded the entry or exit |
@@ -41,7 +41,7 @@ A record that was reversed carries the extra badge `Estornado` (`secondary`, `Un
 | Desfazendo no estoque | `info` | `Hourglass` | `reversal_requested` | the reversal was asked, waiting for the stock (transitional) |
 | Lançamento desfeito | `secondary` | `Undo2` | `reverted` | the stock reversed it; the ticket no longer counts |
 
-The two marks of a ticket are `outline` neutral badges that sit beside the situation and never replace it: **Corrigido** (`PencilLine`; the ticket has at least one correction) and **Avulsa** (`Truck`; pesagem avulsa). The icons of the transitional statuses are static (no spin), so nothing moves under reduced motion.
+The two marks of a ticket are `outline` neutral badges that sit beside the situation and never replace it: **Corrigido** (`PencilLine`; the ticket has at least one correction) and **Avulsa** (`Truck`; pesagem avulsa). A third mark, **Peso do estoque** (`outline` neutral, `Warehouse`), sits beside the label of the row of the weights table whose weight the stock uses ("Peso final", or "Peso líquido" for a ticket posted before the final-weight rule; `screens/weighing/ticket.md`). It is a word with an icon and never replaces a situation. The icons of the transitional statuses are static (no spin), so nothing moves under reduced motion.
 
 **Finance** (contas, operations, contracts). The words are the business's; every badge has an icon.
 
@@ -67,6 +67,21 @@ The mark **Vencida** (`destructive`, `CalendarX2`) sits beside the situation whe
 **Desfeita** means the stock undid the movement but the conta already had a baixa, so finance kept both for a person to settle by hand (`docs/stock-and-pricing.md`, step 5). A purchase of supplies (`InputPurchaseStatus`) is Registrada (`success`, `CheckCircle2`), Cancelada, or Desfeita, with the same variants.
 
 *Contracts.* The kind is an `outline` neutral badge: **Compra** (`ShoppingCart`) or **Venda** (`BadgeDollarSign`); API values `purchase` and `sale`. The situation: **Aberto** (`success`, `CircleDot`) or **Encerrado** (`secondary`, `Lock`). The pricing: a fixed price is written as the price ("R$ 65,00 / sc"); **A fixar** is an `info` badge (`CircleHelp`). The margin has two marks: **Parcial** (`warning`, `TriangleAlert`) while a side is not fully priced, and **Preço a fixar** (`info`, `CircleHelp`) when a side has nothing priced and there is no margin to show.
+
+*Harvest position and closing* (`screens/finance/harvest-position.md`, `harvest-closing.md`, `harvest-closing-form.md`). Every badge has an icon and a word.
+
+| Where | Badge | Variant | Icon | Meaning |
+|---|---|---|---|---|
+| The coverage of a product | **Faltam {x} sc para cobrir as vendas** | `warning` | `TriangleAlert` | more to deliver than the company has and will receive |
+| | **{x} sc sem destino** | `info` | `Info` | more grain than sales |
+| | **Coberto** | `success` | `CheckCircle2` | exactly enough |
+| The result | **Prejuízo** | `destructive` | `TrendingDown` | the gross result is below zero (the minus sign is written too) |
+| A closing | **Parcial** | `warning` | `TriangleAlert` | made with purchases or sales still without a price (the same badge as a contract's margin) |
+| | **Reaberto** | `secondary` | `Undo2` | a closing taken out of force; it stays in the history |
+| | **Em vigor** | `success` | `CheckCircle2` | the closing of the harvest now (in the history table) |
+| The sobra técnica of a closing | **Aguardando o estoque** | `info` | `Hourglass` | `Requested`, waiting for the stock (static icon) |
+| | **Lançada no estoque** | `success` | `CheckCircle2` | `Recorded` |
+| | **Não lançada no estoque** | `destructive` | `XCircle` | `Rejected`, with the cause written beside it |
 
 *Taxes withheld, brokers, and payment accounts* (batch 1). Every badge has an icon and a word.
 
@@ -111,3 +126,95 @@ Marks and kinds, all `outline` neutral unless said: **Homologação** (`warning`
 *Tax profiles and products:* **Do sistema** is the badge of 6.9 (finance, `secondary`, `Lock`); **Automático** (`outline` neutral, `Wand2`) and **Definido** (`outline` neutral, `PencilLine`) tell whether a partner's profile was derived or chosen; **Sem NCM** (`warning`, `TriangleAlert`) marks a product with no fiscal data; **Sem regra** is text with `AlertCircle` in `text-warning`, not a badge (it sits in a grid cell).
 
 *Purging a company and its export:* **Será apagada em {dd/mm/aaaa HH:mm}** (`warning`, `CalendarClock`) and **Preparando o arquivo** (`info`, `Hourglass`) for a removed company's request; an export is **Preparando** (`info`, `Hourglass`), **Pronto** (`success`, `CheckCircle2`), or **Expirado** (`secondary`, `FileX`).
+
+**Safras and shifts.** **Em andamento** (`success`, `CircleDot`) marks a safra whose period contains today (`screens/inventory/harvests.md`) and a drying shift whose window contains now (`screens/drying/`); it is only a reading of the dates, and neither has a "closed" state. The same word is also a task's status and an open punch, in `info` (below): each family has its own variant, and the screens of two families never share a row.
+
+**Tasks** (tasks, observations, routines). Every badge has an icon and a word.
+
+*Status of a task* (`TaskStatus`; filter values `to_do`, `in_progress`, `done`, `canceled`):
+
+| Status | Variant | Icon |
+|---|---|---|
+| A fazer | `outline` neutral | `CircleDashed` |
+| Em andamento | `info` | `CirclePlay` |
+| Concluída | `success` | `CheckCircle2` |
+| Cancelada | `outline` neutral | `Ban` |
+
+*Situation of a task* (`TaskSituation`, computed from the deadline; `on_schedule`, `due_today`, `overdue`, `on_time`, `late`). The days are written beside the word when the API gives them: "Atrasada · 2 dias", "Com atraso · 1 dia". A canceled task and one without a deadline have no situation badge.
+
+| Situation | Variant | Icon | Meaning |
+|---|---|---|---|
+| Em dia | `outline` neutral | `CalendarClock` | open, deadline after today |
+| Vence hoje | `warning` | `AlarmClock` | open, deadline today |
+| Atrasada | `destructive` | `CalendarX2` | open, deadline before today |
+| No prazo | `success` | `CalendarCheck` | concluded on or before the deadline |
+| Com atraso | `warning` | `Clock` | concluded after the deadline |
+
+*Priority* (`high`, `medium`, `low`): `outline` neutral with `ArrowUp` (**Alta**), `Equal` (**Média**), `ArrowDown` (**Baixa**). On the phone cards only Alta is drawn.
+
+*Situation of an observation* (`ObservationSituation`; `ok`, `done`, `minor`, `moderate`, `severe`):
+
+| Situation | Variant | Icon | Means |
+|---|---|---|---|
+| OK | `success` | `CheckCircle2` | what is good |
+| Feito | `secondary` | `CheckCheck` | something done, not a problem |
+| Leve | `info` | `CircleAlert` | tidying, weeding |
+| Média | `warning` | `TriangleAlert` | dirt, breakage, a leak |
+| Grave | `destructive` | `OctagonAlert` | risk of accident, grain loss, a machine stopped |
+
+*A sector in the round:* **Falta visitar** (`warning`, `Footprints`), **Visitado hoje** (`success`, `CheckCircle2`), **Não precisa hoje** (`outline` neutral, `CalendarCheck`).
+
+*The sector's score:* "Nota 3,5 de 5" is an `outline` neutral badge with `Star` and the number with one decimal and a comma ("5,0" for no deduction). It has no color band: the module defines none (Q127).
+
+*Run of a routine:* **Pendente** (`outline` neutral, `CircleDashed`: today, not done), **Não feita** (`destructive`, `XCircle`: a past day, not done), **Feita** (`success`, `CheckCircle2`), **Feita em {dd/mm/aaaa} (atrasada)** (`warning`, `Clock`: concluded after its day).
+
+**Staff** (employees, time clock, employee pay). Every badge has an icon and a word.
+
+*Kind of an employee* (`EmploymentKind`; filter values `registered`, `day_laborer`): `outline` neutral, **Registrado** (`BadgeCheck`) and **Diarista** (`Sun`).
+
+*Situation of an employee* (computed): **Ativo** (`success`, `CheckCircle2`) and **Desligado em {dd/mm/aaaa}** (`secondary`, `CircleSlash`), the same words for a diarista. While the last day is today or later the status is Ativo, and a line beside it says "Último dia: {data}" ("Fim: {data}" for a diarista).
+
+*Marks of a punch, a day, and a sheet:*
+
+| Mark | Variant | Icon | Meaning |
+|---|---|---|---|
+| Ajustado | `info` | `PencilLine` | a punch a manager added or changed |
+| Desconsiderado | `secondary` | `EyeOff` | a punch a manager disregarded; it leaves the pairs and the hours |
+| Jornada com mais de 12 horas | `warning` | `ClockAlert` | a pair over 12 hours; it counts in full and asks the manager to check (a forgotten Saída shows up this way) |
+| Marcação incompleta | `warning` | `TriangleAlert` | an Entrada open for more than 24 hours; it counts nothing |
+| Em andamento | `info` | `Timer` | an Entrada open for less than 24 hours |
+| Mês fechado | `secondary` | `Lock` | the month was signed and closed |
+
+A day with no punch is the text "Sem marcação" in `text-muted-foreground`, not a badge: the system does not know the work schedule, and a diarista does not come every day. **Entrada** and **Saída** reuse the badges of the stock (`ArrowDownToLine`, `ArrowUpFromLine`, `outline` neutral). The icons may be aliases in the installed `lucide-react`.
+
+*A payment to an employee:* **Registrado** (`success`, `CheckCircle2`) and **Cancelado** (`outline` neutral, `Ban`). Its conta uses the situations of the finance block (Em aberto, Parcial, Paga, and the mark Vencida). The type of a payment (Salário, Diária, Adiantamento (vale), Hora extra, Férias, 13º salário, Rescisão, Prêmio, Outros) is plain text, not a badge. The kind "Registrado" and the payment's "Registrado" are two families, in two lists that never share a row.
+
+**Purchase requests** (procurement). Every badge has an icon and a word.
+
+*Situation of a request* (`PurchaseRequestStatus`; the API's values in the filter are `waiting`, `quoting`, `awaiting_approval`, `approved`, `rejected`, `bought`, `canceled`):
+
+| Situation | Variant | Icon | Meaning |
+|---|---|---|---|
+| Aguardando | `outline` neutral | `CircleDashed` | nothing quoted or decided yet |
+| Em cotação | `info` | `Store` | at least one store quoted |
+| Aguardando aprovação | `warning` | `Clock` | a store was chosen and the approver has not decided |
+| Aprovado | `success` | `ThumbsUp` | approved; the purchase can be marked |
+| Não aprovado | `destructive` | `XCircle` | the approver refused the choice; the buyer chooses again |
+| Comprado | `success` | `CheckCircle2` | the purchase was marked |
+| Cancelado | `outline` neutral | `Ban` | canceled with a reason; final |
+
+*Marks that sit beside the situation and never replace it:* **Falta lançar** (`warning`, `FilePlus2`: bought, and the expense is not recorded in finance) and **Despesa desfeita** (`secondary`, `Undo2`: the expense was removed or canceled in finance; it also falls under "Falta lançar", so only this one is drawn). Both are drawn only for who deals with money (owner, or `quote:read`, `title:create`, or `input_purchase:create`).
+
+*Marks on a quote in the comparison table:* **Menor preço** (`success`, `TrendingDown`: the store with the lowest total, a tie marks each; drawn only with two quotes or more), and, on the store of the choice, **Escolhida** (`info`, `CircleDot`: waiting for approval), **Aprovada** (`success`, `ThumbsUp`), or **Comprada** (`success`, `CheckCircle2`).
+
+**Farming** (applications). Every badge has an icon and a word. The situation of an application in the stock (`StockStatus`; the API's filter values are `requested`, `posted`, `rejected`, `reversal_requested`, `canceled`), shown by the list, the application's page, and the filters. The stock's answer has the same variants and icons for every record that waits for it (a ticket, an application, a closing's sobra); the words follow the record ("No estoque" for a ticket, "Lançada no estoque" for an application and a sobra):
+
+| Situation | Variant | Icon | Meaning |
+|---|---|---|---|
+| Aguardando o estoque | `info` | `Hourglass` | sent to the stock, waiting for its answer (transitional, static icon) |
+| Lançada no estoque | `success` | `CheckCircle2` | the stock took the products out |
+| Recusada pelo estoque | `destructive` | `XCircle` | the stock refused it; nothing left; needs a person ("Lançar de novo" or cancel) |
+| Cancelando no estoque | `info` | `Hourglass` | the cancelation was asked, waiting for the stock (transitional, static icon) |
+| Cancelada | `outline` neutral | `Ban` | canceled; the products are back; it does not count in the cost |
+
+**Drying** (the log). The period of a shift is an `outline` neutral badge: **Dia** (`Sun`) and **Noite** (`Moon`); API values `day` and `night`. **Em andamento** is the badge of safras and shifts above; a shift is never "closed" (a paper sheet can be typed later), so there is no badge for it. Nothing about a reading is a badge: its slot's words ("Sem leitura", "Ainda não chegou", "Já tem leitura") are plain text.

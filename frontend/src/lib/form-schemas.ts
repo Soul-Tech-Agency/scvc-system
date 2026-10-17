@@ -9,6 +9,12 @@ import {
   normalizeNcm,
 } from "@/lib/fiscal-formats";
 import { MONEY_TOO_LARGE_MESSAGE } from "@/lib/money";
+import {
+  PERCENT_MESSAGES,
+  isRateInRange,
+  rateFromHundredths,
+  rateHundredths,
+} from "@/lib/percent";
 
 import {
   contactKind,
@@ -151,6 +157,34 @@ export function optionalQuantitySchema(options: NumberOptions = {}) {
 }
 
 type TextOptions = { requiredMessage?: string };
+
+export type PercentFieldValue = string | null | InvalidNumber;
+
+export function isPercentFieldValue(value: unknown): value is PercentFieldValue {
+  return value === null || typeof value === "string" || isInvalidNumber(value);
+}
+
+export function percentSchema({ requiredMessage = PERCENT_MESSAGES.required }: TextOptions = {}) {
+  return z
+    .custom<PercentFieldValue>(isPercentFieldValue, { error: requiredMessage })
+    .transform((value: PercentFieldValue, context): string => {
+      if (value === null) {
+        context.addIssue({ code: "custom", message: requiredMessage, input: value });
+        return z.NEVER;
+      }
+      if (isInvalidNumber(value)) {
+        context.addIssue({ code: "custom", message: value.invalid, input: value });
+        return z.NEVER;
+      }
+      const hundredths = rateHundredths(value);
+      if (hundredths === null || !isRateInRange(hundredths)) {
+        context.addIssue({ code: "custom", message: PERCENT_MESSAGES.range, input: value });
+        return z.NEVER;
+      }
+      return rateFromHundredths(hundredths);
+    })
+    .pipe(z.string());
+}
 
 function textSchema(
   optional: boolean,

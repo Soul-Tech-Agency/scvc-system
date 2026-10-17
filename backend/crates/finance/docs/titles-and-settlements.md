@@ -70,7 +70,7 @@ Each settlement creates one transaction, with origin `Settlement`: `In` for a re
 |---|---|---|
 | register | owner or `title:create` | a manual title, with its category and installments |
 | get / list | owner or `title:read` | `list` is ordered by the next open due date; filters: `kind`, `partner_id`, `category_id`, status (open, overdue, settled), a due period, and the origin |
-| update | owner or `title:update` | the description, the category, and a manual payable's plantio, and the installments while none has a settlement; a generated title keeps its total (`DomainError::Rule` with code `title_total_fixed`); a broker's payable keeps its installments (see The payable in `docs/brokerage.md`) |
+| update | owner or `title:update` | the description, the category, and a manual payable's plantio, and the installments while none has a settlement; a generated title keeps its total (`DomainError::Rule` with code `title_total_fixed`); a brokerage's payable never has its installments edited: its date comes from the contract ("A data desta conta vem do contrato. Mude a data de pagamento do corretor no contrato.", see The payable in `docs/brokerage.md`) |
 | remove | owner or `title:delete` | only a manual title without settlements (`title_generated`, `title_has_settlements`) |
 | purge | owner only | same rule as `remove` |
 

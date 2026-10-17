@@ -68,6 +68,8 @@ When `registro` or `requisicao` is in the URL and `periodo` is not, no period is
 
 The kinds of record and the actions are shown in words. A registry in `features/audit/lib/audit-labels.ts` holds them; each module's spec adds its rows (as for permissions in 6.10). A code that is not in the registry is shown as it came, so a new action never breaks the screen and is still filterable once it appears in the data.
 
+**The entity labels are keyed by module and entity,** not by the entity alone, because two modules may share a name: `settings` is "Configurações do financeiro" for `finance` and "Configurações dos pedidos de compra" for `procurement`. The row's label comes from the module in its action (`procurement.settings.update`). The API's `entity` filter knows only the entity, so the "Registro" filter lists a shared name once ("Configurações") and matches both.
+
 | `entity` | Label |
 |---|---|
 | `partner` | Parceiro |
@@ -97,7 +99,34 @@ The kinds of record and the actions are shown in words. A registry in `features/
 | `freight` | Frete |
 | `board_price` | Lousa |
 | `category` | Categoria |
-| `settings` | Configurações do financeiro |
+| `settings` (`finance`) | Configurações do financeiro |
+| `settings` (`procurement`) | Configurações dos pedidos de compra |
+| `harvest_closing` | Fechamento de safra |
+| `employee_payment` | Pagamento a funcionário |
+| `purchase_request` | Pedido de compra |
+| `quote` | Cotação |
+| `area` | Área |
+| `sector` | Setor |
+| `task` | Tarefa |
+| `observation` | Observação |
+| `attachment` | Foto ou vídeo |
+| `routine` | Rotina |
+| `routine_run` | Execução da rotina |
+| `report_settings` | Destinatários do relatório |
+| `daily_report` | Relatório do dia enviado |
+| `employee` | Funcionário |
+| `time_punch` | Marcação de ponto |
+| `time_punch_adjustment` | Ajuste de ponto |
+| `time_sheet_closing` | Mês fechado |
+| `property` | Propriedade |
+| `field` | Talhão |
+| `planting` | Plantio |
+| `application` | Aplicação |
+| `harvest_record` | Colheita |
+| `dryer` | Secador |
+| `silo` | Silo |
+| `shift` | Turno de secagem (its readings are changed through it) |
+| `cost_items` | O que entra no custo da secagem |
 | `user` | Conta de acesso (the entity of an anonymization of a person; `audit.records.anonymize`, which is also recorded with `partner` and `company` as the entity when a partner or a company is erased) |
 
 An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} de {entity in lowercase}":
@@ -139,7 +168,34 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `finance.contract.close` | Encerramento de contrato |
 | `finance.sale.cancel` | Cancelamento de venda |
 | `finance.withdrawal.cancel` | Não cobrança de retirada |
-| `finance.settings.update` | Alteração das configurações do financeiro |
+| `finance.settings.update` | Alteração das configurações do financeiro (when it changes the sócios or the terms, the record names the sócios before and after as subjects) |
+| `finance.harvest_closing.close` | Fechamento de safra |
+| `finance.harvest_closing.reopen` | Reabertura de fechamento |
+| `finance.employee_payment.register` | Registro de pagamento a funcionário |
+| `finance.employee_payment.cancel` | Cancelamento de pagamento a funcionário |
+| `procurement.purchase_request.choose` | Escolha de loja |
+| `procurement.purchase_request.undo_choice` | Escolha desfeita |
+| `procurement.purchase_request.approve` | Aprovação da compra |
+| `procurement.purchase_request.reject` | Compra não aprovada |
+| `procurement.purchase_request.buy` | Compra marcada |
+| `procurement.purchase_request.undo_buy` | Compra desfeita |
+| `procurement.purchase_request.record_expense` | Despesa registrada |
+| `procurement.settings.update` | Alteração das configurações dos pedidos de compra |
+| `procurement.company_purged` | Apagamento dos dados dos pedidos de compra |
+| `tasks.task.change_status` | Mudança de status de tarefa |
+| `tasks.daily_report.send` | Envio do relatório do dia |
+| `staff.employee.register` | Cadastro de funcionário |
+| `staff.employee.update` | Alteração de funcionário |
+| `staff.employee.terminate` | Desligamento de funcionário |
+| `staff.employee.remove` | Remoção de funcionário |
+| `staff.time_punch.register` | Registro de ponto |
+| `staff.time_punch.change` | Alteração de marcação |
+| `staff.time_punch.disregard` | Marcação desconsiderada |
+| `staff.time_sheet_closing.register` | Fechamento do mês |
+| `staff.time_sheet_closing.reopen` | Reabertura do mês |
+| `farming.application.cancel` | Cancelamento de aplicação |
+| `farming.application.resend` | Aplicação lançada de novo |
+| `farming.application.apply_stock_result` | Resposta do estoque à aplicação |
 | `<module>.<event>` (a subscriber that erased or unlinked data, for example `weighing.partner_purged`) | the code as it came |
 
 ## Columns
@@ -206,5 +262,6 @@ None (no feature spec). Derived from the audit module: owner or `change_record:r
 - The records without a company (sign-up, login, a person's own profile, a contact change) are not returned, so a viewer never sees them here.
 - `notification.delivery.register` records one row per message sent, for each person, including every login code (the code itself is never saved). If those rows have a company, they fill this list. The screen shows what the API returns; if it becomes noise, the answer is a default filter or hiding that action in the API, a decision for the product owner.
 - The saved `before` and `after` are the entity's state as each module builds it; their shape is not in the docs. The detail shows them generically (`change-record.md`) and each module's spec may add the labels of its fields.
-- The foundation lists (partners, members, keys) can add "Ver histórico" to their row menus, linking here with `entidade` and `registro` (6.1).
+- The foundation lists (partners, members, keys) can add "Ver histórico" to their row menus, linking here with `entidade` and `registro` (6.1). The lists of `tasks` link with `entidade=task`, `observation`, `routine`, `sector`, or `area`; `staff` with `employee`; `procurement` with `purchase_request`; `farming` and `drying` with `field`, `property`, `planting`, `application`, `harvest_record`, `dryer`, `silo`, or `shift`. The harvest screens do not link "Ver histórico" yet; if wanted, the closing's page links `entidade=harvest_closing&registro={id}`.
+- The entity and action names of the later modules follow their docs (`<module>.<entity>.<usecase>`); the harvest closing's (`close`, `reopen`) are named after its usecases. Confirm them against the audit filter's list when the modules are built.
 - The weighing action names of the jobs (`weighing.ticket.request_stock`, `weighing.ticket.apply_stock_result`) are written from the usecase names in the module doc; the exact strings the audit stores are confirmed in the data. A code not in the registry is shown as it came, so a wrong guess never breaks the screen.

@@ -57,7 +57,7 @@ The default view is the codes without a link, in the API's order, 20 per page. T
 |---|---|---|---|---|
 | Search | placeholder "Buscar pelo nome ou código na balança"; hidden label "Buscar participantes"; matches part of the name or of the scale's code (`external_id`), without accents, capitals, or punctuation ("marco antonio" finds "MARCO ANTÔNIO"; "15" finds the code 15) (Q70) | free text, 300 ms debounce | `busca` | `search` |
 | Vínculo | "Vínculo: Sem vínculo" | Sem vínculo (`false`, the default); Só vinculados (`true`); Todos (`todos`: the filter is not sent). A producer linked to the company's own stock counts as linked (the API says so) | `vinculado` | `linked` |
-| Papel | "Papel: Todos" | Todos; Produtor (`producer`); Cliente (`customer`); Transportadora (`carrier`); Cerealista (`grain_merchant`); Motorista (`driver`) | `papel` (the API's value) | `partner_type` |
+| Papel | "Papel: Todos" | Todos; Produtor (`producer`); Cliente (`customer`); Transportadora (`carrier`); Cerealista (`grain_merchant`); Motorista (`driver`). A scale sends only these five roles: the partner types Corretor and Funcionário are not roles of a participant (employees AC-1) | `papel` (the API's value) | `partner_type` |
 | Balança | "Balança: Todas" | Todas as balanças; the company's scales by name. **Shown only when the member may read scales and the company has two or more** | `balanca` (the id) | `scale_id` |
 | Parceiro | "Parceiro: Todos" | `PartnerCombobox`, first option "Todos os parceiros"; the codes linked to that partner | `parceiro` (the id) | `partner_id` |
 

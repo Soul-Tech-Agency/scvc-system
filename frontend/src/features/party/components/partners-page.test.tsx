@@ -196,6 +196,36 @@ describe("PartnersPage", { timeout: 20_000 }, () => {
     ]);
   });
 
+  it("links the partner's payment accounts and withheld taxes to who may read them", async () => {
+    servePartners();
+    const first = renderPartners();
+
+    const owner = await openActions("João da Silva");
+    expect(within(owner).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Editar",
+      "Contas para pagamento",
+      "Impostos retidos",
+      "Remover",
+    ]);
+    expect(within(owner).getByRole("menuitem", { name: "Contas para pagamento" })).toHaveAttribute(
+      "href",
+      "/parceiros/p1/contas-para-pagamento",
+    );
+    expect(within(owner).getByRole("menuitem", { name: "Impostos retidos" })).toHaveAttribute(
+      "href",
+      "/parceiros/p1/impostos-retidos",
+    );
+    await userEvent.keyboard("{Escape}");
+    first.unmount();
+
+    renderPartners({ membership: restrictedTo("partner:read", "partner_payment_account:read") });
+    const reader = await openActions("João da Silva");
+    expect(within(reader).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Ver",
+      "Contas para pagamento",
+    ]);
+  });
+
   it("removes a partner after confirming and reads the list again", async () => {
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
     let gone = false;

@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Info } from "lucide-react";
+import { ChevronRight, Info, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -63,7 +63,9 @@ import {
   type PartnerValues,
 } from "../schemas/partner-schema";
 import { READ_ONLY_TEXT } from "./member-form";
-import { PARTNERS_PATH } from "./partner-labels";
+import { PARTNERS_PATH, newPaymentAccountPath } from "./partner-labels";
+import { PartnerSectionNav } from "./partner-section-nav";
+import { NEW_PAYMENT_ACCOUNT_LABEL } from "./payment-account-labels";
 
 export const NEW_PARTNER_TITLE = "Novo parceiro";
 export const SAVE_ANOTHER_LABEL = "Salvar e cadastrar outro";
@@ -509,10 +511,12 @@ function ReadOnlyPartner({ partner }: { partner: Partner }) {
 function Shell({
   title,
   actions,
+  nav,
   children,
 }: {
   title: string;
   actions?: ReactNode;
+  nav?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -522,6 +526,7 @@ function Shell({
         actions={actions}
         breadcrumb={<PageBreadcrumb trail={TRAIL} current={title} />}
       />
+      {nav}
       {children}
     </div>
   );
@@ -598,9 +603,22 @@ function FormSkeleton() {
   );
 }
 
+function NewPaymentAccountButton({ partnerId }: { partnerId: string }) {
+  return (
+    <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+      <Link href={newPaymentAccountPath(partnerId)}>
+        <Plus aria-hidden="true" data-icon="inline-start" />
+        {NEW_PAYMENT_ACCOUNT_LABEL}
+      </Link>
+    </Button>
+  );
+}
+
 function PartnerEditor({ id }: { id: string }) {
   const canUpdate = useCan("partner:update");
   const canDelete = useCan("partner:delete");
+  const canCreateAccounts = useCan("partner_payment_account:create");
+  const canReadAccounts = useCan("partner_payment_account:read");
   const formId = useId();
   const anotherRef = useRef(false);
   const query = usePartner(id);
@@ -628,7 +646,17 @@ function PartnerEditor({ id }: { id: string }) {
   return (
     <Shell
       title={partner.name}
-      actions={canDelete ? <RemovePartnerButton partner={partner} /> : undefined}
+      actions={
+        (canCreateAccounts && !canReadAccounts) || canDelete ? (
+          <>
+            {canCreateAccounts && !canReadAccounts ? (
+              <NewPaymentAccountButton partnerId={partner.id} />
+            ) : null}
+            {canDelete ? <RemovePartnerButton partner={partner} /> : null}
+          </>
+        ) : undefined
+      }
+      nav={<PartnerSectionNav partnerId={partner.id} />}
     >
       <DocumentTitle title={partner.name} />
       {canUpdate ? (

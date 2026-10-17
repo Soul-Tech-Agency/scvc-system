@@ -1,18 +1,16 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, CircleAlert, Info } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useEffect, useId, useRef, useState, type MouseEvent, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
-import { Form } from "@/components/shared/form";
-import { FormActions } from "@/components/shared/form-actions";
 import { FormField } from "@/components/shared/form-field";
 import { HARVESTS_NO_PERMISSION, HarvestSelect } from "@/components/shared/harvest-select";
 import { MoneyInput } from "@/components/shared/money-input";
@@ -21,6 +19,11 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
 import { QuantityInput } from "@/components/shared/quantity-input";
+import {
+  StepForm,
+  type StepDefinition,
+  type StepSubmitContext,
+} from "@/components/shared/step-form";
 import { TimeInput } from "@/components/shared/time-input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -34,9 +37,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { accountKeys } from "@/lib/account/keys";
+import { meQueryOptions } from "@/lib/account/queries";
 import { isApiError } from "@/lib/api/api-error";
+import { draftKey, readDraft } from "@/lib/drafts";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatMoney, formatTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -90,6 +95,41 @@ const LIST_PATH = "/estoque/movimentos";
 const TRAIL = [{ label: "Movimentos", href: LIST_PATH }] as const;
 const TITLE = "Registrar movimento";
 const SUGGESTED = "Sugerida";
+const FORM_ID = "movimento";
+const DRAFT_VERSION = 1;
+const PENDING_LABEL = "Registrando…";
+const ANOTHER_LABEL = "Registrar e adicionar outro";
+
+export const MOVEMENT_STEPS = {
+  kind: "Tipo",
+  product: "Produto e quantidade",
+  destination: "Para onde",
+} as const;
+
+const PRODUCT_FIELDS = [
+  "product",
+  "owner",
+  "harvest",
+  "quantity",
+  "cost",
+  "usedInHarvest",
+  "reason",
+  "counterparty",
+  "whenChanged",
+  "date",
+  "time",
+] as const;
+
+const DESTINATION_FIELDS = [
+  "destinationOwner",
+  "destinationHarvest",
+  "destinationCompany",
+  "destinationProduct",
+  "reason",
+  "whenChanged",
+  "date",
+  "time",
+] as const;
 
 const KIND_TEXT: Record<
   ManualKind,
@@ -224,12 +264,12 @@ function quantityValue(value: unknown): number | null {
   return typeof value === "number" ? value : null;
 }
 
-function BlockingNotice({ messages }: { messages: string[] }) {
+function BlockingNotice({ id, messages }: { id: string; messages: string[] }) {
   if (messages.length === 0) return null;
   return (
     <Alert variant="info" role="status">
       <Info aria-hidden="true" />
-      <AlertDescription>
+      <AlertDescription id={id}>
         {messages.map((message) => (
           <p key={message}>{message}</p>
         ))}
@@ -311,8 +351,13 @@ function SalePriceLine({ markup }: { markup: number }) {
   );
 }
 
-function BuyerPicker({ form }: { form: FormApi }) {
-  const markup = useWithdrawalMarkup();
+function BuyerPicker({
+  form,
+  markup,
+}: {
+  form: FormApi;
+  markup: ReturnType<typeof useWithdrawalMarkup>;
+}) {
   const priceLine = markup.isPending ? (
     <span data-slot="skeleton" className="block h-4 w-48 max-w-full animate-pulse rounded-md bg-muted" />
   ) : markup.isSuccess ? (
@@ -385,27 +430,41 @@ function HarvestPicker({
 function MovementForm() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const formId = useId();
   const [url] = useQueryStates(urlParsers);
   const [initial] = useState(() => defaultsFrom(url, new Date()));
+  const [hasPreset] = useState(() => Object.values(url).some((value) => value !== null));
   const register = useRegisterMovement();
   const canReadProducts = useCan("product:read");
   const canReadHarvests = useCan("harvest:read");
   const canReadPartners = useCan("partner:read");
+  const userId = useQuery({ ...meQueryOptions(), enabled: false }).data?.id ?? null;
+  const companyId = useActiveCompany()?.company.id ?? null;
+  const [restoringDraft] = useState(
+    () =>
+      !hasPreset &&
+      userId !== null &&
+      companyId !== null &&
+      readDraft(draftKey(userId, companyId, FORM_ID), DRAFT_VERSION) !== null,
+  );
   const form = useForm<MovementFormInput, unknown, MovementFormValues>({
     resolver: zodResolver(movementFormSchema),
     mode: "onTouched",
     defaultValues: initial,
+    shouldUnregister: false,
   });
   const focusLater = useFocusAfterSubmit(form.control);
-  const another = useRef(false);
+  const blockingId = useId();
   const missingRef = useRef<HTMLDivElement>(null);
+  const suggestedHarvest = useRef<string | null>(null);
+  const suggestedDestinationHarvest = useRef<string | null>(null);
+  const matchedDestinationProduct = useRef<string | null>(null);
   const [missing, setMissing] = useState<string | null>(null);
-  const [status, setStatus] = useState("");
   const [announcement, setAnnouncement] = useState("");
   const [harvestManual, setHarvestManual] = useState(initial.harvest !== null);
   const [destinationHarvestManual, setDestinationHarvestManual] = useState(false);
-  const [usedInTouched, setUsedInTouched] = useState(initial.usedInHarvest !== null);
+  const [usedInTouched, setUsedInTouched] = useState(
+    initial.usedInHarvest !== null || restoringDraft,
+  );
   const [destinationProductTouched, setDestinationProductTouched] = useState(false);
   const [quantityUnit, setQuantityUnit] = useState<QuantityUnit>("kg");
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -451,6 +510,7 @@ function MovementForm() {
     subcategory: product?.subcategory ?? null,
     unit: product?.unit ?? null,
   });
+  const markup = useWithdrawalMarkup({ enabled: sale });
 
   useEffect(() => {
     const category = product?.category ?? null;
@@ -459,14 +519,26 @@ function MovementForm() {
 
   useEffect(() => {
     if (!grain || harvestManual || stock.originSuggestion === undefined) return;
-    if (form.getValues("harvest") !== stock.originSuggestion) {
-      form.setValue("harvest", stock.originSuggestion);
+    const current = form.getValues("harvest");
+    if (current !== null && current !== suggestedHarvest.current && current !== stock.originSuggestion) {
+      return;
     }
+    suggestedHarvest.current = stock.originSuggestion;
+    if (current !== stock.originSuggestion) form.setValue("harvest", stock.originSuggestion);
   }, [grain, harvestManual, stock.originSuggestion, form]);
 
   useEffect(() => {
     if (!correction || destinationHarvestManual || stock.destinationSuggestion === undefined) return;
-    if (form.getValues("destinationHarvest") !== stock.destinationSuggestion) {
+    const current = form.getValues("destinationHarvest");
+    if (
+      current !== null &&
+      current !== suggestedDestinationHarvest.current &&
+      current !== stock.destinationSuggestion
+    ) {
+      return;
+    }
+    suggestedDestinationHarvest.current = stock.destinationSuggestion;
+    if (current !== stock.destinationSuggestion) {
       form.setValue("destinationHarvest", stock.destinationSuggestion);
     }
   }, [correction, destinationHarvestManual, stock.destinationSuggestion, form]);
@@ -478,9 +550,12 @@ function MovementForm() {
 
   useEffect(() => {
     if (!toCompany || destinationProductTouched || destinationMatch === null) return;
-    if (form.getValues("destinationProduct") !== destinationMatch) {
-      form.setValue("destinationProduct", destinationMatch);
+    const current = form.getValues("destinationProduct");
+    if (current !== null && current !== matchedDestinationProduct.current && current !== destinationMatch) {
+      return;
     }
+    matchedDestinationProduct.current = destinationMatch;
+    if (current !== destinationMatch) form.setValue("destinationProduct", destinationMatch);
   }, [toCompany, destinationProductTouched, destinationMatch, form]);
 
   const detailsHaveErrors = Boolean(
@@ -588,12 +663,9 @@ function MovementForm() {
     setMissing(null);
   };
 
-  const onSubmit = async (valid: MovementFormValues) => {
-    setMissing(null);
-    setStatus("");
-    const again = another.current;
-    another.current = false;
+  const onSubmit = async (valid: MovementFormValues, context: StepSubmitContext) => {
     if (blockers.length > 0) return;
+    setMissing(null);
     try {
       await register.mutateAsync(movementBody(valid));
     } catch (error) {
@@ -603,17 +675,15 @@ function MovementForm() {
       }
       throw error;
     }
-    const done = KIND_TEXT[valid.kind].done;
-    notify.success(done);
-    if (!again) {
+    notify.success(KIND_TEXT[valid.kind].done);
+    if (!context.another) {
       router.push(LIST_PATH);
       return;
     }
-    const now = new Date();
     form.reset({
       ...defaultsFrom(
         { tipo: valid.kind, produto: null, dono: null, safra: null, usada_na_safra: null },
-        now,
+        new Date(),
       ),
       owner: valid.owner,
       usedInHarvest: valid.kind === "exit" || valid.kind === "loss" ? valid.usedInHarvest : null,
@@ -623,20 +693,6 @@ function MovementForm() {
     setDestinationProductTouched(false);
     setDetailsOpen(false);
     setQuantityUnit("kg");
-    setStatus(`${done} Formulário limpo.`);
-    focusLater(() => form.setFocus("product"));
-  };
-
-  const submitAnother = () => {
-    another.current = true;
-    const element = document.getElementById(formId);
-    if (element instanceof HTMLFormElement) element.requestSubmit();
-  };
-
-  const resetIntent = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.target instanceof Element && event.target.closest('button[type="submit"]')) {
-      another.current = false;
-    }
   };
 
   const availableText =
@@ -752,402 +808,439 @@ function MovementForm() {
     />
   ) : null;
 
-  return (
-    <div
-      className={cn("mx-auto w-full", kind === "transfer" ? "max-w-3xl" : "max-w-2xl")}
-      onClickCapture={resetIntent}
-    >
-      <PageHeader
-        title={TITLE}
-        breadcrumb={<PageBreadcrumb trail={TRAIL} current={TITLE} />}
-        actions={
-          kind ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 w-full md:hidden"
-              disabled={blockers.length > 0}
-              onClick={submitAnother}
-            >
-              Registrar e adicionar outro
-            </Button>
-          ) : null
-        }
+  const missingAlert = missing ? (
+    <MissingAlert message={missing} alertRef={missingRef} onRefresh={() => void refreshLists()} />
+  ) : null;
+  const blockingNotice = <BlockingNotice id={blockingId} messages={blockers} />;
+
+  const kindFields = (
+    <>
+      {blockingNotice}
+      <RadioField
+        control={form.control}
+        name="kind"
+        legend="Tipo de movimento"
+        options={MANUAL_KINDS.map((each) => ({
+          value: each,
+          label: KIND_TEXT[each].label,
+          icon: MOVEMENT_KIND_ICONS[each],
+        }))}
+        description={kindText ? kindText.explain : "Escolha o tipo de movimento para continuar."}
+        onValueChange={chooseKind}
+        className="grid-cols-2 md:grid-cols-1"
       />
-      <p role="status" className="sr-only">
-        {status}
-      </p>
-      <p aria-live="polite" className="sr-only">
-        {announcement}
-      </p>
-      <Form
-        id={formId}
-        form={form}
-        onSubmit={onSubmit}
-        apiErrors={apiErrors(transferType)}
-        className="gap-4"
-      >
-        {missing ? (
-          <MissingAlert message={missing} alertRef={missingRef} onRefresh={() => void refreshLists()} />
-        ) : null}
-        <BlockingNotice messages={kind ? blockers : []} />
+      {kind === "adjustment" ? (
         <RadioField
           control={form.control}
-          name="kind"
-          legend="Tipo de movimento"
-          options={MANUAL_KINDS.map((each) => ({
-            value: each,
-            label: KIND_TEXT[each].label,
-            icon: MOVEMENT_KIND_ICONS[each],
-          }))}
-          description={kindText ? kindText.explain : "Escolha o tipo de movimento para continuar."}
-          onValueChange={chooseKind}
-          className="grid-cols-2 md:grid-cols-1"
+          name="direction"
+          legend="Direção"
+          options={DIRECTIONS.map((each) => ({ value: each, label: DIRECTION_TEXT[each] }))}
+          className="md:grid-cols-2"
         />
-        {kind === "adjustment" ? (
-          <RadioField
-            control={form.control}
-            name="direction"
-            legend="Direção"
-            options={DIRECTIONS.map((each) => ({ value: each, label: DIRECTION_TEXT[each] }))}
-            className="md:grid-cols-2"
-          />
-        ) : null}
-        {kind === "transfer" ? (
-          <RadioField
-            control={form.control}
-            name="transferType"
-            legend="Tipo de transferência"
-            options={(["correction", "sale", "company"] as const).map((each) => ({
-              value: each,
-              label: TRANSFER_TEXT[each],
-              disabled: each === "company" && otherCompanies.length === 0,
-            }))}
-            description={transferType ? TRANSFER_EXPLAIN[transferType] : undefined}
-            note={otherCompanies.length === 0 ? NO_OTHER_COMPANY : undefined}
-            onValueChange={chooseTransferType}
-            className="md:grid-cols-3"
-          />
-        ) : null}
-        {kind && kind !== "transfer" ? (
+      ) : null}
+      {kind === "transfer" ? (
+        <RadioField
+          control={form.control}
+          name="transferType"
+          legend="Tipo de transferência"
+          options={(["correction", "sale", "company"] as const).map((each) => ({
+            value: each,
+            label: TRANSFER_TEXT[each],
+            disabled: each === "company" && otherCompanies.length === 0,
+          }))}
+          description={transferType ? TRANSFER_EXPLAIN[transferType] : undefined}
+          note={otherCompanies.length === 0 ? NO_OTHER_COMPANY : undefined}
+          onValueChange={chooseTransferType}
+          className="md:grid-cols-3"
+        />
+      ) : null}
+    </>
+  );
+
+  const originFields = (
+    <>
+      {blockingNotice}
+      {productField}
+      <FieldSet className="gap-4">
+        <FieldLegend variant="label" className="mb-0 text-base font-semibold">
+          De
+        </FieldLegend>
+        {sale ? (
+          <p className="text-sm">{COMPANY_STOCK_LABEL}</p>
+        ) : (
           <>
-            {productField}
-            <OwnerPicker form={form} name="owner" label="De quem é o estoque" />
+            <OwnerPicker form={form} name="owner" label="Dono" />
             {originHarvest}
-            {quantityField}
           </>
-        ) : null}
-        {kind === "transfer" && transferType ? (
-          <>
-            {productField}
-            {quantityField}
-            {sale ? originHarvest : null}
-            <div className="grid gap-4 md:grid-cols-2">
-              <FieldSet className="gap-4">
-                <FieldLegend variant="label" className="mb-0 text-base font-semibold">
-                  De
-                </FieldLegend>
-                {sale ? (
-                  <p className="text-sm">{COMPANY_STOCK_LABEL}</p>
-                ) : (
-                  <>
-                    <OwnerPicker form={form} name="owner" label="Dono" />
-                    {originHarvest}
-                  </>
-                )}
-              </FieldSet>
-              <FieldSet className="gap-4">
-                <FieldLegend variant="label" className="mb-0 text-base font-semibold">
-                  Para
-                </FieldLegend>
-                {sale ? <BuyerPicker form={form} /> : null}
-                {correction ? (
-                  <>
-                    <OwnerPicker form={form} name="destinationOwner" label="Dono" />
-                    {grain ? (
-                      <HarvestPicker
-                        form={form}
-                        name="destinationHarvest"
-                        crop={crop}
-                        suggested={
-                          !destinationHarvestManual &&
-                          values.destinationHarvest != null &&
-                          values.destinationHarvest === stock.destinationSuggestion
-                        }
-                        onPicked={() => setDestinationHarvestManual(true)}
-                      />
-                    ) : null}
-                  </>
-                ) : null}
-                {toCompany ? (
-                  <>
-                    <FormField
-                      control={form.control}
-                      name="destinationCompany"
-                      label="Companhia de destino"
-                      render={({ field, controlProps }) => (
-                        <Select
-                          value={field.value ?? ""}
-                          onValueChange={(next) => {
-                            field.onChange(next);
-                            form.setValue("destinationProduct", null);
-                            form.setValue("destinationOwner", COMPANY_OWNER);
-                            form.setValue("destinationHarvest", WITHOUT_HARVEST);
-                            setDestinationProductTouched(false);
-                          }}
-                          onOpenChange={(open) => {
-                            if (!open) field.onBlur();
-                          }}
-                        >
-                          <SelectTrigger {...controlProps} ref={field.ref} className="w-full">
-                            <SelectValue placeholder="Escolha a companhia" />
-                          </SelectTrigger>
-                          <SelectContent position="popper" align="start">
-                            {otherCompanies.map((company) => (
-                              <SelectItem key={company.id} value={company.id}>
-                                {company.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      )}
-                    />
-                    {destinationCompany ? (
-                      <>
-                        <FormField
-                          control={form.control}
-                          name="destinationProduct"
-                          label="Produto no destino"
-                          render={({ field, controlProps }) => (
-                            <ProductCombobox
-                              {...controlProps}
-                              ref={field.ref}
-                              value={field.value}
-                              onChange={(next) => {
-                                field.onChange(next);
-                                setDestinationProductTouched(true);
-                              }}
-                              onBlur={field.onBlur}
-                              companyId={destinationCompany}
-                              category={product?.category}
-                              subcategory={product?.subcategory ?? undefined}
-                              unit={product?.unit}
-                            />
-                          )}
-                        />
-                        <OwnerPicker
-                          form={form}
-                          name="destinationOwner"
-                          label="Dono no destino"
-                          optional
-                          companyId={destinationCompany}
-                        />
-                        {grain ? (
-                          <HarvestPicker
-                            form={form}
-                            name="destinationHarvest"
-                            label="Safra no destino"
-                            crop={crop}
-                            companyId={destinationCompany}
-                            suggested={false}
-                            onPicked={() => undefined}
-                          />
-                        ) : null}
-                      </>
-                    ) : null}
-                  </>
-                ) : null}
-              </FieldSet>
-            </div>
-          </>
-        ) : null}
-        {kind && takesCost(kind, direction) && product && !grain ? (
+        )}
+      </FieldSet>
+      {sale ? originHarvest : null}
+      {quantityField}
+    </>
+  );
+
+  const destinationFields = (
+    <FieldSet className="gap-4">
+      <FieldLegend variant="label" className="mb-0 text-base font-semibold">
+        Para
+      </FieldLegend>
+      {sale ? <BuyerPicker form={form} markup={markup} /> : null}
+      {correction ? (
+        <>
+          <OwnerPicker form={form} name="destinationOwner" label="Dono" />
+          {grain ? (
+            <HarvestPicker
+              form={form}
+              name="destinationHarvest"
+              crop={crop}
+              suggested={
+                !destinationHarvestManual &&
+                values.destinationHarvest != null &&
+                values.destinationHarvest === stock.destinationSuggestion
+              }
+              onPicked={() => setDestinationHarvestManual(true)}
+            />
+          ) : null}
+        </>
+      ) : null}
+      {toCompany ? (
+        <>
           <FormField
             control={form.control}
-            name="cost"
-            label="Custo total"
-            description={COST_HELP}
-            note={
-              perUnit !== null ? (
-                <span aria-live="polite" className="tabular-nums">
-                  {`Custo por ${unitSymbol}: ${formatMoney(perUnit)}`}
-                </span>
-              ) : undefined
-            }
+            name="destinationCompany"
+            label="Companhia de destino"
             render={({ field, controlProps }) => (
-              <MoneyInput
-                {...controlProps}
-                ref={field.ref}
-                name={field.name}
-                value={field.value}
-                onChange={field.onChange}
-                onBlur={field.onBlur}
-              />
+              <Select
+                value={field.value ?? ""}
+                onValueChange={(next) => {
+                  field.onChange(next);
+                  form.setValue("destinationProduct", null);
+                  form.setValue("destinationOwner", COMPANY_OWNER);
+                  form.setValue("destinationHarvest", WITHOUT_HARVEST);
+                  setDestinationProductTouched(false);
+                }}
+                onOpenChange={(open) => {
+                  if (!open) field.onBlur();
+                }}
+              >
+                <SelectTrigger {...controlProps} ref={field.ref} className="w-full">
+                  <SelectValue placeholder="Escolha a companhia" />
+                </SelectTrigger>
+                <SelectContent position="popper" align="start">
+                  {otherCompanies.map((company) => (
+                    <SelectItem key={company.id} value={company.id}>
+                      {company.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
           />
-        ) : null}
-        {(kind === "exit" || kind === "loss") && product && !grain ? (
+          {destinationCompany ? (
+            <>
+              <FormField
+                control={form.control}
+                name="destinationProduct"
+                label="Produto no destino"
+                render={({ field, controlProps }) => (
+                  <ProductCombobox
+                    {...controlProps}
+                    ref={field.ref}
+                    value={field.value}
+                    onChange={(next) => {
+                      field.onChange(next);
+                      setDestinationProductTouched(true);
+                    }}
+                    onBlur={field.onBlur}
+                    companyId={destinationCompany}
+                    category={product?.category}
+                    subcategory={product?.subcategory ?? undefined}
+                    unit={product?.unit}
+                  />
+                )}
+              />
+              <OwnerPicker
+                form={form}
+                name="destinationOwner"
+                label="Dono no destino"
+                optional
+                companyId={destinationCompany}
+              />
+              {grain ? (
+                <HarvestPicker
+                  form={form}
+                  name="destinationHarvest"
+                  label="Safra no destino"
+                  crop={crop}
+                  companyId={destinationCompany}
+                  suggested={false}
+                  onPicked={() => undefined}
+                />
+              ) : null}
+            </>
+          ) : null}
+        </>
+      ) : null}
+    </FieldSet>
+  );
+
+  const costField =
+    takesCost(kind, direction) && product && !grain ? (
+      <FormField
+        control={form.control}
+        name="cost"
+        label="Custo total"
+        description={COST_HELP}
+        note={
+          perUnit !== null ? (
+            <span aria-live="polite" className="tabular-nums">
+              {`Custo por ${unitSymbol}: ${formatMoney(perUnit)}`}
+            </span>
+          ) : undefined
+        }
+        render={({ field, controlProps }) => (
+          <MoneyInput
+            {...controlProps}
+            ref={field.ref}
+            name={field.name}
+            value={field.value}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+          />
+        )}
+      />
+    ) : null;
+
+  const usedInField =
+    (kind === "exit" || kind === "loss") && product && !grain ? (
+      <FormField
+        control={form.control}
+        name="usedInHarvest"
+        label="Usado na safra"
+        optional
+        render={({ field, controlProps }) => (
+          <HarvestSelect
+            {...controlProps}
+            aria-required={undefined}
+            ref={field.ref}
+            value={field.value}
+            onChange={(next) => {
+              field.onChange(next);
+              setUsedInTouched(true);
+            }}
+            onBlur={field.onBlur}
+            clearLabel="Limpar usado na safra"
+          />
+        )}
+      />
+    ) : null;
+
+  const reasonField = needsReason(kind) ? (
+    <FormField
+      control={form.control}
+      name="reason"
+      label="Motivo"
+      description="Explique em poucas palavras o que aconteceu."
+      render={({ field, controlProps }) => (
+        <Textarea {...controlProps} {...field} rows={2} maxLength={200} />
+      )}
+    />
+  ) : null;
+
+  const details = (
+    <Collapsible open={showDetails} onOpenChange={setDetailsOpen}>
+      <CollapsibleTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          className="-ml-2.5 h-auto min-h-11 flex-col items-start gap-0 py-2 md:min-h-10"
+        >
+          <span className="flex items-center gap-2">
+            <ChevronDown
+              aria-hidden="true"
+              className={cn("transition-transform", showDetails && "rotate-180")}
+            />
+            Mais detalhes <span className="font-normal text-muted-foreground">(opcional)</span>
+          </span>
+          <span className="pl-6 text-sm font-normal text-muted-foreground">
+            {["Data e hora", kind === "exit" ? "Comprador" : null, needsReason(kind) ? null : "Motivo"]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-4 pt-4">
+        <FieldSet className="gap-0">
+          <FieldLegend variant="label">Data e hora</FieldLegend>
+          <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
+            <FormField
+              control={form.control}
+              name="date"
+              label="Data"
+              render={({ field, controlProps }) => (
+                <DateInput
+                  {...controlProps}
+                  aria-required={undefined}
+                  ref={field.ref}
+                  name={field.name}
+                  value={field.value}
+                  onChange={(next) => {
+                    form.setValue("whenChanged", true);
+                    field.onChange(next);
+                  }}
+                  onBlur={field.onBlur}
+                />
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="time"
+              label="Hora"
+              render={({ field, controlProps }) => (
+                <TimeInput
+                  {...controlProps}
+                  aria-required={undefined}
+                  ref={field.ref}
+                  name={field.name}
+                  value={field.value}
+                  onBlur={field.onBlur}
+                  onChange={(next) => {
+                    form.setValue("whenChanged", true);
+                    field.onChange(next);
+                  }}
+                />
+              )}
+            />
+          </div>
+        </FieldSet>
+        {kind === "exit" ? (
           <FormField
             control={form.control}
-            name="usedInHarvest"
-            label="Usado na safra"
+            name="counterparty"
+            label="Comprador"
             optional
             render={({ field, controlProps }) => (
-              <HarvestSelect
+              <PartnerCombobox
                 {...controlProps}
                 aria-required={undefined}
                 ref={field.ref}
                 value={field.value}
-                onChange={(next) => {
-                  field.onChange(next);
-                  setUsedInTouched(true);
-                }}
+                onChange={(next) => field.onChange(next)}
                 onBlur={field.onBlur}
-                clearLabel="Limpar usado na safra"
+                clearLabel="Limpar comprador"
               />
             )}
           />
         ) : null}
-        {kind && needsReason(kind) ? (
+        {needsReason(kind) ? null : (
           <FormField
             control={form.control}
             name="reason"
             label="Motivo"
+            optional
             description="Explique em poucas palavras o que aconteceu."
             render={({ field, controlProps }) => (
-              <Textarea {...controlProps} {...field} rows={2} maxLength={200} />
+              <Textarea
+                {...controlProps}
+                aria-required={undefined}
+                {...field}
+                rows={2}
+                maxLength={200}
+              />
             )}
           />
-        ) : null}
-        {kind ? (
-          <Collapsible open={showDetails} onOpenChange={setDetailsOpen}>
-            <CollapsibleTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                className="-ml-2.5 h-auto min-h-11 flex-col items-start gap-0 py-2 md:min-h-10"
-              >
-                <span className="flex items-center gap-2">
-                  <ChevronDown
-                    aria-hidden="true"
-                    className={cn("transition-transform", showDetails && "rotate-180")}
-                  />
-                  Mais detalhes <span className="font-normal text-muted-foreground">(opcional)</span>
-                </span>
-                <span className="pl-6 text-sm font-normal text-muted-foreground">
-                  {[
-                    "Data e hora",
-                    kind === "exit" ? "Comprador" : null,
-                    needsReason(kind) ? null : "Motivo",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </Button>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="flex flex-col gap-4 pt-4">
-              <FieldSet className="gap-0">
-                <FieldLegend variant="label">Data e hora</FieldLegend>
-                <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
-                  <FormField
-                    control={form.control}
-                    name="date"
-                    label="Data"
-                    render={({ field, controlProps }) => (
-                      <DateInput
-                        {...controlProps}
-                        aria-required={undefined}
-                        ref={field.ref}
-                        name={field.name}
-                        value={field.value}
-                        onChange={(next) => {
-                          form.setValue("whenChanged", true);
-                          field.onChange(next);
-                        }}
-                        onBlur={field.onBlur}
-                      />
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="time"
-                    label="Hora"
-                    render={({ field, controlProps }) => (
-                      <TimeInput
-                        {...controlProps}
-                        aria-required={undefined}
-                        ref={field.ref}
-                        name={field.name}
-                        value={field.value}
-                        onBlur={field.onBlur}
-                        onChange={(next) => {
-                          form.setValue("whenChanged", true);
-                          field.onChange(next);
-                        }}
-                      />
-                    )}
-                  />
-                </div>
-              </FieldSet>
-              {kind === "exit" ? (
-                <FormField
-                  control={form.control}
-                  name="counterparty"
-                  label="Comprador"
-                  optional
-                  render={({ field, controlProps }) => (
-                    <PartnerCombobox
-                      {...controlProps}
-                      aria-required={undefined}
-                      ref={field.ref}
-                      value={field.value}
-                      onChange={(next) => field.onChange(next)}
-                      onBlur={field.onBlur}
-                      clearLabel="Limpar comprador"
-                    />
-                  )}
-                />
-              ) : null}
-              {needsReason(kind) ? null : (
-                <FormField
-                  control={form.control}
-                  name="reason"
-                  label="Motivo"
-                  optional
-                  description="Explique em poucas palavras o que aconteceu."
-                  render={({ field, controlProps }) => (
-                    <Textarea
-                      {...controlProps}
-                      aria-required={undefined}
-                      {...field}
-                      rows={2}
-                      maxLength={200}
-                    />
-                  )}
-                />
-              )}
-            </CollapsibleContent>
-          </Collapsible>
-        ) : null}
-        {kind && kindText ? (
-          <FormActions
-            submitLabel={kindText.submit}
-            pendingLabel="Registrando…"
-            onCancel={() => router.push(LIST_PATH)}
-            submitDisabled={blockers.length > 0}
-            secondaryAction={
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={blockers.length > 0}
-                onClick={submitAnother}
-              >
-                Registrar e adicionar outro
-              </Button>
-            }
-          />
-        ) : null}
-      </Form>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+
+  const steps: StepDefinition<MovementFormInput>[] = [
+    {
+      id: "tipo",
+      title: MOVEMENT_STEPS.kind,
+      fields: ["kind", "transferType", "direction"],
+      render: () => kindFields,
+    },
+    {
+      id: "produto",
+      title: MOVEMENT_STEPS.product,
+      fields: PRODUCT_FIELDS,
+      appliesWhen: (current) => current.kind !== "transfer",
+      render: () => (
+        <>
+          {missingAlert}
+          {blockingNotice}
+          {productField}
+          <OwnerPicker form={form} name="owner" label="De quem é o estoque" />
+          {originHarvest}
+          {quantityField}
+          {costField}
+          {usedInField}
+          {reasonField}
+          {details}
+        </>
+      ),
+    },
+    {
+      id: "origem",
+      title: MOVEMENT_STEPS.product,
+      fields: ["product", "owner", "harvest", "quantity"],
+      appliesWhen: (current) => current.kind === "transfer",
+      render: () => originFields,
+    },
+    {
+      id: "destino",
+      title: MOVEMENT_STEPS.destination,
+      fields: DESTINATION_FIELDS,
+      appliesWhen: (current) => current.kind === "transfer",
+      render: () => (
+        <>
+          {missingAlert}
+          {blockingNotice}
+          {destinationFields}
+          {details}
+        </>
+      ),
+    },
+  ];
+
+  return (
+    <div className="mx-auto w-full max-w-2xl">
+      <PageHeader
+        title={TITLE}
+        breadcrumb={
+          <div className="max-sm:hidden">
+            <PageBreadcrumb trail={TRAIL} current={TITLE} />
+          </div>
+        }
+      />
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+      <StepForm
+        form={form}
+        steps={steps}
+        mode="steps"
+        formId={FORM_ID}
+        draftVersion={DRAFT_VERSION}
+        submitLabel={kindText ? kindText.submit : TITLE}
+        pendingLabel={PENDING_LABEL}
+        onSubmit={onSubmit}
+        onCancel={() => router.push(LIST_PATH)}
+        apiErrors={apiErrors(transferType)}
+        another={
+          blockers.length > 0
+            ? undefined
+            : {
+                label: ANOTHER_LABEL,
+                pendingLabel: PENDING_LABEL,
+                announcement: kindText ? `${kindText.done} Formulário limpo.` : "",
+              }
+        }
+        hasPreset={hasPreset}
+        submitDisabled={blockers.length > 0}
+        submitDescribedBy={blockers.length > 0 ? blockingId : undefined}
+      />
     </div>
   );
 }

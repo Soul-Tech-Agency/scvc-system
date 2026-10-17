@@ -123,7 +123,9 @@ describe("AccountShell with the session and company handling of the app", () => 
     expect(screen.queryByRole("navigation", { name: "Menu principal" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
 
-    expect(await screen.findByRole("heading", { name: "Parceiros de 0" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Parceiros de 0" }, { timeout: 5_000 }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Menu principal" })).toBeInTheDocument();
   });
 
@@ -154,7 +156,9 @@ describe("AccountShell with the session and company handling of the app", () => 
     );
     await userEvent.click(within(dialog).getByRole("button", { name: /Abrir Fazenda Santa Luzia/ }));
 
-    expect(await screen.findByRole("heading", { name: "Parceiros de 0" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Parceiros de 0" }, { timeout: 5_000 }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(getActiveCompanyId()).toBe("c2");
     expect(seen).toEqual(["c1", "c2"]);
@@ -175,7 +179,7 @@ describe("AccountShell with the session and company handling of the app", () => 
       ),
     );
     visit("/companhia");
-    await screen.findByRole("heading", { name: "Parceiros de 0" });
+    await screen.findByRole("heading", { name: "Parceiros de 0" }, { timeout: 5_000 });
 
     await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Luan" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Sair" }));

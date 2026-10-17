@@ -25,7 +25,7 @@ See who has access to the company, with what role, and remove people. Adding and
 +------------------------------------------------------------------------------+
 ```
 
-Below 768 px each row is a list item: the name on the first line (with "Você" when it is the person), the e-mail and the celular below in `text-muted-foreground`, the role badge and the permission count at the end, and the actions button at the top right.
+Below 768 px each row is a list item: the name on the first line (with "Você" when it is the person), the e-mail and the celular below in `text-muted-foreground` (a member without e-mail shows only the celular line: the phone is the one contact everybody has), the role badge and the permission count at the end, and the actions button at the top right.
 
 There is no search or filter: the API defines none for members, and a company has few of them.
 
@@ -38,7 +38,7 @@ There is no search or filter: the API defines none for members, and a company ha
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Nome | the person's name; a link to `/membros/{id}` when the viewer may edit that member, plain text otherwise; the viewer's own row (its `id` equals `membership.member_id` of `GET /company`) has an outline `Badge` "Você" | left | `name` |
-| E-mail | e-mail | left | `email` |
+| E-mail | the e-mail; "Sem e-mail" in `text-muted-foreground` when `email` is `null` (a member who signed up with the celular alone: `accounts-without-email.md`, AC-6) | left | `email` (`null` for none) |
 | Celular | `Phone` display | left | `phone` |
 | Perfil | `Badge`: "Dono" (default variant, `ShieldCheck`) or "Restringido" (secondary) | left | `role` (`owner`, `restricted`) |
 | Permissões | "Todas" for an owner; "1 permissão" / "{n} permissões" for a restricted member; "Nenhuma" when empty | left | `permissions` (count) |
@@ -92,7 +92,7 @@ A restricted member never sees "Editar" or "Remover" on an owner's row (the rule
 
 ## Acceptance criteria covered
 
-None (the list has no feature spec). Derived: owners and holders of `member:read` list members; a restricted member cannot change or remove an owner; the company always keeps one owner (enforced by the API with 422 `last_owner`, whose message is shown).
+From `docs/product/features/accounts-without-email.md`: **AC-6** (an owner adds José by his phone; `GET /members` shows his `email` as `null`): the e-mail cell reads "Sem e-mail" and the phone line carries the member. The list has no feature spec of its own. Derived: owners and holders of `member:read` list members; a restricted member cannot change or remove an owner; the company always keeps one owner (enforced by the API with 422 `last_owner`, whose message is shown).
 
 ## Open points
 

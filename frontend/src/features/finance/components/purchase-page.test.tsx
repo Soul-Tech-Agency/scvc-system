@@ -125,6 +125,7 @@ describe("PurchasePage", () => {
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Ver o movimento",
       "Ver conta a pagar",
+      "Mudar os impostos retidos",
       "Ver histórico",
       "Estornar compra",
     ]);

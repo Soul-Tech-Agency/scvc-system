@@ -2,6 +2,7 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 
+import { accountKeys } from "@/lib/account/keys";
 import type { components } from "@/lib/api/schema";
 import {
   aCompany,
@@ -10,11 +11,13 @@ import {
   aPartner,
   aProduct,
   aStockBalance,
+  aUser,
   errorBody,
   pageOf,
 } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
+import { createTestQueryClient } from "@/test/render";
 
 import { serveBalances, serveFinanceWithoutSettlements, servePartners } from "./helpers";
 
@@ -133,10 +136,25 @@ export async function chooseKind(name: string) {
 }
 
 export async function chooseProduct(name: RegExp) {
-  await userEvent.click(screen.getByRole("combobox", { name: "Produto" }));
+  await userEvent.click(await screen.findByRole("combobox", { name: "Produto" }));
   await userEvent.click(await screen.findByRole("option", { name }));
 }
 
 export function quantityBox() {
   return screen.getByRole("textbox", { name: "Quantidade" });
+}
+
+export function stepHeading(name: string) {
+  return screen.findByRole("heading", { level: 2, name });
+}
+
+export async function continueStep(next: string) {
+  await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+  await stepHeading(next);
+}
+
+export function meQueryClient() {
+  const queryClient = createTestQueryClient();
+  queryClient.setQueryData(accountKeys.me(), aUser());
+  return queryClient;
 }

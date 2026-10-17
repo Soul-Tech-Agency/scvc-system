@@ -11,10 +11,12 @@ import { resetNavigation, router } from "@/test/navigation";
 
 import { renderPage, servePartners } from "../test/helpers";
 import {
+  continueStep,
   freezeClock,
   quantityBox,
   serveMovementForm,
   sister,
+  stepHeading,
   type FormHarness,
 } from "../test/movement-form-harness";
 import { MovementFormPage } from "./movement-form";
@@ -23,6 +25,9 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 
 vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 8_000 });
+
+const PRODUCT_STEP = "Produto e quantidade";
+const DESTINATION_STEP = "Para onde";
 
 let harness: FormHarness;
 
@@ -34,13 +39,16 @@ const fail = (code: string, message: string, field?: string, status = 422) =>
   );
 
 async function sendExit() {
+  await stepHeading(PRODUCT_STEP);
   await userEvent.type(quantityBox(), "1");
   await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
 }
 
 async function sendCorrection() {
   await userEvent.click(await screen.findByRole("radio", { name: "Correção de dono ou safra" }));
+  await continueStep(PRODUCT_STEP);
   await userEvent.type(quantityBox(), "1");
+  await continueStep(DESTINATION_STEP);
   await userEvent.click(
     within(screen.getByRole("group", { name: "Para" })).getByRole("combobox", { name: "Dono" }),
   );
@@ -50,7 +58,9 @@ async function sendCorrection() {
 
 async function sendSale() {
   await userEvent.click(await screen.findByRole("radio", { name: "Venda" }));
+  await continueStep(PRODUCT_STEP);
   await userEvent.type(quantityBox(), "1");
+  await continueStep(DESTINATION_STEP);
   await userEvent.click(
     within(screen.getByRole("group", { name: "Para" })).getByRole("combobox", { name: "Dono" }),
   );
@@ -60,7 +70,9 @@ async function sendSale() {
 
 async function sendToCompany() {
   await userEvent.click(await screen.findByRole("radio", { name: "Para outra companhia" }));
+  await continueStep(PRODUCT_STEP);
   await userEvent.type(quantityBox(), "1");
+  await continueStep(DESTINATION_STEP);
   await userEvent.click(screen.getByRole("combobox", { name: "Companhia de destino" }));
   await userEvent.click(await screen.findByRole("option", { name: "Cerealista Filial" }));
   await waitFor(() =>
@@ -106,6 +118,7 @@ const cases: Case[] = [
     search: "?tipo=entry&produto=d1",
     field: "lines.0.cost",
     send: async () => {
+      await stepHeading(PRODUCT_STEP);
       await userEvent.type(quantityBox(), "1");
       await userEvent.type(await screen.findByRole("textbox", { name: "Custo total" }), "0");
       await userEvent.click(screen.getByRole("button", { name: "Registrar entrada" }));
@@ -117,6 +130,7 @@ const cases: Case[] = [
     search: "?tipo=loss&produto=d1",
     field: "reason",
     send: async () => {
+      await stepHeading(PRODUCT_STEP);
       await userEvent.type(quantityBox(), "1");
       await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Vazamento");
       await userEvent.click(screen.getByRole("button", { name: "Registrar perda" }));
@@ -128,7 +142,8 @@ const cases: Case[] = [
     search: "?tipo=adjustment&produto=d1",
     field: "direction",
     send: async () => {
-      await userEvent.click(screen.getByRole("radio", { name: "Diminuir o saldo" }));
+      await userEvent.click(await screen.findByRole("radio", { name: "Diminuir o saldo" }));
+      await continueStep(PRODUCT_STEP);
       await userEvent.type(quantityBox(), "1");
       await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Contagem");
       await userEvent.click(screen.getByRole("button", { name: "Registrar ajuste" }));
@@ -312,6 +327,7 @@ describe("MovementFormPage API errors", () => {
     );
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=d1" });
 
+    await stepHeading(PRODUCT_STEP);
     await userEvent.type(quantityBox(), "1");
     await userEvent.dblClick(screen.getByRole("button", { name: "Registrar saída" }));
 
@@ -328,6 +344,7 @@ describe("MovementFormPage API errors", () => {
     );
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=p1&dono=pj&safra=h1" });
 
+    await stepHeading(PRODUCT_STEP);
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "De quem é o estoque" })).toHaveTextContent("João da Silva"),
@@ -360,6 +377,7 @@ describe("MovementFormPage API errors", () => {
     );
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=d1&dono=pj" });
 
+    await stepHeading(PRODUCT_STEP);
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "De quem é o estoque" })).toHaveTextContent("João da Silva"),
     );

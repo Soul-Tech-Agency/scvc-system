@@ -45,7 +45,7 @@ frontend/
 
 - **Where data is fetched.** The API lives on its own subdomain (`api.<domain>`) with an `HttpOnly` session cookie that the frontend can't read. So Server Components render the layout, and data comes from TanStack Query in Client Components, calling the API from the browser with `credentials: 'include'`. No Next.js route handlers or server actions for business data.
 - **Authentication.** `GET /me` tells whether the user is logged in; a 401 from any request sends the user to `/entrar`, keeping the path to return to (only relative paths). There is no auth logic in Next.js middleware: the cookie belongs to the API's domain.
-- **Active company.** Chosen after login (`GET /companies`), kept in `localStorage` (`active_company_id`, the only thing stored there), and sent in the `X-Company-Id` header on every request. Changing it clears the query cache. A 400 `company_required` opens the company picker. The company's `kind` decides the menu: modules that don't serve that kind are hidden (see Company kinds in `backend/docs/authorization.md`).
+- **Active company.** Chosen after login (`GET /companies`), kept in `localStorage` (`active_company_id`, the only thing stored in `localStorage`), and sent in the `X-Company-Id` header on every request. Changing it clears the query cache. A 400 `company_required` opens the company picker. The company's `kind` decides the menu: modules that don't serve that kind are hidden (see Company kinds in `backend/docs/authorization.md`).
 - **API types and client** (`lib/api/`):
   - `schema.ts` is generated from `backend/openapi.json` by `pnpm api:types` (openapi-typescript) and never edited by hand. When the backend's spec changes, regenerate it and fix what the compiler points out.
   - `client.ts` is an `openapi-fetch` client typed with it: the base URL from `NEXT_PUBLIC_API_URL`, `credentials: 'include'`, and a middleware that adds `X-Company-Id` and turns `{ error: { code, message, field } }` into an `ApiError` with `status`, `code`, `message`, and `field`.
@@ -58,6 +58,7 @@ frontend/
 - React Hook Form with `zodResolver`, one Zod schema per form in `features/<module>/schemas/`, mirroring the backend's validations. The backend is the authority.
 - API errors: a 422 `invalid` goes to its field with `setError(field, { message })`; any other error shows the API's `message` (already in pt-BR) in a toast.
 - The submit button is disabled while the request runs; a form never submits twice.
+- Step forms (design system 6.20) keep a draft of what was typed in `sessionStorage`, never in `localStorage`: one per user, company, and form, not encrypted, expiring 8 hours after the last change, cleared on save, on discard, on "Sair", and when the company changes, and never holding a field marked `sensitive` (documents, PIX keys, the bank's branch and account number, access keys of notas fiscais, files, secrets, codes). It is the only personal data the frontend writes to the browser.
 
 ## Formats
 

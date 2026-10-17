@@ -136,6 +136,7 @@ describe("PurchaseFormPage", () => {
         quantity: sacks(600),
         purchased_on: todayInBrasilia(),
         spot_price: { board_price_id: BOARD_PRICE_ID, premium: 100 },
+        withholding_tax_ids: [],
       },
     ]);
   });
@@ -164,7 +165,9 @@ describe("PurchaseFormPage", () => {
     expect(screen.getByText("Contratos são de uma safra. Escolha a safra da compra.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("radio", { name: "Definir depois" }));
     expect(screen.queryByRole("heading", { name: "O pagamento" })).not.toBeInTheDocument();
-    expect(screen.getByText("A conta a pagar nasce quando o preço for definido.")).toBeInTheDocument();
+    expect(
+      screen.getByText("A conta a pagar nasce quando o preço for definido.", { ignore: "[role=status]" }),
+    ).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: "Quantidade" }), "100");
     await userEvent.click(screen.getByRole("button", { name: "Registrar compra" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
@@ -174,6 +177,7 @@ describe("PurchaseFormPage", () => {
       harvest_id: null,
       quantity: sacks(100),
       purchased_on: todayInBrasilia(),
+      withholding_tax_ids: [],
     });
   });
 

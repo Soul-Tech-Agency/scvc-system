@@ -146,6 +146,7 @@ describe("TitlesPage: the filters", () => {
       "Compra de grão",
       "Frete",
       "Compra de insumos",
+      "Imposto retido",
     ]);
   });
 

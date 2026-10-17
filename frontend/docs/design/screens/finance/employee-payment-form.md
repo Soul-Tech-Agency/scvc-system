@@ -1,0 +1,164 @@
+# Registrar pagamento a funcionário
+
+**Route:** `/financeiro/pagamentos-a-funcionarios/novo` · **Layout:** App · **Users:** the financial clerk, the owner · **Permission to open:** owner or `employee_payment:create`; the pickers need `partner:read`, `category:read`, and, for a payment already made, `account:read` · **Company kinds:** farm and grain merchant · Desktop first
+
+Rules: `backend/crates/finance/docs/employee-payments.md` (Employee payments, EmployeePayment, EmployeePaymentKind, Usecases: register, Routes, Errors), `backend/crates/finance/docs/input-purchases.md` (a payment already made, as an input purchase). Feature: `docs/product/features/employee-pay.md` (AC-1 to AC-4, AC-2a, AC-8). Patterns: `design-system.md` 6.3, 6.12 (pickers), 6.20 (step forms), 7.1, 7.5, 9. Model: `input-purchase-form.md`.
+
+## Purpose
+
+Record one payment to an employee: who, what kind, which month it refers to, how much, and whether it is still to pay or already paid. One step does two things: the payment is kept, and its **conta a pagar** is made (described "Salário 09/2026"), or made and settled when the payment already happened.
+
+The system computes nothing: the amount is what was paid that day. An advance (vale) is a payment of its own, and the salary recorded afterwards is what was paid then; nothing is subtracted.
+
+The form has **10 questions** in its largest branch (employee, type, the days of a Diária, month, amount, how it was paid, the account and the date of a payment already made, category, notes), so it is a step form (6.20, and the user's rule for forms of 6 or more). The clerk fills it several times on the day the team is paid, so "Registrar e adicionar outro" keeps what repeats.
+
+**Diária.** A diarista is paid per day worked. The type "Diária" asks for **the days it pays** (whole or half days: 4 or 4,5) and the amount paid for them; nothing is computed from a rate, and the form only shows the value of a day (amount divided by days) so the clerk sees if it looks right. Any type can be chosen for any employee (`finance` does not know who is a diarista); the form **proposes** "Diária" when the chosen person is a diarista and "Salário" otherwise.
+
+## Steps
+
+| # | Step | Questions (labels) | Shows when | API fields it holds |
+|---|---|---|---|---|
+| 1 | O pagamento | Funcionário · Tipo · Dias pagos (only for Diária) · Mês de referência · Valor | always | `employee_id`, `kind`, `days`, `reference_month`, `amount` |
+| 2 | A conta | Como foi pago · Vencimento, or Pago com a conta and Data do pagamento · Categoria · Observações (opcional) | always | `due_on` or `paid_from`, `category_id`, `notes` |
+
+- **No `Conferir`.** Two data steps (6.20); the consequence is the line above the buttons of step 2.
+- **Consequence line** (an `Alert` `info`, `role="status"`, in step 2, updating as the answers change): with "A pagar", "A conta a pagar será descrita como «Salário 09/2026» e vence em 05/10/2026."; with "Já foi pago", "A conta a pagar nasce já paga: saem R$ 2.500,00 da conta Banco do Brasil em 05/10/2026." Both end with "Quem vê Contas a pagar vê este pagamento." The description follows the type: Salário, Diárias (followed by the days: «Diárias 09/2026 (4,5 dias)», «(1 dia)», «(0,5 dia)»), Adiantamento, Hora extra, Férias, 13º salário, Rescisão, Prêmio, and "Pagamento" for Outros.
+- **`formId`** `pagamento-a-funcionario`; **`draftVersion`** 1; **`sensitive`:** none (an amount, a month, and a chosen record are kept in the draft).
+- **`another`:** label "Registrar e adicionar outro", announcement "Pagamento registrado. Formulário limpo." It **keeps** the type, the month, how it was paid with its due date or account and date, and the category; it **clears** the employee, the days, the amount, and the notes. The form reopens on step 1 (the employee is empty), so a day of salaries is: choose the employee, type the amount, Continuar, Registrar e adicionar outro.
+- **`apiErrors`:** `partner_not_employee` → `employee_id` (step 1); `invalid` with `field` `kind`, `days`, `reference_month`, `amount` → that field (step 1); `due_on`, `notes` → that field (step 2); `category_kind_mismatch` → `category_id` (step 2); `not_found` and `conflict` → `"alert"` (step 2); `network` → `"toast"`.
+- **Opening:** step 1. A link carries no preset.
+
+## Layout
+
+Desktop, step 1:
+
+```
++------------------------------------------------------------------+
+| Pagamentos a funcionários / Registrar pagamento                  |
+|                                                                  |
+| Registrar pagamento a funcionário                                |
+|                                                                  |
+|  (1) O pagamento --------- ( 2 ) A conta                         |
+|                                                                  |
+| Etapa 1 de 2                                      [ X Cancelar ] |
+| O pagamento                                                      |
+|                                                                  |
+| Funcionário                          Tipo                        |
+| [ José da Silva           v ]        [ Salário             v ]   |
+| Mês de referência                    Valor                       |
+| [ 10/2026 ] [cal]                    [ R$ 2.500,00        ]      |
+| O mês a que o pagamento se refere: o salário de setembro pago    |
+| em 05/10 é de 09/2026.                                           |
+|                                                                  |
+|                                                  [ Continuar ]   |
++------------------------------------------------------------------+
+```
+
+Step 2, a payment still to pay:
+
+```
+| Etapa 2 de 2                                      [ X Cancelar ] |
+| A conta                                                          |
+|                                                                  |
+| Como foi pago                                                    |
+| (•) A pagar    ( ) Já foi pago                                   |
+| Vencimento                           Categoria                   |
+| [ 05/10/2026 ] [cal]                 [ Salários            v ]   |
+| Observações (opcional)                                           |
+| [                                                    ]           |
+|                                                                  |
+| (i) A conta a pagar será descrita como «Salário 09/2026» e vence|
+|     em 05/10/2026. Quem vê Contas a pagar vê este pagamento.     |
+|                                                                  |
+|        [ Voltar ] [ Registrar e adicionar outro ] [ Registrar pagamento ] |
+```
+
+With "Diária" chosen, step 1 gains the field between "Tipo" and "Mês de referência":
+
+```
+| Funcionário                          Tipo                        |
+| [ Antônio Lima            v ]        [ Diária              v ]   |
+| Sugerido: Antônio é diarista.                                    |
+| Dias pagos                           Mês de referência           |
+| [ − ]  4,5  [ + ] dias               [ 09/2026 ] [cal]           |
+| Dias inteiros ou meios dias.         O mês dos dias pagos.       |
+| Valor                                                            |
+| [ R$ 450,00      ]   R$ 100,00 por dia                           |
+```
+
+With "Já foi pago", "Vencimento" is replaced by "Pago com a conta" (`AccountSelect`) and "Data do pagamento" (`DateInput`), as in `input-purchase-form.md`. Phone (360 px): as 6.20: one column at 44 px, the `Progress` bar, a sticky bar with `Voltar` and `Continuar`; "Registrar e adicionar outro" is an `outline` button, full width, above the bar on the last step.
+
+## Components
+
+`PageHeader` with `Breadcrumb`, `StepForm` (`StepProgress`, `StepActions`), `FieldGroup`, `Field`, `PartnerCombobox`, `Select`, `DaysInput` (local to `features/finance`), `MonthInput` (7.5), `MoneyInput`, `RadioGroup`, `DateInput`, `AccountSelect`, `CategorySelect`, `Textarea`, `Alert`, `Spinner`, `Skeleton`.
+
+## Fields
+
+| Label | Type | Mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|---|
+| Funcionário | `PartnerCombobox` fixed to the type `employee`: it lists the people registered as Funcionário, a former employee too (a termination is paid after he leaves). Nothing found: "Nenhum funcionário encontrado." with, for a member with `employee:create`, the link "Cadastrar funcionário" | none | yes | empty; focus per 6.20 | "Escolha o funcionário." · from the API: `partner_not_employee` ("Esta pessoa não está cadastrada como funcionário.") | `employee_id` |
+| Tipo | `Select`: Salário, Diária, Adiantamento (vale), Hora extra, Férias, 13º salário, Rescisão, Prêmio, Outros, in this order. Nine fixed short options read faster in a list than through a search, so it is a `Select` and not a combobox. Under "Adiantamento (vale)": "Cada vale é um pagamento. O salário que você registrar depois é o que foi pago naquele dia: o sistema não desconta nada." | none | yes | Diária when the chosen employee is a diarista, Salário otherwise (the proposal is applied when the employee is chosen, only while the clerk has not touched the type, and says "Sugerido: {nome} é diarista." or nothing) | "Escolha o tipo." | `kind` (`salary`, `daily_wage`, `advance`, `overtime`, `vacation`, `thirteenth_salary`, `termination`, `bonus`, `other`) |
+| Dias pagos | `DaysInput` (local to `features/finance`): a number with a decimal comma and the stepper buttons "−" and "+" that move by half a day (44 px each on a phone); `inputMode="decimal"`; suffix "dias". Shown only for Diária | `0,0` (halves only) | when Diária | empty | "Informe os dias pagos." · "Use dias inteiros ou meios dias, como 4 ou 4,5." · "Use de 0,5 a 31 dias." · from the API: `invalid` on `days` ("Informe os dias pagos, em dias ou meios dias, só para Diária.") | `days` (a decimal string, `"4.5"`; omitted for any other type) |
+| Mês de referência | `MonthInput` (7.5): a masked text and a button that opens a grid of months; helper "O mês a que o pagamento se refere: o salário de setembro pago em 05/10 é de 09/2026." For a Diária: "O mês dos dias pagos. Dias de dois meses são dois pagamentos." | `00/0000` | yes | the current month | "Informe o mês." · "Mês inválido. Use mm/aaaa." | `reference_month` (`yyyy-MM`) |
+| Valor | `MoneyInput` (7.1). For a Diária, the line beside it, in text, shows the value of a day: "R$ 100,00 por dia" (amount divided by the days in integer math, rounded half up to the cent; display only: the API stores no rate) | `R$ 0,00` | yes | empty | "Informe um valor maior que zero." | `amount` (cents) |
+| Como foi pago | `RadioGroup`: "A pagar", "Já foi pago" | none | yes | A pagar | none | `due_on` or `paid_from` (one of them) |
+| Vencimento | `DateInput` | `dd/mm/aaaa` | when "A pagar" | today | "Informe o vencimento." · "Data inválida. Use dd/mm/aaaa." | `due_on` (`yyyy-MM-dd`) |
+| Pago com a conta | `AccountSelect` (6.12) | none | when "Já foi pago" | the only account, when there is one | "Escolha a conta." | `paid_from.account_id` |
+| Data do pagamento | `DateInput` | `dd/mm/aaaa` | when "Já foi pago" | today | "Informe a data do pagamento." · "Data inválida. Use dd/mm/aaaa." · from the API: a date before the account's opening | `paid_from.settled_on` |
+| Categoria | `CategorySelect` of despesas (6.12) | none | yes | the company's category named "Salários", when it has one; otherwise empty | "Escolha a categoria." · from the API: `category_kind_mismatch` + "Escolha uma categoria de despesa." | `category_id` |
+| Observações (opcional) | `Textarea`, 2 rows, counter "0/200" | none | no | empty | "Use no máximo 200 caracteres." | `notes` |
+
+The screen sends **either** `due_on` **or** `paid_from`, never both and never neither (the API answers 422 `invalid` on `due_on` otherwise; the radio makes it impossible). A payment to a **former employee** is allowed. An `Income` category is refused by the API (`category_kind_mismatch`).
+
+## Actions
+
+| Action | What it does | Call |
+|---|---|---|
+| Continuar (step 1) | checks the step | none |
+| Registrar pagamento (step 2 submit; Enter) | on 201: toast "Pagamento registrado.", goes to the payment's page | `POST /employee-payments` `{ employee_id, kind, reference_month, amount, days? (only for daily_wage), category_id, notes?, due_on }` or `{ …, paid_from: { account_id, settled_on } }` (`finance_employee_payment_register`) → 201 with the payment and its conta (`title_id`, `title_status`, `open_amount`) |
+| Registrar e adicionar outro | the same call, toast "Pagamento registrado.", keeps what the `another` rule says | `POST /employee-payments` |
+| Cancelar | back to `/financeiro/pagamentos-a-funcionarios`; a dirty form asks "Descartar as alterações?" (6.20) | none |
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Submitting | the button "Registrando…" with `Spinner`; the step disabled |
+| 422 `partner_not_employee` | under "Funcionário", back to step 1: the API's message, "Esta pessoa não está cadastrada como funcionário."; focus on it |
+| 422 `category_kind_mismatch` | under "Categoria": the API's message and "Escolha uma categoria de despesa." |
+| 422 `invalid` | the API's message under the field in `field`, back to its step; a field not in the form goes to an `Alert` at the top of step 2 |
+| 404 `not_found` (the employee, category, or account was removed) | `Alert` destructive at the top of step 2 with the API's message, and the pickers are refreshed (section 9: the API gives no `field`) |
+| 409 `conflict` | toast with the API's message; the pickers are refreshed |
+| 403 `forbidden` | `Alert` destructive at the top with the API's message |
+| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| A picker without permission | "Você não tem permissão para ver os parceiros." (or "as categorias", "as contas"); a required one keeps the button disabled, with an `Alert` info at the top |
+| No permission | `ForbiddenState` |
+| Success | the toast above |
+
+## Responsive
+
+6.20 on a phone. The month grid opens as a bottom `Sheet`, like the calendar. The type `Select` keeps a 44-px trigger and opens its list under the field.
+
+## Accessibility
+
+- 6.20 for the steps. The consequence line is `role="status"` and updates politely, at most once per second.
+- After "Registrar e adicionar outro" a polite status says "Pagamento registrado. Formulário limpo. Etapa 1 de 2." and focus follows 6.20.
+- The helper under "Mês de referência" and under the vale is tied to its field by `aria-describedby`.
+
+## Acceptance criteria covered
+
+| AC | Where |
+|---|---|
+| employee-pay AC-1 (Salário 09/2026, R$ 2.500,00, due 05/10/2026, in Salários: a payable described "Salário 09/2026") | the fields and the consequence line |
+| AC-2 (already paid from "Banco do Brasil" on 05/10/2026: the payable is settled in the same operation) | "Já foi pago" |
+| AC-2a (a "Diária" of 09/2026 for 4,5 days, R$ 450,00, already paid in cash on 12/09/2026: the conta «Diárias 09/2026 (4,5 dias)» is settled, R$ 100,00 per day; without days, with 4,3 days, or days on another type: `invalid` on `days`) | "Dias pagos", the value-of-a-day line, the consequence line, and the API's message under the field |
+| AC-3 (a partner without the type: `partner_not_employee`; a former employee can be paid) | the picker, the API's message under the field |
+| AC-4 (amount 0 or less, no type, no month: `invalid`; both or neither of `due_on` and "Já pago"; an Income category) | the validations and the states |
+| AC-8 (without `employee_payment:create` no recording) | the button and the route |
+
+## Open points
+
+- A payment is never edited: a wrong amount is fixed by canceling it and recording it again (`employee-payment.md`).
+- A "folha do mês" screen (one row per active employee, an amount each, one confirmation) would serve the day the team is paid better than six passes through this form. It is not in the spec and not designed; "Registrar e adicionar outro" is the answer for now.
+- **How the form knows a person is a diarista.** `finance` does not read `staff`, but the frontend can: after the employee is chosen, a small hook in `lib/` (not in `features/staff`, because a feature never imports another) asks `GET /employees?partner_id={id}&status=all` (needs `employee:read`) and takes the kind of the most recent record. Without that permission, or if the call fails, the proposal is "Salário" and nothing is said.
+- The default category is the company's "Salários"; the form does not create it. The `CategorySelect` offers "Cadastrar categoria" to a member who may.

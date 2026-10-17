@@ -13,6 +13,7 @@ import type { components } from "@/lib/api/schema";
 import {
   categoryReportKeys,
   fixationKeys,
+  purchaseWithholdingKeys,
   freightKeys,
   inputPurchaseKeys,
   purchaseKeys,
@@ -25,6 +26,8 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 
 export type Title = components["schemas"]["TitleData"];
 export type TitleDetail = components["schemas"]["TitleDetailData"];
+export type TitlePaymentAccount = components["schemas"]["TitlePaymentAccountData"];
+export type TitleWithPaymentAccount = TitleDetail & { partner_payment_account?: TitlePaymentAccount | null };
 export type TitlePage = components["schemas"]["TitleListBody"];
 export type Installment = components["schemas"]["InstallmentData"];
 export type RegisterTitleBody = components["schemas"]["RegisterTitleBody"];
@@ -35,7 +38,7 @@ export async function fetchTitles(params: TitleListParams, signal?: AbortSignal)
   return dataOf(await api.GET("/titles", { params: { query: params }, signal }));
 }
 
-export async function fetchTitle(id: string, signal?: AbortSignal): Promise<TitleDetail> {
+export async function fetchTitle(id: string, signal?: AbortSignal): Promise<TitleWithPaymentAccount> {
   return dataOf(await api.GET("/titles/{id}", { params: { path: { id } }, signal })).data;
 }
 
@@ -95,6 +98,7 @@ export function refreshTitleQueries(
       inputPurchaseKeys.all,
       freightKeys.all,
       fixationKeys.all,
+      purchaseWithholdingKeys.all,
     ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
   );
 }

@@ -12,6 +12,16 @@ describe("MSW server of the tests", () => {
     expect(await response.json()).toEqual({ data: { status: "ok" } });
   });
 
+  it("answers the producer's withheld taxes and the harvests with nothing by default", async () => {
+    const withholdings = await fetch(`${API_URL}/producer-withholdings/p1`);
+    expect(await withholdings.json()).toEqual({
+      data: { producer_id: "p1", producer_name: null, taxes: [] },
+    });
+
+    const harvests = await fetch(`${API_URL}/harvests?per_page=100`);
+    expect(await harvests.json()).toEqual({ data: [], meta: { page: 1, per_page: 100, total: 0 } });
+  });
+
   it("fails a request that has no handler instead of reaching the network", async () => {
     await expect(fetch(`${API_URL}/not-in-the-spec`)).rejects.toThrow();
   });

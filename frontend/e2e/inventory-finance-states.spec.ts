@@ -16,6 +16,7 @@ import {
   purchaseMovement,
   reply,
 } from "./inventory-finance-mock";
+import { chooseSaleAndReachTheBuyer } from "./inventory-steps";
 import { focusIndicatorProblems, waitForAnimations, wcagViolations } from "./support/axe";
 import { tabTo } from "./support/keyboard";
 import { API_URL, owner, type Handlers } from "./support/mock-api";
@@ -403,7 +404,7 @@ test.describe("Venda no registro de movimento, estados", () => {
       },
     });
 
-    await page.getByRole("radio", { name: "Venda" }).check();
+    await chooseSaleAndReachTheBuyer(page);
     const para = page.getByRole("group", { name: "Para" });
     await expect(para.locator('[data-slot="skeleton"]')).toBeVisible();
     await expect(para.getByText(/O financeiro cobra/)).toHaveCount(0);
@@ -416,14 +417,24 @@ test.describe("Venda no registro de movimento, estados", () => {
   });
 
   test("drops the skeleton and draws no line when the settings keep failing", async ({ page }) => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reads = 0;
     const calls = await openFinance(page, SALE_ROUTE, {
       ...dieselForm,
-      "GET /finance/settings": () => reply(errorBody("internal", "Erro inesperado."), 500),
+      "GET /finance/settings": async () => {
+        reads += 1;
+        if (reads === 1) await gate;
+        return reply(errorBody("internal", "Erro inesperado."), 500);
+      },
     });
 
-    await page.getByRole("radio", { name: "Venda" }).check();
+    await chooseSaleAndReachTheBuyer(page);
     const para = page.getByRole("group", { name: "Para" });
     await expect(para.locator('[data-slot="skeleton"]')).toBeVisible();
+    release();
     await expect(para.locator('[data-slot="skeleton"]')).toHaveCount(0, { timeout: 15_000 });
 
     expect(calls.filter((call) => call === "GET /finance/settings")).toHaveLength(3);
@@ -437,7 +448,7 @@ test.describe("Venda no registro de movimento, estados", () => {
     await openFinance(page, SALE_ROUTE, dieselForm);
     await page.route(`${API_URL}/finance/settings`, (route) => route.abort("failed"));
 
-    await page.getByRole("radio", { name: "Venda" }).check();
+    await chooseSaleAndReachTheBuyer(page);
     const para = page.getByRole("group", { name: "Para" });
     await expect(para.locator('[data-slot="skeleton"]')).toHaveCount(0, { timeout: 15_000 });
 
@@ -457,10 +468,7 @@ test.describe("Venda no registro de movimento, estados", () => {
       },
     });
 
-    await page.getByRole("radio", { name: "Venda" }).check();
-    await page.getByRole("combobox", { name: "Produto", exact: true }).click();
-    await page.getByRole("option", { name: /^Diesel S10/ }).click();
-    await page.getByRole("textbox", { name: "Quantidade" }).fill("50");
+    await chooseSaleAndReachTheBuyer(page);
     const para = page.getByRole("group", { name: "Para" });
     await expect(para.getByText(/O financeiro cobra/)).toContainText(PRICE);
     await para.getByRole("combobox", { name: "Dono" }).click();
@@ -497,10 +505,7 @@ test.describe("Venda no registro de movimento, o acréscimo que mudou", () => {
     };
     await openFinance(page, SALE_ROUTE, handlers);
 
-    await page.getByRole("radio", { name: "Venda" }).check();
-    await page.getByRole("combobox", { name: "Produto", exact: true }).click();
-    await page.getByRole("option", { name: /^Diesel S10/ }).click();
-    await page.getByRole("textbox", { name: "Quantidade" }).fill("50");
+    await chooseSaleAndReachTheBuyer(page);
     await expect(page.getByText(/O financeiro cobra/)).toContainText("mais R$ 10,00 por saca");
     const link = page.getByRole("link", { name: "Ver as configurações (abre em outra aba)" });
     await expect(link).toHaveAttribute("target", "_blank");
@@ -517,10 +522,13 @@ test.describe("Venda no registro de movimento, o acréscimo que mudou", () => {
     await page.bringToFront();
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
 
-    await expect(page).toHaveURL(/\/estoque\/movimentos\/novo\?tipo=transfer$/);
+    await expect(page).toHaveURL(/\/estoque\/movimentos\/novo\?tipo=transfer&etapa=3$/);
     await expect(page.getByText(/O financeiro cobra/)).toContainText("mais R$ 15,00 por saca");
-    await expect(page.getByRole("radio", { name: "Venda" })).toBeChecked();
+    await page.getByRole("button", { name: "Voltar" }).click();
+    await expect(page.getByRole("heading", { level: 2, name: "Produto e quantidade" })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Quantidade" })).toHaveValue("50");
+    await page.getByRole("button", { name: "Voltar" }).click();
+    await expect(page.getByRole("radio", { name: "Venda" })).toBeChecked();
   });
 });
 
@@ -531,6 +539,20 @@ test.describe("Venda no registro de movimento, só com o teclado", () => {
     await tabTo(page, page.getByRole("radio", { name: "Correção de dono ou safra" }));
     await page.keyboard.press("ArrowRight", { delay: 60 });
     await expect(page.getByRole("radio", { name: "Venda" })).toBeChecked();
+    await tabTo(page, page.getByRole("button", { name: "Continuar" }));
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 2, name: "Produto e quantidade" })).toBeVisible();
+
+    await expect(page.getByRole("combobox", { name: "Produto", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("combobox", { name: "Buscar produto" })).toBeFocused();
+    await page.keyboard.type("Diesel");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await tabTo(page, page.getByRole("textbox", { name: "Quantidade" }));
+    await page.keyboard.type("50");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 2, name: "Para onde" })).toBeVisible();
 
     const para = page.getByRole("group", { name: "Para" });
     const buyer = para.getByRole("combobox", { name: "Dono" });
@@ -553,7 +575,7 @@ test.describe("Venda no registro de movimento, só com o teclado", () => {
     const settingsTab = await opened;
     await settingsTab.waitForURL(/\/financeiro\/configuracoes$/);
     await settingsTab.close();
-    await expect(page).toHaveURL(/\/estoque\/movimentos\/novo\?tipo=transfer$/);
-    await expect(page.getByRole("radio", { name: "Venda" })).toBeChecked();
+    await expect(page).toHaveURL(/\/estoque\/movimentos\/novo\?tipo=transfer&etapa=3$/);
+    await expect(page.getByRole("heading", { level: 2, name: "Para onde" })).toBeVisible();
   });
 });

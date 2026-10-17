@@ -1156,6 +1156,38 @@ export interface paths {
         patch: operations["party_partner_update"];
         trace?: never;
     };
+    "/partners/{id}/payment-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["party_partner_payment_account_list"];
+        put?: never;
+        post: operations["party_partner_payment_account_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/partners/{id}/payment-accounts/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["party_partner_payment_account_get"];
+        put?: never;
+        post?: never;
+        delete: operations["party_partner_payment_account_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["party_partner_payment_account_update"];
+        trace?: never;
+    };
     "/partners/{id}/purge": {
         parameters: {
             query?: never;
@@ -1186,6 +1218,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/producer-withholdings/{producer_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_producer_withholding_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["finance_producer_withholding_update"];
         trace?: never;
     };
     "/product-aliases": {
@@ -1294,6 +1342,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["inventory_product_purge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-withholdings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_purchase_withholding_list"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1794,6 +1858,38 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/withholding-taxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_withholding_tax_list"];
+        put?: never;
+        post: operations["finance_withholding_tax_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/withholding-taxes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_withholding_tax_get"];
+        put?: never;
+        post?: never;
+        delete: operations["finance_withholding_tax_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["finance_withholding_tax_update"];
         trace?: never;
     };
 }
@@ -2924,6 +3020,26 @@ export interface components {
             /** @example 17010-000 */
             zip: string;
         };
+        PartnerBankAccountData: {
+            /** @example 001 */
+            bank_code: string;
+            /** @example 1234-5 */
+            branch: string;
+            kind: components["schemas"]["PartnerBankAccountKind"];
+            /** @example 12345-6 */
+            number: string;
+        };
+        PartnerBankAccountInput: {
+            /** @example 001 */
+            bank_code?: string | null;
+            /** @example 1234-5 */
+            branch?: string | null;
+            kind?: components["schemas"]["PartnerBankAccountKind"] | null;
+            /** @example 12345-6 */
+            number?: string | null;
+        };
+        /** @enum {string} */
+        PartnerBankAccountKind: "checking" | "savings";
         PartnerBody: {
             data: components["schemas"]["PartnerData"];
         };
@@ -2947,6 +3063,20 @@ export interface components {
             data: components["schemas"]["PartnerData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        /** @enum {string} */
+        PartnerPaymentMethod: "pix" | "bank_account" | "boleto" | "check" | "cash";
+        PartnerPixData: {
+            /** @example 52998224725 */
+            key: string;
+            key_type: components["schemas"]["PartnerPixKeyType"];
+        };
+        PartnerPixInput: {
+            /** @example 529.982.247-25 */
+            key?: string | null;
+            key_type?: components["schemas"]["PartnerPixKeyType"] | null;
+        };
+        /** @enum {string} */
+        PartnerPixKeyType: "document" | "phone" | "email" | "random";
         PartnerTaxProfileBody: {
             data: components["schemas"]["PartnerTaxProfileData"];
         };
@@ -2975,7 +3105,41 @@ export interface components {
             meta: components["schemas"]["PageMeta"];
         };
         /** @enum {string} */
-        PartnerType: "customer" | "producer" | "carrier" | "grain_merchant" | "driver";
+        PartnerType: "customer" | "producer" | "carrier" | "grain_merchant" | "driver" | "broker";
+        PaymentAccountBody: {
+            data: components["schemas"]["PaymentAccountData"];
+        };
+        PaymentAccountData: {
+            bank_account: components["schemas"]["PartnerBankAccountData"] | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+            holder: components["schemas"]["PaymentAccountHolderData"] | null;
+            /** Format: uuid */
+            id: string;
+            method: components["schemas"]["PartnerPaymentMethod"];
+            notes: string | null;
+            /** Format: uuid */
+            partner_id: string;
+            pix: components["schemas"]["PartnerPixData"] | null;
+            primary: boolean;
+        };
+        PaymentAccountHolderData: {
+            /** @example 11144477735 */
+            document: string;
+            name: string;
+        };
+        PaymentAccountHolderInput: {
+            /** @example 111.444.777-35 */
+            document?: string | null;
+            /** @example Maria da Silva */
+            name?: string | null;
+        };
+        PaymentAccountListBody: {
+            data: components["schemas"]["PaymentAccountData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
         PermissionsBody: {
             /**
              * @example [
@@ -2984,6 +3148,35 @@ export interface components {
              *     ]
              */
             data: string[];
+        };
+        ProducerWithholdingSettingBody: {
+            /** Format: uuid */
+            tax_id: string;
+            /** @example false */
+            withheld: boolean | null;
+        };
+        ProducerWithholdingTaxData: {
+            active: boolean;
+            /** @example Funrural */
+            name: string;
+            /** @example 1.63 */
+            rate: string;
+            /** @example false */
+            setting: boolean | null;
+            /** Format: uuid */
+            tax_id: string;
+            withheld: boolean;
+            withheld_by_default: boolean;
+        };
+        ProducerWithholdingsBody: {
+            data: components["schemas"]["ProducerWithholdingsData"];
+        };
+        ProducerWithholdingsData: {
+            /** Format: uuid */
+            producer_id: string;
+            /** @example João da Silva */
+            producer_name: string | null;
+            taxes: components["schemas"]["ProducerWithholdingTaxData"][];
         };
         ProductAliasBody: {
             data: components["schemas"]["ProductAliasData"];
@@ -3091,6 +3284,11 @@ export interface components {
         PurchaseData: components["schemas"]["ContractSummaryData"] & components["schemas"]["TitleSummaryData"] & {
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: int64
+             * @example 3000000
+             */
+            gross_value: number | null;
             /** Format: uuid */
             harvest_id: string | null;
             /** @example Soja 2025/26 */
@@ -3098,6 +3296,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             items: components["schemas"]["PurchaseItemData"][];
+            /**
+             * Format: int64
+             * @example 2951100
+             */
+            net_value: number | null;
             /** Format: uuid */
             producer_id: string;
             /** @example João da Silva */
@@ -3119,6 +3322,12 @@ export interface components {
             stock_movement_id: string | null;
             /** Format: int64 */
             value: number | null;
+            /**
+             * Format: int64
+             * @example 48900
+             */
+            withheld_value: number | null;
+            withholdings: components["schemas"]["PurchaseWithholdingData"][];
         };
         PurchaseItemData: {
             /** Format: int64 */
@@ -3137,6 +3346,21 @@ export interface components {
         PurchaseListBody: {
             data: components["schemas"]["PurchaseData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        PurchaseWithholdingData: {
+            /**
+             * Format: int64
+             * @example 48900
+             */
+            amount: number | null;
+            /** @example Funrural */
+            name: string;
+            /** @example 1.63 */
+            rate: string;
+            /** @example withheld */
+            status: string;
+            /** Format: uuid */
+            tax_id: string;
         };
         RegisterAccountBody: {
             bank?: components["schemas"]["BankBody"] | null;
@@ -3358,6 +3582,15 @@ export interface components {
             state_registration?: string | null;
             types: components["schemas"]["PartnerType"][];
         };
+        RegisterPaymentAccountBody: {
+            bank_account?: components["schemas"]["PartnerBankAccountInput"] | null;
+            holder?: components["schemas"]["PaymentAccountHolderInput"] | null;
+            method: components["schemas"]["PartnerPaymentMethod"];
+            /** @example o boleto chega por e-mail */
+            notes?: string | null;
+            pix?: components["schemas"]["PartnerPixInput"] | null;
+            primary?: boolean | null;
+        };
         RegisterProductBody: {
             /** @example fuel */
             category: string;
@@ -3388,6 +3621,7 @@ export interface components {
              */
             quantity: number;
             spot_price?: components["schemas"]["SpotPriceBody"] | null;
+            withholding_tax_ids?: string[] | null;
         };
         RegisterScaleBody: {
             /** @example Balança da matriz */
@@ -3533,6 +3767,21 @@ export interface components {
             name: string;
             /** @example (14) 99999-9999 */
             phone: string;
+        };
+        RegisterWithholdingTaxBody: {
+            active: boolean;
+            /**
+             * Format: int32
+             * @example 20
+             */
+            due_day: number;
+            /** @example Funrural */
+            name: string;
+            /** Format: uuid */
+            payee_id: string;
+            /** @example 1.63 */
+            rate: string;
+            withheld_by_default: boolean;
         };
         RemovedContractLinkBody: {
             data: components["schemas"]["RemovedContractLinkData"];
@@ -4135,6 +4384,37 @@ export interface components {
             total: number;
             totals: components["schemas"]["TitleTotalsData"];
         };
+        TitlePaymentAccountBankData: {
+            /** @example 001 */
+            bank_code: string;
+            /** @example 1234-5 */
+            branch: string;
+            /** @example checking */
+            kind: string;
+            /** @example 12345-6 */
+            number: string;
+        };
+        TitlePaymentAccountData: {
+            bank_account: components["schemas"]["TitlePaymentAccountBankData"] | null;
+            holder: components["schemas"]["TitlePaymentAccountHolderData"] | null;
+            /** @example pix */
+            method: string;
+            /** @example o boleto chega por e-mail */
+            notes: string | null;
+            pix: components["schemas"]["TitlePaymentAccountPixData"] | null;
+        };
+        TitlePaymentAccountHolderData: {
+            /** @example 11144477735 */
+            document: string;
+            /** @example Maria da Silva */
+            name: string;
+        };
+        TitlePaymentAccountPixData: {
+            /** @example 52998224725 */
+            key: string;
+            /** @example document */
+            key_type: string;
+        };
         TitleSummaryData: {
             /** Format: int64 */
             title_amount: number | null;
@@ -4160,6 +4440,12 @@ export interface components {
              * @example 1000000
              */
             overdue_amount: number;
+        };
+        TitleWithPaymentAccountBody: {
+            data: components["schemas"]["TitleWithPaymentAccountData"];
+        };
+        TitleWithPaymentAccountData: components["schemas"]["TitleDetailData"] & {
+            partner_payment_account: components["schemas"]["TitlePaymentAccountData"] | null;
         };
         TransactionBody: {
             data: components["schemas"]["TransactionData"];
@@ -4335,6 +4621,17 @@ export interface components {
             /** Format: uuid */
             profile_id: string | null;
         };
+        UpdatePaymentAccountBody: {
+            bank_account?: components["schemas"]["PartnerBankAccountInput"] | null;
+            holder?: components["schemas"]["PaymentAccountHolderInput"] | null;
+            method?: components["schemas"]["PartnerPaymentMethod"] | null;
+            notes?: string | null;
+            pix?: components["schemas"]["PartnerPixInput"] | null;
+            primary?: boolean | null;
+        };
+        UpdateProducerWithholdingsBody: {
+            taxes: components["schemas"]["ProducerWithholdingSettingBody"][];
+        };
         UpdateProductAliasBody: {
             /** Format: uuid */
             product_id?: string | null;
@@ -4371,7 +4668,9 @@ export interface components {
         };
         UpdatePurchaseBody: {
             contract?: components["schemas"]["ContractPriceBody"] | null;
+            installments?: components["schemas"]["InstallmentBody"][] | null;
             spot_price?: components["schemas"]["SpotPriceBody"] | null;
+            withholding_tax_ids?: string[] | null;
         };
         UpdateSaleBody: {
             /** Format: uuid */
@@ -4460,6 +4759,17 @@ export interface components {
              */
             fee_per_sack?: number | null;
         };
+        UpdateWithholdingTaxBody: {
+            active?: boolean | null;
+            /** Format: int32 */
+            due_day?: number | null;
+            name?: string | null;
+            /** Format: uuid */
+            payee_id?: string | null;
+            /** @example 1.50 */
+            rate?: string | null;
+            withheld_by_default?: boolean | null;
+        };
         UserBody: {
             data: components["schemas"]["UserData"];
         };
@@ -4522,6 +4832,101 @@ export interface components {
         };
         WithdrawalListBody: {
             data: components["schemas"]["WithdrawalData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        WithheldAmountData: {
+            /**
+             * Format: int64
+             * @example 48900
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @example 3000000
+             */
+            gross_value: number;
+            /** Format: uuid */
+            producer_id: string;
+            /** @example João da Silva */
+            producer_name: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Soja */
+            product_name: string | null;
+            /** Format: uuid */
+            purchase_id: string;
+            /** Format: date */
+            purchased_on: string;
+            /** @example 1.63 */
+            rate: string;
+            /** @example withheld */
+            status: string;
+            /** Format: uuid */
+            tax_id: string;
+            /** @example Funrural */
+            tax_name: string;
+            /** Format: uuid */
+            title_id: string | null;
+            /** @example open */
+            title_status: string | null;
+        };
+        WithheldAmountListBody: {
+            data: components["schemas"]["WithheldAmountData"][];
+            meta: components["schemas"]["WithheldAmountListMeta"];
+        };
+        WithheldAmountListMeta: {
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            per_page: number;
+            /** Format: int64 */
+            total: number;
+            totals: components["schemas"]["WithheldTotalData"][];
+        };
+        WithheldTotalData: {
+            /**
+             * Format: int64
+             * @example 93900
+             */
+            amount: number;
+            /** @example Funrural */
+            name: string;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            reverted: number;
+            /** Format: uuid */
+            tax_id: string;
+        };
+        WithholdingTaxBody: {
+            data: components["schemas"]["WithholdingTaxData"];
+        };
+        WithholdingTaxData: {
+            active: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+            /**
+             * Format: int32
+             * @example 20
+             */
+            due_day: number;
+            /** Format: uuid */
+            id: string;
+            /** @example Funrural */
+            name: string;
+            /** Format: uuid */
+            payee_id: string;
+            /** @example Receita Federal */
+            payee_name: string | null;
+            /** @example 1.63 */
+            rate: string;
+            withheld_by_default: boolean;
+        };
+        WithholdingTaxListBody: {
+            data: components["schemas"]["WithholdingTaxData"][];
             meta: components["schemas"]["PageMeta"];
         };
     };
@@ -14493,6 +14898,450 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    party_partner_payment_account_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The partner's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The partner's accounts not removed, the primary first, then by creation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccountListBody"];
+                };
+            };
+            /** @description Malformed id or query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `partner_payment_account:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner in the company, or he was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_partner_payment_account_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The partner's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The method's fields come in the object named after it (`pix` or `bank_account`), absent for `boleto`, `check`, and `cash`. The partner's first account is his primary; `primary: true` makes this one the primary instead */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterPaymentAccountBody"];
+            };
+        };
+        responses: {
+            /** @description The account */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccountBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `partner_payment_account:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner in the company, or he was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The partner already has this PIX key, this bank account, or an account of this method (`payment_account_exists`), or his accounts were changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`: `method`, `pix_key_type`, `pix_key`, `bank_code`, `branch`, `number`, `account_kind`, `holder`, `notes`, or `primary`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_partner_payment_account_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The partner's id */
+                id: string;
+                /** @description The account's id */
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccountBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `partner_payment_account:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner in the company, he was removed, or no such account of his (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_partner_payment_account_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The partner's id */
+                id: string;
+                /** @description The account's id */
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account, removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccountBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `partner_payment_account:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner in the company, he was removed, or no such account of his (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description His accounts were changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It is the primary and the partner has other accounts (`primary_payment_account`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_partner_payment_account_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The partner's id */
+                id: string;
+                /** @description The account's id */
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Only the fields that change, and only the object of the account's own method; `method`, or another method's object, is `invalid` on `method`. `null` in `holder` or `notes` clears it; `primary: true` makes it the primary */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePaymentAccountBody"];
+            };
+        };
+        responses: {
+            /** @description The account with the changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccountBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `partner_payment_account:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner in the company, he was removed, or no such account of his (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The partner already has this PIX key or this bank account (`payment_account_exists`), or his accounts were changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`: `method`, `pix_key_type`, `pix_key`, `bank_code`, `branch`, `number`, `account_kind`, `holder`, `notes`, or `primary`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     party_partner_purge: {
         parameters: {
             query?: never;
@@ -14603,6 +15452,173 @@ export interface operations {
             };
             /** @description The caller is not a user (`forbidden`) */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_producer_withholding_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The producer's id (a partner of the company) */
+                producer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Each tax not removed, by name: the producer's `setting` (`true`, `false`, or `null` when he has none) and whether it is `withheld` for him (an active tax, by his setting or, without one, by `withheld_by_default`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProducerWithholdingsBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `withholding_tax:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_producer_withholding_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The producer's id (a partner of the company) */
+                producer_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The producer's setting for each tax given: `withheld` `true` or `false` (e.g., `false` for the Funrural of a producer who contributes on his payroll), or `null` to go back to the tax's default; the taxes left out keep theirs */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProducerWithholdingsBody"];
+            };
+        };
+        responses: {
+            /** @description Each tax not removed with the producer's setting, as `finance_producer_withholding_get` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProducerWithholdingsBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `withholding_tax:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner, or a tax not in the company or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A tax was removed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A tax given twice (`invalid`, with `field` `taxes`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15637,6 +16653,88 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_purchase_withholding_list: {
+        parameters: {
+            query: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                /** @example 2026-03-01 */
+                from: string;
+                /** @example 2026-03-31 */
+                to: string;
+                tax_id?: string;
+                producer_id?: string;
+                /** @example reverted */
+                status?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled after its month was paid with it) of the priced purchases with `purchased_on` in the period (both dates required), latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id` and `title_status`, null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WithheldAmountListBody"];
+                };
+            };
+            /** @description Malformed query or a missing date (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `purchase:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page or period, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is "Situação inválida.") */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_purchase_list: {
         parameters: {
             query?: {
@@ -15731,14 +16829,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the lousa entry in effect at the end of `purchased_on`, or another entry in effect at some moment of that date, plus the typed premium), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the lousa plus the contract's premium for one a fixar), or neither, to be priced later. `installments` only with a price, adding up to its value */
+        /** @description A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the lousa entry in effect at the end of `purchased_on`, or another entry in effect at some moment of that date, plus the typed premium), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the lousa plus the contract's premium for one a fixar), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. `installments` only with a price, adding up to its net value (the value minus the taxes withheld) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterPurchaseBody"];
             };
         };
         responses: {
-            /** @description The purchase; once priced, its payable is generated. `inventory` then moves the grain (`stock_movement_id` is set) or refuses it (the purchase is canceled, with `rejection_code`) */
+            /** @description The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set) or refuses it (the purchase is canceled, with `rejection_code`) */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -15774,7 +16872,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The producer, the product, the harvest, the contract, or the lousa entry doesn't exist in the company (`not_found`) */
+            /** @description The producer, the product, the harvest, the contract, the lousa entry, or a withholding tax doesn't exist in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -15783,7 +16881,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The contract changed at the same time (`conflict`) */
+            /** @description The contract, or a month's withheld-tax payable, changed at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15792,7 +16890,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The producer doesn't have the quantity of that harvest (`insufficient_stock`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), installments that don't add up (`installments_total_mismatch`), or invalid data (`invalid`, with `field`) */
+            /** @description The producer doesn't have the quantity of that harvest (`insufficient_stock`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -15898,14 +16996,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`; any other field answers 400 */
+        /** @description Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `installments` only with `withholding_tax_ids`. Any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdatePurchaseBody"];
             };
         };
         responses: {
-            /** @description The purchase; once priced, its payable is generated */
+            /** @description The purchase; once priced, its payable is generated or revalued, and each month's withheld-tax payable grows or shrinks by the difference */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15941,7 +17039,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such purchase, contract, or lousa entry in the company (`not_found`) */
+            /** @description No such purchase, contract, lousa entry, or withholding tax in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -15950,7 +17048,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description It, or the contract, changed at the same time (`conflict`) */
+            /** @description It, the contract, its payable, or a month's withheld-tax payable changed at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15959,7 +17057,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not pending (`purchase_not_pending`), or the price rules of `finance_purchase_register` */
+            /** @description Not pending for a price, or canceled or reverted (`purchase_not_pending`), a payable with settlements (`title_has_settlements`), a change that would lower a month's withheld-tax payable below what was paid on it (`withholding_month_settled`), installments that don't add up to the new net value (`installments_total_mismatch`), the tax rules of `finance_purchase_register`, or the price rules of `finance_purchase_register` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -19137,13 +20235,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The title, with its installments and its settlements not removed */
+            /** @description The title, with its installments and its settlements not removed, and `partner_payment_account`: on a payable, the partner's primary payment account, `null` when he has none or when the caller lacks `partner_payment_account:read`; always `null` on a receivable */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TitleBody"];
+                    "application/json": components["schemas"]["TitleWithPaymentAccountBody"];
                 };
             };
             /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
@@ -20214,6 +21312,430 @@ export interface operations {
                 };
             };
             /** @description Its receivable has settlements (`title_has_settlements`), or it was already canceled or undone (`withdrawal_undone`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_withholding_tax_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                active?: boolean;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's taxes not removed, by `name`, then `id` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WithholdingTaxListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `withholding_tax:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_withholding_tax_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A tax the company withholds from its grain purchases: `rate` is a decimal string with up to 2 places, above 0 and up to 100 (`"1.63"`); `payee_id` is the partner it is paid to (e.g., the Receita Federal); `due_day` (1 to 31) is the day of the next month the month's payable is due */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterWithholdingTaxBody"];
+            };
+        };
+        responses: {
+            /** @description The tax */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WithholdingTaxBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `withholding_tax:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The payee doesn't exist in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another tax has this name (`withholding_tax_name_in_use`), or one was registered with it at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, or `due_day`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_withholding_tax_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The tax's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tax */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WithholdingTaxBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `withholding_tax:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such tax in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_withholding_tax_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The tax's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tax, removed (with `payee_name` null), and the producers' settings for it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WithholdingTaxBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `withholding_tax:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such tax in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A purchase withheld it at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Some purchase withheld it: deactivate it instead (`withholding_tax_in_use`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_withholding_tax_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The tax's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWithholdingTaxBody"];
+            };
+        };
+        responses: {
+            /** @description The tax */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WithholdingTaxBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `withholding_tax:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such tax in the company, it was removed, or the new payee doesn't exist (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another tax has this name (`withholding_tax_name_in_use`), or it changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, or `due_day`) */
             422: {
                 headers: {
                     [name: string]: unknown;

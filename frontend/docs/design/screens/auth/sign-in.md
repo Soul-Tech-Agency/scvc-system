@@ -63,8 +63,8 @@ The same at 360 px: no card border, content at the top, 16 px padding, `lg` butt
 
 - `autocomplete="username"`. The placeholder is "nome@empresa.com.br ou (14) 99999-9999".
 - **Keyboard:** the field always opens the e-mail keyboard on a phone (`inputMode="email"`); it does not switch to the phone keypad when the person starts typing a number (7.8). The digits are on that keyboard, one tap away.
-- The helper under the field changes with what is typed: "O código será enviado por e-mail." (the text has "@") or "O código será enviado por WhatsApp." (the text is only phone characters). Empty: "Enviamos um código de acesso. Não precisa de senha." Letters with no "@" yet: **no helper**, because the field does not know yet whether it is an e-mail or a phone (7.8); the neutral line comes back only when the field is empty.
-- The text never says whether the contact has an account.
+- The helper under the field changes with what is typed: "O código será enviado por e-mail." (the text has "@") or "O código será enviado por WhatsApp." (the text is only phone characters). Empty: "Enviamos um código de acesso, sem senha. Se você não tem e-mail, digite só o celular." (a person without e-mail logs in with the celular alone, and the code goes by WhatsApp: `accounts-without-email.md`, AC-4). Letters with no "@" yet: **no helper**, because the field does not know yet whether it is an e-mail or a phone (7.8); the neutral line comes back only when the field is empty.
+- The text never says whether the contact has an account. A person without e-mail who types an e-mail by mistake gets the same 202 as always and nothing is sent (AC-4); `/confirmar` then gives him the way back (the line "Cadastrou só com o celular?" in `confirm.md`).
 
 ## Actions
 
@@ -104,7 +104,7 @@ The page is rendered by the server; there is no skeleton. The only wait is the s
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived from auth: the answer to `POST /auth/codes` is always 202 with the same body, so the screen reveals nothing about who has an account; the rate limit of 20 requests per minute on `/auth/*` is shown as received.
+From `docs/product/features/accounts-without-email.md`: **AC-4** (José, an account without e-mail, types his phone and the code goes by WhatsApp; an e-mail nobody has answers the same 202 and sends nothing): the field already takes a celular (the neutral helper now says it), and the answer is the same either way. Derived from auth: the answer to `POST /auth/codes` is always 202 with the same body, so the screen reveals nothing about who has an account; the rate limit of 20 requests per minute on `/auth/*` is shown as received.
 
 ## Open points
 

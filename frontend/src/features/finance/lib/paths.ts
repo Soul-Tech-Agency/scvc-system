@@ -136,6 +136,36 @@ export function newPurchasePath(
   return text ? `${COMMERCIAL_PATHS.newPurchase}?${text}` : COMMERCIAL_PATHS.newPurchase;
 }
 
+export function purchaseWithholdingsEditPath(id: string): string {
+  return `${purchasePath(id)}/impostos`;
+}
+
+export const WITHHOLDING_PATHS = {
+  list: "/financeiro/impostos-retidos",
+  taxes: "/financeiro/impostos-retidos/impostos",
+  newTax: "/financeiro/impostos-retidos/impostos/novo",
+} as const;
+
+export function withholdingTaxPath(id: string): string {
+  return `${WITHHOLDING_PATHS.taxes}/${id}`;
+}
+
+export function taxWithholdingsPath(taxId: string): string {
+  return `${WITHHOLDING_PATHS.list}?imposto=${taxId}`;
+}
+
+export function periodWithholdingsPath(from: string, to: string): string {
+  return `${WITHHOLDING_PATHS.list}?periodo=personalizado&de=${from}&ate=${to}`;
+}
+
+export function partnerPaymentAccountsPath(partnerId: string): string {
+  return `${partnerPath(partnerId)}/contas-para-pagamento`;
+}
+
+export function newPartnerPaymentAccountPath(partnerId: string): string {
+  return `${partnerPaymentAccountsPath(partnerId)}/nova`;
+}
+
 export function movementPath(id: string): string {
   return `/estoque/movimentos/${id}`;
 }

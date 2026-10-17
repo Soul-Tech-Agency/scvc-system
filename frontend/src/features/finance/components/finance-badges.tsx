@@ -9,6 +9,7 @@ import {
   CircleDot,
   CircleDotDashed,
   CircleHelp,
+  CircleSlash,
   Clock,
   Coins,
   HandCoins,
@@ -183,6 +184,38 @@ export function commercialStatusLabel(status: string, record: "purchase" | "sale
   if (status === "canceled") return record === "withdrawal" ? "Não cobrada" : "Cancelada";
   if (status === "reverted") return "Desfeita";
   return status;
+}
+
+export const WITHHOLDING_STATUS_LABELS = {
+  withheld: "Retido",
+  canceled: "Cancelado",
+  reverted: "Revertido",
+};
+
+export function WithholdingStatusBadge({ status, title }: { status: string; title?: string }) {
+  if (status === "reverted") {
+    return <StatusBadge variant="secondary" icon={Undo2} label={WITHHOLDING_STATUS_LABELS.reverted} title={title} />;
+  }
+  if (status === "canceled") {
+    return <StatusBadge variant="outline" icon={Ban} label={WITHHOLDING_STATUS_LABELS.canceled} title={title} />;
+  }
+  return <StatusBadge variant="success" icon={CircleCheck} label={WITHHOLDING_STATUS_LABELS.withheld} />;
+}
+
+export function WithholdingDefaultBadge({ withheld }: { withheld: boolean }) {
+  return withheld ? (
+    <StatusBadge variant="outline" icon={CircleCheck} label="Retido" />
+  ) : (
+    <StatusBadge variant="outline" icon={CircleSlash} label="Não retido" />
+  );
+}
+
+export function TaxActiveBadge({ active }: { active: boolean }) {
+  return active ? (
+    <StatusBadge variant="success" icon={CircleCheck} label="Ativo" />
+  ) : (
+    <StatusBadge variant="secondary" icon={CircleSlash} label="Inativo" />
+  );
 }
 
 export function CommercialStatusBadge({

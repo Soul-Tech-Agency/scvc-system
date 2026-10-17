@@ -60,7 +60,13 @@ test.describe("Registrar movimento with the keyboard only", () => {
     await expect(page.getByRole("radio", { name: "Saída" })).toBeFocused();
     await expect(page.getByText("Campos de saída mostrados")).toBeAttached();
 
-    await tabTo(page, page.getByRole("combobox", { name: "Produto", exact: true }));
+    await tabTo(page, page.getByRole("button", { name: "Continuar" }));
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 2, name: "Produto e quantidade" })).toBeVisible();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Etapa 2 de 2: Produto e quantidade" }),
+    ).toBeAttached();
+    await expect(page.getByRole("combobox", { name: "Produto", exact: true })).toBeFocused();
     await page.keyboard.press("Enter");
     const search = page.getByRole("combobox", { name: "Buscar produto" });
     await expect(search).toBeFocused();
@@ -116,7 +122,6 @@ test.describe("Registrar movimento with the keyboard only", () => {
   test("announces the cleared form and puts the focus on Produto after Registrar e adicionar outro", async ({
     page,
   }) => {
-    test.skip((page.viewportSize()?.width ?? 1280) < 768, "the button sits in the header on a phone");
     await open(page, "/estoque/movimentos/novo?tipo=exit&produto=d1", {
       "POST /movements": () => ({ status: 201, body: { data: aMovement() } }),
     });
@@ -124,9 +129,34 @@ test.describe("Registrar movimento with the keyboard only", () => {
     await page.getByRole("textbox", { name: "Quantidade" }).fill("1");
     await page.getByRole("button", { name: "Registrar e adicionar outro" }).click();
 
-    await expect(page.getByRole("status").filter({ hasText: "Saída registrada. Formulário limpo." })).toBeAttached();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Saída registrada. Formulário limpo. Etapa 2 de 2." }),
+    ).toBeAttached();
     await expect(page.getByRole("combobox", { name: "Produto", exact: true })).toBeFocused();
-    await expect(page.getByRole("radio", { name: "Saída" })).toBeChecked();
+    await expect(page.getByRole("button", { name: "Registrar saída" })).toBeVisible();
+  });
+
+  test("walks a transfer with Enter and Voltar, ending on the button that registers it", async ({ page }) => {
+    await open(page, "/estoque/movimentos/novo?tipo=transfer&produto=d1");
+
+    await tabTo(page, page.getByRole("radio", { name: "Correção de dono ou safra" }));
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("radio", { name: "Correção de dono ou safra" })).toBeChecked();
+    await tabTo(page, page.getByRole("button", { name: "Continuar" }));
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 2, name: "Produto e quantidade" })).toBeVisible();
+
+    await tabTo(page, page.getByRole("textbox", { name: "Quantidade" }));
+    await page.keyboard.type("10");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 2, name: "Para onde" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Dono" })).toBeFocused();
+
+    await tabTo(page, page.getByRole("button", { name: "Voltar" }));
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 2, name: "Produto e quantidade" })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Quantidade" })).toHaveValue("10");
+    expect(await wcagViolations(page)).toEqual([]);
   });
 });
 

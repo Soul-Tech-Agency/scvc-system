@@ -1,0 +1,182 @@
+# Escolher a loja e marcar a compra
+
+**Route:** none (a dialog opened from the quotes table of the request's page, `purchase-request.md`, from its status block, and, for the purchase without a quote, from the list's row menu, `purchase-requests.md`) · **Layout:** App · **Users:** the buyer (office clerk), the owner · **Permission to open:** owner or `quote:update` (choosing, buying, and undoing all follow it) · **Company kinds:** farm and grain merchant
+
+Rules: `backend/crates/procurement/docs/choosing-and-buying.md` (Settings, Choosing the store, Buying, Errors), `backend/crates/procurement/docs/requests-and-quotes.md` (Value objects). Feature: `docs/product/features/purchase-requests-and-quotes.md`. Contract: `procurement_purchase_request_choose`, `procurement_purchase_request_buy`. Patterns: `design-system.md` 6.4, 7.1, 7.5, 8, 9.
+
+## Purpose
+
+Say which store the purchase went to, and why when it was not the cheapest. One dialog with five faces, chosen by what the request allows, so the buyer meets the same words and the same two to four fields every time. **Quotes are optional** (the user's decision): a small purchase is marked bought with the store, the value, the date, and who bought typed on the spot, with no quote and so with no "Menor preço" and no reason.
+
+| Face | When | What it asks | What happens |
+|---|---|---|---|
+| **Marcar compra** | the company does not require approval; the request has quotes; it is Em cotação or Não aprovado | the reason (only when the store is not the cheapest of two quotes or more), the date of the purchase, who bought | the request is Comprado (AC-8) |
+| **Escolher loja** | the company requires approval; the request has quotes; it is Em cotação or Não aprovado | the reason (only when the store is not the cheapest of two quotes or more) | the request is Aguardando aprovação (AC-9) |
+| **Marcar compra, loja aprovada** | the request is Aprovado (the approved store came from a quote or was typed) | the date of the purchase, who bought (the store and the reason are not asked again) | the request is Comprado |
+| **Marcar compra sem cotação** | the company does not require approval; the request has no quote; it is Aguardando or Não aprovado | the store, the value of the purchase, the date, who bought | the request is Comprado (AC-8a) |
+| **Escolher loja sem cotação** | the company requires approval; the request has no quote; it is Aguardando or Não aprovado | the store, the value of the purchase | the request is Aguardando aprovação (AC-8c) |
+
+The page decides the face from the request's status, whether it has quotes, and the company's rule (`GET /procurement/settings`); the dialog never offers a choice between "buy now" and "send for approval", nor between "with" and "without a quote". Where the faces start: the two "sem cotação" faces from the status block of Aguardando and of Não aprovado without quotes (`purchase-request.md`) and from the list's row menu; the others from the row buttons of the quotes table.
+
+## The contract (`choosing-and-buying.md`, Choosing the store and Buying)
+
+- **With quotes** the body of `choose` and `buy` carries `quote_id`. A store typed instead answers 422 `invalid` on `quote_id` ("Escolha uma das cotações do pedido."): to buy from a store nobody quoted, the buyer registers its quote first (three fields, `quote-dialog.md`). So the two "sem cotação" faces are offered **only while the request has no quote**, and the dialog has no way to type a store over existing quotes.
+- **Without quotes** the body carries `store_name` ("Informe a loja.") and `amount`, the value of the whole purchase in cents, above zero ("Informe o valor da compra."). A `quote_id` is a 404.
+- Approval applies to both: with the company requiring it, a typed store and value go to Aguardando aprovação, and the approval keeps a copy of `quote_id`, `store_name`, and `amount`.
+- In the answer, `choice` is `{ quote_id, store_name, amount, lowest, reason, chosen_by, chosen_by_name, chosen_at }`, with `quote_id` and `lowest` `null` without a quote. The page reads `choice.quote_id === null` as "sem cotação". From Aprovado the body of `buy` carries no store; another quote, store, or value answers `choice_not_approved`.
+- **No "Menor preço" and no reason** without quotes, and with a single quote (nothing to compare). The reason is asked only for a quote whose total is above `lowest_total` among two quotes or more.
+- After "Desfazer escolha" or "Desfazer compra" the request goes back to Em cotação when it has quotes, to Aguardando when it has none, or to Aprovado after a purchase that was approved.
+
+## Layout
+
+"Marcar compra" on a store that is not the cheapest, desktop (AC-8: Loja C with a reason):
+
+```
++--------------------------------------------------------------+
+| Marcar compra na Loja C?                                     |
+| Pedido 012/2026: 10 Saco de Cimento CP-II 50 kg.             |
+|                                                              |
+| Loja C                                          R$ 445,00    |
+| Produto R$ 36,50 + mão de obra R$ 8,00, por saco             |
+|                                                              |
+| (!) Esta não é a loja de menor preço. A de menor preço é a   |
+|     Loja B, com R$ 410,00 (R$ 35,00 a menos).                |
+|                                                              |
+| Por que não escolheu o menor preço?                          |
+| [ Entrega no mesmo dia                                  ]    |
+|                                                              |
+| Data da compra                 Quem comprou                  |
+| [ 14/10/2026 ] [cal]           [ Marquinho              ]    |
+|                                                              |
+| Ao marcar, o pedido passa para Comprado e fica em «Falta     |
+| lançar» até o financeiro lançar a despesa.                   |
+|                                           [ Voltar ] [ Marcar compra ] |
++--------------------------------------------------------------+
+```
+
+The summary of the store (name, total, the two prices per unit) is plain text, with the total right-aligned. The warning is an `Alert` (`warning`, `role="status"`) shown only when the request has two quotes or more and the store is not the cheapest; in a tie it names every cheapest store ("As de menor preço são a Loja A e a Loja B, com R$ 410,00."). For the cheapest store there is no alert and no reason field. The last sentence is the consequence (the second half belongs to slice 2: before it, the sentence stops at "passa para Comprado.").
+
+"Marcar compra sem cotação", desktop (four fields, the most a dialog may have, 6.4):
+
+```
++--------------------------------------------------------------+
+| Marcar compra sem cotação                                    |
+| Pedido 011/2026: 6 Unidade de Lâmpadas de LED.               |
+|                                                              |
+| Loja                                                         |
+| [ Mercado Z                                             ]    |
+| Valor da compra                                              |
+| [ R$ 85,00 ]                                                 |
+| O valor de toda a compra, não o preço de uma unidade.        |
+|                                                              |
+| Data da compra                 Quem comprou                  |
+| [ 11/10/2026 ] [cal]           [ Marquinho              ]    |
+|                                                              |
+| Sem cotação: não há preço de outras lojas para comparar.     |
+| Ao marcar, o pedido passa para Comprado e fica em «Falta     |
+| lançar» até o financeiro lançar a despesa.                   |
+|                                           [ Voltar ] [ Marcar compra ] |
++--------------------------------------------------------------+
+```
+
+There is no summary of prices, no `Alert` about the cheapest store, and no reason: with no quote there is nothing to compare. The line "Sem cotação: …" is plain text.
+
+"Escolher loja" (approval on):
+
+```
+| Escolher a Loja C?                                           |
+| Pedido 012/2026: 10 Saco de Cimento CP-II 50 kg.             |
+|                                                              |
+| Loja C                                          R$ 445,00    |
+| Produto R$ 36,50 + mão de obra R$ 8,00, por saco             |
+| (!) Esta não é a loja de menor preço. ...                    |
+| Por que não escolheu o menor preço?   [ ... ]                |
+|                                                              |
+| O pedido vai para a aprovação. A compra só pode ser marcada  |
+| depois de aprovada. Quem aprova vai receber um aviso.        |
+|                                           [ Voltar ] [ Escolher loja ] |
+```
+
+(The summary, the alert, and the reason appear only with two quotes or more.)
+
+"Escolher loja sem cotação": the title is "Escolher loja sem cotação", the fields are "Loja" and "Valor da compra", the last sentence is the same as above, and the confirm is "Escolher loja".
+
+**The notice sentence.** The system tells the approvers by WhatsApp, and by e-mail to whoever has one, when a store is chosen: the owners and the members with `purchase_approval:create`, **except whoever chose** (and nothing when nobody is left). The dialog says it will be sent and never that it arrived, and it does not promise what the screen cannot know: for a member who cannot approve (`useCan('purchase_approval:create')` is false) the sentence is "Quem aprova vai receber um aviso."; for a member who can, "Os outros que aprovam vão receber um aviso." The toast follows the same two forms ("Loja escolhida. Quem aprova vai receber um aviso." / "Loja escolhida. Os outros que aprovam vão receber um aviso.").
+
+"Marcar compra, loja aprovada": the title is "Marcar compra na Loja C?", the summary line adds "Aprovada por {nome} em {data}.", there is no alert and no reason, and the fields are the date and who bought. For an approved store that came without a quote the summary shows the store and the value only.
+
+Phone: full width with 16 px margins, fields at 44 px, "Data da compra" and "Quem comprou" stacked, the footer stacked with the confirm on top.
+
+## Components
+
+`Dialog` (`sm:max-w-lg`), `Alert`, `Field`, `Textarea`, `NameInput`, `MoneyInput`, `DateInput`, `Money`, `Button`, `Spinner`.
+
+## Fields
+
+| Label | Type and mask | Shown when | Default | Validation message | API field |
+|---|---|---|---|---|---|
+| Por que não escolheu o menor preço? | `Textarea`, 2 rows, max 200 characters (trimmed); helper "Escreva em poucas palavras. Fica guardado no pedido." | the request has two quotes or more, the quote's `lowest` is false, and the face has a quote and is not "loja aprovada" | empty; autofocus | "Informe por que não escolheu o menor preço." | `reason` |
+| Loja | `NameInput` (suggestions from `GET /purchase-requests/store-names?search=`), max 200 characters. Placeholder "Ex.: Mercado Z" | the two "sem cotação" faces | empty; autofocus | "Informe a loja." | `store_name` |
+| Valor da compra | `MoneyInput` (7.1), above zero; helper "O valor de toda a compra, não o preço de uma unidade." | the two "sem cotação" faces | empty | "Informe o valor da compra." (empty or R$ 0,00) | `amount` (cents, above zero) |
+| Data da compra | `DateInput` (7.5) | "Marcar compra" in its three forms and "loja aprovada" | today in Brasília time | "Informe a data da compra." · "Data inválida. Use dd/mm/aaaa." · "A data da compra não pode ser futura." | `bought_on` |
+| Quem comprou | `NameInput` (suggestions from `GET /purchase-requests/person-names?search=`); the same person is typed the same way | the same | the logged member's name (`GET /me`); editable | "Informe quem comprou." | `bought_by` |
+
+- **The reason is asked when the store's total is above `lowest_total`** (`quotes[].lowest` is false) among two quotes or more, and only then: the cheapest store needs no explanation, so the dialog has no field for it. A tie marks each cheapest store, and each of them is a "menor preço". With a single quote, or without a quote, there is nothing to compare and the dialog never asks for a reason.
+- **Focus** goes to the reason when it is there, to "Loja" in the "sem cotação" faces, otherwise to "Data da compra" (for "Escolher loja" with the cheapest store there is no field, and focus goes to the confirm button).
+- **`bought_on` defaults to today** and is sent only when the person changed it; the API defaults to today in Brasília as well.
+- **The store typed without a quote is not a quote.** It does not appear in the table of quotes, but the suggestions of "Loja" (`store-names`) include the stores of the choices made without a quote, so it comes back spelled the same way.
+
+## Actions
+
+| Action | What it does | Call |
+|---|---|---|
+| Marcar compra (submit; Enter, not inside the reason) | closes; toast "Compra marcada."; the page shows the request answered by the API (Comprado) and moves focus to the status block | `POST /purchase-requests/{id}/buy` with `quote_id` (or, without a quote, `store_name` and `amount`), `reason` (when asked), `bought_on`, `bought_by`, and `version` (`procurement_purchase_request_buy`) |
+| Escolher loja | closes; toast "Loja escolhida." with the notice sentence above; the page shows Aguardando aprovação | `POST /purchase-requests/{id}/choose` with `quote_id` (or `store_name` and `amount`), `reason` (when asked), and `version` (`procurement_purchase_request_choose`) |
+| Voltar / Esc | closes; what was typed is lost without asking | none |
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Submitting | "Marcando…" (buy) or "Escolhendo…" (choose) with `Spinner` on the button; the fields disabled |
+| 422 `invalid` | the API's message under the field in `field` (`reason`, `bought_on`, `bought_by`, `store_name`, `amount`) |
+| 422 `invalid` on `quote_id` ("Escolha uma das cotações do pedido.": a store was typed while the request has quotes, because a quote was registered in another tab while the dialog was open) | `Alert` destructive inside the dialog with the API's message and "Atualizar", which reads the request again and closes the dialog, so the buyer meets the table of quotes |
+| 422 `approval_required` (the rule changed while the page was open: approval is now required) | `Alert` destructive inside the dialog with the API's message ("A companhia exige aprovação antes da compra. Escolha a loja e envie para aprovação.") and "Atualizar": the page reads the request and the rule again and closes the dialog, so the buyer meets "Escolher loja" |
+| 422 `approval_not_required` | `Alert` destructive with the API's message ("A companhia não exige aprovação. Marque a compra direto.") and "Atualizar" (the same) |
+| 422 `purchase_request_awaiting_approval`, `choice_not_approved` ("Compre na loja aprovada, ou desfaça a escolha antes."), `purchase_request_bought`, `purchase_request_choice_made`, `purchase_request_canceled` | `Alert` destructive with the API's message and "Atualizar", which reads the request again and closes the dialog (the request moved while the dialog was open) |
+| 404 `not_found` (the quote was removed meanwhile) | `Alert` destructive with the API's message and "Atualizar" |
+| 409 `conflict` | the same `Alert` with "Atualizar" |
+| 403 `forbidden` | toast with the API's message; the permissions are refreshed (section 8) |
+| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; the dialog stays with what was typed |
+| Success | the toasts above |
+
+## Responsive
+
+As under Layout. The footer stacks below 640 px (6.4). The date field opens the calendar as a popover; the calendar's button is 44 px on phones.
+
+## Accessibility
+
+- The title names the store, or says "sem cotação"; the description names the request; the summary is plain text read before the fields.
+- The warning is a `role="status"` `Alert` with the icon `TriangleAlert` and the words; the reason field is tied to it by `aria-describedby`.
+- The reason's required state is in its label ("Por que não escolheu o menor preço?") and its error; nothing depends on color.
+- "Valor da compra" has its helper tied by `aria-describedby`, so a screen reader hears that it is the whole purchase and not a unit price.
+- Focus returns to the button that opened the dialog, unless it is gone (it then goes to the status block's heading).
+
+## Acceptance criteria covered
+
+| AC | Where |
+|---|---|
+| AC-8 (Loja B bought on 14/10/2026 by "Marquinho": Comprado; Loja C without a reason: "Informe por que não escolheu o menor preço."; with "Entrega no mesmo dia": accepted; `choose` without approval: `approval_not_required`) | "Marcar compra"; the reason; the 422 states |
+| AC-9 (with approval: the choice goes to Aguardando aprovação; buying from Em cotação: `approval_required`; buying from Aguardando aprovação: `purchase_request_awaiting_approval`; Loja B after Loja C was approved: `choice_not_approved`) | "Escolher loja"; "loja aprovada"; the 422 states |
+| AC-10 (choosing again after "Não aprovado" sends it back to Aguardando aprovação) | "Escolher loja" is offered again from Não aprovado |
+| AC-16 (who bought is suggested from earlier names; so is the store) | "Quem comprou"; "Loja" |
+| AC-8a (bought without a quote at "Agropecuária São José" for R$ 380,00 on 15/10/2026 by "Marquinho": Comprado, no reason, no "Menor preço"; "Informe a loja."; "Informe o valor da compra.") | "Marcar compra sem cotação" |
+| AC-8b (with quotes, a store that wasn't quoted: "Escolha uma das cotações do pedido.") | the face is not offered over existing quotes; the 422 `quote_id` state |
+| AC-8c (approval on, no quotes: Aguardando aprovação; approved; another store or value: `choice_not_approved`; "Desfazer escolha" back to Aguardando) | "Escolher loja sem cotação"; "loja aprovada" |
+| AC-11a (the notice to the approvers, except whoever chose) | the notice sentence |
+
+## Open points
+
+- The buying dialog does not ask for the amount paid: the system takes the store's total (or the value typed) as what was bought and learns "Pago" from the expense in the finance module (slice 2).
+- The consequence sentence of "Marcar compra" names "Falta lançar" only from slice 2.
+- The notice to whoever chose, when a decision is made, is in `approval-dialog.md`.

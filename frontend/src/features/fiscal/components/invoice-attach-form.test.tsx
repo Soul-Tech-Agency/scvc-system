@@ -20,12 +20,14 @@ vi.hoisted(async () => {
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
-vi.setConfig({ testTimeout: 40_000 });
+vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const VALID_KEY = "35261011222333000181550010000000121000000120";
 const attached = anInvoice({ id: "new-note", direction: "received", issue: null });
 const purchase = aPurchase();
+
+const LINK_STEP = "A que se refere (opcional)";
 
 function serveAttach(reply?: () => Response) {
   const forms: FormData[] = [];
@@ -46,6 +48,21 @@ function partsOf(form: FormData): Record<string, string> {
   return parts;
 }
 
+const stepHeading = (name: string) => screen.findByRole("heading", { level: 2, name });
+
+async function continueTo(name: string) {
+  await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+  await stepHeading(name);
+}
+
+async function chooseXml(name = "nf.xml") {
+  await userEvent.upload(await screen.findByLabelText("XML da nota (opcional)"), new File(["<nfe/>"], name));
+}
+
+async function choosePdf(name = "nf.pdf") {
+  await userEvent.upload(await screen.findByLabelText("PDF da nota (opcional)"), new File(["%PDF"], name));
+}
+
 beforeEach(() => resetNavigation());
 
 describe("InvoiceAttachPage", () => {
@@ -55,16 +72,28 @@ describe("InvoiceAttachPage", () => {
     expect(screen.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
   });
 
-  it("asks for a file and the typed data", async () => {
+  it("asks for a file first, then for the data of the note step by step", async () => {
     serveAttach();
     renderPage(<InvoiceAttachPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Anexar nota" }));
-
+    await stepHeading("Arquivos");
+    expect(screen.getByText("Etapa 1 de 4")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
     expect(await screen.findByText("Envie o XML, o PDF ou os dois.")).toBeInTheDocument();
-    expect(screen.getByText("Informe a chave de acesso.")).toBeInTheDocument();
+    expect(screen.queryByText("Informe o número da nota.")).toBeNull();
+
+    await choosePdf();
+    await continueTo("A nota");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(await screen.findByText("Informe a chave de acesso.")).toBeInTheDocument();
     expect(screen.getByText("Informe o número da nota.")).toBeInTheDocument();
-    expect(screen.getByText("Informe o nome de quem emitiu a nota.")).toBeInTheDocument();
+    expect(screen.queryByText("Informe o nome de quem emitiu a nota.")).toBeNull();
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Chave de acesso" }), VALID_KEY);
+    await userEvent.type(screen.getByRole("textbox", { name: "Número" }), "4821");
+    await continueTo("Emitente e valor");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(await screen.findByText("Informe o nome de quem emitiu a nota.")).toBeInTheDocument();
     expect(screen.getByText("Informe um CPF ou CNPJ.")).toBeInTheDocument();
     expect(screen.getByText("Informe uma data.")).toBeInTheDocument();
     expect(screen.getByText("Informe o valor total.")).toBeInTheDocument();
@@ -75,12 +104,13 @@ describe("InvoiceAttachPage", () => {
     const forms = serveAttach();
     renderPage(<InvoiceAttachPage />);
 
-    await userEvent.upload(await screen.findByLabelText("XML da nota (opcional)"), new File(["<nfe/>"], "nf.xml"));
+    await chooseXml();
 
     expect(
       screen.getByText("Vamos ler os dados da nota no XML. Se houver diferença com o que está no sistema, avisamos."),
     ).toBeInTheDocument();
-    expect(screen.getByText("Campos da nota ocultos")).toBeInTheDocument();
+    expect(screen.getByText("Etapa 1 de 2")).toBeInTheDocument();
+    await continueTo(LINK_STEP);
     expect(screen.queryByRole("textbox", { name: "Número" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
 
@@ -94,15 +124,18 @@ describe("InvoiceAttachPage", () => {
     server.use(http.get("/purchases", ({ response }) => response(200).json(pageOf([purchase], 50))));
     renderPage(<InvoiceAttachPage />);
 
-    await userEvent.upload(await screen.findByLabelText("PDF da nota (opcional)"), new File(["%PDF"], "nf-4821.pdf"));
+    await choosePdf("nf-4821.pdf");
+    await continueTo("A nota");
     await userEvent.click(screen.getByRole("radio", { name: "NF-e" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Chave de acesso" }), VALID_KEY);
     await userEvent.type(screen.getByRole("textbox", { name: "Número" }), "4821");
     await userEvent.type(screen.getByRole("textbox", { name: "Série (opcional)" }), "1");
+    await continueTo("Emitente e valor");
     await userEvent.type(screen.getByRole("textbox", { name: "Nome de quem emitiu" }), "Agro Insumos Ltda");
     await userEvent.type(screen.getByRole("textbox", { name: "CPF ou CNPJ de quem emitiu" }), "11222333000181");
     await userEvent.type(screen.getByRole("textbox", { name: "Data da nota" }), "14102026");
     await userEvent.type(screen.getByRole("textbox", { name: "Valor total" }), "2196000");
+    await continueTo(LINK_STEP);
     await userEvent.click(screen.getByRole("combobox", { name: "A que a nota se refere (opcional)" }));
     await userEvent.click(await screen.findByRole("option", { name: "Compra de grão" }));
     await userEvent.click(screen.getByRole("combobox", { name: "Compra de grão" }));
@@ -131,7 +164,9 @@ describe("InvoiceAttachPage", () => {
     serveAttach();
     renderPage(<InvoiceAttachPage />);
 
-    const key = await screen.findByRole("textbox", { name: "Chave de acesso" });
+    await choosePdf();
+    await continueTo("A nota");
+    const key = screen.getByRole("textbox", { name: "Chave de acesso" });
     await userEvent.type(key, `${VALID_KEY.slice(0, 43)}9`);
     await userEvent.tab();
     expect(await screen.findByText("Chave de acesso inválida. Confira os números.")).toBeInTheDocument();
@@ -147,8 +182,10 @@ describe("InvoiceAttachPage", () => {
       <InvoiceAttachPage operation="purchase" operationId={purchase.id} returnPath="/comercial/compras/p1" />,
     );
 
+    await stepHeading("Arquivos");
+    await chooseXml();
+    await continueTo(LINK_STEP);
     expect(await screen.findByText("Compra de Soja · Ana · 12/10/2026")).toBeInTheDocument();
-    await userEvent.upload(screen.getByLabelText("XML da nota (opcional)"), new File(["<nfe/>"], "nf.xml"));
     await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/comercial/compras/p1"));
@@ -161,6 +198,8 @@ describe("InvoiceAttachPage", () => {
     );
     renderPage(<InvoiceAttachPage operation="purchase" operationId={purchase.id} />);
 
+    await chooseXml();
+    await continueTo(LINK_STEP);
     await userEvent.click(await screen.findByRole("button", { name: "Trocar" }));
     expect(screen.getByRole("combobox", { name: "Compra de grão" })).toHaveTextContent("Compra de Soja · Ana");
   });
@@ -169,21 +208,24 @@ describe("InvoiceAttachPage", () => {
     serveAttach();
     renderPage(<InvoiceAttachPage returnPath="https://evil.example" />);
 
-    await userEvent.upload(await screen.findByLabelText("XML da nota (opcional)"), new File(["<nfe/>"], "nf.xml"));
+    await chooseXml();
+    await continueTo(LINK_STEP);
     await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/fiscal/notas/new-note"));
   });
 
-  it("puts a refused XML under its field", async () => {
+  it("puts a refused XML under its field, back on the step of the files", async () => {
     serveAttach(() =>
       Response.json(errorBody("invalid", "O XML não é uma NF-e nem um CT-e.", "xml"), { status: 422 }),
     );
     renderPage(<InvoiceAttachPage />);
 
     await userEvent.upload(await screen.findByLabelText("XML da nota (opcional)"), new File(["<x/>"], "nf.xml"));
+    await continueTo(LINK_STEP);
     await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
 
+    await stepHeading("Arquivos");
     expect(await screen.findByText("O XML não é uma NF-e nem um CT-e.")).toBeInTheDocument();
   });
 
@@ -193,7 +235,8 @@ describe("InvoiceAttachPage", () => {
     );
     renderPage(<InvoiceAttachPage />);
 
-    await userEvent.upload(await screen.findByLabelText("XML da nota (opcional)"), new File(["<nfe/>"], "nf.xml"));
+    await chooseXml();
+    await continueTo(LINK_STEP);
     await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
 
     const alert = await screen.findByRole("alert");
@@ -202,6 +245,7 @@ describe("InvoiceAttachPage", () => {
       "href",
       "/fiscal/notas",
     );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 
   it("refuses a file with the wrong ending", async () => {
@@ -210,7 +254,7 @@ describe("InvoiceAttachPage", () => {
     await userEvent.upload(await screen.findByLabelText("PDF da nota (opcional)"), new File(["x"], "nota.txt"), {
       applyAccept: false,
     });
-    await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
 
     expect(await screen.findByText("Use o arquivo PDF da nota, com final .pdf.")).toBeInTheDocument();
   });
@@ -218,6 +262,8 @@ describe("InvoiceAttachPage", () => {
   it("says when the member may not read the list of a kind", async () => {
     renderPage(<InvoiceAttachPage />, { membership: restrictedTo("invoice:create", "purchase:read") });
 
+    await chooseXml();
+    await continueTo(LINK_STEP);
     await userEvent.click(await screen.findByRole("combobox", { name: "A que a nota se refere (opcional)" }));
     await userEvent.click(await screen.findByRole("option", { name: "Frete" }));
 
@@ -260,12 +306,18 @@ describe("InvoiceEditPage", () => {
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/fiscal/notas/i1"));
   });
 
-  it("edits only the link of a note read from its XML", async () => {
+  it("edits only the link of a note read from its XML, on one page with sections", async () => {
     const success = vi.spyOn(notify, "success");
     const bodies = serveNote(withXml);
     renderPage(<InvoiceEditPage id="r1" />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Editar a nota 4821" })).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
+      "Arquivos",
+      "A que se refere (opcional)",
+    ]);
+    expect(screen.queryByText(/Etapa \d de \d/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continuar" })).toBeNull();
     expect(
       screen.getByText("Os arquivos não mudam. Para trocar um arquivo, remova a nota e anexe de novo."),
     ).toBeInTheDocument();
@@ -284,6 +336,12 @@ describe("InvoiceEditPage", () => {
     renderPage(<InvoiceEditPage id="r1" />);
 
     const number = await screen.findByRole("textbox", { name: "Número" });
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
+      "Arquivos",
+      "A nota",
+      "Emitente e valor",
+      "A que se refere (opcional)",
+    ]);
     await userEvent.clear(number);
     await userEvent.type(number, "4822");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));

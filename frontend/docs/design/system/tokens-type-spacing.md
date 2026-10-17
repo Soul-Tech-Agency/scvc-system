@@ -7,6 +7,7 @@ IBM Plex Sans for everything; IBM Plex Mono only for secrets that are copied (th
 | Use | Class | Size / line | Weight |
 |---|---|---|---|
 | Page title (h1) | `text-2xl`, `text-xl` below 640 px | 24/32, 20/28 | 600 |
+| Display figure: the one number a page exists to answer (the receiving capacity, the closing's "Resultado total") | `text-3xl` | 30/36 | 600 |
 | Section title (h2), dialog title | `text-lg` | 18/28 | 600 |
 | Subsection (h3), card title | `text-base` | 16/24 | 600 |
 | Body, inputs on phones | `text-base` | 16/24 | 400 |
@@ -18,7 +19,8 @@ IBM Plex Sans for everything; IBM Plex Mono only for secrets that are copied (th
 - Numbers in tables, totals, money, quantities, dates, documents, and codes use `tabular-nums`. Table number columns are `text-right`.
 - `--font-heading` (token in `@theme inline`, 2.1) is the same family as the body (`var(--font-plex-sans)`), so there is one typeface. shadcn's generated components use the `font-heading` class and keep working; a different heading face would be a change to this token only.
 - Prose (descriptions, help, empty states) has `max-w-prose` (about 65 characters). Never center body text; headings and the auth page's brand are the only centered things. **One exception:** shadcn's `Empty` keeps its centered layout (icon, title, and sentence centered in the table's container), as generated.
-- Sentence case everywhere: no ALL CAPS labels, no Title Case Buttons.
+- The display figure is `tabular-nums`, one per page, right below a visible label; a negative value has the minus sign and `text-destructive` (7.1).
+- Sentence case everywhere: no ALL CAPS labels, no Title Case Buttons. **One exception, decided by the owners (Q149):** the two alarm texts of the receiving-capacity panel, "SEM CAIXA — NÃO RECEBA" and "RISCO — você paga antes de receber" (voice and tone, 11; 6.25).
 
 ### 2.3 Spacing
 

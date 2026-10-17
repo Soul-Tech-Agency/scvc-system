@@ -21,6 +21,8 @@ export type SaleListParams = ListParams<"finance_sale_list">;
 export type WithdrawalListParams = ListParams<"finance_withdrawal_list">;
 export type InputPurchaseListParams = ListParams<"finance_input_purchase_list">;
 export type FreightListParams = ListParams<"finance_freight_list">;
+export type WithholdingTaxListParams = ListParams<"finance_withholding_tax_list">;
+export type PurchaseWithholdingListParams = ListParams<"finance_purchase_withholding_list">;
 
 function resourceKeys<TParams>(resource: string) {
   const all = [FINANCE_SCOPE, resource] as const;
@@ -51,6 +53,13 @@ export const saleKeys = resourceKeys<SaleListParams>("sales");
 export const withdrawalKeys = resourceKeys<WithdrawalListParams>("withdrawals");
 export const inputPurchaseKeys = resourceKeys<InputPurchaseListParams>("input-purchases");
 export const freightKeys = resourceKeys<FreightListParams>("freights");
+export const withholdingTaxKeys = resourceKeys<WithholdingTaxListParams>("withholding-taxes");
+export const purchaseWithholdingKeys = resourceKeys<PurchaseWithholdingListParams>("purchase-withholdings");
+
+export const producerWithholdingKeys = {
+  all: [FINANCE_SCOPE, "producer-withholdings"] as const,
+  detail: (producerId: string) => [FINANCE_SCOPE, "producer-withholdings", producerId] as const,
+};
 
 export const categoryReportKeys = {
   all: [FINANCE_SCOPE, "category-report"] as const,

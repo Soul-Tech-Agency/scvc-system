@@ -18,6 +18,7 @@ export const PARTNER_TYPES: readonly PartnerType[] = [
   "carrier",
   "grain_merchant",
   "driver",
+  "broker",
 ];
 
 export const PARTNER_TYPE_LABELS: Readonly<Record<PartnerType, string>> = {
@@ -26,6 +27,7 @@ export const PARTNER_TYPE_LABELS: Readonly<Record<PartnerType, string>> = {
   carrier: "Transportadora",
   grain_merchant: "Cerealista",
   driver: "Motorista",
+  broker: "Corretor",
 };
 
 export const partnerKeys = {

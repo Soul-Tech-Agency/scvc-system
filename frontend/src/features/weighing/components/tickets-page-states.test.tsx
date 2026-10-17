@@ -363,6 +363,7 @@ describe("TicketsPage states", () => {
         "Últimos 7 dias",
         "Últimos 30 dias",
         "Este mês",
+        "Mês passado",
         "Todo o período",
         "Personalizado",
       ]);

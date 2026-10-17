@@ -129,6 +129,7 @@ describe("ChangeRecordsPage period and paging", () => {
       "Últimos 7 dias",
       "Últimos 30 dias",
       "Este mês",
+      "Mês passado",
       "Personalizado",
     ]);
   });

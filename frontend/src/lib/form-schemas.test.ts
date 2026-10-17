@@ -21,6 +21,7 @@ import {
   optionalMoneySchema,
   optionalPhoneSchema,
   optionalQuantitySchema,
+  percentSchema,
   phoneSchema,
   quantitySchema,
 } from "./form-schemas";
@@ -47,6 +48,23 @@ describe("moneySchema", () => {
 
   it("lets an optional value be empty", () => {
     expect(optionalMoneySchema().parse(null)).toBe(null);
+  });
+});
+
+describe("percentSchema", () => {
+  it("outputs the rate as the decimal string the API takes", () => {
+    expect(percentSchema().parse("1.63")).toBe("1.63");
+    expect(percentSchema().parse("0.5")).toBe("0.50");
+    expect(percentSchema().parse("100.00")).toBe("100.00");
+  });
+
+  it("asks for the rate, and refuses 0, above 100, and a third decimal place", () => {
+    const range = "Informe um percentual maior que 0 e até 100, com até 2 casas decimais.";
+    expect(messageOf(percentSchema(), null)).toBe("Informe o percentual.");
+    expect(messageOf(percentSchema(), "0.00")).toBe(range);
+    expect(messageOf(percentSchema(), "100.01")).toBe(range);
+    expect(messageOf(percentSchema(), { invalid: range })).toBe(range);
+    expect(messageOf(percentSchema(), 1.63)).toBe("Informe o percentual.");
   });
 });
 

@@ -276,6 +276,30 @@ describe("TaxRuleEditPage", () => {
     expect(router.push).toHaveBeenCalledWith("/fiscal/regras");
   });
 
+  it("shows the rule on one page with the sections of the registration, without steps or a draft", async () => {
+    serveRule();
+    renderPage(<TaxRuleEditPage id={ruralIn.id} />);
+
+    await screen.findByRole("heading", { level: 1, name: ruralIn.name });
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
+      "A que se aplica",
+      "O que sai na nota",
+      "Tributos",
+    ]);
+    const output = screen.getByRole("region", { name: "O que sai na nota" });
+    expect(within(output).getByRole("textbox", { name: "Nome da regra" })).toHaveValue(ruralIn.name);
+    expect(within(output).getByRole("textbox", { name: "CFOP" })).toHaveValue(ruralIn.cfop);
+    const taxes = screen.getByRole("region", { name: "Tributos" });
+    expect(taxes).toHaveTextContent("Preencha com os dados do seu contador.");
+    expect(within(taxes).getByText("ICMS (com diferimento)")).toBeInTheDocument();
+    expect(screen.queryByText(/Etapa \d de \d/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continuar" })).toBeNull();
+
+    await userEvent.type(within(output).getByRole("textbox", { name: "Natureza da operação" }), " X");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
   it("validates the CFOP and the nature", async () => {
     serveRule();
     renderPage(<TaxRuleEditPage id={ruralIn.id} />);
