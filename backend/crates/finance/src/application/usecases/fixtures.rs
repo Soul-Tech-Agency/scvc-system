@@ -439,6 +439,38 @@ impl Kit {
         contract
     }
 
+    pub fn contract_of_another_company(
+        &self,
+        kind: ContractKind,
+        number: Option<&str>,
+    ) -> Contract {
+        let mut contract = Contract::new(
+            Uuid::now_v7(),
+            ContractTerms {
+                kind,
+                partner_id: Uuid::now_v7(),
+                product_id: self.soybean.id,
+                harvest_id: self.harvest.id,
+                quantity: sacks(500),
+                pricing: Pricing::Fixed(6_500),
+                premium: None,
+                payment_modality: PaymentModality::OnDelivery,
+                payment_term_days: None,
+                payment_due_on: None,
+                delivery_from: date("2026-01-01"),
+                delivery_until: date("2026-06-30"),
+                notes: None,
+            },
+        )
+        .unwrap();
+        if let Some(number) = number {
+            contract.set_number(ContractNumber::new(number).unwrap());
+        }
+        self.store
+            .seed(|state| state.contracts.push(contract.clone()));
+        contract
+    }
+
     pub fn board_price(&self, product_id: Uuid, effective_at: &str, price: i64) -> BoardPrice {
         let entry = BoardPrice::restore(BoardPriceRecord {
             id: Uuid::now_v7(),

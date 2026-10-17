@@ -107,6 +107,39 @@ mod tests {
     }
 
     #[test]
+    fn rejects_every_kind_of_control_character() {
+        for text in [
+            "004\t2026",
+            "004\r2026",
+            "004\u{7}2026",
+            "004\u{7f}2026",
+            "\u{0}",
+        ] {
+            assert_eq!(
+                message_of(ContractNumber::new(text)),
+                "O número do contrato tem caracteres inválidos.",
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn keeps_the_inner_spaces_and_the_case_of_what_was_typed() {
+        assert_eq!(
+            ContractNumber::new("  Ct 7781/A  ").unwrap().as_str(),
+            "Ct 7781/A"
+        );
+    }
+
+    #[test]
+    fn the_length_counts_characters_after_the_trim() {
+        let padded = format!("  {}  ", "1".repeat(30));
+
+        assert_eq!(ContractNumber::new(&padded).unwrap().as_str().len(), 30);
+        assert!(ContractNumber::new(&format!(" {} ", "1".repeat(31))).is_err());
+    }
+
+    #[test]
     fn accepts_thirty_characters_and_rejects_more() {
         assert!(ContractNumber::new(&"ã".repeat(30)).is_ok());
         assert_eq!(
@@ -141,6 +174,36 @@ mod tests {
         assert_eq!(sequence("004/2026/1"), None);
         assert_eq!(sequence("004/26"), None);
         assert_eq!(sequence(&format!("{}/2026", "9".repeat(19))), None);
+    }
+
+    #[test]
+    fn the_sequence_has_between_three_and_eighteen_digits_and_the_year_exactly_four() {
+        let sequence = |text: &str| ContractNumber::new(text).unwrap().sequence_in(2026);
+
+        assert_eq!(sequence("000/2026"), Some(0));
+        assert_eq!(
+            sequence(&format!("{}/2026", "9".repeat(18))),
+            Some(i64::pow(10, 18) - 1)
+        );
+        assert_eq!(sequence("04/2026"), None);
+        assert_eq!(sequence("004/02026"), None);
+        assert_eq!(sequence("004/ 2026"), None);
+        assert_eq!(sequence("-04/2026"), None);
+        assert_eq!(sequence("٠٠٤/2026"), None);
+        assert_eq!(sequence(" 004/2026 "), Some(4));
+    }
+
+    #[test]
+    fn a_sequence_never_overflows_the_next_number() {
+        assert_eq!(
+            ContractNumber::following(Some(0), 2026).as_str(),
+            "001/2026"
+        );
+        assert!(
+            ContractNumber::following(Some(i64::MAX), 2026)
+                .as_str()
+                .ends_with("/2026")
+        );
     }
 
     #[test]

@@ -637,4 +637,205 @@ mod tests {
         assert_eq!(number, numbered(year, 2));
         assert_eq!(kit.store.action_names(), ["finance.contract.register"]);
     }
+
+    #[tokio::test]
+    async fn a_typed_number_of_another_year_moves_only_that_years_sequence() {
+        let kit = Kit::new();
+        let usecase = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let year = year();
+
+        let typed = number_of(&usecase, &kit, sale(&kit, Some(&numbered(year - 1, 10)))).await;
+        let suggested = number_of(&usecase, &kit, sale(&kit, None)).await;
+
+        assert_eq!(typed, numbered(year - 1, 10));
+        assert_eq!(suggested, numbered(year, 1));
+        assert_eq!(
+            kit.repositories
+                .contracts
+                .highest_sequence(kit.company_id, ContractKind::Sale, year - 1)
+                .await
+                .unwrap(),
+            Some(10)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_numbers_of_another_company_neither_collide_nor_move_the_sequence() {
+        let kit = Kit::new();
+        let usecase = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let year = year();
+        kit.contract_of_another_company(ContractKind::Sale, Some("CT-7781"));
+        kit.contract_of_another_company(ContractKind::Sale, Some(&numbered(year, 9)));
+
+        let typed = number_of(&usecase, &kit, sale(&kit, Some("ct-7781"))).await;
+        let suggested = number_of(&usecase, &kit, sale(&kit, None)).await;
+
+        assert_eq!(typed, "ct-7781");
+        assert_eq!(suggested, numbered(year, 1));
+    }
+
+    #[tokio::test]
+    async fn a_typed_number_is_audited_after_the_registration_and_not_personal() {
+        let kit = Kit::new();
+
+        RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), sale(&kit, Some(" CT-7781 ")))
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_eq!(action.action, "finance.contract.register");
+        assert_eq!(action.before, None);
+        assert_eq!(action.after.as_ref().unwrap()["number"], "CT-7781");
+        assert_eq!(action.personal_fields, ["/notes"]);
+        assert!(kit.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_member_with_contract_create_registers_a_numbered_contract_and_one_without_is_refused()
+     {
+        let kit = Kit::new();
+        let usecase = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let refused = usecase
+            .handle(&kit.member(&["contract:read"]), sale(&kit, Some("CT-1")))
+            .await;
+        let registered = usecase
+            .handle(&kit.member(&["contract:create"]), sale(&kit, None))
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Forbidden("contract:create"))
+        ));
+        assert_eq!(
+            registered
+                .data
+                .contract
+                .number()
+                .map(ContractNumber::as_str),
+            Some(numbered(year(), 1).as_str())
+        );
+        assert_eq!(kit.store.commits(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_removed_contracts_number_is_free_again_and_the_suggestion_never_goes_back_to_it() {
+        use crate::application::usecases::contract::remove::{
+            RemoveContractRequest, RemoveContractUseCase,
+        };
+
+        let kit = Kit::new();
+        let usecase = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let year = year();
+        number_of(&usecase, &kit, sale(&kit, None)).await;
+        let second = usecase
+            .handle(&kit.owner(), sale(&kit, None))
+            .await
+            .unwrap()
+            .data
+            .contract;
+        RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), RemoveContractRequest { id: second.id() })
+            .await
+            .unwrap();
+
+        let suggested = number_of(&usecase, &kit, sale(&kit, None)).await;
+        let retyped = number_of(&usecase, &kit, sale(&kit, Some(&numbered(year, 2)))).await;
+        let in_use = usecase
+            .handle(&kit.owner(), sale(&kit, Some(&numbered(year, 2))))
+            .await;
+
+        assert_eq!(
+            second.number().map(ContractNumber::as_str),
+            Some(numbered(year, 2).as_str())
+        );
+        assert_eq!(suggested, numbered(year, 3));
+        assert_eq!(retyped, numbered(year, 2));
+        assert!(matches!(
+            in_use,
+            Err(UseCaseError::Conflict {
+                code: "contract_number_in_use",
+                ..
+            })
+        ));
+    }
+
+    struct AlwaysTakenUnitOfWork {
+        attempts: Mutex<usize>,
+    }
+
+    #[async_trait]
+    impl UnitOfWork for AlwaysTakenUnitOfWork {
+        async fn commit(&self, _changes: Changes) -> Result<bool, RepositoryError> {
+            *self.attempts.lock().unwrap() += 1;
+            Err(RepositoryError::Conflict(
+                "finance.contracts_number_sequence".to_string(),
+            ))
+        }
+    }
+
+    #[tokio::test]
+    async fn gives_up_with_the_generic_conflict_when_every_suggestion_is_taken() {
+        let kit = Kit::new();
+        let unit_of_work = Arc::new(AlwaysTakenUnitOfWork {
+            attempts: Mutex::new(0),
+        });
+        let repositories = Repositories {
+            unit_of_work: unit_of_work.clone(),
+            ..kit.repositories.clone()
+        };
+
+        let result = RegisterContractUseCase::new(repositories, kit.ports.clone())
+            .handle(&kit.owner(), sale(&kit, None))
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ));
+        assert_eq!(*unit_of_work.attempts.lock().unwrap(), NUMBER_ATTEMPTS);
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_typed_number_taken_at_the_same_time_is_refused_and_nothing_is_renumbered() {
+        let kit = Kit::new();
+        let mut rival = kit.contract(
+            ContractKind::Sale,
+            100,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        kit.store.seed(|state| state.contracts.clear());
+        rival.set_number(ContractNumber::new("CT-7781").unwrap());
+        let repositories = Repositories {
+            unit_of_work: Arc::new(RacingUnitOfWork {
+                store: kit.store.clone(),
+                rival: Mutex::new(Some(rival.clone())),
+            }),
+            ..kit.repositories.clone()
+        };
+
+        let result = RegisterContractUseCase::new(repositories, kit.ports.clone())
+            .handle(&kit.owner(), sale(&kit, Some("ct-7781")))
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ));
+        assert!(kit.store.actions().is_empty());
+        let stored = kit
+            .repositories
+            .contracts
+            .find(kit.company_id, rival.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.number().map(ContractNumber::as_str), Some("CT-7781"));
+    }
 }

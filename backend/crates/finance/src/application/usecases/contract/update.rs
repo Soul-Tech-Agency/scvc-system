@@ -767,4 +767,207 @@ mod tests {
             Some("CT-7781")
         );
     }
+
+    #[tokio::test]
+    async fn a_removed_contracts_number_may_be_taken_by_an_update() {
+        let kit = Kit::new();
+        let mut removed = kit.numbered(sale(&kit), "004/2026");
+        removed.remove();
+        kit.store.seed(|state| {
+            state.contracts.retain(|stored| stored.id() != removed.id());
+            state.contracts.push(removed.clone());
+        });
+        let live = sale(&kit);
+
+        let updated = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), renumber(live.id(), Some("004/2026")))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            updated.data.contract.number().map(ContractNumber::as_str),
+            Some("004/2026")
+        );
+    }
+
+    #[tokio::test]
+    async fn the_number_changes_after_a_fixation_while_the_terms_stay_locked() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        let fixation = Fixation::new(
+            kit.company_id,
+            contract.id(),
+            sacks(100),
+            13_000,
+            date("2026-03-10"),
+        )
+        .unwrap();
+        kit.store.seed(|state| state.fixations.push(fixation));
+        let usecase = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let renumbered = usecase
+            .handle(&kit.owner(), renumber(contract.id(), Some("CT-7781")))
+            .await
+            .unwrap();
+        let locked = usecase
+            .handle(
+                &kit.owner(),
+                UpdateContractRequest {
+                    pricing: Some("fixed".to_string()),
+                    price_per_sack: Some(Some(6_500)),
+                    payment_modality: Some("on_delivery".to_string()),
+                    payment_term_days: Some(None),
+                    ..request(contract.id())
+                },
+            )
+            .await;
+
+        assert_eq!(
+            renumbered
+                .data
+                .contract
+                .number()
+                .map(ContractNumber::as_str),
+            Some("CT-7781")
+        );
+        assert!(matches!(
+            locked,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "contract_in_use",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_numbers_of_another_company_do_not_collide_in_an_update() {
+        let kit = Kit::new();
+        kit.contract_of_another_company(ContractKind::Sale, Some("CT-7781"));
+        let own = sale(&kit);
+
+        let updated = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), renumber(own.id(), Some("ct-7781")))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            updated.data.contract.number().map(ContractNumber::as_str),
+            Some("ct-7781")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_contract_of_another_company_is_not_found_by_number_in_the_same_store() {
+        let kit = Kit::new();
+        let foreign = kit.contract_of_another_company(ContractKind::Sale, Some("CT-7781"));
+
+        let result = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), renumber(foreign.id(), Some("CT-9")))
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("contract"))));
+        assert_eq!(kit.store.commits(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_number_typed_in_the_system_format_moves_the_next_suggestion_and_another_does_not() {
+        use chrono::Datelike;
+
+        use crate::application::usecases::contract::next_number::{
+            NextContractNumberRequest, NextContractNumberUseCase,
+        };
+        use crate::enterprise::value_objects::calendar::today;
+
+        let kit = Kit::new();
+        let year = today().year();
+        let legacy = sale(&kit);
+        let buyers = sale(&kit);
+        let usecase = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let next = || async {
+            NextContractNumberUseCase::new(kit.repositories.clone())
+                .handle(
+                    &kit.owner(),
+                    NextContractNumberRequest {
+                        kind: "sale".to_string(),
+                    },
+                )
+                .await
+                .unwrap()
+                .data
+                .as_str()
+                .to_string()
+        };
+        assert_eq!(next().await, format!("001/{year}"));
+
+        usecase
+            .handle(&kit.owner(), renumber(buyers.id(), Some("CT-7781")))
+            .await
+            .unwrap();
+        let after_buyers = next().await;
+        usecase
+            .handle(
+                &kit.owner(),
+                renumber(legacy.id(), Some(&format!("003/{year}"))),
+            )
+            .await
+            .unwrap();
+        let after_typed = next().await;
+
+        assert_eq!(after_buyers, format!("001/{year}"));
+        assert_eq!(after_typed, format!("004/{year}"));
+    }
+
+    #[tokio::test]
+    async fn a_contract_without_a_number_refuses_an_empty_or_broken_one() {
+        let kit = Kit::new();
+        let legacy = sale(&kit);
+        let usecase = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let long = "1".repeat(31);
+        for number in ["", "   ", long.as_str(), "004\n2026"] {
+            assert!(
+                matches!(
+                    usecase
+                        .handle(&kit.owner(), renumber(legacy.id(), Some(number)))
+                        .await,
+                    Err(UseCaseError::Domain(DomainError::Invalid {
+                        field: "number",
+                        ..
+                    }))
+                ),
+                "{number:?}"
+            );
+        }
+        assert_eq!(kit.store.commits(), 0);
+    }
+
+    #[tokio::test]
+    async fn giving_a_number_to_a_contract_without_one_audits_it_from_null_and_marks_nothing_personal()
+     {
+        let kit = Kit::new();
+        let legacy = sale(&kit);
+
+        UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(&["contract:update"]),
+                renumber(legacy.id(), Some("004/2026")),
+            )
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_eq!(action.action, "finance.contract.update");
+        assert!(action.before.as_ref().unwrap()["number"].is_null());
+        assert_eq!(action.after.as_ref().unwrap()["number"], "004/2026");
+        assert!(action.personal_fields.iter().all(|path| path != "/number"));
+        assert_eq!(action.subject_ids, [kit.buyer]);
+        assert!(kit.store.events().is_empty());
+    }
 }

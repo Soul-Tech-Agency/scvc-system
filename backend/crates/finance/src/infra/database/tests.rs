@@ -3956,4 +3956,292 @@ mod contract_numbers {
             Some("CT-7781")
         );
     }
+
+    const CONTRACT_NUMBERS_VERSION: i64 = 20261017140024;
+
+    fn registered_at(pg: &Pg, moment: &str, number: &str) -> Contract {
+        use crate::application::usecases::fixtures::moment as at;
+        use crate::enterprise::entities::contract::ContractRecord;
+
+        Contract::restore(ContractRecord {
+            id: Uuid::now_v7(),
+            company_id: pg.company_id(),
+            kind: ContractKind::Sale,
+            number: Some(number.to_string()),
+            partner_id: pg.kit.buyer,
+            product_id: pg.kit.soybean.id,
+            harvest_id: pg.kit.harvest.id,
+            quantity: sacks(100),
+            pricing: Pricing::Fixed(13_000),
+            premium: None,
+            payment_modality: PaymentModality::OnDelivery,
+            payment_term_days: None,
+            payment_due_on: None,
+            delivery_from: date("2026-01-01"),
+            delivery_until: date("2027-06-30"),
+            notes: None,
+            closed_at: None,
+            version: 0,
+            created_at: at(moment),
+            deleted_at: None,
+        })
+        .unwrap()
+    }
+
+    async fn commit_suggested(pg: &Pg, contract: &Contract) -> Result<bool, RepositoryError> {
+        let mut changes = pg.audited(contract.id());
+        changes.contracts.push(Stored::New(contract.clone()));
+        changes.suggested_numbers.push(contract.id());
+        pg.repositories.unit_of_work.commit(changes).await
+    }
+
+    async fn taken(pg: &Pg, kind: ContractKind, number: &str, except: Option<Uuid>) -> bool {
+        pg.repositories
+            .contracts
+            .number_taken(
+                pg.company_id(),
+                kind,
+                &ContractNumber::new(number).unwrap(),
+                except,
+            )
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_year_of_a_suggested_number_is_the_registration_year_in_brasilia(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        commit(&pg, &registered_at(&pg, "2026-12-20T12:00:00Z", "009/2026"))
+            .await
+            .unwrap();
+
+        let after_midnight = registered_at(&pg, "2027-01-01T03:30:00Z", "001/2027");
+        let before_midnight_new_year = registered_at(&pg, "2027-01-01T02:30:00Z", "001/2027");
+        let before_midnight_old_year = registered_at(&pg, "2027-01-01T02:30:00Z", "010/2026");
+
+        assert!(
+            commit_suggested(&pg, &before_midnight_new_year)
+                .await
+                .is_err()
+        );
+        assert!(
+            commit_suggested(&pg, &before_midnight_old_year)
+                .await
+                .unwrap()
+        );
+        assert!(commit_suggested(&pg, &after_midnight).await.unwrap());
+        let stored: Vec<String> = sqlx::query_scalar(
+            "SELECT number FROM finance.contracts WHERE company_id = $1 ORDER BY number",
+        )
+        .bind(pg.company_id())
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, ["001/2027", "009/2026", "010/2026"]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn number_taken_skips_removed_contracts_other_kinds_other_companies_and_the_contract_itself(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let other = Pg {
+            pool: pool.clone(),
+            kit: Kit::new(),
+            repositories: pg_repositories(&pool),
+        };
+        let mut removed = with_number(&pg, ContractKind::Sale, "CT-1");
+        commit(&pg, &removed).await.unwrap();
+        removed.remove();
+        let mut changes = pg.audited(removed.id());
+        changes.contracts.push(Stored::Changed(removed.clone()));
+        pg.save(changes).await;
+        let live = with_number(&pg, ContractKind::Sale, "CT-2");
+        commit(&pg, &live).await.unwrap();
+        commit(&other, &with_number(&other, ContractKind::Sale, "CT-3"))
+            .await
+            .unwrap();
+
+        assert!(taken(&pg, ContractKind::Sale, "ct-2", None).await);
+        assert!(taken(&pg, ContractKind::Sale, "  CT-2  ", None).await);
+        assert!(!taken(&pg, ContractKind::Sale, "CT-2", Some(live.id())).await);
+        assert!(!taken(&pg, ContractKind::Purchase, "CT-2", None).await);
+        assert!(!taken(&pg, ContractKind::Sale, "CT-1", None).await);
+        assert!(!taken(&pg, ContractKind::Sale, "CT-3", None).await);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_update_answers_contract_number_in_use_only_for_a_live_contract_of_its_kind(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let mut removed = with_number(&pg, ContractKind::Sale, "CT-1");
+        commit(&pg, &removed).await.unwrap();
+        removed.remove();
+        let mut changes = pg.audited(removed.id());
+        changes.contracts.push(Stored::Changed(removed.clone()));
+        pg.save(changes).await;
+        let first = with_number(&pg, ContractKind::Sale, "CT-2");
+        let second = with_number(&pg, ContractKind::Sale, "CT-3");
+        let purchase = with_number(&pg, ContractKind::Purchase, "CT-4");
+        for contract in [&first, &second, &purchase] {
+            commit(&pg, contract).await.unwrap();
+        }
+        let usecase = UpdateContractUseCase::new(pg.repositories.clone(), pg.ports());
+        let renumber = |id: Uuid, number: &str| UpdateContractRequest {
+            id,
+            number: Some(Some(number.to_string())),
+            notes: None,
+            delivery_from: None,
+            delivery_until: None,
+            payment_term_days: None,
+            payment_due_on: None,
+            quantity: None,
+            pricing: None,
+            price_per_sack: None,
+            premium: None,
+            payment_modality: None,
+            harvest_id: None,
+        };
+
+        let taken = usecase
+            .handle(&pg.owner(), renumber(second.id(), " ct-2 "))
+            .await;
+        let own_case = usecase
+            .handle(&pg.owner(), renumber(second.id(), "ct-3"))
+            .await
+            .unwrap();
+        let removed_one = usecase
+            .handle(&pg.owner(), renumber(second.id(), "CT-1"))
+            .await
+            .unwrap();
+        let same_as_a_purchase = usecase
+            .handle(&pg.owner(), renumber(first.id(), "CT-4"))
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            taken,
+            Err(UseCaseError::Conflict {
+                code: "contract_number_in_use",
+                ..
+            })
+        ));
+        assert_eq!(
+            own_case.data.contract.number().map(ContractNumber::as_str),
+            Some("ct-3")
+        );
+        assert_eq!(
+            removed_one
+                .data
+                .contract
+                .number()
+                .map(ContractNumber::as_str),
+            Some("CT-1")
+        );
+        assert_eq!(
+            same_as_a_purchase
+                .data
+                .contract
+                .number()
+                .map(ContractNumber::as_str),
+            Some("CT-4")
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_renumbering_to_a_taken_number_is_refused_by_the_unique_index(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let first = with_number(&pg, ContractKind::Sale, "CT-1");
+        let mut second = with_number(&pg, ContractKind::Sale, "CT-2");
+        commit(&pg, &first).await.unwrap();
+        commit(&pg, &second).await.unwrap();
+        second.set_number(ContractNumber::new("ct-1").unwrap());
+        let mut changes = pg.audited(second.id());
+        changes.contracts.push(Stored::Changed(second.clone()));
+
+        let result = pg.repositories.unit_of_work.commit(changes).await;
+
+        assert!(matches!(result, Err(RepositoryError::Conflict(_))));
+        let stored: String =
+            sqlx::query_scalar("SELECT number FROM finance.contracts WHERE id = $1")
+                .bind(second.id())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(stored, "CT-2");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_contracts_before_numbers_existed_keep_every_value_and_have_no_number(
+        pool: PgPool,
+    ) {
+        let mut outbox = sqlx::migrate!("../../app/migrations");
+        outbox.dangerous_set_table_name("outbox._sqlx_migrations");
+        outbox.create_schema("outbox");
+        outbox.run(&pool).await.unwrap();
+        sqlx::migrate!()
+            .run_to(CONTRACT_NUMBERS_VERSION - 1, &pool)
+            .await
+            .unwrap();
+        let company_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.contracts
+               (id, company_id, kind, partner_id, product_id, harvest_id, quantity, pricing,
+                price_per_sack, premium, payment_modality, payment_term_days, payment_due_on,
+                delivery_from, delivery_until, notes, closed_at, version, created_at, deleted_at)
+             VALUES
+               (gen_random_uuid(), $1, 'sale', $1, $1, $1, 30000000, 'fixed', 13000, NULL,
+                'on_delivery', NULL, NULL, '2026-01-01', '2026-06-30', NULL, NULL, 0,
+                '2026-03-10T12:00:00Z', NULL),
+               (gen_random_uuid(), $1, 'purchase', $1, $1, $1, 6000500, 'to_be_fixed', NULL, 150,
+                'term', NULL, '2026-07-15', '2026-05-01', '2026-05-31', 'Entrega na balsa',
+                '2026-06-01T12:00:00Z', 3, '2026-03-11T12:00:00Z', NULL),
+               (gen_random_uuid(), $1, 'purchase', $1, $1, $1, 1, 'fixed', 1, NULL,
+                'term', 30, NULL, '2026-01-01', '2026-01-01', NULL, NULL, 1,
+                '2026-03-12T12:00:00Z', '2026-03-13T12:00:00Z')",
+        )
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let before: Vec<String> =
+            sqlx::query_scalar("SELECT to_jsonb(c)::text FROM finance.contracts c ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+
+        crate::migrate(&pool).await.unwrap();
+
+        let after: Vec<String> = sqlx::query_scalar(
+            "SELECT (to_jsonb(c) - 'number')::text FROM finance.contracts c ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let numbered: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM finance.contracts WHERE number IS NOT NULL")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(before.len(), 3);
+        assert_eq!(after, before);
+        assert_eq!(numbered, 0);
+        let listed = pg_repositories(&pool)
+            .contracts
+            .list(
+                company_id,
+                &ContractFilter::default(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(listed.total, 2);
+        assert!(
+            listed
+                .items
+                .iter()
+                .all(|contract| contract.number().is_none())
+        );
+    }
 }

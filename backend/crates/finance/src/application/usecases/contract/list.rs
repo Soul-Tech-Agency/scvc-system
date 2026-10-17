@@ -166,6 +166,90 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_number_filter_stays_inside_the_company_and_combines_with_the_others() {
+        let kit = Kit::new();
+        let fixed = |kind| {
+            kit.contract(
+                kind,
+                500,
+                Pricing::Fixed(6_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            )
+        };
+        let own_sale = kit.numbered(fixed(ContractKind::Sale), "004/2026");
+        kit.numbered(fixed(ContractKind::Purchase), "004/2026");
+        kit.contract_of_another_company(ContractKind::Sale, Some("004/2026"));
+        let usecase = ListContractsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let all = usecase
+            .handle(
+                &kit.owner(),
+                ListContractsRequest {
+                    number: Some("004/2026".to_string()),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+        let sales = usecase
+            .handle(
+                &kit.owner(),
+                ListContractsRequest {
+                    number: Some("004/2026".to_string()),
+                    kind: Some("sale".to_string()),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+        let none = usecase
+            .handle(
+                &kit.owner(),
+                ListContractsRequest {
+                    number: Some("004/2026".to_string()),
+                    status: Some("closed".to_string()),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(all.meta.total, 2);
+        assert_eq!(sales.meta.total, 1);
+        assert_eq!(sales.data[0].contract.id(), own_sale.id());
+        assert!(none.data.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_contract_without_a_number_never_matches_the_filter() {
+        let kit = Kit::new();
+        kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+
+        let found = ListContractsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                ListContractsRequest {
+                    number: Some("null".to_string()),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(found.data.is_empty());
+        assert_eq!(found.meta.total, 0);
+    }
+
+    #[tokio::test]
     async fn filters_by_kind_modality_and_open_or_closed() {
         let kit = Kit::new();
         let purchase = kit.contract(

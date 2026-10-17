@@ -141,6 +141,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ignores_the_contracts_of_other_companies_in_the_same_store() {
+        let kit = Kit::new();
+        let year = today().year();
+        seeded(&kit, ContractKind::Sale, Some(&numbered(year, 2)));
+        kit.contract_of_another_company(ContractKind::Sale, Some(&numbered(year, 90)));
+        kit.contract_of_another_company(ContractKind::Purchase, Some(&numbered(year, 50)));
+
+        assert_eq!(suggestion(&kit, "sale").await, numbered(year, 3));
+        assert_eq!(suggestion(&kit, "purchase").await, numbered(year, 1));
+    }
+
+    #[tokio::test]
+    async fn the_suggestion_is_read_only_and_the_owner_may_ask() {
+        let kit = Kit::new();
+        let year = today().year();
+
+        let response = NextContractNumberUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.owner(),
+                NextContractNumberRequest {
+                    kind: "sale".to_string(),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.as_str(), numbered(year, 1));
+        assert_eq!(kit.store.commits(), 0);
+        assert!(kit.store.actions().is_empty());
+        assert!(kit.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_sequence_keeps_counting_past_a_thousand() {
+        let kit = Kit::new();
+        let year = today().year();
+        seeded(&kit, ContractKind::Sale, Some(&numbered(year, 999)));
+        seeded(&kit, ContractKind::Sale, Some(&format!("1000/{year}")));
+        seeded(&kit, ContractKind::Sale, Some(&format!("1005/{year}")));
+
+        assert_eq!(suggestion(&kit, "sale").await, format!("1006/{year}"));
+    }
+
+    #[tokio::test]
     async fn rejects_an_unknown_kind_and_needs_contract_create() {
         let kit = Kit::new();
         let usecase = NextContractNumberUseCase::new(kit.repositories.clone());
