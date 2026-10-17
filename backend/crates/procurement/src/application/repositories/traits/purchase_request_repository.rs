@@ -1,0 +1,80 @@
+use async_trait::async_trait;
+use chrono::NaiveDate;
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::purchase_request::PurchaseRequest;
+use crate::enterprise::value_objects::request_number::RequestNumber;
+use crate::enterprise::value_objects::request_status::PurchaseRequestStatus;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestSearch {
+    pub text: String,
+    pub number: Option<RequestNumber>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PurchaseRequestFilter {
+    pub statuses: Vec<PurchaseRequestStatus>,
+    pub pending_expense: Option<bool>,
+    pub from: Option<NaiveDate>,
+    pub to: Option<NaiveDate>,
+    pub requested_by: Option<String>,
+    pub product_id: Option<Uuid>,
+    pub search: Option<RequestSearch>,
+}
+
+#[async_trait]
+pub trait PurchaseRequestRepository: Send + Sync {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<PurchaseRequest>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &PurchaseRequestFilter,
+        page: &PageRequest,
+    ) -> Result<Page<PurchaseRequest>, RepositoryError>;
+
+    async fn highest_sequence(&self, company_id: Uuid, year: i32) -> Result<i32, RepositoryError>;
+
+    async fn register(
+        &self,
+        request: &PurchaseRequest,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn save(
+        &self,
+        request: &PurchaseRequest,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<(), RepositoryError>;
+
+    async fn save_received(
+        &self,
+        request: &PurchaseRequest,
+        action: &ActionPerformed,
+        inbox: &InboxEntry,
+    ) -> Result<bool, RepositoryError>;
+
+    async fn receive(&self, inbox: &InboxEntry) -> Result<bool, RepositoryError>;
+
+    async fn store_names(
+        &self,
+        company_id: Uuid,
+        search: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<String>, RepositoryError>;
+
+    async fn person_names(
+        &self,
+        company_id: Uuid,
+        search: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<String>, RepositoryError>;
+}

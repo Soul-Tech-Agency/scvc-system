@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["procurement"]
+table-name = "procurement._sqlx_migrations"

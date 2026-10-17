@@ -1,0 +1,927 @@
+use std::str::FromStr;
+
+use chrono::Duration;
+
+use super::*;
+use crate::enterprise::value_objects::expense_link::ExpenseOrigin;
+
+fn date(text: &str) -> NaiveDate {
+    NaiveDate::from_str(text).unwrap()
+}
+
+fn today() -> NaiveDate {
+    date("2026-10-14")
+}
+
+fn input() -> RequestInput {
+    RequestInput {
+        requested_on: None,
+        item: Some("Cimento CP-II 50 kg".to_string()),
+        product_id: None,
+        quantity: Some(Decimal::from(10)),
+        unit: Some("bag".to_string()),
+        requested_by: Some("Zé (oficina)".to_string()),
+        notes: None,
+    }
+}
+
+fn request() -> PurchaseRequest {
+    PurchaseRequest::new(
+        Uuid::now_v7(),
+        RequestNumber::new(2026, 12).unwrap(),
+        input(),
+        today(),
+        Utc::now(),
+    )
+    .unwrap()
+}
+
+fn quote(store: &str, product: i64, service: i64) -> Quote {
+    Quote::new(Some(store), product, service, Utc::now()).unwrap()
+}
+
+fn quoted() -> (PurchaseRequest, [Uuid; 3]) {
+    let mut request = request();
+    let a = quote("Loja A", 3_800, 500);
+    let b = quote("Loja B", 4_100, 0);
+    let c = quote("Loja C", 3_650, 800);
+    let ids = [a.id(), b.id(), c.id()];
+    request.add_quote(a).unwrap();
+    request.add_quote(b).unwrap();
+    request.add_quote(c).unwrap();
+    (request, ids)
+}
+
+fn pick(quote_id: Uuid, reason: Option<&str>) -> Selection {
+    Selection {
+        quote_id: Some(quote_id),
+        reason: reason.map(str::to_string),
+        ..Selection::default()
+    }
+}
+
+fn typed(store: &str, amount: i64) -> Selection {
+    Selection {
+        store_name: Some(store.to_string()),
+        amount: Some(amount),
+        ..Selection::default()
+    }
+}
+
+fn purchase(selection: Selection) -> Purchase {
+    Purchase {
+        selection,
+        bought_on: Some(today()),
+        bought_by: Some("Marquinho".to_string()),
+    }
+}
+
+fn code(error: DomainError) -> &'static str {
+    match error {
+        DomainError::Rule { code, .. } => code,
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+fn invalid_field(error: DomainError) -> (&'static str, String) {
+    match error {
+        DomainError::Invalid { field, message } => (field, message),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+fn awaiting(request: &mut PurchaseRequest, selection: &Selection) {
+    request
+        .choose(selection, true, Some(Uuid::now_v7()), Utc::now())
+        .unwrap();
+}
+
+#[test]
+fn a_new_request_is_waiting_with_its_number_and_today() {
+    let request = request();
+
+    assert_eq!(request.number().to_string(), "012/2026");
+    assert_eq!(request.requested_on(), today());
+    assert_eq!(request.status(), Waiting);
+    assert_eq!(request.unit(), PurchaseUnit::Bag);
+    assert_eq!(request.version(), 0);
+}
+
+type Case = (fn(&mut RequestInput), &'static str, &'static str);
+
+#[test]
+fn a_new_request_needs_its_item_quantity_unit_and_who_asked() {
+    let cases: [Case; 5] = [
+        (
+            |input| input.item = None,
+            "item",
+            "Informe o item ou o serviço.",
+        ),
+        (
+            |input| input.quantity = Some(Decimal::ZERO),
+            "quantity",
+            "Informe uma quantidade maior que zero.",
+        ),
+        (
+            |input| input.quantity = Some(Decimal::from_str("2.5555").unwrap()),
+            "quantity",
+            "Use no máximo 3 casas decimais.",
+        ),
+        (
+            |input| input.requested_by = Some(" ".to_string()),
+            "requested_by",
+            "Informe quem pediu.",
+        ),
+        (
+            |input| input.unit = Some("dozen".to_string()),
+            "unit",
+            "Escolha uma unidade da lista.",
+        ),
+    ];
+    for (change, field, message) in cases {
+        let mut data = input();
+        change(&mut data);
+
+        let error = PurchaseRequest::new(
+            Uuid::now_v7(),
+            RequestNumber::new(2026, 1).unwrap(),
+            data,
+            today(),
+            Utc::now(),
+        )
+        .unwrap_err();
+
+        assert_eq!(invalid_field(error), (field, message.to_string()));
+    }
+}
+
+#[test]
+fn a_request_dated_tomorrow_is_invalid() {
+    let mut data = input();
+    data.requested_on = Some(today() + Duration::days(1));
+
+    let error = PurchaseRequest::new(
+        Uuid::now_v7(),
+        RequestNumber::new(2026, 1).unwrap(),
+        data,
+        today(),
+        Utc::now(),
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        invalid_field(error),
+        (
+            "requested_on",
+            "A data do pedido não pode ser futura.".to_string()
+        )
+    );
+}
+
+#[test]
+fn the_first_quote_moves_waiting_to_quoting() {
+    let mut request = request();
+
+    request
+        .add_quote(quote("Casa do Construtor", 3_800, 500))
+        .unwrap();
+
+    assert_eq!(request.status(), Quoting);
+    assert_eq!(request.total_of(&request.quotes()[0]), 43_000);
+}
+
+#[test]
+fn only_the_cheapest_store_is_the_lowest() {
+    let (request, [a, b, c]) = quoted();
+
+    assert_eq!(request.lowest_total(), Some(41_000));
+    assert!(!request.is_lowest(request.quote(a).unwrap()));
+    assert!(request.is_lowest(request.quote(b).unwrap()));
+    assert!(!request.is_lowest(request.quote(c).unwrap()));
+}
+
+#[test]
+fn a_tie_marks_each_lowest_store() {
+    let (mut request, _) = quoted();
+    let tie = quote("Loja D", 4_000, 100);
+    let tie_id = tie.id();
+    request.add_quote(tie).unwrap();
+
+    assert!(request.is_lowest(request.quote(tie_id).unwrap()));
+    assert_eq!(
+        request
+            .quotes()
+            .iter()
+            .filter(|quote| request.is_lowest(quote))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn without_quotes_nothing_is_the_lowest() {
+    assert_eq!(request().lowest_total(), None);
+}
+
+#[test]
+fn removing_the_last_quote_brings_quoting_back_to_waiting() {
+    let mut request = request();
+    let only = quote("Loja A", 100, 0);
+    let id = only.id();
+    request.add_quote(only).unwrap();
+
+    request.remove_quote(id).unwrap();
+
+    assert_eq!(request.status(), Waiting);
+}
+
+#[test]
+fn buying_the_lowest_quote_needs_no_reason() {
+    let (mut request, [_, b, _]) = quoted();
+
+    request
+        .buy(&purchase(pick(b, None)), false, None, today(), Utc::now())
+        .unwrap();
+
+    assert_eq!(request.status(), BoughtStatus);
+    let choice = request.choice().unwrap();
+    assert_eq!(choice.store_name(), "Loja B");
+    assert_eq!(choice.amount(), 41_000);
+    assert_eq!(request.choice_is_lowest(), Some(true));
+    assert_eq!(request.bought().unwrap().bought_by(), "Marquinho");
+    assert!(request.pending_expense());
+}
+
+#[test]
+fn buying_a_quote_above_the_lowest_needs_a_reason() {
+    let (mut request, [_, _, c]) = quoted();
+
+    let error = request
+        .buy(&purchase(pick(c, None)), false, None, today(), Utc::now())
+        .unwrap_err();
+
+    assert_eq!(
+        invalid_field(error),
+        (
+            "reason",
+            "Informe por que não escolheu o menor preço.".to_string()
+        )
+    );
+    request
+        .buy(
+            &purchase(pick(c, Some("Entrega no mesmo dia"))),
+            false,
+            None,
+            today(),
+            Utc::now(),
+        )
+        .unwrap();
+    assert_eq!(
+        request.choice().unwrap().reason(),
+        Some("Entrega no mesmo dia")
+    );
+}
+
+#[test]
+fn a_single_quote_needs_no_reason() {
+    let mut request = request();
+    let only = quote("Loja C", 4_450, 0);
+    let id = only.id();
+    request.add_quote(only).unwrap();
+
+    request
+        .buy(&purchase(pick(id, None)), false, None, today(), Utc::now())
+        .unwrap();
+
+    assert_eq!(request.choice_is_lowest(), Some(true));
+}
+
+#[test]
+fn buying_without_quotes_takes_the_store_and_value_typed() {
+    let mut request = request();
+
+    request
+        .buy(
+            &purchase(typed("Agropecuária São José", 38_000)),
+            false,
+            None,
+            today(),
+            Utc::now(),
+        )
+        .unwrap();
+
+    let choice = request.choice().unwrap();
+    assert_eq!(choice.quote_id(), None);
+    assert_eq!(choice.store_name(), "Agropecuária São José");
+    assert_eq!(choice.amount(), 38_000);
+    assert_eq!(request.choice_is_lowest(), None);
+}
+
+#[test]
+fn buying_without_quotes_needs_the_store_and_the_value() {
+    let mut request = request();
+
+    let missing_store = request
+        .buy(
+            &purchase(typed(" ", 38_000)),
+            false,
+            None,
+            today(),
+            Utc::now(),
+        )
+        .unwrap_err();
+    let missing_value = request
+        .buy(
+            &purchase(Selection {
+                store_name: Some("Agropecuária São José".to_string()),
+                ..Selection::default()
+            }),
+            false,
+            None,
+            today(),
+            Utc::now(),
+        )
+        .unwrap_err();
+
+    assert_eq!(
+        invalid_field(missing_store),
+        ("store_name", "Informe a loja.".to_string())
+    );
+    assert_eq!(
+        invalid_field(missing_value),
+        ("amount", "Informe o valor da compra.".to_string())
+    );
+}
+
+#[test]
+fn with_quotes_a_typed_store_is_refused() {
+    let (mut request, _) = quoted();
+
+    let error = request
+        .buy(
+            &purchase(typed("Loja Z", 30_000)),
+            false,
+            None,
+            today(),
+            Utc::now(),
+        )
+        .unwrap_err();
+
+    assert_eq!(
+        invalid_field(error),
+        (
+            "quote_id",
+            "Escolha uma das cotações do pedido.".to_string()
+        )
+    );
+}
+
+#[test]
+fn a_purchase_dated_tomorrow_or_without_who_bought_is_invalid() {
+    let (mut request, [_, b, _]) = quoted();
+    let mut future = purchase(pick(b, None));
+    future.bought_on = Some(today() + Duration::days(1));
+    let mut nobody = purchase(pick(b, None));
+    nobody.bought_by = None;
+
+    assert_eq!(
+        invalid_field(
+            request
+                .buy(&future, false, None, today(), Utc::now())
+                .unwrap_err()
+        ),
+        (
+            "bought_on",
+            "A data da compra não pode ser futura.".to_string()
+        )
+    );
+    assert_eq!(
+        invalid_field(
+            request
+                .buy(&nobody, false, None, today(), Utc::now())
+                .unwrap_err()
+        ),
+        ("bought_by", "Informe quem comprou.".to_string())
+    );
+}
+
+#[test]
+fn choosing_needs_the_company_to_require_approval() {
+    let (mut request, [_, b, _]) = quoted();
+
+    let error = request
+        .choose(&pick(b, None), false, None, Utc::now())
+        .unwrap_err();
+
+    assert_eq!(code(error), "approval_not_required");
+}
+
+#[test]
+fn buying_while_approval_is_required_is_refused() {
+    let (mut request, [_, b, _]) = quoted();
+
+    let error = request
+        .buy(&purchase(pick(b, None)), true, None, today(), Utc::now())
+        .unwrap_err();
+
+    assert_eq!(code(error), "approval_required");
+}
+
+#[test]
+fn choosing_sends_the_request_to_approval() {
+    let (mut request, [_, _, c]) = quoted();
+    let chooser = Uuid::now_v7();
+
+    request
+        .choose(
+            &pick(c, Some("Entrega no mesmo dia")),
+            true,
+            Some(chooser),
+            Utc::now(),
+        )
+        .unwrap();
+
+    assert_eq!(request.status(), AwaitingApproval);
+    assert_eq!(request.choice().unwrap().chosen_by(), Some(chooser));
+    assert_eq!(request.choice_is_lowest(), Some(false));
+}
+
+#[test]
+fn a_request_awaiting_approval_is_not_bought() {
+    let (mut request, [_, b, _]) = quoted();
+    awaiting(&mut request, &pick(b, None));
+
+    let error = request
+        .buy(&purchase(pick(b, None)), true, None, today(), Utc::now())
+        .unwrap_err();
+
+    assert_eq!(code(error), "purchase_request_awaiting_approval");
+}
+
+#[test]
+fn an_approved_request_is_bought_only_from_the_approved_store() {
+    let (mut request, [_, b, c]) = quoted();
+    awaiting(&mut request, &pick(c, Some("Entrega no mesmo dia")));
+    request.approve(None, Uuid::now_v7(), Utc::now()).unwrap();
+    assert_eq!(request.status(), Approved);
+
+    let other = request
+        .buy(&purchase(pick(b, None)), true, None, today(), Utc::now())
+        .unwrap_err();
+    assert_eq!(code(other), "choice_not_approved");
+
+    request
+        .buy(
+            &purchase(Selection::default()),
+            true,
+            None,
+            today(),
+            Utc::now(),
+        )
+        .unwrap();
+    assert_eq!(request.status(), BoughtStatus);
+    assert_eq!(request.choice().unwrap().store_name(), "Loja C");
+    assert_eq!(
+        request.approval().unwrap().decision(),
+        ApprovalDecision::Approved
+    );
+}
+
+#[test]
+fn an_approved_purchase_without_quotes_refuses_another_store_or_value() {
+    let mut request = request();
+    awaiting(&mut request, &typed("Agropecuária São José", 38_000));
+    request.approve(None, Uuid::now_v7(), Utc::now()).unwrap();
+
+    for selection in [
+        typed("Outra loja", 38_000),
+        typed("Agropecuária São José", 39_000),
+    ] {
+        let error = request
+            .buy(&purchase(selection), true, None, today(), Utc::now())
+            .unwrap_err();
+        assert_eq!(code(error), "choice_not_approved");
+    }
+    request
+        .buy(
+            &purchase(typed("Agropecuária São José", 38_000)),
+            true,
+            None,
+            today(),
+            Utc::now(),
+        )
+        .unwrap();
+    assert_eq!(request.status(), BoughtStatus);
+}
+
+#[test]
+fn rejecting_clears_the_choice_and_keeps_the_decision() {
+    let (mut request, [_, _, c]) = quoted();
+    awaiting(&mut request, &pick(c, Some("Entrega no mesmo dia")));
+
+    request
+        .reject(Some("Compre na Loja B"), Uuid::now_v7(), Utc::now())
+        .unwrap();
+
+    assert_eq!(request.status(), Rejected);
+    assert!(request.choice().is_none());
+    let approval = request.approval().unwrap();
+    assert_eq!(approval.decision(), ApprovalDecision::Rejected);
+    assert_eq!(approval.store_name(), "Loja C");
+    assert_eq!(approval.amount(), 44_500);
+    assert_eq!(approval.note(), Some("Compre na Loja B"));
+}
+
+#[test]
+fn a_rejected_request_takes_quote_changes_and_a_new_choice() {
+    let (mut request, [_, b, c]) = quoted();
+    awaiting(&mut request, &pick(c, Some("Entrega no mesmo dia")));
+    request.reject(None, Uuid::now_v7(), Utc::now()).unwrap();
+
+    request.add_quote(quote("Loja D", 5_000, 0)).unwrap();
+    assert_eq!(request.status(), Rejected);
+    awaiting(&mut request, &pick(b, None));
+
+    assert_eq!(request.status(), AwaitingApproval);
+    assert!(request.approval().is_none());
+}
+
+#[test]
+fn removing_the_last_quote_of_a_rejected_request_keeps_it_rejected() {
+    let mut request = request();
+    let only = quote("Loja A", 100, 0);
+    let id = only.id();
+    request.add_quote(only).unwrap();
+    awaiting(&mut request, &pick(id, None));
+    request.reject(None, Uuid::now_v7(), Utc::now()).unwrap();
+
+    request.remove_quote(id).unwrap();
+
+    assert_eq!(request.status(), Rejected);
+}
+
+#[test]
+fn deciding_needs_a_request_awaiting_approval() {
+    let (mut request, _) = quoted();
+
+    assert_eq!(
+        code(
+            request
+                .approve(None, Uuid::now_v7(), Utc::now())
+                .unwrap_err()
+        ),
+        "purchase_request_not_awaiting_approval"
+    );
+    assert_eq!(
+        code(
+            request
+                .reject(None, Uuid::now_v7(), Utc::now())
+                .unwrap_err()
+        ),
+        "purchase_request_not_awaiting_approval"
+    );
+}
+
+#[test]
+fn undoing_the_choice_goes_back_to_quoting_or_waiting() {
+    let (mut quoted_request, [_, b, _]) = quoted();
+    awaiting(&mut quoted_request, &pick(b, None));
+    quoted_request
+        .approve(None, Uuid::now_v7(), Utc::now())
+        .unwrap();
+    let mut typed_request = request();
+    awaiting(&mut typed_request, &typed("Agropecuária São José", 38_000));
+
+    quoted_request.undo_choice().unwrap();
+    typed_request.undo_choice().unwrap();
+
+    assert_eq!(quoted_request.status(), Quoting);
+    assert!(quoted_request.choice().is_none() && quoted_request.approval().is_none());
+    assert_eq!(typed_request.status(), Waiting);
+}
+
+#[test]
+fn undoing_a_choice_that_was_never_made_is_refused() {
+    let (mut request, _) = quoted();
+
+    assert_eq!(
+        code(request.undo_choice().unwrap_err()),
+        "purchase_request_no_choice"
+    );
+}
+
+#[test]
+fn a_chosen_request_refuses_quantity_and_quote_changes() {
+    let (mut request, [a, b, _]) = quoted();
+    awaiting(&mut request, &pick(b, None));
+
+    let quantity = request
+        .update(
+            RequestChanges {
+                quantity: Some(Decimal::from(12)),
+                ..RequestChanges::default()
+            },
+            today(),
+        )
+        .unwrap_err();
+    let quote = request
+        .change_quote(
+            a,
+            &QuoteChanges {
+                store_name: None,
+                product_unit_price: Some(1),
+                service_unit_price: None,
+            },
+        )
+        .unwrap_err();
+
+    assert_eq!(code(quantity), "purchase_request_choice_made");
+    assert_eq!(code(quote), "purchase_request_choice_made");
+    assert_eq!(
+        code(
+            request
+                .choose(&pick(b, None), true, None, Utc::now())
+                .unwrap_err()
+        ),
+        "purchase_request_choice_made"
+    );
+}
+
+#[test]
+fn a_bought_request_refuses_quote_changes_but_takes_its_details() {
+    let (mut request, [a, b, _]) = quoted();
+    request
+        .buy(&purchase(pick(b, None)), false, None, today(), Utc::now())
+        .unwrap();
+
+    assert_eq!(
+        code(request.add_quote(quote("Loja D", 1, 0)).unwrap_err()),
+        "purchase_request_bought"
+    );
+    assert_eq!(
+        code(request.remove_quote(a).unwrap_err()),
+        "purchase_request_bought"
+    );
+    let changed = request
+        .update(
+            RequestChanges {
+                requested_by: Some("Zé".to_string()),
+                notes: Some(Some("Urgente".to_string())),
+                bought_on: Some(date("2026-10-13")),
+                bought_by: Some("Marco".to_string()),
+                ..RequestChanges::default()
+            },
+            today(),
+        )
+        .unwrap();
+
+    assert!(changed);
+    assert_eq!(request.requested_by(), "Zé");
+    assert_eq!(request.bought().unwrap().bought_on(), date("2026-10-13"));
+    assert_eq!(request.bought().unwrap().bought_by(), "Marco");
+}
+
+#[test]
+fn the_purchase_fields_change_only_on_a_bought_request() {
+    let mut request = request();
+
+    let error = request
+        .update(
+            RequestChanges {
+                bought_by: Some("Marco".to_string()),
+                ..RequestChanges::default()
+            },
+            today(),
+        )
+        .unwrap_err();
+
+    assert_eq!(code(error), "purchase_request_not_bought");
+}
+
+#[test]
+fn an_update_that_changes_nothing_reports_it() {
+    let mut request = request();
+
+    let changed = request
+        .update(
+            RequestChanges {
+                item: Some(" Cimento CP-II 50 kg ".to_string()),
+                quantity: Some(Decimal::from_str("10.000").unwrap()),
+                ..RequestChanges::default()
+            },
+            today(),
+        )
+        .unwrap();
+
+    assert!(!changed);
+}
+
+#[test]
+fn undoing_a_purchase_goes_back_to_approved_quoting_or_waiting() {
+    let (mut approved, [_, b, _]) = quoted();
+    awaiting(&mut approved, &pick(b, None));
+    approved.approve(None, Uuid::now_v7(), Utc::now()).unwrap();
+    approved
+        .buy(
+            &purchase(Selection::default()),
+            true,
+            None,
+            today(),
+            Utc::now(),
+        )
+        .unwrap();
+    let (mut direct, [_, b2, _]) = quoted();
+    direct
+        .buy(&purchase(pick(b2, None)), false, None, today(), Utc::now())
+        .unwrap();
+    let mut typed_request = request();
+    typed_request
+        .buy(
+            &purchase(typed("Agropecuária São José", 38_000)),
+            false,
+            None,
+            today(),
+            Utc::now(),
+        )
+        .unwrap();
+
+    approved.undo_buy().unwrap();
+    direct.undo_buy().unwrap();
+    typed_request.undo_buy().unwrap();
+
+    assert_eq!(approved.status(), Approved);
+    assert!(approved.choice().is_some() && approved.bought().is_none());
+    assert_eq!(direct.status(), Quoting);
+    assert!(direct.choice().is_none());
+    assert_eq!(typed_request.status(), Waiting);
+}
+
+#[test]
+fn undoing_a_purchase_with_its_expense_recorded_is_refused() {
+    let (mut request, [_, b, _]) = quoted();
+    request
+        .buy(&purchase(pick(b, None)), false, None, today(), Utc::now())
+        .unwrap();
+    request.record_expense(ExpenseLink::new(
+        ExpenseOrigin::Title,
+        Uuid::now_v7(),
+        41_000,
+        true,
+        Utc::now(),
+    ));
+
+    assert_eq!(
+        code(request.undo_buy().unwrap_err()),
+        "purchase_request_has_expense"
+    );
+    assert!(!request.pending_expense());
+}
+
+#[test]
+fn a_purchase_whose_expense_was_undone_can_be_undone() {
+    let (mut request, [_, b, _]) = quoted();
+    request
+        .buy(&purchase(pick(b, None)), false, None, today(), Utc::now())
+        .unwrap();
+    request.record_expense(ExpenseLink::new(
+        ExpenseOrigin::Title,
+        Uuid::now_v7(),
+        41_000,
+        false,
+        Utc::now(),
+    ));
+
+    assert!(request.pending_expense());
+    request.undo_buy().unwrap();
+    assert!(request.expense().is_some());
+}
+
+#[test]
+fn undoing_a_purchase_that_was_never_made_is_refused() {
+    assert_eq!(
+        code(request().undo_buy().unwrap_err()),
+        "purchase_request_not_bought"
+    );
+}
+
+#[test]
+fn canceling_needs_a_reason_and_keeps_the_quotes() {
+    let (mut request, _) = quoted();
+
+    let error = request.cancel(Some(" "), Utc::now()).unwrap_err();
+    assert_eq!(
+        invalid_field(error),
+        ("reason", "Informe o motivo do cancelamento.".to_string())
+    );
+    request
+        .cancel(Some("Não precisa mais"), Utc::now())
+        .unwrap();
+
+    assert_eq!(request.status(), Canceled);
+    assert_eq!(request.quotes().len(), 3);
+    assert_eq!(request.cancellation().unwrap().reason(), "Não precisa mais");
+}
+
+#[test]
+fn a_canceled_request_refuses_every_change() {
+    let (mut request, [a, b, _]) = quoted();
+    request
+        .cancel(Some("Não precisa mais"), Utc::now())
+        .unwrap();
+
+    let errors = [
+        request
+            .update(
+                RequestChanges {
+                    notes: Some(Some("x".to_string())),
+                    ..RequestChanges::default()
+                },
+                today(),
+            )
+            .unwrap_err(),
+        request.add_quote(quote("Loja D", 1, 0)).unwrap_err(),
+        request.remove_quote(a).unwrap_err(),
+        request
+            .buy(&purchase(pick(b, None)), false, None, today(), Utc::now())
+            .unwrap_err(),
+        request
+            .choose(&pick(b, None), true, None, Utc::now())
+            .unwrap_err(),
+        request.undo_choice().unwrap_err(),
+        request.undo_buy().unwrap_err(),
+        request
+            .approve(None, Uuid::now_v7(), Utc::now())
+            .unwrap_err(),
+        request.cancel(Some("De novo"), Utc::now()).unwrap_err(),
+    ];
+
+    for error in errors {
+        assert_eq!(code(error), "purchase_request_canceled");
+    }
+}
+
+#[test]
+fn a_bought_request_is_not_canceled() {
+    let (mut request, [_, b, _]) = quoted();
+    request
+        .buy(&purchase(pick(b, None)), false, None, today(), Utc::now())
+        .unwrap();
+
+    assert_eq!(
+        code(request.cancel(Some("x"), Utc::now()).unwrap_err()),
+        "purchase_request_bought"
+    );
+}
+
+#[test]
+fn an_older_event_about_the_same_expense_is_ignored() {
+    let mut request = request();
+    let expense = Uuid::now_v7();
+    let now = Utc::now();
+
+    assert!(request.record_expense(ExpenseLink::new(
+        ExpenseOrigin::Title,
+        expense,
+        41_000,
+        false,
+        now
+    )));
+    assert!(!request.record_expense(ExpenseLink::new(
+        ExpenseOrigin::Title,
+        expense,
+        41_000,
+        true,
+        now - Duration::seconds(1)
+    )));
+
+    assert!(!request.expense().unwrap().recorded());
+}
+
+#[test]
+fn restoring_a_status_that_does_not_match_its_data_fails() {
+    let request = request();
+
+    let error = PurchaseRequest::restore(RestoredPurchaseRequest {
+        id: request.id(),
+        company_id: request.company_id(),
+        number: request.number(),
+        requested_on: request.requested_on(),
+        item: request.item().to_string(),
+        product_id: None,
+        quantity: request.quantity().value(),
+        unit: request.unit(),
+        requested_by: request.requested_by().to_string(),
+        notes: None,
+        status: BoughtStatus,
+        quotes: Vec::new(),
+        choice: None,
+        approval: None,
+        bought: None,
+        cancellation: None,
+        expense: None,
+        version: 3,
+        created_at: request.created_at(),
+    });
+
+    assert!(error.is_err());
+}

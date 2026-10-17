@@ -1,0 +1,711 @@
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::NaiveDate;
+use rust_decimal::Decimal;
+use serde::Deserialize;
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::common::{
+    NamesBody, ProcurementState, PurchaseRequestBody, PurchaseRequestListBody,
+    PurchaseRequestListItemData, REQUEST, present,
+};
+use crate::application::usecases::purchase_request::approve::{
+    ApprovePurchaseRequestRequest, ApprovePurchaseRequestUseCase,
+};
+use crate::application::usecases::purchase_request::buy::{
+    BuyPurchaseRequestRequest, BuyPurchaseRequestUseCase,
+};
+use crate::application::usecases::purchase_request::cancel::{
+    CancelPurchaseRequestRequest, CancelPurchaseRequestUseCase,
+};
+use crate::application::usecases::purchase_request::choose::{
+    ChoosePurchaseRequestRequest, ChoosePurchaseRequestUseCase,
+};
+use crate::application::usecases::purchase_request::get::{
+    GetPurchaseRequestRequest, GetPurchaseRequestUseCase,
+};
+use crate::application::usecases::purchase_request::list::{
+    ListPurchaseRequestsRequest, ListPurchaseRequestsUseCase,
+};
+use crate::application::usecases::purchase_request::person_names::{
+    PersonNamesRequest, PersonNamesUseCase,
+};
+use crate::application::usecases::purchase_request::register::{
+    RegisterPurchaseRequestRequest, RegisterPurchaseRequestUseCase,
+};
+use crate::application::usecases::purchase_request::reject::{
+    RejectPurchaseRequestRequest, RejectPurchaseRequestUseCase,
+};
+use crate::application::usecases::purchase_request::undo_buy::{UndoBuyRequest, UndoBuyUseCase};
+use crate::application::usecases::purchase_request::undo_choice::{
+    UndoChoiceRequest, UndoChoiceUseCase,
+};
+use crate::application::usecases::purchase_request::update::{
+    UpdatePurchaseRequestRequest, UpdatePurchaseRequestUseCase,
+};
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RegisterPurchaseRequestBody {
+    #[schema(example = "2026-10-14")]
+    requested_on: Option<NaiveDate>,
+    #[schema(example = "Cimento CP-II 50 kg")]
+    item: Option<String>,
+    product_id: Option<Uuid>,
+    #[schema(value_type = Option<String>, example = "10")]
+    quantity: Option<Decimal>,
+    #[schema(example = "bag")]
+    unit: Option<String>,
+    #[schema(example = "Zé (oficina)")]
+    requested_by: Option<String>,
+    notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdatePurchaseRequestBody {
+    #[schema(example = 3)]
+    version: Option<i64>,
+    requested_on: Option<NaiveDate>,
+    item: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    product_id: Option<Option<Uuid>>,
+    #[schema(value_type = Option<String>, example = "12")]
+    quantity: Option<Decimal>,
+    unit: Option<String>,
+    requested_by: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    notes: Option<Option<String>>,
+    bought_on: Option<NaiveDate>,
+    bought_by: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+pub struct VersionBody {
+    #[schema(example = 3)]
+    version: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ChooseBody {
+    #[schema(example = 3)]
+    version: Option<i64>,
+    quote_id: Option<Uuid>,
+    #[schema(example = "Agropecuária São José")]
+    store_name: Option<String>,
+    #[schema(example = 38_000)]
+    amount: Option<i64>,
+    #[schema(example = "Entrega no mesmo dia")]
+    reason: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+pub struct DecisionBody {
+    #[schema(example = 3)]
+    version: Option<i64>,
+    #[schema(example = "Compre na Loja B")]
+    note: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct BuyBody {
+    #[schema(example = 3)]
+    version: Option<i64>,
+    quote_id: Option<Uuid>,
+    #[schema(example = "Agropecuária São José")]
+    store_name: Option<String>,
+    #[schema(example = 38_000)]
+    amount: Option<i64>,
+    reason: Option<String>,
+    #[schema(example = "2026-10-15")]
+    bought_on: Option<NaiveDate>,
+    #[schema(example = "Marquinho")]
+    bought_by: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CancelBody {
+    #[schema(example = 3)]
+    version: Option<i64>,
+    #[schema(example = "Não precisa mais")]
+    reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PurchaseRequestListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+    #[param(example = "waiting,quoting")]
+    status: Option<String>,
+    pending_expense: Option<bool>,
+    #[param(example = "2026-10-01")]
+    from: Option<NaiveDate>,
+    #[param(example = "2026-10-31")]
+    to: Option<NaiveDate>,
+    #[param(example = "Zé (oficina)")]
+    requested_by: Option<String>,
+    product_id: Option<Uuid>,
+    #[param(example = "12/2026")]
+    search: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct NamesQuery {
+    #[param(example = "constru")]
+    pub search: Option<String>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/purchase-requests",
+    operation_id = "procurement_purchase_request_register",
+    tag = "procurement",
+    security(("session" = []), ("integration_key" = [])),
+    request_body(
+        content = RegisterPurchaseRequestBody,
+        description = "One item or service: `item` (what is needed), `product_id` (optional: a stock product of the company outside grain), `quantity` (a decimal string greater than 0 with up to 3 places), `unit` (`unit`, `piece`, `pair`, `set`, `box`, `pack`, `bale`, `bag`, `roll`, `bar`, `can`, `gallon`, `bucket`, `meter`, `square_meter`, `cubic_meter`, `liter`, `kilogram`, `ton`, `hour`, `day`, or `service`), `requested_by` (who asked, typed), `requested_on` (defaults to today in Brasília time, never in the future), and `notes` (optional)"
+    ),
+    responses(
+        (status = 201, description = "The request, `Aguardando` (`waiting`), with the company's next number of the year of the registration in Brasília time (`012/2026`). The whole request as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `purchase_request:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The product doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The next number was taken at the same time too often (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A grain product (`product_is_grain`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(procurement): ProcurementState,
+    actor: Actor,
+    ApiJson(body): ApiJson<RegisterPurchaseRequestBody>,
+) -> Result<(StatusCode, Json<PurchaseRequestBody>), UseCaseError> {
+    let response = RegisterPurchaseRequestUseCase::new(
+        procurement.repositories.clone(),
+        procurement.ports.clone(),
+    )
+    .handle(
+        &actor,
+        RegisterPurchaseRequestRequest {
+            requested_on: body.requested_on,
+            item: body.item,
+            product_id: body.product_id,
+            quantity: body.quantity,
+            unit: body.unit,
+            requested_by: body.requested_by,
+            notes: body.notes,
+        },
+    )
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(PurchaseRequestBody::new(&response.data, &response.labels)),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/purchase-requests",
+    operation_id = "procurement_purchase_request_list",
+    tag = "procurement",
+    security(("session" = []), ("integration_key" = [])),
+    params(PurchaseRequestListQuery),
+    responses(
+        (status = 200, description = "The company's requests, the newest number first (`year`, then `sequence`, both descending). `status` takes one or more statuses separated by commas; `pending_expense=true` keeps the bought requests without an expense recorded (\"Falta lançar\"); `from` and `to` are dates on `requested_on`, both included; `requested_by` is the exact name; `search` finds the requests whose item contains the term, compared without case or accents, or whose number is the term (`12/2026` or `012/2026`). Each item is the request as in `procurement_purchase_request_get` without `quotes`, with `quotes_count` (`null`, as the prices, for a caller without `quote:read`)", body = PurchaseRequestListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `purchase_request:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "An invalid page or status (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(procurement): ProcurementState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<PurchaseRequestListQuery>,
+) -> Result<Json<PurchaseRequestListBody>, UseCaseError> {
+    let response = ListPurchaseRequestsUseCase::new(
+        procurement.repositories.clone(),
+        procurement.ports.clone(),
+    )
+    .handle(
+        &actor,
+        ListPurchaseRequestsRequest {
+            page: query.page,
+            per_page: query.per_page,
+            statuses: query
+                .status
+                .as_deref()
+                .map(|statuses| {
+                    statuses
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|status| !status.is_empty())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            pending_expense: query.pending_expense,
+            from: query.from,
+            to: query.to,
+            requested_by: query.requested_by,
+            product_id: query.product_id,
+            search: query.search,
+        },
+    )
+    .await?;
+    Ok(Json(PurchaseRequestListBody {
+        data: response
+            .data
+            .iter()
+            .map(|request| PurchaseRequestListItemData::new(request, &response.labels))
+            .collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/purchase-requests/person-names",
+    operation_id = "procurement_purchase_request_person_names",
+    tag = "procurement",
+    security(("session" = []), ("integration_key" = [])),
+    params(NamesQuery),
+    responses(
+        (status = 200, description = "The distinct names typed as who asked and who bought in the company's requests that contain `search`, compared without case or accents, at most 20, in alphabetical order", body = NamesBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `purchase_request:read` (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn person_names(
+    State(procurement): ProcurementState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<NamesQuery>,
+) -> Result<Json<NamesBody>, UseCaseError> {
+    let response = PersonNamesUseCase::new(procurement.repositories.clone())
+        .handle(
+            &actor,
+            PersonNamesRequest {
+                search: query.search,
+            },
+        )
+        .await?;
+    Ok(Json(NamesBody {
+        data: response.data,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/purchase-requests/{id}",
+    operation_id = "procurement_purchase_request_get",
+    tag = "procurement",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The request's id")),
+    responses(
+        (status = 200, description = REQUEST, body = PurchaseRequestBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `purchase_request:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such request in the company (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(procurement): ProcurementState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<PurchaseRequestBody>, UseCaseError> {
+    let response =
+        GetPurchaseRequestUseCase::new(procurement.repositories.clone(), procurement.ports.clone())
+            .handle(&actor, GetPurchaseRequestRequest { id })
+            .await?;
+    Ok(Json(PurchaseRequestBody::new(
+        &response.data,
+        &response.labels,
+    )))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/purchase-requests/{id}",
+    operation_id = "procurement_purchase_request_update",
+    tag = "procurement",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The request's id")),
+    request_body(
+        content = UpdatePurchaseRequestBody,
+        description = "Only the fields that change; `null` clears `product_id` and `notes`. `requested_on`, `requested_by`, and `notes` change in any status but `canceled`; `item`, `product_id`, `quantity`, and `unit` only in `waiting`, `quoting`, or `rejected`; `bought_on` and `bought_by` only in `bought`. `version` is the request's version the client read. An update that changes nothing writes nothing"
+    ),
+    responses(
+        (status = 200, description = "The whole request, as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `purchase_request:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such request or product in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), it isn't bought (`purchase_request_not_bought`), a grain product (`product_is_grain`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn update(
+    State(procurement): ProcurementState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdatePurchaseRequestBody>,
+) -> Result<Json<PurchaseRequestBody>, UseCaseError> {
+    let response = UpdatePurchaseRequestUseCase::new(
+        procurement.repositories.clone(),
+        procurement.ports.clone(),
+    )
+    .handle(
+        &actor,
+        UpdatePurchaseRequestRequest {
+            id,
+            version: body.version,
+            requested_on: body.requested_on,
+            item: body.item,
+            product_id: body.product_id,
+            quantity: body.quantity,
+            unit: body.unit,
+            requested_by: body.requested_by,
+            notes: body.notes,
+            bought_on: body.bought_on,
+            bought_by: body.bought_by,
+        },
+    )
+    .await?;
+    Ok(Json(PurchaseRequestBody::new(
+        &response.data,
+        &response.labels,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/purchase-requests/{id}/choose",
+    operation_id = "procurement_purchase_request_choose",
+    tag = "procurement",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The request's id")),
+    request_body(
+        content = ChooseBody,
+        description = "With quotes, `quote_id` (one of the request's); without quotes, the `store_name` and the `amount` typed, in cents. `reason` is required when the chosen quote's total is above the lowest. Only while the company requires approval; the owners and the members with `purchase_approval:create`, except whoever chose, are told (`PurchaseApprovalRequested`)"
+    ),
+    responses(
+        (status = 200, description = "The request, `Aguardando aprovação` (`awaiting_approval`), as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `quote:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such request in the company, or a `quote_id` that isn't one of its quotes (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The company doesn't require approval (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, or `reason`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn choose(
+    State(procurement): ProcurementState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ChooseBody>,
+) -> Result<Json<PurchaseRequestBody>, UseCaseError> {
+    let response = ChoosePurchaseRequestUseCase::new(
+        procurement.repositories.clone(),
+        procurement.ports.clone(),
+    )
+    .handle(
+        &actor,
+        ChoosePurchaseRequestRequest {
+            id,
+            version: body.version,
+            quote_id: body.quote_id,
+            store_name: body.store_name,
+            amount: body.amount,
+            reason: body.reason,
+        },
+    )
+    .await?;
+    Ok(Json(PurchaseRequestBody::new(
+        &response.data,
+        &response.labels,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/purchase-requests/{id}/undo-choice",
+    operation_id = "procurement_purchase_request_undo_choice",
+    tag = "procurement",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The request's id")),
+    request_body(content = Option<VersionBody>, description = "Optional: the request's `version` the client read"),
+    responses(
+        (status = 200, description = "The request without its choice nor its approval, `Em cotação` (`quoting`), or `Aguardando` (`waiting`) without quotes", body = PurchaseRequestBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `quote:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such request in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "No store is chosen (`purchase_request_no_choice`), it was bought (`purchase_request_bought`), or it is canceled (`purchase_request_canceled`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn undo_choice(
+    State(procurement): ProcurementState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<VersionBody>>,
+) -> Result<Json<PurchaseRequestBody>, UseCaseError> {
+    let body = body.map(|ApiJson(body)| body).unwrap_or_default();
+    let response =
+        UndoChoiceUseCase::new(procurement.repositories.clone(), procurement.ports.clone())
+            .handle(
+                &actor,
+                UndoChoiceRequest {
+                    id,
+                    version: body.version,
+                },
+            )
+            .await?;
+    Ok(Json(PurchaseRequestBody::new(
+        &response.data,
+        &response.labels,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/purchase-requests/{id}/approve",
+    operation_id = "procurement_purchase_request_approve",
+    tag = "procurement",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The request's id")),
+    request_body(content = Option<DecisionBody>, description = "Optional: a `note` and the request's `version` the client read. Whoever chose is told (`PurchaseApprovalDecided`) unless he is the one deciding"),
+    responses(
+        (status = 200, description = "The request, `Aprovado` (`approved`), with its `approval`", body = PurchaseRequestBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `purchase_approval:create`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such request in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The request isn't awaiting approval (`purchase_request_not_awaiting_approval`), it is canceled (`purchase_request_canceled`), or an invalid note (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn approve(
+    State(procurement): ProcurementState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<DecisionBody>>,
+) -> Result<Json<PurchaseRequestBody>, UseCaseError> {
+    let body = body.map(|ApiJson(body)| body).unwrap_or_default();
+    let response = ApprovePurchaseRequestUseCase::new(
+        procurement.repositories.clone(),
+        procurement.ports.clone(),
+    )
+    .handle(
+        &actor,
+        ApprovePurchaseRequestRequest {
+            id,
+            version: body.version,
+            note: body.note,
+        },
+    )
+    .await?;
+    Ok(Json(PurchaseRequestBody::new(
+        &response.data,
+        &response.labels,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/purchase-requests/{id}/reject",
+    operation_id = "procurement_purchase_request_reject",
+    tag = "procurement",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The request's id")),
+    request_body(content = Option<DecisionBody>, description = "Optional: a `note` and the request's `version` the client read. Whoever chose is told (`PurchaseApprovalDecided`) unless he is the one deciding"),
+    responses(
+        (status = 200, description = "The request, `Não aprovado` (`rejected`), without its choice, with the decision in `approval` (the store and value refused) until a new choice", body = PurchaseRequestBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `purchase_approval:create`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such request in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The request isn't awaiting approval (`purchase_request_not_awaiting_approval`), it is canceled (`purchase_request_canceled`), or an invalid note (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn reject(
+    State(procurement): ProcurementState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<DecisionBody>>,
+) -> Result<Json<PurchaseRequestBody>, UseCaseError> {
+    let body = body.map(|ApiJson(body)| body).unwrap_or_default();
+    let response = RejectPurchaseRequestUseCase::new(
+        procurement.repositories.clone(),
+        procurement.ports.clone(),
+    )
+    .handle(
+        &actor,
+        RejectPurchaseRequestRequest {
+            id,
+            version: body.version,
+            note: body.note,
+        },
+    )
+    .await?;
+    Ok(Json(PurchaseRequestBody::new(
+        &response.data,
+        &response.labels,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/purchase-requests/{id}/buy",
+    operation_id = "procurement_purchase_request_buy",
+    tag = "procurement",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The request's id")),
+    request_body(
+        content = BuyBody,
+        description = "From `waiting`, `quoting`, or `rejected` while the company doesn't require approval: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future)"
+    ),
+    responses(
+        (status = 200, description = "The request, `Comprado` (`bought`), with `pending_expense` true until its expense is recorded in finance", body = PurchaseRequestBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `quote:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such request in the company, or a `quote_id` that isn't one of its quotes (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The company requires approval (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, or `bought_by`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn buy(
+    State(procurement): ProcurementState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<BuyBody>,
+) -> Result<Json<PurchaseRequestBody>, UseCaseError> {
+    let response =
+        BuyPurchaseRequestUseCase::new(procurement.repositories.clone(), procurement.ports.clone())
+            .handle(
+                &actor,
+                BuyPurchaseRequestRequest {
+                    id,
+                    version: body.version,
+                    quote_id: body.quote_id,
+                    store_name: body.store_name,
+                    amount: body.amount,
+                    reason: body.reason,
+                    bought_on: body.bought_on,
+                    bought_by: body.bought_by,
+                },
+            )
+            .await?;
+    Ok(Json(PurchaseRequestBody::new(
+        &response.data,
+        &response.labels,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/purchase-requests/{id}/undo-buy",
+    operation_id = "procurement_purchase_request_undo_buy",
+    tag = "procurement",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The request's id")),
+    request_body(content = Option<VersionBody>, description = "Optional: the request's `version` the client read"),
+    responses(
+        (status = 200, description = "The request back to `approved` when it was approved; otherwise without its choice, `quoting`, or `waiting` without quotes", body = PurchaseRequestBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `quote:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such request in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Its expense is recorded (`purchase_request_has_expense`), it isn't bought (`purchase_request_not_bought`), or it is canceled (`purchase_request_canceled`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn undo_buy(
+    State(procurement): ProcurementState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<VersionBody>>,
+) -> Result<Json<PurchaseRequestBody>, UseCaseError> {
+    let body = body.map(|ApiJson(body)| body).unwrap_or_default();
+    let response = UndoBuyUseCase::new(procurement.repositories.clone(), procurement.ports.clone())
+        .handle(
+            &actor,
+            UndoBuyRequest {
+                id,
+                version: body.version,
+            },
+        )
+        .await?;
+    Ok(Json(PurchaseRequestBody::new(
+        &response.data,
+        &response.labels,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/purchase-requests/{id}/cancel",
+    operation_id = "procurement_purchase_request_cancel",
+    tag = "procurement",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The request's id")),
+    request_body(content = CancelBody, description = "The `reason` (required) and the request's `version` the client read. A request is never removed: it is canceled, and keeps its quotes, choice, and approval"),
+    responses(
+        (status = 200, description = "The request, `Cancelado` (`canceled`), with its `cancellation`", body = PurchaseRequestBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `purchase_request:delete` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such request in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "It was bought (`purchase_request_bought`), it is already canceled (`purchase_request_canceled`), or no reason (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn cancel(
+    State(procurement): ProcurementState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<CancelBody>,
+) -> Result<Json<PurchaseRequestBody>, UseCaseError> {
+    let response = CancelPurchaseRequestUseCase::new(
+        procurement.repositories.clone(),
+        procurement.ports.clone(),
+    )
+    .handle(
+        &actor,
+        CancelPurchaseRequestRequest {
+            id,
+            version: body.version,
+            reason: body.reason,
+        },
+    )
+    .await?;
+    Ok(Json(PurchaseRequestBody::new(
+        &response.data,
+        &response.labels,
+    )))
+}
