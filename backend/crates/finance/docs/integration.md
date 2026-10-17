@@ -8,6 +8,7 @@
 - Undoing or repricing a sale priced by fixations changes the fixations' receivables in the order of the receivables' ids, so two of them never lock the same receivables in opposite orders.
 - A commission is created, valued, or undone in the transaction of its delivery's allocation, pricing, or undoing, which already bumps the contract's version, so two deliveries of one contract never change its brokerage's payable at the same time. A brokerage change goes through contract `update`, with the contract's version.
 - A purchase that grows or shrinks a month's withheld-tax payable locks its `MonthlyWithholding` rows (`FOR UPDATE`, in the order of their ids) before changing the payable, so two purchases of the same month and tax wait for each other instead of failing; creating a month uses its unique `(company_id, tax_id, month)` with `INSERT ... ON CONFLICT`, then reads it.
+- A contract `register` without `number` takes a transaction-level advisory lock per company, kind, and year, then reads the highest sequence and checks again, inside the transaction, that the suggestion is free before saving it; it tries up to 5 times, then answers the generic 409 `conflict` (see Contract number in `docs/contracts.md`). Two requests that type the same number at the same moment meet at the unique index, and the second gets the generic 409 `conflict`.
 - Deleting a lousa entry used by a purchase or sale, or a fixation used by a sale not canceled, fails on the foreign key or the guard and answers 409 `conflict`.
 
 ## Ports
