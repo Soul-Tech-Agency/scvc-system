@@ -16,7 +16,7 @@ A purpose whose lines don't match its row is `DomainError::Invalid` with field `
 
 A `Purchase` or `Sale` transfer, or an input purchase's entry, registered by mistake is undone with `ReverseMovementUseCase` (`POST /movements/{id}/reverse`):
 
-- Only for a `Transfer` with purpose `Purchase` or `Sale`, or an `Entry` with origin `InputPurchase`, that wasn't reversed yet; otherwise `DomainError::Rule` with code `movement_not_reversible`. A `Correction` is undone with another `Correction`, and a ticket's movement through `weighing`.
+- Only for a `Transfer` with purpose `Purchase` or `Sale`, or an `Entry` with origin `InputPurchase`, that wasn't reversed yet; otherwise `DomainError::Rule` with code `movement_not_reversible`. A `Correction` is undone with another `Correction`, a ticket's movement through `weighing`, and a field application's exits through `farming` (see Field applications in `docs/tickets-and-purchases.md`).
 - It registers a `Reversal` with origin `Reversal(movement_id)`, the reversed movement's lines with their signs flipped, and `occurred_at` = now. For an input purchase's entry, it does so for every entry of that purchase, in one transaction (see Input purchases in `docs/tickets-and-purchases.md`). If a balance no longer has the quantity (e.g., the company already sold the grain it bought), it is `insufficient_stock`, and nothing is written.
 - `finance` then cancels the purchase, the sale, or the input purchase and removes its title; if the title already has settlements, it keeps both, marked `Reverted`. To undo a purchase already paid, remove the settlement first (estorno da baixa), then reverse the transfer.
 

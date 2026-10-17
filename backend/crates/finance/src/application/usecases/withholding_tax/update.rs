@@ -1,4 +1,4 @@
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, EventEnvelope, WithholdingTaxPaymentChanged};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -99,6 +99,11 @@ impl UpdateWithholdingTaxUseCase {
             .subject_ids(subjects);
             let mut changes = Changes::audited(action);
             changes.withholding_taxes.push(Stored::Changed(tax.clone()));
+            if tax.payee_id() != stored.payee_id() || tax.due_day() != stored.due_day() {
+                changes
+                    .events
+                    .push(self.payment_changed(actor, &stored, &tax).await?);
+            }
             self.repositories.unit_of_work.commit(changes).await?;
         }
 
@@ -110,6 +115,34 @@ impl UpdateWithholdingTaxUseCase {
         )
         .await?;
         Ok(UpdateWithholdingTaxResponse { data: tax, labels })
+    }
+
+    async fn payment_changed(
+        &self,
+        actor: &Actor,
+        stored: &WithholdingTax,
+        tax: &WithholdingTax,
+    ) -> Result<EventEnvelope, UseCaseError> {
+        let names = self
+            .ports
+            .partners
+            .names(actor.company_id(), &[stored.payee_id(), tax.payee_id()])
+            .await?;
+        Ok(EventEnvelope::new(
+            actor,
+            &WithholdingTaxPaymentChanged {
+                company_id: actor.company_id(),
+                tax_id: tax.id(),
+                tax_name: tax.name().to_string(),
+                previous_payee_id: stored.payee_id(),
+                previous_payee_name: names.get(&stored.payee_id()).cloned(),
+                payee_id: tax.payee_id(),
+                payee_name: names.get(&tax.payee_id()).cloned(),
+                previous_due_day: stored.due_day(),
+                due_day: tax.due_day(),
+                changed_by: actor.user_id(),
+            },
+        ))
     }
 }
 
@@ -275,5 +308,203 @@ mod tests {
         let action = &kit.store.actions()[0];
         assert_eq!(action.subject_ids, [kit.government, kit.supplier]);
         assert_typed_text_is_personal(action, &["Funrural", "Funrural PF"]);
+    }
+
+    fn payment_changes(kit: &Kit) -> Vec<WithholdingTaxPaymentChanged> {
+        kit.store
+            .events()
+            .iter()
+            .filter(|event| event.event_type == "WithholdingTaxPaymentChanged")
+            .map(|event| event.decode().unwrap())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_new_payee_tells_the_owners_who_changed_it_and_the_old_and_new_payees() {
+        let kit = Kit::new();
+        let tax = kit.withholding_tax("Funrural", 163, true);
+        let actor = kit.member(&["withholding_tax:update"]);
+
+        UpdateWithholdingTaxUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &actor,
+                UpdateWithholdingTaxRequest {
+                    id: tax.id(),
+                    payee_id: Some(kit.supplier),
+                    ..UpdateWithholdingTaxRequest::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            payment_changes(&kit),
+            [WithholdingTaxPaymentChanged {
+                company_id: kit.company_id,
+                tax_id: tax.id(),
+                tax_name: "Funrural".to_string(),
+                previous_payee_id: kit.government,
+                previous_payee_name: Some("Receita Federal".to_string()),
+                payee_id: kit.supplier,
+                payee_name: Some("Posto Estrada".to_string()),
+                previous_due_day: 20,
+                due_day: 20,
+                changed_by: actor.user_id(),
+            }]
+        );
+        assert_eq!(kit.store.commits(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_new_due_day_tells_the_owners_too() {
+        let kit = Kit::new();
+        let tax = kit.withholding_tax("Funrural", 163, true);
+
+        UpdateWithholdingTaxUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateWithholdingTaxRequest {
+                    id: tax.id(),
+                    name: Some("Funrural PF".to_string()),
+                    due_day: Some(31),
+                    ..UpdateWithholdingTaxRequest::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        let changes = payment_changes(&kit);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].tax_name, "Funrural PF");
+        assert_eq!(changes[0].previous_payee_id, kit.government);
+        assert_eq!(changes[0].payee_id, kit.government);
+        assert_eq!((changes[0].previous_due_day, changes[0].due_day), (20, 31));
+    }
+
+    #[tokio::test]
+    async fn a_new_payee_and_a_new_due_day_together_publish_one_event_in_the_same_commit() {
+        let kit = Kit::new();
+        let tax = kit.withholding_tax("Funrural", 163, true);
+
+        UpdateWithholdingTaxUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateWithholdingTaxRequest {
+                    id: tax.id(),
+                    payee_id: Some(kit.supplier),
+                    due_day: Some(5),
+                    ..UpdateWithholdingTaxRequest::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        let changes = payment_changes(&kit);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(
+            (changes[0].previous_payee_id, changes[0].payee_id),
+            (kit.government, kit.supplier)
+        );
+        assert_eq!((changes[0].previous_due_day, changes[0].due_day), (20, 5));
+        assert_eq!(kit.store.commits(), 1);
+        assert_eq!(kit.store.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_change_of_the_name_the_rate_or_the_flags_tells_nobody() {
+        let kit = Kit::new();
+        let tax = kit.withholding_tax("Funrural", 163, true);
+
+        UpdateWithholdingTaxUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateWithholdingTaxRequest {
+                    id: tax.id(),
+                    name: Some("Funrural PF".to_string()),
+                    rate: Some("1.5".to_string()),
+                    withheld_by_default: Some(false),
+                    active: Some(false),
+                    payee_id: Some(kit.government),
+                    due_day: Some(20),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(kit.store.commits(), 1);
+        assert!(kit.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_payee_the_directory_no_longer_finds_goes_without_its_name() {
+        let kit = Kit::new();
+        let gone = Uuid::now_v7();
+        let mut tax = kit.withholding_tax("Funrural", 163, true);
+        tax.set_payee(gone);
+        kit.store_tax(&tax);
+
+        UpdateWithholdingTaxUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateWithholdingTaxRequest {
+                    id: tax.id(),
+                    payee_id: Some(kit.government),
+                    ..UpdateWithholdingTaxRequest::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        let changes = payment_changes(&kit);
+        assert_eq!(changes[0].previous_payee_id, gone);
+        assert_eq!(changes[0].previous_payee_name, None);
+        assert_eq!(changes[0].payee_name.as_deref(), Some("Receita Federal"));
+    }
+
+    #[tokio::test]
+    async fn a_change_by_an_integration_key_has_no_author() {
+        let kit = Kit::new();
+        let tax = kit.withholding_tax("Funrural", 163, true);
+        let key = Actor::integration(
+            Some(Uuid::now_v7()),
+            Uuid::now_v7(),
+            kit.company_id,
+            ["withholding_tax:update".to_string()].into(),
+        );
+
+        UpdateWithholdingTaxUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &key,
+                UpdateWithholdingTaxRequest {
+                    id: tax.id(),
+                    due_day: Some(10),
+                    ..UpdateWithholdingTaxRequest::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(payment_changes(&kit)[0].changed_by, None);
+    }
+
+    #[tokio::test]
+    async fn a_refused_payee_tells_nobody() {
+        let kit = Kit::new();
+        let tax = kit.withholding_tax("Funrural", 163, true);
+
+        let result = UpdateWithholdingTaxUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateWithholdingTaxRequest {
+                    id: tax.id(),
+                    payee_id: Some(Uuid::now_v7()),
+                    ..UpdateWithholdingTaxRequest::default()
+                },
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("partner"))));
+        assert!(kit.store.events().is_empty());
+        assert_eq!(kit.store.commits(), 0);
     }
 }

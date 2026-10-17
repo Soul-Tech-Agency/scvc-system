@@ -41,7 +41,7 @@ One way to pay one partner.
 
 ## Personal data
 
-Every audit record of an account (`party.partner_payment_account.register`, `.update`, `.remove`) marks as `personal_fields` `/pix_key`, `/bank_code`, `/branch`, `/number`, `/holder/name`, `/holder/document`, and `/notes`. The record's `before` and `after` are flat, unlike the HTTP response: `pix_key`, `bank_code`, `branch`, `number`, `holder: { name, document }`, and `notes` at the top, beside the account's other fields. Each record has the partner in `subject_ids`, so `PartnerPurged` anonymizes them. A change of the primary records one change for each account it changes. The holder may be a person who isn't a partner: his data has no subject of its own and is anonymized with the partner's.
+Every audit record of an account (`party.partner_payment_account.register`, `.update`, `.remove`) marks as `personal_fields` `/pix_key`, `/bank_code`, `/branch`, `/number`, `/holder/name`, `/holder/document`, and `/notes`. The record's `before` and `after` are flat, unlike the HTTP response: `pix_key`, `bank_code`, `branch`, `number`, `holder: { name, document }`, and `notes` at the top, beside the account's other fields. Each record has the partner in `subject_ids`, so `PartnerPurged` anonymizes them. Each record also sets `read_permission` to `partner_payment_account:read`, so a member who reads the audit (`change_record:read`) without that permission sees those values as `"[restricted]"` (see Protected values in `crates/audit/CLAUDE.md`); the records written before this rule show as stored. A change of the primary records one change for each account it changes. The holder may be a person who isn't a partner: his data has no subject of its own and is anonymized with the partner's.
 
 ## The owners are told
 

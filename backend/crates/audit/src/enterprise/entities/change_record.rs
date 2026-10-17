@@ -7,6 +7,7 @@ use crate::enterprise::value_objects::actor_kind::{ActorKind, actor_id};
 use crate::enterprise::value_objects::purged_subject::PurgedSubject;
 
 pub const ANONYMIZED: &str = "[anonymized]";
+pub const RESTRICTED: &str = "[restricted]";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChangeRecord {
@@ -21,6 +22,7 @@ pub struct ChangeRecord {
     after: Option<Value>,
     personal_fields: Vec<String>,
     subject_ids: Vec<Uuid>,
+    read_permission: Option<String>,
     occurred_at: DateTime<Utc>,
     anonymized_at: Option<DateTime<Utc>>,
 }
@@ -37,6 +39,7 @@ pub struct ChangeRecordFields {
     pub after: Option<Value>,
     pub personal_fields: Vec<String>,
     pub subject_ids: Vec<Uuid>,
+    pub read_permission: Option<String>,
     pub occurred_at: DateTime<Utc>,
 }
 
@@ -74,6 +77,7 @@ impl ChangeRecord {
             after: fields.after,
             personal_fields: fields.personal_fields,
             subject_ids: fields.subject_ids,
+            read_permission: fields.read_permission,
             occurred_at: fields.occurred_at,
             anonymized_at,
         })
@@ -129,6 +133,10 @@ impl ChangeRecord {
 
     pub fn subject_ids(&self) -> &[Uuid] {
         &self.subject_ids
+    }
+
+    pub fn read_permission(&self) -> Option<&str> {
+        self.read_permission.as_deref()
     }
 
     pub fn occurred_at(&self) -> DateTime<Utc> {
@@ -188,14 +196,22 @@ impl ChangeRecord {
         for id in self.subject_ids.iter_mut().filter(|id| **id == subject_id) {
             *id = replacement_id;
         }
+        self.replace_personal_values(ANONYMIZED);
+        true
+    }
+
+    pub fn restrict(&mut self) {
+        self.replace_personal_values(RESTRICTED);
+    }
+
+    fn replace_personal_values(&mut self, marker: &str) {
         for path in &self.personal_fields {
             for state in [&mut self.before, &mut self.after].into_iter().flatten() {
                 if let Some(value) = state.pointer_mut(path).filter(|value| !value.is_null()) {
-                    *value = Value::String(ANONYMIZED.to_string());
+                    *value = Value::String(marker.to_string());
                 }
             }
         }
-        true
     }
 
     fn clear_company_data(&mut self, company_id: Uuid) -> bool {
@@ -231,8 +247,124 @@ mod tests {
             ),
             personal_fields: vec!["/name".to_string(), "/phone".to_string()],
             subject_ids: Vec::new(),
+            read_permission: None,
             occurred_at: Utc::now(),
         }
+    }
+
+    #[test]
+    fn restricting_hides_the_personal_values_and_keeps_the_rest_the_nulls_and_the_record() {
+        let mut fields = fields(CallerKind::System);
+        fields.before = Some(json!({ "name": "João", "phone": null, "types": ["producer"] }));
+        fields.read_permission = Some("partner_payment_account:read".to_string());
+        let mut record = ChangeRecord::new(fields).unwrap();
+
+        record.restrict();
+
+        assert_eq!(
+            record.before(),
+            Some(&json!({ "name": RESTRICTED, "phone": null, "types": ["producer"] }))
+        );
+        assert_eq!(
+            record.after(),
+            Some(&json!({ "name": RESTRICTED, "phone": RESTRICTED, "types": ["carrier"] }))
+        );
+        assert_eq!(record.personal_fields(), ["/name", "/phone"]);
+        assert_eq!(
+            record.read_permission(),
+            Some("partner_payment_account:read")
+        );
+        assert_eq!(record.anonymized_at(), None);
+    }
+
+    #[test]
+    fn restricting_skips_a_missing_state_and_a_missing_path_and_reaches_a_list_element() {
+        let mut fields = fields(CallerKind::System);
+        fields.before = None;
+        fields.after = Some(json!({
+            "participants": [{ "name": "Ana" }, { "name": "Bia" }],
+            "kept": "x"
+        }));
+        fields.personal_fields = [
+            "/participants/0/name",
+            "/participants/1/name",
+            "/participants/2/name",
+            "/missing",
+        ]
+        .map(String::from)
+        .to_vec();
+        let mut record = ChangeRecord::new(fields).unwrap();
+
+        record.restrict();
+
+        assert_eq!(record.before(), None);
+        assert_eq!(
+            record.after(),
+            Some(&json!({
+                "participants": [{ "name": RESTRICTED }, { "name": RESTRICTED }],
+                "kept": "x"
+            }))
+        );
+    }
+
+    #[test]
+    fn restricting_a_path_to_an_object_hides_the_whole_value() {
+        let mut fields = fields(CallerKind::System);
+        fields.before = None;
+        fields.after = Some(json!({
+            "holder": { "name": "Maria", "document": "11144477735" },
+            "method": "pix"
+        }));
+        fields.personal_fields = vec!["/holder".to_string()];
+        let mut record = ChangeRecord::new(fields).unwrap();
+
+        record.restrict();
+
+        assert_eq!(
+            record.after(),
+            Some(&json!({ "holder": RESTRICTED, "method": "pix" }))
+        );
+    }
+
+    #[test]
+    fn restricting_a_record_without_personal_fields_changes_nothing() {
+        let mut fields = fields(CallerKind::System);
+        fields.personal_fields = Vec::new();
+        fields.read_permission = Some("partner_payment_account:read".to_string());
+        let original = ChangeRecord::new(fields).unwrap();
+        let mut record = original.clone();
+
+        record.restrict();
+
+        assert_eq!(record, original);
+    }
+
+    #[test]
+    fn restricting_twice_is_the_same_as_restricting_once() {
+        let mut once = ChangeRecord::new(fields(CallerKind::System)).unwrap();
+        once.restrict();
+        let mut twice = once.clone();
+
+        twice.restrict();
+
+        assert_eq!(twice, once);
+    }
+
+    #[test]
+    fn restricting_an_anonymized_record_hides_what_was_anonymized_and_keeps_when_it_was() {
+        let partner_id = Uuid::now_v7();
+        let at = Utc::now();
+        let mut fields = fields(CallerKind::System);
+        fields.subject_ids = vec![partner_id];
+        let mut record = ChangeRecord::new(fields).unwrap();
+        assert!(record.apply_purge(&PurgedSubject::partner(partner_id), at));
+        assert_eq!(record.after().unwrap()["name"], ANONYMIZED);
+
+        record.restrict();
+
+        assert_eq!(record.after().unwrap()["name"], RESTRICTED);
+        assert_eq!(record.before().unwrap()["phone"], RESTRICTED);
+        assert_eq!(record.anonymized_at(), Some(at));
     }
 
     fn about(subject_ids: Vec<Uuid>) -> ChangeRecord {

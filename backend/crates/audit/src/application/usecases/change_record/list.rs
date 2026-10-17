@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
+use super::readable_by;
 use crate::application::ports::actor_directory::ActorDirectory;
 use crate::application::repositories::traits::change_record_repository::{
     ChangeRecordFilter, ChangeRecordRepository,
@@ -69,7 +70,11 @@ impl ListChangeRecordsUseCase {
         let data = name_actors(
             self.actor_directory.as_ref(),
             actor.company_id(),
-            records.items,
+            records
+                .items
+                .into_iter()
+                .map(|record| readable_by(actor, record))
+                .collect(),
             ChangeRecord::actor,
         )
         .await?;
@@ -90,8 +95,10 @@ mod tests {
     use crate::application::ports::fakes::actor_directory::FakeActorDirectory;
     use crate::application::repositories::fakes::change_record_repository::FakeChangeRecordRepository;
     use crate::application::usecases::fixtures::{
-        change_record, change_record_fields, minutes_ago, owner_of, restricted_in,
+        change_record, change_record_fields, minutes_ago, owner_of, payment_account_record,
+        restricted_in,
     };
+    use crate::enterprise::entities::change_record::RESTRICTED;
 
     fn everything() -> ListChangeRecordsRequest {
         ListChangeRecordsRequest {
@@ -366,6 +373,149 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("change_record:read"))
         ));
+    }
+
+    #[tokio::test]
+    async fn hides_the_personal_values_only_of_the_records_the_member_cannot_read() {
+        let company_id = Uuid::now_v7();
+        let protected = payment_account_record(company_id, Some("partner_payment_account:read"));
+        let older = payment_account_record(company_id, None);
+        let partner = change_record(Some(company_id), CallerKind::System, minutes_ago(5));
+        let usecase = usecase(
+            vec![protected.clone(), older.clone(), partner.clone()],
+            FakeActorDirectory::default(),
+        );
+
+        let listed: Vec<ChangeRecord> = usecase
+            .handle(
+                &restricted_in(company_id, &["change_record:read"]),
+                everything(),
+            )
+            .await
+            .unwrap()
+            .data
+            .into_iter()
+            .map(|named| named.record)
+            .collect();
+
+        let find = |id: Uuid| listed.iter().find(|record| record.id() == id).unwrap();
+        let hidden = find(protected.id());
+        assert_eq!(hidden.before().unwrap()["pix_key"], RESTRICTED);
+        assert_eq!(hidden.after().unwrap()["pix_key"], RESTRICTED);
+        assert_eq!(hidden.before().unwrap()["holder"]["document"], RESTRICTED);
+        assert_eq!(hidden.after().unwrap()["method"], "pix");
+        assert_eq!(find(older.id()), &older);
+        assert_eq!(find(partner.id()), &partner);
+    }
+
+    #[tokio::test]
+    async fn a_member_with_the_records_read_permission_lists_it_as_stored() {
+        let company_id = Uuid::now_v7();
+        let protected = payment_account_record(company_id, Some("partner_payment_account:read"));
+
+        let response = usecase(vec![protected.clone()], FakeActorDirectory::default())
+            .handle(
+                &restricted_in(
+                    company_id,
+                    &["change_record:read", "partner_payment_account:read"],
+                ),
+                everything(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data[0].record, protected);
+    }
+
+    #[tokio::test]
+    async fn hiding_the_values_keeps_the_pages_the_total_and_the_order() {
+        let company_id = Uuid::now_v7();
+        let records: Vec<ChangeRecord> = (0..3)
+            .map(|minutes| {
+                let mut fields = change_record_fields(
+                    Some(company_id),
+                    CallerKind::System,
+                    minutes_ago(minutes),
+                );
+                fields.after = Some(serde_json::json!({ "pix_key": "52998224725" }));
+                fields.personal_fields = vec!["/pix_key".to_string()];
+                fields.read_permission = Some("partner_payment_account:read".to_string());
+                ChangeRecord::new(fields).unwrap()
+            })
+            .collect();
+        let expected: Vec<Uuid> = records.iter().map(ChangeRecord::id).collect();
+        let usecase = usecase(records, FakeActorDirectory::default());
+        let actor = restricted_in(company_id, &["change_record:read"]);
+        let mut seen = Vec::new();
+
+        for page in 1..=2 {
+            let response = usecase
+                .handle(
+                    &actor,
+                    ListChangeRecordsRequest {
+                        page: Some(page),
+                        per_page: Some(2),
+                        ..everything()
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.meta.total, 3);
+            for named in &response.data {
+                assert_eq!(named.record.after().unwrap()["pix_key"], RESTRICTED);
+                seen.push(named.record.id());
+            }
+        }
+
+        assert_eq!(seen, expected);
+    }
+
+    #[tokio::test]
+    async fn listing_never_rewrites_the_stored_records() {
+        let company_id = Uuid::now_v7();
+        let protected = payment_account_record(company_id, Some("partner_payment_account:read"));
+        let repository = Arc::new(FakeChangeRecordRepository::with(vec![protected.clone()]));
+
+        ListChangeRecordsUseCase::new(repository.clone(), Arc::new(FakeActorDirectory::default()))
+            .handle(
+                &restricted_in(company_id, &["change_record:read"]),
+                everything(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(repository.all(), [protected]);
+    }
+
+    #[tokio::test]
+    async fn the_filters_of_a_protected_entity_still_return_its_hidden_records() {
+        let company_id = Uuid::now_v7();
+        let protected = payment_account_record(company_id, Some("partner_payment_account:read"));
+        let other = change_record(Some(company_id), CallerKind::System, minutes_ago(2));
+        let entity_id = protected.entity_id();
+        let usecase = usecase(
+            vec![protected.clone(), other],
+            FakeActorDirectory::default(),
+        );
+
+        let response = usecase
+            .handle(
+                &restricted_in(company_id, &["change_record:read"]),
+                ListChangeRecordsRequest {
+                    entity: Some("partner_payment_account".to_string()),
+                    entity_id: Some(entity_id),
+                    ..everything()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.meta.total, 1);
+        assert_eq!(response.data[0].record.id(), protected.id());
+        assert_eq!(
+            response.data[0].record.before().unwrap()["holder"]["document"],
+            RESTRICTED
+        );
     }
 
     #[tokio::test]

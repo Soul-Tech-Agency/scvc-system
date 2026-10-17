@@ -1,0 +1,62 @@
+# tasks: photos and videos
+
+The photos and videos of an observation: the evidence the inspection sheet kept in a folder per day > group > sector > point. The rules every module follows for its users' files (types, limits, the device's reduction, sending, viewing, removal, export, purge, personal data) are in `crates/shared_kernel/docs/file-storage.md`; this file is how `tasks` applies them.
+
+## Entities
+
+### Attachment
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new`; also names its object |
+| company_id | `Uuid` | |
+| observation_id | `Uuid` | the observation it belongs to |
+| kind | `AttachmentKind` | from the file's bytes |
+| content_type | `String` | from the file's bytes (`image/jpeg`, `image/png`, `image/webp`, `video/mp4`, `video/quicktime`, `video/webm`) |
+| size_bytes | `i64` | of what was stored |
+| sha256 | `String` | 64 lowercase hex digits, computed while storing |
+| uploaded_by | `Uuid` | the user who sent it |
+| uploaded_at | `DateTime<Utc>` | |
+| removal | `Option<Removal>` | `removed_by` and `removed_at`, set together when removed |
+
+- **Limits per observation:** 10 photos and 3 videos not removed (`attachment_limit`). The size limits are the kernel's: 10 MB per photo, 60 MB per video.
+- **Keys:** `tasks/<company_id>/<attachment_id>`, and for a photo its preview at `tasks/<company_id>/<attachment_id>.preview` (320 px on the long side, JPEG, made when the photo is stored). A video has no preview: the screens show a play icon.
+- The original file name is never kept.
+
+### Value objects
+
+- `AttachmentKind`: `Photo` or `Video`. Stored as `photo` / `video`.
+
+## Sending
+
+`POST /observations/{id}/attachments` (`multipart/form-data`, one part `file`; 201 with the attachment), one file per request:
+
+1. Before reading the body: the caller is the observation's author, the owner, or a member with `observation:update` (otherwise 403); the observation exists in the company (otherwise 404); it hasn't reached the limits for both kinds.
+2. The kind and type come from the first bytes; the size is counted while the body streams to the bucket, and reading stops at the kind's limit. A photo is read whole to make its preview; a video is never held in memory.
+3. The object (and the preview) is stored, then the attachment is saved, checking the limit again with the observation locked. If the save fails or the limit was reached meanwhile, the stored objects are deleted (a failure there is logged at `warn` with the attachment's id; the company purge clears what is left).
+
+An upload cut midway stores nothing; the device sends it again.
+
+## Viewing
+
+`GET /observations/{id}/attachments/{attachment_id}` (the file) and `GET /observations/{id}/attachments/{attachment_id}/preview` (a photo's preview; 404 for a video), for whoever can get the observation (see `docs/observations.md`). A removed attachment, or one of another observation or company, answers 404. The file goes with its stored `Content-Type`, `Content-Disposition: inline; filename="<date>-<n>.<ext>"` (the observation's date and the file's order in it), and `Cache-Control: private, max-age=86400`, since a stored file never changes.
+
+The observation's response lists its attachments, removed ones included: `{ id, kind, content_type, size_bytes, uploaded_by: { user_id, name, member }, uploaded_at, removed_by: { user_id, name, member } | null, removed_at }`, in the order they were sent, so the screen shows "Foto removida por {nome} em {dd/mm/aaaa}." (or "Vídeo removido...").
+
+## Removal
+
+`DELETE /observations/{id}/attachments/{attachment_id}`, by whoever sent it, the owner, or a member with `observation:update`: the object and its preview are deleted from the bucket (a missing object is fine), then the attachment is marked removed. A failure leaves it as it was, and trying again finishes it. There is no trash and no way back. A removed attachment answers 404 to another removal.
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `attachment_limit` | 422 | Esta observação já tem 10 fotos. · Esta observação já tem 3 vídeos. | a photo or video beyond the limits per observation |
+
+The file's own errors are `invalid` on `file`, with the kernel's messages (see `crates/shared_kernel/docs/file-storage.md`). An unknown part, or a body that isn't multipart, answers 400 `bad_request`.
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `tasks.attachments` | attachments; index on `observation_id`; `removed_by` and `removed_at` its only nullable columns, set together (`CHECK`); `CHECK` on `kind` and `content_type` |

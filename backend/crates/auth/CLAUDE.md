@@ -42,6 +42,6 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 ## Pending (do not implement until defined)
 
-1. **Account recovery:** decided: a user who lost access to both their e-mail and their phone contacts the platform's support, which gives the account back after checking an identity document that proves it is them. How (a platform admin, above companies) is proposed in `docs/product/features/platform-admin.md` (at the repository root), not approved yet.
+1. **Account recovery:** decided: a user who lost access to both their e-mail and their phone contacts the platform's support, which gives the account back after checking an identity document that proves it is them. How (a platform admin, above companies) is proposed in `docs/product/features/platform-admin.md` (at the repository root), not approved yet. A user without e-mail has only his phone, so losing it is enough.
 2. **Account enumeration (SEC-04):** part of the open question about sign-up enumeration: whether to equalize the timing of login confirmations for unknown, capped and wrong-code cases. Today `POST /auth/sessions` gives the same answer in all three, but not in the same time.
 3. **Lock-out by an outsider (R-01):** the caps of 20 codes and 20 wrong tries per user let an anonymous outsider who knows a contact lock that user out for 24 hours, every day (see Security rules in `docs/codes-and-security.md`). Count wrong tries per network with a higher per-user ceiling, notify the user when a cap is reached, or use longer codes?

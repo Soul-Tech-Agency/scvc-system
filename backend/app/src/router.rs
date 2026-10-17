@@ -1304,6 +1304,232 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn the_audit_of_a_payment_account_hides_its_values_from_a_reader_without_its_permission(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        partner_with_pix(&api, &token, &company).await;
+        let mut keys = Vec::new();
+        for (name, permissions) in [
+            ("Auditoria", json!(["change_record:read"])),
+            (
+                "Auditoria das contas",
+                json!(["change_record:read", "partner_payment_account:read"]),
+            ),
+        ] {
+            let (status, _, created) = api
+                .call(
+                    "POST",
+                    "/integration-keys",
+                    Some(&token),
+                    Some(&company),
+                    Some(json!({ "name": name, "permissions": permissions })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            keys.push(format!("Bearer {}", created["key"].as_str().unwrap()));
+        }
+        api.dispatcher.deliver_pending().await;
+        let path = "/change-records?entity=partner_payment_account";
+
+        let (status, _, hidden) = api.call("GET", path, Some(&keys[0]), None, None).await;
+        let (_, _, shown) = api.call("GET", path, Some(&keys[1]), None, None).await;
+        let (_, _, owner) = api
+            .call("GET", path, Some(&token), Some(&company), None)
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{hidden}");
+        assert_eq!(hidden["meta"]["total"], 1, "{hidden}");
+        let after = &hidden["data"][0]["after"];
+        assert_eq!(after["pix_key"], "[restricted]");
+        assert_eq!(after["notes"], "[restricted]");
+        assert_eq!(after["method"], "pix");
+        assert_eq!(after["pix_key_type"], "document");
+        assert!(!hidden.to_string().contains("52998224725"), "{hidden}");
+        assert!(!hidden.to_string().contains("pagar até as 16h"), "{hidden}");
+        let id = hidden["data"][0]["id"].as_str().unwrap();
+        let (_, _, one) = api
+            .call(
+                "GET",
+                &format!("/change-records/{id}"),
+                Some(&keys[0]),
+                None,
+                None,
+            )
+            .await;
+        assert_eq!(one["data"]["after"]["pix_key"], "[restricted]");
+        for reader in [&shown, &owner] {
+            assert_eq!(
+                reader["data"][0]["after"]["pix_key"], "52998224725",
+                "{reader}"
+            );
+            assert_eq!(reader["data"][0]["after"]["notes"], "pagar até as 16h");
+        }
+    }
+
+    #[sqlx::test]
+    async fn an_integration_key_can_read_but_never_write_payment_accounts(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let partner = partner_with_pix(&api, &token, &company).await;
+
+        for permission in [
+            "partner_payment_account:create",
+            "partner_payment_account:update",
+            "partner_payment_account:delete",
+        ] {
+            let (status, _, body) = api
+                .call(
+                    "POST",
+                    "/integration-keys",
+                    Some(&token),
+                    Some(&company),
+                    Some(json!({ "name": "ERP", "permissions": ["partner:read", permission] })),
+                )
+                .await;
+            assert_eq!(
+                status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{permission} {body}"
+            );
+            assert_eq!(body["error"]["code"], "invalid");
+            assert_eq!(body["error"]["field"], "permissions");
+        }
+        let (status, _, created) = api
+            .call(
+                "POST",
+                "/integration-keys",
+                Some(&token),
+                Some(&company),
+                Some(json!({
+                    "name": "ERP",
+                    "permissions": ["partner:read", "partner_payment_account:read"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let key = format!("Bearer {}", created["key"].as_str().unwrap());
+        let id = created["data"]["id"].as_str().unwrap();
+
+        let (widened, _, body) = api
+            .call(
+                "PATCH",
+                &format!("/integration-keys/{id}"),
+                Some(&token),
+                Some(&company),
+                Some(json!({
+                    "permissions": ["partner:read", "partner_payment_account:update"]
+                })),
+            )
+            .await;
+        let (listed, _, accounts) = api
+            .call(
+                "GET",
+                &format!("/partners/{partner}/payment-accounts"),
+                Some(&key),
+                None,
+                None,
+            )
+            .await;
+        let (written, _, denied) = api
+            .call(
+                "POST",
+                &format!("/partners/{partner}/payment-accounts"),
+                Some(&key),
+                None,
+                Some(json!({ "method": "cash" })),
+            )
+            .await;
+
+        assert_eq!(widened, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["field"], "permissions");
+        assert_eq!(listed, StatusCode::OK, "{accounts}");
+        assert_eq!(accounts["data"].as_array().unwrap().len(), 1);
+        assert_eq!(written, StatusCode::FORBIDDEN, "{denied}");
+        assert_eq!(denied["error"]["code"], "forbidden");
+    }
+
+    #[sqlx::test]
+    async fn the_owners_are_told_of_a_withheld_taxs_new_payee_through_the_dispatcher(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let mut payees = Vec::new();
+        for (name, phone, document) in [
+            ("João da Silva", "(14) 98888-7777", "529.982.247-25"),
+            ("Maria Lima", "(14) 97777-6666", "390.533.447-05"),
+        ] {
+            let (status, _, partner) = api
+                .call(
+                    "POST",
+                    "/partners",
+                    Some(&token),
+                    Some(&company),
+                    Some(json!({
+                        "name": name,
+                        "phone": phone,
+                        "document": document,
+                        "types": ["producer"]
+                    })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{partner}");
+            payees.push(partner["data"]["id"].as_str().unwrap().to_string());
+        }
+        let (status, _, tax) = api
+            .call(
+                "POST",
+                "/withholding-taxes",
+                Some(&token),
+                Some(&company),
+                Some(json!({
+                    "name": "Funrural",
+                    "rate": "1.63",
+                    "withheld_by_default": true,
+                    "active": true,
+                    "payee_id": payees[0],
+                    "due_day": 20
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{tax}");
+        let tax = tax["data"]["id"].as_str().unwrap().to_string();
+        assert!(
+            api.sent_with("withholding_tax_payment_changed")
+                .await
+                .is_empty()
+        );
+
+        let (status, _, updated) = api
+            .call(
+                "PATCH",
+                &format!("/withholding-taxes/{tax}"),
+                Some(&token),
+                Some(&company),
+                Some(json!({ "payee_id": payees[1] })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{updated}");
+        let sent = api.sent_with("withholding_tax_payment_changed").await;
+        let mut channels: Vec<String> = sent
+            .iter()
+            .map(|message| message.channel.as_str().to_string())
+            .collect();
+        channels.sort();
+        assert_eq!(channels, ["email", "whatsapp"]);
+        assert!(sent.iter().all(|message| {
+            message.body.contains("Antes, ele era pago a João da Silva")
+                && message.body.contains("Agora, é pago a Maria Lima")
+                && !message.body.contains("390.533.447-05")
+                && !message.body.contains("39053344705")
+        }));
+    }
+
+    #[sqlx::test]
     async fn ac14_a_payable_shows_its_partners_primary_payment_account(pool: PgPool) {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;

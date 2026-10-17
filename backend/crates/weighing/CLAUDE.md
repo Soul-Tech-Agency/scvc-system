@@ -19,7 +19,7 @@ This file is the module's index: the rules every task here needs, then the topic
 | `docs/tickets.md` | `Ticket`, `TicketProduct`, `Participant`, `Discount`, the value objects (`Direction`, `Plate`, `StockStatus`), the Ticket usecases table, the response fields of tickets, scales, and aliases, `GET /tickets` filters and search, ticket tables | reading, listing, showing, or removing tickets, or the API's response shapes |
 | `docs/stock.md` | Stock (`TicketStockRequested`, `stock_status`, `repost`, `revert`, the every-minute job) and Alerts (the every-hour job, `TicketsAwaitingStockDetected`), `weighing.ticket_stock` | anything about a ticket reaching, leaving, or waiting for the stock, harvests, or alerts |
 | `docs/corrections.md` | Correcting a ticket (`UpdateTicketUseCase`, `PATCH /tickets/{id}`, which fields move the stock), `TicketCorrection`, its errors and table | correcting a ticket, the "Corrigido" mark, or marking a pesagem avulsa |
-| `docs/linking.md` | Linking scale codes to the system; `ParticipantAlias`, `ProductAlias`, `DiscountAlias`, their usecases, routes, errors, and tables | linking a scale's participant or product code, own stock, alias lists and search |
+| `docs/linking.md` | Linking scale codes to the system; `ParticipantAlias`, `ProductAlias`, `DiscountAlias` (and its moisture mark), their usecases, routes, errors, and tables | linking a scale's participant or product code, marking a discount code as moisture, own stock, alias lists and search |
 | `docs/integration.md` | Ports, public queries (`find_tickets`, `export_company`), events published and consumed, Audit (`personal_fields`, `subject_ids`), `weighing.inbox` | another module reads or reacts to `weighing`, an event or port changes, or any usecase that writes an audit record |
 
 ## Glossary
@@ -35,8 +35,9 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Código na balança (participante, produto, desconto) | `external_id` (of the alias) |
 | Tara | `tare_weight_kg` |
 | Peso bruto | `gross_weight_kg` |
-| Peso líquido | `net_weight_kg` |
-| Peso final (após descontos) | `final_weight_kg` |
+| Peso líquido ("líquido sem desconto": bruto menos tara) | `net_weight_kg` |
+| Peso final ("líquido total", "líquido com desconto": o líquido menos os descontos, exato ao grama; o que vai para o estoque) | `final_weight_kg` |
+| Peso lançado no estoque | `stock_weight_kg` (`null` for a ticket sent before the stock took the final weight: it took the net weight) |
 | Data e hora da 1ª pesagem | `first_weighing_at` |
 | Data e hora da 2ª pesagem | `second_weighing_at` |
 | Entrada | `Direction::Inbound` |
@@ -50,6 +51,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Participante como cadastrado na balança | `ParticipantAlias` |
 | Produto como cadastrado na balança | `ProductAlias` |
 | Desconto como cadastrado na balança | `DiscountAlias` |
+| Desconto de umidade (o código marcado como umidade) | `moisture` (of the `DiscountAlias`) |
 | Vincular ao cadastro do sistema | link an alias |
 | Situação no estoque | `stock_status` |
 | Relançar no estoque | `repost` |
@@ -70,14 +72,14 @@ scale:create  scale:read  scale:update  scale:delete
 ticket:create  ticket:read  ticket:update  ticket:delete
 participant_alias:read  participant_alias:update
 product_alias:read  product_alias:update
-discount_alias:read
+discount_alias:read  discount_alias:update
 ```
 
 `ticket:update` covers `update` (correcting a ticket), `repost`, and `revert`.
 
 ## Routes
 
-The standard routes (`/scales`, `/tickets`, `/participant-aliases`, `/product-aliases`, `/discount-aliases`), plus `POST /tickets/{id}/repost` and `POST /tickets/{id}/revert`. Participant and product aliases have only `GET` (list and one) and `PATCH`; discount aliases only `GET`.
+The standard routes (`/scales`, `/tickets`, `/participant-aliases`, `/product-aliases`, `/discount-aliases`), plus `POST /tickets/{id}/repost` and `POST /tickets/{id}/revert`. Participant, product, and discount aliases have only `GET` (list and one) and `PATCH`.
 
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. An update of a scale or an alias that changes nothing writes nothing.
 - Scale names, codes, names, and searches are trimmed, and `invalid` when they hold a control character or exceed 200 characters. A plate keeps only its letters and digits, uppercase, and is `invalid` only above 200 of them; in a correction too, a plate left empty is absent (a blank `tractor_plate` clears it, a blank entry of `trailer_plates` is dropped). The correction's `reason` may have line breaks.

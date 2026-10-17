@@ -84,7 +84,7 @@ impl RemoveContractUseCase {
         changes.deleted_links = links;
         self.repositories.unit_of_work.commit(changes).await?;
 
-        let data = ContractView::plain(contract, current.figures);
+        let data = ContractView::plain(contract, current.figures, current.quality_items);
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -281,6 +281,7 @@ mod tests {
                             }),
                             due_on: Some(Some(date("2026-06-30"))),
                         }),
+                        quality_items: None,
                     },
                 )
                 .await

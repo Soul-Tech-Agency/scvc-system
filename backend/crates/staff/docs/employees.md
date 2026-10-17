@@ -1,0 +1,91 @@
+# staff: employees
+
+An employee is a person who works for the company: registered (CLT) or a diarista, a day laborer paid per day worked. His personal data (name, CPF, phone, address, payment accounts) lives in `party`, as a partner of type `Employee`; this module keeps his employment: kind, function, admission, termination, and the account he logs in with on his phone. The access itself is a `party` member (see Member in `crates/party/docs/companies-and-members.md`): the employee signs up on his phone (an e-mail is optional), and a manager adds him as a member and links the account here.
+
+## Entities
+
+### Employee
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| partner_id | `Uuid` | a partner of the company, not removed, with the type `Employee` (`PartnerDirectory`); without the type, `DomainError::Rule` with code `partner_not_employee`; never changes |
+| kind | `EmploymentKind` | required: `Registered` or `DayLaborer`; never changes (see Diaristas) |
+| user_id | `Option<Uuid>` | the linked account; when set by a request, the user must be a member of the company then (`MembershipDirectory`; `DomainError::Rule` with code `not_a_member`); `None` for an employee without access |
+| job_title | `String` | required (Função, e.g., "Operador de secador"); see Text fields in `CLAUDE.md` |
+| admitted_on | `NaiveDate` | required (for a diarista, the first day he worked, shown as "Início"); not after the date of his first valid punch |
+| terminated_on | `Option<NaiveDate>` | his last day of work (for a diarista, shown as "Fim"); not before `admitted_on` nor before the date of his last valid punch (`DomainError::Invalid` on `terminated_on`) |
+| notes | `Option<String>` | see Text fields in `CLAUDE.md` |
+| version | `i64` | concurrency control |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+
+- **Current employee:** not removed, `admitted_on` on or before today, and `terminated_on` empty or today or later (Brasília's today). Only a current employee punches (`docs/time-clock.md`), and the account linked to him is "the employee himself" (see `CLAUDE.md`).
+- **Status** (computed, shown on the screens): `Active` ("Ativo") while `terminated_on` is empty or today or later; `Terminated` ("Desligado em dd/mm/aaaa") after.
+- **Uniqueness**, among employees not removed and without `terminated_on`: one per partner (`DomainError::Rule` with code `employee_exists`) and one per linked account (`employee_account_in_use`).
+- **Rehire:** a new employee for the same partner, once the previous one has `terminated_on`; its `admitted_on` must be after that date (`DomainError::Invalid` on `admitted_on`, "A admissão deve ser depois do último desligamento desta pessoa."). The old record stays.
+- A removed member keeps his link: it gives nothing, because the access is the membership. A removed or purged partner leaves the employee with `partner_name` `null`.
+
+### Diaristas
+
+Decided by the user: there are diaristas (day laborers), and they may punch the clock too. They follow the same rules as registered employees, field for field:
+
+- The same record. A diarista is a partner of type `Funcionário` (with CPF and phone, as every partner), with a function (e.g., "Serviços gerais", "Colheita") and a start date. Nothing is required of a registered employee that a diarista lacks, and nothing extra is asked of him.
+- **Not terminated per day.** A diarista stays `Active` between the days he works. He is terminated only when he won't come back, the same way, with the same effects on his access (see Terminating).
+- **Kind never changes.** A diarista later registered (CLT) is terminated as a diarista, on the day before the registration, and registered again as `Registered`, with the registration date as admission. Each relationship keeps its own dates.
+- **The time clock is optional.** A diarista with an account punches like anyone (`docs/time-clock.md`): his sheet's days with punches are his days worked. One without an account isn't in the time clock: his days are on his pay (`Diária`, with the number of days, in `crates/finance/docs/employee-payments.md`).
+
+### Value objects
+
+- `EmploymentKind`: `Registered` ("Registrado") or `DayLaborer` ("Diarista"). Stored as `registered` / `day_laborer`.
+
+## Terminating
+
+- `terminate` sets `terminated_on` (or changes it). Undoing a termination entered by mistake is `update` with `terminated_on: null`, allowed while the uniqueness above still holds.
+- **Access, first slice:** terminating doesn't touch the membership. The answer carries the linked `user_id`, and the screen offers to remove that member at once ("Remover o acesso de {nome} à companhia?", `party`'s member `remove`, which needs `member:delete`).
+- **Access, second slice (decided):** the termination takes effect the day after `terminated_on` (Brasília). Then `staff` publishes `EmployeeTerminated` (`company_id`, `employee_id`, `user_id`, `terminated_on`): at once, from `terminate`, when that day has already come; otherwise from the daily job (see Jobs in `docs/integration.md`), once per termination. `party` removes the linked user's membership, never an owner's (see `remove_employee_access` in `crates/party/docs/companies-and-members.md`). Undoing the termination afterwards doesn't give the access back.
+- The reference photo of the face check is deleted when the termination takes effect (see `docs/face-check.md`).
+
+## Usecases
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | owner or `employee:create` | see Employee; `kind` required (the screen proposes `Registrado`); `user_id` optional |
+| get / list | owner or `employee:read` | `list` filters: `status` (`active`, the default, `terminated`, or `all`), `kind`, and `partner_id`; ordered by `admitted_on DESC, id DESC` |
+| get_own | the employee himself | `GetOwnEmployeeUseCase`: the current employee linked to the caller in the active company; 404 `not_found` when there is none |
+| update | owner or `employee:update` | not `kind` (an unknown field, 400 `bad_request`); `job_title`, `admitted_on`, `notes`, `user_id` (link another account, or `null` to unlink), and `terminated_on: null` (undo a termination); see Employee |
+| terminate | owner or `employee:update` | `TerminateEmployeeUseCase`: sets `terminated_on`; see Terminating |
+| remove | owner or `employee:delete` | only while he has no punch (`DomainError::Rule` with code `employee_has_records`); for an employee registered by mistake; one who left is terminated, not removed |
+| purge | owner only | same rule as `remove`; also works on a removed employee |
+
+## Routes
+
+The standard routes (`/employees`), plus `GET /employees/me` (`get_own`) and `POST /employees/{id}/terminate` (with `terminated_on`).
+
+- Responses embed `partner_name` and `partner_document` (`PartnerDirectory`, the CPF as stored), `status`, and, for a linked account, `user_phone` and `user_is_member` (`MembershipDirectory`), so the page shows "Acesso pelo celular (14) 99999-9999" or that the account is no longer a member.
+- `PATCH /employees/{id}` takes an optional `version`, the one the client read; a different one answers 409 `conflict`.
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `partner_not_employee` | 422 | Marque esta pessoa como Funcionário no cadastro de parceiros. | `register` with a partner without the type `Employee` |
+| `employee_exists` | 409 | Esta pessoa já é funcionário ativo desta companhia. | `register`, or undoing a termination, while the partner has another employee without `terminated_on` |
+| `employee_account_in_use` | 409 | Esta conta já está ligada a outro funcionário. | linking an account linked to another employee without `terminated_on` |
+| `not_a_member` | 422 | Esta conta não é membro da companhia. | linking an account that isn't a member of the company |
+| `employee_has_records` | 422 | O funcionário já tem marcações de ponto. Use Desligar. | `remove` or `purge` of an employee with punches |
+| `invalid` (`terminated_on`) | 422 | O desligamento não pode ser antes da admissão nem da última marcação de ponto. | `terminate` or `update` with such a date |
+| `invalid` (`admitted_on`) | 422 | A admissão não pode ser depois da primeira marcação de ponto. | `update` with such a date (the rehire's message is in Employee) |
+
+A partner of another company or removed, or a user id that is no account, answers 404 `not_found`.
+
+## Audit
+
+`staff.employee.register`, `.update`, `.terminate`, `.remove`, and `.purge`, with `/job_title` and `/notes` as personal fields, and the partner and the linked user (before and after, when it changes) in `subject_ids`.
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `staff.employees` | employees; with `version`; partial unique indexes on `(company_id, partner_id)` and on `(company_id, user_id)` among the rows with `deleted_at` and `terminated_on` `NULL` (`user_id` not `NULL` for the second); `user_id`, `terminated_on`, `notes`, and `deleted_at` are the nullable columns |

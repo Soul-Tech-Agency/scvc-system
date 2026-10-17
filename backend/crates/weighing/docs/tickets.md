@@ -22,7 +22,7 @@ Aggregate: loaded and saved together with its product, participants, discounts, 
 | participants | `Vec<Participant>` | at most one per partner type |
 | discounts | `Vec<Discount>` | at most one per discount alias; their total `weight_kg` cannot exceed `net_weight_kg` |
 | third_party | `bool` | a pesagem avulsa, which never moves the stock (see `docs/stock.md`); sent by the automation, `false` when absent; a user can change it (see `docs/corrections.md`) |
-| sent_fingerprint | `String` | SHA-256 (hex) of the ticket's data as the scale sent it the first time, after normalization: every field `register` receives, in a fixed order; set in `new`, never changed; compared with a resend's (see `docs/scales-and-import.md`) |
+| sent_fingerprint | `String` | SHA-256 (hex) of the ticket's data as the scale sent it the first time, after normalization: every field `register` receives, in a fixed order; set in `new`, never changed; compared with a resend's (see `docs/scales-and-import.md`). A discount's weight is normalized without trailing zeros, and a whole one without a decimal point (`857`, `857.5`), so a ticket sent before discounts had decimals keeps its fingerprint |
 | corrections | `Vec<TicketCorrection>` | every correction, oldest first (see `docs/corrections.md`); a ticket with at least one is "Corrigido" |
 | stock_status | `StockStatus` | see `docs/stock.md` |
 | stock_movement_id | `Option<Uuid>` | the `inventory` movement, once `Posted` |
@@ -34,7 +34,7 @@ Aggregate: loaded and saved together with its product, participants, discounts, 
 
 Computed, never received from outside:
 - `net_weight_kg()` = `gross_weight_kg - tare_weight_kg`
-- `final_weight_kg()` = `net_weight_kg` minus the sum of the discounts' `weight_kg`
+- `final_weight_kg()` = `net_weight_kg` minus the sum of the discounts' `weight_kg`, exact to the gram (34.300 kg minus 857,5 kg is 33.442,5 kg)
 
 The scale calculates the discounts. `weighing` stores them as received and never recalculates them.
 
@@ -67,15 +67,15 @@ A discount the scale applied to the ticket. Exists only inside a `Ticket`.
 | alias_id | `Uuid` | the discount alias for the scale's discount code (see `docs/linking.md`) |
 | measured_value | `Option<Decimal>` | the analysis result as the scale reports it (e.g., `18.0` for 18% moisture); greater than or equal to 0; `rust_decimal`, `NUMERIC(9,3)` in the database |
 | discount_percentage | `Option<Decimal>` | the discount rate applied; between 0 and 100; `NUMERIC(6,3)` in the database |
-| weight_kg | `i32` | required; greater than or equal to 0; the kilograms discounted |
+| weight_kg | `Decimal`, kept in grams (`weight_grams`, `i64`) | required; greater than or equal to 0; the kilograms discounted, with up to 3 decimal places (grams), kept exactly and never rounded: the scale weighs in whole kilograms, but a discount is a percentage of the net weight (2,5% of 34.300 kg = 857,5 kg); more places are `invalid` |
 
 ### Value objects
 
 - `Direction`: `Inbound` (entrada) or `Outbound` (saída). Stored as `inbound` / `outbound`.
 - `Plate`: a vehicle plate. Normalized to uppercase letters and digits only: every other character (spaces, hyphens, dots...) is dropped, and a plate left empty is absent. There is no country format check, because trucks from other Mercosur countries use other formats.
 - `StockStatus`: `Skipped`, `AwaitingLinks`, `Requested`, `Posted`, `Rejected`, `ReversalRequested`, or `Reverted` (see `docs/stock.md`). Stored as `skipped` / `awaiting_links` / `requested` / `posted` / `rejected` / `reversal_requested` / `reverted`.
-- `PartnerType` and `TicketStockKind`: from `shared_kernel`. `PartnerType` is stored as `customer`, `producer`, `carrier`, `grain_merchant`, `driver`, or `broker` (the last only widens the `CHECK`: scales have no broker role).
-- The import (`POST /tickets`) rejects a participant with the `broker` role with the same 422 `invalid` on `partner_type` ("Tipo de parceiro inválido.") as an unknown role; the filters by `partner_type` accept it and find nothing.
+- `PartnerType` and `TicketStockKind`: from `shared_kernel`. `PartnerType` is stored as `customer`, `producer`, `carrier`, `grain_merchant`, `driver`, `broker`, `employee`, or `supplier` (the last three only widen the `CHECK`: scales have no broker, employee, or supplier role).
+- The import (`POST /tickets`) rejects a participant with the `broker`, `employee`, or `supplier` role with the same 422 `invalid` on `partner_type` ("Tipo de parceiro inválido.") as an unknown role; the filters by `partner_type` accept them and find nothing.
 
 ## Usecases
 
@@ -93,11 +93,12 @@ A discount the scale applied to the ticket. Exists only inside a `Ticket`.
 | request_stock | `System` only | `RequestTicketStockUseCase`, run every minute by `app` (see `docs/stock.md`) |
 | alert_awaiting | `System` only | `AlertAwaitingTicketsUseCase`, run every hour by `app` (see `docs/stock.md`) |
 | apply_stock_result | `System` only | `ApplyStockResultUseCase`, called by the `TicketStockPosted`, `TicketStockRejected`, `TicketStockReversed`, and `TicketStockReversalRejected` subscribers (see `docs/stock.md`) |
+| repost_surplus_tickets | `System` only | `RepostSurplusTicketsUseCase`, called by the `HarvestSurplusRecorded` subscriber: reposts a harvest closing's sobra tickets (see `docs/stock.md`) |
 
 ## Routes
 
 - Responses embed the names the screens show as flat fields. A ticket carries `scale_name`, `scale_responsible_user_id`, and `scale_responsible_name`; its product, the alias's code (`external_id`) and the linked `product_id`, `product_name`, `product_category`, `product_subcategory`, and `product_unit` (so a member with only `ticket:read` sees them); each participant, the alias's `external_id`, `partner_id`, `partner_name`, and `own_stock`; each discount, the alias's `external_id`; `harvest_name`; `corrected`; and each correction's `user_name`. A scale carries `responsible_name` and `last_ticket_at` (when its latest ticket arrived, removed or not). Aliases carry `scale_name`, and `partner_name` or `product_name`; a product alias also carries `product_category`, `product_subcategory`, and `product_unit`. Names come through the ports, only for the active company: a partner, product, or harvest no longer found, or a user who is no longer a member, gives `null` (and so do the product's category, subcategory, and unit).
-- Weights are whole kilograms; `net_weight_kg`, `discount_weight_kg`, and `final_weight_kg` are computed. `measured_value` and `discount_percentage` are answered as decimal strings without trailing zeros (`"18"`, `"3.125"`).
+- The gross, tare, and net weights are whole kilograms (integers). A discount's `weight_kg`, `discount_weight_kg` (their sum), `final_weight_kg`, and `stock_weight_kg` may have up to 3 decimal places and are answered as decimal strings without trailing zeros (`"857.5"`, `"33442.5"`, `"857"`), like `measured_value`; `net_weight_kg`, `discount_weight_kg`, and `final_weight_kg` are computed. `stock_weight_kg` is the weight the ticket sent to the stock (its final weight), `null` when it never sent one or sent it before the stock took the final weight (then it was the net weight; see `docs/stock.md`). `measured_value` and `discount_percentage` are answered as decimal strings without trailing zeros (`"18"`, `"3.125"`).
 - `GET /tickets` takes the filters of the Usecases table, plus `from` and `to` (ISO 8601 with an offset, on `second_weighing_at`, both included) and `search`: part of the ticket code, of the scale's ticket id, of a plate (letters and digits), or of a participant's or the product's name, as it came on the ticket or as its code is named now (without accents or capitals). `scale_code` matches the whole code; `partner_type` needs `partner_id`. `GET /tickets/{id}` and the list return the same ticket, with its corrections oldest first.
 
 ## Errors
@@ -110,7 +111,14 @@ A discount the scale applied to the ticket. Exists only inside a `Ticket`.
 
 | Table | Description |
 |---|---|
-| `weighing.tickets` | what the scale sent, changed only by a user's correction, with `third_party`, `sent_fingerprint`, and the aggregate's `version` (see Concurrency in `backend/docs/database.md`); unique `(scale_id, external_id)` including removed tickets; index on `(company_id, scale_code)`; `trailer_plates` is a `TEXT[]` in the original order; `discount_weight_kg` holds the sum of the discounts; `net_weight_kg` and `final_weight_kg` are generated columns, for totals in SQL; `tractor_plate` and `deleted_at` are the only nullable columns |
+| `weighing.tickets` | what the scale sent, changed only by a user's correction, with `third_party`, `sent_fingerprint`, and the aggregate's `version` (see Concurrency in `backend/docs/database.md`); unique `(scale_id, external_id)` including removed tickets; index on `(company_id, scale_code)`; `trailer_plates` is a `TEXT[]` in the original order; `discount_weight_grams` (`BIGINT`) holds the sum of the discounts in grams; `net_weight_kg` and `final_weight_grams` (`net_weight_kg × 1000 − discount_weight_grams`) are generated columns, for totals in SQL; `tractor_plate` and `deleted_at` are the only nullable columns, besides the old `discount_weight_kg` (see Discount weights in grams) |
 | `weighing.ticket_products` | the product of each ticket that has one, 1:1 (primary key `ticket_id`): `name` and `alias_id`; index on `alias_id` |
 | `weighing.ticket_participants` | participants of each ticket; primary key `(ticket_id, partner_type)` |
-| `weighing.ticket_discounts` | discounts of each ticket, with their `position` in the order they came; primary key `(ticket_id, alias_id)` |
+| `weighing.ticket_discounts` | discounts of each ticket, with their `position` in the order they came and `weight_grams` (`BIGINT`); primary key `(ticket_id, alias_id)` |
+
+### Discount weights in grams
+
+Discount weights were whole kilograms (`INTEGER` columns). They became grams, additively, in one migration:
+- `weighing.ticket_discounts` gains `weight_grams BIGINT NOT NULL`, filled with `weight_kg × 1000`; `weighing.tickets` gains `discount_weight_grams BIGINT NOT NULL`, filled with `discount_weight_kg × 1000`, and the generated `final_weight_grams`. A `DO` block checks that the row counts and the sums match, and fails the migration otherwise (see `backend/docs/production-data.md`).
+- The old `weight_kg` and `discount_weight_kg` lose their `NOT NULL` (a widening) and are no longer written or read; the old generated `final_weight_kg` column is no longer read. Dropping them is a later task, with the user's approval.
+- Every existing value stays the same weight: a whole kilogram is the same number of grams.

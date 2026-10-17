@@ -76,6 +76,7 @@ pub mod money;
 pub mod payment_modality;
 pub mod period;
 pub mod pricing;
+pub mod quality_limit;
 pub mod system_category;
 pub mod text;
 pub mod ticket_direction;

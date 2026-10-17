@@ -1,9 +1,9 @@
 # Module: notification
 
-Sends messages to users by e-mail or WhatsApp: `auth`'s access codes (login, sign-up confirmation, confirmation of a new contact, and confirmation of a company purge), `weighing`'s alerts about tickets that don't reach the stock, `fiscal`'s warnings about A1 certificates about to expire, and `party`'s and `data_export`'s notices (a member added, a company purge scheduled, canceled, or done, a partner's payment account added or changed).
+Sends messages to users by e-mail or WhatsApp: `auth`'s access codes (login, sign-up confirmation, confirmation of a new contact, and confirmation of a company purge), `weighing`'s alerts about tickets that don't reach the stock, `fiscal`'s warnings about A1 certificates about to expire, `party`'s and `data_export`'s notices (a member added, a company purge scheduled, canceled, or done, a partner's payment account added or changed), `finance`'s notice of a withheld tax's new payee or due day, `tasks`' day's report, and `procurement`'s notices of a purchase request waiting for approval and of its approval or rejection.
 
 **Not this module's responsibility:**
-- Deciding when to send a message, and what it is about: `auth` (codes), `weighing` (ticket alerts), `fiscal` (certificate warnings), `party` (member, purge, and payment account notices), and `data_export` (the export's notice)
+- Deciding when to send a message, and what it is about: `auth` (codes), `weighing` (ticket alerts), `fiscal` (certificate warnings), `party` (member, purge, and payment account notices), `finance` (the withheld tax's payment notice), `data_export` (the export's notice), `tasks` (the day's report and who receives it), and `procurement` (the approval's notices and who receives them)
 - Users' contacts: `party` module (a code brings its destination; every other message's recipients come through the `RecipientDirectory` port)
 - The providers' credentials: environment variables managed by the operator (see `app/CLAUDE.md`)
 
@@ -29,11 +29,16 @@ Business terms (as users say them, in Portuguese) and their names in code.
    - **Member added** (`MemberAdded`): the user in the event, if still a member of the company (`members`), by e-mail and by WhatsApp.
    - **Purge scheduled or canceled** (`CompanyPurgeScheduled`, `CompanyPurgeCanceled`): the company's owners (`RecipientDirectory.owners`, which also finds them when the company is removed, since its owners can still ask for its purge), each one by e-mail and by WhatsApp; the names of who asked and who canceled come from the same list or, when not there, from `members`.
    - **Payment account changed** (`PartnerPaymentAccountChanged`): the company's owners (`members`, those that are owners), each one by e-mail and by WhatsApp. The name of who changed it comes from `members`; without `changed_by` it is `Uma integração`, and a user no longer among the members is `Um membro`, so this notice never fails for a name.
+   - **Withheld tax's payment changed** (`WithholdingTaxPaymentChanged`): the company's owners (`members`, those that are owners), each one by e-mail and by WhatsApp; who changed it is named as in the payment account notice. A payee without a name in the event (a partner `finance` no longer finds) is `um parceiro removido`, so this notice never fails for a name either.
    - **Export ready** (`CompanyExportReady`): the company is already removed, so the contacts come from `RecipientDirectory.users`: the owner who asked (`requested_by`) gets `CompanyExportReady`, and every other owner in `owner_ids` gets `CompanyPurgedNotice`, each one by e-mail and by WhatsApp.
+   - **Day's report** (`DailyReportReady`): the event's `recipient_ids` that are still members of the company (`members`), each one by e-mail and by WhatsApp.
+   - **Purchase waiting for approval** (`PurchaseApprovalRequested`): the event's `recipient_ids` that are still members of the company (`members`), each one by e-mail and by WhatsApp. Who chose (`chosen_by`) is named as in the payment account notice.
+   - **Purchase approved or not** (`PurchaseApprovalDecided`): the event's `recipient_id`, if still a member of the company (`members`), by e-mail and by WhatsApp. Who decided (`decided_by`) is named as in the payment account notice.
+   - A recipient without e-mail (the e-mail is optional for users) gets the messages meant "by e-mail and by WhatsApp" by WhatsApp only; that is not an error. A code always goes to the event's `destination`.
    - With nobody to send to (the company was removed, the user left or was removed), it records only the inbox entry.
    - A name the template needs that can't be found (who asked or who canceled is neither among the owners nor in `members`, or who asked no longer exists in `users` while other owners must get `CompanyPurgedNotice`) fails the event with `UseCaseError::NotFound("user")`, without sending anything: the outbox retries it and, after the 10th attempt, keeps it as failed. What to send instead is an open question (see Pending).
-   - Invalid event data is rejected with `DomainError::Invalid` (field `ticket_count` for a `ticket_count` below 1, field `days_left` for a `days_left` below 0, field `method` for a `PartnerPaymentAccountChanged` whose `method` isn't `pix`, `bank_account`, `boleto`, `check`, or `cash`, and field `change` for one whose `change` isn't `added` or `updated`), without sending anything, and the event ends failed in the outbox the same way. The publishers never send such data.
-3. For each recipient and channel without a delivery for this event yet, it renders the template, sends it through the `MessageGateway`, and saves the `Delivery`. The inbox entry is recorded once every recipient has a delivery.
+   - Invalid event data is rejected with `DomainError::Invalid` (field `ticket_count` for a `ticket_count` below 1, field `days_left` for a `days_left` below 0, field `method` for a `PartnerPaymentAccountChanged` whose `method` isn't `pix`, `bank_account`, `boleto`, `check`, or `cash`, field `change` for one whose `change` isn't `added` or `updated`, field `due_day` for a `WithholdingTaxPaymentChanged` whose `previous_due_day` or `due_day` is outside 1 to 31, and, in a `DailyReportReady`, field `score_tenths` for a score outside 10 to 50, field `situation` for a finding that isn't `severe` or `moderate`, and field `status` for a task whose status isn't `to_do`, `in_progress`, `done`, or `canceled`; field `amount` for a `PurchaseApprovalRequested` or `PurchaseApprovalDecided` whose `amount` isn't above 0, field `quote_count` for a `quote_count` below 0, and field `decision` for a decision that isn't `approved` or `rejected`), without sending anything, and the event ends failed in the outbox the same way. The publishers never send such data.
+3. For each recipient and channel without a delivery for this event yet, it renders the template, sends it through the `MessageGateway`, and saves the `Delivery`. The inbox entry is recorded once every recipient has a delivery on each channel he has.
 4. If a send fails, it returns the error, and the outbox tries again later; the retry skips the recipients that already have a delivery. For a code, step 2 ends the retries once it expires.
 
 - A recipient can get the same message twice if saving fails right after a successful send. That is harmless.
@@ -58,7 +63,7 @@ A message sent to one recipient.
 
 ### Value objects
 
-- `Template`: `LoginCode`, `SignUpCode`, `ContactChangeCode`, `CompanyPurgeCode`, `TicketsAwaitingStock`, `CertificateExpiring`, `MemberAdded`, `CompanyPurgeScheduled`, `CompanyPurgeCanceled`, `CompanyExportReady`, `CompanyPurgedNotice`, or `PaymentAccountChanged`. Stored as `login_code` / `sign_up_code` / `contact_change_code` / `company_purge_code` / `tickets_awaiting_stock` / `certificate_expiring` / `member_added` / `company_purge_scheduled` / `company_purge_canceled` / `company_export_ready` / `company_purged_notice` / `payment_account_changed`. It renders its own texts (see Templates).
+- `Template`: `LoginCode`, `SignUpCode`, `ContactChangeCode`, `CompanyPurgeCode`, `TicketsAwaitingStock`, `CertificateExpiring`, `MemberAdded`, `CompanyPurgeScheduled`, `CompanyPurgeCanceled`, `CompanyExportReady`, `CompanyPurgedNotice`, `PaymentAccountChanged`, `WithholdingTaxPaymentChanged`, `DailyReport`, `PurchaseApprovalRequested`, or `PurchaseApprovalDecided`. Stored as `login_code` / `sign_up_code` / `contact_change_code` / `company_purge_code` / `tickets_awaiting_stock` / `certificate_expiring` / `member_added` / `company_purge_scheduled` / `company_purge_canceled` / `company_export_ready` / `company_purged_notice` / `payment_account_changed` / `withholding_tax_payment_changed` / `daily_report` / `purchase_approval_requested` / `purchase_approval_decided`. It renders its own texts (see Templates).
 
 ## Templates
 
@@ -67,6 +72,9 @@ Texts in pt-BR, sent as plain UTF-8 text. `{app_name}` comes from `APP_NAME`; th
 - In `CertificateExpiring`, `{when}` is `em {days_left} dias` when `days_left` is 2 or more, `amanhã` for 1, and `hoje` for 0, and `{expires_on}` is the date of `expires_at`.
 - In `CompanyPurgeScheduled`, `{purge_on}` and `{purge_time}` are the date and time of `purge_at`. In `CompanyExportReady`, `{expires_on}` is the date of `expires_at`.
 - In `PaymentAccountChanged`, `{method}` is `PIX`, `conta bancária`, `boleto`, `cheque`, or `dinheiro`; `{action}` is `cadastrou` (`added`) or `alterou` (`updated`), and `{done}` is `cadastrada` or `alterada`; `{primary}` is ` Ela é a forma de pagamento principal desse parceiro.` when `primary`, and empty otherwise. The key and the account never go in the message.
+- In `WithholdingTaxPaymentChanged`, `{previous_payee_name}` and `{payee_name}` are `um parceiro removido` when the event has no name, and the days are numbers from 1 to 31. The payees' documents never go in the message.
+- `DailyReport` is built line by line from the event, in its order: the first line; then `Vistoriado por: {names, separated by ", "}.`, or `Nenhuma vistoria registrada hoje.` when `inspected_by` is empty; then each area's name on its own line, followed by each sector as `• {sector}: nota {score}` (`score_tenths` as `3,5`, or `5` with no decimal) and each of its findings as `  {GRAVE or MÉDIA}{ — point}: {text}`, plus, when it opened a task, ` Ação: nº {number} {title} — {responsible names, separated by ", "}{, até dd/mm/aaaa when it has a deadline} ({A fazer, Em andamento, Concluída, or Cancelada}).`; then `Falta visitar: {sectors, separated by ", "}.` when there are any; then `Rotinas não feitas: {routines_not_done}.` and `Tarefas atrasadas: {overdue_tasks}.`; then the last line. Photos never go in it.
+- In `PurchaseApprovalRequested` and `PurchaseApprovalDecided`, `{amount}` is in reais as `R$ 1.234,56`, and `{item}` and `{note}` go as typed. `PurchaseApprovalRequested`'s second line, `{comparison}`, is `É o menor preço entre {quote_count} cotações.` when `lowest` is true and `quote_count` is 2 or more; `É a única cotação.` when `quote_count` is 1; `Não é o menor preço entre {quote_count} cotações. Motivo: {reason}` when `lowest` is false; and `Compra sem cotação.` when `lowest` is `None`. `PurchaseApprovalDecided`'s line `Observação: {note}` is left out without a note.
 - A row for "`Email` and `WhatsApp`" uses the same body on both; the subject is the e-mail's.
 
 | Template | Channel | Text |
@@ -87,6 +95,10 @@ Texts in pt-BR, sent as plain UTF-8 text. `{app_name}` comes from `APP_NAME`; th
 | `CompanyExportReady` | `Email` and `WhatsApp` | Subject: `Os dados da companhia {company_name} estão prontos`. Body: `A companhia {company_name} foi apagada do {app_name}. Os dados dela estão em um arquivo .zip que você pode baixar no {app_name} até {expires_on}. Guarde os XMLs das notas fiscais por 5 anos: é uma obrigação legal da empresa.` |
 | `CompanyPurgedNotice` | `Email` and `WhatsApp` | Subject: `A companhia {company_name} foi apagada`. Body: `A companhia {company_name} foi apagada do {app_name} a pedido de {requester_name}. O arquivo com os dados dela ficou com quem pediu.` |
 | `PaymentAccountChanged` | `Email` and `WhatsApp` | Subject: `Forma de pagamento de {partner_name} {done}`. Body: `{changed_by_name} {action} uma forma de pagamento ({method}) do parceiro {partner_name} na companhia {company_name}.{primary} Se você não reconhece essa alteração, confira no {app_name} antes de pagar esse parceiro.` |
+| `WithholdingTaxPaymentChanged` | `Email` and `WhatsApp` | Subject: `Pagamento do imposto {tax_name} alterado`. Body: `{changed_by_name} alterou o pagamento do imposto {tax_name}. Antes, ele era pago a {previous_payee_name}, com vencimento no dia {previous_due_day}. Agora, é pago a {payee_name}, com vencimento no dia {due_day}. Se você não reconhece essa alteração, confira no {app_name} antes de pagar esse imposto.` |
+| `DailyReport` | `Email` and `WhatsApp` | Subject: `Vistoria de {date} — {company_name}`. Body: first line `Vistoria de {date} — {company_name}`, the lines above, and last line `Veja o relatório completo no {app_name}.` |
+| `PurchaseApprovalRequested` | `Email` and `WhatsApp` | Subject: `Pedido de compra {number} aguarda aprovação`. Body, one line each: `{chosen_by_name} escolheu {store_name} por {amount} para o pedido de compra {number} ({item}), na companhia {company_name}.`, `{comparison}`, and `Aprove ou recuse no {app_name}.` |
+| `PurchaseApprovalDecided` | `Email` and `WhatsApp` | Approved: subject `Pedido de compra {number} aprovado`; body, one line each: `{decided_by_name} aprovou a compra do pedido {number} ({item}) em {store_name} por {amount}, na companhia {company_name}.`, `Observação: {note}`, and `Já pode comprar: marque a compra no {app_name}.` Rejected: subject `Pedido de compra {number} não aprovado`; body: `{decided_by_name} não aprovou a compra do pedido {number} ({item}) em {store_name} por {amount}, na companhia {company_name}.`, `Observação: {note}`, and `Escolha outra loja ou cancele o pedido no {app_name}.` |
 
 ## Gateways
 
@@ -109,7 +121,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `RecipientDirectory` | `members(company_id)`: the `user_id`, `name`, `phone`, `email`, and whether they are an owner, of each member of the company (none if the company is removed); `owners(company_id)`: the `user_id`, `name`, `phone`, and `email` of the company's owners (memberships and users not removed), even when the company is removed; `users(ids)`: the `user_id`, `name`, `phone`, and `email` of the users that exist and aren't removed | `party::find_member_contacts`, `party::find_owner_contacts`, and `party::find_user_contacts` |
+| `RecipientDirectory` | `members(company_id)`: the `user_id`, `name`, `phone`, `email` (`None` for a user without e-mail, as in the other two), and whether they are an owner, of each member of the company (none if the company is removed); `owners(company_id)`: the `user_id`, `name`, `phone`, and `email` of the company's owners (memberships and users not removed), even when the company is removed; `users(ids)`: the `user_id`, `name`, `phone`, and `email` of the users that exist and aren't removed | `party::find_member_contacts`, `party::find_owner_contacts`, and `party::find_user_contacts` |
 
 ## This module's permissions
 
@@ -129,6 +141,10 @@ None: `PERMISSIONS` is empty, and the module has no routes.
 | send_company_purge_canceled | `System` only | `SendCompanyPurgeCanceledUseCase`, called by the `CompanyPurgeCanceled` subscriber |
 | send_company_export_ready | `System` only | `SendCompanyExportReadyUseCase`, called by the `CompanyExportReady` subscriber |
 | send_payment_account_changed | `System` only | `SendPaymentAccountChangedUseCase`, called by the `PartnerPaymentAccountChanged` subscriber |
+| send_withholding_tax_payment_changed | `System` only | `SendWithholdingTaxPaymentChangedUseCase`, called by the `WithholdingTaxPaymentChanged` subscriber |
+| send_daily_report | `System` only | `SendDailyReportUseCase`, called by the `DailyReportReady` subscriber |
+| send_purchase_approval_requested | `System` only | `SendPurchaseApprovalRequestedUseCase`, called by the `PurchaseApprovalRequested` subscriber |
+| send_purchase_approval_decided | `System` only | `SendPurchaseApprovalDecidedUseCase`, called by the `PurchaseApprovalDecided` subscriber |
 | purge_user | `System` only | `PurgeUserDeliveriesUseCase`, called by the `UserPurged` subscriber; deletes the user's deliveries |
 | get / list / register / update / remove / purge | — | not exposed |
 
@@ -150,6 +166,10 @@ Every delivery saved records an `ActionPerformed` (`notification.delivery.regist
 | `CompanyPurgeCanceled` | `party` | tells the owners the purge was canceled |
 | `CompanyExportReady` | `data_export` | tells the owner who asked that the .zip is ready, and the other owners that the company was purged |
 | `PartnerPaymentAccountChanged` | `party` | tells the company's owners that a partner's payment account was added or changed |
+| `WithholdingTaxPaymentChanged` | `finance` | tells the company's owners that a withheld tax's payee or due day changed |
+| `DailyReportReady` | `tasks` | sends the day's report to the recipients the company chose |
+| `PurchaseApprovalRequested` | `procurement` | tells the approvers that a purchase request waits for approval |
+| `PurchaseApprovalDecided` | `procurement` | tells whoever chose the store that the purchase was approved or not |
 | `UserPurged` | `party` | deletes the user's deliveries |
 
 ## Tables

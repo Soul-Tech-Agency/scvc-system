@@ -57,9 +57,11 @@ The link between a user and a company. Exists only inside a `Company`. Every mem
 |---|---|---|
 | register | owner or `member:create` | adds a user who already has a confirmed account; there is no invitation, so a person without one signs up first. The request identifies the user by `contact` (an e-mail or a phone, normalized with the kernel's `Email` or `Phone`), with the `role` and the `permissions`. A contact that matches no user, or only a removed or unconfirmed one, gets `DomainError::Rule` with code `user_not_found` ("Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar primeiro."). Publishes `MemberAdded`, and `notification` tells the person, by e-mail and WhatsApp |
 | get / list | owner or `member:read` | |
+| list_names | any member of the company | `ListMemberNamesUseCase`: only `user_id` and `name` of the company's members (memberships and users not removed), for the pickers of other modules' screens (a task's responsibles, a sector's caretakers), so they don't need `member:read`, which shows e-mails and phones; filter `search` (the name); ordered by name, then `user_id`; an integration key gets 403 |
 | update | owner or `member:update` | changes role and permissions, following the privilege-escalation rules |
 | remove | owner or `member:delete` | cannot leave the company without an owner; any member can remove their own membership (leave the company), as long as they aren't the last owner. Without `member:delete`, removing another member answers 403, even for an id that doesn't exist, so the answer doesn't reveal which members exist |
 | purge | owner only | same rules as `remove`; also works on a removed member |
+| remove_employee_access | `System` only | `RemoveEmployeeAccessUseCase`, called by the `EmployeeTerminated` subscriber (`staff`): removes the user's membership in the event's company as `remove` does, recorded as `party.member.remove`; an owner is never removed, and a user who isn't a member (or no `user_id`) records only the inbox entry. Undoing the termination doesn't give the access back: the manager adds the member again |
 
 ## Routes
 
@@ -70,8 +72,9 @@ The link between a user and a company. Exists only inside a `Company`. Every mem
 
 - `GET /company` and each item of `GET /companies` carry `membership: { member_id, role, permissions }`, the calling user's membership (`null` for an integration key).
 - They also carry `purge: { status, purge_at, requested_by, requested_by_name }`, the company's purge request while it is `scheduled` or `exporting`, and `null` when there is none or it is `awaiting_code` or `canceled`. `requested_by_name` is that user's name, `null` if the user was removed. An active company only shows `scheduled` (once a purge starts, the company is removed); the items of `GET /companies?removed=true` show `scheduled` or `exporting`.
-- `GET /members` and `GET /members/{id}` embed each member's user `name`, `email`, and `phone`. The member writes answer the member without them.
-- `POST /members` tells the person by e-mail and WhatsApp, so `app` limits it too: it shares the same per-IP budget, and each user adds at most 20 members per hour (429 `too_many_requests`, "Muitas tentativas. Tente novamente mais tarde.").
+- `GET /members` and `GET /members/{id}` embed each member's user `name`, `email` (`null` for a user without e-mail), and `phone`. The member writes answer the member without them.
+- `GET /member-names` (`list_names`, operation id `party_member_list_names`) answers `{ user_id, name }` per member, paginated, and nothing else: no member id, role, permissions, e-mail, or phone.
+- `POST /members` tells the person by WhatsApp, and by e-mail when he has one, so `app` limits it too: it shares the same per-IP budget, and each user adds at most 20 members per hour (429 `too_many_requests`, "Muitas tentativas. Tente novamente mais tarde.").
 
 ## Errors
 

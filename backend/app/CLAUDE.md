@@ -32,7 +32,7 @@ app/
     ├── dispatcher.rs  # outbox dispatcher
     ├── openapi.rs     # merges the modules' OpenAPI docs
     ├── adapters/      # one file per port adapter
-    ├── gateways/      # builds the gateways shared by the routers, subscribers, and jobs (Gateways), and the development file storage
+    ├── gateways/      # builds the gateways shared by the routers, subscribers, and jobs (Gateways): the S3 file storage, the development file storage, and the others
     └── jobs/          # one file per job
 ```
 
@@ -54,7 +54,7 @@ app/
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | sending e-mail (`notification`); required only when `APP_ENV=production` (in development messages go to the log, and these aren't read). `SMTP_PORT` 465 uses implicit TLS; any other port uses STARTTLS |
 | `EVOLUTION_API_URL`, `EVOLUTION_INSTANCE`, `EVOLUTION_INSTANCE_TOKEN` | sending WhatsApp through the Evolution API (`notification`); required only when `APP_ENV=production`, where `EVOLUTION_API_URL` must be `https://` or the startup stops. The token is the instance's own, never the global key |
 | `CERTIFICATE_KEY` | the AES-256 key that encrypts the companies' A1 certificates in `fiscal`: base64 of exactly 32 random bytes (e.g., `openssl rand -base64 32`); required in every environment, and anything else stops the startup. Losing it means uploading every certificate again |
-| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the private S3-compatible bucket where `data_export` keeps the companies' export files (`data_export::S3FileStorage`); required in production, where `S3_ENDPOINT` must be `https://` or the startup stops. In development, with none of the five set, the files go to the gitignored folder `backend/.local-storage/` (a warning is logged); with only some set, the startup stops, and `http://` is accepted (e.g., a local MinIO) |
-| `S3_SERVER_SIDE_ENCRYPTION` | optional, `true` or `false` (the default): asks the bucket for SSE-S3 (`AES256`) on each upload; turn it on only for a provider that supports it (see Gateways in `crates/data_export/docs/file-storage.md`) |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the platform's private S3-compatible bucket, where `data_export` keeps the companies' export files and `tasks` the photos and videos (the kernel's `FileStorage`, built here as `S3FileStorage`; see `crates/shared_kernel/docs/file-storage.md`); required in production, where `S3_ENDPOINT` must be `https://` or the startup stops. In development, with none of the five set, the files go to the gitignored folder `backend/.local-storage/` (a warning is logged); with only some set, the startup stops, and `http://` is accepted (e.g., a local MinIO) |
+| `S3_SERVER_SIDE_ENCRYPTION` | optional, `true` or `false` (the default): asks the bucket for SSE-S3 (`AES256`) on each upload; turn it on only for a provider that supports it (see Implementations in `crates/shared_kernel/docs/file-storage.md`) |
 
 Secrets live only in the environment: EasyPanel in production, a gitignored `.env` in development, with a committed `.env.example` that lists the variables without values. They never go to the database, the repository, a log, or a response.

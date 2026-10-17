@@ -30,7 +30,9 @@ mod weighing;
 pub use audit::{ActionPerformed, RequestHandled};
 pub use auth::{CompanyPurgeConfirmed, ContactChangeConfirmed, LoginCodeRequested, UserConfirmed};
 pub use data_export::CompanyExportReady;
-pub use finance::{InputPurchaseItem, InputPurchaseRegistered, PurchaseRegistered};
+pub use finance::{
+    InputPurchaseItem, InputPurchaseRegistered, PurchaseRegistered, WithholdingTaxPaymentChanged,
+};
 pub use fiscal::CertificateExpiryDetected;
 pub use inventory::{
     BalanceChange, MovementRegistered, ProductPurged, PurchaseRejected, TicketStockPosted,
@@ -671,6 +673,34 @@ mod tests {
             "InputPurchaseRegistered",
             false,
             &["input_purchase_id", "company_id", "occurred_at", "items"],
+        );
+        assert_event(
+            &WithholdingTaxPaymentChanged {
+                company_id: id(),
+                tax_id: id(),
+                tax_name: text(),
+                previous_payee_id: id(),
+                previous_payee_name: Some(text()),
+                payee_id: id(),
+                payee_name: None,
+                previous_due_day: 20,
+                due_day: 25,
+                changed_by: None,
+            },
+            "WithholdingTaxPaymentChanged",
+            false,
+            &[
+                "company_id",
+                "tax_id",
+                "tax_name",
+                "previous_payee_id",
+                "previous_payee_name",
+                "payee_id",
+                "payee_name",
+                "previous_due_day",
+                "due_day",
+                "changed_by",
+            ],
         );
         assert_event(
             &CertificateExpiryDetected {

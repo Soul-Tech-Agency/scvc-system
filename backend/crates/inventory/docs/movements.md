@@ -53,6 +53,8 @@ The lines of each kind:
 | `Ticket(ticket_id)` | `ticket` | the `weighing` ticket | `Entry` and `Exit` (see Tickets in `docs/tickets-and-purchases.md`); not unique, because a ticket can be posted, reversed, and posted again |
 | `Purchase(purchase_id)` | `purchase` | the `finance` purchase | a `Transfer` with purpose `Purchase` (see Purchases in `docs/tickets-and-purchases.md`); unique |
 | `InputPurchase(input_purchase_id)` | `input_purchase` | the `finance` input purchase | `Entry`, one per item (see Input purchases in `docs/tickets-and-purchases.md`) |
+| `FieldApplication(application_id)` | `field_application` | the `farming` application | `Exit`, one per item, with `used_in_harvest_id` (see Field applications in `docs/tickets-and-purchases.md`) |
+| `HarvestClosing(closing_id)` | `harvest_closing` | the `finance` harvest closing | `Adjustment` increase of the company's own stock, one per product (see A harvest's sobra técnica in `docs/tickets-and-purchases.md`); not reversible |
 | `Reversal(movement_id)` | `reversal` | the movement it reverses, in the same company | `Reversal`; unique, so a movement is reversed at most once |
 
 - `AdjustmentDirection`: `Increase` or `Decrease`; only in an adjustment's request, to set its line's sign.
@@ -69,6 +71,9 @@ The lines of each kind:
 | reverse | owner or `movement:create` | `ReverseMovementUseCase`; see Reversing a movement in `docs/transfers-and-reversals.md` |
 | register_input_purchase_entries | `System` only | `RegisterInputPurchaseEntriesUseCase`, called by the `InputPurchaseRegistered` subscriber; see Input purchases in `docs/tickets-and-purchases.md` |
 | register_purchase_transfer | `System` only | `RegisterPurchaseTransferUseCase`, called by the `PurchaseRegistered` subscriber; see Purchases in `docs/tickets-and-purchases.md` |
+| post_field_application_stock | `System` only | `PostFieldApplicationStockUseCase`, called by the `FieldApplicationStockRequested` subscriber; see Field applications in `docs/tickets-and-purchases.md` |
+| reverse_field_application_stock | `System` only | `ReverseFieldApplicationStockUseCase`, called by the `FieldApplicationReversalRequested` subscriber; see Field applications in `docs/tickets-and-purchases.md` |
+| register_harvest_surplus | `System` only | `RegisterHarvestSurplusUseCase`, called by the `HarvestClosed` subscriber; see A harvest's sobra técnica in `docs/tickets-and-purchases.md` |
 | update / remove / purge | — | not exposed: the ledger is never changed (see Movement) |
 
 ## Routes
@@ -106,5 +111,5 @@ Every movement's `ActionPerformed` (`inventory.movement.<usecase>`, see Audit in
 
 | Table | Description |
 |---|---|
-| `inventory.movements` | the ledger's headers; rows are only inserted, and deleted only by the company purge; `origin` and `origin_id` (`NULL` only for `manual`), with a `CHECK` tying the origin to the kind; `CHECK` constraints tying `transfer_purpose`, `reason`, `counterparty_id`, and `used_in_harvest_id` to the kind; unique `origin_id` among the `purchase` origins and among the `reversal` origins (partial unique indexes); indexes on `(company_id, occurred_at)`, `(origin, origin_id)`, and `used_in_harvest_id` |
+| `inventory.movements` | the ledger's headers; rows are only inserted, and deleted only by the company purge; `origin` and `origin_id` (`NULL` only for `manual`), with a `CHECK` tying the origin to the kind (`field_application` added with `exit`, which only widens it); `CHECK` constraints tying `transfer_purpose`, `reason`, `counterparty_id`, and `used_in_harvest_id` to the kind; unique `origin_id` among the `purchase` origins and among the `reversal` origins (partial unique indexes); indexes on `(company_id, occurred_at)`, `(origin, origin_id)`, and `used_in_harvest_id` |
 | `inventory.movement_lines` | one row per balance a movement changes; primary key `(movement_id, line)`, where `line` is 1 for the origin and 2 for a transfer's destination; `CHECK (quantity <> 0)`; indexes on `(company_id, product_id)`, `owner_id`, and `harvest_id` |

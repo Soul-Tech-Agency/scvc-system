@@ -1,0 +1,79 @@
+# Module: tasks
+
+The company's day-to-day work: tasks given to people (a fazer, em andamento, concluída, cancelada), the standard tasks that repeat (routines, with a checklist), and the daily inspection of the company's sectors (observations with a situation, photos, and videos, each sector's score, what is still to visit, and the day's report, also sent by message). Serves farms and grain merchants. Spec: `docs/product/features/tasks-and-routines.md` (at the repository root).
+
+**Not this module's responsibility:**
+- Who the people are and their permissions: `party` (members, through `MemberDirectory`)
+- The employee's record (function, admission, termination): `staff` module (#34)
+- Sending the day's report: `notification`
+- Storing the files' bytes: the kernel's `FileStorage` (see `crates/shared_kernel/docs/file-storage.md`), built by `app`
+
+This file is the module's index: the rules every task here needs are below, and the rest live in the topic files in `docs/`, one subject each.
+
+## Topics
+
+| File | What it covers | Read it when |
+|---|---|---|
+| `docs/areas-and-sectors.md` | `Area` and `Sector` (caretakers, what to look at, how often), usecases, routes, errors, tables | areas or sectors, or who looks after a sector |
+| `docs/tasks.md` | `Task`, its number, status changes, situation and days late, the month's summary, Minhas tarefas, the responsible's own tasks, usecases, routes, errors, tables | anything about tasks |
+| `docs/observations.md` | `Observation` and its situation, a finding that opens a task, the sector's score, falta visitar, usecases, routes, errors, tables | recording or reading observations, the score, or what is still to visit |
+| `docs/attachments.md` | Photos and videos on an observation: `Attachment`, sending, viewing, previews, removal, routes, errors, tables | photos and videos |
+| `docs/routines.md` | `Routine`, its recurrence and checklist, `RoutineRun`, how runs are made, Hoje, usecases, routes, errors, tables | routines and their runs |
+| `docs/daily-report.md` | The day's report on screen, its recipients, the daily job, and the message's event | the report, its recipients, or its message |
+| `docs/integration.md` | What `app` wires, ports, the gateway, the export (`tarefas/`), the company purge, events, the audit's personal data, the inbox | other modules' data or events, the export, the purge, or any usecase that writes an audit record |
+
+## Glossary
+
+| Business term (pt-BR) | Code name |
+|---|---|
+| Tarefa / número da tarefa | `Task` / `number` |
+| Quem pediu / responsáveis | `requester_id` / `responsible_ids` |
+| Prioridade (Alta, Média, Baixa) | `Priority::High` / `Medium` / `Low` |
+| Prazo / concluída em | `deadline` / `concluded_on` |
+| Status (A fazer, Em andamento, Concluída, Cancelada) | `TaskStatus::ToDo` / `InProgress` / `Done` / `Canceled` |
+| Situação (Em dia, Vence hoje, Atrasada, No prazo, Com atraso) | `TaskSituation::OnSchedule` / `DueToday` / `Overdue` / `OnTime` / `Late` |
+| Dias de atraso | `days_late` |
+| Minhas tarefas | `list_mine` (`GET /tasks/mine`) |
+| Área / setor | `Area` / `Sector` |
+| Responsáveis pelo setor | `caretaker_ids` |
+| O que olhar / de quantos em quantos dias | `what_to_look_at` / `frequency_days` |
+| Vistoria, observação | `Observation` |
+| Ponto (telhado, a Mulk) | `point` |
+| Situação da observação (OK, Feito, Leve, Média, Grave) | `ObservationSituation::Ok` / `Done` / `Minor` / `Moderate` / `Severe` |
+| Ação necessária | `action` (opens a `Task`) |
+| Nota do setor | the sector's `score` |
+| Falta visitar | `not_visited` |
+| Relatório do dia | the daily report |
+| Rotina / execução da rotina / itens | `Routine` / `RoutineRun` / `ChecklistItem` |
+| Hoje | `GET /routine-runs/mine` with `GET /tasks/mine` |
+| Foto, vídeo | `Attachment` (`AttachmentKind::Photo` / `Video`) |
+
+## Rules every task here needs
+
+- **Dates:** a deadline, a conclusion, an observation's date, and a run's day are `NaiveDate`s in Brasília time; "today" is the Brasília date of now.
+- **Never deleted:** tasks, observations, and runs have no `remove` or `purge`; a task is canceled. Areas, sectors, and routines are removed with `remove` (`deleted_at`), and the records that name them keep showing their names. Only the company purge erases the module's data (see `docs/integration.md`). Photos and videos are the exception: removed for good (see `docs/attachments.md`).
+- **People:** a requester, responsible, caretaker, or report recipient is a member of the company, checked through `MemberDirectory` when set (`invalid`, "Escolha um membro da companhia."). One who leaves stays on the records, answered with `member: false`, and the screens show "{nome} (não é mais membro)"; a purged user's name is `null`. The screens pick people from `party`'s names-only list (`GET /member-names`, any member; see `crates/party/docs/companies-and-members.md`), never from `GET /members`, which needs `member:read`.
+- **The responsible's own work:** the responsible of a task, or of a routine's run, sees it and moves it without the module's permissions (see `docs/tasks.md` and `docs/routines.md`). It is the module's only right that comes from being someone, not from a permission.
+- **Text fields:** titles, names, points, and checklist items are trimmed, required where the topic file says so, without control characters, and at most 200 characters; free texts (description, notes, what was seen, what to look at, the cancel reason) are trimmed, at most 2,000 characters, and may have line breaks. Both limits are technical guards the user accepted. Errors are `invalid` on the field.
+- `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; an update that changes nothing writes nothing.
+
+## This module's permissions
+
+Exported in `pub const PERMISSIONS`:
+
+```
+sector:create  sector:update  sector:delete
+task:create    task:read      task:update
+observation:create  observation:read  observation:update
+routine:create routine:read   routine:update  routine:delete
+```
+
+- `sector:*` covers areas too. Reading areas and sectors needs no permission: every screen of the module picks them.
+- `task:update` also cancels and reopens; there is no `task:delete`.
+- **Owner only:** the daily report's recipients.
+- `COMPANY_KINDS`: `Farm`, `GrainMerchant`.
+
+## Pending (do not implement until defined)
+
+1. **Employees without access as responsibles:** decided "not now": only members. Revisit with #34 (`staff`), when employees without an account exist.
+2. **Messages to a responsible** when a task is given to him or becomes overdue: decided "not now"; revisit after a month of use.

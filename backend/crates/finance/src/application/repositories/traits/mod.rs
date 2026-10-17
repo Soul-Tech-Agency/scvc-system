@@ -12,6 +12,7 @@ pub mod input_purchase_repository;
 pub mod monthly_withholding_repository;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
+pub mod quality_standard_repository;
 pub mod sale_repository;
 pub mod settings_repository;
 pub mod settlement_repository;

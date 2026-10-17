@@ -10,14 +10,24 @@ A person who accesses the system. Can be an individual (CPF) or a legal entity (
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | name | `String` | required, cannot be empty; at most 200 characters, without control characters (see Text fields) |
-| email | `Email` | required; unique among users |
-| phone | `Phone` | required; unique among users |
+| email | `Option<Email>` | optional (decided: "not everyone has e-mail, but everyone has WhatsApp"); unique among users when present |
+| phone | `Phone` | required; unique among users; the only way in for a user without e-mail |
 | document | `Document` | required; CPF or CNPJ; unique among users |
 | confirmed_at | `Option<DateTime<Utc>>` | set when the user confirms the sign-up code (event `UserConfirmed`); `None` while unconfirmed |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
 **Unconfirmed users:** they can't log in, be members, or create companies. A daily job (`purge_unconfirmed`) purges the users not confirmed within 24 hours, which frees their e-mail, phone, and document.
+
+**A new sign-up replaces an unconfirmed one with the same document.** Someone who typed a wrong phone (or e-mail) never gets the code, and without this rule his CPF would stay taken for 24 hours. So a sign-up whose document belongs to an unconfirmed user replaces that user, in one transaction:
+
+- `party` purges the unconfirmed user, as `purge_unconfirmed` does, publishing `UserPurged` (so `auth` deletes his codes and tries).
+- It then registers the new one, publishing `UserRegistered`.
+- The replaced user's e-mail and phone don't count against the new sign-up. Every other user's still do (`email_in_use`, `phone_in_use`).
+- A confirmed user's document still answers `document_in_use`.
+- Audit: `party.user.purge` of the replaced user (actor `Anonymous`, the replaced user in `subject_ids`), then `party.user.register`.
+- A code sent for the replaced account no longer works: its contact now finds no user, or the new one, whose newest code is the one checked.
+- Known risk, accepted: someone who knows a person's CPF can replace that person's pending sign-up, as he could already hold the CPF for 24 hours. A confirmed account is never touched. The new user starts `auth`'s per-user caps from zero, but the limits per destination and `app`'s per-IP budget on `POST /users` still hold.
 
 ### ContactChange
 
@@ -39,7 +49,7 @@ Actions on one's own user don't depend on company permissions.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | anyone (sign-up) | unique email, phone, and document; creates the user unconfirmed; the request carries `confirmation_channel` (`email` or `whatsapp`), where the sign-up code goes; publishes `UserRegistered` |
+| register | anyone (sign-up) | unique email (when given), phone, and document, except that it replaces an unconfirmed user with the same document (see Unconfirmed users); creates the user unconfirmed; the request carries `confirmation_channel` (`email` or `whatsapp`), where the sign-up code goes: without an e-mail it must be `whatsapp` (`DomainError::Invalid` on `email`, "Informe o e-mail para receber o código por e-mail."); publishes `UserRegistered` |
 | get | the user themselves | |
 | list | — | don't implement for now |
 | update | the user themselves | only the name; the e-mail and the phone change only through Contact change |
@@ -58,6 +68,8 @@ Actions on one's own user don't depend on company permissions.
 | user get, update, remove, purge (the user themselves) | `GET /me`, `PATCH /me`, `DELETE /me`, `POST /me/purge` |
 | user request_contact_change (the user themselves) | `POST /me/contact-changes` (202) |
 
+- `POST /users` takes `email` optional (absent or `null` for none); `GET /me` answers `email: null` for a user without one.
+
 - `POST /me/contact-changes` takes `{ "email": ... }` or `{ "phone": ... }`; neither, both, or any other field answers 400 `bad_request`. It answers the pending change: `id`, `channel` (`email` or `whatsapp`), `destination` (normalized), and `created_at`. There is no route to read a pending change.
 
 ## Errors
@@ -68,7 +80,7 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 |---|---|---|---|
 | `email_in_use` | 409 | Este e-mail já está em uso por outra conta. | sign-up with the e-mail of a user not removed |
 | `phone_in_use` | 409 | Este telefone já está em uso por outra conta. | sign-up with the phone of a user not removed |
-| `document_in_use` | 409 | Este CPF ou CNPJ já está em uso por outra conta. | sign-up with the document of a user not removed |
+| `document_in_use` | 409 | Este CPF ou CNPJ já está em uso por outra conta. | sign-up with the document of a confirmed user not removed (an unconfirmed one is replaced) |
 | `contact_unchanged` | 422 | Este já é o seu contato atual. | `request_contact_change` with the user's current e-mail or phone |
 | `contact_in_use` | 422 | Este e-mail ou telefone já está em uso por outra conta. | `request_contact_change` with the e-mail or phone of another user not removed (unconfirmed ones included) |
 
@@ -86,6 +98,7 @@ A user's e-mail or phone changes only after the user confirms a code sent to the
    - the contact now belongs to another user (taken after the request): it deletes the pending change and leaves the user as is;
    - otherwise: it sets the user's e-mail or phone to the destination and deletes the pending change, in one transaction.
 
+- A user without e-mail adds one the same way (`{ "email": ... }`): there is no current e-mail, so never `contact_unchanged`. There is no way to remove an e-mail.
 - A pending change has no expiry of its own: it is applied only with a valid code, which `auth` expires after 10 minutes. For a new code, the user asks for the change again, within `auth`'s limits per destination.
 - A pending change doesn't reserve the contact: sign-up and other users' changes check only the users' contacts.
 - Pending changes are deleted with the user's purge.
@@ -97,5 +110,5 @@ All tables live in the `party` schema (see Migrations in `backend/docs/database.
 
 | Table | Description |
 |---|---|
-| `party.users` | users |
+| `party.users` | users; `email` is nullable (it was `NOT NULL` until accounts without e-mail; dropping the constraint only widens it), and its unique index lets several users have none |
 | `party.contact_changes` | pending contact changes; unique `(user_id, channel)`, so a new request replaces the pending one (an upsert); `user_id` references `party.users` with `ON DELETE CASCADE`, so purging a user deletes their pending changes |

@@ -15,6 +15,7 @@ use crate::enterprise::value_objects::freight_terms::FreightTerms;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::quality_limit::{QualityLimitKind, QualityUnit};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOriginKind;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
@@ -104,6 +105,21 @@ pub fn commission_status(status: CommissionStatus) -> &'static str {
         CommissionStatus::Earned => "Ganha",
         CommissionStatus::Canceled => CANCELED,
         CommissionStatus::Reverted => "Revertida",
+    }
+}
+pub fn quality_limit_kind(kind: QualityLimitKind) -> &'static str {
+    match kind {
+        QualityLimitKind::Maximum => "Máximo",
+        QualityLimitKind::YesNo => "Sim/não",
+        QualityLimitKind::Text => "Texto",
+    }
+}
+
+pub fn quality_unit(unit: QualityUnit) -> &'static str {
+    match unit {
+        QualityUnit::Percent => "%",
+        QualityUnit::Celsius => "°C",
+        QualityUnit::Units => "unidades",
     }
 }
 

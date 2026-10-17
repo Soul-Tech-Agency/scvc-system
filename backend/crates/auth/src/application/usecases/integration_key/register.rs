@@ -293,6 +293,86 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn rejects_a_partner_payment_account_write_even_for_the_owner_and_writes_nothing() {
+        let repository = Arc::new(FakeIntegrationKeyRepository::default());
+        let actor = owner(Uuid::now_v7());
+
+        for permission in [
+            "partner_payment_account:create",
+            "partner_payment_account:update",
+            "partner_payment_account:delete",
+        ] {
+            assert!(
+                matches!(
+                    usecase(&repository)
+                        .handle(&actor, request("ERP", &["partner:read", permission]))
+                        .await,
+                    Err(UseCaseError::Domain(DomainError::Invalid {
+                        field: "permissions",
+                        ..
+                    }))
+                ),
+                "{permission}"
+            );
+        }
+        assert!(repository.all().is_empty());
+        assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_member_holding_a_payment_account_write_still_cannot_give_it_to_a_key() {
+        let company_id = Uuid::now_v7();
+        let repository = Arc::new(FakeIntegrationKeyRepository::default());
+        let actor = restricted(
+            company_id,
+            &[
+                "integration_key:create",
+                "partner_payment_account:create",
+                "partner_payment_account:update",
+                "partner_payment_account:delete",
+            ],
+        );
+
+        for permission in [
+            "partner_payment_account:create",
+            "partner_payment_account:update",
+            "partner_payment_account:delete",
+        ] {
+            assert!(
+                matches!(
+                    usecase(&repository)
+                        .handle(&actor, request("ERP", &[permission]))
+                        .await,
+                    Err(UseCaseError::Domain(DomainError::Invalid {
+                        field: "permissions",
+                        ..
+                    }))
+                ),
+                "{permission}"
+            );
+        }
+        assert!(repository.all().is_empty());
+    }
+
+    #[tokio::test]
+    async fn registers_a_key_that_reads_partner_payment_accounts() {
+        let repository = Arc::new(FakeIntegrationKeyRepository::default());
+
+        let response = usecase(&repository)
+            .handle(
+                &owner(Uuid::now_v7()),
+                request("ERP", &["partner_payment_account:read"]),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response.data.permissions(),
+            &permissions(&["partner_payment_account:read"])
+        );
+    }
+
+    #[tokio::test]
     async fn rejects_an_invalid_name() {
         let repository = Arc::new(FakeIntegrationKeyRepository::default());
 

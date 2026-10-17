@@ -1,6 +1,6 @@
 # Jobs
 
-Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory_lock` with the job's own key on a dedicated connection and skips the run if another instance holds it, so only one instance runs each job at a time. A job first runs one minute after startup, then at its interval (the next run waits the interval after the previous one ends); the audit partitions run at startup, and the certificate expiry first runs at the next 08:00 in Brasília, then every 24 hours. Each run executes in its own task: a panic is caught and logged at `error` level like a failure, the lock is released, and the next run stays scheduled.
+Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory_lock` with the job's own key on a dedicated connection and skips the run if another instance holds it, so only one instance runs each job at a time. A job first runs one minute after startup, then at its interval (the next run waits the interval after the previous one ends); the audit partitions run at startup, and the certificate expiry first runs at the next 08:00 in Brasília, then every 24 hours (the daily report the same way, at 18:00). Each run executes in its own task: a panic is caught and logged at `error` level like a failure, the lock is released, and the next run stays scheduled.
 
 | Job | Runs | Calls |
 |---|---|---|
@@ -14,3 +14,5 @@ Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory
 | Scheduled company purges | every minute | `party`'s `StartScheduledCompanyPurgesUseCase`: purge requests whose 24 hours have passed |
 | Company exports | every minute | `data_export`'s `BuildCompanyExportsUseCase`: builds the .zip of the exports waiting |
 | Expired exports | daily | `data_export`'s `ExpireCompanyExportsUseCase`: deletes the files whose 30 days have passed |
+| Routine runs | every 15 minutes | `tasks`' `CreateRoutineRunsUseCase`: the runs due from 6 days ago up to today that don't exist yet |
+| Daily report | daily, at 18:00 Brasília time | `tasks`' `SendDailyReportsUseCase`: publishes each company's day's report for its recipients |

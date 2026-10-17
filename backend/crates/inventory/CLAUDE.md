@@ -18,7 +18,7 @@ This file holds the rules every task here needs. The detailed rules are in `docs
 | `docs/movements.md` | `Movement`, `MovementLine`, `MovementKind`, `MovementOrigin`, `TransferPurpose`, and the movement usecases, routes, errors, audit, and tables | registering, listing, or showing movements |
 | `docs/stock-balances.md` | `StockBalance`, the average cost, the balance list, and the names the stock responses embed | working on balances, on costs, or on what the stock responses carry |
 | `docs/transfers-and-reversals.md` | transfer purposes, reversing a movement (estorno), and transfers between companies | working on transfers, estornos, or stock moved to another company |
-| `docs/tickets-and-purchases.md` | the movements other modules ask for: tickets, grain purchases, and input purchases | working on what `weighing` or `finance` asks of the stock |
+| `docs/tickets-and-purchases.md` | the movements other modules ask for: tickets, grain purchases, input purchases, and field applications | working on what `weighing`, `finance`, or `farming` asks of the stock |
 | `docs/integration.md` | ports, public queries, events published and consumed, concurrency, the errors of the answers to events, and the inbox | changing an event, a port, a public query, or how balances are written |
 
 ## Glossary
@@ -32,18 +32,20 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Sub-item da categoria (ex.: milho, ureia, diesel S10) | `subcategory` |
 | Cultura (milho, soja...) em grãos e sementes | `Crop` |
 | Safra | `Harvest` |
+| Tipo de safra (1ª safra ou verão, 2ª safra ou safrinha, 3ª safra) | `HarvestSeason` |
 | Sem safra | `harvest_id` is `None` |
 | Custo médio | a `StockBalance`'s `value` divided by its `quantity` |
 | Modo de armazenagem (kg, L, unidade) | `MeasurementUnit` |
 | Movimento | `Movement` |
 | Linha do movimento (cada saldo que ele muda) | `MovementLine` |
-| Origem do movimento (manual, ticket, compra, compra de insumo, estorno) | `MovementOrigin` |
+| Origem do movimento (manual, ticket, compra, compra de insumo, aplicação no talhão, estorno) | `MovementOrigin` |
 | Entrada | `MovementKind::Entry` |
 | Saída | `MovementKind::Exit` |
 | Transferência | `MovementKind::Transfer` |
 | Transferência entre companhias | a `Transfer` whose destination line is in another company |
 | Objetivo da transferência (compra, venda, correção) | `TransferPurpose` |
 | Ajuste | `MovementKind::Adjustment` |
+| Sobra técnica (do fechamento da safra) | an `Adjustment` with origin `HarvestClosing` (see `docs/tickets-and-purchases.md`) |
 | Perda | `MovementKind::Loss` |
 | Estorno | `MovementKind::Reversal` |
 | Local | the company (`company_id`) |

@@ -226,6 +226,7 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         purchase_withholdings: store.clone(),
         brokerages: store.clone(),
         commissions: store.clone(),
+        quality_standards: store.clone(),
         unit_of_work: store.clone(),
     }
 }

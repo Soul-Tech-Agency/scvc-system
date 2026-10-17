@@ -1,0 +1,129 @@
+# tasks: tasks
+
+What someone must do, for whom, by when: the company's Tarefas sheet. A task is never deleted, only canceled; its situation (Em dia, Atrasada...) and days late are computed from its deadline, and the month's summary counts them per responsible and per area.
+
+## Entities
+
+### Task
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| number | `i64` | the company's next number on `register`, from 1; never reused, never changed (see Number) |
+| title | `String` | required ("Informe a tarefa."); a free text of up to 200 characters |
+| description | `Option<String>` | free text |
+| notes | `Option<String>` | free text (the sheet's "Observações") |
+| area_id | `Uuid` | an area of the company not removed when set (`invalid`, "Escolha uma área ativa.") |
+| sector_id | `Option<Uuid>` | a sector of that area, not removed when set (`invalid`, "Escolha um setor ativo desta área.") |
+| requester_id | `Uuid` | who asked: a member; by default the calling user; a caller that isn't a user must send it |
+| responsible_ids | `Vec<Uuid>` | 1 to 10 members, without repeats (`invalid`, "Escolha pelo menos um responsável."; above 10, "Escolha no máximo 10 responsáveis.") |
+| priority | `Priority` | `Medium` when not sent |
+| deadline | `Option<NaiveDate>` | optional; any date (a past one makes the task Atrasada at once) |
+| status | `TaskStatus` | `ToDo` on `register`; changes only through `change_status` |
+| concluded_on | `Option<NaiveDate>` | only while `Done` |
+| cancel_reason | `Option<String>` | only while `Canceled`; free text |
+| origin | `TaskOrigin` | `Manual`, or `Observation(observation_id)` when a finding opened it (see `docs/observations.md`) |
+| version | `i64` | concurrency control |
+| created_at | `DateTime<Utc>` | set in `new`; its Brasília date counts for Criadas no mês |
+
+**Invariants:** `concluded_on` is set if and only if the status is `Done`, and never after today; `cancel_reason` is set if and only if the status is `Canceled`.
+
+### Value objects
+
+- `TaskStatus`: `ToDo` (A fazer), `InProgress` (Em andamento), `Done` (Concluída), `Canceled` (Cancelada). Stored as `to_do` / `in_progress` / `done` / `canceled`.
+- `Priority`: `High` (Alta), `Medium` (Média), `Low` (Baixa). Stored as `high` / `medium` / `low`.
+- `TaskOrigin`: stored as `origin` (`manual` or `observation`) and `origin_id` (the observation; `NULL` for `manual`).
+- `TaskSituation`: computed on every read, never stored: `OnSchedule` (Em dia), `DueToday` (Vence hoje), `Overdue` (Atrasada), `OnTime` (No prazo), `Late` (Com atraso); answered as `on_schedule` / `due_today` / `overdue` / `on_time` / `late`, or `null`.
+
+## Number
+
+Each company has its own sequence (`tasks.task_sequences`), taken in `register`'s transaction: the first task is 1, and a canceled task keeps its number. A company starts at 1: the sheets' tasks are typed again, not imported.
+
+## Status changes
+
+`change_status` (`POST /tasks/{id}/status`, `{ status, concluded_on, reason }`):
+
+| From | To | Who | Effect |
+|---|---|---|---|
+| A fazer | Em andamento, and back | owner, `task:update`, or a responsible | |
+| A fazer, Em andamento | Concluída | owner, `task:update`, or a responsible | `concluded_on` is the one sent or today; a future date is `invalid` on `concluded_on` ("A data de conclusão não pode ser no futuro.") |
+| A fazer, Em andamento | Cancelada | owner or `task:update` | `reason` required (`invalid`, "Informe o motivo do cancelamento.") |
+| Concluída, Cancelada | A fazer, Em andamento (reopen) | owner or `task:update` | clears `concluded_on` and `cancel_reason` |
+| Concluída | Cancelada | — | `task_concluded`: reopen it first |
+
+- The same status changes nothing and records nothing. A `concluded_on` or `reason` sent for another status is `invalid` on that field.
+- To fix a conclusion's date, reopen the task and conclude it again.
+
+## Situation and days late
+
+Computed with today in Brasília time:
+
+| Status | When | Situation | Days late |
+|---|---|---|---|
+| A fazer, Em andamento | deadline after today | Em dia | — |
+| A fazer, Em andamento | deadline today | Vence hoje | 0 |
+| A fazer, Em andamento | deadline before today | Atrasada | today − deadline |
+| Concluída | `concluded_on` ≤ deadline | No prazo | — |
+| Concluída | `concluded_on` > deadline | Com atraso | `concluded_on` − deadline |
+| Cancelada, or no deadline | — | none | — |
+
+The current deadline counts: changing it is `task:update`'s, and the audit keeps every change.
+
+## The month's summary
+
+`GET /tasks/summary?month=2026-10` (the current month by default), for the whole company, per responsible, and per area (removed areas and members who left included, while they have tasks in the figures):
+
+| Figure | Counts |
+|---|---|
+| Abertas | tasks A fazer or Em andamento now |
+| Atrasadas | open tasks Atrasada now |
+| Vencem hoje | open tasks Vence hoje now |
+| Criadas no mês | tasks whose `created_at` falls in the month (Brasília) |
+| Concluídas no mês | tasks Concluída whose `concluded_on` falls in the month |
+| % no prazo | of the Concluídas no mês with a deadline, the share No prazo, as a whole percent rounded half up; `null` when there are none |
+
+The first three are always as of now, whatever the month. A task with several responsibles counts once in each one's line and once in the company's total.
+
+## Minhas tarefas
+
+`GET /tasks/mine`: the caller's open tasks (he is among the responsibles), Atrasada first (most days late first), then Vence hoje, then Em dia (nearest deadline first), then those without a deadline; within each, Alta before Média before Baixa, then `number`.
+
+## The responsible's own tasks
+
+- A responsible sees his tasks (`get`, and `list_mine`) and changes their status as in Status changes, without `task:read` or `task:update`; he also adds observations to them (see `docs/observations.md`).
+- Everything else needs the permissions: `task:read` sees every task; `task:update` changes the title, description, notes, area, sector, requester, responsibles, priority, and deadline, cancels, and reopens.
+- A member without `task:read` who asks for a task he isn't responsible for gets 403 `forbidden`, also for an id that doesn't exist, so the answer reveals nothing.
+
+## Usecases
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register | owner or `task:create` | see Task |
+| get | owner, `task:read`, or a responsible | |
+| list | owner or `task:read` | filters: `status` (repeatable), `situation`, `area_id`, `sector_id`, `responsible_id`, `requester_id`, `priority`, `former_responsible=true` (a responsible no longer a member), `from` and `to` on the created date, `search` (the number or the title); ordered by `number` descending |
+| list_mine | any member of the company | see Minhas tarefas |
+| update | owner or `task:update` | every field but `number`, `status`, `concluded_on`, `cancel_reason`, and `origin` |
+| change_status | see Status changes | |
+| summary | owner or `task:read` | see The month's summary |
+| remove / purge | — | not exposed: a task is canceled, never deleted |
+
+## Routes
+
+`POST /tasks` (201), `GET /tasks`, `GET /tasks/mine`, `GET /tasks/summary`, `GET /tasks/{id}`, `PATCH /tasks/{id}`, `POST /tasks/{id}/status`. A task answers `{ id, number, title, description, notes, area: { id, name }, sector: { id, name } | null, requester: { user_id, name, member }, responsibles: [{ user_id, name, member }], priority, deadline, status, concluded_on, cancel_reason, situation, days_late, origin: { kind, observation_id }, created_at }`. The observations recorded on it come from `GET /observations?task_id=`.
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `task_concluded` | 422 | Uma tarefa concluída não pode ser cancelada. Reabra a tarefa antes. | `change_status` from Concluída to Cancelada |
+
+A task changed at the same time (its `version`) answers the kernel's 409 `conflict`.
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `tasks.tasks` | tasks; unique `(company_id, number)`; index `(company_id, status)` and on `deadline`; `origin` and `origin_id` with a `CHECK`, and a unique `origin_id` among `observation` ones; `CHECK`s tying `concluded_on` and `cancel_reason` to the status |
+| `tasks.task_responsibles` | primary key `(task_id, user_id)`; index on `user_id` |
+| `tasks.task_sequences` | `company_id` (primary key) and its last number |

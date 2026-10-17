@@ -23,7 +23,12 @@ This file holds the rules every task in `finance` needs. The rest lives in `docs
 | `docs/purchases-sales-withdrawals.md` | the stock and the money (summary), `Purchase`, `Sale`, `Withdrawal`; also the list orders and request bodies of most routes | working on purchases, sales, or withdrawals, or on a list order or request body |
 | `docs/stock-and-pricing.md` | registering a purchase, applying a movement, pricing, items, the titles' due dates, examples | working on purchases, sales, contracts, or fixations |
 | `docs/input-purchases.md` | `InputPurchase`: supplies bought with their payable, and how one is undone | working on purchases of supplies |
-| `docs/board-price-and-settings.md` | `BoardPrice` (the lousa's history, the lousa in effect) and `Settings` (withdrawal markup, drying and cleaning fee) | working on the lousa or the company's finance settings |
+| `docs/employee-payments.md` | `EmployeePayment`: what is paid to each employee, by type and month of reference, with its payable, and its cancel | working on payments to employees |
+| `docs/purchase-request-expenses.md` | the expense of a `procurement` purchase request: an input purchase or a manual payable naming it, the checks, `PurchaseRequestExpenseChanged`, its errors and columns | working on input purchases or manual payables, or on what `procurement` learns of them |
+| `docs/planting-expenses.md` | the expenses of a talhão: a manual payable or outgoing lançamento naming a `farming` plantio, the check, the routes, the query `farming` reads | working on manual payables or lançamentos, or on what `farming` reads of them |
+| `docs/board-price-and-settings.md` | `BoardPrice` (the lousa's history, the lousa in effect) and `Settings` (withdrawal markup, drying and cleaning fee, sócios, payment terms) | working on the lousa or the company's finance settings |
+| `docs/harvest-position.md` | the harvest position (bought, sold, average prices, gain, uncovered, balances per owner), the sobra técnica, and `HarvestClosing` ("Fechar safra") | working on a harvest's figures or its closing |
+| `docs/receiving-capacity.md` | the receiving capacity: cash, a receber, a pagar a produtores, third parties' grain at the lousa, the terms and the folga | working on the receiving-capacity panel |
 | `docs/categories-and-report.md` | `Category`, the system categories, the report by category | working on categories or the report |
 | `docs/freights.md` | `Freight`: who pays, how it is valued, its payable | working on freights |
 | `docs/integration.md` | concurrency (`UnitOfWork`, versions, locks), ports, public queries, events, the inbox, audit | writing any usecase that changes data, or touching a port, query, or event |
@@ -58,14 +63,19 @@ finance_report:read
 withholding_tax:create  withholding_tax:read  withholding_tax:update  withholding_tax:delete
 commission:read
 quality_standard:read  quality_standard:update
+employee_payment:create  employee_payment:read  employee_payment:delete
+receiving_capacity:read
+harvest_closing:create
 ```
+
+`employee_payment:delete` is the cancel of a payment to an employee.
 
 ## Routes
 
-The standard routes (`/accounts`, `/transactions`, `/categories`, `/titles`, `/settlements`, `/board-prices`, `/contracts`, `/fixations`, `/contract-links`, `/purchases`, `/sales`, `/withdrawals`, `/input-purchases`, `/freights`, `/withholding-taxes`), plus `GET` and `PATCH /producer-withholdings/{producer_id}`, `GET /purchase-withholdings`, `GET /commissions` and `/commissions/{id}`, `GET /quality-standards`, `GET` and `PATCH /quality-standards/{product_id}`, `POST /accounts/{id}/transfer`, `GET /contracts/next-number?kind=`, `POST /contracts/{id}/close`, `POST /sales/{id}/cancel`, `POST /withdrawals/{id}/cancel`, `GET` and `PATCH /finance/settings`, and `GET /finance/reports/categories?from=&to=` (both dates required). Sales and withdrawals have no register route (they follow the stock), purchases, sales, and withdrawals no remove or purge, input purchases only register, get, and list, and board prices no update.
+The standard routes (`/accounts`, `/transactions`, `/categories`, `/titles`, `/settlements`, `/board-prices`, `/contracts`, `/fixations`, `/contract-links`, `/purchases`, `/sales`, `/withdrawals`, `/input-purchases`, `/freights`, `/withholding-taxes`, `/employee-payments`), plus `POST /employee-payments/{id}/cancel`, `GET /employee-payments/summary`, `GET` and `PATCH /producer-withholdings/{producer_id}`, `GET /purchase-withholdings`, `GET /commissions` and `/commissions/{id}`, `GET /quality-standards`, `GET` and `PATCH /quality-standards/{product_id}`, `POST /accounts/{id}/transfer`, `GET /contracts/next-number?kind=`, `POST /contracts/{id}/close`, `POST /sales/{id}/cancel`, `POST /withdrawals/{id}/cancel`, `GET` and `PATCH /finance/settings`, `GET /finance/reports/categories?from=&to=` (both dates required), `GET /finance/reports/harvest-position?harvest_id=`, `GET /finance/reports/receiving-capacity`, and `POST`, `GET /harvest-closings` (list), `GET /harvest-closings/preview?harvest_id=`, `GET /harvest-closings/{id}`, and `POST /harvest-closings/{id}/reopen`. Sales and withdrawals have no register route (they follow the stock), purchases, sales, and withdrawals no remove or purge, input purchases only register, get, and list, employee payments only register, get, list, and cancel, and board prices no update.
 
-- Responses embed what the screens show as flat fields: `partner_name`, `producer_name`, `buyer_name`, `supplier_name`, `carrier_name` (`PartnerDirectory.names`), `product_name` (and an input purchase item's `product_category`, `product_subcategory`, `product_unit`), `harvest_name`, `account_name`, `category_name`, and `ticket_scale_code` (`TicketDirectory`). A product, harvest, or partner the other module no longer finds has its name `null`. A response to a remove, purge, or cancel carries the names as `null`.
-- `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; `null` clears the optional fields that may be cleared (an account's `bank`; a contract's `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, `premium`, and `brokerage`, and its brokerage's `due_on`; a freight's `payment` and `informed_value`). An update that changes nothing writes nothing.
+- Responses embed what the screens show as flat fields: `partner_name`, `producer_name`, `buyer_name`, `supplier_name`, `carrier_name`, `employee_name` (`PartnerDirectory.names`), `product_name` (and an input purchase item's `product_category`, `product_subcategory`, `product_unit`), `harvest_name`, `account_name`, `category_name`, `ticket_scale_code` (`TicketDirectory`), `purchase_request_number` (`PurchaseRequestDirectory`), and `planting_name` (`PlantingDirectory`). A product, harvest, or partner the other module no longer finds has its name `null`. A response to a remove, purge, or cancel carries the names as `null`.
+- `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; `null` clears the optional fields that may be cleared (an account's `bank`; a contract's `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, `premium`, and `brokerage`, and its brokerage's `due_on`; a freight's `payment` and `informed_value`; the settings' payment terms). An update that changes nothing writes nothing.
 - Names, descriptions, notes, bank details, and invoice numbers are trimmed, and are `invalid` when they hold a control character or exceed 200 characters.
 
 Each topic file adds the fields, filters, and orders of its own routes.
@@ -76,7 +86,7 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 
 Each topic file lists its own codes under Errors.
 
-A partner, product, harvest, ticket, account, category, contract, or lousa entry that doesn't exist where the request says answers 404 `not_found`. Two requests at the same time can still get the kernel's generic 409 `conflict` (see Concurrency in `docs/integration.md`).
+A partner, product, harvest, ticket, account, category, contract, lousa entry, or purchase request that doesn't exist where the request says answers 404 `not_found`. Two requests at the same time can still get the kernel's generic 409 `conflict` (see Concurrency in `docs/integration.md`).
 
 ## Tables
 

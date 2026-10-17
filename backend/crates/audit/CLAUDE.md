@@ -57,6 +57,7 @@ One change to data. Fed by the `ActionPerformed` event.
 | after | `Option<serde_json::Value>` | the state after the change; `None` for `purge` |
 | personal_fields | `Vec<String>` | JSON Pointer paths (RFC 6901) of the values in `before`/`after` that hold personal data, e.g., `/name`, `/participants/0/name` |
 | subject_ids | `Vec<Uuid>` | the ids of the people the data is about (users, partners) |
+| read_permission | `Option<String>` | the permission a reader needs to see the values at `personal_fields` (e.g., `partner_payment_account:read`); see Protected values. `None` for the records registered before it existed and for every record whose `ActionPerformed` doesn't set it |
 | occurred_at | `DateTime<Utc>` | |
 | anonymized_at | `Option<DateTime<Utc>>` | set when its personal data is anonymized |
 
@@ -92,6 +93,15 @@ Events don't arrive in order, so a record about a person can arrive after that p
 - On `UserPurged`, `PartnerPurged`, and `CompanyPurged`, the subject is recorded there first, in the same transaction as the anonymization.
 - Before registering any record, `audit` checks its `actor_id`, each id in `subject_ids`, and its `company_id` against that table, and anonymizes the new record by the same rules when any of them was purged.
 
+## Protected values
+
+Some records hold data more sensitive than the audit itself, which only the members with the subject's own read permission may see (a partner's PIX keys, bank accounts, and holders' documents; later, salaries or biometric photos). Their `ActionPerformed` names that permission in `read_permission` (see `backend/docs/gateways-and-audit.md`).
+
+- `get` and `list` show such a record to a reader without that permission (`Actor::has`, so the owner always has it) with every value at its `personal_fields`, in `before` and in `after`, replaced by the text `"[restricted]"`. Everything else in the record stays: the action, the entity, the ids, who did it, the other fields of `before` and `after`. A `null` at a marked path stays `null`, and a path missing from a state is skipped, as in Anonymization.
+- Only the answer changes: the stored record is never rewritten. A reader with the permission, and the owner, see it as stored (anonymized values included).
+- A record without `read_permission` (every record registered before it existed: the column is `NULL`) shows as stored to anyone with `change_record:read`, as before.
+- The company's data export (`export_company`) goes to its owner, so it keeps `before` and `after` as stored.
+
 ## This module's permissions
 
 Exported in `pub const PERMISSIONS`:
@@ -116,7 +126,7 @@ change_record:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | `System` only | called by the `ActionPerformed` subscriber; idempotent by event id; see Records that arrive late |
-| get / list | owner or `change_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `action`, `entity`, `entity_id`, `request_id` |
+| get / list | owner or `change_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `action`, `entity`, `entity_id`, `request_id`; a record whose `read_permission` the reader lacks has its personal values as `"[restricted]"` (see Protected values) |
 | update / remove / purge | — | not exposed; only anonymization changes a record |
 
 Records without a company are for the platform's admins only, never for a company's members; there is no platform admin yet, so they aren't exposed by the API (see Pending). Reading the audit is audited too, like any other request.
@@ -174,7 +184,7 @@ All tables live in the `audit` schema (see Migrations in `backend/docs/database.
 | Table | Description |
 |---|---|
 | `audit.request_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at)` and `(actor_id)` |
-| `audit.change_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at)`, `(entity, entity_id)`, `(actor_id)`, and a GIN index on `subject_ids` |
+| `audit.change_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at)`, `(entity, entity_id)`, `(actor_id)`, and a GIN index on `subject_ids`; `read_permission` is a nullable `TEXT`, added later (`NULL` in the older rows) |
 | `audit.purged_subjects` | who was purged; primary key `subject_hash` (see Records that arrive late) |
 | `audit.inbox` | events already processed (see Events in `backend/docs/events-and-queries.md`); also what makes registering idempotent, since a partitioned table can't have a unique id alone |
 

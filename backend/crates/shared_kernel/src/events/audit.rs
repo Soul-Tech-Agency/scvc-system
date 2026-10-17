@@ -16,6 +16,8 @@ pub struct ActionPerformed {
     pub after: Option<serde_json::Value>,
     pub personal_fields: Vec<String>,
     pub subject_ids: Vec<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_permission: Option<String>,
 }
 
 impl ActionPerformed {
@@ -32,6 +34,7 @@ impl ActionPerformed {
             after: None,
             personal_fields: Vec::new(),
             subject_ids: Vec::new(),
+            read_permission: None,
         }
     }
 
@@ -59,6 +62,13 @@ impl ActionPerformed {
     pub fn subject_ids(self, ids: impl IntoIterator<Item = Uuid>) -> Self {
         Self {
             subject_ids: ids.into_iter().collect(),
+            ..self
+        }
+    }
+
+    pub fn read_permission(self, permission: &str) -> Self {
+        Self {
+            read_permission: Some(permission.to_string()),
             ..self
         }
     }
@@ -114,6 +124,46 @@ mod tests {
         assert_eq!(action.after, None);
         assert!(action.personal_fields.is_empty());
         assert!(action.subject_ids.is_empty());
+        assert_eq!(action.read_permission, None);
+    }
+
+    #[test]
+    fn read_permission_names_the_permission_that_shows_the_personal_values() {
+        let action = ActionPerformed::new(
+            &Caller::system(None),
+            "party.partner_payment_account.update",
+            "partner_payment_account",
+            Uuid::now_v7(),
+        )
+        .read_permission("partner_payment_account:read");
+
+        assert_eq!(
+            action.read_permission.as_deref(),
+            Some("partner_payment_account:read")
+        );
+        assert_eq!(
+            action.envelope().payload["read_permission"],
+            "partner_payment_account:read"
+        );
+    }
+
+    #[test]
+    fn an_action_without_read_permission_keeps_its_payload_and_an_older_one_decodes_as_none() {
+        let action = ActionPerformed::new(
+            &Caller::system(None),
+            "party.partner.update",
+            "partner",
+            Uuid::now_v7(),
+        );
+        let older = action.envelope().payload;
+        let mut with_null = older.clone();
+        with_null["read_permission"] = serde_json::Value::Null;
+
+        assert!(older.get("read_permission").is_none());
+        for payload in [older, with_null] {
+            let decoded: ActionPerformed = serde_json::from_value(payload).unwrap();
+            assert_eq!(decoded, action);
+        }
     }
 
     #[test]

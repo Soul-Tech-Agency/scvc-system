@@ -51,6 +51,7 @@ impl RegisterChangeRecordUseCase {
             after: performed.after,
             personal_fields: performed.personal_fields,
             subject_ids: performed.subject_ids,
+            read_permission: performed.read_permission,
             occurred_at: request.occurred_at,
         })?;
 
@@ -130,8 +131,26 @@ mod tests {
         assert_eq!(record.after(), action.after.as_ref());
         assert_eq!(record.personal_fields(), ["/name", "/phone"]);
         assert_eq!(record.subject_ids(), [partner_id]);
+        assert_eq!(record.read_permission(), None);
         assert_eq!(record.anonymized_at(), None);
         assert!(repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
+    async fn keeps_the_permission_the_action_needs_to_show_its_personal_values() {
+        let repository = Arc::new(FakeChangeRecordRepository::default());
+        let action = performed(Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7())
+            .read_permission("partner_payment_account:read");
+
+        RegisterChangeRecordUseCase::new(repository.clone())
+            .handle(&Caller::system(None), request(action))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            repository.all()[0].read_permission(),
+            Some("partner_payment_account:read")
+        );
     }
 
     #[tokio::test]
@@ -208,6 +227,28 @@ mod tests {
         assert_eq!(record.before().unwrap()["phone"], ANONYMIZED);
         assert_eq!(record.subject_ids(), [purged.replacement_id().unwrap()]);
         assert!(record.anonymized_at().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_late_protected_change_about_a_purged_partner_keeps_its_read_permission() {
+        let repository = Arc::new(FakeChangeRecordRepository::default());
+        let partner_id = Uuid::now_v7();
+        repository.anonymize(&PurgedSubject::partner(partner_id), Utc::now());
+        let action = performed(Uuid::now_v7(), Uuid::now_v7(), partner_id)
+            .read_permission("partner_payment_account:read");
+
+        let record = RegisterChangeRecordUseCase::new(repository)
+            .handle(&Caller::system(None), request(action))
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert_eq!(record.after().unwrap()["name"], ANONYMIZED);
+        assert_eq!(
+            record.read_permission(),
+            Some("partner_payment_account:read")
+        );
     }
 
     fn performed_with_notes(subject_id: Uuid) -> ActionPerformed {

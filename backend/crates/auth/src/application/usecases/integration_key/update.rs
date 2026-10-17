@@ -94,6 +94,7 @@ mod tests {
         FakeIntegrationKeyRepository, FakeKeyReadBeforeItsRevocation,
     };
     use crate::application::usecases::fixtures::{catalog, key, owner, permissions, restricted};
+    use crate::enterprise::entities::integration_key::IntegrationKeyRecord;
 
     fn usecase(repository: &Arc<FakeIntegrationKeyRepository>) -> UpdateIntegrationKeyUseCase {
         UpdateIntegrationKeyUseCase::new(repository.clone(), catalog())
@@ -278,6 +279,116 @@ mod tests {
                 }))
             ));
         }
+    }
+
+    #[tokio::test]
+    async fn rejects_a_partner_payment_account_write_and_keeps_the_stored_key() {
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "ERP", &["partner:read"]);
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
+
+        let result = usecase(&repository)
+            .handle(
+                &owner(company_id),
+                UpdateIntegrationKeyRequest {
+                    id: stored.id(),
+                    name: None,
+                    permissions: Some(strings(&["partner:read", "partner_payment_account:update"])),
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "permissions",
+                ..
+            }))
+        ));
+        assert_eq!(repository.stored(stored.id()), Some(stored));
+        assert!(repository.actions().is_empty());
+    }
+
+    fn holding_a_payment_account_write(company_id: Uuid) -> IntegrationKey {
+        let base = key(company_id, "ERP", &["partner:read"]);
+        IntegrationKey::restore(IntegrationKeyRecord {
+            id: base.id(),
+            company_id,
+            name: base.name().to_string(),
+            secret_hash: base.secret_hash().clone(),
+            last_four: base.last_four().to_string(),
+            permissions: permissions(&["partner:read", "partner_payment_account:create"]),
+            created_by: base.created_by(),
+            created_at: base.created_at(),
+            revoked_at: None,
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_rename_keeps_the_payment_account_write_a_stored_key_already_had() {
+        let company_id = Uuid::now_v7();
+        let stored = holding_a_payment_account_write(company_id);
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
+
+        let updated = usecase(&repository)
+            .handle(
+                &owner(company_id),
+                UpdateIntegrationKeyRequest {
+                    id: stored.id(),
+                    name: Some("ERP novo".to_string()),
+                    permissions: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(updated.name(), "ERP novo");
+        assert_eq!(updated.permissions(), stored.permissions());
+    }
+
+    #[tokio::test]
+    async fn leaving_the_payment_account_write_out_is_accepted_and_sending_it_again_is_refused() {
+        let company_id = Uuid::now_v7();
+        let stored = holding_a_payment_account_write(company_id);
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
+
+        let again = usecase(&repository)
+            .handle(
+                &owner(company_id),
+                UpdateIntegrationKeyRequest {
+                    id: stored.id(),
+                    name: None,
+                    permissions: Some(strings(&["partner:read", "partner_payment_account:create"])),
+                },
+            )
+            .await;
+        let without = usecase(&repository)
+            .handle(
+                &owner(company_id),
+                UpdateIntegrationKeyRequest {
+                    id: stored.id(),
+                    name: None,
+                    permissions: Some(strings(&["partner:read", "partner_payment_account:read"])),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(matches!(
+            again,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "permissions",
+                ..
+            }))
+        ));
+        assert_eq!(
+            without.permissions(),
+            &permissions(&["partner:read", "partner_payment_account:read"])
+        );
+        assert_eq!(repository.stored(stored.id()), Some(without));
     }
 
     #[tokio::test]

@@ -15,7 +15,7 @@ use crate::enterprise::value_objects::actor_kind::ActorKind;
 
 pub(super) const SELECT: &str =
     "SELECT id, request_id, company_id, actor_kind, actor_id, action, entity, entity_id,
-       before, after, personal_fields, subject_ids, occurred_at, anonymized_at
+       before, after, personal_fields, subject_ids, read_permission, occurred_at, anonymized_at
 FROM audit.change_records";
 
 #[derive(FromRow)]
@@ -32,6 +32,7 @@ pub(super) struct ChangeRecordRow {
     after: Option<serde_json::Value>,
     personal_fields: Vec<String>,
     subject_ids: Vec<Uuid>,
+    read_permission: Option<String>,
     occurred_at: DateTime<Utc>,
     anonymized_at: Option<DateTime<Utc>>,
 }
@@ -56,6 +57,7 @@ impl ChangeRecordRow {
                 after: self.after,
                 personal_fields: self.personal_fields,
                 subject_ids: self.subject_ids,
+                read_permission: self.read_permission,
                 occurred_at: self.occurred_at,
             },
             self.anonymized_at,
@@ -120,8 +122,9 @@ impl ChangeRecordRepository for PgChangeRecordRepository {
         sqlx::query(
             "INSERT INTO audit.change_records
                (id, request_id, company_id, actor_kind, actor_id, action, entity, entity_id,
-                before, after, personal_fields, subject_ids, occurred_at, anonymized_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+                before, after, personal_fields, subject_ids, read_permission, occurred_at,
+                anonymized_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
         )
         .bind(record.id())
         .bind(record.request_id())
@@ -135,6 +138,7 @@ impl ChangeRecordRepository for PgChangeRecordRepository {
         .bind(record.after())
         .bind(record.personal_fields())
         .bind(record.subject_ids())
+        .bind(record.read_permission())
         .bind(record.occurred_at())
         .bind(record.anonymized_at())
         .execute(&mut *tx)
@@ -235,6 +239,7 @@ mod tests {
         );
         fields.subject_ids = vec![partner_id];
         fields.after = Some(json!({ "name": "João", "participants": [{ "name": "Ana" }] }));
+        fields.read_permission = Some("partner_payment_account:read".to_string());
         let record = ChangeRecord::new(fields).unwrap();
 
         repository
@@ -256,6 +261,10 @@ mod tests {
         assert_eq!(found.after(), record.after());
         assert_eq!(found.personal_fields(), record.personal_fields());
         assert_eq!(found.subject_ids(), [partner_id]);
+        assert_eq!(
+            found.read_permission(),
+            Some("partner_payment_account:read")
+        );
         assert_eq!(found.anonymized_at(), None);
     }
 
@@ -285,6 +294,98 @@ mod tests {
         assert_eq!(found.before(), None);
         assert_eq!(found.after(), None);
         assert!(found.personal_fields().is_empty());
+        assert_eq!(found.read_permission(), None);
+    }
+
+    const READ_PERMISSION_VERSION: i64 = 20261017210000;
+
+    #[sqlx::test(migrations = false)]
+    async fn the_change_records_before_the_read_permission_keep_every_value_and_have_none(
+        pool: PgPool,
+    ) {
+        let mut outbox = sqlx::migrate!("../../app/migrations");
+        outbox.dangerous_set_table_name("outbox._sqlx_migrations");
+        outbox.create_schema("outbox");
+        outbox.run(&pool).await.unwrap();
+        sqlx::migrate!()
+            .run_to(READ_PERMISSION_VERSION - 1, &pool)
+            .await
+            .unwrap();
+        let (company_id, partner_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let at = minutes_ago(1);
+        let mut conn = pool.acquire().await.unwrap();
+        partitions::ensure_for(&mut conn, Partitioned::ChangeRecords, at)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO audit.change_records
+               (id, request_id, company_id, actor_kind, actor_id, action, entity, entity_id,
+                before, after, personal_fields, subject_ids, occurred_at, anonymized_at)
+             VALUES
+               (gen_random_uuid(), gen_random_uuid(), $1, 'user', gen_random_uuid(),
+                'party.partner_payment_account.update', 'partner_payment_account',
+                gen_random_uuid(), '{\"pix_key\": \"52998224725\", \"notes\": null}',
+                '{\"pix_key\": \"maria@example.com\", \"notes\": \"nova\"}',
+                ARRAY['/pix_key', '/notes'], ARRAY[$2]::uuid[], $3, NULL),
+               (gen_random_uuid(), NULL, $1, 'system', NULL, 'audit.records.anonymize',
+                'partner', gen_random_uuid(), NULL, '{\"change_records\": 0}',
+                ARRAY[]::text[], ARRAY[]::uuid[], $3, $3),
+               (gen_random_uuid(), NULL, NULL, 'anonymous', NULL, 'party.user.register',
+                'user', gen_random_uuid(), NULL, '{\"name\": \"[anonymized]\"}',
+                ARRAY['/name'], ARRAY[]::uuid[], $3, $3)",
+        )
+        .bind(company_id)
+        .bind(partner_id)
+        .bind(at)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        drop(conn);
+        let before: Vec<String> =
+            sqlx::query_scalar("SELECT to_jsonb(c)::text FROM audit.change_records c ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+
+        crate::migrate(&pool).await.unwrap();
+
+        let after: Vec<String> = sqlx::query_scalar(
+            "SELECT (to_jsonb(c) - 'read_permission')::text FROM audit.change_records c ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let with_permission: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit.change_records WHERE read_permission IS NOT NULL",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(before.len(), 3);
+        assert_eq!(after, before);
+        assert_eq!(with_permission, 0);
+        let listed = PgChangeRecordRepository::new(pool.clone())
+            .list(
+                company_id,
+                &ChangeRecordFilter::default(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(listed.total, 2);
+        assert!(
+            listed
+                .items
+                .iter()
+                .all(|record| record.read_permission().is_none())
+        );
+        let payment = listed
+            .items
+            .iter()
+            .find(|record| record.entity() == "partner_payment_account")
+            .unwrap();
+        assert_eq!(payment.before().unwrap()["pix_key"], "52998224725");
+        assert_eq!(payment.after().unwrap()["notes"], "nova");
     }
 
     #[sqlx::test(migrations = false)]

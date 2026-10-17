@@ -24,7 +24,7 @@ A person or company the company does business with. Belongs to a company.
 
 ### Value objects
 
-- `PartnerType`: fixed enum from `shared_kernel`, because `weighing` uses it too; stored as `customer`, `producer`, `carrier`, `grain_merchant`, `driver`, or `broker` (corretor). Companies cannot create their own types. A partner can have several types.
+- `PartnerType`: fixed enum from `shared_kernel`, because `weighing` uses it too; stored as `customer`, `producer`, `carrier`, `grain_merchant`, `driver`, `broker` (corretor), `employee` (funcionário: his employment data lives in `staff`, his pay in `finance`), or `supplier` (fornecedor: a store or company the company buys from). Companies cannot create their own types. A partner can have several types.
 
 ## Usecases
 

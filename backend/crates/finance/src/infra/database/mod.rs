@@ -13,6 +13,7 @@ pub mod input_purchase_repository;
 pub mod monthly_withholding_repository;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
+pub mod quality_standard_repository;
 pub mod queries;
 pub mod sale_repository;
 pub mod settings_repository;
@@ -77,6 +78,9 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         commissions: Arc::new(commission_repository::PgCommissionRepository::new(
             pool.clone(),
         )),
+        quality_standards: Arc::new(
+            quality_standard_repository::PgQualityStandardRepository::new(pool.clone()),
+        ),
         unit_of_work: Arc::new(unit_of_work::PgUnitOfWork::new(pool.clone())),
     }
 }

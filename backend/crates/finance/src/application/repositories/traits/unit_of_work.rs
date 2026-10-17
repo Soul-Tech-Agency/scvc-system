@@ -15,6 +15,7 @@ use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::quality_standard::{ContractQuality, QualityStandard};
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::settlement::Settlement;
@@ -88,6 +89,8 @@ pub struct Changes {
     pub deleted_brokerages: Vec<Brokerage>,
     pub commissions: Vec<Stored<Commission>>,
     pub deleted_commissions: Vec<Commission>,
+    pub quality_standards: Vec<QualityStandard>,
+    pub contract_qualities: Vec<ContractQuality>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
     pub inbox: Option<InboxEntry>,

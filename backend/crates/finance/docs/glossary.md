@@ -29,8 +29,10 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Acréscimo na compra para retirada (R$ 10,00 por saca) | `withdrawal_markup_per_sack` |
 | Compra de insumo (diesel, adubo, sementes, peças...) | `InputPurchase` |
 | Nota do fornecedor | `invoice_number` (the nota itself is attached in `fiscal`) |
+| Pedido de compra (de `procurement`) / despesa do pedido | `purchase_request_id` on an input purchase or a manual payable |
 | Frete / CIF / FOB | `Freight` / `FreightTerms::Cif` / `FreightTerms::Fob` |
 | Categoria (setor) | `Category` |
+| Talhão da despesa (o talhão numa safra, um plantio de `farming`) | `planting_id` |
 | Despesa / receita | `CategoryKind::Expense` / `Income` |
 | Imposto retido (Funrural...) | `WithholdingTax` |
 | Retido por padrão | `WithholdingTax.withheld_by_default` |
@@ -46,3 +48,24 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Margem após comissão | `margin_after_commission_per_sack` / `margin_after_commission_total` |
 | Padrão de classificação (do laudo) | `QualityStandard` (the company's, per product) / `Contract.quality_items` |
 | Item do padrão (umidade, impurezas...) | `QualityItem` |
+| Funcionário | a partner of type `Employee` (his employment record is in `staff`) |
+| Pagamento a funcionário | `EmployeePayment`, with its payable |
+| Tipo do pagamento (salário, diária, adiantamento/vale, hora extra, férias, 13º salário, rescisão, prêmio, outros) | `EmployeePaymentKind` |
+| Diária / meia diária (o diarista recebe por dia trabalhado) | `EmployeePaymentKind::DailyWage`, with its days (`half_days`) |
+| Mês de referência (competência) | `EmployeePayment.reference_month` |
+| Posição da safra | the harvest position (`docs/harvest-position.md`), computed, never stored |
+| Comprado / vendido / sem preço | `bought` / `sold` / `bought_unpriced`, `sold_unpriced` |
+| Preço médio de compra / de venda | `average_purchase_price` / `average_sale_price` |
+| Ganho por saca / resultado bruto da safra | `gain_per_sack` / `gross_result` |
+| A entregar / a receber em contratos | `to_deliver` / `to_receive` |
+| Descoberto da safra ("faltam X sc") / sem destino | `uncovered` above 0 / below 0 (a contract's own descoberto is in ContractLink) |
+| Da casa / terceiros | `OwnerGroup::House` / `OwnerGroup::ThirdParty` |
+| Sócio (o grão dele não é de terceiros) | `Settings.shareholder_ids` |
+| Fechar safra / fechamento da safra | `HarvestClosing` |
+| Fechamento em vigor / reaberto / reabrir | `status` `closed` / `reopened` / `reopen` (with `reopen_reason`) |
+| Sobra já lançada (de um fechamento reaberto) | `carried_surplus_quantity` / `carried_surplus_value` |
+| Sobra técnica (o grão que sai além do que o razão tinha) | a closing's `surplus_quantity`, recorded as an adjustment of the company's own stock |
+| Capacidade de recebimento ("quantas sacas posso receber de terceiros") | the receiving capacity (`docs/receiving-capacity.md`), computed, never stored |
+| Caixa / a receber / a pagar a produtores / grão de terceiros | `cash` / `receivable` / `producer_payables` / `third_party` |
+| Folga (entre o prazo do comprador e o do produtor) | `slack_days` |
+| Dia útil | Monday to Friday; holidays aren't counted |

@@ -1,0 +1,66 @@
+# Employee pay (pagamentos a funcionários)
+
+**Status:** ready · **Modules:** `finance` (a new `EmployeePayment` with its payable, `TitleOrigin::EmployeePayment`, the `PartnerDirectory` method `types`); `shared_kernel` (`PartnerType::Employee`, from [employees](employees.md)); `app` (the port's adapter) · **Company kinds:** `Farm`, `GrainMerchant`
+
+Backlog #37. Depends on #34's shared change (the partner type) and #9; it can be built in `finance` while `staff` is built. Related to #38 ([drying-cost](drying-cost.md), in `drying`).
+
+Rules: [finance, employee payments](../../../backend/crates/finance/docs/employee-payments.md) (Employee payments, EmployeePayment, Usecases, Routes, Errors), [Title](../../../backend/crates/finance/docs/titles-and-settlements.md#title), [Title usecases](../../../backend/crates/finance/docs/titles-and-settlements.md#title-1), [Title routes](../../../backend/crates/finance/docs/titles-and-settlements.md#routes), [Settlement](../../../backend/crates/finance/docs/titles-and-settlements.md#settlement), [Category errors](../../../backend/crates/finance/docs/categories-and-report.md#errors), [finance, Ports and Audit](../../../backend/crates/finance/docs/integration.md#ports), [finance permissions](../../../backend/crates/finance/CLAUDE.md#this-modules-permissions).
+
+## Problem
+
+The user: "Let's record only what is paid; could it be improved in the future?" The pay is recorded by type (salary, overtime...), so that computing the payroll can come later on top of it. The drying cost per saca needs the dryer staff's pay.
+
+## Decisions
+
+| Topic | Decision | Where |
+|---|---|---|
+| What is recorded | a payment record (employee, type, month of reference, amount, due date or already paid) that generates its payable; no payroll computed | Employee payments |
+| Types | `Salário`, `Diária`, `Adiantamento (vale)`, `Hora extra`, `Férias`, `13º salário`, `Rescisão`, `Prêmio`, `Outros`, fixed | EmployeePaymentKind |
+| Diárias | a diarista is paid per day worked: a `Diária` payment carries the days it pays (half days allowed, "meia diária") and the amount paid; nothing computed from a rate; any type to any employee, the screen proposing `Diária` for a diarista | Employee payments |
+| INSS and FGTS | the monthly guide stays a manual payable to the government, not split per employee | Employee payments |
+| Advances | each one is a payment; the salary recorded is what was paid that day; nothing deducted | Employee payments |
+| Who sees the pay | "only who can see the finance": the payments' list needs `employee_payment:read`; the payables, settlements, transactions, and report show to whoever reads them, as any payable | Employee payments |
+| The employee's own payments on his phone | not now | out of scope |
+| Where it lives | `finance`: the payable is created in the same transaction, as for an input purchase | Employee payments |
+
+## User stories
+
+- As a financial clerk, I want to record each payment to an employee with its type and month, so that the company knows what each person cost, month by month.
+- As a financial clerk, I want to record a payment already made, from an account and on a date, so that I don't open and settle a payable by hand.
+- As a financial clerk, I want to record a diarista's diárias with the days they pay, so that the company knows his days worked and their cost even when he doesn't punch the clock.
+- As an owner, I want the totals per employee, month, and type, so that I see the payroll's weight.
+
+## Acceptance criteria
+
+Rules in [finance, employee payments](../../../backend/crates/finance/docs/employee-payments.md) unless noted.
+
+- **AC-1** Given José, a partner of type `Funcionário`, when the clerk records "Salário" for 09/2026, R$ 2.500,00, due on 05/10/2026, in `Salários`, then the payment is saved and a payable of R$ 2.500,00 to José, due on 05/10/2026, in `Salários`, described "Salário 09/2026", appears in "Contas a pagar".
+- **AC-2** Given the same payment with "Já pago" from the account "Banco do Brasil" on 05/10/2026, then its payable is settled in the same operation and the account has one outflow of R$ 2.500,00 ([Settlement](../../../backend/crates/finance/docs/titles-and-settlements.md#settlement)).
+- **AC-2a** Given Antônio, a diarista, when the clerk records a "Diária" of 09/2026 for 4,5 days, R$ 450,00, already paid in cash on 12/09/2026, then the payable "Diárias 09/2026 (4,5 dias)" of R$ 450,00 is settled, and the payment shows R$ 100,00 per day. A "Diária" without days, with days not in halves (4,3), or days on another type, answers 422 `invalid` on `days` ("Informe os dias pagos, em dias ou meios dias, só para Diária."); the summary shows the month's days paid to Antônio.
+- **AC-3** Given a partner without the type `Funcionário`, then 422 `partner_not_employee` ("Esta pessoa não está cadastrada como funcionário."); a partner of another company or removed, 404 `not_found`. A former employee (terminated) can still be paid.
+- **AC-4** Given an amount of 0 or less, no type, or no month, then 422 `invalid` on that field; both `due_on` and "Já pago", or neither, 422 `invalid` on `due_on`; an `Income` category, 422 `category_kind_mismatch` ([Category errors](../../../backend/crates/finance/docs/categories-and-report.md#errors)).
+- **AC-5** Given payments of José and Maria in September and October, when the owner lists "Pagamentos a funcionários" filtered by employee, a range of months, and type, then each line shows the employee, type, month, amount, days (a Diária's), and its payable's status, next due date, and whether it is overdue (`title_status`, `title_next_due_on`, `title_overdue`), with the total of the filter. The summary shows, per employee and month, the total, the total per type, and the days of his diárias ([Routes](../../../backend/crates/finance/docs/employee-payments.md#routes), [Usecases](../../../backend/crates/finance/docs/employee-payments.md#usecases)).
+- **AC-6** Given an unpaid payment, when it is canceled, then it shows "Cancelado" and its payable is gone; given one already paid, then 422 `title_has_settlements` ("A conta já tem baixas. Estorne as baixas antes.").
+- **AC-7** Given the generated payable, when someone changes its total, then 422 `title_total_fixed`; changing its due date while unpaid works ([Title usecases](../../../backend/crates/finance/docs/titles-and-settlements.md#title-1)).
+- **AC-8** Given a member without `employee_payment:read`, then he doesn't list the payments (403); without `:create` or `:delete`, he can't record or cancel one. A member with `title:read` sees the payables, as any payable ([finance permissions](../../../backend/crates/finance/CLAUDE.md#this-modules-permissions)).
+- **AC-9** Every record is audited (`finance.employee_payment.register`, `.cancel`), `/notes` a personal field, the employee in `subject_ids`; a partner's purge keeps the payments with his id, as titles are kept ([finance, Audit](../../../backend/crates/finance/docs/integration.md#audit)).
+- **AC-10** The company's data export adds `financeiro/pagamentos_a_funcionarios.csv`, and `titulos.csv` names their payables' origin "Pagamento a funcionário" ([finance, Public queries](../../../backend/crates/finance/docs/integration.md#public-queries)).
+- **AC-11** Given a payment to the dryer operator recorded in the category the drying cost counts (e.g., "Salários da secagem"), then the drying cost counts it as it counts that category's other expenses ([drying, drying cost](../../../backend/crates/drying/docs/drying-cost.md)).
+- **AC-12** Both company kinds; nothing existing changes ([production data](../../../backend/docs/production-data.md)).
+
+## Out of scope
+
+- Computing the payroll (gross, INSS and IRRF withheld, FGTS, net, payslips), overtime from the time clock, vacation and 13th salary accruals.
+- The employee seeing his payments on his phone.
+- Hiding the pay from finance's other lists.
+- Each employee's share in the drying cost: a later `drying` item, reading these records through a `finance` public query defined then.
+
+## Open questions
+
+None.
+
+## Notes for the team
+
+- Shared: `finance`'s `PartnerDirectory` gains `types(company_id, ids)`, with its adapter in `app` over `party::find_partners` (which already returns the types); `PartnerType::Employee` must exist first.
+- New `TitleOrigin::EmployeePayment(id)` (`employee_payment`), only added to the `CHECK`; no new system category (the category is chosen, as an input purchase's).
+- Additive only: one new table, `finance.employee_payments`.

@@ -95,13 +95,17 @@ When a purchase is undone (see Applying a movement in `docs/stock-and-pricing.md
 - A growth or a shrink changes its last installment, as a fixation's receivable does. A shrink the last installment can't take (it would go to 0 or less while other installments remain, or below what was settled on it) counts as one that would fall below what was paid: a purchase update is refused (`withholding_month_settled`), and an undone purchase's withholding becomes `Reverted`; the user then fixes the payable's installments by hand.
 - A change of the tax's payee or due day applies to the months created from then on; an existing month keeps its own.
 
+### The owners are told
+
+A tax `update` that changes the payee or the due day publishes `WithholdingTaxPaymentChanged`, in the same transaction, so `notification` tells the company's owners by e-mail and by WhatsApp: changing who receives the tax is a fraud risk, as with a partner's payment account. The event carries who changed it (`changed_by`, `None` for an integration key), the tax's name, the old and the new payee with their names (`PartnerDirectory.names`, read before the transaction; `None` for a partner it no longer finds), and the old and the new due day; never a document. An update that changes only the name, the rate, `withheld_by_default`, or `active` publishes nothing.
+
 ## Usecases
 
 | Usecase | Who can | Rules |
 |---|---|---|
 | withholding tax register | owner or `withholding_tax:create` | see WithholdingTax |
 | withholding tax get / list | owner or `withholding_tax:read` | `list` ordered by `name, id`; filter: `active` |
-| withholding tax update | owner or `withholding_tax:update` | the name, the rate, `withheld_by_default`, `active`, the payee, and `due_day`; the new name and rate reach only purchases registered, and taxes newly added to a purchase by an update, from then on (a tax already on a purchase keeps its copied name and rate, see Changing them); the new payee and day, only months created from then on |
+| withholding tax update | owner or `withholding_tax:update` | the name, the rate, `withheld_by_default`, `active`, the payee, and `due_day`; the new name and rate reach only purchases registered, and taxes newly added to a purchase by an update, from then on (a tax already on a purchase keeps its copied name and rate, see Changing them); the new payee and day, only months created from then on; a new payee or day publishes `WithholdingTaxPaymentChanged` (see The owners are told) |
 | withholding tax remove | owner or `withholding_tax:delete` | only a tax no purchase withheld (`withholding_tax_in_use`): one that was withheld is deactivated instead; also removes the producers' settings for it |
 | producer withholdings get | owner or `withholding_tax:read` | each tax not removed, with the producer's setting (or none) and whether it is withheld for him |
 | producer withholdings update | owner or `withholding_tax:update` | sets or clears (`null`) the producer's setting for each tax given |

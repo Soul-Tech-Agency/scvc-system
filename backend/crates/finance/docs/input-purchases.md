@@ -9,6 +9,7 @@ A purchase of supplies (fuel, fertilizer, seeds, parts...) is registered once, i
 - With a nota, its XML or PDF can be attached in `fiscal`, linked to the input purchase.
 - A purchase typed wrong is undone in `inventory`, by reversing its entries (all at once, and only while the stock still has them). `finance` then cancels it and removes its payable; if the payable already has settlements, it keeps both, marked `Reverted`. To undo one already paid, remove the settlement first.
 - The payable is described as `Compra de insumos em {dd/mm/aaaa}`, or `Compra de insumos (NF {invoice_number}) em {dd/mm/aaaa}` with a nota.
+- A purchase that names a purchase request tells `procurement` when it is registered or canceled (see `docs/purchase-request-expenses.md`).
 
 ## Entities
 
@@ -26,6 +27,7 @@ A purchase of supplies (see Input purchases).
 | category_id | `Uuid` | an `Expense` category for the payable (e.g., `Combustível`) |
 | items | `Vec<InputPurchaseItem>` | at least one: `product_id` (a product of the company outside the `Grain` category, checked with `ProductCatalog`; `DomainError::Rule` with code `product_is_grain`), `quantity` (greater than 0, in the product's smallest unit), and `cost` (the item's total, in cents, greater than or equal to 0); the items' total must be greater than 0 |
 | status | `InputPurchaseStatus` | `Registered`, `Canceled`, or `Reverted`; it always has a payable to the supplier of the items' total (a title with this input purchase as origin) |
+| purchase_request_id | `Option<Uuid>` | the `procurement` purchase request this purchase is the expense of; set only by `register` (see `docs/purchase-request-expenses.md`) |
 | created_at | `DateTime<Utc>` | set in `new` |
 
 ### Value objects

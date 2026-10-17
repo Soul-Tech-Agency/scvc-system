@@ -10,8 +10,12 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
     Book, BrokeragePatch, books_json, brokers, change_brokerage, with_brokerage, write_books,
 };
+use crate::application::usecases::quality_standard::{
+    QualityItemInput, items_json, personal_paths, quality_items,
+};
 use crate::application::usecases::{Labels, Ports, Repositories, find_product, load_labels, rule};
 use crate::enterprise::entities::brokerage::Brokerage;
+use crate::enterprise::entities::quality_standard::{CONTRACT_FIELD, ContractQuality};
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
@@ -30,6 +34,7 @@ pub struct UpdateContractRequest {
     pub premium: Option<Option<i64>>,
     pub payment_modality: Option<String>,
     pub harvest_id: Option<Uuid>,
+    pub quality_items: Option<Vec<QualityItemInput>>,
     pub brokerage: Option<BrokeragePatch>,
 }
 
@@ -165,6 +170,20 @@ impl UpdateContractUseCase {
             contract.set_number(number);
         }
 
+        let quality = match request.quality_items.as_deref() {
+            Some(inputs) => {
+                ContractQuality::check_kind(contract.kind())?;
+                let items = quality_items(CONTRACT_FIELD, inputs)?;
+                if items == current.quality_items {
+                    None
+                } else {
+                    stored.check_open()?;
+                    Some(ContractQuality::new(&contract, items)?)
+                }
+            }
+            None => None,
+        };
+
         let books = match &request.brokerage {
             Some(patch) => {
                 change_brokerage(&self.repositories, &self.ports, actor, &stored, patch).await?
@@ -172,39 +191,50 @@ impl UpdateContractUseCase {
             None => Vec::new(),
         };
 
-        let mut data = if contract == stored && books.is_empty() {
+        let mut data = if contract == stored && quality.is_none() && books.is_empty() {
             current
         } else {
-            let before = current.brokerage.as_ref();
-            let after: Option<&Brokerage> = if books.is_empty() {
-                before
+            let before_brokerage = current.brokerage.as_ref();
+            let after_brokerage: Option<&Brokerage> = if books.is_empty() {
+                before_brokerage
             } else {
                 books
                     .iter()
                     .find(|book| book.is_live())
                     .map(Book::brokerage)
             };
-            let mut after_json = with_brokerage(contract_json(&contract), after);
-            if let Some(object) = after_json.as_object_mut()
-                && !books.is_empty()
-            {
-                object.insert("brokerage_changes".to_string(), books_json(&books));
+            let mut before = with_brokerage(contract_json(&stored), before_brokerage);
+            let mut after = with_brokerage(contract_json(&contract), after_brokerage);
+            let mut personal = vec!["/notes".to_string()];
+            if let Some(quality) = &quality {
+                before["quality_items"] = items_json(&current.quality_items);
+                after["quality_items"] = items_json(quality.items());
+                personal.extend(personal_paths(
+                    "/quality_items",
+                    &[&current.quality_items, quality.items()],
+                ));
+            }
+            if !books.is_empty() {
+                after["brokerage_changes"] = books_json(&books);
             }
             let mut subjects = vec![contract.partner_id()];
-            subjects.extend(before.map(Brokerage::broker_id));
+            subjects.extend(before_brokerage.map(Brokerage::broker_id));
             subjects.extend(brokers(&books));
             subjects.sort();
             subjects.dedup();
             let action =
                 ActionPerformed::new(actor, "finance.contract.update", "contract", contract.id())
-                    .before(with_brokerage(contract_json(&stored), before))
-                    .after(after_json)
-                    .personal_fields(["/notes"])
+                    .before(before)
+                    .after(after)
+                    .personal_fields(personal)
                     .subject_ids(subjects);
             let mut changes = Changes::audited(action);
-            if contract != stored {
+            if contract == stored {
+                changes.touched_contracts.push(stored.clone());
+            } else {
                 changes.contracts.push(Stored::Changed(contract.clone()));
             }
+            changes.contract_qualities.extend(quality);
             write_books(&books, &mut changes);
             self.repositories.unit_of_work.commit(changes).await?;
             let saved = self
@@ -252,6 +282,7 @@ mod tests {
             premium: None,
             payment_modality: None,
             harvest_id: None,
+            quality_items: None,
             brokerage: None,
         }
     }
@@ -1008,6 +1039,494 @@ mod tests {
         assert!(kit.store.events().is_empty());
     }
 
+    mod quality {
+        use super::*;
+        use crate::application::usecases::quality_standard::testing::{
+            maximum, seed_standard, soybean_standard, text,
+        };
+        use crate::enterprise::entities::contract::Contract;
+        use crate::enterprise::entities::quality_standard::QualityItems;
+
+        fn usecase(kit: &Kit) -> UpdateContractUseCase {
+            UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        }
+
+        fn sale_contract(kit: &Kit) -> Contract {
+            kit.contract(
+                ContractKind::Sale,
+                500,
+                Pricing::Fixed(6_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            )
+        }
+
+        fn with_items(kit: &Kit, contract: &Contract, inputs: &[QualityItemInput]) -> QualityItems {
+            let items = quality_items(CONTRACT_FIELD, inputs).unwrap();
+            let quality = ContractQuality::new(contract, items.clone()).unwrap();
+            kit.store
+                .seed(|state| state.contract_qualities.push(quality));
+            items
+        }
+
+        fn items_request(id: Uuid, inputs: Vec<QualityItemInput>) -> UpdateContractRequest {
+            UpdateContractRequest {
+                quality_items: Some(inputs),
+                ..request(id)
+            }
+        }
+
+        fn umidade(items: &QualityItems) -> Option<String> {
+            items
+                .items()
+                .iter()
+                .find(|item| item.name() == "Umidade")
+                .and_then(|item| item.limit().max_value())
+                .map(|value| value.to_string())
+        }
+
+        fn stored_items(kit: &Kit, contract_id: Uuid) -> QualityItems {
+            kit.store
+                .state()
+                .contract_qualities
+                .iter()
+                .find(|quality| quality.contract_id() == contract_id)
+                .map(|quality| quality.items().clone())
+                .unwrap_or_default()
+        }
+
+        fn changed_umidade() -> Vec<QualityItemInput> {
+            let mut inputs = soybean_standard();
+            inputs[0] = maximum("Umidade", "13.00", "percent");
+            inputs
+        }
+
+        #[tokio::test]
+        async fn changes_the_contract_items_and_keeps_the_company_standard() {
+            let kit = Kit::new();
+            let standard = seed_standard(&kit, kit.soybean.id, &soybean_standard());
+            let contract = sale_contract(&kit);
+            with_items(&kit, &contract, &soybean_standard());
+
+            let response = usecase(&kit)
+                .handle(
+                    &kit.member(&["contract:update"]),
+                    items_request(contract.id(), changed_umidade()),
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(umidade(&response.data.quality_items).as_deref(), Some("13"));
+            assert_eq!(
+                umidade(&stored_items(&kit, contract.id())).as_deref(),
+                Some("13")
+            );
+            assert_eq!(umidade(standard.items()).as_deref(), Some("14"));
+            assert_eq!(kit.store.state().quality_standards, [standard]);
+            let stored = kit.store.state().contracts[0].clone();
+            assert_eq!(stored.version(), contract.version() + 1);
+        }
+
+        #[tokio::test]
+        async fn the_change_is_in_the_contract_audit_with_names_and_texts_marked() {
+            let kit = Kit::new();
+            let contract = kit.noted(sale_contract(&kit), "Entrega no porto");
+            with_items(&kit, &contract, &soybean_standard());
+
+            usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    items_request(contract.id(), changed_umidade()),
+                )
+                .await
+                .unwrap();
+
+            let action = &kit.store.actions()[0];
+            assert_eq!(action.action, "finance.contract.update");
+            assert_eq!(action.entity_id, contract.id());
+            assert_eq!(
+                action.before.as_ref().unwrap()["quality_items"][0]["max_value"],
+                "14"
+            );
+            assert_eq!(
+                action.after.as_ref().unwrap()["quality_items"][0]["max_value"],
+                "13"
+            );
+            assert_eq!(action.subject_ids, [kit.buyer]);
+            assert_typed_text_is_personal(
+                action,
+                &[
+                    "Umidade",
+                    "Insetos vivos",
+                    "Tipo de produto",
+                    "Declarado Intacta",
+                ],
+            );
+        }
+
+        #[tokio::test]
+        async fn a_contract_from_before_the_feature_gets_its_first_items() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit);
+
+            let response = usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    items_request(
+                        contract.id(),
+                        vec![text("Tipo de produto", "Declarado Intacta")],
+                    ),
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(response.data.quality_items.len(), 1);
+            assert_eq!(stored_items(&kit, contract.id()).len(), 1);
+        }
+
+        #[tokio::test]
+        async fn an_empty_list_removes_the_contract_items() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit);
+            with_items(&kit, &contract, &soybean_standard());
+
+            let response = usecase(&kit)
+                .handle(&kit.owner(), items_request(contract.id(), vec![]))
+                .await
+                .unwrap();
+
+            assert!(response.data.quality_items.is_empty());
+            assert!(kit.store.state().contract_qualities.is_empty());
+        }
+
+        #[tokio::test]
+        async fn the_same_items_change_nothing() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit);
+            with_items(&kit, &contract, &soybean_standard());
+
+            let response = usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    items_request(contract.id(), soybean_standard()),
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(response.data.quality_items.len(), 5);
+            assert_eq!(kit.store.commits(), 0);
+        }
+
+        #[tokio::test]
+        async fn an_open_contract_with_deliveries_changes_its_items() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit);
+            let mut delivered = kit.sale(kit.buyer, 100, "2026-03-10T12:00:00Z");
+            delivered
+                .price_by_fixed_contract(contract.id(), 6_500)
+                .unwrap();
+            kit.store_sale(&delivered);
+
+            let response = usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    items_request(contract.id(), changed_umidade()),
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(response.data.figures.delivered, sacks(100));
+            assert_eq!(umidade(&response.data.quality_items).as_deref(), Some("13"));
+        }
+
+        #[tokio::test]
+        async fn a_closed_contract_refuses_other_items_and_accepts_the_same_ones() {
+            let kit = Kit::new();
+            let mut contract = sale_contract(&kit);
+            with_items(&kit, &contract, &soybean_standard());
+            contract.close();
+            kit.store.seed(|state| {
+                state
+                    .contracts
+                    .retain(|stored| stored.id() != contract.id());
+                state.contracts.push(contract.clone());
+            });
+
+            let refused = usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    items_request(contract.id(), changed_umidade()),
+                )
+                .await;
+            let same = usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    items_request(contract.id(), soybean_standard()),
+                )
+                .await;
+
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::Domain(DomainError::Rule {
+                    code: "contract_closed",
+                    ..
+                }))
+            ));
+            assert!(same.is_ok());
+            assert_eq!(kit.store.commits(), 0);
+            assert_eq!(
+                umidade(&stored_items(&kit, contract.id())).as_deref(),
+                Some("14")
+            );
+        }
+
+        #[tokio::test]
+        async fn a_purchase_contract_refuses_quality_items() {
+            let kit = Kit::new();
+            let contract = kit.contract(
+                ContractKind::Purchase,
+                500,
+                Pricing::Fixed(6_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+
+            assert!(matches!(
+                usecase(&kit)
+                    .handle(&kit.owner(), items_request(contract.id(), soybean_standard()))
+                    .await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "quality_items",
+                    message,
+                })) if message == "Só contratos de venda têm padrão de classificação."
+            ));
+        }
+
+        #[tokio::test]
+        async fn invalid_items_are_refused_on_quality_items() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit);
+
+            assert!(matches!(
+                usecase(&kit)
+                    .handle(
+                        &kit.owner(),
+                        items_request(
+                            contract.id(),
+                            vec![maximum("Umidade", "14", "percent"), text("UMIDADE", "x")]
+                        )
+                    )
+                    .await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "quality_items",
+                    message,
+                })) if message == "Este item já está no padrão."
+            ));
+        }
+
+        #[tokio::test]
+        async fn an_update_without_items_keeps_them_and_leaves_them_out_of_the_audit() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit);
+            let items = with_items(&kit, &contract, &soybean_standard());
+
+            let response = usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    UpdateContractRequest {
+                        notes: Some(Some("Entrega no porto".to_string())),
+                        ..request(contract.id())
+                    },
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(response.data.quality_items, items);
+            assert_eq!(stored_items(&kit, contract.id()), items);
+            let action = &kit.store.actions()[0];
+            assert!(
+                action
+                    .before
+                    .as_ref()
+                    .unwrap()
+                    .get("quality_items")
+                    .is_none()
+            );
+            assert!(
+                action
+                    .after
+                    .as_ref()
+                    .unwrap()
+                    .get("quality_items")
+                    .is_none()
+            );
+            assert_eq!(action.personal_fields, ["/notes"]);
+        }
+
+        #[tokio::test]
+        async fn items_and_notes_change_together_in_one_audited_update() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit);
+            with_items(&kit, &contract, &soybean_standard());
+
+            let response = usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    UpdateContractRequest {
+                        notes: Some(Some("Entrega no porto".to_string())),
+                        ..items_request(contract.id(), changed_umidade())
+                    },
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(response.data.contract.notes(), Some("Entrega no porto"));
+            assert_eq!(umidade(&response.data.quality_items).as_deref(), Some("13"));
+            assert_eq!(kit.store.commits(), 1);
+            assert_eq!(kit.store.action_names(), ["finance.contract.update"]);
+            let action = &kit.store.actions()[0];
+            assert_eq!(action.after.as_ref().unwrap()["notes"], "Entrega no porto");
+            assert_eq!(
+                action.after.as_ref().unwrap()["quality_items"][0]["max_value"],
+                "13"
+            );
+            assert_typed_text_is_personal(
+                action,
+                &[
+                    "Entrega no porto",
+                    "Umidade",
+                    "Tipo de produto",
+                    "Declarado Intacta",
+                ],
+            );
+        }
+
+        #[tokio::test]
+        async fn the_same_items_in_another_order_are_a_change() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit);
+            with_items(&kit, &contract, &soybean_standard());
+            let mut reordered = soybean_standard();
+            reordered.reverse();
+
+            let response = usecase(&kit)
+                .handle(&kit.owner(), items_request(contract.id(), reordered))
+                .await
+                .unwrap();
+
+            let listed: Vec<(i16, &str)> = response
+                .data
+                .quality_items
+                .items()
+                .iter()
+                .map(|item| (item.position(), item.name()))
+                .collect();
+            assert_eq!(
+                listed,
+                [
+                    (1, "Tipo de produto"),
+                    (2, "Insetos vivos"),
+                    (3, "Ardidos e avariados (total)"),
+                    (4, "Matérias estranhas e impurezas"),
+                    (5, "Umidade"),
+                ]
+            );
+            assert_eq!(kit.store.commits(), 1);
+        }
+
+        #[tokio::test]
+        async fn removing_the_items_audits_the_old_ones_and_an_empty_list_after() {
+            let kit = Kit::new();
+            let contract = kit.noted(sale_contract(&kit), "Entrega no porto");
+            with_items(&kit, &contract, &soybean_standard());
+
+            usecase(&kit)
+                .handle(&kit.owner(), items_request(contract.id(), vec![]))
+                .await
+                .unwrap();
+
+            let action = &kit.store.actions()[0];
+            assert_eq!(
+                action.before.as_ref().unwrap()["quality_items"]
+                    .as_array()
+                    .map(Vec::len),
+                Some(5)
+            );
+            assert_eq!(
+                action.after.as_ref().unwrap()["quality_items"],
+                serde_json::json!([])
+            );
+            assert_typed_text_is_personal(
+                action,
+                &[
+                    "Umidade",
+                    "Insetos vivos",
+                    "Tipo de produto",
+                    "Declarado Intacta",
+                ],
+            );
+        }
+
+        #[tokio::test]
+        async fn the_items_change_publishes_no_event_and_leaves_other_contracts_alone() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit);
+            let other = sale_contract(&kit);
+            with_items(&kit, &contract, &soybean_standard());
+            let other_items = with_items(&kit, &other, &soybean_standard());
+
+            usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    items_request(contract.id(), changed_umidade()),
+                )
+                .await
+                .unwrap();
+
+            assert!(kit.store.events().is_empty());
+            assert_eq!(stored_items(&kit, other.id()), other_items);
+            assert_eq!(
+                umidade(&stored_items(&kit, contract.id())).as_deref(),
+                Some("13")
+            );
+        }
+
+        #[tokio::test]
+        async fn changing_the_items_requires_contract_update() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit);
+
+            assert!(matches!(
+                usecase(&kit)
+                    .handle(
+                        &kit.member(&["quality_standard:update", "contract:read"]),
+                        items_request(contract.id(), soybean_standard())
+                    )
+                    .await,
+                Err(UseCaseError::Forbidden("contract:update"))
+            ));
+        }
+
+        #[tokio::test]
+        async fn a_contract_of_another_company_is_not_found() {
+            let kit = Kit::new();
+            let foreign = kit.contract_of_another_company(ContractKind::Sale, None);
+
+            assert!(matches!(
+                usecase(&kit)
+                    .handle(
+                        &kit.owner(),
+                        items_request(foreign.id(), soybean_standard())
+                    )
+                    .await,
+                Err(UseCaseError::NotFound("contract"))
+            ));
+            assert!(kit.store.state().contract_qualities.is_empty());
+        }
+    }
+
     mod brokerage {
         use super::*;
         use crate::application::usecases::brokerage::{BrokerageInput, RateInput, RateValueInput};
@@ -1328,6 +1847,7 @@ mod tests {
                             rate: fixed(50_000),
                             due_on: Some(Some(date("2026-06-30"))),
                         }),
+                        quality_items: None,
                     },
                 )
                 .await

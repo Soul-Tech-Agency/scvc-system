@@ -19,7 +19,8 @@ Tickets are sent by a local automation running next to each scale, through this 
 
 - The automation authenticates with an integration key of the company that has `ticket:create` (see Authorization in `backend/docs/authorization.md`), and sends the `scale_id` of the scale it reads. It must be a scale of the company that isn't removed; otherwise `register` returns `NotFound`.
 - It sends only finished tickets, with both weighings done.
-- The API receives weights in whole kilograms. If the scale works in tons with decimals, the automation converts them.
+- The API receives the gross and tare weights in whole kilograms. If the scale works in tons with decimals, the automation converts them.
+- A discount's `weight_kg` comes with up to 3 decimal places (grams), as the scale computed it: a percentage of the net weight (2,5% of 34.300 kg = 857,5 kg). The automation sends it exactly, never rounded; a weight with more places, or negative, answers 422 `invalid` on `discounts.<index>.weight_kg`. A whole number is still accepted as before.
 - The scale usually has two identifiers for a ticket: its internal id (`external_id`) and the code given to the producer (`scale_code`). Both are stored. If the scale has only one of them, the automation sends it in both fields.
 - The automation sends `third_party` as `true` for a pesagem avulsa (a third party's truck the company weighs, which never moves the stock; see `docs/stock.md`); absent means `false`. A user can change it later (see `docs/corrections.md`). The company charges nothing for it: a pesagem avulsa generates nothing in `finance`.
 - Resending is safe: if the scale already has a ticket with the same `external_id` and the data is identical to what the scale sent the first time (`sent_fingerprint`) or to the ticket's current data, `register` returns the existing ticket, as it is now, without an error. Otherwise, it returns `UseCaseError::Conflict` with code `ticket_conflict` and changes nothing: a resend never changes a ticket, and a ticket the scale sent wrong is corrected by a user (see `docs/corrections.md`).
@@ -45,7 +46,7 @@ Tickets are sent by a local automation running next to each scale, through this 
 
 ## Routes
 
-- `POST /tickets` is the import (see Import): it answers 201 with the new ticket, or 200 with the existing one when the resend is identical. `third_party`, the plates, the product, the participants (`partner_type`, `external_id`, `name`), and the discounts (`external_id`, `name`, `measured_value`, `discount_percentage`, `weight_kg`) may be absent or `null`, and so may each entry's `external_id` and `name` (see Import for blank codes, names, and plates); a product, participant, or discount without a name is answered with `name` `null`. `measured_value` and `discount_percentage` come as numbers or strings.
+- `POST /tickets` is the import (see Import): it answers 201 with the new ticket, or 200 with the existing one when the resend is identical. `third_party`, the plates, the product, the participants (`partner_type`, `external_id`, `name`), and the discounts (`external_id`, `name`, `measured_value`, `discount_percentage`, `weight_kg`) may be absent or `null`, and so may each entry's `external_id` and `name` (see Import for blank codes, names, and plates); a product, participant, or discount without a name is answered with `name` `null`. `measured_value`, `discount_percentage`, and a discount's `weight_kg` come as numbers or strings.
 
 ## Errors
 

@@ -32,6 +32,7 @@ Money in or out of an account.
 | occurred_on | `NaiveDate` | not before the account's `opening_on` |
 | description | `String` | required |
 | origin | `TransactionOrigin` | `Manual(category_id)`: typed by the user, with an `Income` category for `In` or an `Expense` one for `Out`; `Settlement(settlement_id)`: created by a settlement, whose title carries the category; `Transfer(transfer_id)`: one side of a transfer between accounts, both sides with the same `transfer_id` |
+| planting_id | `Option<Uuid>` | only on a manual `Out`: the `farming` plantio it is an expense of; set by `register` (see `docs/planting-expenses.md`) |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
@@ -58,8 +59,8 @@ Money in or out of an account.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `transaction:create` | a manual transaction, with its category |
-| get / list | owner or `transaction:read` | `list` is ordered by `occurred_on DESC, created_at DESC, id DESC`; filters: `account_id`, a period, `direction`, `category_id` |
+| register | owner or `transaction:create` | a manual transaction, with its category, and, for an `Out`, optionally its plantio |
+| get / list | owner or `transaction:read` | `list` is ordered by `occurred_on DESC, created_at DESC, id DESC`; filters: `account_id`, a period, `direction`, `category_id`, `planting_id` |
 | remove | owner or `transaction:delete` | a manual one, or a transfer's side, which removes both sides; one from a settlement is removed only with it (`DomainError::Rule` with code `transaction_from_settlement`) |
 
 ## Routes

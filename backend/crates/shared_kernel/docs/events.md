@@ -54,6 +54,7 @@ pub struct ActionPerformed {
     pub after: Option<serde_json::Value>,
     pub personal_fields: Vec<String>,
     pub subject_ids: Vec<Uuid>,
+    pub read_permission: Option<String>,
 }
 
 impl ActionPerformed {
@@ -62,6 +63,7 @@ impl ActionPerformed {
     pub fn after(self, state: serde_json::Value) -> Self;
     pub fn personal_fields<S: Into<String>>(self, paths: impl IntoIterator<Item = S>) -> Self;
     pub fn subject_ids(self, ids: impl IntoIterator<Item = Uuid>) -> Self;
+    pub fn read_permission(self, permission: &str) -> Self;
     pub fn envelope(&self) -> EventEnvelope;
 }
 
@@ -81,13 +83,16 @@ pub struct RequestHandled {
 
 `ActionPerformed::new` takes `request_id`, `actor`, and `company_id` from the origin; `envelope()` wraps it with its own `request_id` and `actor`.
 
+`read_permission` is the permission a reader of the audit needs to see the record's personal values (see `backend/docs/gateways-and-audit.md`); `None` by `new`. It is optional in the payload: `#[serde(default)]`, and left out of the JSON when `None` (`skip_serializing_if`), so the events stored before it existed decode as `None` and every other record's payload is unchanged.
+
 ## Catalog
 
 Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, times `DateTime<Utc>`, contacts and codes `String`.
 
 | Event | Payload | Publisher | Consumers |
 |---|---|---|---|
-| `UserRegistered` | `user_id`, `email`, `phone`, `confirmation_channel: Channel` | `party` | `auth` |
+| `UserRegistered` | `user_id`, `email: Option<String>` (`#[serde(default)]`; `None` for a user without e-mail), `phone`, `confirmation_channel: Channel` | `party` | `auth` |
+| `EmployeeTerminated` | `company_id`, `employee_id`, `user_id: Option<Uuid>` (the linked account), `terminated_on: NaiveDate` | `staff` | `party` |
 | `UserConfirmed` | `user_id` | `auth` | `party` |
 | `UserRemoved` | `user_id` | `party` | `auth` |
 | `UserPurged` | `user_id` | `party` | `auth`, `notification`, `audit`, `data_export` |
@@ -101,8 +106,8 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `CompanyPurgeCanceled` | `company_id`, `company_name`, `canceled_by: Option<Uuid>` | `party` | `notification` |
 | `CompanyExportRequested` | `purge_request_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>` | `party` | `data_export` |
 | `CompanyExportReady` | `export_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>`, `expires_at` | `data_export` | `party`, `notification` |
-| `CompanyPurged` | `company_id` | `party` | `weighing`, `inventory`, `finance`, `fiscal`, `auth`, `audit` |
-| `PartnerPurged` | `partner_id`, `company_id` | `party` | `weighing`, `audit` |
+| `CompanyPurged` | `company_id` | `party` | `weighing`, `inventory`, `finance`, `fiscal`, `auth`, `audit`, `staff`, `procurement`, `tasks`, `farming`, `drying` |
+| `PartnerPurged` | `partner_id`, `company_id` | `party` | `weighing`, `audit`, `staff` |
 | `PartnerPaymentAccountChanged` | `company_id`, `company_name`, `partner_id`, `partner_name`, `account_id`, `method: String` (`pix`, `bank_account`, `boleto`, `check`, or `cash`), `change: String` (`added` or `updated`), `primary: bool`, `changed_by: Option<Uuid>` | `party` | `notification` |
 | `ProductPurged` | `product_id`, `company_id` | `inventory` | `weighing` |
 | `LoginCodeRequested` (sensitive) | `user_id`, `purpose: LoginCodePurpose`, `channel: Channel`, `destination`, `code`, `expires_at` | `auth` | `notification` |
@@ -117,6 +122,23 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `PurchaseRegistered` | `purchase_id`, `company_id`, `producer_id`, `product_id`, `harvest_id: Option<Uuid>`, `quantity: i64`, `occurred_at` | `finance` | `inventory` |
 | `PurchaseRejected` | `purchase_id`, `company_id`, `code` | `inventory` | `finance` |
 | `InputPurchaseRegistered` | `input_purchase_id`, `company_id`, `occurred_at`, `items: Vec<InputPurchaseItem>` (`product_id`, `quantity: i64`, `cost: i64`) | `finance` | `inventory` |
+| `WithholdingTaxPaymentChanged` | `company_id`, `tax_id`, `tax_name`, `previous_payee_id`, `previous_payee_name: Option<String>`, `payee_id`, `payee_name: Option<String>` (a name is `None` when `PartnerDirectory` no longer finds the partner), `previous_due_day: i16`, `due_day: i16`, `changed_by: Option<Uuid>` | `finance` | `notification` |
+| `PurchaseRequestExpenseChanged` | `company_id`, `purchase_request_id`, `origin: String` (`input_purchase` or `title`), `origin_id`, `amount: i64` (cents), `recorded: bool` (`false` when the expense was undone) | `finance` | `procurement` |
+| `PurchaseApprovalRequested` | `company_id`, `company_name`, `purchase_request_id`, `number` (the text `012/2026`), `item`, `store_name`, `amount: i64` (cents), `quote_count: i32`, `lowest: Option<bool>` (`None` without a quote), `reason: Option<String>`, `chosen_by: Option<Uuid>`, `recipient_ids: Vec<Uuid>` | `procurement` | `notification` |
+| `PurchaseApprovalDecided` | `company_id`, `company_name`, `purchase_request_id`, `number`, `item`, `store_name`, `amount: i64` (cents), `decision: String` (`approved` or `rejected`), `note: Option<String>`, `decided_by: Uuid`, `recipient_id: Uuid` | `procurement` | `notification` |
+| `HarvestClosed` | `closing_id`, `company_id`, `harvest_id`, `occurred_at`, `surplus: Vec<HarvestSurplus>` (`product_id`, `quantity: i64`, `ticket_ids: Vec<Uuid>`) | `finance` | `inventory` |
+| `HarvestSurplusRecorded` | `closing_id`, `company_id`, `harvest_id`, `movements: Vec<HarvestSurplusMovement>` (`product_id`, `movement_id`), `ticket_ids: Vec<Uuid>` | `inventory` | `finance`, `weighing` |
+| `HarvestSurplusRejected` | `closing_id`, `company_id`, `code` | `inventory` | `finance` |
+| `FieldApplicationStockRequested` | `application_id`, `company_id`, `harvest_id`, `occurred_at`, `items: Vec<FieldApplicationItem>` (`product_id`, `quantity: i64`) | `farming` | `inventory` |
+| `FieldApplicationStockPosted` | `application_id`, `company_id`, `items: Vec<FieldApplicationItemCost>` (`product_id`, `movement_id`, `cost: i64`) | `inventory` | `farming` |
+| `FieldApplicationStockRejected` | `application_id`, `company_id`, `code`, `product_id: Option<Uuid>` | `inventory` | `farming` |
+| `FieldApplicationReversalRequested` | `application_id`, `company_id` | `farming` | `inventory` |
+| `FieldApplicationStockReversed` | `application_id`, `company_id` | `inventory` | `farming` |
+| `FieldApplicationReversalRejected` | `application_id`, `company_id`, `code` | `inventory` | `farming` |
 | `CertificateExpiryDetected` | `company_id`, `company_name`, `expires_at`, `days_left: i64` | `fiscal` | `notification` |
+| `DailyReportReady` | `company_id`, `company_name`, `date: NaiveDate`, `recipient_ids: Vec<Uuid>`, `inspected_by: Vec<String>`, `areas: Vec<DailyReportArea>` (`name`, `sectors: Vec<DailyReportSector>`: `name`, `score_tenths: i64`, `findings: Vec<DailyReportFinding>`: `point: Option<String>`, `situation: String`, `text`, `task: Option<DailyReportTask>` (`number: i64`, `title`, `responsible_names: Vec<String>`, `deadline: Option<NaiveDate>`, `status: String`)), `not_visited: Vec<String>`, `routines_not_done: i64`, `overdue_tasks: i64` (see `crates/tasks/docs/integration.md`) | `tasks` | `notification` |
 | `ActionPerformed` | see above | every module | `audit` |
 | `RequestHandled` | see above | `app` | `audit` |
+
+- `UserRegistered.email` was a `String` until accounts without e-mail; it became `Option<String>`. That changes a field's type, which `backend/docs/events-and-queries.md` doesn't allow. It is accepted here because every payload already stored holds a string, which still decodes into the `Option`, and production only rolls forward.
+- `EmployeeTerminated` comes with the second slice of the employees' feature (`crates/staff/docs/employees.md`).

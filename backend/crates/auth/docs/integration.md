@@ -6,7 +6,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `UserDirectory` | `find_by_contact(contact)`: the user's id, e-mail, phone, and whether they are confirmed | `party::find_user_by_contact` |
+| `UserDirectory` | `find_by_contact(contact)`: the user's id, e-mail (`None` for a user without one), phone, and whether they are confirmed | `party::find_user_by_contact` |
 
 ## Public queries
 

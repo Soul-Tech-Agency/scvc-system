@@ -4,17 +4,14 @@ use shared_kernel::events::InboxEntry;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{Outgoing, deliver, owners, require_system};
+use super::{Outgoing, changed_by_name, deliver, owners, require_system};
 use crate::application::gateways::message_gateway::MessageGateway;
-use crate::application::ports::recipient_directory::{MemberRecipient, RecipientDirectory};
+use crate::application::ports::recipient_directory::RecipientDirectory;
 use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
 use crate::enterprise::entities::delivery::Delivery;
 use crate::enterprise::value_objects::delivery::account_change::AccountChange;
 use crate::enterprise::value_objects::delivery::content::Content;
 use crate::enterprise::value_objects::delivery::payment_method::PaymentMethod;
-
-const AN_INTEGRATION: &str = "Uma integração";
-const A_MEMBER: &str = "Um membro";
 
 pub struct SendPaymentAccountChangedRequest {
     pub company_name: String,
@@ -93,19 +90,6 @@ impl SendPaymentAccountChangedUseCase {
 
         Ok(SendPaymentAccountChangedResponse { data: deliveries })
     }
-}
-
-fn changed_by_name(members: &[MemberRecipient], changed_by: Option<Uuid>) -> String {
-    let Some(user_id) = changed_by else {
-        return AN_INTEGRATION.to_string();
-    };
-    members
-        .iter()
-        .find(|member| member.recipient.user_id == user_id)
-        .map_or_else(
-            || A_MEMBER.to_string(),
-            |member| member.recipient.name.clone(),
-        )
 }
 
 #[cfg(test)]

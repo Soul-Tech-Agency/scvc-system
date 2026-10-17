@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::contract_repository::highest_sequence;
 use super::monthly_withholding_repository::MonthRow;
+use super::quality_standard_repository::{write_contract_quality, write_standard};
 use super::title_repository::{TitleRow, assemble};
 use super::{INBOX, conflict, write_error};
 use crate::application::repositories::traits::unit_of_work::{
@@ -1555,6 +1556,12 @@ impl UnitOfWork for PgUnitOfWork {
                 claim_suggested_number(&mut tx, change.entity()).await?;
             }
             write_contract(&mut tx, change).await?;
+        }
+        for quality in &changes.contract_qualities {
+            write_contract_quality(&mut tx, quality).await?;
+        }
+        for standard in &changes.quality_standards {
+            write_standard(&mut tx, standard).await?;
         }
         for fixation in &changes.fixations {
             insert_fixation(&mut tx, fixation).await?;

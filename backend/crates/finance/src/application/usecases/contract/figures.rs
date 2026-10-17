@@ -9,6 +9,7 @@ use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_link::ContractLink;
+use crate::enterprise::entities::quality_standard::QualityItems;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, round_div};
@@ -44,15 +45,21 @@ pub struct ContractView {
     pub figures: ContractFigures,
     pub brokerage: Option<Brokerage>,
     pub owed: Option<BrokerageOwed>,
+    pub quality_items: QualityItems,
 }
 
 impl ContractView {
-    pub fn plain(contract: Contract, figures: ContractFigures) -> Self {
+    pub fn plain(
+        contract: Contract,
+        figures: ContractFigures,
+        quality_items: QualityItems,
+    ) -> Self {
         Self {
             contract,
             figures,
             brokerage: None,
             owed: None,
+            quality_items,
         }
     }
 }
@@ -236,6 +243,15 @@ pub async fn views(
     }
     let ids: Vec<Uuid> = contracts.iter().map(Contract::id).collect();
     let totals = repositories.contracts.totals(company_id, &ids).await?;
+    let sale_ids: Vec<Uuid> = contracts
+        .iter()
+        .filter(|contract| contract.kind() == ContractKind::Sale)
+        .map(Contract::id)
+        .collect();
+    let mut qualities = repositories
+        .quality_standards
+        .of_contracts(company_id, &sale_ids)
+        .await?;
     let links = repositories.links.of_contracts(company_id, &ids).await?;
     let mut other_ids: Vec<Uuid> = links
         .iter()
@@ -286,11 +302,13 @@ pub async fn views(
                 &others,
                 &brokerages,
             );
+            let quality_items = qualities.remove(&contract.id()).unwrap_or_default();
             ContractView {
                 brokerage: brokerages.get(&contract.id()).cloned(),
                 owed: None,
                 contract,
                 figures,
+                quality_items,
             }
         })
         .collect())
