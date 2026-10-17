@@ -103,6 +103,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `CompanyExportReady` | `export_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>`, `expires_at` | `data_export` | `party`, `notification` |
 | `CompanyPurged` | `company_id` | `party` | `weighing`, `inventory`, `finance`, `fiscal`, `auth`, `audit` |
 | `PartnerPurged` | `partner_id`, `company_id` | `party` | `weighing`, `audit` |
+| `PartnerPaymentAccountChanged` | `company_id`, `company_name`, `partner_id`, `partner_name`, `account_id`, `method: String` (`pix`, `bank_account`, `boleto`, `check`, or `cash`), `change: String` (`added` or `updated`), `primary: bool`, `changed_by: Option<Uuid>` | `party` | `notification` |
 | `ProductPurged` | `product_id`, `company_id` | `inventory` | `weighing` |
 | `LoginCodeRequested` (sensitive) | `user_id`, `purpose: LoginCodePurpose`, `channel: Channel`, `destination`, `code`, `expires_at` | `auth` | `notification` |
 | `TicketStockRequested` | `ticket_id`, `company_id`, `kind: TicketStockKind`, `product_id`, `owner_id: Option<Uuid>`, `counterparty_id: Option<Uuid>`, `harvest_id: Option<Uuid>`, `quantity_grams: i64`, `occurred_at` | `weighing` | `inventory` |

@@ -74,7 +74,8 @@ A discount the scale applied to the ticket. Exists only inside a `Ticket`.
 - `Direction`: `Inbound` (entrada) or `Outbound` (saída). Stored as `inbound` / `outbound`.
 - `Plate`: a vehicle plate. Normalized to uppercase letters and digits only: every other character (spaces, hyphens, dots...) is dropped, and a plate left empty is absent. There is no country format check, because trucks from other Mercosur countries use other formats.
 - `StockStatus`: `Skipped`, `AwaitingLinks`, `Requested`, `Posted`, `Rejected`, `ReversalRequested`, or `Reverted` (see `docs/stock.md`). Stored as `skipped` / `awaiting_links` / `requested` / `posted` / `rejected` / `reversal_requested` / `reverted`.
-- `PartnerType` and `TicketStockKind`: from `shared_kernel`. `PartnerType` is stored as `customer`, `producer`, `carrier`, `grain_merchant`, or `driver`.
+- `PartnerType` and `TicketStockKind`: from `shared_kernel`. `PartnerType` is stored as `customer`, `producer`, `carrier`, `grain_merchant`, `driver`, or `broker` (the last only widens the `CHECK`: scales have no broker role).
+- The import (`POST /tickets`) rejects a participant with the `broker` role with the same 422 `invalid` on `partner_type` ("Tipo de parceiro inválido.") as an unknown role; the filters by `partner_type` accept it and find nothing.
 
 ## Usecases
 

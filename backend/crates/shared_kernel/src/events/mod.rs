@@ -38,8 +38,8 @@ pub use inventory::{
 };
 pub use party::{
     CompanyExportRequested, CompanyPurgeCanceled, CompanyPurgeRequested, CompanyPurgeScheduled,
-    CompanyPurged, CompanyRemoved, ContactChangeRequested, MemberAdded, PartnerPurged, UserPurged,
-    UserRegistered, UserRemoved,
+    CompanyPurged, CompanyRemoved, ContactChangeRequested, MemberAdded,
+    PartnerPaymentAccountChanged, PartnerPurged, UserPurged, UserRegistered, UserRemoved,
 };
 pub use weighing::{
     TicketStockRequested, TicketStockReversalRequested, TicketsAwaitingStockDetected,
@@ -447,6 +447,32 @@ mod tests {
             &["partner_id", "company_id"],
         );
         assert_event(
+            &PartnerPaymentAccountChanged {
+                company_id: id(),
+                company_name: text(),
+                partner_id: id(),
+                partner_name: text(),
+                account_id: id(),
+                method: "pix".to_string(),
+                change: "added".to_string(),
+                primary: true,
+                changed_by: None,
+            },
+            "PartnerPaymentAccountChanged",
+            false,
+            &[
+                "company_id",
+                "company_name",
+                "partner_id",
+                "partner_name",
+                "account_id",
+                "method",
+                "change",
+                "primary",
+                "changed_by",
+            ],
+        );
+        assert_event(
             &ProductPurged {
                 product_id: id(),
                 company_id: id(),
@@ -793,6 +819,92 @@ mod tests {
         assert_eq!(movement.changes[0].owner_id, None);
         assert_eq!(movement.changes[0].harvest_id, None);
         assert_eq!(purchase.harvest_id, None);
+    }
+
+    #[test]
+    fn a_payment_account_change_carries_the_stored_texts_and_the_author() {
+        let author = Uuid::now_v7();
+        let account_id = Uuid::now_v7();
+        let event = |method: &str, change: &str, primary: bool, changed_by: Option<Uuid>| {
+            EventEnvelope::new(
+                &Caller::system(None),
+                &PartnerPaymentAccountChanged {
+                    company_id: Uuid::now_v7(),
+                    company_name: "Fazenda Santa Rita".to_string(),
+                    partner_id: Uuid::now_v7(),
+                    partner_name: "João da Silva".to_string(),
+                    account_id,
+                    method: method.to_string(),
+                    change: change.to_string(),
+                    primary,
+                    changed_by,
+                },
+            )
+        };
+
+        let by_a_user = event("bank_account", "updated", false, Some(author));
+        let by_an_integration = event("pix", "added", true, None);
+
+        assert_eq!(by_a_user.payload["method"], "bank_account");
+        assert_eq!(by_a_user.payload["change"], "updated");
+        assert_eq!(by_a_user.payload["primary"], false);
+        assert_eq!(by_a_user.payload["changed_by"], json!(author));
+        assert_eq!(by_a_user.payload["account_id"], json!(account_id));
+        assert_eq!(by_a_user.payload["partner_name"], "João da Silva");
+        assert_eq!(by_an_integration.payload["primary"], true);
+        assert!(by_an_integration.payload["changed_by"].is_null());
+    }
+
+    #[test]
+    fn a_payment_account_change_with_fields_from_a_newer_version_still_decodes() {
+        let envelope = EventEnvelope {
+            payload: json!({
+                "company_id": Uuid::now_v7(),
+                "company_name": "Fazenda Santa Rita",
+                "partner_id": Uuid::now_v7(),
+                "partner_name": "João da Silva",
+                "account_id": Uuid::now_v7(),
+                "method": "cash",
+                "change": "added",
+                "primary": false,
+                "changed_by": null,
+                "reason": "added later",
+            }),
+            ..EventEnvelope::new(
+                &Caller::system(None),
+                &UserPurged {
+                    user_id: Uuid::now_v7(),
+                },
+            )
+        };
+
+        let event = envelope.decode::<PartnerPaymentAccountChanged>().unwrap();
+
+        assert_eq!(event.method, "cash");
+        assert_eq!(event.changed_by, None);
+    }
+
+    #[test]
+    fn a_payment_account_change_missing_a_required_field_does_not_decode() {
+        let envelope = EventEnvelope {
+            payload: json!({
+                "company_id": Uuid::now_v7(),
+                "company_name": "Fazenda Santa Rita",
+                "partner_id": Uuid::now_v7(),
+                "account_id": Uuid::now_v7(),
+                "method": "pix",
+                "change": "added",
+                "primary": true,
+            }),
+            ..EventEnvelope::new(
+                &Caller::system(None),
+                &UserPurged {
+                    user_id: Uuid::now_v7(),
+                },
+            )
+        };
+
+        assert!(envelope.decode::<PartnerPaymentAccountChanged>().is_err());
     }
 
     #[test]

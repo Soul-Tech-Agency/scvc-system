@@ -85,6 +85,19 @@ pub struct PartnerPurged {
     pub company_id: Uuid,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartnerPaymentAccountChanged {
+    pub company_id: Uuid,
+    pub company_name: String,
+    pub partner_id: Uuid,
+    pub partner_name: String,
+    pub account_id: Uuid,
+    pub method: String,
+    pub change: String,
+    pub primary: bool,
+    pub changed_by: Option<Uuid>,
+}
+
 impl_event!(
     UserRegistered,
     UserRemoved,
@@ -98,6 +111,7 @@ impl_event!(
     CompanyExportRequested,
     CompanyPurged,
     PartnerPurged,
+    PartnerPaymentAccountChanged,
 );
 
 #[cfg(test)]
@@ -158,6 +172,35 @@ mod tests {
             partner_id: id(),
             company_id: id(),
         });
+        assert_round_trip(PartnerPaymentAccountChanged {
+            company_id: id(),
+            company_name: "Fazenda Santa Rita".to_string(),
+            partner_id: id(),
+            partner_name: "João da Silva".to_string(),
+            account_id: id(),
+            method: "pix".to_string(),
+            change: "added".to_string(),
+            primary: true,
+            changed_by: Some(id()),
+        });
+    }
+
+    #[test]
+    fn a_payment_account_change_without_its_author_decodes_as_none() {
+        let payload = serde_json::json!({
+            "company_id": Uuid::now_v7(),
+            "company_name": "Fazenda Santa Rita",
+            "partner_id": Uuid::now_v7(),
+            "partner_name": "João da Silva",
+            "account_id": Uuid::now_v7(),
+            "method": "bank_account",
+            "change": "updated",
+            "primary": false,
+        });
+
+        let event: PartnerPaymentAccountChanged = serde_json::from_value(payload).unwrap();
+
+        assert_eq!(event.changed_by, None);
     }
 
     #[test]

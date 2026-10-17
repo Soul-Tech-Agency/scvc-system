@@ -1788,6 +1788,12 @@ mod tests {
                 "invalid",
             ),
             (
+                "the broker role, which scales don't have",
+                Box::new(|ticket| ticket["participants"][0]["partner_type"] = json!("broker")),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid",
+            ),
+            (
                 "a percentage above one hundred",
                 Box::new(|ticket| ticket["discounts"][0]["discount_percentage"] = json!("100.5")),
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -1830,6 +1836,37 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(stored, (0, 0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_import_rejects_a_broker_like_an_unknown_role(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+
+        for role in ["vizinho", "broker"] {
+            let mut ticket = api.ticket();
+            ticket["participants"][0]["partner_type"] = json!(role);
+
+            let (status, body) = api.send(&scale["id"], ticket).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{role}: {body}");
+            assert_eq!(body["error"]["code"], "invalid", "{role}: {body}");
+            assert_eq!(body["error"]["field"], "partner_type", "{role}: {body}");
+            assert_eq!(
+                body["error"]["message"], "Tipo de parceiro inválido.",
+                "{role}: {body}"
+            );
+        }
+
+        let stored: (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM weighing.tickets),
+                    (SELECT count(*) FROM weighing.participant_aliases),
+                    (SELECT count(*) FROM weighing.ticket_participants)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, (0, 0, 0));
     }
 
     #[sqlx::test(migrations = false)]

@@ -35,3 +35,6 @@ CPF or CNPJ. Input may come masked; the value is kept without punctuation, in up
 | `Carrier` | `carrier` | Transportadora |
 | `GrainMerchant` | `grain_merchant` | Cerealista |
 | `Driver` | `driver` | Motorista |
+| `Broker` | `broker` | Corretor |
+
+`Broker` was added later: its migrations add `broker` to the `CHECK` on `party.partners.types` and on `weighing`'s `partner_type` columns (`weighing.participant_aliases`, `weighing.ticket_participants`), which only widens them. A broker is found among the partners and named on contracts (`finance`, see `crates/finance/docs/brokerage.md`); scales have no broker role.

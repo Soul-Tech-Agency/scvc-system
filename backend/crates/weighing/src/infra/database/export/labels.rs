@@ -29,6 +29,7 @@ pub fn partner_type(partner_type: PartnerType) -> &'static str {
         PartnerType::Carrier => "Transportadora",
         PartnerType::GrainMerchant => "Cerealista",
         PartnerType::Driver => "Motorista",
+        PartnerType::Broker => "Corretor",
     }
 }
 
@@ -125,7 +126,8 @@ mod tests {
                 "Produtor",
                 "Transportadora",
                 "Cerealista",
-                "Motorista"
+                "Motorista",
+                "Corretor"
             ]
         );
     }

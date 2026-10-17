@@ -183,6 +183,12 @@ impl TicketImport {
         let mut participants = Vec::new();
         let mut types = HashSet::new();
         for participant in &draft.participants {
+            if participant.partner_type == PartnerType::Broker {
+                return Err(DomainError::Invalid {
+                    field: "partner_type",
+                    message: "Tipo de parceiro inválido.".to_string(),
+                });
+            }
             let Some((external_id, name)) = coded(
                 &PARTICIPANT_CODE,
                 &PARTICIPANT_NAME,
@@ -614,6 +620,26 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn rejects_a_broker_participant_because_scales_have_no_broker_role() {
+        for (external_id, name) in [("90", "Vinicius"), ("", "")] {
+            let mut broker = draft();
+            broker.participants.push(ParticipantDraft {
+                partner_type: PartnerType::Broker,
+                external_id: external_id.to_string(),
+                name: name.to_string(),
+            });
+
+            match TicketImport::new(broker) {
+                Err(DomainError::Invalid { field, message }) => {
+                    assert_eq!(field, "partner_type");
+                    assert_eq!(message, "Tipo de parceiro inválido.");
+                }
+                other => panic!("expected invalid partner_type, got {other:?}"),
+            }
+        }
     }
 
     #[test]

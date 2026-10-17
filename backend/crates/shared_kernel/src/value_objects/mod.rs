@@ -142,7 +142,8 @@ mod tests {
                 "producer",
                 "carrier",
                 "grain_merchant",
-                "driver"
+                "driver",
+                "broker"
             ]
         );
     }
@@ -179,6 +180,52 @@ mod tests {
             }
             other => panic!("expected invalid partner_type, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_broker_is_stored_serialized_and_displayed_as_broker() {
+        assert_eq!(PartnerType::Broker.as_str(), "broker");
+        assert_eq!(PartnerType::Broker.to_string(), "broker");
+        assert_eq!(
+            "broker".parse::<PartnerType>().unwrap(),
+            PartnerType::Broker
+        );
+        assert_eq!(
+            serde_json::to_value(PartnerType::Broker).unwrap(),
+            serde_json::json!("broker")
+        );
+        assert_eq!(
+            serde_json::from_value::<PartnerType>(serde_json::json!("broker")).unwrap(),
+            PartnerType::Broker
+        );
+    }
+
+    #[test]
+    fn a_broker_is_not_accepted_under_its_pt_br_term_or_another_case() {
+        for text in ["corretor", "Corretor", "Broker", "BROKER", "broker "] {
+            assert!(text.parse::<PartnerType>().is_err(), "{text}");
+            assert!(
+                serde_json::from_value::<PartnerType>(serde_json::json!(text)).is_err(),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_types_that_were_stored_before_the_broker_keep_their_texts() {
+        let before = [
+            (PartnerType::Customer, "customer"),
+            (PartnerType::Producer, "producer"),
+            (PartnerType::Carrier, "carrier"),
+            (PartnerType::GrainMerchant, "grain_merchant"),
+            (PartnerType::Driver, "driver"),
+        ];
+
+        for (variant, text) in before {
+            assert_eq!(variant.as_str(), text);
+            assert_eq!(text.parse::<PartnerType>().unwrap(), variant);
+        }
+        assert_eq!(PartnerType::ALL.len(), before.len() + 1);
     }
 
     #[test]

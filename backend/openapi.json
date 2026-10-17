@@ -25510,7 +25510,8 @@
           "producer",
           "carrier",
           "grain_merchant",
-          "driver"
+          "driver",
+          "broker"
         ]
       },
       "PermissionsBody": {
