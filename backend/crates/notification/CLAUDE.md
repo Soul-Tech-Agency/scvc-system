@@ -1,9 +1,9 @@
 # Module: notification
 
-Sends messages to users by e-mail or WhatsApp: `auth`'s access codes (login, sign-up confirmation, confirmation of a new contact, and confirmation of a company purge), `weighing`'s alerts about tickets that don't reach the stock, `fiscal`'s warnings about A1 certificates about to expire, and `party`'s and `data_export`'s notices (a member added, a company purge scheduled, canceled, or done).
+Sends messages to users by e-mail or WhatsApp: `auth`'s access codes (login, sign-up confirmation, confirmation of a new contact, and confirmation of a company purge), `weighing`'s alerts about tickets that don't reach the stock, `fiscal`'s warnings about A1 certificates about to expire, and `party`'s and `data_export`'s notices (a member added, a company purge scheduled, canceled, or done, a partner's payment account added or changed).
 
 **Not this module's responsibility:**
-- Deciding when to send a message, and what it is about: `auth` (codes), `weighing` (ticket alerts), `fiscal` (certificate warnings), `party` (member and purge notices), and `data_export` (the export's notice)
+- Deciding when to send a message, and what it is about: `auth` (codes), `weighing` (ticket alerts), `fiscal` (certificate warnings), `party` (member, purge, and payment account notices), and `data_export` (the export's notice)
 - Users' contacts: `party` module (a code brings its destination; every other message's recipients come through the `RecipientDirectory` port)
 - The providers' credentials: environment variables managed by the operator (see `app/CLAUDE.md`)
 
@@ -28,10 +28,11 @@ Business terms (as users say them, in Portuguese) and their names in code.
    - **Certificate warning** (`CertificateExpiryDetected`): the company's owners (`members`), each one by e-mail and by WhatsApp.
    - **Member added** (`MemberAdded`): the user in the event, if still a member of the company (`members`), by e-mail and by WhatsApp.
    - **Purge scheduled or canceled** (`CompanyPurgeScheduled`, `CompanyPurgeCanceled`): the company's owners (`RecipientDirectory.owners`, which also finds them when the company is removed, since its owners can still ask for its purge), each one by e-mail and by WhatsApp; the names of who asked and who canceled come from the same list or, when not there, from `members`.
+   - **Payment account changed** (`PartnerPaymentAccountChanged`): the company's owners (`members`, those that are owners), each one by e-mail and by WhatsApp. The name of who changed it comes from `members`; without `changed_by` it is `Uma integração`, and a user no longer among the members is `Um membro`, so this notice never fails for a name.
    - **Export ready** (`CompanyExportReady`): the company is already removed, so the contacts come from `RecipientDirectory.users`: the owner who asked (`requested_by`) gets `CompanyExportReady`, and every other owner in `owner_ids` gets `CompanyPurgedNotice`, each one by e-mail and by WhatsApp.
    - With nobody to send to (the company was removed, the user left or was removed), it records only the inbox entry.
    - A name the template needs that can't be found (who asked or who canceled is neither among the owners nor in `members`, or who asked no longer exists in `users` while other owners must get `CompanyPurgedNotice`) fails the event with `UseCaseError::NotFound("user")`, without sending anything: the outbox retries it and, after the 10th attempt, keeps it as failed. What to send instead is an open question (see Pending).
-   - Invalid event data is rejected with `DomainError::Invalid` (field `ticket_count` for a `ticket_count` below 1, field `days_left` for a `days_left` below 0), without sending anything, and the event ends failed in the outbox the same way. The publishers never send such data.
+   - Invalid event data is rejected with `DomainError::Invalid` (field `ticket_count` for a `ticket_count` below 1, field `days_left` for a `days_left` below 0, field `method` for a `PartnerPaymentAccountChanged` whose `method` isn't `pix`, `bank_account`, `boleto`, `check`, or `cash`, and field `change` for one whose `change` isn't `added` or `updated`), without sending anything, and the event ends failed in the outbox the same way. The publishers never send such data.
 3. For each recipient and channel without a delivery for this event yet, it renders the template, sends it through the `MessageGateway`, and saves the `Delivery`. The inbox entry is recorded once every recipient has a delivery.
 4. If a send fails, it returns the error, and the outbox tries again later; the retry skips the recipients that already have a delivery. For a code, step 2 ends the retries once it expires.
 
@@ -57,7 +58,7 @@ A message sent to one recipient.
 
 ### Value objects
 
-- `Template`: `LoginCode`, `SignUpCode`, `ContactChangeCode`, `CompanyPurgeCode`, `TicketsAwaitingStock`, `CertificateExpiring`, `MemberAdded`, `CompanyPurgeScheduled`, `CompanyPurgeCanceled`, `CompanyExportReady`, or `CompanyPurgedNotice`. Stored as `login_code` / `sign_up_code` / `contact_change_code` / `company_purge_code` / `tickets_awaiting_stock` / `certificate_expiring` / `member_added` / `company_purge_scheduled` / `company_purge_canceled` / `company_export_ready` / `company_purged_notice`. It renders its own texts (see Templates).
+- `Template`: `LoginCode`, `SignUpCode`, `ContactChangeCode`, `CompanyPurgeCode`, `TicketsAwaitingStock`, `CertificateExpiring`, `MemberAdded`, `CompanyPurgeScheduled`, `CompanyPurgeCanceled`, `CompanyExportReady`, `CompanyPurgedNotice`, or `PaymentAccountChanged`. Stored as `login_code` / `sign_up_code` / `contact_change_code` / `company_purge_code` / `tickets_awaiting_stock` / `certificate_expiring` / `member_added` / `company_purge_scheduled` / `company_purge_canceled` / `company_export_ready` / `company_purged_notice` / `payment_account_changed`. It renders its own texts (see Templates).
 
 ## Templates
 
@@ -65,6 +66,7 @@ Texts in pt-BR, sent as plain UTF-8 text. `{app_name}` comes from `APP_NAME`; th
 
 - In `CertificateExpiring`, `{when}` is `em {days_left} dias` when `days_left` is 2 or more, `amanhã` for 1, and `hoje` for 0, and `{expires_on}` is the date of `expires_at`.
 - In `CompanyPurgeScheduled`, `{purge_on}` and `{purge_time}` are the date and time of `purge_at`. In `CompanyExportReady`, `{expires_on}` is the date of `expires_at`.
+- In `PaymentAccountChanged`, `{method}` is `PIX`, `conta bancária`, `boleto`, `cheque`, or `dinheiro`; `{action}` is `cadastrou` (`added`) or `alterou` (`updated`), and `{done}` is `cadastrada` or `alterada`; `{primary}` is ` Ela é a forma de pagamento principal desse parceiro.` when `primary`, and empty otherwise. The key and the account never go in the message.
 - A row for "`Email` and `WhatsApp`" uses the same body on both; the subject is the e-mail's.
 
 | Template | Channel | Text |
@@ -84,6 +86,7 @@ Texts in pt-BR, sent as plain UTF-8 text. `{app_name}` comes from `APP_NAME`; th
 | `CompanyPurgeCanceled` | `Email` and `WhatsApp` | Subject: `Pedido para apagar a companhia {company_name} cancelado`. Body, with `canceled_by`: `{canceled_by_name} cancelou o pedido para apagar a companhia {company_name}. Nada foi apagado.` Without it: `O pedido para apagar a companhia {company_name} foi cancelado, porque quem pediu não é mais dono dela. Nada foi apagado.` |
 | `CompanyExportReady` | `Email` and `WhatsApp` | Subject: `Os dados da companhia {company_name} estão prontos`. Body: `A companhia {company_name} foi apagada do {app_name}. Os dados dela estão em um arquivo .zip que você pode baixar no {app_name} até {expires_on}. Guarde os XMLs das notas fiscais por 5 anos: é uma obrigação legal da empresa.` |
 | `CompanyPurgedNotice` | `Email` and `WhatsApp` | Subject: `A companhia {company_name} foi apagada`. Body: `A companhia {company_name} foi apagada do {app_name} a pedido de {requester_name}. O arquivo com os dados dela ficou com quem pediu.` |
+| `PaymentAccountChanged` | `Email` and `WhatsApp` | Subject: `Forma de pagamento de {partner_name} {done}`. Body: `{changed_by_name} {action} uma forma de pagamento ({method}) do parceiro {partner_name} na companhia {company_name}.{primary} Se você não reconhece essa alteração, confira no {app_name} antes de pagar esse parceiro.` |
 
 ## Gateways
 
@@ -125,6 +128,7 @@ None: `PERMISSIONS` is empty, and the module has no routes.
 | send_company_purge_scheduled | `System` only | `SendCompanyPurgeScheduledUseCase`, called by the `CompanyPurgeScheduled` subscriber |
 | send_company_purge_canceled | `System` only | `SendCompanyPurgeCanceledUseCase`, called by the `CompanyPurgeCanceled` subscriber |
 | send_company_export_ready | `System` only | `SendCompanyExportReadyUseCase`, called by the `CompanyExportReady` subscriber |
+| send_payment_account_changed | `System` only | `SendPaymentAccountChangedUseCase`, called by the `PartnerPaymentAccountChanged` subscriber |
 | purge_user | `System` only | `PurgeUserDeliveriesUseCase`, called by the `UserPurged` subscriber; deletes the user's deliveries |
 | get / list / register / update / remove / purge | — | not exposed |
 
@@ -145,6 +149,7 @@ Every delivery saved records an `ActionPerformed` (`notification.delivery.regist
 | `CompanyPurgeScheduled` | `party` | tells the owners the company will be purged, and when |
 | `CompanyPurgeCanceled` | `party` | tells the owners the purge was canceled |
 | `CompanyExportReady` | `data_export` | tells the owner who asked that the .zip is ready, and the other owners that the company was purged |
+| `PartnerPaymentAccountChanged` | `party` | tells the company's owners that a partner's payment account was added or changed |
 | `UserPurged` | `party` | deletes the user's deliveries |
 
 ## Tables

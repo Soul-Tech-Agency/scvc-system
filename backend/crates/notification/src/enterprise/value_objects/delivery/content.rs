@@ -5,7 +5,9 @@ use chrono_tz::America::Sao_Paulo;
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::{Channel, LoginCodePurpose};
 
+use super::account_change::AccountChange;
 use super::code::Code;
+use super::payment_method::PaymentMethod;
 use super::template::Template;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +44,14 @@ pub enum Content {
     CompanyPurgedNotice {
         company_name: String,
         requester_name: String,
+    },
+    PaymentAccountChanged {
+        company_name: String,
+        partner_name: String,
+        changed_by_name: String,
+        method: PaymentMethod,
+        change: AccountChange,
+        primary: bool,
     },
 }
 
@@ -80,6 +90,7 @@ impl Content {
             Content::CompanyPurgeCanceled { .. } => Template::CompanyPurgeCanceled,
             Content::CompanyExportReady { .. } => Template::CompanyExportReady,
             Content::CompanyPurgedNotice { .. } => Template::CompanyPurgedNotice,
+            Content::PaymentAccountChanged { .. } => Template::PaymentAccountChanged,
         }
     }
 
@@ -231,6 +242,29 @@ impl Content {
                 format!("A companhia {company_name} foi apagada"),
                 format!(
                     "A companhia {company_name} foi apagada do {app_name} a pedido de {requester_name}. O arquivo com os dados dela ficou com quem pediu."
+                ),
+            ),
+            (
+                Content::PaymentAccountChanged {
+                    company_name,
+                    partner_name,
+                    changed_by_name,
+                    method,
+                    change,
+                    primary,
+                },
+                _,
+            ) => (
+                format!("Forma de pagamento de {partner_name} {}", change.done()),
+                format!(
+                    "{changed_by_name} {} uma forma de pagamento ({}) do parceiro {partner_name} na companhia {company_name}.{} Se você não reconhece essa alteração, confira no {app_name} antes de pagar esse parceiro.",
+                    change.action(),
+                    method.label(),
+                    if *primary {
+                        " Ela é a forma de pagamento principal desse parceiro."
+                    } else {
+                        ""
+                    }
                 ),
             ),
         };
@@ -611,6 +645,86 @@ mod tests {
                 "A companhia Fazenda Santa Rita foi apagada do Safra a pedido de Ana. O arquivo com os dados dela ficou com quem pediu.".to_string()
             )
         );
+    }
+
+    fn payment_account(change: AccountChange, method: PaymentMethod, primary: bool) -> Content {
+        Content::PaymentAccountChanged {
+            company_name: "Fazenda Santa Rita".to_string(),
+            partner_name: "João".to_string(),
+            changed_by_name: "Ana".to_string(),
+            method,
+            change,
+            primary,
+        }
+    }
+
+    #[test]
+    fn renders_the_payment_account_added_notice_of_the_primary_account() {
+        let content = payment_account(AccountChange::Added, PaymentMethod::Pix, true);
+        let expected_body = "Ana cadastrou uma forma de pagamento (PIX) do parceiro João na companhia Fazenda Santa Rita. Ela é a forma de pagamento principal desse parceiro. Se você não reconhece essa alteração, confira no Safra antes de pagar esse parceiro.";
+
+        assert_eq!(
+            email(&content),
+            (
+                "Forma de pagamento de João cadastrada".to_string(),
+                expected_body.to_string()
+            )
+        );
+        assert_eq!(whatsapp_text(&content), expected_body);
+    }
+
+    #[test]
+    fn renders_the_payment_account_changed_notice_of_an_account_that_is_not_the_primary() {
+        let content = payment_account(AccountChange::Updated, PaymentMethod::BankAccount, false);
+
+        assert_eq!(
+            email(&content),
+            (
+                "Forma de pagamento de João alterada".to_string(),
+                "Ana alterou uma forma de pagamento (conta bancária) do parceiro João na companhia Fazenda Santa Rita. Se você não reconhece essa alteração, confira no Safra antes de pagar esse parceiro.".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn renders_the_notice_of_an_account_made_primary_as_changed_and_primary() {
+        let content = payment_account(AccountChange::Updated, PaymentMethod::Cash, true);
+        let expected_body = "Ana alterou uma forma de pagamento (dinheiro) do parceiro João na companhia Fazenda Santa Rita. Ela é a forma de pagamento principal desse parceiro. Se você não reconhece essa alteração, confira no Safra antes de pagar esse parceiro.";
+
+        assert_eq!(
+            email(&content),
+            (
+                "Forma de pagamento de João alterada".to_string(),
+                expected_body.to_string()
+            )
+        );
+        assert_eq!(whatsapp_text(&content), expected_body);
+    }
+
+    #[test]
+    fn the_payment_account_notice_only_mentions_the_primary_when_it_is() {
+        for change in [AccountChange::Added, AccountChange::Updated] {
+            let primary = whatsapp_text(&payment_account(change, PaymentMethod::Pix, true));
+            let other = whatsapp_text(&payment_account(change, PaymentMethod::Pix, false));
+
+            assert!(primary.contains("principal"), "{primary}");
+            assert!(!other.contains("principal"), "{other}");
+        }
+    }
+
+    #[test]
+    fn the_payment_account_notice_names_each_method_in_portuguese() {
+        for (method, label) in [
+            (PaymentMethod::Pix, "(PIX)"),
+            (PaymentMethod::BankAccount, "(conta bancária)"),
+            (PaymentMethod::Boleto, "(boleto)"),
+            (PaymentMethod::Check, "(cheque)"),
+            (PaymentMethod::Cash, "(dinheiro)"),
+        ] {
+            let body = whatsapp_text(&payment_account(AccountChange::Added, method, false));
+
+            assert!(body.contains(label), "{body}");
+        }
     }
 
     #[test]

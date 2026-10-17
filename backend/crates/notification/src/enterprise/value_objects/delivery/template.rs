@@ -20,6 +20,7 @@ pub enum Template {
     CompanyPurgeCanceled,
     CompanyExportReady,
     CompanyPurgedNotice,
+    PaymentAccountChanged,
 }
 
 impl Template {
@@ -35,6 +36,7 @@ impl Template {
         Template::CompanyPurgeCanceled,
         Template::CompanyExportReady,
         Template::CompanyPurgedNotice,
+        Template::PaymentAccountChanged,
     ];
 
     pub fn as_str(&self) -> &'static str {
@@ -50,6 +52,7 @@ impl Template {
             Template::CompanyPurgeCanceled => "company_purge_canceled",
             Template::CompanyExportReady => "company_export_ready",
             Template::CompanyPurgedNotice => "company_purged_notice",
+            Template::PaymentAccountChanged => "payment_account_changed",
         }
     }
 
@@ -108,6 +111,7 @@ mod tests {
                 "company_purge_canceled",
                 "company_export_ready",
                 "company_purged_notice",
+                "payment_account_changed",
             ]
         );
     }

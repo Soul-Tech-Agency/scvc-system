@@ -6,6 +6,7 @@ pub mod send_company_export_ready;
 pub mod send_company_purge_canceled;
 pub mod send_company_purge_scheduled;
 pub mod send_member_added;
+pub mod send_payment_account_changed;
 
 use std::collections::HashSet;
 

@@ -4,6 +4,7 @@ mod company_purge_canceled;
 mod company_purge_scheduled;
 mod login_code_requested;
 mod member_added;
+mod partner_payment_account_changed;
 mod tickets_awaiting_stock_detected;
 mod user_purged;
 
@@ -24,6 +25,7 @@ use crate::application::usecases::delivery::send_company_export_ready::SendCompa
 use crate::application::usecases::delivery::send_company_purge_canceled::SendCompanyPurgeCanceledUseCase;
 use crate::application::usecases::delivery::send_company_purge_scheduled::SendCompanyPurgeScheduledUseCase;
 use crate::application::usecases::delivery::send_member_added::SendMemberAddedUseCase;
+use crate::application::usecases::delivery::send_payment_account_changed::SendPaymentAccountChangedUseCase;
 use crate::infra::database::delivery_repository::PgDeliveryRepository;
 use certificate_expiry_detected::CertificateExpiryDetectedSubscriber;
 use company_export_ready::CompanyExportReadySubscriber;
@@ -31,6 +33,7 @@ use company_purge_canceled::CompanyPurgeCanceledSubscriber;
 use company_purge_scheduled::CompanyPurgeScheduledSubscriber;
 use login_code_requested::LoginCodeRequestedSubscriber;
 use member_added::MemberAddedSubscriber;
+use partner_payment_account_changed::PartnerPaymentAccountChangedSubscriber;
 use tickets_awaiting_stock_detected::TicketsAwaitingStockDetectedSubscriber;
 use user_purged::UserPurgedSubscriber;
 
@@ -90,7 +93,15 @@ pub fn subscribers(
             ),
         )),
         Arc::new(CompanyExportReadySubscriber::new(
-            SendCompanyExportReadyUseCase::new(deliveries.clone(), directory, gateway, app_name),
+            SendCompanyExportReadyUseCase::new(
+                deliveries.clone(),
+                directory.clone(),
+                gateway.clone(),
+                app_name.clone(),
+            ),
+        )),
+        Arc::new(PartnerPaymentAccountChangedSubscriber::new(
+            SendPaymentAccountChangedUseCase::new(deliveries.clone(), directory, gateway, app_name),
         )),
         Arc::new(UserPurgedSubscriber::new(PurgeUserDeliveriesUseCase::new(
             deliveries,
@@ -151,6 +162,10 @@ mod tests {
                 ),
                 ("notification.CompanyPurgeCanceled", "CompanyPurgeCanceled"),
                 ("notification.CompanyExportReady", "CompanyExportReady"),
+                (
+                    "notification.PartnerPaymentAccountChanged",
+                    "PartnerPaymentAccountChanged"
+                ),
                 ("notification.UserPurged", "UserPurged"),
             ]
         );
@@ -213,7 +228,7 @@ mod persistence_tests {
     use serde_json::{Value, json};
     use shared_kernel::events::{
         ActionPerformed, CompanyExportReady, CompanyPurgeScheduled, InboxEntry, LoginCodeRequested,
-        MemberAdded, UserPurged,
+        MemberAdded, PartnerPaymentAccountChanged, UserPurged,
     };
     use shared_kernel::value_objects::{Channel, LoginCodePurpose};
     use shared_kernel::{Caller, inbox};
@@ -565,6 +580,52 @@ mod persistence_tests {
                 .iter()
                 .all(|audit| audit["company_id"] == Value::Null)
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_payment_account_notice_is_saved_once_per_owner_and_channel(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, ana, bruno) = (Uuid::now_v7(), ana(), bruno());
+        let gateway = Arc::new(FakeMessageGateway::default());
+        let subscriber = subscriber(
+            &pool,
+            FakeRecipientDirectory::default()
+                .with_members(company_id, vec![owner(&ana), owner(&bruno)]),
+            gateway.clone(),
+            "notification.PartnerPaymentAccountChanged",
+        );
+        let event = EventEnvelope::new(
+            &Caller::system(Some(Uuid::now_v7())),
+            &PartnerPaymentAccountChanged {
+                company_id,
+                company_name: "Fazenda Santa Rita".to_string(),
+                partner_id: Uuid::now_v7(),
+                partner_name: "João".to_string(),
+                account_id: Uuid::now_v7(),
+                method: "pix".to_string(),
+                change: "updated".to_string(),
+                primary: true,
+                changed_by: Some(bruno.user_id),
+            },
+        );
+
+        subscriber.handle(&event).await.unwrap();
+        subscriber.handle(&event).await.unwrap();
+
+        assert_eq!(gateway.sent().len(), 4);
+        let templates: Vec<String> =
+            sqlx::query_scalar("SELECT template FROM notification.deliveries")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(templates, ["payment_account_changed"; 4]);
+        assert_eq!(count(&pool, "notification.inbox").await, 1);
+        let audits = audits(&pool).await;
+        assert_eq!(audits.len(), 4);
+        assert!(audits.iter().all(|audit| {
+            audit["company_id"] == json!(company_id)
+                && audit["after"]["template"] == "payment_account_changed"
+        }));
     }
 
     #[sqlx::test(migrations = false)]
