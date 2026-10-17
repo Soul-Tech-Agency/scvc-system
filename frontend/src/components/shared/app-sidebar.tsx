@@ -16,10 +16,15 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { useActiveCompany } from "@/lib/account/active-company-context";
+import { useEmployeeLink } from "@/lib/account/employee-link";
 import {
-  isActiveHref,
+  NAV_ITEMS,
+  activeNavHref,
+  needsEmployeeLink,
   visibleNavigation,
   type CompanyKind,
+  type NavItem,
 } from "@/lib/navigation";
 import type { Membership } from "@/lib/permissions";
 
@@ -29,13 +34,21 @@ const MENU_BUTTON_CLASSES =
 export function AppSidebar({
   kind,
   membership,
+  items = NAV_ITEMS,
 }: {
   kind: CompanyKind;
   membership: Membership;
+  items?: readonly NavItem[];
 }) {
   const pathname = usePathname();
   const { isMobile, setOpenMobile } = useSidebar();
-  const sections = visibleNavigation(kind, membership);
+  const companyId = useActiveCompany()?.company.id ?? null;
+  const { isEmployee } = useEmployeeLink(companyId, needsEmployeeLink(items));
+  const sections = visibleNavigation(kind, membership, items, { isEmployee });
+  const activeHref = activeNavHref(
+    pathname,
+    sections.flatMap((section) => section.items),
+  );
 
   const closeOnMobile = () => {
     if (isMobile) setOpenMobile(false);
@@ -61,7 +74,7 @@ export function AppSidebar({
                 <SidebarGroupContent>
                   <SidebarMenu aria-labelledby={labelId}>
                     {section.items.map((item) => {
-                      const isActive = isActiveHref(pathname, item.href);
+                      const isActive = item.href === activeHref;
                       const Icon = item.icon;
                       return (
                         <SidebarMenuItem key={item.href}>

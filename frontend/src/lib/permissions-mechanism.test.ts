@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  MODULE_KINDS,
+  RESOURCE_HINTS,
+  actionLabel,
+  permissionsForKind,
+  resourceHint,
+  servesKind,
+} from "./permissions";
+
+describe("the mechanisms of the permissions matrix (6.10)", () => {
+  it("serves the third round's modules to the kinds of the design system", () => {
+    expect(MODULE_KINDS.tasks).toEqual(["farm", "grain_merchant"]);
+    expect(MODULE_KINDS.staff).toEqual(["farm", "grain_merchant"]);
+    expect(MODULE_KINDS.procurement).toEqual(["farm", "grain_merchant"]);
+    expect(MODULE_KINDS.farming).toEqual(["farm"]);
+    expect(MODULE_KINDS.drying).toEqual(["grain_merchant"]);
+  });
+
+  it("lets a resource narrow its module's kinds, the narrower winning", () => {
+    const narrowed = { receiving_capacity: ["grain_merchant"] as const };
+    expect(servesKind("receiving_capacity", "farm", narrowed)).toBe(false);
+    expect(servesKind("receiving_capacity", "grain_merchant", narrowed)).toBe(true);
+    expect(servesKind("ticket", "farm", { ticket: ["farm", "grain_merchant"] })).toBe(false);
+    expect(servesKind("brand_new", "farm", narrowed)).toBe(true);
+  });
+
+  it("keeps a resource with no override as its module says", () => {
+    expect(permissionsForKind(["commission:read", "quality_standard:update"], "farm")).toEqual([
+      "commission:read",
+      "quality_standard:update",
+    ]);
+  });
+
+  it("gives a hint line only to a resource that has one", () => {
+    const hints = { purchase_request: "Pedir e acompanhar. Remover cancela o pedido. Não mostra preços." };
+    expect(resourceHint("purchase_request", hints)).toBe(
+      "Pedir e acompanhar. Remover cancela o pedido. Não mostra preços.",
+    );
+    expect(resourceHint("partner", hints)).toBeNull();
+    expect(resourceHint("toString")).toBeNull();
+    expect(RESOURCE_HINTS).toEqual({});
+  });
+
+  it("names the third action Cancelar for the payments to employees", () => {
+    expect(actionLabel("employee_payment", "delete")).toBe("Cancelar");
+    expect(actionLabel("integration_key", "delete")).toBe("Revogar");
+    expect(actionLabel("partner", "delete")).toBe("Remover");
+  });
+});

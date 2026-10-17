@@ -39,6 +39,7 @@ export type RecordPickerProps<TRecord> = {
   clearLabel?: string;
   companyId?: string;
   createInNewTab?: boolean;
+  initialSearch?: string;
   disabled?: boolean;
   className?: string;
   ref?: Ref<HTMLButtonElement>;
@@ -48,13 +49,17 @@ export type RecordPickerProps<TRecord> = {
   "aria-required"?: boolean;
 };
 
+export type SearchText = string | ((search: string) => string);
+
 export type RecordSource<TRecord> = {
   readPermission: string;
   createPermission: string;
-  createHref: string;
-  createLabel: string;
+  createHref: SearchText;
+  createLabel: SearchText;
   noPermissionText: string;
-  emptyText: string;
+  emptyText: SearchText;
+  footer?: (search: string, count: number) => ReactNode;
+  maxOptions?: number;
   searchLabel: string;
   placeholder: string;
   countText: (count: number) => string;
@@ -69,6 +74,10 @@ export type RecordSource<TRecord> = {
   recordId: (record: TRecord) => string;
   toOption: (record: TRecord) => ComboboxOption;
 };
+
+function textFor(text: SearchText, search: string): string {
+  return typeof text === "function" ? text(search) : text;
+}
 
 export function NoPermissionText({ id, text }: { id?: string; text: string }) {
   return (
@@ -93,6 +102,7 @@ export function RecordCombobox<TRecord>({
   clearLabel,
   companyId,
   createInNewTab = false,
+  initialSearch,
   disabled,
   className,
   ref,
@@ -117,7 +127,12 @@ export function RecordCombobox<TRecord>({
     ...(createInNewTab ? { refetchOnWindowFocus: "always" as const } : {}),
   });
 
-  const records = (list.data?.data ?? []).filter((record) => source.include?.(record) ?? true);
+  const included = (list.data?.data ?? []).filter((record) => source.include?.(record) ?? true);
+  const records =
+    source.maxOptions === undefined ? included : included.slice(0, source.maxOptions);
+  const hasMore =
+    included.length > records.length ||
+    (list.data?.meta.total ?? 0) > (list.data?.data.length ?? 0);
   const specialLabel = special.find((option) => option.value === value)?.label ?? null;
   const listed = value ? records.find((record) => source.recordId(record) === value) : undefined;
   const knownLabel =
@@ -160,12 +175,12 @@ export function RecordCombobox<TRecord>({
   const emptyAction =
     canCreate && !companyId ? (
       <Link
-        href={source.createHref}
+        href={textFor(source.createHref, search)}
         target={createInNewTab ? "_blank" : undefined}
         rel={createInNewTab ? "noopener noreferrer" : undefined}
         className="text-primary underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
-        {source.createLabel}
+        {textFor(source.createLabel, search)}
         {createInNewTab ? (
           <>
             {" "}
@@ -193,13 +208,15 @@ export function RecordCombobox<TRecord>({
       isLoading={list.isPending && opened}
       isError={list.isError}
       onRetry={() => void list.refetch()}
-      hasMore={(list.data?.meta.total ?? 0) > (list.data?.data.length ?? 0)}
+      hasMore={hasMore}
       placeholder={isFilter ? filterText(allLabel) : (placeholder ?? source.placeholder)}
       searchLabel={source.searchLabel}
       sheetTitle={label}
-      emptyText={source.emptyText}
+      emptyText={textFor(source.emptyText, search)}
       emptyAction={emptyAction}
       countText={source.countText}
+      footer={source.footer?.(search, records.length)}
+      initialSearch={initialSearch}
       clearLabel={isFilter ? undefined : clearLabel}
       disabled={disabled}
       className={className}

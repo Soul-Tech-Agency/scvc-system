@@ -6,12 +6,23 @@ function matchesWidth(query: string, width: number): boolean {
   );
 }
 
+let coarsePointer = false;
+
+export function setCoarsePointer(value: boolean): void {
+  coarsePointer = value;
+}
+
+function matchesQuery(query: string): boolean {
+  if (/\(pointer:\s*coarse\)/.test(query)) return coarsePointer;
+  return matchesWidth(query, window.innerWidth);
+}
+
 export function installMatchMedia(): void {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
     writable: true,
     value: (query: string): MediaQueryList => ({
-      matches: matchesWidth(query, window.innerWidth),
+      matches: matchesQuery(query),
       media: query,
       onchange: null,
       addEventListener: () => undefined,

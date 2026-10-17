@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import type { ReactNode, Ref } from "react";
+import { useEffect, useRef, type ReactNode, type Ref } from "react";
 
 import { NoPermissionText, type PickerOption } from "@/components/shared/record-combobox";
 import { Button } from "@/components/ui/button";
@@ -37,6 +37,25 @@ const ALL_VALUE = "__todas__";
 const RETRY_VALUE = "__tentar-de-novo__";
 const SKELETON_OPTIONS = 3;
 
+export const HARVEST_SEASON_LABELS: Readonly<Record<string, string>> = {
+  first: "1ª safra",
+  second: "2ª safra",
+  third: "3ª safra",
+};
+
+export function harvestSeasonLabel(harvest: object): string | null {
+  if (!("season" in harvest) || typeof harvest.season !== "string") return null;
+  return Object.hasOwn(HARVEST_SEASON_LABELS, harvest.season)
+    ? HARVEST_SEASON_LABELS[harvest.season]
+    : null;
+}
+
+export function harvestOptionLine(harvest: Harvest): string {
+  const period = formatCalendarPeriod(harvest.starts_on, harvest.ends_on);
+  const season = harvestSeasonLabel(harvest);
+  return season ? `${period} · ${season}` : period;
+}
+
 export type HarvestSelectProps = {
   id?: string;
   value: string | null;
@@ -49,6 +68,8 @@ export type HarvestSelectProps = {
   leadingOptions?: readonly PickerOption[];
   trailingOptions?: readonly PickerOption[];
   optionNote?: (value: string) => ReactNode;
+  required?: boolean;
+  pickDefault?: (harvests: readonly Harvest[]) => Harvest | undefined;
   placeholder?: string;
   clearLabel?: string;
   companyId?: string;
@@ -94,6 +115,8 @@ export function HarvestSelect({
   leadingOptions = [],
   trailingOptions = [],
   optionNote,
+  required = false,
+  pickDefault,
   placeholder = HARVEST_PLACEHOLDER,
   clearLabel,
   companyId,
@@ -113,13 +136,23 @@ export function HarvestSelect({
   const listed = value ? harvests.find((harvest) => harvest.id === value) : undefined;
   const detail = useQuery({
     ...harvestQueryOptions(value ?? "", scope),
-    enabled: canRead && value !== null && specialLabel === null && !listed && !list.isPending,
+    enabled:
+      canRead && !required && value !== null && specialLabel === null && !listed && !list.isPending,
   });
+  const fallback =
+    required && list.isSuccess && !listed ? (pickDefault?.(harvests) ?? harvests[0]) : undefined;
+  const picked = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!fallback || picked.current === fallback.id) return;
+    picked.current = fallback.id;
+    onChange(fallback.id, fallback);
+  }, [fallback, onChange]);
 
   if (!canRead) return <NoPermissionText id={id} text={HARVESTS_NO_PERMISSION} />;
 
   const isFilter = variant === "filter";
-  const hasAll = isFilter || Boolean(allOptionLabel);
+  const hasAll = !required && (isFilter || Boolean(allOptionLabel));
   const name = value === null ? null : (specialLabel ?? listed?.name ?? detail.data?.name ?? null);
   const loadingName = value !== null && name === null && (list.isPending || detail.isPending);
   const shown = isFilter ? `${label ?? ""}: ${name ?? (value === null ? allLabel : "")}` : name;
@@ -218,10 +251,7 @@ export function HarvestSelect({
                 <SelectItem key={harvest.id} value={harvest.id} textValue={harvest.name}>
                   <OptionContent
                     label={harvest.name}
-                    details={[
-                      formatCalendarPeriod(harvest.starts_on, harvest.ends_on),
-                      optionNote?.(harvest.id),
-                    ]}
+                    details={[harvestOptionLine(harvest), optionNote?.(harvest.id)]}
                   />
                 </SelectItem>
               ))

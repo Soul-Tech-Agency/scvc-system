@@ -73,6 +73,10 @@ export type AsyncComboboxProps = {
   countText: (count: number) => string;
   footer?: ReactNode;
   clearLabel?: string;
+  initialSearch?: string;
+  isSelected?: (value: string) => boolean;
+  closeOnSelect?: boolean;
+  doneLabel?: string;
   disabled?: boolean;
   className?: string;
   ref?: Ref<HTMLButtonElement>;
@@ -109,6 +113,10 @@ export function AsyncCombobox({
   countText,
   footer,
   clearLabel,
+  initialSearch,
+  isSelected,
+  closeOnSelect = true,
+  doneLabel,
   disabled,
   className,
   ref,
@@ -140,6 +148,11 @@ export function AsyncCombobox({
 
   const changeOpen = (next: boolean) => {
     if (next) setTitle(sheetTitle ?? fieldLabel(trigger.current) ?? placeholder);
+    if (next && initialSearch && search === "") {
+      debounced.cancel();
+      setSearch(initialSearch);
+      deliver(initialSearch);
+    }
     setOpen(next);
     onOpenChange?.(next);
     if (!next) {
@@ -154,8 +167,10 @@ export function AsyncCombobox({
 
   const choose = (option: ComboboxOption) => {
     onChange(option);
-    changeOpen(false);
+    if (closeOnSelect) changeOpen(false);
   };
+  const checked = (option: ComboboxOption) =>
+    isSelected ? isSelected(option.value) : option.value === value;
 
   const query = normalizeSearch(search);
   const waiting = search !== delivered;
@@ -207,7 +222,8 @@ export function AsyncCombobox({
       key={option.value}
       value={option.value}
       disabled={option.disabled}
-      data-checked={option.value === value}
+      data-checked={checked(option)}
+      aria-checked={isSelected ? checked(option) : undefined}
       onSelect={() => choose(option)}
       className="items-start"
     >
@@ -223,7 +239,7 @@ export function AsyncCombobox({
   const content = (
     <Command label={searchLabel} shouldFilter={false} className="rounded-none bg-transparent p-0">
       <CommandInput value={search} onValueChange={changeSearch} />
-      <CommandList aria-busy={loading || undefined}>
+      <CommandList aria-busy={loading || undefined} aria-multiselectable={isSelected ? true : undefined}>
         {leadingOptions.length > 0 ? (
           <CommandGroup>{leadingOptions.map(optionItem)}</CommandGroup>
         ) : null}
@@ -293,7 +309,14 @@ export function AsyncCombobox({
               <SheetTitle>{title}</SheetTitle>
               <SheetDescription className="sr-only">{COMBOBOX_SHEET_DESCRIPTION}</SheetDescription>
             </SheetHeader>
-            <div className="px-4 pb-4">{content}</div>
+            <div className="px-4 pb-4">
+              {content}
+              {doneLabel ? (
+                <Button type="button" className="mt-3 h-11 w-full" onClick={() => changeOpen(false)}>
+                  {doneLabel}
+                </Button>
+              ) : null}
+            </div>
           </SheetContent>
         </Sheet>
         {clear}
@@ -306,6 +329,7 @@ export function AsyncCombobox({
       <Popover open={open} onOpenChange={changeOpen}>
         <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
         <PopoverContent
+          aria-label={title}
           align="start"
           className="w-(--radix-popover-trigger-width) min-w-72 p-1"
         >

@@ -75,7 +75,7 @@ export function TooLargeValue({
           <PopoverTrigger className={cn(TRIGGER_CLASSES, "min-h-11")}>
             {TOO_LARGE_VALUE_TEXT}
           </PopoverTrigger>
-          <PopoverContent className="max-w-xs text-sm">
+          <PopoverContent aria-label={TOO_LARGE_VALUE_TEXT} className="max-w-xs text-sm">
             {explanation}
           </PopoverContent>
         </Popover>

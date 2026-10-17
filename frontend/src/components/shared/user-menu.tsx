@@ -14,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { maskPhone } from "@/lib/masks";
 import { COMPANY_EXPORTS_PATH, PROFILE_PATH, SESSIONS_PATH } from "@/lib/routes";
 
 const ITEM_CLASSES = "max-md:min-h-11";
@@ -31,17 +32,25 @@ export function firstNameOf(name: string): string {
   return name.trim().split(/\s+/)[0] ?? "";
 }
 
+export function accountContactOf(email: string | null, phone: string | null | undefined): string {
+  if (email) return email;
+  return phone ? maskPhone(phone) : "";
+}
+
 export function UserMenu({
   name,
   email,
+  phone,
   onSignOut,
   showExports = false,
 }: {
   name: string;
-  email: string;
+  email: string | null;
+  phone?: string | null;
   onSignOut: () => void;
   showExports?: boolean;
 }) {
+  const contact = accountContactOf(email, phone);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -58,7 +67,7 @@ export function UserMenu({
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuLabel className="flex flex-col gap-0.5 text-sm font-normal">
           <span className="truncate font-medium text-foreground">{name}</span>
-          <span className="truncate text-muted-foreground">{email}</span>
+          {contact ? <span className="truncate text-muted-foreground">{contact}</span> : null}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>

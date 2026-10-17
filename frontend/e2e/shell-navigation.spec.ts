@@ -84,6 +84,8 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Lançamentos",
       "Compras de insumos",
       "Fretes",
+      "Impostos retidos",
+      "Comissões",
       "Categorias",
       "Resumo por categoria",
       "Configurações",
@@ -108,7 +110,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Companhia",
       "Auditoria",
     ]);
-    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Lousa", "Compras de grão", "Vendas", "Retiradas"]);
+    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Lousa", "Compras", "Vendas", "Retiradas", "Padrões de classificação"]);
   });
 
   test("tells a farm that the weighing pages are not available, by the address too, and leads it home", async ({

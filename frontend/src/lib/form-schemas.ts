@@ -9,6 +9,7 @@ import {
   normalizeNcm,
 } from "@/lib/fiscal-formats";
 import { MONEY_TOO_LARGE_MESSAGE } from "@/lib/money";
+import { MONTH_MESSAGES, isYearMonth } from "@/lib/month";
 import {
   PERCENT_MESSAGES,
   isRateInRange,
@@ -24,6 +25,7 @@ import {
   toApiContact,
   toApiPhone,
 } from "@/lib/masks";
+import { AREA_MESSAGES, DECIMAL_QUANTITY_MESSAGES } from "@/lib/units";
 import {
   checkDocument,
   checkPhone,
@@ -497,4 +499,99 @@ export function fileSchema({ requiredMessage }: { requiredMessage: string }) {
 
 export function optionalFileSchema() {
   return fileFieldSchema(true, "").pipe(z.instanceof(File).nullable());
+}
+
+function monthProblem(value: string): string | null {
+  return isYearMonth(value) ? null : MONTH_MESSAGES.invalid;
+}
+
+export function monthSchema({ requiredMessage = MONTH_MESSAGES.required }: TextOptions = {}) {
+  return textSchema(false, requiredMessage, trimmed, monthProblem).pipe(z.string());
+}
+
+export function optionalMonthSchema({ requiredMessage = MONTH_MESSAGES.required }: TextOptions = {}) {
+  return textSchema(true, requiredMessage, trimmed, monthProblem).pipe(z.string().nullable());
+}
+
+export function areaSchema(options: NumberOptions = {}) {
+  return numberSchema(isNumberFieldValue, AREA_MESSAGES, false, options).pipe(z.number());
+}
+
+export function optionalAreaSchema(options: NumberOptions = {}) {
+  return numberSchema(isNumberFieldValue, AREA_MESSAGES, true, options).pipe(z.number().nullable());
+}
+
+export type DecimalFieldValue = string | null | InvalidNumber;
+
+export function isDecimalFieldValue(value: unknown): value is DecimalFieldValue {
+  return value === null || typeof value === "string" || isInvalidNumber(value);
+}
+
+function decimalFieldSchema(optional: boolean, requiredMessage: string) {
+  return z
+    .custom<DecimalFieldValue>(isDecimalFieldValue, { error: requiredMessage })
+    .transform((value: DecimalFieldValue, context) => {
+      if (isInvalidNumber(value)) {
+        context.addIssue({ code: "custom", message: value.invalid, input: value });
+        return z.NEVER;
+      }
+      if (value === null || value === "") {
+        if (optional) return null;
+        context.addIssue({ code: "custom", message: requiredMessage, input: value });
+        return z.NEVER;
+      }
+      return value;
+    });
+}
+
+export function decimalSchema({ requiredMessage }: { requiredMessage: string }) {
+  return decimalFieldSchema(false, requiredMessage).pipe(z.string());
+}
+
+export function optionalDecimalSchema() {
+  return decimalFieldSchema(true, "").pipe(z.string().nullable());
+}
+
+export type DecimalQuantityValue = {
+  quantity: DecimalFieldValue;
+  unit: string | null;
+};
+
+export function isDecimalQuantityValue(value: unknown): value is DecimalQuantityValue {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "quantity" in value &&
+    "unit" in value &&
+    isDecimalFieldValue(value.quantity) &&
+    (value.unit === null || typeof value.unit === "string")
+  );
+}
+
+export function decimalQuantitySchema() {
+  return z
+    .custom<DecimalQuantityValue>(isDecimalQuantityValue, {
+      error: DECIMAL_QUANTITY_MESSAGES.required,
+    })
+    .transform((value: DecimalQuantityValue, context) => {
+      const { quantity, unit } = value;
+      if (isInvalidNumber(quantity)) {
+        context.addIssue({ code: "custom", message: quantity.invalid, input: value, path: ["quantity"] });
+        return z.NEVER;
+      }
+      if (quantity === null || quantity === "" || !/[1-9]/.test(quantity)) {
+        context.addIssue({
+          code: "custom",
+          message: DECIMAL_QUANTITY_MESSAGES.required,
+          input: value,
+          path: ["quantity"],
+        });
+        return z.NEVER;
+      }
+      if (unit === null || unit === "") {
+        context.addIssue({ code: "custom", message: DECIMAL_QUANTITY_MESSAGES.unit, input: value, path: ["unit"] });
+        return z.NEVER;
+      }
+      return { quantity, unit };
+    });
 }

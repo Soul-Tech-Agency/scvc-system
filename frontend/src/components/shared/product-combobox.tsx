@@ -28,8 +28,12 @@ export type ProductOptionState = {
   note?: string;
 };
 
+export const EXCLUDING_PAGE_SIZE = 100;
+
 export type ProductComboboxProps = RecordPickerProps<Product> & {
   category?: string;
+  only?: string;
+  excludeCategories?: readonly string[];
   subcategory?: string;
   unit?: string;
   optionState?: (product: Product) => ProductOptionState | undefined;
@@ -46,7 +50,9 @@ export function productSummary(product: Pick<Product, "category" | "subcategory"
 }
 
 export function ProductCombobox({
-  category,
+  category: categoryProp,
+  only,
+  excludeCategories,
   subcategory,
   unit,
   optionState,
@@ -54,8 +60,10 @@ export function ProductCombobox({
   ...props
 }: ProductComboboxProps) {
   const scope = { companyId };
+  const category = categoryProp ?? only;
+  const excluding = (excludeCategories?.length ?? 0) > 0;
   const params = (search: string) => ({
-    per_page: PICKER_PAGE_SIZE,
+    per_page: excluding ? EXCLUDING_PAGE_SIZE : PICKER_PAGE_SIZE,
     ...(search ? { search } : {}),
     ...(category ? { category } : {}),
     ...(subcategory ? { subcategory } : {}),
@@ -74,7 +82,13 @@ export function ProductCombobox({
     fetchList: (search, signal) => fetchProducts(params(search), { ...scope, signal }),
     detailKey: (id) => productKeys.detail(id, scope),
     fetchDetail: (id, signal) => fetchProduct(id, { ...scope, signal }),
-    include: unit ? (product) => product.unit === unit : undefined,
+    include:
+      unit || excluding
+        ? (product) =>
+            (!unit || product.unit === unit) &&
+            !(excludeCategories ?? []).includes(product.category)
+        : undefined,
+    maxOptions: excluding ? PICKER_PAGE_SIZE : undefined,
     recordId: (product) => product.id,
     toOption: (product) => {
       const state = optionState?.(product);

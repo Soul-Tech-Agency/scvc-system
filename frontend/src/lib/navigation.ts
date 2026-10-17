@@ -2,9 +2,11 @@ import {
   Activity,
   ArrowLeftRight,
   BadgeDollarSign,
+  BadgePercent,
   BookText,
   Boxes,
   Building2,
+  ClipboardCheck,
   ChartColumn,
   Coins,
   FileSignature,
@@ -41,18 +43,26 @@ export type CompanyKind = "farm" | "grain_merchant";
 
 const EVERY_KIND: readonly CompanyKind[] = ["farm", "grain_merchant"];
 export const WEIGHING_KINDS: readonly CompanyKind[] = ["grain_merchant"];
+export const DRYING_KINDS: readonly CompanyKind[] = ["grain_merchant"];
+export const FARMING_KINDS: readonly CompanyKind[] = ["farm"];
 
 export const OWNER_ONLY = "owner";
+export const EMPLOYEE_ONLY = "employee";
 
 export const NAV_GROUPS = [
-  { id: "weighing", label: "Balança" },
-  { id: "inventory", label: "Estoque" },
-  { id: "commercial", label: "Comercial" },
-  { id: "finance", label: "Financeiro" },
-  { id: "fiscal", label: "Fiscal" },
-  { id: "registry", label: "Cadastros" },
-  { id: "company", label: "Companhia" },
-  { id: "audit", label: "Auditoria" },
+  { id: "my_work", label: "Meu trabalho", kinds: EVERY_KIND },
+  { id: "farming", label: "Lavoura", kinds: FARMING_KINDS },
+  { id: "weighing", label: "Balança", kinds: WEIGHING_KINDS },
+  { id: "drying", label: "Secagem", kinds: DRYING_KINDS },
+  { id: "inventory", label: "Estoque", kinds: EVERY_KIND },
+  { id: "commercial", label: "Comercial", kinds: EVERY_KIND },
+  { id: "finance", label: "Financeiro", kinds: EVERY_KIND },
+  { id: "fiscal", label: "Fiscal", kinds: EVERY_KIND },
+  { id: "tasks", label: "Tarefas", kinds: EVERY_KIND },
+  { id: "team", label: "Equipe", kinds: EVERY_KIND },
+  { id: "registry", label: "Cadastros", kinds: EVERY_KIND },
+  { id: "company", label: "Companhia", kinds: EVERY_KIND },
+  { id: "audit", label: "Auditoria", kinds: EVERY_KIND },
 ] as const;
 
 export type NavGroupId = (typeof NAV_GROUPS)[number]["id"];
@@ -64,12 +74,17 @@ export type NavItem = {
   icon: LucideIcon;
   kinds: readonly CompanyKind[];
   requires?: string | readonly string[];
+  alsoActiveFor?: readonly string[];
 };
 
 export type NavSection = {
   id: NavGroupId;
   label: string;
   items: NavItem[];
+};
+
+export type NavOptions = {
+  isEmployee?: boolean;
 };
 
 export const NAV_ITEMS: readonly NavItem[] = [
@@ -147,11 +162,11 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     group: "commercial",
-    label: "Compras de grão",
+    label: "Compras",
     href: "/comercial/compras",
     icon: ShoppingCart,
     kinds: EVERY_KIND,
-    requires: "purchase:read",
+    requires: ["purchase:read", "purchase_request:read"],
   },
   {
     group: "commercial",
@@ -168,6 +183,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: PackageOpen,
     kinds: EVERY_KIND,
     requires: "withdrawal:read",
+  },
+  {
+    group: "commercial",
+    label: "Padrões de classificação",
+    href: "/comercial/padroes-de-classificacao",
+    icon: ClipboardCheck,
+    kinds: EVERY_KIND,
+    requires: "quality_standard:read",
   },
   {
     group: "finance",
@@ -224,6 +247,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Percent,
     kinds: EVERY_KIND,
     requires: ["purchase:read", "withholding_tax:read"],
+  },
+  {
+    group: "finance",
+    label: "Comissões",
+    href: "/financeiro/comissoes",
+    icon: BadgePercent,
+    kinds: EVERY_KIND,
+    requires: "commission:read",
   },
   {
     group: "finance",
@@ -338,14 +369,25 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
 ];
 
+function groupKinds(group: NavGroupId): readonly CompanyKind[] {
+  return NAV_GROUPS.find((each) => each.id === group)?.kinds ?? EVERY_KIND;
+}
+
+export function navItemKinds(item: NavItem): CompanyKind[] {
+  const served = groupKinds(item.group);
+  return item.kinds.filter((kind) => served.includes(kind));
+}
+
 export function isNavItemVisible(
   item: NavItem,
   kind: CompanyKind,
   membership: Membership,
+  { isEmployee = false }: NavOptions = {},
 ): boolean {
-  if (!item.kinds.includes(kind)) return false;
+  if (!navItemKinds(item).includes(kind)) return false;
   if (!item.requires) return true;
   if (item.requires === OWNER_ONLY) return membership.role === "owner";
+  if (item.requires === EMPLOYEE_ONLY) return isEmployee;
   const anyOf = typeof item.requires === "string" ? [item.requires] : item.requires;
   return anyOf.some((permission) => hasPermission(membership, permission));
 }
@@ -354,27 +396,70 @@ export function visibleNavigation(
   kind: CompanyKind,
   membership: Membership,
   items: readonly NavItem[] = NAV_ITEMS,
+  options: NavOptions = {},
 ): NavSection[] {
   return NAV_GROUPS.map((group) => ({
     id: group.id,
     label: group.label,
     items: items.filter(
-      (item) =>
-        item.group === group.id && isNavItemVisible(item, kind, membership),
+      (item) => item.group === group.id && isNavItemVisible(item, kind, membership, options),
     ),
   })).filter((section) => section.items.length > 0);
+}
+
+export function needsEmployeeLink(items: readonly NavItem[] = NAV_ITEMS): boolean {
+  return items.some((item) => item.requires === EMPLOYEE_ONLY);
+}
+
+function isEveryMemberEntry(item: NavItem): boolean {
+  return item.requires === undefined;
 }
 
 export function homeHref(
   kind: CompanyKind,
   membership: Membership,
   items: readonly NavItem[] = NAV_ITEMS,
+  options: NavOptions = {},
 ): string | null {
-  const [first] = visibleNavigation(kind, membership, items);
-  return first?.items[0]?.href ?? null;
+  const visible = visibleNavigation(kind, membership, items, options).flatMap(
+    (section) => section.items,
+  );
+  const ownWork = visible.filter((item) => item.group === "my_work");
+  const work = visible.filter((item) => item.group !== "my_work" && !isEveryMemberEntry(item));
+  if (options.isEmployee && work.length === 0 && ownWork.length > 0) return ownWork[0].href;
+  if (work.length > 0) return work[0].href;
+  return visible.find(isEveryMemberEntry)?.href ?? ownWork[0]?.href ?? null;
 }
 
 export function isActiveHref(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+function matchLength(pathname: string, item: NavItem): number {
+  return [item.href, ...(item.alsoActiveFor ?? [])].reduce(
+    (longest, prefix) =>
+      isActiveHref(pathname, prefix) && prefix.length > longest ? prefix.length : longest,
+    0,
+  );
+}
+
+export function activeNavHref(pathname: string, items: readonly NavItem[]): string | null {
+  let active: NavItem | null = null;
+  let longest = 0;
+  for (const item of items) {
+    const length = matchLength(pathname, item);
+    if (length > longest) {
+      active = item;
+      longest = length;
+    }
+  }
+  return active?.href ?? null;
+}
+
+export function kindsForHref(
+  href: string,
+  items: readonly NavItem[] = NAV_ITEMS,
+): CompanyKind[] | null {
+  const item = items.find((each) => each.href === href);
+  return item ? navItemKinds(item) : null;
+}

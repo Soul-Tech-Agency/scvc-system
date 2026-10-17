@@ -54,6 +54,8 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   category: "Categorias",
   finance_report: "Relatórios financeiros",
   withholding_tax: "Impostos retidos",
+  commission: "Comissões dos corretores",
+  quality_standard: "Padrões de classificação",
   invoice: "Notas fiscais",
   tax_rule: "Regras fiscais",
   tax_profile: "Perfis fiscais de cliente",
@@ -72,7 +74,17 @@ const ACTION_LABEL_OVERRIDES: Readonly<
   Record<string, Partial<Record<PermissionAction, string>>>
 > = {
   integration_key: { delete: "Revogar" },
+  employee_payment: { delete: "Cancelar" },
 };
+
+export const RESOURCE_HINTS: Readonly<Record<string, string>> = {};
+
+export function resourceHint(
+  resource: string,
+  hints: Readonly<Record<string, string>> = RESOURCE_HINTS,
+): string | null {
+  return Object.hasOwn(hints, resource) ? hints[resource] : null;
+}
 
 export function resourceLabel(resource: string): string {
   return RESOURCE_LABELS[resource] ?? resource;
@@ -123,7 +135,12 @@ export type AppModule =
   | "inventory"
   | "weighing"
   | "finance"
-  | "fiscal";
+  | "fiscal"
+  | "tasks"
+  | "staff"
+  | "procurement"
+  | "farming"
+  | "drying";
 
 export const MODULE_KINDS: Readonly<Record<AppModule, readonly CompanyKind[]>> = {
   party: ["farm", "grain_merchant"],
@@ -133,6 +150,11 @@ export const MODULE_KINDS: Readonly<Record<AppModule, readonly CompanyKind[]>> =
   weighing: ["grain_merchant"],
   finance: ["farm", "grain_merchant"],
   fiscal: ["farm", "grain_merchant"],
+  tasks: ["farm", "grain_merchant"],
+  staff: ["farm", "grain_merchant"],
+  procurement: ["farm", "grain_merchant"],
+  farming: ["farm"],
+  drying: ["grain_merchant"],
 };
 
 export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
@@ -168,6 +190,8 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   category: "finance",
   finance_report: "finance",
   withholding_tax: "finance",
+  commission: "finance",
+  quality_standard: "finance",
   invoice: "fiscal",
   tax_rule: "fiscal",
   tax_profile: "fiscal",
@@ -175,9 +199,16 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   product_tax: "fiscal",
 };
 
-export function servesKind(resource: string, kind: CompanyKind): boolean {
+export const RESOURCE_KINDS: Readonly<Record<string, readonly CompanyKind[]>> = {};
+
+export function servesKind(
+  resource: string,
+  kind: CompanyKind,
+  resourceKinds: Readonly<Record<string, readonly CompanyKind[]>> = RESOURCE_KINDS,
+): boolean {
   const owner = RESOURCE_MODULES[resource];
-  return owner === undefined || MODULE_KINDS[owner].includes(kind);
+  if (owner !== undefined && !MODULE_KINDS[owner].includes(kind)) return false;
+  return !Object.hasOwn(resourceKinds, resource) || resourceKinds[resource].includes(kind);
 }
 
 export function permissionsForKind(

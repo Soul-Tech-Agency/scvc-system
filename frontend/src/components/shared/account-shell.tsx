@@ -233,6 +233,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
     <UserMenu
       name={me.data.name}
       email={me.data.email}
+      phone={me.data.phone}
       showExports={showExports}
       onSignOut={() => logout.mutate()}
     />

@@ -5,6 +5,7 @@ import { CalendarDays } from "lucide-react";
 import { ptBR } from "react-day-picker/locale";
 import { useState, type ComponentProps } from "react";
 
+import { OPTIONAL_MARK } from "@/components/shared/form-field";
 import { Calendar } from "@/components/ui/calendar";
 import {
   InputGroup,
@@ -38,6 +39,12 @@ export type DateInputProps = Omit<
   calendarLabel?: string;
 };
 
+function fieldName(input: HTMLInputElement | null): string | null {
+  const text = input?.labels?.[0]?.textContent?.trim() ?? "";
+  const label = text.endsWith(OPTIONAL_MARK) ? text.slice(0, -OPTIONAL_MARK.length).trim() : text;
+  return label || input?.getAttribute("aria-label") || null;
+}
+
 function toLocalDate(date: string): Date {
   const [year, month, day] = date.split("-").map(Number);
   return new Date(year, month - 1, day);
@@ -62,6 +69,7 @@ export function DateInput({
   const [open, setOpen] = useState(false);
   const [hint, setHint] = useState(false);
   const [today, setToday] = useState<Date | null>(null);
+  const [name, setName] = useState(calendarLabel);
   const selected = isCalendarDate(value) ? toLocalDate(value) : undefined;
 
   const changeText = (text: string) => {
@@ -70,7 +78,10 @@ export function DateInput({
   };
 
   const changeOpen = (next: boolean) => {
-    if (next) setToday(toLocalDate(todayInBrasilia()));
+    if (next) {
+      setToday(toLocalDate(todayInBrasilia()));
+      setName(fieldName(input.current) ?? calendarLabel);
+    }
     setHint(false);
     setOpen(next);
   };
@@ -120,6 +131,7 @@ export function DateInput({
             <PopoverTrigger asChild>{calendarButton}</PopoverTrigger>
           )}
           <PopoverContent
+            aria-label={name}
             align="end"
             className="w-auto p-0"
             onOpenAutoFocus={(event) => event.preventDefault()}

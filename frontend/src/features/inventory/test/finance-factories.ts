@@ -14,6 +14,7 @@ export const TITLE_ID = "01960000-0000-7000-8000-000000000301";
 const noContract: ContractSummaryData = {
   contract_id: null,
   contract_kind: null,
+  contract_number: null,
   contract_partner_name: null,
   contract_payment_modality: null,
   contract_premium: null,
@@ -40,6 +41,7 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
   return {
     ...noContract,
     ...aTitleSummary(),
+    commission: null,
     id: "01960000-0000-7000-8000-000000000201",
     created_at: "2026-10-14T17:32:00Z",
     harvest_id: "01960000-0000-7000-8000-0000000000d1",
@@ -103,6 +105,7 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
   return {
     ...noContract,
     ...aTitleSummary({ title_description: "Venda de Soja" }),
+    commission: null,
     id: "01960000-0000-7000-8000-000000000401",
     buyer_id: "pj",
     buyer_name: "João da Silva",

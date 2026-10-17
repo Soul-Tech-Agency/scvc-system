@@ -260,6 +260,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/commissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_commission_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/commissions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_commission_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/companies": {
         parameters: {
             query?: never;
@@ -430,6 +462,22 @@ export interface paths {
         get: operations["finance_contract_list"];
         put?: never;
         post: operations["finance_contract_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contracts/next-number": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_contract_next_number"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1396,6 +1444,38 @@ export interface paths {
         patch: operations["finance_purchase_update"];
         trace?: never;
     };
+    "/quality-standards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_quality_standard_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/quality-standards/{product_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_quality_standard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["finance_quality_standard_update"];
+        trace?: never;
+    };
     "/request-records": {
         parameters: {
             query?: never;
@@ -2008,6 +2088,16 @@ export interface components {
             data: components["schemas"]["BoardPriceData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        BrokerageBody: {
+            /** Format: uuid */
+            broker_id?: string | null;
+            /**
+             * Format: date
+             * @example 2026-06-30
+             */
+            due_on?: string | null;
+            rate?: components["schemas"]["RateBody"] | null;
+        };
         CancelInvoiceBody: {
             /** @example Venda desfeita a pedido do comprador */
             reason: string;
@@ -2109,6 +2199,89 @@ export interface components {
         CodeRequestedData: {
             /** @example accepted */
             status: string;
+        };
+        CommissionBody: {
+            data: components["schemas"]["CommissionData"];
+        };
+        CommissionData: {
+            /** Format: uuid */
+            broker_id: string;
+            /** @example Vinicius */
+            broker_name: string | null;
+            /** Format: uuid */
+            brokerage_id: string;
+            /** Format: uuid */
+            contract_id: string;
+            /** @example sale */
+            contract_kind: string | null;
+            /** @example 004/2026 */
+            contract_number: string | null;
+            /** @example Cerealista Boa Safra */
+            contract_partner_name: string | null;
+            /**
+             * Format: date
+             * @example 2026-06-30
+             */
+            due_on: string | null;
+            /** Format: date */
+            earned_on: string;
+            /** @example Soja 2025/26 */
+            harvest_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @example sale */
+            origin: string;
+            /** Format: uuid */
+            origin_id: string | null;
+            /** @example Soja */
+            product_name: string | null;
+            rate: components["schemas"]["RateData"];
+            /** @example earned */
+            status: string;
+            /** Format: uuid */
+            title_id: string | null;
+            /** @example open */
+            title_status: string | null;
+            /**
+             * Format: int64
+             * @example 5000
+             */
+            value: number | null;
+        };
+        CommissionListBody: {
+            data: components["schemas"]["CommissionData"][];
+            meta: components["schemas"]["CommissionListMeta"];
+        };
+        CommissionListMeta: {
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            per_page: number;
+            /** Format: int64 */
+            total: number;
+            totals: components["schemas"]["CommissionTotalsData"];
+        };
+        CommissionTotalsData: {
+            /**
+             * Format: int64
+             * @example 9575
+             */
+            earned: number;
+            /**
+             * Format: int64
+             * @example 4575
+             */
+            open: number;
+            /**
+             * Format: int64
+             * @example 5000
+             */
+            settled: number;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            without_due_date: number;
         };
         CompanyBody: {
             data: components["schemas"]["CompanyData"];
@@ -2234,11 +2407,46 @@ export interface components {
         ContractBody: {
             data: components["schemas"]["ContractData"];
         };
+        ContractBrokerageData: {
+            /** Format: uuid */
+            broker_id: string;
+            /** @example Vinicius */
+            broker_name: string | null;
+            /**
+             * Format: int64
+             * @example 9575
+             */
+            commissions_total: number | null;
+            /**
+             * Format: date
+             * @example 2026-06-30
+             */
+            due_on: string | null;
+            /** Format: uuid */
+            id: string;
+            rate: components["schemas"]["RateData"];
+            /**
+             * Format: int64
+             * @example 9575
+             */
+            title_amount: number | null;
+            title_has_settlements: boolean | null;
+            /** Format: uuid */
+            title_id: string | null;
+            /** @example open */
+            title_status: string | null;
+        };
         ContractData: {
             /** Format: int64 */
             average_linked_price: number | null;
+            brokerage: components["schemas"]["ContractBrokerageData"] | null;
             /** Format: date-time */
             closed_at: string | null;
+            /**
+             * Format: int64
+             * @example 10
+             */
+            commission_per_sack: number | null;
             /** Format: int64 */
             covered: number;
             /** Format: date-time */
@@ -2263,12 +2471,24 @@ export interface components {
             id: string;
             /** @example purchase */
             kind: string;
+            /**
+             * Format: int64
+             * @example 490
+             */
+            margin_after_commission_per_sack: number | null;
+            /**
+             * Format: int64
+             * @example 245000
+             */
+            margin_after_commission_total: number | null;
             margin_partial: boolean;
             /** Format: int64 */
             margin_per_sack: number | null;
             /** Format: int64 */
             margin_total: number | null;
             notes: string | null;
+            /** @example 004/2026 */
+            number: string | null;
             /** Format: uuid */
             partner_id: string;
             /** @example João da Silva */
@@ -2289,6 +2509,7 @@ export interface components {
             product_id: string;
             /** @example Soja */
             product_name: string | null;
+            quality_items: components["schemas"]["QualityItemData"][];
             /** Format: int64 */
             quantity: number;
             /** @example open */
@@ -2331,6 +2552,13 @@ export interface components {
             data: components["schemas"]["ContractData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        ContractNumberBody: {
+            data: components["schemas"]["ContractNumberData"];
+        };
+        ContractNumberData: {
+            /** @example 005/2026 */
+            number: string;
+        };
         ContractPriceBody: {
             /** Format: uuid */
             board_price_id?: string | null;
@@ -2342,6 +2570,8 @@ export interface components {
             contract_id: string | null;
             /** @example purchase */
             contract_kind: string | null;
+            /** @example 004/2026 */
+            contract_number: string | null;
             contract_partner_name: string | null;
             /** @example on_fixation */
             contract_payment_modality: string | null;
@@ -2353,6 +2583,17 @@ export interface components {
             contract_pricing: string | null;
             /** Format: int64 */
             contract_quantity: number | null;
+        };
+        DeliveryCommissionData: {
+            /** Format: uuid */
+            id: string;
+            /** @example earned */
+            status: string;
+            /**
+             * Format: int64
+             * @example 5000
+             */
+            value: number | null;
         };
         /** @enum {string} */
         DirectionData: "inbound" | "outbound";
@@ -2768,6 +3009,8 @@ export interface components {
             effective_price: number | null;
             /** Format: uuid */
             id: string;
+            /** @example 004/2026 */
+            number: string | null;
             /** Format: uuid */
             partner_id: string;
             partner_name: string | null;
@@ -3282,6 +3525,7 @@ export interface components {
             data: components["schemas"]["PurchaseData"];
         };
         PurchaseData: components["schemas"]["ContractSummaryData"] & components["schemas"]["TitleSummaryData"] & {
+            commission: components["schemas"]["DeliveryCommissionData"] | null;
             /** Format: date-time */
             created_at: string;
             /**
@@ -3362,6 +3606,66 @@ export interface components {
             /** Format: uuid */
             tax_id: string;
         };
+        QualityItemBody: {
+            limit: components["schemas"]["QualityLimitBody"];
+            /** @example Umidade */
+            name: string;
+        };
+        QualityItemData: {
+            limit: components["schemas"]["QualityLimitData"];
+            /** @example Umidade */
+            name: string;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            position: number;
+        };
+        QualityLimitBody: {
+            allowed?: boolean | null;
+            /** @example maximum */
+            kind: string;
+            text?: string | null;
+            /** @example percent */
+            unit?: string | null;
+            /** @example 14.00 */
+            value?: string | null;
+        };
+        QualityLimitData: {
+            allowed: boolean | null;
+            /** @example maximum */
+            kind: string;
+            text: string | null;
+            /** @example percent */
+            unit: string | null;
+            /** @example 14 */
+            value: string | null;
+        };
+        QualityStandardBody: {
+            data: components["schemas"]["QualityStandardData"];
+        };
+        QualityStandardData: {
+            items: components["schemas"]["QualityItemData"][];
+            /** Format: uuid */
+            product_id: string;
+            /** @example Soja */
+            product_name: string | null;
+        };
+        QualityStandardListBody: {
+            data: components["schemas"]["QualityStandardData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        RateBody: {
+            /** @example per_sack */
+            kind: string;
+            value?: components["schemas"]["RateValueData"] | null;
+        };
+        RateData: {
+            /** @example per_sack */
+            kind: string;
+            value: components["schemas"]["RateValueData"];
+        };
+        RateValueData: number | string;
         RegisterAccountBody: {
             bank?: components["schemas"]["BankBody"] | null;
             /** @example bank */
@@ -3407,6 +3711,7 @@ export interface components {
             name: string;
         };
         RegisterContractBody: {
+            brokerage?: components["schemas"]["BrokerageBody"] | null;
             /**
              * Format: date
              * @example 2026-02-01
@@ -3422,6 +3727,8 @@ export interface components {
             /** @example purchase */
             kind: string;
             notes?: string | null;
+            /** @example 004/2026 */
+            number?: string | null;
             /** Format: uuid */
             partner_id: string;
             /** Format: date */
@@ -3447,6 +3754,7 @@ export interface components {
             pricing: string;
             /** Format: uuid */
             product_id: string;
+            quality_items?: components["schemas"]["QualityItemBody"][] | null;
             /**
              * Format: int64
              * @example 30000000
@@ -3889,6 +4197,7 @@ export interface components {
             buyer_id: string | null;
             /** @example Cerealista Boa Safra */
             buyer_name: string | null;
+            commission: components["schemas"]["DeliveryCommissionData"] | null;
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
@@ -4534,6 +4843,7 @@ export interface components {
             name?: string | null;
         };
         UpdateContractBody: {
+            brokerage?: components["schemas"]["BrokerageBody"] | null;
             /** Format: date */
             delivery_from?: string | null;
             /** Format: date */
@@ -4541,6 +4851,8 @@ export interface components {
             /** Format: uuid */
             harvest_id?: string | null;
             notes?: string | null;
+            /** @example CT-7781 */
+            number?: string | null;
             /** Format: date */
             payment_due_on?: string | null;
             payment_modality?: string | null;
@@ -4551,6 +4863,7 @@ export interface components {
             /** Format: int64 */
             price_per_sack?: number | null;
             pricing?: string | null;
+            quality_items?: components["schemas"]["QualityItemBody"][] | null;
             /** Format: int64 */
             quantity?: number | null;
         };
@@ -4671,6 +4984,9 @@ export interface components {
             installments?: components["schemas"]["InstallmentBody"][] | null;
             spot_price?: components["schemas"]["SpotPriceBody"] | null;
             withholding_tax_ids?: string[] | null;
+        };
+        UpdateQualityStandardBody: {
+            items: components["schemas"]["QualityItemBody"][];
         };
         UpdateSaleBody: {
             /** Format: uuid */
@@ -6948,7 +7264,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's change records, newest first (`occurred_at`, then `id`). `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value */
+            /** @description The company's change records, newest first (`occurred_at`, then `id`). `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A record that needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`) has each of them, in `before` and `after`, as `"[restricted]"` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7020,7 +7336,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The change record */
+            /** @description The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `"[restricted]"` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7057,6 +7373,161 @@ export interface operations {
                 };
             };
             /** @description No such record in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_commission_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                broker_id?: string;
+                contract_id?: string;
+                brokerage_id?: string;
+                /** @example earned */
+                status?: string;
+                /** @example 2026-03-01 */
+                from?: string;
+                /** @example 2026-03-31 */
+                to?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The brokers' commissions, latest `earned_on` first, then `created_at` and `id`; `from` and `to` are dates on `earned_on`; `status` is `pending` (a percentage waiting for its delivery's price), `earned`, `canceled`, or `reverted` (its delivery was undone after the broker's payable was paid, kept for the user to settle by hand). Each one carries its contract, its broker, its delivery (`origin` and `origin_id`, `null` for the `fixed` amount), and its brokerage's `due_on` and payable (`title_id`, `title_status`), all three `null` while the brokerage has no date ("a pagar, sem data"). `meta.totals` sums the whole filtered set: `earned` (earned and reverted commissions), `without_due_date` (those of brokerages without a date), `open` and `settled` (those of brokerages with a date, the payable's payments counted against the oldest commissions first) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommissionListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `commission:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page, status, or period (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_commission_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The commission's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The commission, as `finance_commission_list` answers it. Commissions are never created, changed, or removed through the API: they follow the deliveries and the contract's brokerage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommissionBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `commission:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such commission in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8417,6 +8888,9 @@ export interface operations {
                 payment_modality?: string;
                 /** @example open */
                 status?: string;
+                /** @example 004/2026 */
+                number?: string;
+                broker_id?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -8427,7 +8901,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`. Each one comes with its figures (see `finance_contract_get`) */
+            /** @description The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker. Each one comes with its figures and its brokerage (see `finance_contract_get`) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8494,13 +8968,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description Without `number`, the contract gets the next number of its kind and year (`NNN/AAAA`, the year of the registration in Brasília time) when it is saved, so it may be a later one than `finance_contract_next_number` answered; with `number`, it keeps the typed one, trimmed. A sale contract without `quality_items` starts with a copy of its product's classification standard (none when the product has none); with them, it takes those (an empty list for none), in the shape of `finance_quality_standard_update`'s `items`. A purchase contract takes no `quality_items`. `brokerage` sets the broker (any partner of the company), his commission (`rate`: `per_sack` or `fixed` in cents, or `percentage` as a decimal string with up to 2 places), and the payment date agreed with him (`due_on`, optional); the company pays every commission */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterContractBody"];
             };
         };
         responses: {
-            /** @description The contract, open */
+            /** @description The contract, open, with its `number` and its `brokerage`; a `fixed` commission is earned at once and, with a `due_on`, becomes the broker's payable (`Comissão de corretagem: contrato de {compra|venda} de {produto} ({safra})`, in the category `Comissão de corretagem`) */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -8536,7 +9011,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The partner, the product, or the harvest doesn't exist in the company (`not_found`) */
+            /** @description The partner, the broker, the product, or the harvest doesn't exist in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8545,7 +9020,88 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on` */
+            /** @description Another contract of the same kind, not removed, has the typed number, compared trimmed and without case (`contract_number_in_use`), or the next number was taken at the same time too often (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on`, a `number` empty, past 30 characters, or with a control character, or `quality_items` on a purchase contract ("Só contratos de venda têm padrão de classificação.") or with an invalid item (as in `finance_quality_standard_update`), a broker without `broker_id` (`broker_id`), or a commission missing, of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_contract_next_number: {
+        parameters: {
+            query: {
+                /** @example sale */
+                kind: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The number a new contract of that kind would get now: the highest `NNN/AAAA` of the kind and the current year in Brasília time among the company's contracts, removed ones included, plus 1 (`001/AAAA` when there is none). The number saved may be a later one if another contract takes it first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractNumberBody"];
+                };
+            };
+            /** @description Malformed query or no `kind` (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `contract:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A kind other than `purchase` or `sale` (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -8581,7 +9137,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description with its figures: `delivered` (the purchases or sales not canceled allocated to it), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity) */
+            /** @description With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8653,7 +9209,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The contract, removed, with its links deleted */
+            /** @description The contract, removed, with its links, its brokerages, their commissions, and their payables deleted */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8707,7 +9263,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description It has purchases, sales, or fixations (`contract_in_use`) */
+            /** @description It has purchases, sales, or fixations (`contract_in_use`), or a broker's payable of it has a payment (`title_has_settlements`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -8741,7 +9297,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the pricing, the premium, the modality, and the harvest, only before any purchase, sale, or fixation (the harvest also only without links) */
+        /** @description Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The number changes any time, also on a closed contract, trimmed, and never back to `null` once the contract has one (`null` on a contract without a number changes nothing); a typed `NNN/AAAA` moves the sequence of its kind and year. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the pricing, the premium, the modality, and the harvest, only before any purchase, sale, or fixation (the harvest also only without links). A sale contract's `quality_items` replace its whole classification standard while it is open, whatever was delivered (an empty list removes it; the company's standard doesn't change), in the shape of `finance_quality_standard_update`'s `items`; a purchase contract takes none. `brokerage` changes the broker, his commission, or his date at any time, also on a closed contract (only the fields that change; `due_on: null` clears the date), and `brokerage: null` removes the broker. Before any payment of the broker's payable, the change applies to the whole brokerage (a new rate values its commissions again, a new broker takes them and the payable, a date generates or moves the payable, and removing the broker removes the brokerage, its commissions, and its payable); after a payment, what was earned stays, and a new brokerage with the new terms takes the deliveries from then on, except a `fixed` amount of the same broker, which changes in place, never below what was paid */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateContractBody"];
@@ -8784,7 +9340,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such contract or harvest in the company (`not_found`) */
+            /** @description No such contract, harvest, or broker in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8793,7 +9349,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description It was changed, or got an allocation, at the same time (`conflict`) */
+            /** @description Another contract of the same kind, not removed, has the number, compared trimmed and without case (`contract_number_in_use`), or it was changed, or got an allocation, at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8802,7 +9358,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`) */
+            /** @description The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), other `quality_items` on a closed contract (`contract_closed`), a `fixed` commission below what its payable already paid (`commission_below_paid`), the date of a `fixed` commission whose payable has a payment (`title_has_settlements`), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character, `quality_items` on a purchase contract or with an invalid item, a new broker without `broker_id` or `rate`, or a commission of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -16926,7 +17482,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The purchase, with its price, its payable, and the stock's answer */
+            /** @description The purchase, with its price, its payable, the stock's answer, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -17003,7 +17559,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The purchase; once priced, its payable is generated or revalued, and each month's withheld-tax payable grows or shrinks by the difference */
+            /** @description The purchase; once priced, its payable is generated or revalued, and each month's withheld-tax payable grows or shrinks by the difference; allocated to a contract with a broker, it earns his commission (`commission`, `null` for a caller without `commission:read`) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -17058,6 +17614,248 @@ export interface operations {
                 };
             };
             /** @description Not pending for a price, or canceled or reverted (`purchase_not_pending`), a payable with settlements (`title_has_settlements`), a change that would lower a month's withheld-tax payable below what was paid on it (`withholding_month_settled`), installments that don't add up to the new net value (`installments_total_mismatch`), the tax rules of `finance_purchase_register`, or the price rules of `finance_purchase_register` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_quality_standard_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                product_id?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's classification standards, one per product, by the product's name (a product the catalog no longer finds last, with `product_name` `null`); each with its items in order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityStandardListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `quality_standard:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_quality_standard_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The product's id (a `Grain` product of the company) */
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The product's classification standard, with its items in order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityStandardBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `quality_standard:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The product has no standard in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_quality_standard_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The product's id (a `Grain` product of the company) */
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Each item is `{ name, limit }`, the whole list in order (at most 50; names unique without case): `limit` is `{ "kind": "maximum", "value", "unit" }` (the most allowed: `value` a decimal, as a number or a string, from 0 with up to 2 places, at most 100 for `percent`; `unit` `percent`, `celsius`, or `units`), `{ "kind": "yes_no", "allowed" }` (e.g., `Insetos vivos`: `false`), or `{ "kind": "text", "text" }` (e.g., `Tipo de produto`: `Declarado Intacta`), without the fields of the other kinds; names and texts are trimmed, up to 200 characters, without control characters */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateQualityStandardBody"];
+            };
+        };
+        responses: {
+            /** @description The product's standard as saved: `items` replace the old ones, and an empty list removes it (`items` empty). Sale contracts registered from then on start with a copy of it; the ones already registered keep theirs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityStandardBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `quality_standard:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such product in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A product outside `Grain` (`product_not_grain`), or invalid items (`invalid`, with `field` `items`): a name empty, repeated without case ("Este item já está no padrão."), past 200 characters, or with a control character; a maximum below 0, above 100 for `percent`, or with more than 2 places; a text item without text; more than 50 items */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -17336,7 +18134,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The sale, with its priced items and its receivable */
+            /** @description The sale, with its priced items and its receivable, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -17413,7 +18211,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The sale */
+            /** @description The sale; allocated to a contract with a broker, it earns his commission (`commission`, `null` for a caller without `commission:read`), and leaving a contract undoes the commission it earned there */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -20072,7 +20870,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), or `settled`; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, or `input_purchase`. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it */
+            /** @description The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), or `settled`; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, or `monthly_withholding`. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -20395,7 +21193,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change: the description, the category, and the whole list of installments (only while none has a settlement; a generated title keeps its total). `version`, when sent, must be the title's current one */
+        /** @description Only the fields that change: the description, the category, and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateTitleBody"];
@@ -20456,7 +21254,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`) */
+            /** @description Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) */
             422: {
                 headers: {
                     [name: string]: unknown;
