@@ -22,7 +22,7 @@ Register a partner with what is needed to do business and, optionally, what is n
 | [_____________________]           [_____________________]        |
 | Tipo de parceiro                                                 |
 | [ ] Cliente  [ ] Produtor  [ ] Transportadora                    |
-| [ ] Cerealista  [ ] Motorista                                    |
+| [ ] Cerealista  [ ] Motorista  [ ] Corretor                      |
 | Escolha pelo menos um.                                           |
 |                                                                  |
 | Inscrição estadual (opcional)                                    |
@@ -45,9 +45,21 @@ Register a partner with what is needed to do business and, optionally, what is n
 
 `max-w-3xl`. The first row of fields (CPF ou CNPJ, Telefone) shares a line from 768 px. The "Endereço" block is a `Collapsible`, closed on a new partner, and open on an existing one that has an address or when a field in it has an error. In edit mode the title is the partner's name and "Remover parceiro" is an `outline` destructive button in the `PageHeader` actions (owner or `partner:delete`); the third footer button does not exist.
 
+## The partner's pages
+
+In edit and view mode, the partner is a small group of sibling pages, reached with `SectionNav` (5.2) under the `PageHeader`, as Meu perfil and Minhas sessões are:
+
+| Link | Route | Spec | Shown when |
+|---|---|---|---|
+| Dados | `/parceiros/{id}` | this one | always |
+| Contas para pagamento | `/parceiros/{id}/contas-para-pagamento` | `payment-accounts.md` | owner or `partner_payment_account:read` |
+| Impostos retidos | `/parceiros/{id}/impostos-retidos` | `producer-withholdings.md` | owner or `withholding_tax:read` |
+
+The `SectionNav` is not drawn on `/parceiros/novo` (a partner that does not exist yet has no other page) and not when only "Dados" is visible. Each page keeps its own `h1` and `<title>` ("Dados" keeps the partner's name; the others say "Contas para pagamento de {nome}" and "Impostos retidos de {nome}"), and the breadcrumb is `Parceiros / {nome}` on all three. "Impostos retidos" shows for every partner and not only for producers: the module requires no type, and a partner who is a cerealista can sell grain too (Q31). The member who may not open a page does not see its link; a direct link shows `ForbiddenState`.
+
 ## Components
 
-`PageHeader` with `Breadcrumb`, `FieldGroup`, `Field`, `Input`, `DocumentInput`, `PhoneInput`, `FieldSet` with a group of `Checkbox`, `Checkbox` ("Isento"), `Collapsible`, `CepInput`, `Select` (UF), a combobox (`Popover` + `Command`) for the município, `FormActions`, `ConfirmDialog` (`simple`), `Alert`, `Skeleton`, `Spinner`, `LabeledValue` (read-only mode).
+`PageHeader` with `Breadcrumb`, `SectionNav`, `FieldGroup`, `Field`, `Input`, `DocumentInput`, `PhoneInput`, `FieldSet` with a group of `Checkbox`, `Checkbox` ("Isento"), `Collapsible`, `CepInput`, `Select` (UF), a combobox (`Popover` + `Command`) for the município, `FormActions`, `ConfirmDialog` (`simple`), `Alert`, `Skeleton`, `Spinner`, `LabeledValue` (read-only mode).
 
 ## Fields
 
@@ -56,7 +68,7 @@ Register a partner with what is needed to do business and, optionally, what is n
 | Nome | text | none | yes | empty; autofocus (new) | "Informe o nome." | `name` |
 | CPF ou CNPJ | `DocumentInput` | CPF `000.000.000-00` or CNPJ `AA.AAA.AAA/AAAA-00` | yes | empty | "Informe um CPF ou CNPJ." · "CPF inválido. Confira os números." · "CNPJ inválido. Confira os caracteres." · "Documento incompleto. Um CPF tem 11 caracteres e um CNPJ tem 14." | `document` (no punctuation, uppercase) |
 | Telefone | `PhoneInput` | `(00) 0000-0000` or `(00) 00000-0000` | yes | empty | "Informe o telefone com DDD." · "Confira o telefone. Exemplo: (14) 99999-9999." | `phone` (`+55…`) |
-| Tipo de parceiro | group of `Checkbox`: Cliente (`customer`), Produtor (`producer`), Transportadora (`carrier`), Cerealista (`grain_merchant`), Motorista (`driver`) | none | at least one | none checked | "Escolha pelo menos um tipo." | `types` (no duplicates) |
+| Tipo de parceiro | group of `Checkbox`: Cliente (`customer`), Produtor (`producer`), Transportadora (`carrier`), Cerealista (`grain_merchant`), Motorista (`driver`), **Corretor** (`broker`: the person or company that earns a commission on a contract, `contract-form.md`) | none | at least one | none checked; the URL's `tipo` (`broker`, `producer`, and the others' API values) checks that one when the form opens, which is how "Cadastrar corretor" leads here from a contract | "Escolha pelo menos um tipo." | `types` (no duplicates) |
 | Inscrição estadual (opcional) | text; typing keeps only digits, at most 14 (the backend's limit: 1 to 14 digits), or the letters of the word ISENTO in uppercase | digits only | no | empty | "Use só números ou escreva ISENTO." (for example when only "ISE" was typed) | `state_registration` (`null` in the `PATCH` clears it) |
 | Isento | `Checkbox` beside the field; checked sets the value to `ISENTO` and disables the text field; unchecked clears it | — | no | unchecked | — | `state_registration` (`ISENTO`) |
 | CEP | `CepInput` | `00000-000` | when the address has any field | empty | "Informe o CEP." · "CEP inválido. Use 8 números." | `address.zip` (8 digits) |

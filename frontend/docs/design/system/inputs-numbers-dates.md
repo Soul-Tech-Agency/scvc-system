@@ -28,6 +28,8 @@ Money, quantities, dates, and documents are formatted by helpers in `lib/` (`for
 
 Percent: "12,5%". Counts: "1.234". Never abbreviated (no "1,2 mil").
 
+**Input (`PercentInput`).** The rate of a tax and the percentage of a commission are typed as a percent: an `InputGroup` with a right suffix "%", a right-aligned value, decimal comma, **up to 2 decimal places** (the API's limit; a third is refused with its message, never silently cut), no minus sign, `inputMode="decimal"`, `autocomplete="off"`. A pasted "1,63", "1.63", or "1,63%" is read as 1,63. The form keeps the value as the **decimal string the API takes** (`"1.63"`), built from the typed text with string and integer math (hundredths of a percent as an integer, as the module stores it), never from a float. The display writes it with its comma and the sign, as above ("1,63%", "0,50%", "14,00 %" in a quality limit, whose unit has its own spacing: 6.21). Messages, when the screen requires the range the API enforces for a rate: "Informe o percentual." (empty) and "Informe um percentual maior que 0 e até 100, com até 2 casas decimais." (0, above 100, or more than 2 places; the API's own sentence).
+
 ### 7.4 Dates and times
 
 - **Display:** dates `dd/MM/yyyy`; time `HH:mm` (24 h); together in running text "14/10/2026 às 14:30", in tables "14/10/2026 14:30". Always in `America/Sao_Paulo`, through `date-fns` with `@date-fns/tz`. No relative times ("há 3 dias") in data.

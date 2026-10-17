@@ -6,7 +6,7 @@ Rules: `backend/crates/party/docs/partners.md` (Partner entity, Partner usecases
 
 ## Purpose
 
-Find a partner fast, and open, remove, or register one. Partners are the people and companies the company does business with: customers, producers, carriers, grain merchants, and drivers. The list is the home of the area; the clerk searches many times a day, so search is the first control and it works with a name, without accents, or a document with or without punctuation.
+Find a partner fast, and open, remove, or register one. Partners are the people and companies the company does business with: customers, producers, carriers, grain merchants, drivers, and brokers (the ones who earn a commission on a contract). The list is the home of the area; the clerk searches many times a day, so search is the first control and it works with a name, without accents, or a document with or without punctuation.
 
 ## Layout
 
@@ -37,7 +37,7 @@ Phone (360 px): search full width, the type `Select` below, then list rows: name
 | Control | Label / placeholder | Options | URL | API parameter |
 |---|---|---|---|---|
 | Search | placeholder "Buscar por nome ou documento"; hidden label "Buscar parceiros" | free text, 300 ms debounce | `busca` | `search` |
-| Type | trigger shows "Tipo: Todos" | Todos os tipos; Cliente (`customer`), Produtor (`producer`), Transportadora (`carrier`), Cerealista (`grain_merchant`), Motorista (`driver`) | `tipo` | `type` |
+| Type | trigger shows "Tipo: Todos" | Todos os tipos; Cliente (`customer`), Produtor (`producer`), Transportadora (`carrier`), Cerealista (`grain_merchant`), Motorista (`driver`), Corretor (`broker`) | `tipo` | `type` |
 
 The default view is every partner, newest first (the API's order), 20 per page. `pagina` and `por_pagina` complete the URL. A change of search or type goes back to page 1.
 
@@ -58,6 +58,8 @@ The search finds names containing the term ("joao" finds "JOÃO") and documents 
 | Item | Visible when | Call |
 |---|---|---|
 | Editar (or "Ver" without `partner:update`) | the viewer can open it (always, for who sees the list) | goes to `/parceiros/{id}` |
+| Contas para pagamento | owner or `partner_payment_account:read` | goes to `/parceiros/{id}/contas-para-pagamento` (`payment-accounts.md`) |
+| Impostos retidos | owner or `withholding_tax:read` | goes to `/parceiros/{id}/impostos-retidos` (`producer-withholdings.md`) |
 | Remover | owner or `partner:delete` | `ConfirmDialog` then `DELETE /partners/{id}` (`party_partner_remove`) → 200 with the partner, removed; 404 `not_found` (already gone: the list is read again), 409 `conflict` (a toast) |
 
 **Remover confirmation (`simple`):** title "Remover o parceiro {nome}?"; text "Ele sai da lista de parceiros. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Parceiro removido." and the list reloads; if it was the only row on the last page, the page goes back by one.
@@ -76,7 +78,7 @@ The search finds names containing the term ("joao" finds "JOÃO") and documents 
 |---|---|
 | Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone) |
 | Loading, again | rows at `opacity-60`, `aria-busy` |
-| Empty, no partner yet | `Empty` with icon `Handshake`, title "Nenhum parceiro cadastrado", text "Cadastre quem negocia com a companhia: clientes, produtores, transportadoras e motoristas.", button "Cadastrar parceiro" (only with `partner:create`) |
+| Empty, no partner yet | `Empty` with icon `Handshake`, title "Nenhum parceiro cadastrado", text "Cadastre quem negocia com a companhia: clientes, produtores, transportadoras, corretores e motoristas.", button "Cadastrar parceiro" (only with `partner:create`) |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum parceiro corresponde à busca ou ao tipo escolhido. Confira o que você digitou ou limpe os filtros.", button "Limpar filtros" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
@@ -96,7 +98,9 @@ The search finds names containing the term ("joao" finds "JOÃO") and documents 
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived: `list` filters `type` and `search`; the search matches the normalized name and the start of the document; removed partners are not listed.
+None (no feature spec of its own). Derived: `list` filters `type` and `search`; the search matches the normalized name and the start of the document; removed partners are not listed.
+
+From `docs/product/features/contract-broker.md`: **AC-17** (a partner can be registered as `Corretor` and the list filters by it) is the filter option "Corretor" and the checkbox of `partner-form.md`.
 
 ## Open points
 

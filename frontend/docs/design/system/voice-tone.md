@@ -43,6 +43,12 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 | Tara, peso bruto, peso líquido, peso final | | final = net minus the discounts; the stock uses the net |
 | Conta a pagar, conta a receber | título, duplicata | `Title`; "Contas a pagar e a receber" when both |
 | Parcela | prestação | one due date and one value of a conta |
+| Número do contrato; sem número | código, referência, ID; sem código | the contract's number as the office writes it ("004/2026"), suggested by the system and changed by hand; "sem número" for a contract that existed before numbers and has not been given its real one (the system never invents it) |
+| Corretor; comissão | agente, intermediário; taxa de corretagem, bônus | the partner who earns a commission on a contract (`broker`); what he earns. "Comissão por saca", "percentual", "valor fixo" are the three ways it is worked out. "A pagar, sem data" is a commission earned while no payment date is agreed |
+| Imposto retido, retenção; Funrural | desconto, taxa, tributo (for what is withheld) | a tax the company withholds from what it pays a producer and pays to the government (the DARF); "retido na nota" is withheld and paid by the company, "na folha" is paid by the producer himself and the company withholds nothing. "Funrural" is the name the owner gives the tax |
+| Padrão de classificação; laudo | tabela de qualidade, especificação | the limits the grain of a sale contract must respect, kept per product and copied to each new sale contract; the **laudo** is each load's own result, issued by the classifier, and is not the standard |
+| Conta para pagamento; forma de pagamento; conta principal; titular | conta de recebimento, dados bancários (as the name of the record), conta padrão, beneficiário | one way to pay a partner (PIX, conta bancária, boleto, cheque, dinheiro), the one used by default, and who receives it when it is not the partner. Always "conta para pagamento", never the bare "conta", which is a conta a pagar or a receber |
+| Etapa; Conferir | passo, fase, página; revisar, resumo (as the name of a step) | one screen of a form with steps (6.20), and its last look before saving. The two dialog flows of 6.4 still say "Passo" and change to "Etapa" in the conversion task (Q113) |
 | Baixa, dar baixa, estornar a baixa | pagamento (as a record), liquidar | the settlement of a parcela; "estornar a baixa" undoes it |
 | Conta bancária, caixa; "Contas e caixa" | | where the money is; a "conta" with no more words is a conta a pagar or a receber, so the screens say "conta bancária" or "caixa" when they mean these |
 | Lançamento | movimentação | money in or out of an account |
@@ -81,6 +87,7 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 |---|---|
 | Save | "Salvar" · pending "Salvando…" · toast "Alterações salvas." |
 | Cancel | "Cancelar" |
+| Steps of a form (6.20) | "Etapa {n} de {total}" · "Voltar" · "Continuar" · "Conferir" · "Confira os dados. Ainda não foi salvo nada." · "Voltar à conferência" · "Recuperamos o que você digitou." · "Começar de novo" |
 | Retry | "Tentar de novo" |
 | Clear filters | "Limpar filtros" |
 | Loading (hidden text) | "Carregando…" |

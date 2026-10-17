@@ -30,6 +30,7 @@ Used to choose the permissions of a restricted member and of an integration key.
 | `company` | Dados da companhia |
 | `member` | Membros |
 | `partner` | Parceiros |
+| `partner_payment_account` | Contas para pagamento dos parceiros |
 | `integration_key` | Chaves de integração |
 | `product` | Produtos |
 | `harvest` | Safras |
@@ -57,6 +58,9 @@ Used to choose the permissions of a restricted member and of an integration key.
 | `input_purchase` | Compras de insumos |
 | `category` | Categorias |
 | `finance_report` | Relatórios financeiros |
+| `withholding_tax` | Impostos retidos |
+| `commission` | Comissões dos corretores |
+| `quality_standard` | Padrões de classificação |
 | `invoice` | Notas fiscais |
 | `tax_rule` | Regras fiscais |
 | `tax_profile` | Perfis fiscais de cliente |
@@ -66,5 +70,7 @@ Used to choose the permissions of a restricted member and of an integration key.
   `ticket:update` ("Editar" in the matrix) covers correcting a ticket, relaunching it into the stock, and undoing its launch. A key for the scale automation needs "Criar" in Tickets. Each module's spec adds its resources to this table. A resource not in the table is shown with its code (`finance_report`), so a missing label is visible and never breaks the screen. A resource that has only some actions (`company` has only Editar; `movement` has only Ver and Criar; `stock_balance`, `request_record`, `change_record`, and `discount_alias` only Ver; `participant_alias` and `product_alias` only Ver and Editar) shows "—" in the others.
 
   **Finance resources** and the actions each one has (the others show "—"): `account`, `title`, `contract`, `contract_link`, `freight`, and `category` have the four; `transaction`, `settlement`, `fixation`, and `board_price` have Ver, Criar, and Remover; `purchase` has Ver, Criar, and Editar; `sale` and `withdrawal` have Ver and Editar; `input_purchase` has Ver and Criar; `finance_report` has only Ver. In this module "Editar" has a wider meaning in four places, and the screens say so in their spec: `contract:update` also closes a contract; `sale:update` also cancels a sale; `withdrawal:update` also cancels a withdrawal; `purchase:update` and `sale:update` set the price. Sales and withdrawals have no "Criar": they follow the stock and are never typed.
+
+  **Taxes, brokers, standards, and payment accounts (batch 1):** `withholding_tax` has the four actions ("Editar" also changes a producer's own setting for a tax; choosing the taxes of a purchase is part of `purchase:create` and `purchase:update`, not of this resource); `commission` has only Ver (commissions follow the deliveries and are never typed; setting a contract's broker is part of `contract:create` and `contract:update`); `quality_standard` has Ver and Editar ("Editar" sets, replaces, and removes a product's standard; a sale contract's own items follow `contract:create`, `contract:update`, and `contract:read`); `partner_payment_account` has the four, and it is its own resource because changing where money goes is a fraud risk (the owners are told whenever one is added or changed). Their modules are `finance` (the first three) and `party` (the last), both for farm and cerealista.
 
   **Fiscal resources:** `invoice`, `tax_rule`, and `tax_profile` have the four actions; `partner_tax_profile` and `product_tax` have only Ver and Editar (the others show "—"). In `invoice`, "Criar" also issues a note for a sale, sends a rejected one again, and attaches a received one; "Editar" also cancels an issued note and edits a received one; "Remover" removes a received note only. The fiscal profile and the certificate have no permission: they are owner only (`screens/fiscal/profile.md`), so no row exists for them. The company's data export (`data_export`) has none either: only the owner who asked reaches it.

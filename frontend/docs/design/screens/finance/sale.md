@@ -37,7 +37,7 @@ Desktop, a sale of a contract a fixar, partly priced (the example of AC-9: the 6
 |   Safra        Soja 2025/26                                                  |
 |   Quantidade   1.000,00 sc  (60.000 kg)                                      |
 |   Data         14/03/2026                                                    |
-|   Contrato     Contrato de venda · Empresa B (10.000,00 sc, a fixar)         |
+|   Contrato     Contrato de venda 004/2026 · Empresa B (10.000,00 sc, a fixar) |
 |   Origem       Ticket 48230                                                  |
 |                                                                              |
 | Valores                                                                      |
@@ -113,8 +113,9 @@ One block, always first. Its title is the situation's word, with the hidden pref
 | Safra | the name as a link to `/estoque/safras/{harvest_id}` (with `harvest:read`), "Sem safra" (`harvest_id` is `null`), or "Safra removida" (`harvest_id` is set and `harvest_name` is `null`) | `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos beside it | `quantity` |
 | Data | `sold_on` | `sold_on` |
-| Contrato | "Contrato de venda · {parceiro}" with its quantity and price, as a link to `/comercial/contratos/{contract_id}` (with `contract:read`); absent without a contract (`contract_id` is `null`) | `contract_id`, `contract_partner_name`, `contract_quantity`, `contract_pricing`, `contract_price_per_sack`, `contract_payment_modality` |
+| Contrato | the full name of `contract.md`, "How a contract is named" ("Contrato de venda 004/2026 · {parceiro}"; "Contrato de venda · {parceiro}" without a number) with its quantity and price, as a link to `/comercial/contratos/{contract_id}` (with `contract:read`); absent without a contract (`contract_id` is `null`) | `contract_id`, `contract_number`, `contract_partner_name`, `contract_quantity`, `contract_pricing`, `contract_price_per_sack`, `contract_payment_modality` |
 | Origem | "Ticket {ticket_scale_code}" (a link with `ticket:read`), "Venda a produtor (transferência no estoque)" (`movement_kind` is `transfer`), or "Saída manual" (`movement_kind` is `exit`, no ticket) | `ticket_id`, `ticket_scale_code`, `movement_id`, `movement_kind` |
+| Comissão do corretor | shown only when `commission` is not `null`. The API sends it **only to a caller with `commission:read`** and `null` to anyone else, exactly as for a sale that has none (Q121, decided), so the screen has no permission check of its own and **the row is simply absent in both cases**: nothing says that a commission exists to a member who may not see it. When present: "{valor} · {situação}" ("R$ 50,00 · Ganha"; "Aguardando o preço" while the value is `null`, which is a percentage commission waiting for the sale's price), with the link "Ver as comissões deste contrato" (to `/financeiro/comissoes?contrato={contract_id}&periodo=todos`). The situations are those of `commissions.md` | `commission` (`id`, `value`, `status`) |
 
 ### Valores
 
@@ -234,9 +235,10 @@ As built (flat names; Q34 answered):
 
 | Part | Fields |
 |---|---|
-| Sale | `id`, `movement_id`, `movement_kind` (`exit`, `transfer`), `ticket_id`, `ticket_scale_code`, `buyer_id`, `buyer_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name`, `quantity`, `sold_on`, `status`, `price_per_sack` (typed), `unpriced_quantity`, `value`, `created_at`, and the contract fields `contract_id`, `contract_kind`, `contract_partner_name`, `contract_quantity`, `contract_pricing`, `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` |
+| Sale | `id`, `movement_id`, `movement_kind` (`exit`, `transfer`), `ticket_id`, `ticket_scale_code`, `buyer_id`, `buyer_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name`, `quantity`, `sold_on`, `status`, `price_per_sack` (typed), `unpriced_quantity`, `value`, `created_at`, and the contract fields `contract_id`, `contract_number`, `contract_kind`, `contract_partner_name`, `contract_quantity`, `contract_pricing`, `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` |
 | Item | `quantity`, `price_per_sack`, `value`, `fixation_id`, `fixation_fixed_on`, `fixation_receivable_id`, `fixation_receivable_amount`, `fixation_receivable_status`, `board_price_id`, `board_price`, `board_price_effective_at` |
 | Conta | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without one) |
+| Broker | `commission` (`id`, `value`, `status`), or `null` (no commission, or a caller without `commission:read`) |
 
 ## States and texts
 
@@ -270,8 +272,11 @@ From `docs/product/features/contract-payment-modalities.md`:
 | AC-2 (a sale of one harvest allocated to a contract of another is `contract_harvest_mismatch`) | the contract picker offers only the sale's harvest; the note on how to fix the harvest |
 | AC-11 (the due date by the modality) | the due-date line of the dialog and the conta's page |
 
+From `docs/product/features/contract-broker.md`: AC-2 (a sale allocated to a contract with a broker earns a commission, R$ 50,00 for 500 sacas at R$ 0,10 per saca), AC-7 (a canceled sale cancels it), and AC-10 (a percentage commission is valued once the sale is priced) are the row "Comissão do corretor" and the list `commissions.md`.
+
 Derived from the finance rules: a sale gets its price from a typed price, a sale contract, or (for a producer) the lousa plus the markup; it is Priced when it has a buyer and every item has a price; `update` and `cancel` only while Pending (`sale_not_pending`); a sale is undone by reversing its movement, and the conta is removed, or kept with the sale marked Reverted when it has a baixa.
 
 ## Open points
 
+- The sale's response carries `commission` only for a caller with `commission:read` (Q121, decided in the backend docs), so the row needs no check on the screen.
 - Answered by the API as built: names, the movement's kind, the items, and the contas (Q34), and the `ticket_id` and `contract_id` filters (Q36). Still open in `design-system.md`, 14.2: a conta kept by an undone sale (Q38) and a quantity above the contract (Q45).

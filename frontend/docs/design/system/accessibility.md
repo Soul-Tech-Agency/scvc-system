@@ -18,6 +18,7 @@ WCAG 2.2 AA is the floor of every screen. Playwright runs `@axe-core/playwright`
 - **Motion:** reduced motion turns off pulse, slide, and fade; nothing blinks; nothing moves on its own.
 - **Names and abbreviations:** "sc" in tables has `title`/`abbr` "saca de 60 kg" the first time it appears on a page.
 - **Redundant entry and help:** a value the user already gave in the same flow is not asked again (the contact between sign-up and the code step); help (support, explanations) sits in the same place on every screen.
+- **Step forms (6.20):** the step is a `section` named by its `h2`; each change of step is announced politely ("Etapa 2 de 4: Produto") and moves focus (the first control with a mouse or a keyboard, the `h2` on a touch screen); a step never changes on its own; the state of a step is never color alone; nothing moves between steps. The names are in the table below.
 
 ---
 
@@ -55,5 +56,20 @@ Texts the shared components carry that are not on any screen's layout: accessibl
 | A 409 `conflict` when issuing a note | the API's message and, under it, "Tente de novo." | a sentence, not a button; the confirm button stays enabled |
 | A filter chip (6.2) | "{texto} (remover filtro)" or "Remover o filtro: {texto em minúsculas}" | the visible text is part of the name |
 | The period button (6.2) | hidden prefix "Período:" (or the list's `label`) | the visible text is the period alone |
+| The list of steps of a form, desktop (6.20) | `nav` named "Etapas"; each item reads "{nome}, etapa {n} de {total}, {concluída \| atual \| com erro \| ainda não preenchida}" | the visible name comes first (2.5.3); the current item has `aria-current="step"`; a done step is a real button |
+| The progress bar of a form, phone (6.20) | no name | `aria-hidden`: the text "Etapa {n} de {total}" says it |
+| Each change of step (6.20) | "Etapa {n} de {total}: {nome da etapa}" | hidden `role="status"`, polite |
+| Errors in a step, a return to a step, a change in the number of steps (6.20) | "Corrija 1 campo para continuar." · "Corrija {n} campos para continuar." · "Voltamos para a etapa {n}, {nome}: corrija o campo marcado." · "…corrija os campos marcados." · "Agora são {n} etapas." · "Agora é uma etapa só." · "Recuperamos o que você digitou. Etapa {n} de {total}: {nome}." (a draft restored) | the same hidden status; it names the fields, never their values |
+| The notice of a restored draft (6.20) | `Alert` `info`, `role="status"`; "Recuperamos o que você digitou." with the time, the fields that were not kept, and the button "Começar de novo" | the button's visible words are its name; its dialog is the `simple` `ConfirmDialog` "Começar de novo?" |
+| "Editar" in the review of a form (6.20) | "Editar etapa {nome}" | the visible word "Editar" starts the name |
+| "Cancelar" of a step form (6.20) | no extra name | the visible word is the name; 44 px high on phones |
+| The copy buttons of a payment account (7.10) | visible "Copiar" then "Copiado"; names "Copiar chave PIX", "Copiar agência", "Copiar número da conta" (copied: "Copiado chave PIX", "Copiado agência", "Copiado número da conta"); hidden status "Chave PIX copiada." · "Agência copiada." · "Número da conta copiado." | the visible word starts the name (2.5.3); the status never repeats the value |
+| The menu of an account of a partner (`payment-accounts.md`) | "Ações da conta para pagamento {resumo}" | `{resumo}`: "PIX (celular)", "Conta bancária 001, agência 0101", "Boleto"... never the key |
+| The order and removal buttons of a quality item (6.21) | "Subir o item {n}", "Descer o item {n}", "Remover o item {n}"; hidden status "Item {n} movido para a posição {m} de {total}." | the buttons are icon-only: the `aria-label` is the name and a `Tooltip` shows it on desktop |
+| The fields of a quality item (6.21) | hidden labels "Nome do item {n}", "Tipo de limite do item {n}", "Limite do item {n}", "Unidade do item {n}", "Permitido no item {n}", "Texto do item {n}" | a visible label above the first row; the rows keep hidden ones that name the row |
+| "Adicionar do laudo" of a quality standard (6.21) | the button's visible words; the popover or sheet is named "Adicionar do laudo" with the hidden description "Marque os itens do laudo que o padrão exige."; each suggestion is a checkbox named by the item ("Umidade"), a used one adds "Já está no padrão" and is disabled; the confirm button "Adicionar {n} itens"; hidden status "{n} itens adicionados." | the count of ticked items is in the button, so it is read when it changes |
+| The checkboxes of a purchase's taxes (`WithholdingTaxesField`) | "{nome} · {percentual}%", with the line about the producer's default tied by `aria-describedby` | the percentage is part of the name; the sum of the rates is announced only as an error |
+| The status of a withheld tax or a commission in a list | the word of the badge ("Retido", "Revertido", "Ganha", "Aguardando preço"…), with the explanation in `title` and, for Revertido and Revertida, also in the line under the table | never color alone |
+| The `SectionNav` of a partner | `nav` named "Páginas do parceiro"; the current link has `aria-current="page"` | each page has its own `h1` and `<title>` |
 
 ---

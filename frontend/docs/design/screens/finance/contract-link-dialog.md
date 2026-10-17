@@ -17,11 +17,11 @@ Create, opened from a sale contract:
 ```
 +--------------------------------------------------------------+
 | Ligar a contrato de compra                              [x]  |
-| Contrato de venda com Empresa B · Soja 2025/26               |
+| Contrato de venda 004/2026 com Empresa B · Soja 2025/26      |
 | Livre neste contrato: 9.500,00 sc de 10.000,00 sc.           |
 |                                                              |
 | Contrato de compra                                           |
-| [ Produtor A · Soja 2025/26 · R$ 60,00 / sc              v ] |
+| [ 011/2026 · Produtor A · Soja 2025/26 · R$ 60,00 / sc   v ] |
 | Livre no contrato de compra: 500,00 sc.                      |
 |                                                              |
 | Quantidade ligada                                            |
@@ -35,7 +35,7 @@ Create, opened from a sale contract:
 +--------------------------------------------------------------+
 ```
 
-Change the quantity (opened from a link's menu): the title is "Alterar a quantidade da ligação"; the contract field is replaced by two `LabeledValue`s ("Contrato de venda: Empresa B", "Contrato de compra: Produtor A"); the button is "Salvar".
+Change the quantity (opened from a link's menu): the title is "Alterar a quantidade da ligação"; the contract field is replaced by two `LabeledValue`s ("Contrato de venda: 004/2026 · Empresa B", "Contrato de compra: 011/2026 · Produtor A"; without a number, the partner's name alone, `contract.md`, "How a contract is named"); the button is "Salvar".
 
 `sm:max-w-lg`. Below 640 px it is full width with 16 px margins and a stacked footer, the confirm on top (6.4).
 
@@ -43,13 +43,13 @@ Change the quantity (opened from a link's menu): the title is "Alterar a quantid
 
 `Dialog`, `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `ContractSelect`, `QuantityInput`, `LabeledValue`, `Button` (`link`: "Usar o máximo"), `Alert`, `Spinner`.
 
-The dialog takes the contract it was opened from (its id, `kind`, `partner_name`, `product_name`, `harvest_name`, `quantity`, `uncovered`, `pricing`, and `price_per_sack`) and, in edit mode, the link (its id, `quantity`, and the other contract's `partner_name`, `uncovered`, and `price_per_sack`, all in the link's response). The candidates come from `GET /contracts?kind=&product_id=&harvest_id=&status=open`, whose items carry `uncovered`, `pricing`, and `price_per_sack`.
+The dialog takes the contract it was opened from (its id, `kind`, `number`, `partner_name`, `product_name`, `harvest_name`, `quantity`, `uncovered`, `pricing`, and `price_per_sack`) and, in edit mode, the link (its id, `quantity`, and the other contract's `partner_name`, `uncovered`, and `price_per_sack`, all in the link's response). The candidates come from `GET /contracts?kind=&product_id=&harvest_id=&status=open`, whose items carry `uncovered`, `pricing`, and `price_per_sack`.
 
 ## Fields
 
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Contrato de compra (from a sale contract) or Contrato de venda (from a purchase contract) | `ContractSelect` (6.12) of the **other** kind: open contracts of the same product and the same harvest, with something still free (`uncovered` above zero), leaving out those already linked to this one. The list is short, so the combobox filters on the screen by the partner's name | yes (create) | the only candidate, when there is one; else empty | "Escolha o contrato." · from the API: `contracts_not_linkable` ("Só é possível ligar contratos abertos do mesmo produto e da mesma safra.") | `purchase_contract_id` or `sale_contract_id` |
+| Contrato de compra (from a sale contract) or Contrato de venda (from a purchase contract) | `ContractSelect` (6.12) of the **other** kind: open contracts of the same product and the same harvest, with something still free (`uncovered` above zero), leaving out those already linked to this one. The list is short, so the combobox filters on the screen by the partner's name or by the contract's number | yes (create) | the only candidate, when there is one; else empty | "Escolha o contrato." · from the API: `contracts_not_linkable` ("Só é possível ligar contratos abertos do mesmo produto e da mesma safra.") | `purchase_contract_id` or `sale_contract_id` |
 | Quantidade ligada | `QuantityInput`, `sc` by default (7.2) | yes | the smaller of what is free here and what is free in the other contract | "Informe a quantidade." · "A quantidade deve ser maior que zero." · "Use até 2 casas decimais." · "Passa do que este contrato ainda tem livre: {x} sc." · "Passa do que o outro contrato ainda tem livre: {x} sc." · from the API: `link_exceeds_contract` ("A quantidade ligada passa do que o contrato ainda tem livre.") | `quantity` (grams) |
 
 - **What is free** is `uncovered` of each contract; in edit mode the limit includes the link's own current quantity (changing 500 to 700 needs 200 free, not 700).

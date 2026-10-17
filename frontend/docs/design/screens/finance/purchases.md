@@ -40,7 +40,7 @@ Desktop:
 +------------------------------------------------------------------------------------------------------+
 ```
 
-The first column has two lines: the producer's name as the link to the purchase, and the date below in `text-muted-foreground`. "Quantidade" has the sacas with the kilos under them (7.2, finance). "Preço" has the price per saca and, under it, where it came from: "Lousa R$ 120,00 + R$ 1,00" (the entry's price and the adicional), "Contrato de {parceiro}" (a fixed price), or "Lousa R$ 120,00 + R$ 1,00 (contrato)" (a fixation of a contract a fixar); "—" while the purchase has no price.
+The first column has two lines: the producer's name as the link to the purchase, and the date below in `text-muted-foreground`. "Quantidade" has the sacas with the kilos under them (7.2, finance). "Preço" has the price per saca and, under it, where it came from: "Lousa R$ 120,00 + R$ 1,00" (the entry's price and the adicional), "Contrato 004/2026" (a fixed price; "Contrato de {parceiro}" when the contract has no number), or "Lousa R$ 120,00 + R$ 1,00 (contrato)" (a fixation of a contract a fixar); "—" while the purchase has no price.
 
 Phone (360 px): the period and the situation inline; the other three filters inside a "Filtros" sheet. Each purchase is a list item:
 
@@ -80,9 +80,9 @@ The default view is the last 30 days, newest `purchased_on` first, 20 per page (
 | Produto | "Produto: Todos" | `ProductCombobox` limited to grain, first option "Todos os produtos" | `produto` (the id) | `product_id` |
 | Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" first. There is **no "Sem safra" option**: this list takes `harvest_id` only (unlike the stock lists, Q17), so a purchase without a harvest is found by clearing the filter; Q76 asks for `without_harvest` | `safra` (an id) | `harvest_id` |
 | Situação | "Situação: Todas" | Todas; Sem preço (`pending`); Precificadas (`priced`); Canceladas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
-| (chip) Um contrato | "Só deste contrato: {parceiro}" with an `X`, when opened from a contract | none | `contrato` (the id) | `contract_id` |
+| (chip) Um contrato | "Só deste contrato: {número}" ("{parceiro}" when it has no number: the short form of `contract.md`, "How a contract is named") with an `X`, when opened from a contract | none | `contrato` (the id) | `contract_id` |
 
-A change in any filter goes back to page 1. "Limpar filtros" clears them and the chip and puts the period back to Últimos 30 dias. A page opened with `contrato` has no period. The chip is one button, named "Só deste contrato: {parceiro} (remover filtro)" (Q90).
+A change in any filter goes back to page 1. "Limpar filtros" clears them and the chip and puts the period back to Últimos 30 dias. A page opened with `contrato` has no period. The chip is one button, named "Só deste contrato: {número} (remover filtro)" (Q90).
 
 **A filter whose id the screen does not find** (an old link, a record removed): the list is still filtered by that id, and the closed control says so instead of "Todos": "Produtor: Parceiro não encontrado" or "Produto: Produto não encontrado" (shown only after the registry answers that the record does not exist, and only to a member who may read partners or products). The list then shows "Nada encontrado" with its "Limpar filtros", and "Limpar filtros" removes the id. An unknown `safra` is dropped from the URL without a message (Q106).
 
@@ -93,8 +93,8 @@ A change in any filter goes back to page 1. "Limpar filtros" clears them and the
 | Compra | the producer's name as a link to `/comercial/compras/{id}` ("Produtor removido" when `producer_name` is `null`); below it `purchased_on` | left | `producer_name`, `purchased_on` |
 | Produto · Safra | the product's name ("Produto removido" when `product_name` is `null`), then the harvest's name, "Sem safra" (`harvest_id` is `null`), or "Safra removida" (`harvest_id` is set and `harvest_name` is `null`) | left | `product_name`, `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos under it | right, `tabular-nums` | `quantity` |
-| Preço | `Money` with `per="sc"`; below it the source in `text-muted-foreground`; "—" without a price. The source is read from the response: a spot price (`spot_price` present) is "Lousa {spot_price.board_price} + {spot_price.premium}"; a contract with a fixed price (`contract_pricing` is `fixed`) is "Contrato de {contract_partner_name}"; a contract a fixar is "Lousa {items[0].board_price} + {contract_premium} (contrato)" | right, `tabular-nums` | `items[0].price_per_sack`, `spot_price`, `contract_*` |
-| Valor | `Money` | right, `tabular-nums` | `value` |
+| Preço | `Money` with `per="sc"`; below it the source in `text-muted-foreground`; "—" without a price. The source is read from the response: a spot price (`spot_price` present) is "Lousa {spot_price.board_price} + {spot_price.premium}"; a contract with a fixed price (`contract_pricing` is `fixed`) is "Contrato {contract_number}" ("Contrato de {contract_partner_name}" when `contract_number` is `null`); a contract a fixar is "Lousa {items[0].board_price} + {contract_premium} (contrato)" | right, `tabular-nums` | `items[0].price_per_sack`, `spot_price`, `contract_*` |
+| Valor | `Money`: the gross value of the purchase; when taxes were withheld, a second line in `text-muted-foreground`, "A pagar R$ 29.511,00" (the net value the producer is paid) | right, `tabular-nums` | `value`, `net_value`, `withheld_value` (the second line only when `withheld_value` is above 0) |
 | Situação | the badge of 6.9 (Sem preço, Precificada, Cancelada, Desfeita) | left | `status` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 

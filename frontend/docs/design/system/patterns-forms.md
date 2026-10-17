@@ -2,6 +2,8 @@
 
 ### 6.3 Forms
 
+**One page or steps.** A form that registers a new record and has 6 or more questions (counted as 6.20 says) is a step form, `StepForm`, defined in 6.20: its buttons, validation, review, focus, and leaving rules replace the ones below where 6.20 says so. A form with 5 or fewer questions, and every page that edits a record, follows this section as written.
+
 Rules (the same everywhere):
 
 - React Hook Form + Zod, `mode: 'onTouched'` (validates when a field loses focus, then on every change once it was touched). One column. The label is above the control (`FieldLabel`), never inside it; placeholders are examples, not labels.

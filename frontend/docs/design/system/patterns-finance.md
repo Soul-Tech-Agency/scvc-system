@@ -1,4 +1,4 @@
-# Patterns: parcelas, operations that follow the stock, and the attention strip (sections 6.14 to 6.16)
+# Patterns: parcelas, operations that follow the stock, the attention strip, and quality items (sections 6.14 to 6.16 and 6.21)
 
 ### 6.14 Parcelas (`InstallmentsField`)
 
@@ -61,3 +61,61 @@ An `Alert` (`warning`, `role="status"`) between the page header and the filters,
 - A line shows only when its count is above 0 and the list is not already filtered to that situation. With every count at 0 the strip is not drawn. The table waits for the counts before leaving its skeleton, so the page does not move under the finger.
 - A failed count draws no strip; the list works.
 - The strip never says a message was delivered, and never decides anything: it only says where to look.
+
+### 6.21 Quality items (`QualityItemsField` and `QualityItemsList`)
+
+The classification standard of a grain is a list of items in order, each with a limit. It is typed in two places that must look the same: the company's standard of a product (`screens/finance/quality-standard-form.md`) and a sale contract (`screens/finance/contract-form.md`). Local to `features/finance`. `QualityItemsList` is its read-only form, used by the list of standards, the page of a contract, and the read-only modes.
+
+**How a limit is written** (the read-only form, and the summary of the list):
+
+| Kind | Reads | Example |
+|---|---|---|
+| Máximo | "{item}: até {valor} {unidade}", the value with 2 decimals (7.3) and the unit "%", "°C", or "unidades" | "Umidade: até 14,00 %" · "Temperatura: até 40,00 °C" |
+| Sim ou não | "{item}: permitido" or "{item}: não permitido" | "Insetos vivos: não permitido" |
+| Texto | "{item}: {texto}" | "Tipo de produto: Declarado Intacta" |
+
+There are no minimums: a limit is a maximum, a yes or no, or a text, as the module has it. An item with no limit is not possible.
+
+**The editor.** A group named by its legend ("Itens do padrão" in the standard, "Padrão de classificação" on the contract), a list of rows, and the button "Adicionar item" (`outline`, `Plus`).
+
+```
+Itens do padrão
+ 1  Item                      Tipo de limite      Limite
+    [ Umidade            ]    [ Máximo   v ]      [ 14,00 ] [ % v ]        [^] [v] [lixeira]
+ 2  Item                      Tipo de limite      Permitido
+    [ Insetos vivos      ]    [ Sim ou não v ]    [ Não v ]                [^] [v] [lixeira]
+ 3  Item                      Tipo de limite      Texto
+    [ Tipo de produto    ]    [ Texto    v ]      [ Declarado Intacta ]    [^] [v] [lixeira]
+[ + Adicionar item ]  [ Adicionar do laudo ]
+```
+
+| Part | Behavior |
+|---|---|
+| "Item" | `Input`, text, max 200 characters, `autocomplete="off"` |
+| "Tipo de limite" | `Select`: Máximo (`maximum`), Sim ou não (`yes_no`), Texto (`text`); a new row is **Máximo** in **%**. Changing the kind keeps the name and clears the limit, with a polite status "Limite limpo: o tipo mudou." |
+| Máximo | "Limite": a decimal field (decimal comma, up to 2 places, no minus sign, `inputMode="decimal"`) with a unit `Select` ("%", "°C", "unidades", `percent`, `celsius`, `units`); the value is sent as a decimal string with a dot |
+| Sim ou não | "Permitido": `Select` "Sim" or "Não", no default |
+| Texto | "Texto": `Input`, max 200 characters |
+| Order buttons | `Subir` and `Descer` (`ghost` icons `ChevronUp` and `ChevronDown`, named "Subir o item 2" and "Descer o item 2"; the first cannot go up and the last cannot go down, and then they are disabled); the order is the order saved and shown. A polite status says "Item 2 movido para a posição 1 de 3." There is no drag-only way |
+| Remove | `Trash2` `ghost` button named "Remover o item 2", no confirmation (a row is quick to type again); focus goes to the next row, or to "Adicionar item" when it was the last |
+| "Adicionar item" | adds a blank row at the end and moves focus to its "Item" (free text: any name is allowed); at 50 rows it is disabled and the text beside it says "No máximo 50 itens." |
+| "Adicionar do laudo" | `outline` button beside "Adicionar item": opens the list of the usual items of a laudo (below) and adds the ones the person ticks, in one go. Disabled at 50 rows, with the same text |
+| Empty | a line of `text-muted-foreground`: "Nenhum item." (the screens add their own sentence) |
+
+**Adicionar do laudo (the suggestions, Q116 decided).** Typing the same ten or fifteen names for every grain is the slowest part of setting a standard, so the editor offers the items the user's laudo lists. The list is the app's (a constant in `features/finance`), not the API's; it **only suggests**, and free text stays one tap away in "Adicionar item", because other grains have other items. A `Popover` on a desktop and a bottom `Sheet` on a phone (6.12, title "Adicionar do laudo", hidden description "Marque os itens do laudo que o padrão exige.", search "Buscar item do laudo") holds a `Command` list with a `Checkbox` per suggestion; the footer has "Cancelar" and "Adicionar {n} itens" ("Adicionar 1 item"; disabled while none is ticked). A suggestion the list already has is shown disabled with "Já está no padrão". On "Adicionar", the ticked items are appended in the order of the list below, focus goes to the "Limite" of the first new row, and a polite status says "{n} itens adicionados."
+
+| Suggestion | It adds an item that starts as |
+|---|---|
+| Umidade · Esverdeados · Total de avariados · Matérias estranhas e impurezas · Ardidos e queimados · Mofados · Queimados · Germinados/imaturos/chochos · Partidos/quebrados/amassados · Fermentados · Insetos vivos | Máximo, in "%" (the new row's default: the person changes the kind or the unit when the grain needs another) |
+| Temperatura | Máximo, in "°C" |
+| Sementes tóxicas (quantidade) | Máximo, in "unidades" |
+| Insetos (sim/não) · Sementes tóxicas/restritivas (sim/não) | Sim ou não |
+| Declarado Intacta (soja) | Texto: an item named "Tipo de produto" with the text "Declarado Intacta", as the laudo of soy and the feature's example have it |
+
+A suggestion fills only the name, and the kind, the unit, or the text where the table says so; **never a limit**: the value is always typed (the screens never suggest a number). The names are written as in the table, in sentence case.
+
+Messages (the API's rules, nothing stricter): "Informe o nome do item." · "Use no máximo 200 caracteres." · "Este item já está no padrão." (the same name twice, ignoring case and spaces: shown on the second row) · "Informe o limite." · "Use até 2 casas decimais." · "O percentual não pode passar de 100." · "Escolha se é permitido ou não." · "Informe o texto." · "No máximo 50 itens." The screen of a standard adds "Adicione pelo menos um item."
+
+**Phones (< 768 px):** each row is a block headed "Item {n}", its fields stacked at 44 px, and its three buttons in a row below at 44 px; "Adicionar item" is full width. **Accessibility:** a `fieldset` with the legend; every input of a row has a hidden label that names the row ("Nome do item 2", "Tipo de limite do item 2", "Limite do item 2", "Unidade do item 2", "Permitido no item 2", "Texto do item 2"); the order statuses are polite; the errors are tied to their fields.
+
+**On a sale contract** the field also takes the standard of the product, to start from and to go back to; its rules (when it starts from the standard, what is sent, what a permission changes) are in `screens/finance/contract-form.md`.

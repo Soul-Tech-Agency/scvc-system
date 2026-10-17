@@ -69,11 +69,11 @@ The default view is the last 30 days, newest `sold_on` first (the API's order: `
 | Produto | "Produto: Todos" | `ProductCombobox` limited to grain, first option "Todos os produtos" | `produto` (the id) | `product_id` |
 | Safra | "Safra: Todas" | `HarvestSelect` with "Todas as safras" first. No "Sem safra" option: the list takes `harvest_id` only (Q76) | `safra` (an id) | `harvest_id` |
 | Situação | "Situação: Todas" | Todas; Pendentes (`pending`); Precificadas (`priced`); Canceladas (`canceled`); Desfeitas (`reverted`) | `situacao` | `status` |
-| (chip) Um contrato | "Só deste contrato: {parceiro}" with an `X`, when opened from a contract | none | `contrato` (the id) | `contract_id` |
+| (chip) Um contrato | "Só deste contrato: {número}" ("{parceiro}" when it has no number: the short form of `contract.md`, "How a contract is named") with an `X`, when opened from a contract | none | `contrato` (the id) | `contract_id` |
 | (chip) Um ticket | "Só deste ticket: {código}" with an `X`, when opened from a ticket | none | `ticket` (the id) | `ticket_id` |
 | (chip) Um movimento | "Só deste movimento" with an `X`, when opened from a stock movement | none | `movimento` (the id) | `movement_id` |
 
-A change in any filter goes back to page 1. "Limpar filtros" clears them and the chips and puts the period back to Últimos 30 dias. A page opened with `contrato`, `ticket`, or `movimento` has no period. Each chip is one button, named "{texto} (remover filtro)" ("Só deste contrato: Empresa B (remover filtro)", Q90).
+A change in any filter goes back to page 1. "Limpar filtros" clears them and the chips and puts the period back to Últimos 30 dias. A page opened with `contrato`, `ticket`, or `movimento` has no period. Each chip is one button, named "{texto} (remover filtro)" ("Só deste contrato: 004/2026 (remover filtro)", Q90).
 
 **A filter whose id the screen does not find** (an old link, a record removed): the list is still filtered by that id, and the closed control says so instead of "Todos": "Comprador: Parceiro não encontrado" or "Produto: Produto não encontrado" (shown only after the registry answers that the record does not exist, and only to a member who may read partners or products). The list then shows "Nada encontrado" with its "Limpar filtros", and "Limpar filtros" removes the id. An unknown `safra` is dropped from the URL without a message (Q106).
 

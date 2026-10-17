@@ -64,6 +64,16 @@ Entries defined by the finance and contract specs (backlog #9 and #10). `finance
 | Financeiro | Resumo por categoria | `/financeiro/resumo-por-categoria` | `ChartColumn` (or its alias in the installed `lucide-react`) | `finance_report:read` |
 | Financeiro | Configurações | `/financeiro/configuracoes` | `SlidersHorizontal` | any of `sale:read`, `withdrawal:read` |
 
+Entries added by the batch-1 specs (taxes withheld from purchases, brokers on contracts, quality standard of sale contracts); both groups serve both company kinds. **Padrões de classificação** closes the group Comercial, because it is set-up that the contracts use. **Impostos retidos** and **Comissões** sit in Financeiro after "Fretes" and before "Categorias", the order of the money that is owed:
+
+| Group | Label | Route | Icon | Visible when |
+|---|---|---|---|---|
+| Comercial | Padrões de classificação | `/comercial/padroes-de-classificacao` | `ClipboardCheck` | `quality_standard:read` |
+| Financeiro | Impostos retidos | `/financeiro/impostos-retidos` (opens the first of "Retenções" and "Impostos cadastrados" the member may read, as Códigos da balança does) | `Percent` | any of `purchase:read`, `withholding_tax:read` |
+| Financeiro | Comissões | `/financeiro/comissoes` | `BadgePercent` | `commission:read` |
+
+The partner's own pages ("Contas para pagamento" and "Impostos retidos" of a partner) are **not** sidebar entries: they are reached through the `SectionNav` of the partner (`screens/party/partner-form.md`) and the row menu of the list of partners. The order inside Financeiro becomes: Contas a pagar, Contas a receber, Contas e caixa, Lançamentos, Compras de insumos, Fretes, Impostos retidos, Comissões, Categorias, Resumo por categoria, Configurações.
+
 The settings page has no permission of its own in the module (any member may read it, only an owner changes it); the entry shows to the members who work with sales and withdrawals, so a member with no finance permission does not see a menu item that leads nowhere.
 
 Entries defined by the fiscal specs (backlog #11 to #13); the group serves both company kinds. The order is the one below: the daily work first, the set-up after it. "Perfil fiscal" is owner only (`requires: owner`, 3.2). The icons may be aliases in the installed `lucide-react`.

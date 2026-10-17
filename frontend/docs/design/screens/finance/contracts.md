@@ -21,14 +21,15 @@ Desktop:
 | Compras e vendas de grão combinadas para uma safra. O contrato define o preço e quando cada entrega     |
 | é paga ou cobrada.                                                                                     |
 |                                                                                                        |
+| [ (lupa) Buscar pelo número do contrato   (x) ]                                                        |
 | [ Situação: Abertos v ] [ Tipo: Todos v ] [ Safra: Todas v ] [ Produto: Todos v ]                      |
-| [ Parceiro: Todos v ] [ Pagamento: Todos v ]                                         Limpar filtros    |
+| [ Parceiro: Todos v ] [ Pagamento: Todos v ] [ Corretor: Todos v ]                   Limpar filtros    |
 | +----------------------------------------------------------------------------------------------------+ |
 | | Contrato                 Preço              Entregue             Cobertura           Margem  Situação [..] | |
 | |----------------------------------------------------------------------------------------------------| |
-| | Empresa B                R$ 65,00 / sc      0,00 de 10.000,00 sc  Coberto 500,00 sc   R$ 5,00 / sc [Aberto] | |
+| | 004/2026 · Empresa B     R$ 65,00 / sc      0,00 de 10.000,00 sc  Coberto 500,00 sc   R$ 5,00 / sc [Aberto] | |
 | | [Venda] Soja · Soja 2025/26  A prazo · 30 dias  [barra]           de 10.000,00 sc    R$ 2.500,00 no total | |
-| | Produtor A               R$ 60,00 / sc      0,00 de 500,00 sc     Com destino         R$ 5,00 / sc [Aberto] | |
+| | 011/2026 · Produtor A    R$ 60,00 / sc      0,00 de 500,00 sc     Com destino         R$ 5,00 / sc [Aberto] | |
 | | [Compra] Soja · Soja 2025/26  Sobre rodas   [barra]               500,00 de 500,00 sc R$ 2.500,00 no total | |
 | | Ana                      [A fixar]          200,00 de 500,00 sc   Sem destino         —       [Aberto] | |
 | | [Compra] Soja · Soja 2025/26  Lousa + R$ 1,00 / sc · por fixação, no dia  [barra]  0,00 de 500,00 sc | |
@@ -37,15 +38,16 @@ Desktop:
 +--------------------------------------------------------------------------------------------------------+
 ```
 
-The first column has two lines: the partner's name as the link to the contract, and below it the kind badge (Compra or Venda) with "{produto} · {safra}" in `text-muted-foreground`. "Preço" has the price per saca ("R$ 65,00 / sc") or the badge "A fixar" (with, for a purchase contract, "Lousa + R$ 1,00 / sc" under it); below it the payment in short form (told in `contract-form.md`, "How the payment is told"). "Entregue" is "{entregue} de {quantidade} sc" with a `Progress` bar under it (decoration; the numbers are the information); for a contract a fixar it adds the line "Fixado {x} sc". "Cobertura" is, for a sale contract, "Coberto {x} sc de {quantidade} sc"; for a purchase contract, "Com destino {x} sc de {quantidade} sc" (the module's word for a purchase contract is "sem destino" for what is not linked). "Margem" is the margin per saca with the total under it, and a mark when it is partial or there is none (below).
+The first column has two lines: the contract's number and the partner's name as the link to the contract ("004/2026 · Empresa B", `contract.md`, "How a contract is named"; a contract registered before numbers existed has the partner's name alone and the words "sem número" in `text-muted-foreground` beside the kind badge), and below it the kind badge (Compra or Venda) with "{produto} · {safra}" in `text-muted-foreground`; a contract that has a broker adds a third line in `text-muted-foreground`, "Corretor {nome}" (`brokerage.broker_name`; "Corretor removido" when the name is `null`). "Preço" has the price per saca ("R$ 65,00 / sc") or the badge "A fixar" (with, for a purchase contract, "Lousa + R$ 1,00 / sc" under it); below it the payment in short form (told in `contract-form.md`, "How the payment is told"). "Entregue" is "{entregue} de {quantidade} sc" with a `Progress` bar under it (decoration; the numbers are the information); for a contract a fixar it adds the line "Fixado {x} sc". "Cobertura" is, for a sale contract, "Coberto {x} sc de {quantidade} sc"; for a purchase contract, "Com destino {x} sc de {quantidade} sc" (the module's word for a purchase contract is "sem destino" for what is not linked). "Margem" is the margin per saca with the total under it, and a mark when it is partial or there is none (below).
 
 **The margin cell** by case (`ContractLink`), decided from the figures of the response: nothing linked (`covered` is 0): "—". Linked and priced on both sides (`margin_per_sack` has a value, `margin_partial` is false): "R$ 5,00 / sc" over "R$ 2.500,00 no total". A side only partly priced (`margin_partial` is true): the same figures with the badge **Parcial** (`warning`), whose `title` says "A margem usa só a parte que já tem preço." Something linked and `margin_per_sack` is `null` (a side with nothing priced): the badge **Preço a fixar** (`info`) and no number. When `margin_total` is `null` and `margin_per_sack` has a value, the quantities are too large for the total to be computed: the per-saca figure shows as usual and the total line reads **Valor muito grande** (7.12), whose tooltip says "O total passa do que o sistema consegue calcular. A margem por saca está certa."
 
-Phone (360 px): the six filters are in a "Filtros" sheet except "Situação", which stays inline; each contract is a list item:
+Phone (360 px): the seven filters are in a "Filtros" sheet except "Situação", which stays inline; each contract is a list item:
 
 ```
 +--------------------------------+
-| Empresa B   [Venda] [Aberto] [..]|
+| 004/2026 · Empresa B        [..]|
+| [Venda] [Aberto]                |
 | Soja · Soja 2025/26             |
 | 10.000,00 sc · R$ 65,00 / sc    |
 | A prazo · 30 dias               |
@@ -57,30 +59,34 @@ Phone (360 px): the six filters are in a "Filtros" sheet except "Situação", wh
 
 ## Components
 
-`PageHeader`, `FilterBar` (`Select`, `PartnerCombobox`, `ProductCombobox` for grain, `HarvestSelect`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Progress`, `Quantity`, `Money`, `DropdownMenu`, `ConfirmDialog` (`simple`), `Dialog` (the fixation and the link, see Row actions), `Empty`, `Alert`, `Skeleton`, `Button`, `RequirePermission`.
+`PageHeader`, `FilterBar` (`SearchInput` for the number, `Select`, `PartnerCombobox`, `ProductCombobox` for grain, `HarvestSelect`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Progress`, `Quantity`, `Money`, `DropdownMenu`, `ConfirmDialog` (`simple`), `Dialog` (the fixation and the link, see Row actions), `Empty`, `Alert`, `Skeleton`, `Button`, `RequirePermission`.
 
 ## Filters
 
 The default view is the **open contracts**, newest first, 20 per page. Closed contracts are history and one choice away.
 
+**The search by number.** The office says "o contrato 004/2026", so the list starts with a search box (`SearchInput`, 6.2) that finds a contract by its number: placeholder "Buscar pelo número do contrato", hidden label "Buscar contratos pelo número", and under it the helper "Digite o número inteiro, como 004/2026, e tecle Enter." The API compares the **whole number**, trimmed and without case, so a part of it finds nothing: for that reason this search is **not debounced**; it runs on Enter (and when the clear `X` is used), not while typing. A search by number sets "Situação" to Todos (unless the person chose another), because a contract is found by its number whether it is open or closed. Found nothing: "Nenhum contrato com o número {número}." with "Limpar filtros".
+
 | Control | Label (the closed control says it) | Options | URL | API parameter |
 |---|---|---|---|---|
+| Número (search) | placeholder "Buscar pelo número do contrato" | the whole number, as typed; applied on Enter | `numero` | `number` |
 | Situação | "Situação: Abertos" | Abertos (`open`, default); Encerrados (`closed`); Todos | `situacao` (`open`, `closed`, `todos`; "Todos" sends no `status`) | `status` (`open` or `closed`) |
 | Tipo | "Tipo: Todos" | Todos; Compra (`purchase`); Venda (`sale`) | `tipo` | `kind` |
 | Safra | "Safra: Todas" | `HarvestSelect` of any crop, first option "Todas as safras" | `safra` (the id) | `harvest_id` |
 | Produto | "Produto: Todos" | `ProductCombobox` limited to grain, first option "Todos os produtos" | `produto` (the id) | `product_id` |
 | Parceiro | "Parceiro: Todos" | `PartnerCombobox`, first option "Todos os parceiros" | `parceiro` (the id) | `partner_id` |
 | Pagamento | "Pagamento: Todos" | Todos; A prazo (`term`); Por fixação (`on_fixation`); Sobre rodas (`on_delivery`) | `pagamento` | `payment_modality` |
+| Corretor | "Corretor: Todos" | `PartnerCombobox` with the brokers first (6.12), first option "Todos os corretores": the contracts whose **current** brokerage has that broker | `corretor` (the id) | `broker_id` |
 
 A change in any filter goes back to page 1. "Limpar filtros" puts the situation back to Abertos.
 
-**A filter whose id the screen does not find** (an old link, a record removed): the list is still filtered by that id, and the closed control says so instead of "Todos": "Parceiro: Parceiro não encontrado" or "Produto: Produto não encontrado" (shown only after the registry answers that the record does not exist, and only to a member who may read partners or products). The list then shows "Nada encontrado" with its "Limpar filtros", and "Limpar filtros" removes the id. An unknown `safra` is dropped from the URL without a message (Q106).
+**A filter whose id the screen does not find** (an old link, a record removed): the list is still filtered by that id, and the closed control says so instead of "Todos": "Parceiro: Parceiro não encontrado", "Corretor: Parceiro não encontrado", or "Produto: Produto não encontrado" (shown only after the registry answers that the record does not exist, and only to a member who may read partners or products). The list then shows "Nada encontrado" with its "Limpar filtros", and "Limpar filtros" removes the id. An unknown `safra` is dropped from the URL without a message (Q106).
 
 ## Columns
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Contrato | the partner's name as a link to `/comercial/contratos/{id}` ("Parceiro removido" when `partner_name` is `null`); below it the kind badge and "{produto} · {safra}" | left | `partner_name`, `kind`, `product_name`, `harvest_name` |
+| Contrato | the partner's name as a link to `/comercial/contratos/{id}` ("Parceiro removido" when `partner_name` is `null`); below it the kind badge and "{produto} · {safra}"; and, when there is a broker, "Corretor {nome}" | left | `partner_name`, `kind`, `product_name`, `harvest_name`, `brokerage.broker_name` |
 | Preço | "R$ 65,00 / sc", or the badge "A fixar" with "Lousa + R$ 1,00 / sc" for a purchase; below it the payment in short form | left | `pricing`, `price_per_sack`, `premium`, `payment_modality`, `payment_term_days`, `payment_due_on` |
 | Entregue | `Quantity` in sacas over the contract's quantity, a `Progress` bar, and "Fixado {x} sc" for a contract a fixar | right, `tabular-nums` | `delivered`, `quantity`, `fixed` |
 | Cobertura | "Coberto" or "Com destino" in sacas, over the quantity | right, `tabular-nums` | `covered`, `quantity` |
@@ -92,7 +98,7 @@ Quantities are in sacas with the kilos in the `title` of the cell (7.2, finance)
 
 ## Row actions
 
-Each item shows only when the member may do it and the contract allows it. The menu button is named "Ações do contrato com {parceiro}".
+Each item shows only when the member may do it and the contract allows it. The menu button is named "Ações do contrato {número}" ("Ações do contrato com {parceiro}" for a contract without a number).
 
 | Item | Visible when | What it does |
 |---|---|---|
@@ -105,16 +111,16 @@ Each item shows only when the member may do it and the contract allows it. The m
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=contract&registro={id}` |
 | Remover | owner or `contract:delete`; separated by a `Separator`, `text-destructive`. Disabled with the second line "Tem entregas ou fixações." when `delivered` or `fixed` is above zero | the confirmation below |
 
-**Encerrar confirmation (`simple`):** title "Encerrar o contrato de {compra|venda} com {parceiro}?"; text "Ele não recebe mais entregas, fixações nem ligações. O que já foi feito e as ligações continuam no histórico. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Encerrar contrato" (pending "Encerrando…"). Success: toast "Contrato encerrado." and the list reloads.
+**Encerrar confirmation (`simple`):** title "Encerrar {o contrato de venda 004/2026 com Empresa B}?" (the sentence form of `contract.md`, "How a contract is named"; without a number, "Encerrar o contrato de venda com Empresa B?"); text "Ele não recebe mais entregas, fixações nem ligações. O que já foi feito e as ligações continuam no histórico. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Encerrar contrato" (pending "Encerrando…"). Success: toast "Contrato encerrado." and the list reloads.
 
-**Remover confirmation (`simple`):** title "Remover o contrato de {compra|venda} com {parceiro}?"; text "Ele sai da lista de contratos, e as ligações dele também. Só é possível sem entregas nem fixações. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Contrato removido." If the API refuses with `contract_in_use` ("O contrato já tem compras, vendas ou fixações e não pode ser removido."), its message shows in an `Alert` inside the dialog and the dialog stays open; any other error is a toast (section 9).
+**Remover confirmation (`simple`):** title "Remover {o contrato de venda 004/2026 com Empresa B}?" (the same sentence form); text "Ele sai da lista de contratos, e as ligações dele também. Só é possível sem entregas nem fixações. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Contrato removido." If the API refuses with `contract_in_use` ("O contrato já tem compras, vendas ou fixações e não pode ser removido."), its message shows in an `Alert` inside the dialog and the dialog stays open; any other error is a toast (section 9).
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
 | Novo contrato (`contract:create`) | goes to `/comercial/contratos/novo` | none |
-| Open the list; filter; page | changes the URL, then the query | `GET /contracts?page=&per_page=&kind=&partner_id=&product_id=&harvest_id=&payment_modality=&status=` (`finance_contract_list`) |
+| Open the list; filter; page | changes the URL, then the query | `GET /contracts?page=&per_page=&kind=&partner_id=&product_id=&harvest_id=&payment_modality=&status=&broker_id=&number=` (`finance_contract_list`; `number` is the whole number, trimmed and without case) |
 | Encerrar contrato | the confirmation above | `POST /contracts/{id}/close` (`finance_contract_close`; closing a closed contract changes nothing) |
 | Remover | the confirmation above | `DELETE /contracts/{id}` (`finance_contract_remove`; the contract's links go with it) |
 | Limpar filtros | as above | same list call |
@@ -125,8 +131,9 @@ As built (Q34 and Q42 answered, flat names):
 
 | Part | Fields |
 |---|---|
-| Contract | `id`, `kind`, `partner_id`, `partner_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name`, `quantity`, `pricing`, `price_per_sack`, `premium`, `payment_modality`, `payment_term_days`, `payment_due_on`, `delivery_from`, `delivery_until`, `notes`, `status`, `closed_at`, `created_at`, `deleted_at` |
+| Contract | `id`, `kind`, `number` (`null` for a contract registered before numbers existed), `partner_id`, `partner_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name`, `quantity`, `pricing`, `price_per_sack`, `premium`, `payment_modality`, `payment_term_days`, `payment_due_on`, `delivery_from`, `delivery_until`, `notes`, `status`, `closed_at`, `created_at`, `deleted_at` |
 | Computed | `delivered`, `fixed`, `covered`, `uncovered`, `effective_price`, `unpriced_delivered`, `average_linked_price`, `margin_per_sack`, `margin_total`, `margin_partial` |
+| Broker and standard | `brokerage` (the current one, with `broker_name`, or `null`), `commission_per_sack`, `margin_after_commission_per_sack`, `margin_after_commission_total`, and `quality_items`; the list uses only `brokerage.broker_name` (`contract.md` shows the rest) |
 
 The product's category, sub-item, and unit are not in the response (`product_name` only). A contract is always for a grain, so the screens write its quantities in sacas and kilos and need nothing more.
 
@@ -139,6 +146,7 @@ The product's category, sub-item, and unit are not in the response (`product_nam
 | Empty, the company has no contract | `Empty` with icon `FileSignature`, title "Nenhum contrato cadastrado", text "Cadastre os contratos de compra e de venda de grão, cada um para uma safra. Eles definem o preço e quando cada entrega é paga ou cobrada.", button "Cadastrar contrato" (only with `contract:create`). Known when `Situação: Todos` also returns none |
 | Empty, default filters | `Empty` with icon `FileSignature`, title "Nenhum contrato aberto", text "Os contratos encerrados aparecem em «Situação: Todos».", button "Cadastrar contrato" (only with `contract:create`) |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum contrato corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
+| Empty, a number searched | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum contrato com o número {número}. Digite o número inteiro, como 004/2026.", button "Limpar filtros" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
 | A picker without permission | the field is replaced by "Você não tem permissão para ver os produtos." (or "os parceiros", "as safras"); the other filters keep working |
@@ -168,5 +176,5 @@ The rest of the contract ACs are in `contract.md`, `contract-form.md`, `fixation
 ## Open points
 
 - Names, the computed figures, the order, and the `status` parameter are answered by the API as built (`design-system.md`, 14.1: Q34, Q36, Q42).
-- A contract number (Q43) would be the natural first column's second line; not designed.
+- The contract's number (Q43, decided by feature #43) is the first thing in the first column, and the list has a search by it; the API compares the whole number, so the search runs on Enter and not while typing.
 - A position per harvest (bought, sold, uncovered, in stock) is backlog #21 and is not designed.

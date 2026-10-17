@@ -8,7 +8,7 @@ Rules: `backend/crates/finance/docs/categories-and-report.md` (Category, Categor
 
 The categories say what a conta or a lançamento is for (energia, salários, combustível), so the company can see how much goes to each sector (`category-report.md`). A category is a despesa or a receita, and that never changes.
 
-The system keeps four of its own, which the generated contas use: "Compra de grão" and "Frete" (despesas), "Venda de grão" and "Taxa de secagem e limpeza" (receitas). They can be renamed and not removed. The company also starts with suggestions (Energia, Salários, Combustível, Manutenção, Impostos, Outras despesas, Outras receitas), which are ordinary categories.
+The system keeps six of its own, which the generated contas use: "Compra de grão", "Frete", "Comissão de corretagem" (the broker's conta, `BrokerCommission`), and "Impostos retidos" (the month's withheld tax, `WithheldTax`) (despesas), "Venda de grão" and "Taxa de secagem e limpeza" (receitas). The two new ones (Comissão de corretagem and Impostos retidos) reach the companies that already exist as `backend/crates/finance/docs/categories-and-report.md` (Category) says, so a company's list may show them from the day the features are released. "Impostos retidos" is not the company's own suggestion "Impostos", which stays an ordinary category. They can be renamed and not removed. The company also starts with suggestions (Energia, Salários, Combustível, Manutenção, Impostos, Outras despesas, Outras receitas), which are ordinary categories.
 
 A company always has categories: they are created the first time the list is read, so this list is never empty.
 

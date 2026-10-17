@@ -68,6 +68,24 @@ The mark **Vencida** (`destructive`, `CalendarX2`) sits beside the situation whe
 
 *Contracts.* The kind is an `outline` neutral badge: **Compra** (`ShoppingCart`) or **Venda** (`BadgeDollarSign`); API values `purchase` and `sale`. The situation: **Aberto** (`success`, `CircleDot`) or **Encerrado** (`secondary`, `Lock`). The pricing: a fixed price is written as the price ("R$ 65,00 / sc"); **A fixar** is an `info` badge (`CircleHelp`). The margin has two marks: **Parcial** (`warning`, `TriangleAlert`) while a side is not fully priced, and **Preço a fixar** (`info`, `CircleHelp`) when a side has nothing priced and there is no margin to show.
 
+*Taxes withheld, brokers, and payment accounts* (batch 1). Every badge has an icon and a word.
+
+| Where | Badge | Variant | Icon | Meaning |
+|---|---|---|---|---|
+| A tax withheld on a purchase (`PurchaseWithholding`) | **Retido** | `success` | `CheckCircle2` | it counts in its month's conta to the government |
+| | **Cancelado** | `outline` neutral | `Ban` | its purchase was undone before the month was paid; it left the conta |
+| | **Revertido** | `secondary` | `Undo2` | its purchase was undone after the month was paid with it; the amount stays in the conta for the accountant to compensate |
+| The default of a tax (registry) | **Retido** / **Não retido** | `outline` neutral | `CheckCircle2` / `CircleSlash` | how a new purchase starts |
+| A tax or a standard in use | **Ativo** / **Inativo** | `success` / `secondary` | `CheckCircle2` / `CircleSlash` | an inactive tax is not withheld in new purchases |
+| A commission | **Aguardando preço** | `warning` | `Clock` | a percentage commission waits for its delivery's price |
+| | **Ganha** | `success` | `CheckCircle2` | earned by a delivery (or by the fixed amount) |
+| | **Cancelada** | `outline` neutral | `Ban` | its delivery was undone; it left the broker's conta |
+| | **Revertida** | `secondary` | `Undo2` | its delivery was undone after the commission was paid; it stays for the clerk to settle by hand |
+| A brokerage with no payment date | **Sem data** | `warning` | `CalendarX2` | "a pagar, sem data": the commissions wait for a date, and no conta exists yet |
+| A partner's payment account | **Principal** | `default` | `Star` | the account used by default |
+
+**Corretor** is a partner type, an `outline` neutral badge like the others (6.9, the first table); its API value is `broker`.
+
 *Freight.* **CIF** and **FOB** are `outline` neutral badges (`Truck`), with the meaning in `title`/`abbr`: "CIF: o vendedor paga o frete" and "FOB: o comprador paga o frete".
 
 *Accounts and categories.* **Banco** (`Landmark`) and **Caixa** (`Wallet`) are `outline` neutral. **Despesa** (`ArrowUpFromLine`, money leaves) and **Receita** (`ArrowDownToLine`, money comes in) are `outline` neutral; they use the same two icons as Saída and Entrada because the direction of the money is the same. **Do sistema** (`secondary`, `Lock`) marks a category the system uses for its own contas.

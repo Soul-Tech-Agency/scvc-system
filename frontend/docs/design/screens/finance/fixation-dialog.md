@@ -29,7 +29,7 @@ sequenceDiagram
 ```
 +--------------------------------------------------------------+
 | Registrar fixação                                       [x]  |
-| Contrato de venda com Empresa B · Soja 2025/26               |
+| Contrato de venda 004/2026 com Empresa B · Soja 2025/26      |
 | Falta fixar 9.000,00 sc de 10.000,00 sc.                     |
 |                                                              |
 | Quantidade fixada                                            |
@@ -55,7 +55,7 @@ sequenceDiagram
 
 `Dialog`, `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `QuantityInput`, `MoneyInput`, `DateInput`, `Button` (`link`: "Usar o que falta"), `Alert`, `Spinner`.
 
-The dialog takes the contract (its id, `partner_name`, `product_name`, `harvest_name`, `quantity`, `fixed`, `unpriced_delivered`, and the payment fields), all from the contract's own response.
+The dialog's contract line is the sentence-like name of `contract.md`, "How a contract is named" ("Contrato de venda 004/2026 com Empresa B"; "Contrato de venda com Empresa B" without a number). The dialog takes the contract (its id, `number`, `partner_name`, `product_name`, `harvest_name`, `quantity`, `fixed`, `unpriced_delivered`, and the payment fields), all from the contract's own response.
 
 ## Fields
 

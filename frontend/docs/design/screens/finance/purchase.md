@@ -39,7 +39,7 @@ Desktop, a purchase priced by a contract a fixar (the example of AC-4):
 |   Safra        Soja 2025/26                                                  |
 |   Quantidade   200,00 sc  (12.000 kg)                                        |
 |   Data         10/03/2026                                                    |
-|   Contrato     Contrato de compra · Ana (500,00 sc, a fixar)                 |
+|   Contrato     Contrato de compra 004/2026 · Ana (500,00 sc, a fixar)        |
 |                                                                              |
 | Valores                                                                      |
 | +--------------------------------------------------------------------------+ |
@@ -66,6 +66,28 @@ Desktop, a purchase priced by a contract a fixar (the example of AC-4):
 
 `max-w-3xl`. When the movement exists, the "Movimento" line becomes the link "Ver o movimento", and the status block's waiting sentence goes away. A purchase with a fixed-price contract says "Preço do contrato" in "De onde vem o preço"; one by the lousa of the day says "Lousa de R$ 59,00 (desde 08:00 de 09/03/2026) mais adicional de R$ 2,00".
 
+A purchase with a tax withheld (the Funrural at 1,63%) adds the status block's net sentence and the section "Impostos retidos" under "Valores":
+
+```
+| +--------------------------------------------------------------------------+ |
+| | (v) Precificada                                                          | |
+| |     A compra está registrada: R$ 23.805,54 a pagar a Ana (R$ 24.200,00   | |
+| |     menos R$ 394,46 de impostos retidos).                                | |
+| |     Ver a conta a pagar                                                  | |
+| +--------------------------------------------------------------------------+ |
+| ...                                                                          |
+| Impostos retidos                              [ Mudar os impostos retidos ]  |
+|   Valor da compra      R$ 24.200,00                                          |
+|   Impostos retidos     R$ 394,46                                             |
+|   A pagar ao produtor  R$ 23.805,54                                          |
+| +--------------------------------------------------------------------------+ |
+| | Imposto       Percentual        Valor        Situação                    | |
+| | Funrural      1,63%             R$ 394,46    [Retido]                    | |
+| +--------------------------------------------------------------------------+ |
+| O imposto vai para a conta do governo do mês. A companhia retém e paga.      |
+| Ver os impostos retidos de 03/2026                                           |
+```
+
 Phone (360 px): the status block comes first and is the largest thing on the page (`text-base`, buttons full width); the pairs stack; "Valores" is a block (quantity and price on a line, the origin below, the value last); "Estornar compra" is an `outline` button, full width, 44 px.
 
 ## Components
@@ -81,7 +103,7 @@ Phone (360 px): the status block comes first and is the largest thing on the pag
 | Badge | the situation (6.9: Sem preço, Precificada, Cancelada, Desfeita) |
 | Description | "{produtor} · {data}" |
 | Button "Definir preço" | `default`; owner or `purchase:update`; only while Sem preço; **below 768 px only** (`md:hidden`). From 768 px the one primary button is the status block's "Definir preço", next to the words that explain it, so a desktop page never has two (6.15) |
-| Menu "Mais ações" | "Ver o movimento" (owner or `movement:read`; when it exists); "Ver conta a pagar" (owner or `title:read`; when it exists); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Estornar compra" (owner or `movement:create`, `text-destructive`; only when the purchase has a movement and is Precificada or Sem preço) |
+| Menu "Mais ações" | "Ver o movimento" (owner or `movement:read`; when it exists); "Ver conta a pagar" (owner or `title:read`; when it exists); "Mudar os impostos retidos" (owner or `purchase:update` **and** `withholding_tax:read`; the purchase is Sem preço, or Precificada with a conta that has no baixa; goes to `/comercial/compras/{id}/impostos`); "Ver os impostos retidos do mês" (owner or `purchase:read`; when the purchase has a withholding; goes to `/financeiro/impostos-retidos?periodo=personalizado&de={primeiro dia}&ate={último dia}` of the purchase's month); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Estornar compra" (owner or `movement:create`, `text-destructive`; only when the purchase has a movement and is Precificada or Sem preço) |
 
 ## The status block
 
@@ -90,7 +112,7 @@ One block, always first. Its title is the situation's word, with the hidden pref
 | Situation | Sentence | Buttons |
 |---|---|---|
 | Sem preço | "A compra ainda não tem preço, então não gerou conta a pagar." then "O que falta:" and the list "O preço: pela lousa do dia ou por um contrato." | "Definir preço" (`default`) |
-| Precificada | "A compra está registrada: {valor} a pagar a {produtor}." and the link "Ver a conta a pagar" (with `title:read`) | none |
+| Precificada | "A compra está registrada: {valor} a pagar a {produtor}." and the link "Ver a conta a pagar" (with `title:read`). **With taxes withheld** the value is the net and the sentence goes on: "A compra está registrada: R$ 29.511,00 a pagar a Pedro (R$ 30.000,00 menos R$ 489,00 de impostos retidos)." | none |
 | Cancelada, with `rejection_code` | "O estoque recusou esta compra." + the cause (table below) | "Registrar compra" (`outline` link to `/comercial/compras/nova?produtor=…&produto=…&safra=…`, with `purchase:create`; a purchase that had no harvest sends `safra=sem`, which opens the form on "Sem safra") |
 | Cancelada, without a cause, the grain never moved | "Esta compra foi cancelada e não gera conta a pagar." | none |
 | Cancelada, the movement was undone | "O estoque desfez o movimento desta compra. A conta a pagar foi removida e o grão voltou ao saldo do produtor." | none |
@@ -122,7 +144,8 @@ One block, always first. Its title is the situation's word, with the hidden pref
 | Safra | the name as a link to `/estoque/safras/{harvest_id}` (with `harvest:read`), "Sem safra" (`harvest_id` is `null`), or "Safra removida" (`harvest_id` is set and `harvest_name` is `null`) | `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos beside it | `quantity` |
 | Data | `purchased_on` | `purchased_on` |
-| Contrato | "Contrato de compra · {produtor}" with the quantity and the price ("500,00 sc, a fixar"), as a link to `/comercial/contratos/{contract_id}` (with `contract:read`); absent without a contract (`contract_id` is `null`) | `contract_id`, `contract_partner_name`, `contract_quantity`, `contract_pricing` (`fixed`, `to_be_fixed`), `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` |
+| Contrato | the full name of `contract.md`, "How a contract is named" ("Contrato de compra 004/2026 · {produtor}"; "Contrato de compra · {produtor}" without a number) with the quantity and the price ("500,00 sc, a fixar"), as a link to `/comercial/contratos/{contract_id}` (with `contract:read`); absent without a contract (`contract_id` is `null`) | `contract_id`, `contract_number`, `contract_partner_name`, `contract_quantity`, `contract_pricing` (`fixed`, `to_be_fixed`), `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` |
+| Comissão do corretor | shown only when `commission` is not `null`. The API sends it **only to a caller with `commission:read`** and `null` to anyone else, exactly as for a purchase that has none (Q121, decided), so the screen has no permission check of its own and **the row is simply absent in both cases**: nothing says that a commission exists to a member who may not see it. When present: "{valor} · {situação}" ("R$ 50,00 · Ganha"; "Aguardando o preço" while the value is `null`), with the link "Ver as comissões deste contrato" (to `/financeiro/comissoes?contrato={contract_id}&periodo=todos`). The situations are those of `commissions.md` (Aguardando preço, Ganha, Cancelada, Revertida) | `commission` (`id`, `value`, `status`) |
 
 ### Valores
 
@@ -136,6 +159,29 @@ A table of one row (a purchase has one item), `text-base`, right-aligned numbers
 | Valor | `Money` | `items[0].value` (and `value` of the purchase) |
 
 Under it, when the price came from the lousa: "A lousa muda ao longo do dia. Esta compra guarda a que usou: se uma lousa nova for lançada depois, o preço dela não muda." (AC-5).
+
+### Impostos retidos
+
+Shown when the purchase has withholdings (`withholdings` is not empty). The **value of the purchase stays gross** (the grain costs the company the gross), and the producer's conta a pagar is the net:
+
+| Row | Content | API field |
+|---|---|---|
+| Valor da compra | `Money`: the gross value; "—" while Sem preço | `gross_value` |
+| Impostos retidos | `Money`: the sum of the amounts; "—" while Sem preço | `withheld_value` |
+| A pagar ao produtor | `Money`: the net value; "—" while Sem preço | `net_value` |
+
+And a table, one row per tax:
+
+| Column | Content | Alignment | API field |
+|---|---|---|---|
+| Imposto | the name the purchase copied | left | `withholdings[].name` |
+| Percentual | the rate it copied ("1,63%", 7.3): a later change of the tax never changes it | right, `tabular-nums` | `withholdings[].rate` |
+| Valor | `Money`; "—" while Sem preço (it is worked out when the price is defined) | right, `tabular-nums` | `withholdings[].amount` |
+| Situação | the badge of 6.9: **Retido**, **Cancelado**, or **Revertido** | left | `withholdings[].status` (`withheld`, `canceled`, `reverted`) |
+
+Under the table: "O imposto vai para a conta do governo do mês. A companhia retém e paga." and, with a link for a member who may read it, "Ver os impostos retidos de {mm/aaaa}". While **Sem preço**, a line says "O valor retido é calculado quando o preço for definido." When a withholding is **Revertido** (the purchase was undone after its month was paid), the line "A compra foi desfeita depois de o imposto do mês ser pago com ela. O valor continua na conta do governo daquele mês, para o contador compensar." explains it; a **Cancelado** one says "Saiu da conta do governo do mês." in its `title`.
+
+The button "Mudar os impostos retidos" (`outline` `sm`, owner or `purchase:update` and `withholding_tax:read`) sits in the section's header and goes to `purchase-withholding-form.md`. It is disabled with the reason "A conta a pagar desta compra já tem baixa. Estorne as baixas para mudar os impostos." when `title_has_settlements` is true, and absent on a Cancelada or Desfeita purchase. A purchase with **no** withholdings shows no section; the same button is in the menu "Mais ações" for the cases where a tax should be added.
 
 ### No financeiro e no estoque
 
@@ -153,7 +199,7 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 | Situation | Text | Action |
 |---|---|---|
 | Sem preço | "Defina o preço para gerar a conta a pagar. Se a compra foi registrada por engano, estorne." | "Definir preço" (`outline`: the primary one is in the status block), "Estornar compra" (`outline`, `text-destructive`) |
-| Precificada | "Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar é removida. Para mudar o preço ou a quantidade, estorne e registre a compra de novo." | "Estornar compra" |
+| Precificada | "Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar é removida. Para mudar o preço ou a quantidade, estorne e registre a compra de novo. Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa." | "Estornar compra" |
 | Precificada, and the conta has a baixa | the text above and, in an `Alert` (warning): "A conta a pagar desta compra tem baixa. Estorne a baixa antes, para a conta sair junto: senão a compra fica como «Desfeita» e a conta é mantida." and the link "Ver a conta a pagar" | "Estornar compra" stays available |
 | Cancelada | "Nada a corrigir: esta compra não vale. Registre outra, se for o caso." | "Registrar compra" (`outline` link, as in the status block) |
 | Desfeita | "Estorne as baixas da conta a pagar." | "Ver a conta a pagar" |
@@ -210,9 +256,11 @@ As built (flat names; Q34 and Q37 answered):
 | Part | Fields |
 |---|---|
 | Purchase | `id`, `producer_id`, `producer_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name` (both `null` for sem safra), `quantity`, `purchased_on`, `status`, `stock_movement_id` (`null` until the grain moved), `rejection_code` (when the stock refused), `value`, `created_at` |
-| Price | `spot_price: { board_price_id, board_price, board_price_effective_at, premium }` or `null`; `contract_id`, `contract_kind`, `contract_partner_name`, `contract_quantity`, `contract_pricing`, `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` (all `null` without a contract) |
+| Price | `spot_price: { board_price_id, board_price, board_price_effective_at, premium }` or `null`; `contract_id`, `contract_number` (`null` without a number), `contract_kind`, `contract_partner_name`, `contract_quantity`, `contract_pricing`, `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` (all `null` without a contract) |
 | Item (one) | `items[0]`: `quantity`, `price_per_sack`, `board_price_id`, `board_price`, `board_price_effective_at`, `value` |
-| Conta | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without one) |
+| Conta | `title_id`, `title_description`, `title_amount` (the **net** value when taxes were withheld), `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without one) |
+| Taxes and values | `withholdings` (`tax_id`, `name`, `rate`, `amount`, `status`), `gross_value`, `withheld_value`, `net_value` (the last three `null` while Sem preço) |
+| Broker | `commission` (`id`, `value`, `status`), or `null` (no commission, or a caller without `commission:read`) |
 
 The product's category and unit are not in the response: a purchase is always of a grain, written in sacas and kilos.
 
@@ -250,9 +298,23 @@ From `docs/product/features/contract-payment-modalities.md`:
 | AC-8 (the producer must have the quantity) | the refusal cause `insufficient_stock` of a purchase the stock canceled |
 | AC-11 (the due date) | "Conta a pagar … vence em" |
 
+From `docs/product/features/purchase-tax-withholding.md`:
+
+| AC | Where |
+|---|---|
+| AC-2, AC-5, AC-6 (the gross value, each tax on its own, and the payable that is the net) | "Impostos retidos" and the status block's sentence |
+| AC-4 (a later change of the rate does not change a purchase already registered) | the column "Percentual" is the rate the purchase copied |
+| AC-9 (a purchase registered unpriced with the Funrural computes it when priced) | the "—" amounts and the line while Sem preço |
+| AC-12 (changing the taxes of a priced purchase while its conta has no baixa) | the button "Mudar os impostos retidos" and its disabled reason |
+| AC-13 (a purchase undone: its withholdings are canceled, or stay when the conta already has a baixa) | the badges Cancelado, Retido, and Revertido and the line about Revertido |
+| AC-15 (the purchase carries its withholdings, `gross_value`, `withheld_value`, and `net_value`; the conta's description is unchanged) | the same section; the "Conta a pagar" line keeps "Compra de {produto} em {data}" |
+
+From `docs/product/features/contract-broker.md`: AC-3 (a purchase under a contract with a broker earns a commission) and AC-7 (an undone purchase cancels it) are the row "Comissão do corretor" and the list `commissions.md`.
+
 Derived from the finance rules: a purchase is priced when its item has a price and then generates its payable; `purchase update` only while Pending (`purchase_not_pending`); a purchase is undone by reversing its movement, and the conta is removed, or kept with the purchase marked Reverted when it has a baixa; a purchase is never removed.
 
 ## Open points
 
 - `stock_movement_id` and `rejection_code` (Q37) and the flat names and the conta fields (Q34) are answered by the API as built. A conta kept by an undone purchase (Q38) is open in `design-system.md`, 14.2.
 - The module's docs add the way to undo a paid purchase: estornar the baixa first, which the "Como corrigir" row already says.
+- The purchase's response carries `commission` only for a caller with `commission:read` (Q121, decided in the backend docs), so the row needs no check on the screen. A purchase keeps a tax that was deactivated later when its taxes change (Q114, decided; `purchase-withholding-form.md`).

@@ -57,7 +57,7 @@ Phone (360 px): the period button full width; each table becomes list rows: the 
 
 | Control | Label | Options | URL | API parameter |
 |---|---|---|---|---|
-| Período | "Período: Este mês" | the presets of 6.2 (Hoje, Ontem, Últimos 7 dias, Últimos 30 dias, Este mês, Personalizado); default Este mês | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`), both **required** by the API, so the screen always sends them (there is no "Todo o período" here) |
+| Período | "Período: Este mês" | the presets of 6.2 (Hoje, Ontem, Últimos 7 dias, Últimos 30 dias, Este mês, **Mês passado**, Personalizado); default Este mês | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`), both **required** by the API, so the screen always sends them (there is no "Todo o período" here) |
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|

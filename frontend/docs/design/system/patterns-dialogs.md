@@ -7,13 +7,13 @@
 | Confirm a destructive or irreversible step | `AlertDialog` (6.5) |
 | One short task or a result the user must read (a new key) | `Dialog` |
 | Filters and pickers on phones | `Sheet` side `bottom` |
-| Everything else (long forms, anything with a permissions matrix or an address) | its own page |
+| Everything else (long forms, anything with a permissions matrix or an address) | its own page; a new record with 6 questions or more has steps (6.20) |
 
 - Every dialog has a title, a one-line description (`DialogDescription`), content, and a footer. Footer buttons: the dismiss on the left or top (`outline`), the confirm on the right or bottom (`default`, or `destructive`). Below 640 px the footer stacks and the confirm is on top.
 - Esc and the close button close a `Dialog`; an `AlertDialog` closes only by its buttons and Esc. A dialog whose closing loses something that cannot be recovered (the new integration key) closes only by its explicit button.
 - Focus goes to the first control (or to `Cancelar` in an `AlertDialog`, which is Radix's default), stays inside, and returns to the button that opened it.
 - A dialog never opens another dialog.
-- **Two steps in one dialog** are allowed when the second step needs the first one's answer and both are short (type a contact, then the code that arrived). The title names the step ("Alterar e-mail", then "Confirme o novo e-mail"); the footer changes with the step; focus moves to the first control of the new step; a visually hidden `aria-live="polite"` text announces "Passo 2 de 2". A link inside the second step ("Corrigir o e-mail") goes back to the first. Never more than two steps: a longer flow is a page. Closing the dialog (Esc, the close button, "Cancelar") is allowed in any step and asks nothing, as long as what was typed can be typed again.
+- **Two steps in one dialog** are allowed when the second step needs the first one's answer and both are short (type a contact, then the code that arrived). The title names the step ("Alterar e-mail", then "Confirme o novo e-mail"); the footer changes with the step; focus moves to the first control of the new step; a visually hidden `aria-live="polite"` text announces "Passo 2 de 2". A link inside the second step ("Corrigir o e-mail") goes back to the first. Never more than two steps: a longer flow is a page, with steps from 6 questions (6.20). The dialog says "Passo" and the page says "Etapa" until the dialog changes to "Etapa" in the conversion task (Q113, decided). Closing the dialog (Esc, the close button, "Cancelar") is allowed in any step and asks nothing, as long as what was typed can be typed again.
 
 ### 6.5 Confirmations
 
