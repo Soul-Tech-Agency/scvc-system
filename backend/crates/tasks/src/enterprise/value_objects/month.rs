@@ -94,6 +94,20 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "defect: a sign is accepted inside the year or the month, so +026-10 reads as 0026-10 and 2026-+1 as 2026-01"]
+    fn rejects_a_sign_inside_the_year_or_the_month() {
+        for text in ["+026-10", "2026-+1", "-026-10"] {
+            assert!(
+                matches!(
+                    Month::parse(text),
+                    Err(DomainError::Invalid { field: "month", .. })
+                ),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
     fn december_ends_in_january() {
         assert_eq!(
             Month::parse("2026-12").unwrap().next_first_day(),

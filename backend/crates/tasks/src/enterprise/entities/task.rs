@@ -406,6 +406,80 @@ mod tests {
         ));
     }
 
+    fn new_with<'a>(
+        title_text: &'a str,
+        description: Option<&'a str>,
+        notes: Option<&'a str>,
+        responsible_ids: &'a [Uuid],
+    ) -> Result<Task, DomainError> {
+        Task::new(NewTask {
+            company_id: Uuid::now_v7(),
+            number: 1,
+            title: &TASK_TITLE,
+            title_text,
+            description,
+            notes,
+            area_id: Uuid::now_v7(),
+            sector_id: None,
+            requester_id: Uuid::now_v7(),
+            responsibles: &RESPONSIBLES,
+            responsible_ids,
+            priority: Priority::Medium,
+            deadline: None,
+            origin: TaskOrigin::Manual,
+        })
+    }
+
+    #[test]
+    fn the_texts_obey_the_technical_limits_and_name_their_field() {
+        let joao = [Uuid::now_v7()];
+        let long_title = "t".repeat(201);
+        let long_free = "d".repeat(2_001);
+
+        assert!(matches!(
+            new_with(&long_title, None, None, &joao),
+            Err(DomainError::Invalid { field: "title", .. })
+        ));
+        assert!(matches!(
+            new_with("Varrer", Some(&long_free), None, &joao),
+            Err(DomainError::Invalid {
+                field: "description",
+                ..
+            })
+        ));
+        assert!(matches!(
+            new_with("Varrer", None, Some(&long_free), &joao),
+            Err(DomainError::Invalid { field: "notes", .. })
+        ));
+        assert!(matches!(
+            new_with("Var\nrer", None, None, &joao),
+            Err(DomainError::Invalid { field: "title", .. })
+        ));
+        assert!(new_with("Varrer", Some("Linha 1\nLinha 2"), None, &joao).is_ok());
+    }
+
+    #[test]
+    fn eleven_responsibles_are_refused_and_repeats_collapse_before_the_count() {
+        let eleven: Vec<Uuid> = (0..11).map(|_| Uuid::now_v7()).collect();
+        let mut ten_with_a_repeat = eleven[..10].to_vec();
+        ten_with_a_repeat.push(eleven[0]);
+
+        assert!(matches!(
+            new_with("Varrer", None, None, &eleven),
+            Err(DomainError::Invalid {
+                field: "responsible_ids",
+                message
+            }) if message == "Escolha no máximo 10 responsáveis."
+        ));
+        assert_eq!(
+            new_with("Varrer", None, None, &ten_with_a_repeat)
+                .unwrap()
+                .responsible_ids()
+                .len(),
+            10
+        );
+    }
+
     #[test]
     fn concluding_without_a_date_takes_today_and_an_earlier_one_is_kept() {
         let mut today = task(&[Uuid::now_v7()]);
@@ -433,6 +507,35 @@ mod tests {
             ("concluded_on", FUTURE_CONCLUSION.to_string())
         );
         assert_eq!(task.status(), TaskStatus::ToDo);
+    }
+
+    #[test]
+    fn at_22_30_in_brasilia_the_utc_day_is_a_future_conclusion_and_the_local_one_is_not() {
+        use crate::enterprise::value_objects::brasilia::brasilia_date;
+
+        let today = brasilia_date(
+            chrono::DateTime::parse_from_rfc3339("2026-10-18T01:30:00Z")
+                .unwrap()
+                .to_utc(),
+        );
+        let mut utc_day = task(&[Uuid::now_v7()]);
+        let mut local_day = task(&[Uuid::now_v7()]);
+        let mut default_day = task(&[Uuid::now_v7()]);
+
+        let refused = utc_day.change_status(TaskStatus::Done, Some(day(18)), None, today);
+        local_day
+            .change_status(TaskStatus::Done, Some(day(17)), None, today)
+            .unwrap();
+        default_day
+            .change_status(TaskStatus::Done, None, None, today)
+            .unwrap();
+
+        assert_eq!(
+            invalid_field(refused),
+            ("concluded_on", FUTURE_CONCLUSION.to_string())
+        );
+        assert_eq!(local_day.concluded_on(), Some(day(17)));
+        assert_eq!(default_day.concluded_on(), Some(day(17)));
     }
 
     #[test]

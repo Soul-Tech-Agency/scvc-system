@@ -50,6 +50,8 @@ impl ListMyTasksUseCase {
 
 #[cfg(test)]
 mod tests {
+    use uuid::Uuid;
+
     use super::*;
     use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
     use crate::application::usecases::fixtures::{World, days_from_today, integration};
@@ -112,6 +114,132 @@ mod tests {
                 no_deadline.id(),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn only_the_open_tasks_he_is_among_the_responsibles_of_come_back() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let started = world.task(&area, &[world.pedro, world.joao]);
+        let mut in_progress = started.clone();
+        in_progress
+            .change_status(TaskStatus::InProgress, None, None, today())
+            .unwrap();
+        let mut canceled = world.task(&area, &[world.joao]);
+        canceled
+            .change_status(TaskStatus::Canceled, None, Some("Duplicada"), today())
+            .unwrap();
+        world.task(&area, &[world.pedro]);
+        world
+            .store
+            .commit(Changes {
+                tasks: vec![Stored::Changed(in_progress), Stored::Changed(canceled)],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+
+        let response = ListMyTasksUseCase::new(world.lookups())
+            .handle(&world.member(world.joao, &[]), request())
+            .await
+            .unwrap();
+
+        let ids: Vec<_> = response.data.iter().map(Task::id).collect();
+        assert_eq!(ids, [started.id()]);
+        assert_eq!(response.meta.total, 1);
+        assert_eq!(
+            response.data[0].responsible_ids(),
+            [world.pedro, world.joao]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_same_person_in_another_company_sees_only_that_companys_tasks() {
+        let world = World::new();
+        let area = world.area("Geral");
+        world.task(&area, &[world.joao]);
+        let elsewhere = Actor::user(
+            None,
+            world.joao,
+            Uuid::now_v7(),
+            false,
+            std::collections::BTreeSet::new(),
+        );
+
+        let response = ListMyTasksUseCase::new(world.lookups())
+            .handle(&elsewhere, request())
+            .await
+            .unwrap();
+
+        assert!(response.data.is_empty());
+        assert_eq!(response.meta.total, 0);
+    }
+
+    #[tokio::test]
+    async fn pages_follow_the_order_and_the_bounds_are_checked() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let first = world.task_with(
+            &area,
+            &[world.joao],
+            Some(days_from_today(1)),
+            Priority::Low,
+        );
+        let second = world.task_with(
+            &area,
+            &[world.joao],
+            Some(days_from_today(2)),
+            Priority::Low,
+        );
+        let usecase = ListMyTasksUseCase::new(world.lookups());
+        let joao = world.member(world.joao, &[]);
+
+        let page_two = usecase
+            .handle(
+                &joao,
+                ListMyTasksRequest {
+                    page: Some(2),
+                    per_page: Some(1),
+                },
+            )
+            .await
+            .unwrap();
+        let too_many = usecase
+            .handle(
+                &joao,
+                ListMyTasksRequest {
+                    page: None,
+                    per_page: Some(101),
+                },
+            )
+            .await;
+        let zero_page = usecase
+            .handle(
+                &joao,
+                ListMyTasksRequest {
+                    page: Some(0),
+                    per_page: None,
+                },
+            )
+            .await;
+
+        assert_eq!(page_two.data[0].id(), second.id());
+        assert_eq!(page_two.meta.total, 2);
+        assert_ne!(page_two.data[0].id(), first.id());
+        assert!(matches!(
+            too_many,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid {
+                field: "per_page",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            zero_page,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid {
+                field: "page",
+                ..
+            }))
+        ));
     }
 
     #[tokio::test]

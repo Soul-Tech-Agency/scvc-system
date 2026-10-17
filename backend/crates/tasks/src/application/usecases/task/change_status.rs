@@ -83,10 +83,11 @@ impl ChangeTaskStatusUseCase {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{World, days_from_today};
+    use crate::application::usecases::fixtures::{World, days_from_today, integration};
 
     fn usecase(world: &World) -> ChangeTaskStatusUseCase {
         ChangeTaskStatusUseCase::new(world.lookups(), world.store.clone())
@@ -288,6 +289,237 @@ mod tests {
                 .await,
             Err(UseCaseError::NotFound("task"))
         ));
+    }
+
+    fn invalid_of(
+        result: Result<ChangeTaskStatusResponse, UseCaseError>,
+    ) -> (&'static str, String) {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => (field, message),
+            Err(other) => panic!("expected invalid, got {other:?}"),
+            Ok(_) => panic!("expected invalid, got a task"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_canceled_task_is_not_concluded_before_it_is_reopened() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let task = world.task(&area, &[world.joao]);
+        let manager = world.member(world.ana, &["task:update"]);
+        usecase(&world)
+            .handle(
+                &manager,
+                ChangeTaskStatusRequest {
+                    reason: Some("Duplicada".to_string()),
+                    ..to(task.id(), TaskStatus::Canceled)
+                },
+            )
+            .await
+            .unwrap();
+
+        let refused = usecase(&world)
+            .handle(&manager, to(task.id(), TaskStatus::Done))
+            .await;
+        let by_the_responsible = usecase(&world)
+            .handle(
+                &world.member(world.joao, &[]),
+                to(task.id(), TaskStatus::Done),
+            )
+            .await;
+
+        assert_eq!(
+            invalid_of(refused),
+            (
+                "status",
+                "Uma tarefa cancelada não pode ser concluída. Reabra a tarefa antes.".to_string()
+            )
+        );
+        assert!(matches!(
+            by_the_responsible,
+            Err(UseCaseError::Forbidden("task:update"))
+        ));
+        assert_eq!(
+            world.store.task(task.id()).unwrap().status(),
+            TaskStatus::Canceled
+        );
+    }
+
+    #[tokio::test]
+    async fn the_responsible_cannot_reopen_a_canceled_task() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let task = world.task(&area, &[world.joao]);
+        usecase(&world)
+            .handle(
+                &world.owner(),
+                ChangeTaskStatusRequest {
+                    reason: Some("Duplicada".to_string()),
+                    ..to(task.id(), TaskStatus::Canceled)
+                },
+            )
+            .await
+            .unwrap();
+
+        for target in [TaskStatus::ToDo, TaskStatus::InProgress] {
+            assert!(matches!(
+                usecase(&world)
+                    .handle(&world.member(world.joao, &[]), to(task.id(), target))
+                    .await,
+                Err(UseCaseError::Forbidden("task:update"))
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_date_or_reason_for_the_wrong_status_is_invalid_on_its_field_and_writes_nothing() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let task = world.task(&area, &[world.joao]);
+        let joao = world.member(world.joao, &[]);
+
+        let date_for_progress = usecase(&world)
+            .handle(
+                &joao,
+                ChangeTaskStatusRequest {
+                    concluded_on: Some(days_from_today(-1)),
+                    ..to(task.id(), TaskStatus::InProgress)
+                },
+            )
+            .await;
+        let reason_for_done = usecase(&world)
+            .handle(
+                &joao,
+                ChangeTaskStatusRequest {
+                    reason: Some("Pronto".to_string()),
+                    ..to(task.id(), TaskStatus::Done)
+                },
+            )
+            .await;
+
+        assert_eq!(invalid_of(date_for_progress).0, "concluded_on");
+        assert_eq!(invalid_of(reason_for_done).0, "reason");
+        assert!(world.store.actions().is_empty());
+        assert_eq!(
+            world.store.task(task.id()).unwrap().status(),
+            TaskStatus::ToDo
+        );
+    }
+
+    #[tokio::test]
+    async fn the_reason_is_limited_to_two_thousand_characters() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let task = world.task(&area, &[world.joao]);
+        let cancel = |reason: String| ChangeTaskStatusRequest {
+            reason: Some(reason),
+            ..to(task.id(), TaskStatus::Canceled)
+        };
+
+        let too_long = usecase(&world)
+            .handle(&world.owner(), cancel("a".repeat(2_001)))
+            .await;
+        let at_the_limit = usecase(&world)
+            .handle(&world.owner(), cancel("a".repeat(2_000)))
+            .await;
+
+        assert_eq!(invalid_of(too_long).0, "reason");
+        assert!(at_the_limit.is_ok());
+    }
+
+    #[tokio::test]
+    async fn the_audit_keeps_before_and_after_with_the_cancel_reason_as_personal() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let task = world.task(&area, &[world.joao]);
+
+        usecase(&world)
+            .handle(
+                &world.member(world.ana, &["task:update"]),
+                ChangeTaskStatusRequest {
+                    reason: Some("Pedido em duplicidade".to_string()),
+                    ..to(task.id(), TaskStatus::Canceled)
+                },
+            )
+            .await
+            .unwrap();
+        usecase(&world)
+            .handle(&world.owner(), to(task.id(), TaskStatus::InProgress))
+            .await
+            .unwrap();
+
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 2);
+        let canceled = &actions[0];
+        assert_eq!(canceled.action, "tasks.task.change_status");
+        assert_eq!(canceled.entity_id, task.id());
+        assert_eq!(canceled.before.as_ref().unwrap()["status"], "to_do");
+        assert_eq!(
+            canceled.before.as_ref().unwrap()["cancel_reason"],
+            Value::Null
+        );
+        assert_eq!(canceled.after.as_ref().unwrap()["status"], "canceled");
+        assert_eq!(
+            canceled.after.as_ref().unwrap()["cancel_reason"],
+            "Pedido em duplicidade"
+        );
+        assert!(
+            canceled
+                .personal_fields
+                .contains(&"/cancel_reason".to_string())
+        );
+        assert!(canceled.subject_ids.is_empty());
+        let reopened = &actions[1];
+        assert_eq!(reopened.before.as_ref().unwrap()["status"], "canceled");
+        assert_eq!(reopened.after.as_ref().unwrap()["status"], "in_progress");
+        assert_eq!(
+            reopened.after.as_ref().unwrap()["cancel_reason"],
+            Value::Null
+        );
+    }
+
+    #[tokio::test]
+    async fn a_task_of_another_company_is_not_found_even_to_its_owner() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let task = world.task(&area, &[world.joao]);
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(&world.stranger(), to(task.id(), TaskStatus::InProgress))
+                .await,
+            Err(UseCaseError::NotFound("task"))
+        ));
+        assert_eq!(
+            world.store.task(task.id()).unwrap().status(),
+            TaskStatus::ToDo
+        );
+    }
+
+    #[tokio::test]
+    async fn a_key_with_task_update_moves_any_task_and_one_without_it_none() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let task = world.task(&area, &[world.joao]);
+
+        let refused = usecase(&world)
+            .handle(
+                &integration(world.company_id, &["task:read"]),
+                to(task.id(), TaskStatus::InProgress),
+            )
+            .await;
+        let moved = usecase(&world)
+            .handle(
+                &integration(world.company_id, &["task:update"]),
+                to(task.id(), TaskStatus::InProgress),
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Forbidden("task:update"))
+        ));
+        assert_eq!(moved.unwrap().data.status(), TaskStatus::InProgress);
     }
 
     #[tokio::test]

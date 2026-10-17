@@ -104,6 +104,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn another_companys_sector_is_not_found_and_stays_as_it_was() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[]);
+
+        let result = usecase(&world)
+            .handle(&world.stranger(), RemoveSectorRequest { id: sector.id() })
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("sector"))));
+        assert!(!world.store.sector(sector.id()).unwrap().is_removed());
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_audit_keeps_the_sector_before_and_after_with_what_to_look_at_as_personal() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[world.joao]);
+
+        usecase(&world)
+            .handle(&world.owner(), RemoveSectorRequest { id: sector.id() })
+            .await
+            .unwrap();
+
+        let action = &world.store.actions()[0];
+        assert_eq!(action.entity, "sector");
+        assert_eq!(action.entity_id, sector.id());
+        assert_eq!(
+            action.before.as_ref().unwrap()["deleted_at"],
+            serde_json::Value::Null
+        );
+        assert!(action.after.as_ref().unwrap()["deleted_at"].is_string());
+        assert_eq!(action.personal_fields, ["/what_to_look_at"]);
+        assert!(action.subject_ids.is_empty());
+    }
+
+    #[tokio::test]
     async fn needs_sector_delete() {
         let world = World::new();
         let area = world.area("Barracão");

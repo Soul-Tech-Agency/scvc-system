@@ -140,6 +140,118 @@ mod tests {
     }
 
     #[test]
+    fn days_late_count_across_a_month_a_year_and_a_leap_day() {
+        let on = |deadline: (i32, u32, u32), today: (i32, u32, u32)| {
+            TaskSituation::read(
+                TaskStatus::InProgress,
+                NaiveDate::from_ymd_opt(deadline.0, deadline.1, deadline.2),
+                None,
+                NaiveDate::from_ymd_opt(today.0, today.1, today.2).unwrap(),
+            )
+        };
+
+        assert_eq!(
+            on((2025, 12, 31), (2026, 1, 2)).and_then(|reading| reading.days_late),
+            Some(2)
+        );
+        assert_eq!(
+            on((2026, 9, 30), (2026, 10, 1)).and_then(|reading| reading.days_late),
+            Some(1)
+        );
+        assert_eq!(
+            on((2028, 2, 28), (2028, 3, 1)).and_then(|reading| reading.days_late),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn an_open_task_due_tomorrow_is_still_on_schedule_and_due_today_never_overdue() {
+        assert_eq!(
+            TaskSituation::read(TaskStatus::InProgress, Some(day(18)), None, day(17))
+                .map(|reading| reading.situation),
+            Some(TaskSituation::OnSchedule)
+        );
+        assert_eq!(
+            TaskSituation::read(TaskStatus::InProgress, Some(day(17)), None, day(17))
+                .map(|reading| reading.situation),
+            Some(TaskSituation::DueToday)
+        );
+        assert_eq!(
+            TaskSituation::read(TaskStatus::ToDo, Some(day(16)), None, day(17))
+                .map(|reading| (reading.situation, reading.days_late)),
+            Some((TaskSituation::Overdue, Some(1)))
+        );
+    }
+
+    #[test]
+    fn a_conclusion_before_the_deadline_is_on_time_and_one_past_a_month_end_is_late() {
+        assert_eq!(
+            TaskSituation::read(TaskStatus::Done, Some(day(20)), Some(day(17)), day(17)),
+            Some(Reading {
+                situation: TaskSituation::OnTime,
+                days_late: None
+            })
+        );
+        assert_eq!(
+            TaskSituation::read(
+                TaskStatus::Done,
+                NaiveDate::from_ymd_opt(2026, 9, 30),
+                NaiveDate::from_ymd_opt(2026, 10, 1),
+                day(17)
+            ),
+            Some(Reading {
+                situation: TaskSituation::Late,
+                days_late: Some(1)
+            })
+        );
+    }
+
+    #[test]
+    fn ac3_at_22_30_in_brasilia_a_deadline_of_that_day_is_still_due_today() {
+        use crate::enterprise::value_objects::brasilia::brasilia_date;
+
+        let evening = |text: &str| {
+            brasilia_date(chrono::DateTime::parse_from_rfc3339(text).unwrap().to_utc())
+        };
+        let at_22_30 = evening("2026-10-18T01:30:00Z");
+        let at_midnight = evening("2026-10-18T03:00:00Z");
+        let just_before_midnight = evening("2026-10-18T02:59:59Z");
+
+        assert_eq!(at_22_30, day(17));
+        assert_eq!(just_before_midnight, day(17));
+        assert_eq!(at_midnight, day(18));
+        assert_eq!(
+            TaskSituation::read(TaskStatus::ToDo, Some(day(17)), None, at_22_30),
+            Some(Reading {
+                situation: TaskSituation::DueToday,
+                days_late: Some(0)
+            })
+        );
+        assert_eq!(
+            TaskSituation::read(TaskStatus::ToDo, Some(day(18)), None, at_22_30)
+                .map(|reading| reading.situation),
+            Some(TaskSituation::OnSchedule)
+        );
+        assert_eq!(
+            TaskSituation::read(TaskStatus::ToDo, Some(day(17)), None, at_midnight),
+            Some(Reading {
+                situation: TaskSituation::Overdue,
+                days_late: Some(1)
+            })
+        );
+    }
+
+    #[test]
+    fn a_done_task_is_judged_by_its_conclusion_not_by_today() {
+        let reading = TaskSituation::read(TaskStatus::Done, Some(day(1)), Some(day(1)), day(17));
+
+        assert_eq!(
+            reading.map(|reading| reading.situation),
+            Some(TaskSituation::OnTime)
+        );
+    }
+
+    #[test]
     fn a_canceled_task_and_one_without_deadline_have_no_situation() {
         assert_eq!(
             TaskSituation::read(TaskStatus::Canceled, Some(day(15)), None, day(17)),

@@ -135,6 +135,7 @@ impl UpdateTaskUseCase {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
     use shared_kernel::DomainError;
 
     use super::*;
@@ -301,6 +302,336 @@ mod tests {
                 ..
             }))
         ));
+    }
+
+    fn invalid_of(result: Result<UpdateTaskResponse, UseCaseError>) -> (&'static str, String) {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => (field, message),
+            Err(other) => panic!("expected invalid, got {other:?}"),
+            Ok(_) => panic!("expected invalid, got a task"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_requester_must_be_a_member_and_a_new_area_must_be_active() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let mut gone =
+            crate::enterprise::entities::area::Area::new(world.company_id, "Antiga").unwrap();
+        gone.remove(chrono::Utc::now());
+        world.store.add_area(gone.clone());
+        let task = world.task(&area, &[world.joao]);
+        world.members.leave(world.company_id, world.pedro);
+
+        let stranger = usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateTaskRequest {
+                    requester_id: Some(Uuid::now_v7()),
+                    ..change(task.id())
+                },
+            )
+            .await;
+        let left = usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateTaskRequest {
+                    requester_id: Some(world.pedro),
+                    ..change(task.id())
+                },
+            )
+            .await;
+        let removed_area = usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateTaskRequest {
+                    area_id: Some(gone.id()),
+                    ..change(task.id())
+                },
+            )
+            .await;
+        let member = usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateTaskRequest {
+                    requester_id: Some(world.joao),
+                    ..change(task.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            invalid_of(stranger),
+            (
+                "requester_id",
+                "Escolha um membro da companhia.".to_string()
+            )
+        );
+        assert_eq!(invalid_of(left).0, "requester_id");
+        assert_eq!(
+            invalid_of(removed_area),
+            ("area_id", "Escolha uma área ativa.".to_string())
+        );
+        assert_eq!(member.data.requester_id(), world.joao);
+        assert_eq!(world.store.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn changing_the_area_asks_to_clear_or_change_the_sector_of_the_old_one() {
+        let world = World::new();
+        let barracao = world.area("Barracão");
+        let geral = world.area("Geral");
+        let oficina = world.sector(&barracao, "Oficina", 7, &[]);
+        let mut task = world.task(&barracao, &[world.joao]);
+        task.place(barracao.id(), Some(oficina.id()));
+        world
+            .store
+            .commit(Changes {
+                tasks: vec![Stored::Changed(task.clone())],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+
+        let kept_sector = usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateTaskRequest {
+                    area_id: Some(geral.id()),
+                    ..change(task.id())
+                },
+            )
+            .await;
+        let cleared = usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateTaskRequest {
+                    area_id: Some(geral.id()),
+                    sector_id: Some(None),
+                    ..change(task.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(invalid_of(kept_sector).0, "sector_id");
+        assert_eq!(
+            (cleared.data.area_id(), cleared.data.sector_id()),
+            (geral.id(), None)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_task_keeps_its_removed_sector_while_something_else_changes() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let oficina = world.sector(&area, "Oficina", 7, &[]);
+        let mut task = world.task(&area, &[world.joao]);
+        task.place(area.id(), Some(oficina.id()));
+        let mut removed = oficina.clone();
+        removed.remove(chrono::Utc::now());
+        world
+            .store
+            .commit(Changes {
+                tasks: vec![Stored::Changed(task.clone())],
+                sectors: vec![Stored::Changed(removed)],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+
+        let response = usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateTaskRequest {
+                    title: Some("Consertar a bancada".to_string()),
+                    ..change(task.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.sector_id(), Some(oficina.id()));
+        assert_eq!(response.data.title(), "Consertar a bancada");
+    }
+
+    #[tokio::test]
+    async fn the_texts_and_the_responsibles_keep_their_limits_on_update() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let task = world.task(&area, &[world.joao]);
+        let eleven: Vec<Uuid> = (0..11).map(|_| Uuid::now_v7()).collect();
+
+        let blank_title = usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateTaskRequest {
+                    title: Some("  ".to_string()),
+                    ..change(task.id())
+                },
+            )
+            .await;
+        let long_notes = usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateTaskRequest {
+                    notes: Some(Some("n".repeat(2_001))),
+                    ..change(task.id())
+                },
+            )
+            .await;
+        let nobody = usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateTaskRequest {
+                    responsible_ids: Some(vec![]),
+                    ..change(task.id())
+                },
+            )
+            .await;
+        let too_many = usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateTaskRequest {
+                    responsible_ids: Some(eleven),
+                    ..change(task.id())
+                },
+            )
+            .await;
+
+        assert_eq!(
+            invalid_of(blank_title),
+            ("title", "Informe a tarefa.".to_string())
+        );
+        assert_eq!(invalid_of(long_notes).0, "notes");
+        assert_eq!(
+            invalid_of(nobody),
+            (
+                "responsible_ids",
+                "Escolha pelo menos um responsável.".to_string()
+            )
+        );
+        assert_eq!(
+            invalid_of(too_many),
+            (
+                "responsible_ids",
+                "Escolha no máximo 10 responsáveis.".to_string()
+            )
+        );
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn another_companys_task_is_not_found_and_changes_nothing() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let task = world.task(&area, &[world.joao]);
+
+        let result = usecase(&world)
+            .handle(
+                &world.stranger(),
+                UpdateTaskRequest {
+                    title: Some("Outra".to_string()),
+                    ..change(task.id())
+                },
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("task"))));
+        assert_eq!(
+            world.store.task(task.id()).unwrap().title(),
+            "Trocar lâmpada da moega"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_free_texts_and_keeps_every_change_in_before_and_after() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let task = world.task(&area, &[world.joao]);
+
+        usecase(&world)
+            .handle(
+                &world.member(world.ana, &["task:update"]),
+                UpdateTaskRequest {
+                    notes: Some(Some("Ligar antes".to_string())),
+                    deadline: Some(Some(days_from_today(4))),
+                    priority: Some(Priority::High),
+                    ..change(task.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 1);
+        let action = &actions[0];
+        assert_eq!(action.action, "tasks.task.update");
+        assert_eq!(action.entity_id, task.id());
+        let (before, after) = (
+            action.before.as_ref().unwrap(),
+            action.after.as_ref().unwrap(),
+        );
+        assert_eq!(before["notes"], serde_json::Value::Null);
+        assert_eq!(after["notes"], "Ligar antes");
+        assert_eq!(before["priority"], "medium");
+        assert_eq!(after["priority"], "high");
+        assert_eq!(after["deadline"], json!(days_from_today(4)));
+        assert_eq!(
+            action.personal_fields,
+            ["/title", "/description", "/notes", "/cancel_reason"]
+        );
+        assert!(action.subject_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_current_deadline_decides_the_situation_also_of_a_concluded_task() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let mut task = world.task_with(
+            &area,
+            &[world.joao],
+            Some(days_from_today(-5)),
+            Priority::Medium,
+        );
+        task.change_status(
+            crate::enterprise::value_objects::task_status::TaskStatus::Done,
+            None,
+            None,
+            crate::enterprise::value_objects::brasilia::today(),
+        )
+        .unwrap();
+        world
+            .store
+            .commit(Changes {
+                tasks: vec![Stored::Changed(task.clone())],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+        let today = crate::enterprise::value_objects::brasilia::today();
+        let stored = world.store.task(task.id()).unwrap();
+        assert_eq!(
+            stored.reading(today).map(|reading| reading.days_late),
+            Some(Some(5))
+        );
+
+        let moved = usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateTaskRequest {
+                    deadline: Some(Some(days_from_today(1))),
+                    ..change(task.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            moved.data.reading(today).map(|reading| reading.days_late),
+            Some(None)
+        );
     }
 
     #[tokio::test]

@@ -129,6 +129,77 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_area_whose_sectors_were_all_removed_can_go_and_its_name_is_free_again() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let mut sector = world.sector(&area, "Oficina", 7, &[]);
+        let removed_at = chrono::Utc::now();
+        sector.remove(removed_at);
+        world
+            .store
+            .commit(Changes {
+                sectors: vec![Stored::Changed(sector)],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+
+        let response = usecase(&world)
+            .handle(&world.owner(), RemoveAreaRequest { id: area.id() })
+            .await
+            .unwrap();
+        let reused = crate::application::usecases::area::register::RegisterAreaUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+        )
+        .handle(
+            &world.owner(),
+            crate::application::usecases::area::register::RegisterAreaRequest {
+                name: "barracão".to_string(),
+            },
+        )
+        .await;
+
+        assert!(response.data.is_removed());
+        assert!(reused.is_ok());
+    }
+
+    #[tokio::test]
+    async fn another_companys_area_is_not_found_and_stays_active() {
+        let world = World::new();
+        let area = world.area("Geral");
+
+        let result = usecase(&world)
+            .handle(&world.stranger(), RemoveAreaRequest { id: area.id() })
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("area"))));
+        assert!(!world.store.area(area.id()).unwrap().is_removed());
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_audit_keeps_the_area_before_and_after_and_marks_nothing_personal() {
+        let world = World::new();
+        let area = world.area("Geral");
+
+        usecase(&world)
+            .handle(&world.owner(), RemoveAreaRequest { id: area.id() })
+            .await
+            .unwrap();
+
+        let action = &world.store.actions()[0];
+        assert_eq!(
+            (action.entity.as_str(), action.entity_id),
+            ("area", area.id())
+        );
+        assert_eq!(action.before.as_ref().unwrap()["name"], "Geral");
+        assert!(action.after.as_ref().unwrap()["deleted_at"].is_string());
+        assert!(action.personal_fields.is_empty());
+        assert!(action.subject_ids.is_empty());
+    }
+
+    #[tokio::test]
     async fn needs_sector_delete() {
         let world = World::new();
         let area = world.area("Geral");

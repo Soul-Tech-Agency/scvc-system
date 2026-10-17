@@ -122,6 +122,8 @@ impl RegisterTaskUseCase {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::application::usecases::fixtures::{World, days_from_today, integration};
     use crate::enterprise::entities::area::Area;
@@ -345,6 +347,186 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.data.requester_id(), world.ana);
+    }
+
+    #[tokio::test]
+    async fn more_than_ten_responsibles_and_a_long_description_are_refused_on_their_fields() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let eleven: Vec<Uuid> = (0..11).map(|_| Uuid::now_v7()).collect();
+
+        assert_eq!(
+            invalid_field(
+                usecase(&world)
+                    .handle(&world.owner(), request(area.id(), eleven))
+                    .await
+            ),
+            (
+                "responsible_ids",
+                "Escolha no máximo 10 responsáveis.".to_string()
+            )
+        );
+        assert_eq!(
+            invalid_field(
+                usecase(&world)
+                    .handle(
+                        &world.owner(),
+                        RegisterTaskRequest {
+                            description: Some("a".repeat(2_001)),
+                            ..request(area.id(), vec![world.joao])
+                        }
+                    )
+                    .await
+            ),
+            (
+                "description",
+                "A descrição deve ter no máximo 2.000 caracteres.".to_string()
+            )
+        );
+        assert!(world.store.tasks().is_empty());
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn repeated_responsibles_are_kept_once_in_the_order_sent() {
+        let world = World::new();
+        let area = world.area("Geral");
+
+        let response = usecase(&world)
+            .handle(
+                &world.owner(),
+                request(area.id(), vec![world.pedro, world.joao, world.pedro]),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.responsible_ids(), [world.pedro, world.joao]);
+    }
+
+    #[tokio::test]
+    async fn a_requester_other_than_the_caller_must_be_a_member() {
+        let world = World::new();
+        let area = world.area("Geral");
+        world.members.leave(world.company_id, world.pedro);
+        let ana = world.member(world.ana, &["task:create"]);
+        let by = |requester: Uuid| RegisterTaskRequest {
+            requester_id: Some(requester),
+            ..request(area.id(), vec![world.joao])
+        };
+
+        let stranger = usecase(&world).handle(&ana, by(Uuid::now_v7())).await;
+        let left = usecase(&world).handle(&ana, by(world.pedro)).await;
+        let member = usecase(&world).handle(&ana, by(world.joao)).await.unwrap();
+
+        assert_eq!(
+            invalid_field(stranger),
+            (
+                "requester_id",
+                "Escolha um membro da companhia.".to_string()
+            )
+        );
+        assert_eq!(invalid_field(left).0, "requester_id");
+        assert_eq!(member.data.requester_id(), world.joao);
+        assert_eq!(world.store.tasks().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_area_or_sector_of_another_company_is_not_a_valid_choice() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let elsewhere = World::new();
+        let other_area = elsewhere.area("Geral");
+        let other_sector = elsewhere.sector(&other_area, "Oficina", 7, &[]);
+
+        let foreign_area = usecase(&world)
+            .handle(&world.owner(), request(other_area.id(), vec![world.joao]))
+            .await;
+        let foreign_sector = usecase(&world)
+            .handle(
+                &world.owner(),
+                RegisterTaskRequest {
+                    sector_id: Some(other_sector.id()),
+                    ..request(area.id(), vec![world.joao])
+                },
+            )
+            .await;
+
+        assert_eq!(
+            invalid_field(foreign_area),
+            ("area_id", "Escolha uma área ativa.".to_string())
+        );
+        assert_eq!(
+            invalid_field(foreign_sector),
+            (
+                "sector_id",
+                "Escolha um setor ativo desta área.".to_string()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn the_audit_record_holds_the_task_as_registered_and_names_no_subject() {
+        let world = World::new();
+        let area = world.area("Geral");
+
+        let response = usecase(&world)
+            .handle(
+                &world.member(world.ana, &["task:create"]),
+                RegisterTaskRequest {
+                    description: Some("Moega 2".to_string()),
+                    ..request(area.id(), vec![world.joao])
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 1);
+        let action = &actions[0];
+        assert_eq!(
+            (action.action.as_str(), action.entity.as_str()),
+            ("tasks.task.register", "task")
+        );
+        assert_eq!(action.entity_id, response.data.id());
+        assert_eq!(action.company_id, Some(world.company_id));
+        assert!(action.before.is_none());
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["number"], 1);
+        assert_eq!(after["title"], "Trocar lâmpada da moega");
+        assert_eq!(after["description"], "Moega 2");
+        assert_eq!(after["status"], "to_do");
+        assert_eq!(after["priority"], "high");
+        assert_eq!(after["requester_id"], world.ana.to_string());
+        assert_eq!(after["responsible_ids"], json!([world.joao]));
+        assert_eq!(
+            after["origin"],
+            json!({ "kind": "manual", "observation_id": null })
+        );
+        assert!(action.subject_ids.is_empty());
+        assert!(action.read_permission.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_task_registered_by_a_key_is_audited_as_the_key() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let key = integration(world.company_id, &["task:create"]);
+
+        usecase(&world)
+            .handle(
+                &key,
+                RegisterTaskRequest {
+                    requester_id: Some(world.ana),
+                    ..request(area.id(), vec![world.joao])
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            world.store.actions()[0].actor,
+            shared_kernel::CallerKind::Integration(_)
+        ));
     }
 
     #[tokio::test]

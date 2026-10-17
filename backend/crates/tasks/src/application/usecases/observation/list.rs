@@ -204,6 +204,184 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_same_day_comes_newest_first_and_pages_keep_that_order() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let oficina = world.sector(&area, "Oficina", 7, &[]);
+        let first = world.observation(&oficina, today(), ObservationSituation::Ok);
+        let second = world.observation(&oficina, today(), ObservationSituation::Minor);
+        let third = world.observation(&oficina, today(), ObservationSituation::Done);
+        let older = world.observation(&oficina, days_from_today(-1), ObservationSituation::Ok);
+        let reader = world.member(world.joao, &["observation:read"]);
+
+        let page_one = usecase(&world)
+            .handle(
+                &reader,
+                ListObservationsRequest {
+                    page: Some(1),
+                    per_page: Some(2),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+        let page_two = usecase(&world)
+            .handle(
+                &reader,
+                ListObservationsRequest {
+                    page: Some(2),
+                    per_page: Some(2),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(page_one.data, [third, second]);
+        assert_eq!(page_two.data, [first, older]);
+        assert_eq!(page_one.meta.total, 4);
+    }
+
+    #[tokio::test]
+    async fn the_page_bounds_are_checked() {
+        let world = World::new();
+        let reader = world.member(world.joao, &["observation:read"]);
+        let paged = |page: Option<u32>, per_page: Option<u32>| ListObservationsRequest {
+            page,
+            per_page,
+            ..request()
+        };
+
+        for (page, per_page) in [(Some(0), None), (None, Some(0)), (None, Some(101))] {
+            assert!(matches!(
+                usecase(&world).handle(&reader, paged(page, per_page)).await,
+                Err(UseCaseError::Domain(
+                    shared_kernel::DomainError::Invalid { .. }
+                ))
+            ));
+        }
+        assert!(
+            usecase(&world)
+                .handle(&reader, paged(None, Some(100)))
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn filters_by_author_the_kind_of_record_and_the_start_day() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let oficina = world.sector(&area, "Oficina", 7, &[]);
+        let task = world.task(&area, &[world.joao]);
+        let inspected = world.observation(&oficina, today(), ObservationSituation::Ok);
+        let on_task = Observation::new(
+            NewObservation {
+                company_id: world.company_id,
+                date: Some(days_from_today(-3)),
+                record_of: RecordOf::Task(task.id()),
+                sector_id: None,
+                point: None,
+                text: "Feito",
+                situation: ObservationSituation::Done,
+                author_id: world.joao,
+            },
+            today(),
+        )
+        .unwrap();
+        world.store.add_observation(on_task.clone());
+        let reader = world.member(world.pedro, &["observation:read"]);
+        let list = |request: ListObservationsRequest| {
+            let usecase = usecase(&world);
+            let reader = reader.clone();
+            async move { usecase.handle(&reader, request).await.unwrap().data }
+        };
+
+        let by_joao = list(ListObservationsRequest {
+            author_id: Some(world.joao),
+            ..request()
+        })
+        .await;
+        let inspections = list(ListObservationsRequest {
+            record_of: Some(RecordKind::Inspection),
+            ..request()
+        })
+        .await;
+        let on_tasks = list(ListObservationsRequest {
+            record_of: Some(RecordKind::Task),
+            ..request()
+        })
+        .await;
+        let since_yesterday = list(ListObservationsRequest {
+            from: Some(days_from_today(-1)),
+            ..request()
+        })
+        .await;
+
+        assert_eq!(by_joao, std::slice::from_ref(&on_task));
+        assert_eq!(inspections, std::slice::from_ref(&inspected));
+        assert_eq!(on_tasks, [on_task]);
+        assert_eq!(since_yesterday, [inspected]);
+    }
+
+    #[tokio::test]
+    async fn the_responsible_filters_stay_inside_his_task_and_a_key_needs_observation_read() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let task = world.task(&area, &[world.joao]);
+        let other = world.task(&area, &[world.pedro]);
+        let record = |task_id: Uuid, situation: ObservationSituation| {
+            let observation = Observation::new(
+                NewObservation {
+                    company_id: world.company_id,
+                    date: None,
+                    record_of: RecordOf::Task(task_id),
+                    sector_id: None,
+                    point: None,
+                    text: "Visto",
+                    situation,
+                    author_id: world.pedro,
+                },
+                today(),
+            )
+            .unwrap();
+            world.store.add_observation(observation.clone());
+            observation
+        };
+        let mine_ok = record(task.id(), ObservationSituation::Ok);
+        record(task.id(), ObservationSituation::Done);
+        record(other.id(), ObservationSituation::Ok);
+        let joao = world.member(world.joao, &[]);
+
+        let only_ok = usecase(&world)
+            .handle(
+                &joao,
+                ListObservationsRequest {
+                    task_id: Some(task.id()),
+                    situations: vec![ObservationSituation::Ok],
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+        let by_key = usecase(&world)
+            .handle(
+                &crate::application::usecases::fixtures::integration(
+                    world.company_id,
+                    &["task:read"],
+                ),
+                request(),
+            )
+            .await;
+
+        assert_eq!(only_ok.data, [mine_ok]);
+        assert!(matches!(
+            by_key,
+            Err(UseCaseError::Forbidden("observation:read"))
+        ));
+    }
+
+    #[tokio::test]
     async fn another_company_sees_none() {
         let world = World::new();
         let area = world.area("Barracão");

@@ -982,3 +982,350 @@ async fn the_export_writes_areas_sectors_responsibles_tasks_and_observations(poo
         Err(RepositoryError::Unexpected(_))
     ));
 }
+
+impl Db {
+    async fn canceled_task_created_at(&self, area: &Area, created_at: &str) -> Task {
+        let task = Task::restore(crate::enterprise::entities::task::TaskRecord {
+            id: Uuid::now_v7(),
+            company_id: self.company_id,
+            number: self.tasks.next_number(self.company_id).await.unwrap(),
+            title: "Pintar o muro".to_string(),
+            description: None,
+            notes: None,
+            area_id: area.id(),
+            sector_id: None,
+            requester_id: Uuid::now_v7(),
+            responsible_ids: vec![Uuid::now_v7()],
+            priority: Priority::Low,
+            deadline: None,
+            status: TaskStatus::Canceled,
+            concluded_on: None,
+            cancel_reason: Some("Duplicada".to_string()),
+            origin: TaskOrigin::Manual,
+            version: 0,
+            created_at: chrono::DateTime::parse_from_rfc3339(created_at)
+                .unwrap()
+                .to_utc(),
+        })
+        .unwrap();
+        self.commit(Changes {
+            tasks: vec![Stored::New(task.clone())],
+            ..Changes::default()
+        })
+        .await
+        .unwrap();
+        task
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_month_and_the_created_filters_follow_the_brasilia_day_not_the_utc_one(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let last_evening_of_october = db
+        .canceled_task_created_at(&area, "2026-11-01T02:30:00Z")
+        .await;
+    let first_minute_of_october = db
+        .canceled_task_created_at(&area, "2026-10-01T03:00:00Z")
+        .await;
+    let last_minute_of_september = db
+        .canceled_task_created_at(&area, "2026-10-01T02:59:00Z")
+        .await;
+    let on = |year: i32, month: u32, day: u32| NaiveDate::from_ymd_opt(year, month, day).unwrap();
+    let month = |first: NaiveDate| {
+        let tasks = &db.tasks;
+        let company_id = db.company_id;
+        async move {
+            let next = first.checked_add_months(Months::new(1)).unwrap();
+            let mut numbers: Vec<i64> = tasks
+                .for_month(company_id, first, next)
+                .await
+                .unwrap()
+                .iter()
+                .map(Task::number)
+                .collect();
+            numbers.sort();
+            numbers
+        }
+    };
+
+    assert_eq!(
+        month(on(2026, 10, 1)).await,
+        [
+            last_evening_of_october.number(),
+            first_minute_of_october.number()
+        ]
+    );
+    assert_eq!(
+        month(on(2026, 9, 1)).await,
+        [last_minute_of_september.number()]
+    );
+    assert!(month(on(2026, 11, 1)).await.is_empty());
+    let created_on = |from: Option<NaiveDate>, to: Option<NaiveDate>| {
+        db.list_tasks(TaskFilter {
+            created_from: from,
+            created_to: to,
+            ..TaskFilter::on(today())
+        })
+    };
+    assert_eq!(
+        created_on(Some(on(2026, 10, 31)), Some(on(2026, 10, 31))).await,
+        [last_evening_of_october.number()]
+    );
+    assert!(created_on(Some(on(2026, 11, 1)), None).await.is_empty());
+    assert_eq!(
+        created_on(None, Some(on(2026, 9, 30))).await,
+        [last_minute_of_september.number()]
+    );
+    assert_eq!(
+        created_on(Some(on(2026, 10, 1)), Some(on(2026, 10, 1))).await,
+        [first_minute_of_october.number()]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_search_takes_percent_and_underscore_literally(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let joao = Uuid::now_v7();
+    let percent = db
+        .task(&area, "Reparo 100% concluído", &[joao], None, Priority::Low)
+        .await;
+    let underscore = db
+        .task(&area, "Ver o silo_2", &[joao], None, Priority::Low)
+        .await;
+    let plain = db
+        .task(&area, "Reparo geral", &[joao], None, Priority::Low)
+        .await;
+    let backslash = db
+        .task(&area, "Pasta C:\\dados", &[joao], None, Priority::Low)
+        .await;
+    let search = |text: &str| {
+        db.list_tasks(TaskFilter {
+            search: Some(text.to_string()),
+            ..TaskFilter::on(today())
+        })
+    };
+
+    assert_eq!(search("%").await, [percent.number()]);
+    assert_eq!(search("_").await, [underscore.number()]);
+    assert_eq!(search("100%").await, [percent.number()]);
+    assert_eq!(search("\\").await, [backslash.number()]);
+    assert_eq!(search("reparo").await, [plain.number(), percent.number()]);
+    assert!(search("silo%2").await.is_empty());
+    assert!(search("silo__").await.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_keeps_removed_records_with_their_dates_and_never_shows_another_company(
+    pool: PgPool,
+) {
+    let db = Db::new(&pool).await;
+    let elsewhere = db.other();
+    let joao = Uuid::now_v7();
+    let old_area = db.area("Antiga").await;
+    let area = db.area("Barracão").await;
+    let mut old_sector = db.sector(&old_area, "Galpão velho", 3, &[joao]).await;
+    old_sector.remove(chrono::Utc::now());
+    db.commit(Changes {
+        sectors: vec![Stored::Changed(old_sector.clone())],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    let mut removed_area = old_area.clone();
+    removed_area.remove(chrono::Utc::now());
+    db.commit(Changes {
+        areas: vec![Stored::Changed(removed_area)],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    db.task(&area, "Varrer o pátio", &[joao], None, Priority::Low)
+        .await;
+    let foreign_area = elsewhere.area("Área alheia").await;
+    let foreign_sector = elsewhere
+        .sector(&foreign_area, "Setor alheio", 1, &[joao])
+        .await;
+    elsewhere
+        .task(&foreign_area, "Tarefa alheia", &[joao], None, Priority::Low)
+        .await;
+    elsewhere
+        .observe(
+            RecordOf::Inspection,
+            Some(&foreign_sector),
+            day(0),
+            Some("ponto alheio"),
+            ObservationSituation::Moderate,
+        )
+        .await;
+
+    let (entries, _) = export_company_page(&pool, db.company_id, 1).await.unwrap();
+
+    let areas = text_of(&entries, "tarefas/areas.csv");
+    let sectors = text_of(&entries, "tarefas/setores.csv");
+    let all: String = entries
+        .iter()
+        .map(|entry| String::from_utf8(entry.bytes().to_vec()).unwrap())
+        .collect();
+    let removed_at = |csv: &str, name: &str| {
+        csv.lines()
+            .find(|line| line.contains(name))
+            .unwrap_or_else(|| panic!("{name} missing"))
+            .rsplit(';')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
+    assert!(!removed_at(&areas, "Antiga").is_empty());
+    assert!(!removed_at(&sectors, "Galpão velho").is_empty());
+    assert!(removed_at(&areas, "Barracão").is_empty());
+    for foreign in [
+        "Área alheia",
+        "Setor alheio",
+        "Tarefa alheia",
+        "ponto alheio",
+    ] {
+        assert!(!all.contains(foreign), "{foreign}");
+    }
+    assert!(!all.contains(&foreign_area.id().to_string()));
+    assert!(!all.contains(&foreign_sector.id().to_string()));
+    assert!(text_of(&entries, "tarefas/responsaveis.csv").contains(&joao.to_string()));
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "defect: the task number is read before the transaction, so simultaneous registers answer 409 instead of taking consecutive numbers"]
+async fn simultaneous_registers_all_succeed_with_consecutive_numbers(pool: PgPool) {
+    use std::sync::Arc;
+
+    use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
+    use crate::application::usecases::labels::Lookups;
+    use crate::application::usecases::task::register::{RegisterTaskRequest, RegisterTaskUseCase};
+
+    migrate(&pool).await;
+    let members = Arc::new(FakeMemberDirectory::default());
+    let company_id = Uuid::now_v7();
+    let (ana, joao) = (Uuid::now_v7(), Uuid::now_v7());
+    members.add(company_id, ana, "Ana");
+    members.add(company_id, joao, "João");
+    let areas = Arc::new(PgAreaRepository::new(pool.clone()));
+    let area = Area::new(company_id, "Geral").unwrap();
+    PgUnitOfWork::new(pool.clone())
+        .commit(Changes {
+            areas: vec![Stored::New(area.clone())],
+            ..Changes::default()
+        })
+        .await
+        .unwrap();
+    let register = || {
+        RegisterTaskUseCase::new(
+            Lookups {
+                areas: areas.clone(),
+                sectors: Arc::new(PgSectorRepository::new(pool.clone())),
+                tasks: Arc::new(PgTaskRepository::new(pool.clone())),
+                members: members.clone(),
+            },
+            Arc::new(PgUnitOfWork::new(pool.clone())),
+        )
+    };
+    let owner = shared_kernel::Actor::user(None, ana, company_id, true, Default::default());
+    let request = || RegisterTaskRequest {
+        title: "Trocar lâmpada".to_string(),
+        description: None,
+        notes: None,
+        area_id: area.id(),
+        sector_id: None,
+        requester_id: None,
+        responsible_ids: vec![joao],
+        priority: None,
+        deadline: None,
+    };
+    let usecase = Arc::new(register());
+    let owner = Arc::new(owner);
+
+    let mut running = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        let (usecase, owner) = (usecase.clone(), owner.clone());
+        let request = request();
+        running.spawn(async move { usecase.handle(&owner, request).await });
+    }
+    let mut numbers = Vec::new();
+    while let Some(finished) = running.join_next().await {
+        numbers.push(
+            finished
+                .unwrap()
+                .map(|response| response.data.number())
+                .map_err(|error| error.to_string()),
+        );
+    }
+
+    let mut won: Vec<i64> = numbers
+        .iter()
+        .filter_map(|number| number.as_ref().ok().copied())
+        .collect();
+    won.sort();
+    assert_eq!(won, (1..=8).collect::<Vec<i64>>(), "{numbers:?}");
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "defect: a sector has no version, so a stale update undoes a removal made in between"]
+async fn a_stale_sector_update_does_not_undo_a_removal(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Barracão").await;
+    let sector = db.sector(&area, "Oficina", 7, &[]).await;
+    let mut removed = sector.clone();
+    removed.remove(chrono::Utc::now());
+    db.commit(Changes {
+        sectors: vec![Stored::Changed(removed)],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    let mut stale = sector.clone();
+    stale.rename("Oficina mecânica").unwrap();
+
+    let result = db
+        .commit(Changes {
+            sectors: vec![Stored::Changed(stale)],
+            ..Changes::default()
+        })
+        .await;
+
+    assert!(matches!(result, Err(RepositoryError::Conflict(_))));
+    let stored = db
+        .sectors
+        .find(db.company_id, sector.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(stored.is_removed());
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "defect: a sector has no version, so two editors at once silently overwrite each other's caretakers"]
+async fn two_sector_edits_from_the_same_version_do_not_both_win(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Barracão").await;
+    let (joao, pedro) = (Uuid::now_v7(), Uuid::now_v7());
+    let sector = db.sector(&area, "Oficina", 7, &[]).await;
+    let mut first = sector.clone();
+    first.set_caretakers(&[joao]).unwrap();
+    let mut second = sector.clone();
+    second.set_caretakers(&[pedro]).unwrap();
+    db.commit(Changes {
+        sectors: vec![Stored::Changed(first)],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+
+    let result = db
+        .commit(Changes {
+            sectors: vec![Stored::Changed(second)],
+            ..Changes::default()
+        })
+        .await;
+
+    assert!(matches!(result, Err(RepositoryError::Conflict(_))));
+}

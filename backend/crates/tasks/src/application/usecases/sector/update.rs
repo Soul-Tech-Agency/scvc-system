@@ -262,6 +262,146 @@ mod tests {
         ));
     }
 
+    fn invalid_of(result: Result<UpdateSectorResponse, UseCaseError>) -> (&'static str, String) {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => (field, message),
+            Err(other) => panic!("expected invalid, got {other:?}"),
+            Ok(_) => panic!("expected invalid, got a sector"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_removed_sector_and_another_companys_are_not_found() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[]);
+        let mut gone = world.sector(&area, "Antigo", 7, &[]);
+        gone.remove(chrono::Utc::now());
+        world
+            .store
+            .commit(Changes {
+                sectors: vec![Stored::Changed(gone.clone())],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+        let rename = |id: Uuid| UpdateSectorRequest {
+            name: Some("Outro".to_string()),
+            ..change(id)
+        };
+
+        let removed = usecase(&world)
+            .handle(&world.owner(), rename(gone.id()))
+            .await;
+        let foreign = usecase(&world)
+            .handle(&world.stranger(), rename(sector.id()))
+            .await;
+
+        assert!(matches!(removed, Err(UseCaseError::NotFound("sector"))));
+        assert!(matches!(foreign, Err(UseCaseError::NotFound("sector"))));
+        assert_eq!(world.store.sector(sector.id()).unwrap().name(), "Oficina");
+    }
+
+    #[tokio::test]
+    async fn the_frequency_and_the_texts_keep_their_limits_on_update() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[]);
+        let edit = |request: UpdateSectorRequest| {
+            let usecase = usecase(&world);
+            let owner = world.owner();
+            async move { usecase.handle(&owner, request).await }
+        };
+
+        let zero = edit(UpdateSectorRequest {
+            frequency_days: Some(0),
+            ..change(sector.id())
+        })
+        .await;
+        let too_many_days = edit(UpdateSectorRequest {
+            frequency_days: Some(366),
+            ..change(sector.id())
+        })
+        .await;
+        let blank = edit(UpdateSectorRequest {
+            name: Some("   ".to_string()),
+            ..change(sector.id())
+        })
+        .await;
+        let four = edit(UpdateSectorRequest {
+            caretaker_ids: Some(vec![world.ana, world.joao, world.pedro, Uuid::now_v7()]),
+            ..change(sector.id())
+        })
+        .await;
+        let every_day = edit(UpdateSectorRequest {
+            frequency_days: Some(1),
+            ..change(sector.id())
+        })
+        .await
+        .unwrap();
+        let every_year = edit(UpdateSectorRequest {
+            frequency_days: Some(365),
+            ..change(sector.id())
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(
+            invalid_of(zero),
+            (
+                "frequency_days",
+                "Informe de quantos em quantos dias o setor é vistoriado.".to_string()
+            )
+        );
+        assert_eq!(invalid_of(too_many_days).0, "frequency_days");
+        assert_eq!(
+            invalid_of(blank),
+            ("name", "Informe o nome do setor.".to_string())
+        );
+        assert_eq!(
+            invalid_of(four),
+            (
+                "caretaker_ids",
+                "Escolha no máximo 3 responsáveis pelo setor.".to_string()
+            )
+        );
+        assert_eq!(every_day.data.frequency_days(), 1);
+        assert_eq!(every_year.data.frequency_days(), 365);
+        assert_eq!(world.store.actions().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_audit_keeps_before_and_after_and_marks_what_to_look_at_as_personal() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[world.joao]);
+
+        usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateSectorRequest {
+                    what_to_look_at: Some(Some("Telhado".to_string())),
+                    caretaker_ids: Some(vec![world.pedro]),
+                    ..change(sector.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &world.store.actions()[0];
+        assert_eq!(action.action, "tasks.sector.update");
+        let (before, after) = (
+            action.before.as_ref().unwrap(),
+            action.after.as_ref().unwrap(),
+        );
+        assert_eq!(before["what_to_look_at"], serde_json::Value::Null);
+        assert_eq!(after["what_to_look_at"], "Telhado");
+        assert_eq!(before["caretaker_ids"], serde_json::json!([world.joao]));
+        assert_eq!(after["caretaker_ids"], serde_json::json!([world.pedro]));
+        assert_eq!(action.personal_fields, ["/what_to_look_at"]);
+        assert!(action.subject_ids.is_empty());
+    }
+
     #[tokio::test]
     async fn needs_sector_update() {
         let world = World::new();

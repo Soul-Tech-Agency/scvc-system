@@ -61,6 +61,7 @@ impl ListSectorsUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
     use crate::application::usecases::fixtures::World;
 
     fn request() -> ListSectorsRequest {
@@ -103,5 +104,80 @@ mod tests {
         assert_eq!(all.data, [galinheiro, deposito, oficina.clone()]);
         assert_eq!(in_barracao.data, [oficina]);
         assert!(elsewhere.data.is_empty());
+    }
+
+    #[tokio::test]
+    async fn removed_sectors_come_only_on_request_and_the_page_bounds_are_checked() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let alive = world.sector(&area, "Oficina", 7, &[]);
+        let mut gone = world.sector(&area, "Antigo", 7, &[]);
+        gone.remove(chrono::Utc::now());
+        world
+            .store
+            .commit(Changes {
+                sectors: vec![Stored::Changed(gone)],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+        let usecase = ListSectorsUseCase::new(world.lookups());
+        let member = world.member(world.joao, &[]);
+
+        let default = usecase.handle(&member, request()).await.unwrap();
+        let with_removed = usecase
+            .handle(
+                &member,
+                ListSectorsRequest {
+                    include_removed: true,
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(default.data, [alive]);
+        assert_eq!(default.meta.total, 1);
+        assert_eq!(with_removed.meta.total, 2);
+        for (page, per_page) in [(Some(0), None), (None, Some(0)), (None, Some(101))] {
+            assert!(matches!(
+                usecase
+                    .handle(
+                        &member,
+                        ListSectorsRequest {
+                            page,
+                            per_page,
+                            ..request()
+                        }
+                    )
+                    .await,
+                Err(UseCaseError::Domain(
+                    shared_kernel::DomainError::Invalid { .. }
+                ))
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_search_of_more_than_200_characters_is_invalid_on_search() {
+        let world = World::new();
+
+        let result = ListSectorsUseCase::new(world.lookups())
+            .handle(
+                &world.owner(),
+                ListSectorsRequest {
+                    search: Some("s".repeat(201)),
+                    ..request()
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid {
+                field: "search",
+                ..
+            }))
+        ));
     }
 }

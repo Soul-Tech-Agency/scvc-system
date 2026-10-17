@@ -309,6 +309,231 @@ mod tests {
         assert_eq!(task.priority(), Priority::High);
     }
 
+    fn invalid_of(
+        result: Result<UpdateObservationResponse, UseCaseError>,
+    ) -> (&'static str, String) {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => (field, message),
+            Err(other) => panic!("expected invalid, got {other:?}"),
+            Ok(_) => panic!("expected invalid, got an observation"),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_audit_keeps_before_and_after_with_the_text_and_the_point_as_personal() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[]);
+        let observation = world.observation(&sector, today(), ObservationSituation::Ok);
+
+        usecase(&world)
+            .handle(
+                &world.member(world.joao, &["observation:update"]),
+                UpdateObservationRequest {
+                    text: Some("Calha entupida".to_string()),
+                    point: Some(Some("calha".to_string())),
+                    ..change(observation.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 1);
+        let action = &actions[0];
+        assert_eq!(
+            (action.action.as_str(), action.entity.as_str()),
+            ("tasks.observation.update", "observation")
+        );
+        assert_eq!(action.entity_id, observation.id());
+        let (before, after) = (
+            action.before.as_ref().unwrap(),
+            action.after.as_ref().unwrap(),
+        );
+        assert_eq!(before["text"], "Visto na ronda");
+        assert_eq!(before["point"], serde_json::Value::Null);
+        assert_eq!(after["text"], "Calha entupida");
+        assert_eq!(after["point"], "calha");
+        assert_eq!(action.personal_fields, ["/text", "/point"]);
+        assert!(action.subject_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_sector_must_be_active_and_of_the_company_and_the_texts_keep_their_limits() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let oficina = world.sector(&area, "Oficina", 7, &[]);
+        let mut gone = world.sector(&area, "Antigo", 7, &[]);
+        gone.remove(chrono::Utc::now());
+        world
+            .store
+            .commit(Changes {
+                sectors: vec![Stored::Changed(gone.clone())],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+        let elsewhere = World::new();
+        let other_area = elsewhere.area("Geral");
+        let foreign = elsewhere.sector(&other_area, "Oficina", 7, &[]);
+        let observation = world.observation(&oficina, today(), ObservationSituation::Ok);
+        let edit = |request: UpdateObservationRequest| {
+            let usecase = usecase(&world);
+            let owner = world.owner();
+            async move { usecase.handle(&owner, request).await }
+        };
+
+        let removed = edit(UpdateObservationRequest {
+            sector_id: Some(Some(gone.id())),
+            ..change(observation.id())
+        })
+        .await;
+        let other_company = edit(UpdateObservationRequest {
+            sector_id: Some(Some(foreign.id())),
+            ..change(observation.id())
+        })
+        .await;
+        let future = edit(UpdateObservationRequest {
+            date: Some(days_from_today(1)),
+            ..change(observation.id())
+        })
+        .await;
+        let blank = edit(UpdateObservationRequest {
+            text: Some("  ".to_string()),
+            ..change(observation.id())
+        })
+        .await;
+        let long = edit(UpdateObservationRequest {
+            text: Some("t".repeat(2_001)),
+            ..change(observation.id())
+        })
+        .await;
+        let long_point = edit(UpdateObservationRequest {
+            point: Some(Some("p".repeat(201))),
+            ..change(observation.id())
+        })
+        .await;
+
+        assert_eq!(
+            invalid_of(removed),
+            ("sector_id", "Escolha um setor ativo.".to_string())
+        );
+        assert!(matches!(
+            other_company,
+            Err(UseCaseError::NotFound("sector"))
+        ));
+        assert_eq!(
+            invalid_of(future),
+            ("date", "A data não pode ser no futuro.".to_string())
+        );
+        assert_eq!(
+            invalid_of(blank),
+            ("text", "Descreva o que foi visto.".to_string())
+        );
+        assert_eq!(invalid_of(long).0, "text");
+        assert_eq!(invalid_of(long_point).0, "point");
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_point_is_cleared_with_null_and_a_task_record_may_lose_its_sector() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[]);
+        let task = world.task(&area, &[world.joao]);
+        let on_task = crate::enterprise::entities::observation::Observation::new(
+            crate::enterprise::entities::observation::NewObservation {
+                company_id: world.company_id,
+                date: None,
+                record_of: crate::enterprise::value_objects::record_of::RecordOf::Task(task.id()),
+                sector_id: Some(sector.id()),
+                point: Some("bancada"),
+                text: "Feito",
+                situation: ObservationSituation::Done,
+                author_id: world.joao,
+            },
+            today(),
+        )
+        .unwrap();
+        world.store.add_observation(on_task.clone());
+
+        let response = usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateObservationRequest {
+                    sector_id: Some(None),
+                    point: Some(None),
+                    ..change(on_task.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.sector_id(), None);
+        assert_eq!(response.data.point(), None);
+    }
+
+    #[tokio::test]
+    async fn changing_the_situation_later_leaves_the_task_it_opened_as_it_was() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[world.pedro]);
+        let observation = world.observation(&sector, today(), ObservationSituation::Moderate);
+        usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateObservationRequest {
+                    action: Some(action()),
+                    ..change(observation.id())
+                },
+            )
+            .await
+            .unwrap();
+        let opened_before = world.store.tasks()[0].clone();
+
+        let response = usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateObservationRequest {
+                    situation: Some(ObservationSituation::Ok),
+                    ..change(observation.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.situation(), ObservationSituation::Ok);
+        let opened_after = world.store.task(opened_before.id()).unwrap();
+        assert_eq!(opened_after.priority(), opened_before.priority());
+        assert_eq!(opened_after.status(), opened_before.status());
+        assert_eq!(opened_after.version(), opened_before.version());
+        assert_eq!(world.store.tasks().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_observation_of_another_company_is_not_found_to_its_owner() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[]);
+        let observation = world.observation(&sector, today(), ObservationSituation::Ok);
+
+        let result = usecase(&world)
+            .handle(
+                &world.stranger(),
+                UpdateObservationRequest {
+                    text: Some("Outra".to_string()),
+                    ..change(observation.id())
+                },
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("observation"))));
+        assert_eq!(
+            world.store.observation(observation.id()).unwrap().text(),
+            "Visto na ronda"
+        );
+    }
+
     #[tokio::test]
     async fn the_author_without_observation_update_edits_nothing() {
         let world = World::new();

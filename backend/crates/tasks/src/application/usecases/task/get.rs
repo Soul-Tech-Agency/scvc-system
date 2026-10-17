@@ -93,6 +93,77 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_permission_free_path_stays_inside_the_company_and_off_for_a_key() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let task = world.task(&area, &[world.joao]);
+        let joao_elsewhere = shared_kernel::Actor::user(
+            None,
+            world.joao,
+            Uuid::now_v7(),
+            false,
+            std::collections::BTreeSet::new(),
+        );
+        let usecase = GetTaskUseCase::new(world.lookups());
+
+        let elsewhere = usecase
+            .handle(&joao_elsewhere, GetTaskRequest { id: task.id() })
+            .await;
+        let key_without_read = usecase
+            .handle(
+                &crate::application::usecases::fixtures::integration(
+                    world.company_id,
+                    &["task:update"],
+                ),
+                GetTaskRequest { id: task.id() },
+            )
+            .await;
+        let key_with_read = usecase
+            .handle(
+                &crate::application::usecases::fixtures::integration(
+                    world.company_id,
+                    &["task:read"],
+                ),
+                GetTaskRequest { id: task.id() },
+            )
+            .await;
+
+        assert!(matches!(
+            elsewhere,
+            Err(UseCaseError::Forbidden("task:read"))
+        ));
+        assert!(matches!(
+            key_without_read,
+            Err(UseCaseError::Forbidden("task:read"))
+        ));
+        assert_eq!(key_with_read.unwrap().data.id(), task.id());
+    }
+
+    #[tokio::test]
+    async fn the_situation_inputs_reach_the_response_unchanged() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let task = world.task_with(
+            &area,
+            &[world.joao],
+            Some(crate::application::usecases::fixtures::days_from_today(-2)),
+            crate::enterprise::value_objects::priority::Priority::High,
+        );
+
+        let response = GetTaskUseCase::new(world.lookups())
+            .handle(&world.owner(), GetTaskRequest { id: task.id() })
+            .await
+            .unwrap();
+
+        let reading = response.data.reading(response.labels.today()).unwrap();
+        assert_eq!(reading.days_late, Some(2));
+        assert_eq!(
+            reading.situation,
+            crate::enterprise::value_objects::task_situation::TaskSituation::Overdue
+        );
+    }
+
+    #[tokio::test]
     async fn a_reader_gets_not_found_for_a_task_of_another_company() {
         let world = World::new();
         let area = world.area("Geral");

@@ -249,6 +249,43 @@ mod tests {
     }
 
     #[test]
+    fn the_date_of_today_is_valid_and_the_next_day_is_not_even_by_one_day() {
+        let sector = Some(Uuid::now_v7());
+
+        assert!(Observation::new(new(Some(day(17)), sector, "Visto"), day(17)).is_ok());
+        assert_eq!(
+            invalid_of(Observation::new(
+                new(Some(day(18)), sector, "Visto"),
+                day(17)
+            )),
+            ("date", FUTURE_DATE.to_string())
+        );
+    }
+
+    #[test]
+    fn the_text_and_the_point_obey_their_limits() {
+        let sector = Some(Uuid::now_v7());
+        let long = "t".repeat(2_001);
+        let at_the_limit = "t".repeat(2_000);
+
+        assert_eq!(
+            invalid_of(Observation::new(new(None, sector, &long), day(17))).0,
+            "text"
+        );
+        assert!(Observation::new(new(None, sector, &at_the_limit), day(17)).is_ok());
+        let long_point = "p".repeat(201);
+        let mut with_point = new(None, sector, "Visto");
+        with_point.point = Some(&long_point);
+        assert_eq!(invalid_of(Observation::new(with_point, day(17))).0, "point");
+        let mut blank_point = new(None, sector, "Visto");
+        blank_point.point = Some("   ");
+        assert_eq!(
+            Observation::new(blank_point, day(17)).unwrap().point(),
+            None
+        );
+    }
+
+    #[test]
     fn the_text_is_required() {
         assert_eq!(
             invalid_of(Observation::new(

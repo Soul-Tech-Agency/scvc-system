@@ -59,4 +59,56 @@ mod tests {
     fn a_sector_without_observations_has_no_score() {
         assert_eq!(SectorScore::of([]), None);
     }
+
+    #[test]
+    fn each_situation_takes_its_own_penalty_from_five() {
+        assert_eq!(SectorScore::of([Minor]).unwrap().tenths(), 45);
+        assert_eq!(SectorScore::of([Moderate]).unwrap().tenths(), 40);
+        assert_eq!(SectorScore::of([Severe]).unwrap().tenths(), 30);
+        assert_eq!(SectorScore::of([Minor]).unwrap().value(), 4.5);
+    }
+
+    #[test]
+    fn reaching_one_exactly_is_not_a_clamp_and_going_past_it_stays_at_one() {
+        assert_eq!(
+            SectorScore::of([Severe, Moderate, Moderate])
+                .unwrap()
+                .tenths(),
+            10
+        );
+        assert_eq!(
+            SectorScore::of([Severe, Moderate, Moderate, Minor])
+                .unwrap()
+                .tenths(),
+            10
+        );
+        assert_eq!(
+            SectorScore::of([Severe, Severe, Minor]).unwrap().tenths(),
+            10
+        );
+        assert_eq!(SectorScore::of([Minor; 20]).unwrap().tenths(), 10);
+    }
+
+    #[test]
+    fn four_moderate_reach_one_and_three_still_leave_two() {
+        assert_eq!(SectorScore::of([Moderate; 3]).unwrap().tenths(), 20);
+        assert_eq!(SectorScore::of([Moderate; 4]).unwrap().tenths(), 10);
+    }
+
+    #[test]
+    fn many_ok_and_done_never_raise_it_above_five() {
+        assert_eq!(SectorScore::of([Ok; 30]).unwrap().tenths(), 50);
+        assert_eq!(
+            SectorScore::of([Done, Ok, Done, Minor]).unwrap().tenths(),
+            45
+        );
+    }
+
+    #[test]
+    fn the_order_of_the_observations_does_not_matter() {
+        assert_eq!(
+            SectorScore::of([Severe, Minor, Ok, Moderate]),
+            SectorScore::of([Moderate, Ok, Minor, Severe])
+        );
+    }
 }

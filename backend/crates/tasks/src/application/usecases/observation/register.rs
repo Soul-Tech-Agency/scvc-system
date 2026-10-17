@@ -516,6 +516,368 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_responsible_without_any_permission_opens_a_task_from_a_severe_finding_on_his_own() {
+        let world = World::new();
+        let area = world.area("Silos e Armazenagem");
+        let his = world.task(&area, &[world.joao]);
+        let joao = world.member(world.joao, &[]);
+        let on_task = |action: Option<ActionRequest>| RegisterObservationRequest {
+            date: None,
+            task_id: Some(his.id()),
+            sector_id: None,
+            point: None,
+            text: "Correia rompida".to_string(),
+            situation: Some(ObservationSituation::Severe),
+            action,
+        };
+
+        let without_action = usecase(&world).handle(&joao, on_task(None)).await;
+        let response = usecase(&world)
+            .handle(&joao, on_task(Some(action(Some(vec![world.pedro])))))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            invalid_field(without_action),
+            (
+                "action",
+                "Uma observação grave precisa de uma ação.".to_string()
+            )
+        );
+        let opened = response
+            .labels
+            .opened_by(response.data.id())
+            .unwrap()
+            .clone();
+        assert_eq!((opened.area_id(), opened.sector_id()), (area.id(), None));
+        assert_eq!(opened.requester_id(), world.joao);
+        assert_eq!(opened.responsible_ids(), [world.pedro]);
+        assert_eq!(opened.priority(), Priority::High);
+        assert_eq!(opened.origin(), TaskOrigin::Observation(response.data.id()));
+        assert_eq!(world.store.tasks().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn without_a_sector_or_a_responsible_the_action_asks_for_one() {
+        let world = World::new();
+        let area = world.area("Geral");
+        let his = world.task(&area, &[world.joao]);
+
+        let result = usecase(&world)
+            .handle(
+                &world.member(world.joao, &[]),
+                RegisterObservationRequest {
+                    date: None,
+                    task_id: Some(his.id()),
+                    sector_id: None,
+                    point: None,
+                    text: "Lâmpada queimada".to_string(),
+                    situation: Some(ObservationSituation::Moderate),
+                    action: Some(action(None)),
+                },
+            )
+            .await;
+
+        assert_eq!(
+            invalid_field(result),
+            (
+                "action.responsible_ids",
+                "Escolha pelo menos um responsável.".to_string()
+            )
+        );
+        assert!(world.store.observations().is_empty());
+        assert_eq!(world.store.tasks().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn caretakers_who_left_do_not_become_the_default_responsibles() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[world.pedro]);
+        world.members.leave(world.company_id, world.pedro);
+
+        let by_default = usecase(&world)
+            .handle(
+                &world.owner(),
+                RegisterObservationRequest {
+                    action: Some(action(None)),
+                    ..inspection(&sector, ObservationSituation::Moderate)
+                },
+            )
+            .await;
+        let chosen = usecase(&world)
+            .handle(
+                &world.owner(),
+                RegisterObservationRequest {
+                    action: Some(action(Some(vec![world.joao]))),
+                    ..inspection(&sector, ObservationSituation::Moderate)
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            invalid_field(by_default),
+            (
+                "action.responsible_ids",
+                "Escolha um membro da companhia.".to_string()
+            )
+        );
+        assert_eq!(world.store.observations().len(), 1);
+        assert_eq!(
+            chosen
+                .labels
+                .opened_by(chosen.data.id())
+                .unwrap()
+                .responsible_ids(),
+            [world.joao]
+        );
+    }
+
+    #[tokio::test]
+    async fn more_than_ten_action_responsibles_are_refused_on_the_action_field() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[]);
+        let eleven: Vec<Uuid> = (0..11).map(|_| Uuid::now_v7()).collect();
+
+        let result = usecase(&world)
+            .handle(
+                &world.owner(),
+                RegisterObservationRequest {
+                    action: Some(action(Some(eleven))),
+                    ..inspection(&sector, ObservationSituation::Severe)
+                },
+            )
+            .await;
+
+        assert_eq!(
+            invalid_field(result),
+            (
+                "action.responsible_ids",
+                "Escolha no máximo 10 responsáveis.".to_string()
+            )
+        );
+        assert!(world.store.observations().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_text_and_the_point_obey_their_limits() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[]);
+        let with = |text: String, point: Option<String>| RegisterObservationRequest {
+            text,
+            point,
+            ..inspection(&sector, ObservationSituation::Ok)
+        };
+
+        let long_text = usecase(&world)
+            .handle(&world.owner(), with("t".repeat(2_001), None))
+            .await;
+        let long_point = usecase(&world)
+            .handle(
+                &world.owner(),
+                with("Visto".to_string(), Some("p".repeat(201))),
+            )
+            .await;
+        let broken_point = usecase(&world)
+            .handle(
+                &world.owner(),
+                with("Visto".to_string(), Some("tel\nhado".to_string())),
+            )
+            .await;
+        let limits = usecase(&world)
+            .handle(
+                &world.owner(),
+                with(
+                    format!("linha 1\n{}", "t".repeat(1_990)),
+                    Some("p".repeat(200)),
+                ),
+            )
+            .await;
+
+        assert_eq!(invalid_field(long_text).0, "text");
+        assert_eq!(invalid_field(long_point).0, "point");
+        assert_eq!(invalid_field(broken_point).0, "point");
+        assert!(limits.is_ok());
+        assert_eq!(world.store.observations().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_earlier_date_is_kept_and_the_observation_is_recorded_under_it() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[]);
+
+        let response = usecase(&world)
+            .handle(
+                &world.owner(),
+                RegisterObservationRequest {
+                    date: Some(days_from_today(-2)),
+                    ..inspection(&sector, ObservationSituation::Ok)
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.date(), days_from_today(-2));
+    }
+
+    #[tokio::test]
+    async fn the_priority_of_the_action_wins_over_the_one_of_the_situation() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[world.joao]);
+
+        let response = usecase(&world)
+            .handle(
+                &world.owner(),
+                RegisterObservationRequest {
+                    action: Some(ActionRequest {
+                        priority: Some(Priority::High),
+                        ..action(None)
+                    }),
+                    ..inspection(&sector, ObservationSituation::Minor)
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response
+                .labels
+                .opened_by(response.data.id())
+                .unwrap()
+                .priority(),
+            Priority::High
+        );
+    }
+
+    #[tokio::test]
+    async fn on_a_task_whose_sector_was_removed_the_observation_and_its_task_go_without_a_sector() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let oficina = world.sector(&area, "Oficina", 7, &[world.pedro]);
+        let mut task = world.task(&area, &[world.joao]);
+        task.place(area.id(), Some(oficina.id()));
+        let mut removed = oficina.clone();
+        removed.remove(chrono::Utc::now());
+        world
+            .store
+            .commit(Changes {
+                tasks: vec![Stored::Changed(task.clone())],
+                sectors: vec![Stored::Changed(removed)],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+
+        let response = usecase(&world)
+            .handle(
+                &world.member(world.joao, &[]),
+                RegisterObservationRequest {
+                    date: None,
+                    task_id: Some(task.id()),
+                    sector_id: None,
+                    point: None,
+                    text: "Bancada quebrada".to_string(),
+                    situation: Some(ObservationSituation::Moderate),
+                    action: Some(action(Some(vec![world.joao]))),
+                },
+            )
+            .await
+            .unwrap();
+        let removed_chosen = usecase(&world)
+            .handle(
+                &world.owner(),
+                inspection(&oficina, ObservationSituation::Ok),
+            )
+            .await;
+
+        assert_eq!(response.data.sector_id(), None);
+        let opened = response.labels.opened_by(response.data.id()).unwrap();
+        assert_eq!((opened.area_id(), opened.sector_id()), (area.id(), None));
+        assert_eq!(
+            invalid_field(removed_chosen),
+            ("sector_id", "Escolha um setor ativo.".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_task_of_another_company_is_not_found_to_a_recorder_with_the_permission() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[]);
+        let elsewhere = World::new();
+        let other_area = elsewhere.area("Geral");
+        let foreign = elsewhere.task(&other_area, &[elsewhere.joao]);
+
+        let result = usecase(&world)
+            .handle(
+                &world.owner(),
+                RegisterObservationRequest {
+                    task_id: Some(foreign.id()),
+                    ..inspection(&sector, ObservationSituation::Ok)
+                },
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("task"))));
+        assert!(world.store.observations().is_empty());
+    }
+
+    #[tokio::test]
+    async fn both_audit_records_keep_the_texts_as_personal_fields_and_name_no_subject() {
+        let world = World::new();
+        let area = world.area("Silos e Armazenagem");
+        let silo = world.sector(&area, "Silo 2", 1, &[world.pedro]);
+
+        let response = usecase(&world)
+            .handle(
+                &world.member(world.ana, &["observation:create"]),
+                RegisterObservationRequest {
+                    text: "Escada do silo 2 solta".to_string(),
+                    action: Some(action(Some(vec![world.joao]))),
+                    ..inspection(&silo, ObservationSituation::Severe)
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 2);
+        let observation = &actions[0];
+        assert_eq!(
+            (observation.action.as_str(), observation.entity.as_str()),
+            ("tasks.observation.register", "observation")
+        );
+        assert_eq!(observation.entity_id, response.data.id());
+        assert!(observation.before.is_none());
+        let after = observation.after.as_ref().unwrap();
+        assert_eq!(after["text"], "Escada do silo 2 solta");
+        assert_eq!(after["point"], "telhado");
+        assert_eq!(after["situation"], "severe");
+        assert_eq!(after["record_of"]["kind"], "inspection");
+        assert_eq!(observation.personal_fields, ["/text", "/point"]);
+        assert!(observation.subject_ids.is_empty());
+        let opened = &actions[1];
+        assert_eq!(
+            (opened.action.as_str(), opened.entity.as_str()),
+            ("tasks.task.register", "task")
+        );
+        assert_eq!(
+            opened.after.as_ref().unwrap()["origin"]["observation_id"],
+            response.data.id().to_string()
+        );
+        assert_eq!(
+            opened.personal_fields,
+            ["/title", "/description", "/notes", "/cancel_reason"]
+        );
+        assert!(opened.subject_ids.is_empty());
+    }
+
+    #[tokio::test]
     async fn a_recorder_gets_not_found_for_an_unknown_task_and_a_key_records_nothing() {
         let world = World::new();
         let area = world.area("Barracão");

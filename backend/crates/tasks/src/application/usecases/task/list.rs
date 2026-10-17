@@ -98,7 +98,8 @@ impl ListTasksUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::{World, days_from_today};
+    use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+    use crate::application::usecases::fixtures::{World, days_from_today, integration};
 
     fn request() -> ListTasksRequest {
         ListTasksRequest {
@@ -217,6 +218,236 @@ mod tests {
         assert_eq!(numbers(&overdue), [1]);
         assert_eq!(numbers(&pedros), [2]);
         assert_eq!(numbers(&by_number), [1]);
+    }
+
+    #[tokio::test]
+    async fn former_responsible_lists_nothing_when_everyone_is_still_a_member() {
+        let world = World::new();
+        let area = world.area("Geral");
+        world.task(&area, &[world.joao]);
+        world.task(&area, &[world.pedro, world.joao]);
+
+        let response = ListTasksUseCase::new(world.lookups())
+            .handle(
+                &world.owner(),
+                ListTasksRequest {
+                    former_responsible: true,
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(response.data.is_empty());
+        assert_eq!(response.meta.total, 0);
+    }
+
+    #[tokio::test]
+    async fn filters_by_status_priority_area_sector_requester_and_the_created_day() {
+        let world = World::new();
+        let geral = world.area("Geral");
+        let barracao = world.area("Barracão");
+        let oficina = world.sector(&barracao, "Oficina", 7, &[]);
+        world.task_with(&geral, &[world.joao], None, Priority::Low);
+        world.task_with(&barracao, &[world.joao], None, Priority::High);
+        let mut in_oficina = world.task_with(&barracao, &[world.pedro], None, Priority::Medium);
+        in_oficina.place(barracao.id(), Some(oficina.id()));
+        in_oficina
+            .change_status(TaskStatus::InProgress, None, None, today())
+            .unwrap();
+        world
+            .store
+            .commit(Changes {
+                tasks: vec![Stored::Changed(in_oficina)],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+        let usecase = ListTasksUseCase::new(world.lookups());
+        let owner = world.owner();
+        let listed = |request: ListTasksRequest| {
+            let usecase = &usecase;
+            let owner = &owner;
+            async move { numbers(&usecase.handle(owner, request).await.unwrap()) }
+        };
+
+        assert_eq!(
+            listed(ListTasksRequest {
+                priority: Some(Priority::High),
+                ..request()
+            })
+            .await,
+            [2]
+        );
+        assert_eq!(
+            listed(ListTasksRequest {
+                area_id: Some(barracao.id()),
+                ..request()
+            })
+            .await,
+            [3, 2]
+        );
+        assert_eq!(
+            listed(ListTasksRequest {
+                sector_id: Some(oficina.id()),
+                ..request()
+            })
+            .await,
+            [3]
+        );
+        assert_eq!(
+            listed(ListTasksRequest {
+                statuses: vec![TaskStatus::InProgress],
+                ..request()
+            })
+            .await,
+            [3]
+        );
+        assert_eq!(
+            listed(ListTasksRequest {
+                requester_id: Some(world.ana),
+                ..request()
+            })
+            .await,
+            [3, 2, 1]
+        );
+        assert!(
+            listed(ListTasksRequest {
+                requester_id: Some(world.joao),
+                ..request()
+            })
+            .await
+            .is_empty()
+        );
+        assert_eq!(
+            listed(ListTasksRequest {
+                from: Some(today()),
+                to: Some(today()),
+                ..request()
+            })
+            .await,
+            [3, 2, 1]
+        );
+        assert!(
+            listed(ListTasksRequest {
+                from: Some(days_from_today(1)),
+                ..request()
+            })
+            .await
+            .is_empty()
+        );
+        assert!(
+            listed(ListTasksRequest {
+                to: Some(days_from_today(-1)),
+                ..request()
+            })
+            .await
+            .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn search_matches_a_part_of_the_title_without_case_or_the_number_and_a_blank_one_is_ignored()
+     {
+        let world = World::new();
+        let area = world.area("Geral");
+        let first = world.task(&area, &[world.joao]);
+        let usecase = ListTasksUseCase::new(world.lookups());
+        let search = |text: &str| ListTasksRequest {
+            search: Some(text.to_string()),
+            ..request()
+        };
+
+        let by_title = usecase
+            .handle(&world.owner(), search("LÂMPADA"))
+            .await
+            .unwrap();
+        let by_number = usecase
+            .handle(&world.owner(), search(&first.number().to_string()))
+            .await
+            .unwrap();
+        let blank = usecase.handle(&world.owner(), search("   ")).await.unwrap();
+        let nothing = usecase
+            .handle(&world.owner(), search("pneu"))
+            .await
+            .unwrap();
+        let too_long = usecase
+            .handle(&world.owner(), search(&"a".repeat(201)))
+            .await;
+
+        assert_eq!(numbers(&by_title), [1]);
+        assert_eq!(numbers(&by_number), [1]);
+        assert_eq!(numbers(&blank), [1]);
+        assert!(nothing.data.is_empty());
+        assert!(matches!(
+            too_long,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid {
+                field: "search",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_page_bounds_are_checked_and_a_page_past_the_end_is_empty_with_the_total() {
+        let world = World::new();
+        let area = world.area("Geral");
+        for _ in 0..3 {
+            world.task(&area, &[world.joao]);
+        }
+        let usecase = ListTasksUseCase::new(world.lookups());
+        let owner = world.owner();
+        let paged = |page: Option<u32>, per_page: Option<u32>| ListTasksRequest {
+            page,
+            per_page,
+            ..request()
+        };
+
+        let second = usecase
+            .handle(&owner, paged(Some(2), Some(2)))
+            .await
+            .unwrap();
+        let past_the_end = usecase
+            .handle(&owner, paged(Some(9), Some(2)))
+            .await
+            .unwrap();
+        let zero_page = usecase.handle(&owner, paged(Some(0), None)).await;
+        let zero_size = usecase.handle(&owner, paged(None, Some(0))).await;
+        let huge = usecase.handle(&owner, paged(None, Some(101))).await;
+        let largest = usecase.handle(&owner, paged(None, Some(100))).await;
+
+        assert_eq!(numbers(&second), [1]);
+        assert_eq!(second.meta.total, 3);
+        assert!(past_the_end.data.is_empty());
+        assert_eq!(past_the_end.meta.total, 3);
+        for refused in [zero_page, zero_size, huge] {
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::Domain(
+                    shared_kernel::DomainError::Invalid { .. }
+                ))
+            ));
+        }
+        assert!(largest.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_key_with_task_read_lists_and_one_without_it_does_not() {
+        let world = World::new();
+        let area = world.area("Geral");
+        world.task(&area, &[world.joao]);
+        let usecase = ListTasksUseCase::new(world.lookups());
+
+        let allowed = usecase
+            .handle(&integration(world.company_id, &["task:read"]), request())
+            .await
+            .unwrap();
+        let refused = usecase
+            .handle(&integration(world.company_id, &["task:create"]), request())
+            .await;
+
+        assert_eq!(numbers(&allowed), [1]);
+        assert!(matches!(refused, Err(UseCaseError::Forbidden("task:read"))));
     }
 
     #[tokio::test]

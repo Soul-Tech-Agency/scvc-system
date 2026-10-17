@@ -256,6 +256,134 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_frequency_is_accepted_from_1_to_365_days_and_required() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let register = |name: &str, frequency: Option<i32>| {
+            let usecase = usecase(&world);
+            let owner = world.owner();
+            let request = request(area.id(), name, vec![], frequency);
+            async move { usecase.handle(&owner, request).await }
+        };
+
+        assert!(register("Diário", Some(1)).await.is_ok());
+        assert!(register("Anual", Some(365)).await.is_ok());
+        for refused in [Some(366), Some(-1), None] {
+            assert_eq!(
+                invalid_field(register("Outro", refused).await),
+                (
+                    "frequency_days",
+                    "Informe de quantos em quantos dias o setor é vistoriado.".to_string()
+                )
+            );
+        }
+        assert_eq!(world.store.actions().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_name_and_what_to_look_at_obey_their_texts_rules() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let named = |name: String| request(area.id(), &name, vec![], Some(7));
+
+        let blank = usecase(&world)
+            .handle(&world.owner(), named("  ".to_string()))
+            .await;
+        let long = usecase(&world)
+            .handle(&world.owner(), named("n".repeat(201)))
+            .await;
+        let broken = usecase(&world)
+            .handle(&world.owner(), named("Ofi\ncina".to_string()))
+            .await;
+        let long_look = usecase(&world)
+            .handle(
+                &world.owner(),
+                RegisterSectorRequest {
+                    what_to_look_at: Some("o".repeat(2_001)),
+                    ..named("Oficina".to_string())
+                },
+            )
+            .await;
+
+        assert_eq!(
+            invalid_field(blank),
+            ("name", "Informe o nome do setor.".to_string())
+        );
+        assert_eq!(invalid_field(long).0, "name");
+        assert_eq!(invalid_field(broken).0, "name");
+        assert_eq!(invalid_field(long_look).0, "what_to_look_at");
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_removed_sector_frees_its_name_and_the_name_is_compared_trimmed_and_without_case() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let mut old = world.sector(&area, "Oficina", 7, &[]);
+        let usecase = usecase(&world);
+
+        let taken = usecase
+            .handle(
+                &world.owner(),
+                request(area.id(), "  OFICINA ", vec![], Some(7)),
+            )
+            .await;
+        old.remove(chrono::Utc::now());
+        world
+            .store
+            .commit(Changes {
+                sectors: vec![Stored::Changed(old)],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+        let reused = usecase
+            .handle(
+                &world.owner(),
+                request(area.id(), "Oficina", vec![], Some(7)),
+            )
+            .await;
+
+        assert!(matches!(
+            taken,
+            Err(UseCaseError::Conflict {
+                code: "sector_name_in_use",
+                ..
+            })
+        ));
+        assert!(reused.is_ok());
+    }
+
+    #[tokio::test]
+    async fn repeated_caretakers_collapse_and_the_audit_marks_only_what_to_look_at_as_personal() {
+        let world = World::new();
+        let area = world.area("Barracão");
+
+        let response = usecase(&world)
+            .handle(
+                &world.owner(),
+                request(
+                    area.id(),
+                    "Oficina",
+                    vec![world.pedro, world.joao, world.pedro],
+                    Some(7),
+                ),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.caretaker_ids(), [world.pedro, world.joao]);
+        let action = &world.store.actions()[0];
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["name"], "Oficina");
+        assert_eq!(after["what_to_look_at"], "Telhado e goteiras");
+        assert_eq!(after["frequency_days"], 7);
+        assert_eq!(action.personal_fields, ["/what_to_look_at"]);
+        assert!(action.subject_ids.is_empty());
+        assert!(action.before.is_none());
+    }
+
+    #[tokio::test]
     async fn needs_sector_create() {
         let world = World::new();
         let area = world.area("Barracão");

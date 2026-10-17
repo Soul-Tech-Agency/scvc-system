@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
-use chrono::{Days, NaiveDate};
+use chrono::{Datelike, Days, NaiveDate};
 use serde_json::{Value, json};
 use shared_kernel::{Actor, Caller, CallerKind};
 use tower::ServiceExt;
@@ -18,6 +18,7 @@ enum As {
     Member(Uuid, &'static [&'static str]),
     Key(&'static [&'static str]),
     Stranger,
+    SamePersonElsewhere(Uuid),
 }
 
 struct Api {
@@ -95,6 +96,10 @@ impl Api {
             As::Stranger => (
                 Caller::new(None, CallerKind::User(self.ana)),
                 Actor::user(None, self.ana, Uuid::now_v7(), true, BTreeSet::new()),
+            ),
+            As::SamePersonElsewhere(user_id) => (
+                Caller::new(None, CallerKind::User(user_id)),
+                Actor::user(None, user_id, Uuid::now_v7(), false, BTreeSet::new()),
             ),
         };
         request.extensions_mut().insert(caller);
@@ -1177,6 +1182,339 @@ async fn an_observation_is_edited_with_observation_update_and_its_action_opens_a
             "Esta observação já abriu a tarefa nº {}.",
             data["opened_task"]["number"]
         )
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn minhas_tarefas_needs_no_permission_lists_only_his_open_tasks_and_refuses_a_key(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Geral").await;
+    let joao = As::Member(api.joao, &[]);
+    let no_deadline = api.task(&area, vec![api.joao], None).await;
+    let tomorrow = api.task(&area, vec![api.joao], Some(day(1))).await;
+    let today_task = api.task(&area, vec![api.joao], Some(day(0))).await;
+    let late = api.task(&area, vec![api.joao], Some(day(-3))).await;
+    let concluded = api.task(&area, vec![api.joao], Some(day(-1))).await;
+    let canceled = api.task(&area, vec![api.joao], Some(day(-1))).await;
+    let pedros = api.task(&area, vec![api.pedro], Some(day(-9))).await;
+    let shared = api
+        .task(&area, vec![api.pedro, api.joao], Some(day(2)))
+        .await;
+    api.status(As::Owner, &concluded, json!({ "status": "done" }))
+        .await;
+    api.status(
+        As::Owner,
+        &canceled,
+        json!({ "status": "canceled", "reason": "Duplicada" }),
+    )
+    .await;
+
+    let (status, mine) = api.call(joao, Method::GET, "/tasks/mine", None).await;
+    let (key, _) = api
+        .call(As::Key(&["task:read"]), Method::GET, "/tasks/mine", None)
+        .await;
+    let (too_many, _) = api
+        .call(joao, Method::GET, "/tasks/mine?per_page=101", None)
+        .await;
+    let (zero, _) = api
+        .call(joao, Method::GET, "/tasks/mine?per_page=0", None)
+        .await;
+    let (_, first_page) = api
+        .call(joao, Method::GET, "/tasks/mine?per_page=2&page=1", None)
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{mine}");
+    let expected = |tasks: [&Value; 5]| -> Vec<String> {
+        tasks
+            .iter()
+            .map(|task| task["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(
+        ids(&mine),
+        expected([&late, &today_task, &tomorrow, &shared, &no_deadline])
+    );
+    assert_eq!(mine["meta"]["total"], 5);
+    assert_eq!(mine["data"][0]["situation"], "overdue");
+    assert_eq!(mine["data"][0]["days_late"], 3);
+    assert_eq!(mine["data"][1]["situation"], "due_today");
+    assert!(!ids(&mine).contains(&pedros["id"].as_str().unwrap().to_string()));
+    assert_eq!(key, StatusCode::FORBIDDEN);
+    assert_eq!(too_many, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(zero, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(first_page["data"].as_array().unwrap().len(), 2);
+    assert_eq!(first_page["meta"]["total"], 5);
+}
+
+#[sqlx::test(migrations = false)]
+async fn minhas_tarefas_never_shows_the_tasks_of_another_company_to_the_same_person(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Geral").await;
+    let task = api.task(&area, vec![api.joao], None).await;
+
+    let elsewhere = As::SamePersonElsewhere(api.joao);
+
+    let (status, answer) = api.call(elsewhere, Method::GET, "/tasks/mine", None).await;
+    let (task_status, _) = api.call(elsewhere, Method::GET, "/tasks", None).await;
+    let (get_status, _) = api
+        .call(
+            elsewhere,
+            Method::GET,
+            &format!("/tasks/{}", task["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(answer["meta"]["total"], 0);
+    assert_eq!(task_status, StatusCode::FORBIDDEN);
+    assert_eq!(get_status, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_unknown_field_in_a_task_or_area_patch_answers_400_and_changes_nothing(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Geral").await;
+    let task = api.task(&area, vec![api.joao], None).await;
+    let task_uri = format!("/tasks/{}", task["id"].as_str().unwrap());
+    let area_uri = format!("/areas/{}", area["id"].as_str().unwrap());
+
+    let (by_status, _) = api
+        .owner(
+            Method::PATCH,
+            &task_uri,
+            Some(json!({ "title": "Outro", "status": "done" })),
+        )
+        .await;
+    let (by_number, _) = api
+        .owner(Method::PATCH, &task_uri, Some(json!({ "number": 99 })))
+        .await;
+    let (by_origin, _) = api
+        .owner(
+            Method::PATCH,
+            &task_uri,
+            Some(json!({ "origin": "manual" })),
+        )
+        .await;
+    let (area_field, _) = api
+        .owner(
+            Method::PATCH,
+            &area_uri,
+            Some(json!({ "name": "Outra", "deleted_at": null })),
+        )
+        .await;
+    let (_, unchanged) = api.owner(Method::GET, &task_uri, None).await;
+    let (_, area_after) = api.owner(Method::GET, &area_uri, None).await;
+
+    for refused in [by_status, by_number, by_origin, area_field] {
+        assert_eq!(refused, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(unchanged["data"]["title"], "Trocar lâmpada da moega");
+    assert_eq!(unchanged["data"]["number"], 1);
+    assert_eq!(area_after["data"]["name"], "Geral");
+}
+
+#[sqlx::test(migrations = false)]
+async fn badly_formed_task_bodies_and_pages_are_refused_without_writing(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Geral").await;
+    let body = |change: Value| {
+        let mut base = json!({
+            "title": "Varrer",
+            "area_id": area["id"],
+            "responsible_ids": [api.joao]
+        });
+        for (key, value) in change.as_object().unwrap() {
+            base[key] = value.clone();
+        }
+        base
+    };
+
+    let mut statuses = Vec::new();
+    for change in [
+        json!({ "priority": "urgent" }),
+        json!({ "deadline": "17/10/2026" }),
+        json!({ "area_id": "not-a-uuid" }),
+        json!({ "responsible_ids": "joao" }),
+    ] {
+        statuses.push(
+            api.owner(Method::POST, "/tasks", Some(body(change)))
+                .await
+                .0,
+        );
+    }
+    let (too_long, long_answer) = api
+        .owner(
+            Method::POST,
+            "/tasks",
+            Some(body(json!({ "title": "t".repeat(201) }))),
+        )
+        .await;
+    let (control, control_answer) = api
+        .owner(
+            Method::POST,
+            "/tasks",
+            Some(body(json!({ "title": "Var\u{7}rer" }))),
+        )
+        .await;
+    let (per_page, _) = api.owner(Method::GET, "/tasks?per_page=101", None).await;
+    let (page, _) = api.owner(Method::GET, "/tasks?page=0", None).await;
+    let (_, listed) = api.owner(Method::GET, "/tasks", None).await;
+
+    assert!(
+        statuses
+            .iter()
+            .all(|status| *status == StatusCode::BAD_REQUEST),
+        "{statuses:?}"
+    );
+    assert_eq!(too_long, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error_of(&long_answer).0, "title");
+    assert_eq!(control, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error_of(&control_answer).0, "title");
+    assert_eq!(per_page, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(page, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(listed["meta"]["total"], 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn former_responsible_lists_nothing_while_everyone_is_still_a_member(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Geral").await;
+    api.task(&area, vec![api.joao], None).await;
+    api.task(&area, vec![api.pedro, api.joao], None).await;
+
+    let (status, none) = api
+        .owner(Method::GET, "/tasks?former_responsible=true", None)
+        .await;
+    api.members.leave(api.company_id, api.pedro);
+    let (_, one) = api
+        .owner(Method::GET, "/tasks?former_responsible=true", None)
+        .await;
+    let (_, all) = api.owner(Method::GET, "/tasks", None).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(none["meta"]["total"], 0);
+    assert_eq!(one["meta"]["total"], 1);
+    assert_eq!(all["meta"]["total"], 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_summary_of_a_past_month_counts_its_conclusions_and_its_share_on_time(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Silos e Armazenagem").await;
+    let first_of_this_month = today().with_day(1).unwrap();
+    let last_month = first_of_this_month - Days::new(1);
+    let month = last_month.format("%Y-%m").to_string();
+    let on = |day: u32| last_month.with_day(day).unwrap();
+    for (deadline, concluded) in [(on(20), on(15)), (on(20), on(20)), (on(10), on(15))] {
+        let task = api.task(&area, vec![api.joao], Some(deadline)).await;
+        api.status(
+            As::Owner,
+            &task,
+            json!({ "status": "done", "concluded_on": concluded }),
+        )
+        .await;
+    }
+    let no_deadline = api.task(&area, vec![api.joao], None).await;
+    api.status(
+        As::Owner,
+        &no_deadline,
+        json!({ "status": "done", "concluded_on": on(5) }),
+    )
+    .await;
+    let open = api.task(&area, vec![api.pedro], Some(day(-1))).await;
+
+    let (status, summary) = api
+        .call(
+            As::Member(api.ana, &["task:read"]),
+            Method::GET,
+            &format!("/tasks/summary?month={month}"),
+            None,
+        )
+        .await;
+    let (_, current) = api.owner(Method::GET, "/tasks/summary", None).await;
+
+    assert_eq!(status, StatusCode::OK, "{summary}");
+    let total = &summary["data"]["total"];
+    assert_eq!(summary["data"]["month"], month);
+    assert_eq!(total["concluded_in_month"], 4);
+    assert_eq!(total["on_time_percent"], 67);
+    assert_eq!(total["created_in_month"], 0);
+    assert_eq!(total["open"], 1);
+    assert_eq!(total["overdue"], 1);
+    assert_eq!(summary["data"]["responsibles"][0]["name"], "João");
+    assert_eq!(
+        summary["data"]["responsibles"][0]["figures"]["concluded_in_month"],
+        4
+    );
+    assert_eq!(summary["data"]["responsibles"][1]["name"], "Pedro");
+    assert_eq!(
+        summary["data"]["responsibles"][1]["figures"]["on_time_percent"],
+        Value::Null
+    );
+    assert_eq!(current["data"]["total"]["concluded_in_month"], 0);
+    assert_eq!(current["data"]["total"]["created_in_month"], 5);
+    assert!(open["id"].is_string());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_responsible_records_a_severe_finding_on_his_task_and_the_new_task_reaches_its_assignee(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Silos e Armazenagem").await;
+    let his = api.task(&area, vec![api.joao], None).await;
+    let joao = As::Member(api.joao, &[]);
+
+    let (status, observation) = api
+        .call(
+            joao,
+            Method::POST,
+            "/observations",
+            Some(json!({
+                "task_id": his["id"],
+                "text": "Correia rompida",
+                "situation": "severe",
+                "action": {
+                    "title": "Trocar a correia",
+                    "responsible_ids": [api.pedro],
+                    "deadline": day(2)
+                }
+            })),
+        )
+        .await;
+    let (_, pedros) = api
+        .call(As::Member(api.pedro, &[]), Method::GET, "/tasks/mine", None)
+        .await;
+    let (without_action, refused) = api
+        .call(
+            joao,
+            Method::POST,
+            "/observations",
+            Some(json!({ "task_id": his["id"], "text": "Outra", "situation": "severe" })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::CREATED, "{observation}");
+    let opened = &observation["data"]["opened_task"];
+    assert_eq!(opened["number"], 2);
+    assert_eq!(opened["responsibles"][0]["name"], "Pedro");
+    assert_eq!(pedros["meta"]["total"], 1);
+    assert_eq!(pedros["data"][0]["title"], "Trocar a correia");
+    assert_eq!(pedros["data"][0]["priority"], "high");
+    assert_eq!(pedros["data"][0]["requester"]["user_id"], json!(api.joao));
+    assert_eq!(pedros["data"][0]["area"]["id"], area["id"]);
+    assert_eq!(pedros["data"][0]["sector"], Value::Null);
+    assert_eq!(
+        pedros["data"][0]["origin"]["observation_id"],
+        observation["data"]["id"]
+    );
+    assert_eq!(without_action, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        error_of(&refused),
+        ("action", "Uma observação grave precisa de uma ação.")
     );
 }
 

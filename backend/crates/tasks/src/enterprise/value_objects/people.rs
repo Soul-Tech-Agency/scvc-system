@@ -76,6 +76,23 @@ mod tests {
     }
 
     #[test]
+    fn a_repeated_id_does_not_count_twice_toward_the_maximum() {
+        let ten: Vec<Uuid> = (0..10).map(|_| Uuid::now_v7()).collect();
+        let mut with_repeats = ten.clone();
+        with_repeats.extend(ten.iter().take(5));
+
+        assert_eq!(RESPONSIBLES.check(&with_repeats).unwrap(), ten);
+        with_repeats.push(Uuid::now_v7());
+        assert_eq!(
+            message_of(RESPONSIBLES.check(&with_repeats)),
+            (
+                "responsible_ids",
+                "Escolha no máximo 10 responsáveis.".to_string()
+            )
+        );
+    }
+
+    #[test]
     fn keeps_the_order_and_drops_repeats() {
         let (joao, pedro) = (Uuid::now_v7(), Uuid::now_v7());
 

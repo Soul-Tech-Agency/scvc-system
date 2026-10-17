@@ -249,6 +249,49 @@ mod tests {
         assert!(oficina.not_visited_on(day(21), Some(day(14))));
     }
 
+    fn sector_created_at(frequency_days: i32, created_at: &str) -> Sector {
+        Sector::restore(SectorRecord {
+            id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            area_id: Uuid::now_v7(),
+            name: "Galinheiro".to_string(),
+            caretaker_ids: Vec::new(),
+            what_to_look_at: None,
+            frequency_days,
+            created_at: DateTime::parse_from_rfc3339(created_at).unwrap().to_utc(),
+            deleted_at: None,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn the_window_is_the_frequency_counted_back_from_the_day_inclusive() {
+        let every_two = sector(2);
+        let every_year = sector(365);
+        let december_31 = NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
+
+        assert!(!every_two.not_visited_on(day(17), Some(day(16))));
+        assert!(every_two.not_visited_on(day(17), Some(day(15))));
+        assert!(!every_year.not_visited_on(december_31, Some(december_31 - Days::new(364))));
+        assert!(every_year.not_visited_on(december_31, Some(december_31 - Days::new(365))));
+    }
+
+    #[test]
+    fn a_sector_registered_at_22_30_in_brasilia_counts_from_that_brasilia_day() {
+        let late_evening = sector_created_at(1, "2026-10-18T01:30:00Z");
+
+        assert!(late_evening.not_visited_on(day(17), None));
+        assert!(!late_evening.not_visited_on(day(16), None));
+    }
+
+    #[test]
+    fn a_sector_registered_in_the_first_minutes_of_the_brasilia_day_counts_from_it() {
+        let after_midnight = sector_created_at(1, "2026-10-17T03:05:00Z");
+
+        assert!(after_midnight.not_visited_on(day(17), None));
+        assert!(!after_midnight.not_visited_on(day(16), None));
+    }
+
     #[test]
     fn a_removed_sector_or_one_registered_later_is_never_not_visited() {
         let mut removed = sector(1);

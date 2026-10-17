@@ -137,8 +137,91 @@ impl FakeStore {
         }
     }
 
+    fn check_areas_and_sectors(&self, changes: &Changes) -> Result<(), RepositoryError> {
+        let mut areas = self.areas.lock().unwrap().clone();
+        let mut sectors = self.sectors.lock().unwrap().clone();
+        for change in &changes.areas {
+            let area = match change {
+                Stored::New(area) => {
+                    areas.push(area.clone());
+                    area
+                }
+                Stored::Changed(area) => {
+                    let stored = areas.iter_mut().find(|stored| stored.id() == area.id());
+                    match stored {
+                        Some(stored) if !stored.is_removed() => *stored = area.clone(),
+                        _ => return Err(conflict("areas")),
+                    }
+                    if area.is_removed()
+                        && sectors
+                            .iter()
+                            .any(|sector| sector.area_id() == area.id() && !sector.is_removed())
+                    {
+                        return Err(conflict("sectors_area_id_active"));
+                    }
+                    area
+                }
+            };
+            let repeated = areas.iter().any(|other| {
+                other.id() != area.id()
+                    && other.company_id() == area.company_id()
+                    && !other.is_removed()
+                    && !area.is_removed()
+                    && other.name().to_lowercase() == area.name().to_lowercase()
+            });
+            if repeated {
+                return Err(conflict("areas_name_key"));
+            }
+        }
+        for change in &changes.sectors {
+            let sector = match change {
+                Stored::New(sector) => {
+                    sectors.push(sector.clone());
+                    sector
+                }
+                Stored::Changed(sector) => {
+                    match sectors.iter_mut().find(|stored| stored.id() == sector.id()) {
+                        Some(stored) => *stored = sector.clone(),
+                        None => return Err(conflict("sectors")),
+                    }
+                    sector
+                }
+            };
+            if sector.is_removed() {
+                continue;
+            }
+            let area_is_active = areas.iter().any(|area| {
+                area.id() == sector.area_id()
+                    && area.company_id() == sector.company_id()
+                    && !area.is_removed()
+            });
+            if !area_is_active {
+                return Err(conflict("areas_active"));
+            }
+            let repeated = sectors.iter().any(|other| {
+                other.id() != sector.id()
+                    && other.company_id() == sector.company_id()
+                    && !other.is_removed()
+                    && other.name().to_lowercase() == sector.name().to_lowercase()
+            });
+            if repeated {
+                return Err(conflict("sectors_name_key"));
+            }
+        }
+        Ok(())
+    }
+
     fn check(&self, changes: &Changes) -> Result<(), RepositoryError> {
+        self.check_areas_and_sectors(changes)?;
         let mut sequences = self.sequences.lock().unwrap().clone();
+        let mut origins: Vec<TaskOrigin> = self
+            .tasks
+            .lock()
+            .unwrap()
+            .iter()
+            .map(Task::origin)
+            .filter(|origin| matches!(origin, TaskOrigin::Observation(_)))
+            .collect();
         for change in &changes.tasks {
             match change {
                 Stored::New(task) => {
@@ -147,6 +230,12 @@ impl FakeStore {
                         return Err(conflict("task_sequences"));
                     }
                     *last = task.number();
+                    if matches!(task.origin(), TaskOrigin::Observation(_)) {
+                        if origins.contains(&task.origin()) {
+                            return Err(conflict("tasks_origin_id_key"));
+                        }
+                        origins.push(task.origin());
+                    }
                 }
                 Stored::Changed(task) => {
                     let stored = self.task(task.id()).ok_or_else(|| conflict("tasks"))?;
@@ -693,5 +782,276 @@ impl CompanyDataRepository for FakeStore {
             .unwrap()
             .insert((inbox.event_id, inbox.subscriber));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::World;
+    use crate::enterprise::entities::sector::NewSector;
+    use crate::enterprise::entities::task::NewTask;
+    use crate::enterprise::value_objects::people::RESPONSIBLES;
+    use crate::enterprise::value_objects::priority::Priority;
+    use crate::enterprise::value_objects::text::TASK_TITLE;
+
+    fn conflicts(result: Result<(), RepositoryError>) -> bool {
+        matches!(result, Err(RepositoryError::Conflict(_)))
+    }
+
+    fn task_of(world: &World, number: i64, origin: TaskOrigin) -> Task {
+        Task::new(NewTask {
+            company_id: world.company_id,
+            number,
+            title: &TASK_TITLE,
+            title_text: "Fixar a escada",
+            description: None,
+            notes: None,
+            area_id: Uuid::now_v7(),
+            sector_id: None,
+            requester_id: world.ana,
+            responsibles: &RESPONSIBLES,
+            responsible_ids: &[world.joao],
+            priority: Priority::High,
+            deadline: None,
+            origin,
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn one_observation_opens_one_task_as_the_unique_index_demands() {
+        let world = World::new();
+        let observation = Uuid::now_v7();
+        world
+            .store
+            .commit(Changes {
+                tasks: vec![Stored::New(task_of(
+                    &world,
+                    1,
+                    TaskOrigin::Observation(observation),
+                ))],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+
+        let second = world
+            .store
+            .commit(Changes {
+                tasks: vec![Stored::New(task_of(
+                    &world,
+                    2,
+                    TaskOrigin::Observation(observation),
+                ))],
+                ..Changes::default()
+            })
+            .await;
+        let in_one_commit = world
+            .store
+            .commit(Changes {
+                tasks: vec![
+                    Stored::New(task_of(&world, 2, TaskOrigin::Observation(Uuid::now_v7()))),
+                    Stored::New(task_of(&world, 3, TaskOrigin::Manual)),
+                    Stored::New(task_of(&world, 4, TaskOrigin::Manual)),
+                ],
+                ..Changes::default()
+            })
+            .await;
+
+        assert!(conflicts(second));
+        assert!(in_one_commit.is_ok());
+        assert_eq!(world.store.tasks().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_failed_commit_writes_nothing_at_all() {
+        let world = World::new();
+        let nova = Area::new(world.company_id, "Nova").unwrap();
+        let skipped_number = task_of(&world, 5, TaskOrigin::Manual);
+        let action = ActionPerformed::new(&world.owner(), "tasks.test", "test", nova.id());
+
+        let result = world
+            .store
+            .commit(Changes {
+                areas: vec![Stored::New(nova.clone())],
+                tasks: vec![Stored::New(skipped_number)],
+                actions: vec![action],
+                ..Changes::default()
+            })
+            .await;
+
+        assert!(conflicts(result));
+        assert!(world.store.area(nova.id()).is_none());
+        assert!(world.store.tasks().is_empty());
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn area_and_sector_names_are_unique_among_the_active_ones_without_case() {
+        let world = World::new();
+        let barracao = world.area("Barracão");
+        let mut old = world.sector(&barracao, "Oficina", 7, &[]);
+
+        let repeated_area = world
+            .store
+            .commit(Changes {
+                areas: vec![Stored::New(
+                    Area::new(world.company_id, "BARRACÃO").unwrap(),
+                )],
+                ..Changes::default()
+            })
+            .await;
+        let repeated_sector = world
+            .store
+            .commit(Changes {
+                sectors: vec![Stored::New(sector_named(&world, &barracao, "oficina"))],
+                ..Changes::default()
+            })
+            .await;
+        old.remove(chrono::Utc::now());
+        world
+            .store
+            .commit(Changes {
+                sectors: vec![Stored::Changed(old)],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+        let after_removal = world
+            .store
+            .commit(Changes {
+                sectors: vec![Stored::New(sector_named(&world, &barracao, "Oficina"))],
+                ..Changes::default()
+            })
+            .await;
+        let elsewhere = World::new();
+        let other_company = elsewhere
+            .store
+            .commit(Changes {
+                areas: vec![Stored::New(
+                    Area::new(elsewhere.company_id, "Barracão").unwrap(),
+                )],
+                ..Changes::default()
+            })
+            .await;
+
+        assert!(conflicts(repeated_area));
+        assert!(conflicts(repeated_sector));
+        assert!(after_removal.is_ok());
+        assert!(other_company.is_ok());
+    }
+
+    fn sector_named(world: &World, area: &Area, name: &str) -> Sector {
+        Sector::new(NewSector {
+            company_id: world.company_id,
+            area_id: area.id(),
+            name,
+            caretaker_ids: &[],
+            what_to_look_at: None,
+            frequency_days: Some(7),
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_sector_needs_an_active_area_and_an_area_with_active_sectors_is_not_removed() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[]);
+        let mut removed_area = area.clone();
+        removed_area.remove(chrono::Utc::now());
+
+        let area_in_use = world
+            .store
+            .commit(Changes {
+                areas: vec![Stored::Changed(removed_area.clone())],
+                ..Changes::default()
+            })
+            .await;
+        let mut gone = sector.clone();
+        gone.remove(chrono::Utc::now());
+        world
+            .store
+            .commit(Changes {
+                sectors: vec![Stored::Changed(gone)],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+        world
+            .store
+            .commit(Changes {
+                areas: vec![Stored::Changed(removed_area)],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+        let in_removed_area = world
+            .store
+            .commit(Changes {
+                sectors: vec![Stored::New(sector_named(&world, &area, "Depósito"))],
+                ..Changes::default()
+            })
+            .await;
+        let missing_area = world
+            .store
+            .commit(Changes {
+                sectors: vec![Stored::New(
+                    Sector::new(NewSector {
+                        company_id: world.company_id,
+                        area_id: Uuid::now_v7(),
+                        name: "Solto",
+                        caretaker_ids: &[],
+                        what_to_look_at: None,
+                        frequency_days: Some(7),
+                    })
+                    .unwrap(),
+                )],
+                ..Changes::default()
+            })
+            .await;
+        let nova = Area::new(world.company_id, "Nova").unwrap();
+        let galpao = sector_named(&world, &nova, "Galpão");
+        let area_and_its_sector_together = world
+            .store
+            .commit(Changes {
+                areas: vec![Stored::New(nova)],
+                sectors: vec![Stored::New(galpao)],
+                ..Changes::default()
+            })
+            .await;
+
+        assert!(conflicts(area_in_use));
+        assert!(conflicts(in_removed_area));
+        assert!(conflicts(missing_area));
+        assert!(area_and_its_sector_together.is_ok());
+    }
+
+    #[tokio::test]
+    async fn an_area_already_removed_is_not_removed_or_renamed_again() {
+        let world = World::new();
+        let mut area = world.area("Antiga");
+        area.remove(chrono::Utc::now());
+        world
+            .store
+            .commit(Changes {
+                areas: vec![Stored::Changed(area.clone())],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
+        let mut renamed = area.clone();
+        renamed.rename("Nova").unwrap();
+
+        let result = world
+            .store
+            .commit(Changes {
+                areas: vec![Stored::Changed(renamed)],
+                ..Changes::default()
+            })
+            .await;
+
+        assert!(conflicts(result));
     }
 }
