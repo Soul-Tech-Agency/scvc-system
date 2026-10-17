@@ -32,10 +32,14 @@ async fn registered(
     kit: &Kit,
     request: &PurchaseRequest,
 ) {
-    repository
-        .register(request, &action(&kit.owner(), request.id()))
+    let owner = kit.owner();
+    let saved = repository
+        .register(request, &|numbered: &PurchaseRequest| {
+            action(&owner, numbered.id())
+        })
         .await
         .unwrap();
+    assert_eq!(saved.number(), request.number());
 }
 
 fn bought_with_everything(kit: &Kit) -> PurchaseRequest {
@@ -178,34 +182,95 @@ async fn a_stale_version_writes_nothing(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn registering_a_number_already_taken_is_a_conflict(pool: PgPool) {
+async fn registering_takes_the_next_number_of_the_company_and_year(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let other = Kit::new();
+    let repository = PgPurchaseRequestRepository::new(pool.clone());
+    let owner = kit.owner();
+    let audit = |numbered: &PurchaseRequest| action(&owner, numbered.id());
+    registered(&repository, &kit, &kit.new_request(1, "Areia")).await;
+    registered(&repository, &other, &other.new_request(1, "Areia")).await;
+    let mut last_year = kit.new_request(1, "Cimento");
+    last_year.renumber(RequestNumber::new(year() - 1, 1).unwrap());
+
+    let next = repository
+        .register(&kit.new_request(1, "Prego"), &audit)
+        .await
+        .unwrap();
+    let older = repository.register(&last_year, &audit).await.unwrap();
+
+    assert_eq!(next.number(), RequestNumber::new(year(), 2).unwrap());
+    assert_eq!(older.number(), RequestNumber::new(year() - 1, 1).unwrap());
+    let stored = repository
+        .find(kit.company_id, next.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.number(), next.number());
+    let audited: String = sqlx::query_scalar(
+        "SELECT payload->'payload'->>'entity_id' FROM outbox.events
+         WHERE payload->'payload'->>'entity_id' = $1",
+    )
+    .bind(next.id().to_string())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, next.id().to_string());
+}
+
+#[sqlx::test(migrations = false)]
+async fn twelve_registrations_at_once_get_consecutive_numbers(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repository = std::sync::Arc::new(PgPurchaseRequestRepository::new(pool.clone()));
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..12 {
+        let repository = repository.clone();
+        let owner = kit.owner();
+        let request = kit.new_request(1, "Prego");
+        tasks.spawn(async move {
+            repository
+                .register(&request, &|numbered: &PurchaseRequest| {
+                    action(&owner, numbered.id())
+                })
+                .await
+        });
+    }
+
+    let mut sequences = Vec::new();
+    while let Some(result) = tasks.join_next().await {
+        sequences.push(result.unwrap().unwrap().number().sequence());
+    }
+    sequences.sort();
+
+    assert_eq!(sequences, (1..=12).collect::<Vec<_>>());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_number_stays_unique_per_company_and_year(pool: PgPool) {
     migrate(&pool).await;
     let kit = Kit::new();
     let repository = PgPurchaseRequestRepository::new(pool.clone());
-    registered(&repository, &kit, &kit.new_request(1, "Areia")).await;
+    let first = kit.new_request(1, "Areia");
+    registered(&repository, &kit, &first).await;
 
-    let again = repository
-        .register(
-            &kit.new_request(1, "Prego"),
-            &action(&kit.owner(), Uuid::now_v7()),
-        )
-        .await;
-    let skipped = repository
-        .register(
-            &kit.new_request(3, "Prego"),
-            &action(&kit.owner(), Uuid::now_v7()),
-        )
-        .await;
+    let duplicate = sqlx::query(
+        "INSERT INTO procurement.purchase_requests
+           (id, company_id, year, sequence, requested_on, item, quantity, unit, requested_by,
+            status, created_at)
+         VALUES ($1, $2, $3, 1, CURRENT_DATE, 'Prego', 1, 'unit', 'Zé', 'waiting', now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(kit.company_id)
+    .bind(year())
+    .execute(&pool)
+    .await;
 
-    assert!(matches!(again, Err(RepositoryError::Conflict(_))));
-    assert!(matches!(skipped, Err(RepositoryError::Conflict(_))));
-    assert_eq!(
-        repository
-            .highest_sequence(kit.company_id, year())
-            .await
-            .unwrap(),
-        1
-    );
+    assert!(matches!(
+        duplicate.map_err(RepositoryError::from),
+        Err(RepositoryError::Conflict(_))
+    ));
 }
 
 #[sqlx::test(migrations = false)]
@@ -1011,4 +1076,36 @@ async fn a_request_saved_under_another_company_changes_nothing(pool: PgPool) {
         .unwrap()
         .unwrap();
     assert_eq!(found.item(), "Areia");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_quote_price_check_never_overflows(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repository = PgPurchaseRequestRepository::new(pool.clone());
+    let request = kit.new_request(1, "Areia");
+    registered(&repository, &kit, &request).await;
+    let insert = |product: i64, service: i64| {
+        sqlx::query(
+            "INSERT INTO procurement.quotes
+               (id, request_id, company_id, store_name, product_unit_price, service_unit_price,
+                created_at)
+             VALUES ($1, $2, $3, 'Loja', $4, $5, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(request.id())
+        .bind(kit.company_id)
+        .bind(product)
+        .bind(service)
+        .execute(&pool)
+    };
+
+    let largest = insert(i64::MAX, i64::MAX).await;
+    let zero = insert(0, 0).await;
+
+    assert!(largest.is_ok(), "{largest:?}");
+    assert!(matches!(
+        zero.map_err(RepositoryError::from),
+        Err(RepositoryError::Unexpected(_))
+    ));
 }

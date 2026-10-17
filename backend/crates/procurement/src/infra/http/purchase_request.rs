@@ -356,7 +356,7 @@ pub async fn get(
         (status = 403, description = "Missing `purchase_request:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such request or product in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), it isn't bought (`purchase_request_not_bought`), a grain product (`product_is_grain`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), it isn't bought (`purchase_request_not_bought`), a grain product (`product_is_grain`), or invalid data (`invalid`, with `field`; on `quantity` also when a quote's total would round to R$ 0,00 or not fit in cents)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

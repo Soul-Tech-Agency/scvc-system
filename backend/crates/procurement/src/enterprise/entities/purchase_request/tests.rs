@@ -187,7 +187,7 @@ fn the_first_quote_moves_waiting_to_quoting() {
         .unwrap();
 
     assert_eq!(request.status(), Quoting);
-    assert_eq!(request.total_of(&request.quotes()[0]), 43_000);
+    assert_eq!(request.total_of(&request.quotes()[0]), Some(43_000));
 }
 
 #[test]
@@ -1258,4 +1258,215 @@ fn the_bought_fields_are_validated_when_fixing_a_purchase() {
         ("bought_by", "Informe quem comprou.".to_string())
     );
     assert_eq!(request.bought().unwrap().bought_by(), "Marquinho");
+}
+
+fn request_of(quantity: &str) -> PurchaseRequest {
+    let mut data = input();
+    data.quantity = Some(Decimal::from_str(quantity).unwrap());
+    PurchaseRequest::new(
+        Uuid::now_v7(),
+        RequestNumber::new(2026, 1).unwrap(),
+        data,
+        today(),
+        Utc::now(),
+    )
+    .unwrap()
+}
+
+const TOO_LARGE: &str = "O total desta cotação passa do limite. Confira a quantidade e os preços.";
+const ZERO: &str = "O total desta cotação fica em R$ 0,00. Confira a quantidade e os preços.";
+
+#[test]
+fn a_quote_whose_total_does_not_fit_in_cents_is_refused() {
+    let mut request = request_of("999999999999");
+
+    let error = request
+        .add_quote(quote("Loja A", 9_999_999_999, 0))
+        .unwrap_err();
+
+    assert_eq!(
+        invalid_field(error),
+        ("product_unit_price", TOO_LARGE.to_string())
+    );
+    assert!(request.quotes().is_empty());
+    assert_eq!(request.status(), Waiting);
+}
+
+#[test]
+fn a_quote_whose_total_rounds_to_zero_cents_is_refused() {
+    let mut request = request_of("0.001");
+
+    let error = request.add_quote(quote("Loja A", 1, 0)).unwrap_err();
+
+    assert_eq!(
+        invalid_field(error),
+        ("product_unit_price", ZERO.to_string())
+    );
+    assert!(request.add_quote(quote("Loja B", 500, 0)).is_ok());
+    assert_eq!(request.lowest_total(), Some(1));
+}
+
+#[test]
+fn changing_a_quote_to_a_total_out_of_cents_or_of_zero_is_refused() {
+    let mut large = request_of("1000000000");
+    let only = quote("Loja A", 100, 0);
+    let id = only.id();
+    large.add_quote(only).unwrap();
+    let mut small = request_of("0.001");
+    let cheap = quote("Loja B", 500, 0);
+    let cheap_id = cheap.id();
+    small.add_quote(cheap).unwrap();
+
+    let too_large = large
+        .change_quote(
+            id,
+            &QuoteChanges {
+                store_name: None,
+                product_unit_price: Some(9_999_999_999),
+                service_unit_price: None,
+            },
+        )
+        .unwrap_err();
+    let zero = small
+        .change_quote(
+            cheap_id,
+            &QuoteChanges {
+                store_name: None,
+                product_unit_price: Some(1),
+                service_unit_price: None,
+            },
+        )
+        .unwrap_err();
+
+    assert_eq!(
+        invalid_field(too_large),
+        ("product_unit_price", TOO_LARGE.to_string())
+    );
+    assert_eq!(
+        invalid_field(zero),
+        ("product_unit_price", ZERO.to_string())
+    );
+    assert_eq!(large.quotes()[0].product_unit_price(), 100);
+    assert_eq!(large.total_of(&large.quotes()[0]), Some(100_000_000_000));
+}
+
+#[test]
+fn a_quantity_that_takes_a_quote_total_out_of_cents_or_to_zero_is_refused() {
+    let mut request = request_of("10");
+    request
+        .add_quote(quote("Loja A", 9_999_999_999, 0))
+        .unwrap();
+    request.add_quote(quote("Loja B", 1, 0)).unwrap();
+
+    let too_large = request
+        .update(
+            RequestChanges {
+                quantity: Some(Decimal::from(1_000_000_000)),
+                ..RequestChanges::default()
+            },
+            today(),
+        )
+        .unwrap_err();
+    let zero = request
+        .update(
+            RequestChanges {
+                quantity: Some(Decimal::from_str("0.001").unwrap()),
+                ..RequestChanges::default()
+            },
+            today(),
+        )
+        .unwrap_err();
+
+    assert_eq!(
+        invalid_field(too_large),
+        (
+            "quantity",
+            "Com essa quantidade, o total de uma cotação passa do limite. Confira a quantidade e os preços."
+                .to_string()
+        )
+    );
+    assert_eq!(
+        invalid_field(zero),
+        (
+            "quantity",
+            "Com essa quantidade, o total de uma cotação fica em R$ 0,00. Confira a quantidade e os preços."
+                .to_string()
+        )
+    );
+    assert_eq!(request.quantity().value(), Decimal::from(10));
+    assert_eq!(request.lowest_total(), Some(10));
+}
+
+#[test]
+fn a_new_quantity_moves_every_quote_total() {
+    let (mut request, [a, b, c]) = quoted();
+
+    request
+        .update(
+            RequestChanges {
+                quantity: Some(Decimal::from_str("2.5").unwrap()),
+                ..RequestChanges::default()
+            },
+            today(),
+        )
+        .unwrap();
+
+    let totals: Vec<Option<i64>> = [a, b, c]
+        .iter()
+        .map(|id| request.total_of(request.quote(*id).unwrap()))
+        .collect();
+    assert_eq!(totals, [Some(10_750), Some(10_250), Some(11_125)]);
+    assert_eq!(request.lowest_total(), Some(10_250));
+}
+
+#[test]
+fn a_canceled_request_refuses_even_an_update_with_the_same_values() {
+    let mut request = request();
+    request
+        .cancel(Some("Não precisa mais"), Utc::now())
+        .unwrap();
+
+    let same = request
+        .update(
+            RequestChanges {
+                item: Some(request.item().to_string()),
+                ..RequestChanges::default()
+            },
+            today(),
+        )
+        .unwrap_err();
+    let empty = request
+        .update(RequestChanges::default(), today())
+        .unwrap_err();
+
+    assert_eq!(code(same), "purchase_request_canceled");
+    assert_eq!(code(empty), "purchase_request_canceled");
+}
+
+#[test]
+fn restoring_a_quote_whose_total_does_not_fit_fails() {
+    let restored = |quantity: &str| RestoredPurchaseRequest {
+        id: Uuid::now_v7(),
+        company_id: Uuid::now_v7(),
+        number: RequestNumber::new(2026, 1).unwrap(),
+        requested_on: today(),
+        item: "Cimento".to_string(),
+        product_id: None,
+        quantity: Decimal::from_str(quantity).unwrap(),
+        unit: PurchaseUnit::Bag,
+        requested_by: "Zé".to_string(),
+        notes: None,
+        status: Quoting,
+        quotes: vec![quote("Loja A", 9_999_999_999, 0)],
+        choice: None,
+        approval: None,
+        bought: None,
+        cancellation: None,
+        expense: None,
+        version: 1,
+        created_at: Utc::now(),
+    };
+
+    assert!(PurchaseRequest::restore(restored("999999999999")).is_err());
+    assert!(PurchaseRequest::restore(restored("10")).is_ok());
 }

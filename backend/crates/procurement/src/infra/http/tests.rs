@@ -133,16 +133,19 @@ impl Api {
     }
 
     async fn quote(&self, id: &str, store: &str, product: i64, service: i64) -> Value {
-        self.ok(
-            Method::POST,
-            &format!("/purchase-requests/{id}/quotes"),
-            Some(json!({
-                "store_name": store,
-                "product_unit_price": product,
-                "service_unit_price": service,
-            })),
-        )
-        .await
+        let (status, body) = self
+            .owner_call(
+                Method::POST,
+                &format!("/purchase-requests/{id}/quotes"),
+                Some(json!({
+                    "store_name": store,
+                    "product_unit_price": product,
+                    "service_unit_price": service,
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["data"].clone()
     }
 
     async fn quoted(&self) -> (String, [String; 3]) {
@@ -1705,4 +1708,211 @@ async fn every_operation_documents_the_responses_it_can_give(pool: PgPool) {
             }
         }
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn registering_a_quote_answers_created(pool: PgPool) {
+    let api = api(&pool).await;
+    let request = api.register("Cimento").await;
+
+    let (status, body) = api
+        .owner_call(
+            Method::POST,
+            &format!(
+                "/purchase-requests/{}/quotes",
+                request["id"].as_str().unwrap()
+            ),
+            Some(json!({
+                "store_name": "Loja A",
+                "product_unit_price": 3_800,
+                "service_unit_price": 0,
+            })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(body["data"]["quotes"][0]["total"], 38_000);
+    let document = serde_json::to_value(ApiDoc::openapi()).unwrap();
+    let responses = &document["paths"]["/purchase-requests/{id}/quotes"]["post"]["responses"];
+    assert!(responses.get("201").is_some());
+    assert!(responses.get("200").is_none());
+}
+
+#[sqlx::test(migrations = false)]
+async fn totals_that_do_not_fit_or_round_to_zero_are_refused(pool: PgPool) {
+    let api = api(&pool).await;
+    let (status, big) = api
+        .owner_call(
+            Method::POST,
+            "/purchase-requests",
+            Some(json!({
+                "item": "Trator",
+                "quantity": "1000000000",
+                "unit": "unit",
+                "requested_by": "Zé",
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let big_id = big["data"]["id"].as_str().unwrap();
+    let tiny = api.register("Parafuso").await;
+    let tiny_id = tiny["id"].as_str().unwrap();
+    api.ok(
+        Method::PATCH,
+        &format!("/purchase-requests/{tiny_id}"),
+        Some(json!({ "quantity": "0.001" })),
+    )
+    .await;
+
+    let (large_status, large) = api
+        .owner_call(
+            Method::POST,
+            &format!("/purchase-requests/{big_id}/quotes"),
+            Some(json!({
+                "store_name": "Loja A",
+                "product_unit_price": 9_999_999_999_i64,
+                "service_unit_price": 0,
+            })),
+        )
+        .await;
+    let (_, limit) = api
+        .owner_call(
+            Method::POST,
+            &format!("/purchase-requests/{big_id}/quotes"),
+            Some(json!({
+                "store_name": "Loja A",
+                "product_unit_price": 9_223_372_036_854_775_807_i64,
+                "service_unit_price": 9_223_372_036_854_775_807_i64,
+            })),
+        )
+        .await;
+    let (_, zero) = api
+        .owner_call(
+            Method::POST,
+            &format!("/purchase-requests/{tiny_id}/quotes"),
+            Some(json!({
+                "store_name": "Loja A",
+                "product_unit_price": 1,
+                "service_unit_price": 0,
+            })),
+        )
+        .await;
+    let quoted = api.quote(tiny_id, "Loja B", 500, 0).await;
+    let nails = api.register("Prego").await;
+    let nails_id = nails["id"].as_str().unwrap();
+    api.quote(nails_id, "Loja C", 1, 0).await;
+    let (_, quantity) = api
+        .owner_call(
+            Method::PATCH,
+            &format!("/purchase-requests/{nails_id}"),
+            Some(json!({ "quantity": "0.001" })),
+        )
+        .await;
+    let (_, fewer) = api
+        .owner_call(
+            Method::PATCH,
+            &format!(
+                "/purchase-requests/{tiny_id}/quotes/{}",
+                quoted["quotes"][0]["id"].as_str().unwrap()
+            ),
+            Some(json!({ "product_unit_price": 1 })),
+        )
+        .await;
+
+    assert_eq!(large_status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&large), ("invalid", Some("product_unit_price")));
+    assert_eq!(
+        large["error"]["message"],
+        "O total desta cotação passa do limite. Confira a quantidade e os preços."
+    );
+    assert_eq!(error(&limit), ("invalid", Some("product_unit_price")));
+    assert_eq!(
+        limit["error"]["message"],
+        "O preço deve ser menor que R$ 100.000.000,00."
+    );
+    assert_eq!(error(&zero), ("invalid", Some("product_unit_price")));
+    assert_eq!(
+        zero["error"]["message"],
+        "O total desta cotação fica em R$ 0,00. Confira a quantidade e os preços."
+    );
+    assert_eq!(quoted["quotes"][0]["total"], 1);
+    assert_eq!(error(&quantity), ("invalid", Some("quantity")));
+    assert_eq!(
+        quantity["error"]["message"],
+        "Com essa quantidade, o total de uma cotação fica em R$ 0,00. Confira a quantidade e os preços."
+    );
+    assert_eq!(error(&fewer), ("invalid", Some("product_unit_price")));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_canceled_request_refuses_a_patch_with_the_same_values(pool: PgPool) {
+    let api = api(&pool).await;
+    let request = api.register("Areia").await;
+    let id = request["id"].as_str().unwrap();
+    api.ok(
+        Method::POST,
+        &format!("/purchase-requests/{id}/cancel"),
+        Some(json!({ "reason": "Não precisa mais" })),
+    )
+    .await;
+
+    let (status, body) = api
+        .owner_call(
+            Method::PATCH,
+            &format!("/purchase-requests/{id}"),
+            Some(json!({ "item": "Areia" })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&body), ("purchase_request_canceled", None));
+}
+
+#[sqlx::test(migrations = false)]
+async fn twelve_registrations_at_once_all_answer_created_with_consecutive_numbers(pool: PgPool) {
+    let api = api(&pool).await;
+    let mut tasks = tokio::task::JoinSet::new();
+    for index in 0..12 {
+        let router = api.router.clone();
+        let actor = api.owner();
+        tasks.spawn(async move {
+            let mut request = Request::builder()
+                .method(Method::POST)
+                .uri("/purchase-requests")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "item": format!("Item {index}"),
+                        "quantity": "1",
+                        "unit": "unit",
+                        "requested_by": "Zé",
+                    })
+                    .to_string(),
+                ))
+                .unwrap();
+            request.extensions_mut().insert(actor.caller().clone());
+            request.extensions_mut().insert(actor);
+            let response = router.oneshot(request).await.unwrap();
+            let status = response.status();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            (
+                status,
+                body["data"]["number"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
+            )
+        });
+    }
+
+    let mut numbers = Vec::new();
+    while let Some(result) = tasks.join_next().await {
+        let (status, number) = result.unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        numbers.push(number);
+    }
+    numbers.sort();
+
+    assert_eq!(numbers, (1..=12).map(number).collect::<Vec<_>>());
 }

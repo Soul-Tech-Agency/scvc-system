@@ -20,6 +20,8 @@ pub struct QuoteChanges {
     pub service_unit_price: Option<i64>,
 }
 
+pub const PRICE_LIMIT: i64 = 10_000_000_000;
+
 fn check_prices(product_unit_price: i64, service_unit_price: i64) -> Result<(), DomainError> {
     for (field, price) in [
         ("product_unit_price", product_unit_price),
@@ -29,6 +31,12 @@ fn check_prices(product_unit_price: i64, service_unit_price: i64) -> Result<(), 
             return Err(DomainError::Invalid {
                 field,
                 message: "O preço não pode ser negativo.".to_string(),
+            });
+        }
+        if price >= PRICE_LIMIT {
+            return Err(DomainError::Invalid {
+                field,
+                message: "O preço deve ser menor que R$ 100.000.000,00.".to_string(),
             });
         }
     }
@@ -117,10 +125,10 @@ impl Quote {
         self.created_at
     }
 
-    pub fn total(&self, quantity: Quantity) -> i64 {
+    pub fn total(&self, quantity: Quantity) -> Option<i64> {
         quantity.total(
             self.product_unit_price
-                .saturating_add(self.service_unit_price),
+                .checked_add(self.service_unit_price)?,
         )
     }
 }
@@ -148,14 +156,39 @@ mod tests {
     fn the_total_is_the_quantity_times_both_prices() {
         let quote = Quote::new(Some("Casa do Construtor"), 3_800, 500, Utc::now()).unwrap();
 
-        assert_eq!(quote.total(quantity("10")), 43_000);
+        assert_eq!(quote.total(quantity("10")), Some(43_000));
     }
 
     #[test]
     fn the_total_is_rounded_half_up() {
         let quote = Quote::new(Some("Loja A"), 3_333, 0, Utc::now()).unwrap();
 
-        assert_eq!(quote.total(quantity("2.5")), 8_333);
+        assert_eq!(quote.total(quantity("2.5")), Some(8_333));
+    }
+
+    #[test]
+    fn a_total_that_does_not_fit_in_cents_is_none() {
+        let quote =
+            Quote::new(Some("Loja A"), PRICE_LIMIT - 1, PRICE_LIMIT - 1, Utc::now()).unwrap();
+
+        assert_eq!(quote.total(quantity("999999999999.999")), None);
+        assert!(quote.total(quantity("100000000")).is_some());
+    }
+
+    #[test]
+    fn a_price_of_one_hundred_million_reais_or_more_is_invalid() {
+        assert_eq!(
+            invalid(Quote::new(Some("Loja A"), PRICE_LIMIT, 0, Utc::now())),
+            (
+                "product_unit_price",
+                "O preço deve ser menor que R$ 100.000.000,00.".to_string()
+            )
+        );
+        assert_eq!(
+            invalid(Quote::new(Some("Loja A"), 0, i64::MAX, Utc::now())).0,
+            "service_unit_price"
+        );
+        assert!(Quote::new(Some("Loja A"), PRICE_LIMIT - 1, 0, Utc::now()).is_ok());
     }
 
     #[test]

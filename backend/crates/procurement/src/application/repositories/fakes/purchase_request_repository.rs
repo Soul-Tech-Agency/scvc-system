@@ -5,9 +5,10 @@ use uuid::Uuid;
 
 use super::{FakeProcurement, State, fold, names_matching};
 use crate::application::repositories::traits::purchase_request_repository::{
-    PurchaseRequestFilter, PurchaseRequestRepository,
+    Audit, PurchaseRequestFilter, PurchaseRequestRepository,
 };
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
+use crate::enterprise::value_objects::request_number::RequestNumber;
 
 fn matches(request: &PurchaseRequest, filter: &PurchaseRequestFilter) -> bool {
     (filter.statuses.is_empty() || filter.statuses.contains(&request.status()))
@@ -84,22 +85,11 @@ impl PurchaseRequestRepository for FakeProcurement {
         })
     }
 
-    async fn highest_sequence(&self, company_id: Uuid, year: i32) -> Result<i32, RepositoryError> {
-        Ok(self
-            .state()
-            .requests
-            .iter()
-            .filter(|request| request.company_id() == company_id && request.number().year() == year)
-            .map(|request| request.number().sequence())
-            .max()
-            .unwrap_or(0))
-    }
-
     async fn register(
         &self,
         request: &PurchaseRequest,
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
+        audit: &Audit<'_>,
+    ) -> Result<PurchaseRequest, RepositoryError> {
         let mut state = self.state();
         if state.register_conflicts > 0 {
             state.register_conflicts -= 1;
@@ -107,17 +97,22 @@ impl PurchaseRequestRepository for FakeProcurement {
                 "procurement.purchase_requests_number_key".to_string(),
             ));
         }
-        let taken = state.requests.iter().any(|stored| {
-            stored.company_id() == request.company_id() && stored.number() == request.number()
-        });
-        if taken {
-            return Err(RepositoryError::Conflict(
-                "procurement.purchase_requests_number_key".to_string(),
-            ));
-        }
-        state.requests.push(request.clone());
-        state.actions.push(action.clone());
-        Ok(())
+        let year = request.number().year();
+        let highest = state
+            .requests
+            .iter()
+            .filter(|stored| {
+                stored.company_id() == request.company_id() && stored.number().year() == year
+            })
+            .map(|stored| stored.number().sequence())
+            .max()
+            .unwrap_or(0);
+        let mut numbered = request.clone();
+        numbered.renumber(RequestNumber::following(highest, year));
+        let action = audit(&numbered);
+        state.requests.push(numbered.clone());
+        state.actions.push(action);
+        Ok(numbered)
     }
 
     async fn save(

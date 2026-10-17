@@ -34,12 +34,11 @@ impl Quantity {
         self.0
     }
 
-    pub fn total(self, unit_price: i64) -> i64 {
+    pub fn total(self, unit_price: i64) -> Option<i64> {
         Decimal::from(unit_price)
-            .checked_mul(self.0)
-            .map(|total| total.round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero))
-            .and_then(|total| total.to_i64())
-            .unwrap_or(i64::MAX)
+            .checked_mul(self.0)?
+            .round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero)
+            .to_i64()
     }
 }
 
@@ -97,13 +96,23 @@ mod tests {
 
     #[test]
     fn the_total_is_rounded_half_up_to_the_cent() {
-        assert_eq!(quantity("2.5").unwrap().total(3_333), 8_333);
-        assert_eq!(quantity("10").unwrap().total(4_300), 43_000);
-        assert_eq!(quantity("0.5").unwrap().total(1), 1);
+        assert_eq!(quantity("2.5").unwrap().total(3_333), Some(8_333));
+        assert_eq!(quantity("10").unwrap().total(4_300), Some(43_000));
+        assert_eq!(quantity("0.5").unwrap().total(1), Some(1));
+        assert_eq!(quantity("0.001").unwrap().total(1), Some(0));
     }
 
     #[test]
-    fn a_total_too_large_saturates() {
-        assert_eq!(quantity("999999999999").unwrap().total(i64::MAX), i64::MAX);
+    fn a_total_that_does_not_fit_in_cents_is_none() {
+        assert_eq!(quantity("999999999999").unwrap().total(i64::MAX), None);
+        assert_eq!(
+            quantity("999999999999.999").unwrap().total(19_999_999_998),
+            None
+        );
+        assert_eq!(quantity("461168602").unwrap().total(20_000_000_000), None);
+        assert_eq!(
+            quantity("461168601").unwrap().total(20_000_000_000),
+            Some(9_223_372_020_000_000_000)
+        );
     }
 }

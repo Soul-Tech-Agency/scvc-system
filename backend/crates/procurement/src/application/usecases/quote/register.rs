@@ -109,7 +109,7 @@ mod tests {
             .data;
 
         assert_eq!(quoted.status(), PurchaseRequestStatus::Quoting);
-        assert_eq!(quoted.total_of(&quoted.quotes()[0]), 43_000);
+        assert_eq!(quoted.total_of(&quoted.quotes()[0]), Some(43_000));
         let action = &kit.store.actions()[0];
         assert_eq!(action.action, "procurement.quote.register");
         assert_eq!(action.entity, "quote");
@@ -276,7 +276,7 @@ mod tests {
             .unwrap()
             .data;
 
-        assert_eq!(quoted.total_of(&quoted.quotes()[0]), 150_000);
+        assert_eq!(quoted.total_of(&quoted.quotes()[0]), Some(150_000));
     }
 
     #[tokio::test]
@@ -361,5 +361,94 @@ mod tests {
         );
         assert!(action.subject_ids.is_empty());
         assert!(kit.store.events().is_empty());
+    }
+
+    fn invalid(result: Result<RegisterQuoteResponse, UseCaseError>) -> (&'static str, String) {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => (field, message),
+            Err(other) => panic!("unexpected {other:?}"),
+            Ok(_) => panic!("unexpected success"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_total_that_does_not_fit_in_cents_is_refused_on_the_price() {
+        let kit = Kit::new();
+        let mut stored = kit.new_request(1, "Areia");
+        stored
+            .update(
+                crate::enterprise::entities::purchase_request::RequestChanges {
+                    quantity: Some(rust_decimal::Decimal::from(1_000_000_000)),
+                    ..Default::default()
+                },
+                crate::application::usecases::today(),
+            )
+            .unwrap();
+        kit.seed(&stored);
+
+        let result = usecase(&kit)
+            .handle(&kit.owner(), quote(stored.id(), "Loja A", 9_999_999_999, 0))
+            .await;
+
+        assert_eq!(
+            invalid(result),
+            (
+                "product_unit_price",
+                "O total desta cotação passa do limite. Confira a quantidade e os preços."
+                    .to_string()
+            )
+        );
+        assert!(kit.store.actions().is_empty());
+        assert!(kit.stored(stored.id()).quotes().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_price_of_one_hundred_million_reais_or_more_is_refused() {
+        let kit = Kit::new();
+        let stored = kit.waiting();
+
+        let result = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                quote(stored.id(), "Loja A", 1, 10_000_000_000),
+            )
+            .await;
+
+        assert_eq!(
+            invalid(result),
+            (
+                "service_unit_price",
+                "O preço deve ser menor que R$ 100.000.000,00.".to_string()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_total_that_rounds_to_zero_cents_is_refused() {
+        let kit = Kit::new();
+        let mut stored = kit.new_request(1, "Parafuso");
+        stored
+            .update(
+                crate::enterprise::entities::purchase_request::RequestChanges {
+                    quantity: Some(rust_decimal::Decimal::new(1, 3)),
+                    ..Default::default()
+                },
+                crate::application::usecases::today(),
+            )
+            .unwrap();
+        kit.seed(&stored);
+
+        let result = usecase(&kit)
+            .handle(&kit.owner(), quote(stored.id(), "Loja A", 1, 0))
+            .await;
+
+        assert_eq!(
+            invalid(result),
+            (
+                "product_unit_price",
+                "O total desta cotação fica em R$ 0,00. Confira a quantidade e os preços."
+                    .to_string()
+            )
+        );
     }
 }

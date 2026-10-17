@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::{INBOX, corrupt};
 use crate::application::repositories::traits::purchase_request_repository::{
-    PurchaseRequestFilter, PurchaseRequestRepository,
+    Audit, PurchaseRequestFilter, PurchaseRequestRepository,
 };
 use crate::enterprise::entities::purchase_request::{PurchaseRequest, RestoredPurchaseRequest};
 use crate::enterprise::entities::quote::Quote;
@@ -20,8 +20,6 @@ use crate::enterprise::value_objects::cancellation::Cancellation;
 use crate::enterprise::value_objects::choice::Choice;
 use crate::enterprise::value_objects::expense_link::ExpenseLink;
 use crate::enterprise::value_objects::request_number::RequestNumber;
-
-const NUMBER_KEY: &str = "procurement.purchase_requests_number_key";
 
 macro_rules! list_filter {
     () => {
@@ -599,16 +597,11 @@ impl PurchaseRequestRepository for PgPurchaseRequestRepository {
         })
     }
 
-    async fn highest_sequence(&self, company_id: Uuid, year: i32) -> Result<i32, RepositoryError> {
-        let mut conn = self.pool.acquire().await?;
-        highest(&mut conn, company_id, year).await
-    }
-
     async fn register(
         &self,
         request: &PurchaseRequest,
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
+        audit: &Audit<'_>,
+    ) -> Result<PurchaseRequest, RepositoryError> {
         let mut tx = self.pool.begin().await?;
         let year = request.number().year();
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
@@ -619,14 +612,13 @@ impl PurchaseRequestRepository for PgPurchaseRequestRepository {
             .execute(&mut *tx)
             .await?;
         let highest = highest(&mut tx, request.company_id(), year).await?;
-        if request.number() != RequestNumber::following(highest, year) {
-            return Err(RepositoryError::Conflict(NUMBER_KEY.to_string()));
-        }
-        insert_request(&mut tx, request).await?;
-        write_parts(&mut tx, request).await?;
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        let mut numbered = request.clone();
+        numbered.renumber(RequestNumber::following(highest, year));
+        insert_request(&mut tx, &numbered).await?;
+        write_parts(&mut tx, &numbered).await?;
+        outbox::enqueue(&mut tx, &audit(&numbered), &[]).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(numbered)
     }
 
     async fn save(

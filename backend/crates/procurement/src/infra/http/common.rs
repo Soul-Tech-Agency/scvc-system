@@ -255,15 +255,14 @@ impl PurchaseRequestData {
             pending_expense: request.pending_expense(),
             quotes: prices.then(|| {
                 request
-                    .quotes()
-                    .iter()
-                    .map(|quote| QuoteData {
+                    .quote_totals()
+                    .map(|(quote, total)| QuoteData {
                         id: quote.id(),
                         store_name: quote.store_name().to_string(),
                         product_unit_price: quote.product_unit_price(),
                         service_unit_price: quote.service_unit_price(),
-                        total: request.total_of(quote),
-                        lowest: request.is_lowest(quote),
+                        total,
+                        lowest: request.lowest_total() == Some(total),
                     })
                     .collect()
             }),

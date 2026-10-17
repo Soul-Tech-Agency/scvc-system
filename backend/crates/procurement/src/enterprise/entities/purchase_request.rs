@@ -186,6 +186,7 @@ pub struct PurchaseRequest {
     notes: Option<String>,
     status: PurchaseRequestStatus,
     quotes: Vec<Quote>,
+    totals: Vec<i64>,
     choice: Option<Choice>,
     approval: Option<Approval>,
     bought: Option<Bought>,
@@ -193,6 +194,32 @@ pub struct PurchaseRequest {
     expense: Option<ExpenseLink>,
     version: i64,
     created_at: DateTime<Utc>,
+}
+
+struct TotalRules {
+    field: &'static str,
+    too_large: &'static str,
+    zero: &'static str,
+}
+
+const QUOTE_TOTAL: TotalRules = TotalRules {
+    field: "product_unit_price",
+    too_large: "O total desta cotação passa do limite. Confira a quantidade e os preços.",
+    zero: "O total desta cotação fica em R$ 0,00. Confira a quantidade e os preços.",
+};
+
+const QUANTITY_TOTAL: TotalRules = TotalRules {
+    field: "quantity",
+    too_large: "Com essa quantidade, o total de uma cotação passa do limite. Confira a quantidade e os preços.",
+    zero: "Com essa quantidade, o total de uma cotação fica em R$ 0,00. Confira a quantidade e os preços.",
+};
+
+fn priced(quote: &Quote, quantity: Quantity, rules: &TotalRules) -> Result<i64, DomainError> {
+    match quote.total(quantity) {
+        None => Err(invalid(rules.field, rules.too_large)),
+        Some(0) => Err(invalid(rules.field, rules.zero)),
+        Some(total) => Ok(total),
+    }
 }
 
 impl PurchaseRequest {
@@ -222,6 +249,7 @@ impl PurchaseRequest {
             notes,
             status: Waiting,
             quotes: Vec::new(),
+            totals: Vec::new(),
             choice: None,
             approval: None,
             bought: None,
@@ -233,6 +261,16 @@ impl PurchaseRequest {
     }
 
     pub fn restore(data: RestoredPurchaseRequest) -> Result<Self, DomainError> {
+        let quantity = Quantity::new(data.quantity)?;
+        let totals = data
+            .quotes
+            .iter()
+            .map(|quote| {
+                quote
+                    .total(quantity)
+                    .ok_or_else(|| invalid(QUANTITY_TOTAL.field, QUANTITY_TOTAL.too_large))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let request = Self {
             id: data.id,
             company_id: data.company_id,
@@ -240,12 +278,13 @@ impl PurchaseRequest {
             requested_on: data.requested_on,
             item: data.item,
             product_id: data.product_id,
-            quantity: Quantity::new(data.quantity)?,
+            quantity,
             unit: data.unit,
             requested_by: data.requested_by,
             notes: data.notes,
             status: data.status,
             quotes: data.quotes,
+            totals,
             choice: data.choice,
             approval: data.approval,
             bought: data.bought,
@@ -367,16 +406,24 @@ impl PurchaseRequest {
         self.quotes.iter().find(|quote| quote.id() == id)
     }
 
-    pub fn total_of(&self, quote: &Quote) -> i64 {
-        quote.total(self.quantity)
+    pub fn quote_totals(&self) -> impl Iterator<Item = (&Quote, i64)> {
+        self.quotes.iter().zip(self.totals.iter().copied())
+    }
+
+    pub fn total_of(&self, quote: &Quote) -> Option<i64> {
+        self.quotes
+            .iter()
+            .position(|stored| stored.id() == quote.id())
+            .and_then(|index| self.totals.get(index).copied())
     }
 
     pub fn lowest_total(&self) -> Option<i64> {
-        self.quotes.iter().map(|quote| self.total_of(quote)).min()
+        self.totals.iter().copied().min()
     }
 
     pub fn is_lowest(&self, quote: &Quote) -> bool {
-        self.lowest_total() == Some(self.total_of(quote))
+        self.total_of(quote)
+            .is_some_and(|total| self.lowest_total() == Some(total))
     }
 
     pub fn choice_is_lowest(&self) -> Option<bool> {
@@ -415,6 +462,9 @@ impl PurchaseRequest {
         changes: RequestChanges,
         today: NaiveDate,
     ) -> Result<bool, DomainError> {
+        if self.status == Canceled {
+            return Err(rule(CANCELED));
+        }
         let new_requested_on = changes
             .requested_on
             .map(|date| requested_on(date, today))
@@ -472,15 +522,20 @@ impl PurchaseRequest {
         if !(core_changed || details_changed || purchase_changed) {
             return Ok(false);
         }
-        if self.status == Canceled {
-            return Err(rule(CANCELED));
-        }
         if core_changed {
             self.check_open()?;
         }
         if purchase_changed && self.status != BoughtStatus {
             return Err(rule(NOT_BOUGHT));
         }
+        let totals = new_quantity
+            .map(|quantity| {
+                self.quotes
+                    .iter()
+                    .map(|quote| priced(quote, quantity, &QUANTITY_TOTAL))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?;
 
         if let Some(item) = item {
             self.item = item;
@@ -490,6 +545,9 @@ impl PurchaseRequest {
         }
         if let Some(quantity) = new_quantity {
             self.quantity = quantity;
+        }
+        if let Some(totals) = totals {
+            self.totals = totals;
         }
         if let Some(unit) = new_unit {
             self.unit = unit;
@@ -514,11 +572,20 @@ impl PurchaseRequest {
 
     pub fn add_quote(&mut self, quote: Quote) -> Result<(), DomainError> {
         self.check_open()?;
+        let total = priced(&quote, self.quantity, &QUOTE_TOTAL)?;
         self.quotes.push(quote);
+        self.totals.push(total);
         if self.status == Waiting {
             self.status = Quoting;
         }
         Ok(())
+    }
+
+    fn position(&self, quote_id: Uuid) -> Result<usize, DomainError> {
+        self.quotes
+            .iter()
+            .position(|quote| quote.id() == quote_id)
+            .ok_or_else(|| invalid("quote_id", "Escolha uma das cotações do pedido."))
     }
 
     pub fn change_quote(
@@ -527,25 +594,20 @@ impl PurchaseRequest {
         changes: &QuoteChanges,
     ) -> Result<bool, DomainError> {
         self.check_open()?;
-        let quote = self
-            .quotes
-            .iter_mut()
-            .find(|quote| quote.id() == quote_id)
-            .ok_or_else(|| invalid("quote_id", "Escolha uma das cotações do pedido."))?;
-        let mut changed = quote.clone();
+        let index = self.position(quote_id)?;
+        let mut changed = self.quotes[index].clone();
         let differs = changed.change(changes)?;
-        *quote = changed;
+        let total = priced(&changed, self.quantity, &QUOTE_TOTAL)?;
+        self.quotes[index] = changed;
+        self.totals[index] = total;
         Ok(differs)
     }
 
     pub fn remove_quote(&mut self, quote_id: Uuid) -> Result<Quote, DomainError> {
         self.check_open()?;
-        let position = self
-            .quotes
-            .iter()
-            .position(|quote| quote.id() == quote_id)
-            .ok_or_else(|| invalid("quote_id", "Escolha uma das cotações do pedido."))?;
-        let removed = self.quotes.remove(position);
+        let index = self.position(quote_id)?;
+        let removed = self.quotes.remove(index);
+        self.totals.remove(index);
         if self.status == Quoting && self.quotes.is_empty() {
             self.status = Waiting;
         }
@@ -569,15 +631,11 @@ impl PurchaseRequest {
                 .ok_or_else(|| invalid("amount", "Informe o valor da compra."))?;
             (None, store_name, amount)
         } else {
-            let quote = selection
+            let (quote, total) = selection
                 .quote_id
-                .and_then(|id| self.quote(id))
+                .and_then(|id| self.quote_totals().find(|(quote, _)| quote.id() == id))
                 .ok_or_else(|| invalid("quote_id", "Escolha uma das cotações do pedido."))?;
-            (
-                Some(quote.id()),
-                quote.store_name().to_string(),
-                self.total_of(quote),
-            )
+            (Some(quote.id()), quote.store_name().to_string(), total)
         };
         let above_lowest =
             quote_id.is_some() && self.lowest_total().is_some_and(|lowest| amount > lowest);

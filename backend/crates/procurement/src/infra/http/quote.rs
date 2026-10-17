@@ -1,5 +1,6 @@
 use axum::Json;
 use axum::extract::State;
+use axum::http::StatusCode;
 use serde::Deserialize;
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, UseCaseError};
@@ -61,13 +62,13 @@ pub struct QuotePath {
         description = "One store's prices for the request, in cents per unit of the request: `product_unit_price` and `service_unit_price` (the labor), both 0 or more and not both 0. Any number of stores; the first quote moves `waiting` to `quoting`"
     ),
     responses(
-        (status = 200, description = "The whole request with the new quote, as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
+        (status = 201, description = "The whole request with the new quote, as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `quote:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such request in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: no store, a negative price, or both prices at 0 on `product_unit_price`)", body = ErrorBody),
+        (status = 422, description = "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: no store, a negative price or one of R$ 100.000.000,00 or more, or on `product_unit_price` both prices at 0 or a total that rounds to R$ 0,00 or doesn't fit in cents)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -76,7 +77,7 @@ pub async fn register(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<RegisterQuoteBody>,
-) -> Result<Json<PurchaseRequestBody>, UseCaseError> {
+) -> Result<(StatusCode, Json<PurchaseRequestBody>), UseCaseError> {
     let response =
         RegisterQuoteUseCase::new(procurement.repositories.clone(), procurement.ports.clone())
             .handle(
@@ -90,10 +91,10 @@ pub async fn register(
                 },
             )
             .await?;
-    Ok(Json(PurchaseRequestBody::new(
-        &response.data,
-        &response.labels,
-    )))
+    Ok((
+        StatusCode::CREATED,
+        Json(PurchaseRequestBody::new(&response.data, &response.labels)),
+    ))
 }
 
 #[utoipa::path(
@@ -114,7 +115,7 @@ pub async fn register(
         (status = 403, description = "Missing `quote:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such request in the company, or no such quote in it (`not_found`)", body = ErrorBody),
         (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: as in `procurement_quote_register`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

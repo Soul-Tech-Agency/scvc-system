@@ -1,7 +1,7 @@
 use chrono::{Datelike, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::usecases::{
@@ -10,8 +10,6 @@ use crate::application::usecases::{
 use crate::enterprise::entities::purchase_request::{PurchaseRequest, RequestInput};
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::request_number::RequestNumber;
-
-const NUMBER_ATTEMPTS: usize = 5;
 
 pub struct RegisterPurchaseRequestRequest {
     pub requested_on: Option<NaiveDate>,
@@ -61,15 +59,9 @@ impl RegisterPurchaseRequestUseCase {
 
         let now = Utc::now();
         let today = date_of(now);
-        let year = today.year();
-        let highest = self
-            .repositories
-            .requests
-            .highest_sequence(actor.company_id(), year)
-            .await?;
-        let mut purchase_request = PurchaseRequest::new(
+        let draft = PurchaseRequest::new(
             actor.company_id(),
-            RequestNumber::following(highest, year),
+            RequestNumber::following(0, today.year()),
             RequestInput {
                 requested_on: request.requested_on,
                 item: request.item,
@@ -82,34 +74,17 @@ impl RegisterPurchaseRequestUseCase {
             today,
             now,
         )?;
-        if let Some(product_id) = purchase_request.product_id() {
+        if let Some(product_id) = draft.product_id() {
             check_product(&self.ports, actor.company_id(), product_id).await?;
         }
 
-        let mut attempt = 1;
-        loop {
-            let action = registration(actor, &purchase_request);
-            match self
-                .repositories
-                .requests
-                .register(&purchase_request, &action)
-                .await
-            {
-                Err(RepositoryError::Conflict(_)) if attempt < NUMBER_ATTEMPTS => {
-                    attempt += 1;
-                    let highest = self
-                        .repositories
-                        .requests
-                        .highest_sequence(actor.company_id(), year)
-                        .await?;
-                    purchase_request.renumber(RequestNumber::following(highest, year));
-                }
-                result => {
-                    result?;
-                    break;
-                }
-            }
-        }
+        let purchase_request = self
+            .repositories
+            .requests
+            .register(&draft, &|numbered: &PurchaseRequest| {
+                registration(actor, numbered)
+            })
+            .await?;
 
         let labels = labels(&self.ports, actor, &[&purchase_request]).await?;
         Ok(RegisterPurchaseRequestResponse {
@@ -183,14 +158,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn takes_the_next_number_when_another_request_took_it_at_the_same_time() {
+    async fn the_audit_names_the_number_given_when_saved() {
         let kit = Kit::new();
-        kit.store.seed(|state| state.register_conflicts = 1);
+        kit.seed(&kit.new_request(1, "Prego"));
 
-        let registered = usecase(&kit).handle(&kit.owner(), request()).await;
+        let registered = usecase(&kit)
+            .handle(&kit.owner(), request())
+            .await
+            .unwrap()
+            .data;
 
-        assert!(registered.is_ok());
-        assert_eq!(kit.store.state().requests.len(), 1);
+        let number = format!("002/{}", year());
+        assert_eq!(registered.number().to_string(), number);
+        assert_eq!(
+            kit.store.actions()[0].after.as_ref().unwrap()["number"],
+            number
+        );
     }
 
     #[tokio::test]
@@ -312,9 +295,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn gives_up_with_a_conflict_when_the_number_keeps_being_taken() {
+    async fn a_conflict_while_saving_answers_conflict_and_writes_nothing() {
         let kit = Kit::new();
-        kit.store.seed(|state| state.register_conflicts = 5);
+        kit.store.seed(|state| state.register_conflicts = 1);
 
         let result = usecase(&kit).handle(&kit.owner(), request()).await;
 

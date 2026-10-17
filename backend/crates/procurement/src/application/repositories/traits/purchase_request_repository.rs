@@ -8,6 +8,8 @@ use crate::enterprise::entities::purchase_request::PurchaseRequest;
 use crate::enterprise::value_objects::request_number::RequestNumber;
 use crate::enterprise::value_objects::request_status::PurchaseRequestStatus;
 
+pub type Audit<'a> = dyn Fn(&PurchaseRequest) -> ActionPerformed + Send + Sync + 'a;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestSearch {
     pub text: String,
@@ -40,13 +42,11 @@ pub trait PurchaseRequestRepository: Send + Sync {
         page: &PageRequest,
     ) -> Result<Page<PurchaseRequest>, RepositoryError>;
 
-    async fn highest_sequence(&self, company_id: Uuid, year: i32) -> Result<i32, RepositoryError>;
-
     async fn register(
         &self,
         request: &PurchaseRequest,
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError>;
+        audit: &Audit<'_>,
+    ) -> Result<PurchaseRequest, RepositoryError>;
 
     async fn save(
         &self,

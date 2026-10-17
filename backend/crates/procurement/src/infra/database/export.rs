@@ -155,14 +155,14 @@ fn quotes_file(requests: &[PurchaseRequest]) -> Result<ExportEntry, RepositoryEr
         "Total",
     ]);
     for request in requests {
-        for quote in request.quotes() {
+        for (quote, total) in request.quote_totals() {
             csv.row([
                 CsvField::uuid(quote.id()),
                 CsvField::uuid(request.id()),
                 CsvField::text(quote.store_name()),
                 CsvField::money(quote.product_unit_price()),
                 CsvField::money(quote.service_unit_price()),
-                CsvField::money(request.total_of(quote)),
+                CsvField::money(total),
             ]);
         }
     }

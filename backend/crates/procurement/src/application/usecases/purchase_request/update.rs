@@ -389,4 +389,64 @@ mod tests {
             Err(UseCaseError::Forbidden("purchase_request:update"))
         ));
     }
+
+    #[tokio::test]
+    async fn a_quantity_that_takes_a_quote_total_out_of_cents_is_refused() {
+        let kit = Kit::new();
+        let mut stored = kit.new_request(1, "Trator");
+        stored
+            .add_quote(
+                crate::enterprise::entities::quote::Quote::new(
+                    Some("Loja A"),
+                    9_999_999_999,
+                    0,
+                    chrono::Utc::now(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        kit.seed(&stored);
+
+        let result = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                UpdatePurchaseRequestRequest {
+                    quantity: Some(Decimal::from(1_000_000_000)),
+                    ..request(stored.id())
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "quantity",
+                ..
+            }))
+        ));
+        assert!(kit.store.actions().is_empty());
+        assert_eq!(kit.stored(stored.id()).quantity(), stored.quantity());
+    }
+
+    #[tokio::test]
+    async fn a_canceled_request_refuses_an_update_with_the_same_values() {
+        let kit = Kit::new();
+        let mut stored = kit.new_request(1, "Prego");
+        stored
+            .cancel(Some("Não precisa"), chrono::Utc::now())
+            .unwrap();
+        kit.seed(&stored);
+
+        let result = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                UpdatePurchaseRequestRequest {
+                    item: Some("Prego".to_string()),
+                    ..request(stored.id())
+                },
+            )
+            .await;
+
+        assert_eq!(rule_code(result), "purchase_request_canceled");
+    }
 }
