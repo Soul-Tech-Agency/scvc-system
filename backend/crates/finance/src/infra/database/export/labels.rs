@@ -15,6 +15,7 @@ use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOriginKind;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
 const CANCELED: &str = "Cancelada";
 const UNDONE: &str = "Desfeita";
@@ -65,6 +66,15 @@ pub fn title_origin(origin: TitleOriginKind) -> &'static str {
         TitleOriginKind::Withdrawal => "Retirada",
         TitleOriginKind::Freight => "Frete",
         TitleOriginKind::InputPurchase => "Compra de insumos",
+        TitleOriginKind::MonthlyWithholding => "Imposto retido no mês",
+    }
+}
+
+pub fn withholding_status(status: WithholdingStatus) -> &'static str {
+    match status {
+        WithholdingStatus::Withheld => "Retida",
+        WithholdingStatus::Canceled => CANCELED,
+        WithholdingStatus::Reverted => "Revertida",
     }
 }
 
@@ -209,8 +219,17 @@ mod tests {
                 "Fixação",
                 "Retirada",
                 "Frete",
-                "Compra de insumos"
+                "Compra de insumos",
+                "Imposto retido no mês"
             ]
+        );
+    }
+
+    #[test]
+    fn names_each_withholding_status_as_the_list_does() {
+        assert_eq!(
+            words(WithholdingStatus::ALL, withholding_status),
+            ["Retida", "Cancelada", "Revertida"]
         );
     }
 

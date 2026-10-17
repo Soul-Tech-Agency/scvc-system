@@ -111,6 +111,10 @@ struct Ids {
     per_ton: Uuid,
     informed: Uuid,
     fixed: Uuid,
+    government: Uuid,
+    funrural: Uuid,
+    senar: Uuid,
+    march: Uuid,
 }
 
 impl Ids {
@@ -174,6 +178,10 @@ impl Ids {
             per_ton: id(),
             informed: id(),
             fixed: id(),
+            government: id(),
+            funrural: id(),
+            senar: id(),
+            march: id(),
         }
     }
 
@@ -219,6 +227,9 @@ impl Ids {
             self.per_ton,
             self.informed,
             self.fixed,
+            self.funrural,
+            self.senar,
+            self.march,
         ]
     }
 }
@@ -1143,6 +1154,95 @@ async fn freights(pool: &PgPool, s: &Ids) {
     }
 }
 
+async fn withholdings(pool: &PgPool, s: &Ids) {
+    for (id, name, rate, by_default, active, due_day, created_at, deleted_at) in [
+        (
+            s.funrural,
+            "Funrural",
+            163,
+            true,
+            true,
+            20_i16,
+            "2026-03-01T12:00:00Z",
+            None,
+        ),
+        (
+            s.senar,
+            "Senar",
+            20,
+            false,
+            false,
+            31,
+            "2026-03-01T12:05:00Z",
+            Some("2026-03-02T12:00:00Z"),
+        ),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.withholding_taxes
+                   (id, company_id, name, rate, withheld_by_default, active, payee_id, due_day,
+                    created_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(name)
+            .bind(rate)
+            .bind(by_default)
+            .bind(active)
+            .bind(s.government)
+            .bind(due_day)
+            .bind(at(created_at))
+            .bind(deleted_at.map(at)),
+        )
+        .await;
+    }
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.producer_withholdings (company_id, producer_id, tax_id, withheld)
+             VALUES ($1, $2, $3, false)",
+        )
+        .bind(s.company)
+        .bind(s.producer)
+        .bind(s.funrural),
+    )
+    .await;
+    for (purchase_id, amount, status) in [
+        (s.spot_purchase, Some(107_173_i64), "withheld"),
+        (s.canceled_purchase, Some(20_375), "reverted"),
+        (s.pending_purchase, None, "withheld"),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.purchase_withholdings
+                   (purchase_id, tax_id, name, rate, amount, status)
+                 VALUES ($1, $2, 'Funrural', 163, $3, $4)",
+            )
+            .bind(purchase_id)
+            .bind(s.funrural)
+            .bind(amount)
+            .bind(status),
+        )
+        .await;
+    }
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.monthly_withholdings
+               (id, company_id, tax_id, month, payee_id, due_on)
+             VALUES ($1, $2, $3, '2026-03-01', $4, '2026-04-20')",
+        )
+        .bind(s.march)
+        .bind(s.company)
+        .bind(s.funrural)
+        .bind(s.government),
+    )
+    .await;
+}
+
 async fn seed(pool: &PgPool) -> Ids {
     let s = Ids::new();
     categories(pool, &s).await;
@@ -1156,6 +1256,7 @@ async fn seed(pool: &PgPool) -> Ids {
     withdrawals(pool, &s).await;
     input_purchases(pool, &s).await;
     freights(pool, &s).await;
+    withholdings(pool, &s).await;
     exec(
         pool,
         sqlx::query(
@@ -1220,8 +1321,14 @@ const FREIGHTS_HEADER: &str = "Id;Id do ticket;Id da transportadora;Condição d
                                Criado em;Removido em";
 const SETTINGS_HEADER: &str = "Id da companhia;Acréscimo na compra para retirada (por saca);\
                                Taxa de secagem e limpeza (por saca)";
+const WITHHOLDING_TAXES_HEADER: &str = "Id;Nome;Percentual;Retido por padrão;Ativo;\
+                                        Id do favorecido;Dia de vencimento;Criado em;Removido em";
+const PRODUCER_WITHHOLDINGS_HEADER: &str = "Id do produtor;Id do imposto;Retido";
+const PURCHASE_WITHHOLDINGS_HEADER: &str =
+    "Id da compra;Id do imposto;Nome do imposto;Percentual;Valor retido;Situação";
+const MONTHLY_WITHHOLDINGS_HEADER: &str = "Id;Id do imposto;Mês;Id do favorecido;Vencimento";
 
-fn headers() -> [(&'static str, &'static str); 19] {
+fn headers() -> [(&'static str, &'static str); 23] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/lancamentos.csv", TRANSACTIONS_HEADER),
@@ -1245,6 +1352,19 @@ fn headers() -> [(&'static str, &'static str); 19] {
         ("financeiro/lousas.csv", BOARD_PRICES_HEADER),
         ("financeiro/fretes.csv", FREIGHTS_HEADER),
         ("financeiro/configuracoes.csv", SETTINGS_HEADER),
+        ("financeiro/impostos_retidos.csv", WITHHOLDING_TAXES_HEADER),
+        (
+            "financeiro/retencoes_dos_produtores.csv",
+            PRODUCER_WITHHOLDINGS_HEADER,
+        ),
+        (
+            "financeiro/retencoes_das_compras.csv",
+            PURCHASE_WITHHOLDINGS_HEADER,
+        ),
+        (
+            "financeiro/retencoes_mensais.csv",
+            MONTHLY_WITHHOLDINGS_HEADER,
+        ),
     ]
 }
 
@@ -1255,7 +1375,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 19] = [
+    let rows: [Vec<String>; 23] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -1478,6 +1598,35 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             ),
         ],
         vec![format!("{};10,00;2,50", s.company)],
+        vec![
+            format!(
+                "{};Funrural;1,63;Sim;Sim;{};20;01/03/2026 09:00;",
+                s.funrural, s.government
+            ),
+            format!(
+                "{};Senar;0,2;Não;Não;{};31;01/03/2026 09:05;02/03/2026 09:00",
+                s.senar, s.government
+            ),
+        ],
+        vec![format!("{};{};Não", s.producer, s.funrural)],
+        vec![
+            format!(
+                "{};{};Funrural;1,63;1071,73;Retida",
+                s.spot_purchase, s.funrural
+            ),
+            format!(
+                "{};{};Funrural;1,63;203,75;Revertida",
+                s.canceled_purchase, s.funrural
+            ),
+            format!(
+                "{};{};Funrural;1,63;;Retida",
+                s.pending_purchase, s.funrural
+            ),
+        ],
+        vec![format!(
+            "{};{};03/2026;{};20/04/2026",
+            s.march, s.funrural, s.government
+        )],
     ];
     headers()
         .into_iter()
@@ -1597,6 +1746,25 @@ async fn exports_the_input_purchases_with_their_items_in_the_smallest_unit(pool:
         &[
             "financeiro/compras_de_insumos.csv",
             "financeiro/itens_das_compras_de_insumos.csv",
+        ],
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_withheld_taxes_the_producer_settings_the_purchase_copies_and_the_months(
+    pool: PgPool,
+) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(
+        &pool,
+        &company,
+        &[
+            "financeiro/impostos_retidos.csv",
+            "financeiro/retencoes_dos_produtores.csv",
+            "financeiro/retencoes_das_compras.csv",
+            "financeiro/retencoes_mensais.csv",
         ],
     )
     .await;

@@ -13,6 +13,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Juros e multa / desconto | `interest` / `discount` |
 | Contrato de compra / de venda | `Contract` (`ContractKind::Purchase` / `Sale`) |
 | Safra do contrato | `Contract.harvest_id` |
+| Número do contrato (ex.: 004/2026) | `Contract.number` |
 | Preço fixo / a fixar | `Pricing::Fixed` / `Pricing::ToBeFixed` |
 | Modalidade de pagamento: a prazo / por fixação / sobre rodas | `PaymentModality::Term` / `OnFixation` / `OnDelivery` |
 | Fixação | a `Purchase` of a `ToBeFixed` purchase contract; a `Fixation` of a `ToBeFixed` sale contract |
@@ -31,3 +32,17 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Frete / CIF / FOB | `Freight` / `FreightTerms::Cif` / `FreightTerms::Fob` |
 | Categoria (setor) | `Category` |
 | Despesa / receita | `CategoryKind::Expense` / `Income` |
+| Imposto retido (Funrural...) | `WithholdingTax` |
+| Retido por padrão | `WithholdingTax.withheld_by_default` |
+| Retenção na nota / na folha (o produtor contribui na venda ou na folha de pagamento) | `ProducerWithholding.withheld` true / false |
+| Imposto retido numa compra | `PurchaseWithholding` |
+| Imposto retido do mês (o DARF a pagar) | `MonthlyWithholding`, with its payable |
+| Dia de vencimento do imposto | `WithholdingTax.due_day` |
+| Valor bruto / valor líquido (a pagar ao produtor) | `gross_value` / `net_value` |
+| Corretor | `Brokerage.broker_id` (a partner, type `Broker`) |
+| Corretagem (o corretor e a comissão de um contrato) | `Brokerage` |
+| Comissão | `Commission` |
+| Comissão por saca / percentual / valor fixo | `CommissionRate::PerSack` / `Percentage` / `Fixed` |
+| Margem após comissão | `margin_after_commission_per_sack` / `margin_after_commission_total` |
+| Padrão de classificação (do laudo) | `QualityStandard` (the company's, per product) / `Contract.quality_items` |
+| Item do padrão (umidade, impurezas...) | `QualityItem` |

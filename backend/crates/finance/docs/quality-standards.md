@@ -1,0 +1,60 @@
+# Quality standards (classification) of sale contracts
+
+The classification standard (padrão do laudo de classificação) a sale contract sets for the grain the company delivers: e.g., "Umidade até 14,00%; Sem impurezas; Grãos ardidos e avariados: até 8,00% no total". The company keeps one standard per product; each new sale contract starts with a copy of it, which can be changed on that contract. Purchase contracts have none. Each load's actual laudo is not recorded yet (backlog #30). Spec: `docs/product/features/sale-contract-quality-standard.md` (at the repository root).
+
+## Entities
+
+### QualityStandard
+
+The company's standard for one product.
+
+| Field | Type | Rules |
+|---|---|---|
+| company_id | `Uuid` | |
+| product_id | `Uuid` | a `Grain` product of the company (`ProductCatalog`; `product_not_grain` otherwise); one standard per product |
+| items | `Vec<QualityItem>` | from 1 to 50, in the order given; setting an empty list removes the standard |
+
+### QualityItem
+
+One line of a standard or of a contract's standard. Exists only inside a `QualityStandard` or a `Contract`.
+
+| Field | Type | Rules |
+|---|---|---|
+| position | `i16` | 1, 2, 3... in the order given |
+| name | `String` | required (e.g., `Umidade`); unique within its list, compared trimmed and without case ("Este item já está no padrão.") |
+| limit | `QualityLimit` | `Maximum { value, unit }`: the most allowed, `value` a decimal of at least 0 with up to 2 places (at most 100 for `%`), `unit` `Percent` (%), `Celsius` (°C), or `Units` (unidades); `YesNo { allowed }`: whether it is allowed (e.g., `Insetos vivos`: não); `Text { text }`: a required text (e.g., `Tipo de produto`: `Declarado Intacta`) |
+
+Names and texts follow the module's text rules (trimmed; `invalid` with a control character or past 200 characters). The limit of 50 items is a technical guard.
+
+### Value objects
+
+- `QualityLimit`: stored as `limit_kind` (`maximum` / `yes_no` / `text`) with `max_value` (`NUMERIC(7,2)`), `unit` (`percent` / `celsius` / `units`), `allowed`, and `text`, each set only for its kind. The API answers `max_value` as a decimal string without trailing zeros, as `weighing`'s measures.
+
+## On a sale contract
+
+- A sale contract has `quality_items` (see Contract in `docs/contracts.md`). On `register`, the request's `quality_items` when given (an empty list for none); otherwise a copy of its product's standard, if there is one.
+- `update` replaces the whole list while the contract is open (`contract_closed`), whatever was delivered; every change is audited.
+- Changing the company's standard never changes contracts already registered: only contracts registered from then on take the new one.
+- A purchase contract with `quality_items` is `invalid` on `quality_items` ("Só contratos de venda têm padrão de classificação.").
+- The contracts registered before this feature have no items until an update gives them some.
+
+## Usecases
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| quality standard get / list | owner or `quality_standard:read` | one per product; `list` ordered by the product's name; filter: `product_id` |
+| quality standard update | owner or `quality_standard:update` | replaces the product's items; an empty list removes the standard |
+
+A contract's items follow `contract:create` and `contract:update`, and are read with the contract (`contract:read`).
+
+## Routes
+
+- `GET /quality-standards`, `GET /quality-standards/{product_id}`, and `PATCH /quality-standards/{product_id}` with `items: [{ name, limit: { kind, value, unit, allowed, text } }]`, the whole list in order. A standard carries `product_name`.
+- `POST /contracts` and `PATCH /contracts/{id}` take `quality_items` in the same shape; a contract carries them in order (an empty list for none).
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `finance.quality_standard_items` | the items of each product's standard; primary key `(company_id, product_id, position)` |
+| `finance.contract_quality_items` | the items of each sale contract; primary key `(contract_id, position)` |

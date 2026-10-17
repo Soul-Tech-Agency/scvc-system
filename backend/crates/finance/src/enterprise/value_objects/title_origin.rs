@@ -10,6 +10,7 @@ pub enum TitleOriginKind {
     Withdrawal,
     Freight,
     InputPurchase,
+    MonthlyWithholding,
 }
 
 text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
@@ -20,6 +21,7 @@ text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
     Withdrawal => "withdrawal",
     Freight => "freight",
     InputPurchase => "input_purchase",
+    MonthlyWithholding => "monthly_withholding",
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -31,6 +33,7 @@ pub enum TitleOrigin {
     Withdrawal(Uuid),
     Freight(Uuid),
     InputPurchase(Uuid),
+    MonthlyWithholding(Uuid),
 }
 
 impl TitleOrigin {
@@ -49,6 +52,9 @@ impl TitleOrigin {
             (TitleOriginKind::Withdrawal, Some(id)) => Ok(TitleOrigin::Withdrawal(id)),
             (TitleOriginKind::Freight, Some(id)) => Ok(TitleOrigin::Freight(id)),
             (TitleOriginKind::InputPurchase, Some(id)) => Ok(TitleOrigin::InputPurchase(id)),
+            (TitleOriginKind::MonthlyWithholding, Some(id)) => {
+                Ok(TitleOrigin::MonthlyWithholding(id))
+            }
         }
     }
 
@@ -61,6 +67,7 @@ impl TitleOrigin {
             TitleOrigin::Withdrawal(_) => TitleOriginKind::Withdrawal,
             TitleOrigin::Freight(_) => TitleOriginKind::Freight,
             TitleOrigin::InputPurchase(_) => TitleOriginKind::InputPurchase,
+            TitleOrigin::MonthlyWithholding(_) => TitleOriginKind::MonthlyWithholding,
         }
     }
 
@@ -72,7 +79,8 @@ impl TitleOrigin {
             | TitleOrigin::Fixation(id)
             | TitleOrigin::Withdrawal(id)
             | TitleOrigin::Freight(id)
-            | TitleOrigin::InputPurchase(id) => Some(*id),
+            | TitleOrigin::InputPurchase(id)
+            | TitleOrigin::MonthlyWithholding(id) => Some(*id),
         }
     }
 
@@ -98,6 +106,7 @@ mod tests {
             TitleOrigin::Withdrawal(id),
             TitleOrigin::Freight(id),
             TitleOrigin::InputPurchase(id),
+            TitleOrigin::MonthlyWithholding(id),
         ] {
             assert_eq!(
                 TitleOrigin::new(origin.kind(), origin.id()).unwrap(),

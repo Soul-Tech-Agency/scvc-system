@@ -401,6 +401,28 @@ impl Title {
         Ok(())
     }
 
+    fn empties(&self, delta: i64) -> bool {
+        delta < 0 && self.amount() + delta == 0 && !self.has_settlements()
+    }
+
+    pub fn can_adjust(&self, delta: i64) -> bool {
+        delta >= 0 || self.empties(delta) || self.can_shrink(-delta)
+    }
+
+    pub fn adjust(&mut self, delta: i64) -> Result<(), DomainError> {
+        if delta > 0 {
+            return self.grow(delta);
+        }
+        if self.empties(delta) {
+            self.remove();
+            return Ok(());
+        }
+        if delta < 0 {
+            return self.shrink(-delta);
+        }
+        Ok(())
+    }
+
     pub fn check_removable(&self) -> Result<(), DomainError> {
         if self.is_generated() {
             return Err(DomainError::Rule {
@@ -634,6 +656,106 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn a_month_payable_grows_shrinks_and_is_removed_at_zero_only_without_settlements() {
+        let mut payable = title(
+            TitleOrigin::MonthlyWithholding(Uuid::now_v7()),
+            vec![installment("2026-04-20", 48_900)],
+        );
+
+        payable.adjust(45_000).unwrap();
+        assert_eq!(payable.amount(), 93_900);
+        assert!(payable.can_adjust(-45_000));
+        payable.adjust(-45_000).unwrap();
+        assert_eq!(payable.amount(), 48_900);
+        payable.adjust(-48_900).unwrap();
+        assert!(payable.is_removed());
+
+        let mut paid = title(
+            TitleOrigin::MonthlyWithholding(Uuid::now_v7()),
+            vec![installment("2026-04-20", 93_900)],
+        );
+        paid.settle(1, 93_900).unwrap();
+        assert!(!paid.can_adjust(-45_000));
+        assert!(!paid.can_adjust(-93_900));
+        assert!(paid.adjust(-45_000).is_err());
+        assert!(paid.can_adjust(1));
+        paid.adjust(1).unwrap();
+        assert_eq!(paid.open_amount(), 1);
+    }
+
+    #[test]
+    fn a_month_payable_shrinks_down_to_exactly_what_was_settled_and_not_one_cent_below() {
+        let mut payable = title(
+            TitleOrigin::MonthlyWithholding(Uuid::now_v7()),
+            vec![installment("2026-04-20", 93_900)],
+        );
+        payable.settle(1, 48_900).unwrap();
+
+        assert!(!payable.can_adjust(-45_001));
+        assert!(payable.adjust(-45_001).is_err());
+        assert_eq!(payable.amount(), 93_900);
+        assert!(payable.can_adjust(-45_000));
+        payable.adjust(-45_000).unwrap();
+        assert_eq!(payable.amount(), 48_900);
+        assert_eq!(payable.open_amount(), 0);
+    }
+
+    #[test]
+    fn a_split_month_payable_refuses_a_shrink_its_last_installment_cannot_take() {
+        let split = || {
+            title(
+                TitleOrigin::MonthlyWithholding(Uuid::now_v7()),
+                vec![
+                    installment("2026-04-20", 48_900),
+                    installment("2026-05-20", 48_900),
+                ],
+            )
+        };
+
+        let mut payable = split();
+        assert!(!payable.can_adjust(-48_900));
+        assert!(payable.adjust(-48_900).is_err());
+        assert_eq!(payable.amount(), 97_800);
+        assert!(!payable.is_removed());
+        assert!(payable.can_adjust(-48_899));
+        payable.adjust(-48_899).unwrap();
+        assert_eq!(payable.amount(), 48_901);
+        assert_eq!(payable.installments()[0].amount(), 48_900);
+        assert_eq!(payable.installments()[1].amount(), 1);
+
+        let mut settled_last = split();
+        settled_last.settle(2, 10_000).unwrap();
+        assert!(!settled_last.can_adjust(-38_901));
+        assert!(settled_last.can_adjust(-38_900));
+        settled_last.adjust(-38_900).unwrap();
+        assert_eq!(settled_last.installments()[1].amount(), 10_000);
+    }
+
+    #[test]
+    fn a_split_month_payable_is_removed_when_it_reaches_zero_only_without_settlements() {
+        let split = || {
+            title(
+                TitleOrigin::MonthlyWithholding(Uuid::now_v7()),
+                vec![
+                    installment("2026-04-20", 48_900),
+                    installment("2026-05-20", 48_900),
+                ],
+            )
+        };
+
+        let mut untouched = split();
+        assert!(untouched.can_adjust(-97_800));
+        untouched.adjust(-97_800).unwrap();
+        assert!(untouched.is_removed());
+
+        let mut paid = split();
+        paid.settle(1, 1).unwrap();
+        assert!(!paid.can_adjust(-97_800));
+        assert!(paid.adjust(-97_800).is_err());
+        assert!(!paid.is_removed());
     }
 
     #[test]

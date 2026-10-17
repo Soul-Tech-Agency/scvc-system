@@ -52,6 +52,21 @@ impl Category {
         }
     }
 
+    pub fn system_beside(company_id: Uuid, key: SystemCategory) -> Self {
+        Self {
+            name: format!("{} (sistema)", key.name()),
+            ..Self::system(company_id, key)
+        }
+    }
+
+    pub fn can_become(&self, key: SystemCategory) -> bool {
+        self.system_key.is_none() && self.kind == key.kind() && !self.is_removed()
+    }
+
+    pub fn become_system(&mut self, key: SystemCategory) {
+        self.system_key = Some(key);
+    }
+
     pub fn defaults(company_id: Uuid) -> Result<Vec<Self>, DomainError> {
         let mut categories: Vec<Self> = SystemCategory::EVERY
             .iter()
@@ -143,6 +158,7 @@ mod tests {
                 "Venda de grão",
                 "Frete",
                 "Taxa de secagem e limpeza",
+                "Impostos retidos",
                 "Energia",
                 "Salários",
                 "Combustível",
@@ -157,7 +173,7 @@ mod tests {
                 .iter()
                 .filter(|category| category.system_key().is_some())
                 .count(),
-            4
+            5
         );
         assert!(
             defaults
@@ -180,6 +196,23 @@ mod tests {
             })
         ));
         assert!(!category.is_removed());
+    }
+
+    #[test]
+    fn a_user_category_of_the_same_kind_can_become_a_system_one_added_later() {
+        let company_id = Uuid::now_v7();
+        let mut taxes =
+            Category::new(company_id, "Impostos retidos", CategoryKind::Expense).unwrap();
+        let income = Category::new(company_id, "Impostos retidos", CategoryKind::Income).unwrap();
+
+        assert!(taxes.can_become(SystemCategory::WithheldTax));
+        assert!(!income.can_become(SystemCategory::WithheldTax));
+        taxes.become_system(SystemCategory::WithheldTax);
+        assert_eq!(taxes.system_key(), Some(SystemCategory::WithheldTax));
+        assert!(!taxes.can_become(SystemCategory::WithheldTax));
+        let beside = Category::system_beside(company_id, SystemCategory::WithheldTax);
+        assert_eq!(beside.name(), "Impostos retidos (sistema)");
+        assert_eq!(beside.kind(), CategoryKind::Expense);
     }
 
     #[test]

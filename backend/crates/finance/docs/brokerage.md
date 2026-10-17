@@ -1,0 +1,102 @@
+# Brokerage: the broker of a contract and his commissions
+
+A purchase or sale contract may have a broker (corretor), who earns a commission on the contract. The company pays every commission, on both kinds of contract. The broker is paid on a date agreed with him, or, when none is agreed yet (e.g., "at the end of the harvest"), on a date set later. Spec: `docs/product/features/contract-broker.md` (at the repository root).
+
+## Entities
+
+### Brokerage
+
+A contract's broker and the terms agreed with him. A contract has at most one current brokerage (`ended_at` empty); the ended ones stay as history, with their commissions and payables (see Changing a brokerage).
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| contract_id | `Uuid` | a purchase or sale contract of the company |
+| broker_id | `Uuid` | a partner of the company (`PartnerDirectory`); no type is required (the `Broker` type helps find brokers) |
+| rate | `CommissionRate` | `PerSack(cents)`: per saca delivered, greater than 0 (today's way, e.g., R$ 0,10); `Percentage(i32)`: hundredths of a percent of each delivery's value, from 1 to 10_000 (a decimal string with up to 2 places in the API); `Fixed(cents)`: one amount for the whole contract, greater than 0 |
+| due_on | `Option<NaiveDate>` | the payment date agreed with the broker; `None` while none is agreed |
+| ended_at | `Option<DateTime<Utc>>` | set when a change after a payment ends it |
+| created_at | `DateTime<Utc>` | set in `new` |
+
+### Commission
+
+What the broker earns: one per delivery (a purchase or sale allocated to the contract) under `PerSack` or `Percentage`, or one per brokerage under `Fixed`.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| brokerage_id | `Uuid` | |
+| origin | `CommissionOrigin` | `Purchase(id)`, `Sale(id)`, or `Fixed` (the brokerage's fixed amount) |
+| earned_on | `NaiveDate` | the purchase's `purchased_on` or the sale's `sold_on`; for `Fixed`, the date the brokerage started |
+| rate | `CommissionRate` | the rate it was valued with |
+| value | `Option<i64>` | cents; `None` while a `Percentage` commission waits for its delivery's price |
+| status | `CommissionStatus` | `Pending` (waiting for the price), `Earned`, `Canceled`, or `Reverted` |
+| created_at | `DateTime<Utc>` | set in `new` |
+
+### Value objects
+
+- `CommissionRate`: `PerSack`, `Percentage`, or `Fixed`, with its value. Stored as two columns: `rate_kind` (`per_sack` / `percentage` / `fixed`) and `rate_value`.
+- `CommissionOrigin`: `Purchase(id)`, `Sale(id)`, or `Fixed`. Stored as `origin` (`purchase` / `sale` / `fixed`) and `origin_id` (`NULL` for `fixed`).
+- `CommissionStatus`: stored as `pending` / `earned` / `canceled` / `reverted`.
+
+## Commissions
+
+- **When a delivery earns one:** in the transaction that allocates a purchase or sale to a contract with a current brokerage (purchase `register` or `update`, sale `update`). `PerSack`: valued at once, the value of the delivery's quantity at the rate (Money, prices, and quantities in the module's `CLAUDE.md`), e.g., 30.000 kg (500 sacas) at R$ 0,10 is R$ 50,00. `Percentage`: created `Pending`, valued when the delivery is `Priced` (a purchase with a contract at once; a sale of a contract a fixar once its fixations price all of it), as the rate on the delivery's gross value, rounded half up.
+- **`Fixed`:** one commission of the amount, earned when the brokerage starts (with the contract, or when the broker is set).
+- **Undoing a delivery** (see Applying a movement in `docs/stock-and-pricing.md`, and sale `cancel`): when the purchase or sale is `Canceled`, its commission is `Canceled` and leaves the payable; if the payable would fall below what was already settled on it, the commission stays, as `Reverted`, for the user to settle by hand. When the purchase or sale is `Reverted` (its own title already had settlements and stays), its commission stays as it is, like that title.
+
+## The payable
+
+- One payable per brokerage, to its broker, in the system category `Comissão de corretagem` (`BrokerCommission`), with the brokerage as its origin (`TitleOrigin::Brokerage(id)`), described `Comissão de corretagem: contrato de {compra|venda} de {produto} ({safra})`.
+- Its one installment is the sum of the brokerage's `Earned` and `Reverted` commissions, due on `due_on`. It is generated, in the same transaction, once the brokerage has a `due_on` and that sum is above 0; it grows and shrinks with its commissions in the transaction that changes them; it is removed when the sum goes back to 0 without a settlement.
+- Without `due_on`, there is no payable: the commissions wait, shown as "a pagar, sem data" on the contract and in the commissions' list, until the date is set.
+
+## Changing a brokerage
+
+The broker, the rate, and the date can change at any time, through contract `update`, also on a closed contract: closing only stops new deliveries, and the broker's payment date is often set after it (e.g., at the end of the harvest). A payment already made never changes:
+
+- **No settlement yet** on the brokerage's payable (or no payable): the change applies to the whole brokerage. A new broker takes every commission and the payable; a new rate values every commission not `Canceled` again (switching to or from `Fixed` replaces them); a new date moves the payable's due date, or generates the payable. Removing the broker (`brokerage: null`) removes the brokerage, its commissions, and its payable.
+- **After a settlement:** the commissions already earned, their broker, and their date never change. A new broker, rate, or date ends the brokerage (`ended_at`), which keeps its commissions and its payable, and starts a new one with the new terms, for the deliveries from then on. Removing the broker ends it the same way, and later deliveries earn nothing.
+- **A `Fixed` amount** belongs to the whole contract, not to deliveries: after a settlement, changing the amount (same broker) changes that commission's value and the payable, never below what was already paid (`commission_below_paid`); a new broker starts a new brokerage with the amount given for him; the date doesn't change (`title_has_settlements`).
+- Closing a contract keeps its brokerages. Removing a contract (only without allocations or fixations) removes its brokerages, commissions, and payables, and is refused while one of those payables has a settlement (`title_has_settlements`).
+
+## The margin after the commission
+
+A contract's margin stays gross (see ContractLink in `docs/contracts.md`); the commission is shown beside it. For each link, each side's commission share, from its contract's current brokerage, is: `PerSack`, the value of the link's quantity at the rate; `Percentage`, the rate on the value of the link's quantity at that contract's price for the margin; `Fixed`, the amount × the link's quantity ÷ the contract's quantity; each rounded half up to the cent.
+
+| Figure | pt-BR | How |
+|---|---|---|
+| `commission_per_sack` | Comissão por saca | the contract's own commission per saca: the `PerSack` rate; the `Percentage` rate on its price for the margin; or the `Fixed` amount over its quantity in sacas; rounded half up; `null` without a broker |
+| `margin_after_commission_total` | Margem total após comissão | `margin_total` minus both sides' commission shares over the links |
+| `margin_after_commission_per_sack` | Margem por saca após comissão | `margin_after_commission_total` over the linked sacas, rounded half up |
+
+They are partial when the margin is partial or a `Percentage` side isn't priced for all of the linked quantity, and `null` when the margin is. E.g., 500 sacas linked, sale at R$ 65,00, purchase at R$ 60,00, a sale broker at R$ 0,10 per saca: margin R$ 5,00 per saca and R$ 2.500,00; after the commission, R$ 4,90 and R$ 2.450,00.
+
+## Usecases
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| brokerage set, changed, or removed | owner or `contract:create` (with the contract) or `contract:update` | through contract `register` and `update` (see Contract usecases in `docs/contracts.md`); see Changing a brokerage |
+| commission get / list | owner or `commission:read` | filters: `broker_id`, `contract_id`, `brokerage_id`, status, a period by `earned_on`; never created, changed, or removed through the API: commissions follow the deliveries |
+
+## Routes
+
+- `POST /contracts` and `PATCH /contracts/{id}` take `brokerage: { broker_id, rate: { kind, value }, due_on }` (`kind` is `per_sack`, `percentage`, or `fixed`; `value` cents, or a decimal string for `percentage`); in `PATCH`, `brokerage: null` removes the broker, and `due_on: null` clears the date. A contract carries its current `brokerage` (with `broker_name`, the commissions' total, and its payable as `title_id`, `title_status`, `title_amount`, `title_has_settlements`), `commission_per_sack`, `margin_after_commission_per_sack`, and `margin_after_commission_total`. The broker, his rate, and his date are the contract's terms, read with `contract:read`; the commissions' total and the payable's fields are what the company owes him, so they are `null` for a caller without `commission:read` (the owner has it).
+- `GET /commissions` and `GET /commissions/{id}` answer each commission with `id`, `brokerage_id`, `contract_id`, `contract_number` (`null` for a contract without one), `contract_kind` (`purchase` or `sale`), `contract_partner_name` (the contract's producer or buyer), `product_name` and `harvest_name` (the contract's), `broker_id`, `broker_name`, `origin` (`purchase`, `sale`, or `fixed`) and `origin_id` (the delivery's id; `null` for `fixed`), `earned_on`, `rate` (`{ kind, value }`), `value`, `status`, and its brokerage's `due_on` and payable as `title_id` and `title_status` (all three `null` while the brokerage has no date: "a pagar, sem data"). The list is ordered by `earned_on`, then `created_at DESC, id DESC`; its `meta` adds `totals`: `earned`, `without_due_date` (of brokerages without `due_on`), `open`, and `settled`. A purchase or sale carries its `commission` (`id`, `value`, `status`) only for a caller with `commission:read` (the owner has it); for anyone else it is `null`, as for a purchase or sale without one, so the API, not only the screen, keeps the commissions from members who may not see them.
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `commission_below_paid` | 422 | O valor da comissão não pode ficar abaixo do que já foi pago ao corretor. | contract `update` lowering a `Fixed` amount below what its payable already settled |
+
+A broker without a rate is `invalid` on `rate` ("Informe a comissão do corretor."); a rate out of range, or a percentage with more than 2 decimal places, is `invalid` on `rate`.
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `finance.brokerages` | brokerages; index on `contract_id`; unique `contract_id` where `ended_at` is `NULL` |
+| `finance.commissions` | commissions; index on `brokerage_id`; unique `(origin, origin_id)` among those not `canceled` where `origin_id` is set |

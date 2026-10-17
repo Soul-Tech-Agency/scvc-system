@@ -16,12 +16,14 @@ What a payable, a receivable, or a manual transaction is for (the sector of the 
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
-The company's categories are created the first time they are read: the system ones, `Compra de grão` (`GrainPurchase`, expense), `Venda de grão` (`GrainSale`, income), `Frete` (`Freight`, expense), and `Taxa de secagem e limpeza` (`DryingCleaningFee`, income), and these suggestions: `Energia`, `Salários`, `Combustível`, `Manutenção`, `Impostos`, and `Outras despesas` (expenses), and `Outras receitas` (income).
+The company's categories are created the first time they are read: the system ones, `Compra de grão` (`GrainPurchase`, expense), `Venda de grão` (`GrainSale`, income), `Frete` (`Freight`, expense), `Taxa de secagem e limpeza` (`DryingCleaningFee`, income), `Comissão de corretagem` (`BrokerCommission`, expense: the brokers' commissions, see `docs/brokerage.md`), and `Impostos retidos` (`WithheldTax`, expense: the taxes withheld from producers and paid to the government, see `docs/withholdings.md`), and these suggestions: `Energia`, `Salários`, `Combustível`, `Manutenção`, `Impostos`, and `Outras despesas` (expenses), and `Outras receitas` (income).
+
+A company whose categories already exist gets a system category added later (such as `Comissão de corretagem` and `Impostos retidos`) the next time its categories are read, or when a title needs it, recorded as `finance.category.register_system`. If it already has a category of that name, not removed: when it has the same kind and no system key, it becomes the system category; otherwise the new one is named with ` (sistema)` after the name.
 
 ### Value objects
 
 - `CategoryKind`: `Expense` or `Income`. Stored as `expense` / `income`.
-- `SystemCategory`: `GrainPurchase`, `GrainSale`, `Freight`, or `DryingCleaningFee`. Stored as `grain_purchase` / `grain_sale` / `freight` / `drying_cleaning_fee`.
+- `SystemCategory`: `GrainPurchase`, `GrainSale`, `Freight`, `DryingCleaningFee`, `BrokerCommission`, or `WithheldTax`. Stored as `grain_purchase` / `grain_sale` / `freight` / `drying_cleaning_fee` / `broker_commission` / `withheld_tax`.
 
 ## Usecases
 

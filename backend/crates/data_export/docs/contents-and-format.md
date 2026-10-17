@@ -7,10 +7,10 @@ One .zip, named `<company name>-<document>-<yyyy-mm-dd>.zip` (the name with lett
 | Folder | From | Files |
 |---|---|---|
 | `/` | this module | `LEIA-ME.txt` (UTF-8 with BOM, CRLF, the last entry written): the company's name and document, when it was exported (`dd/mm/aaaa HH:mm`, Brasília), what each folder present holds, the formats below, and that keeping the notes' XML for 5 years is the company's legal duty |
-| `companhia/` | `party` | the company, its members (with their e-mails and phones), and its partners |
+| `companhia/` | `party` | the company, its members (with their e-mails and phones), its partners, and the partners' payment accounts |
 | `estoque/` | `inventory` | products, harvests, movements and their lines, balances |
 | `balanca/` | `weighing` | scales, tickets, participants, discounts, corrections, scale codes |
-| `financeiro/` | `finance` | accounts, transactions, categories, titles, installments, settlements, contracts, fixations, links, purchases, sales, withdrawals, input purchases, the lousa's history, freight, settings |
+| `financeiro/` | `finance` | accounts, transactions, categories, titles, installments, settlements, contracts, fixations, links, purchases, sales, withdrawals, input purchases, the lousa's history, freight, settings, and the taxes withheld from purchases (the registry, the producers' settings, each purchase's withholdings, the months) |
 | `fiscal/` | `fiscal` | the fiscal profile (never the certificate), tax profiles and rules, products' fiscal data, notes and SEFAZ's answers, and every note's XML and PDF |
 | `auditoria/` | `audit` | the company's change records, one file per month of the change in Brasília time (`alteracoes-AAAA-MM.csv`), or `alteracoes.csv` with the header only when there are none |
 

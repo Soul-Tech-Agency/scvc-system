@@ -162,6 +162,36 @@ impl CategoryRepository for PgCategoryRepository {
         .transpose()
     }
 
+    async fn system_keys(&self, company_id: Uuid) -> Result<Vec<SystemCategory>, RepositoryError> {
+        let keys: Vec<String> = sqlx::query_scalar(
+            "SELECT system_key FROM finance.categories
+             WHERE company_id = $1 AND system_key IS NOT NULL",
+        )
+        .bind(company_id)
+        .fetch_all(&self.pool)
+        .await?;
+        keys.iter()
+            .map(|key| key.parse::<SystemCategory>().map_err(corrupt))
+            .collect()
+    }
+
+    async fn by_name(
+        &self,
+        company_id: Uuid,
+        name: &str,
+    ) -> Result<Option<Category>, RepositoryError> {
+        sqlx::query_as::<_, CategoryRow>(concat!(
+            select_categories!(),
+            " WHERE company_id = $1 AND name = $2 AND deleted_at IS NULL"
+        ))
+        .bind(company_id)
+        .bind(name)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(CategoryRow::into_category)
+        .transpose()
+    }
+
     async fn list(
         &self,
         company_id: Uuid,

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
@@ -8,8 +10,12 @@ use super::corrupt;
 use crate::application::repositories::traits::purchase_repository::{
     PurchaseFilter, PurchaseRepository,
 };
-use crate::enterprise::entities::purchase::{Purchase, PurchaseItem, PurchaseRecord, SpotPrice};
+use crate::enterprise::entities::purchase::{
+    Purchase, PurchaseItem, PurchaseRecord, PurchaseWithholding, SpotPrice,
+};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
+use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
 macro_rules! select_purchases {
     () => {
@@ -63,8 +69,55 @@ struct PurchaseRow {
     item_value: Option<i64>,
 }
 
+#[derive(sqlx::FromRow)]
+struct WithholdingRow {
+    purchase_id: Uuid,
+    tax_id: Uuid,
+    name: String,
+    rate: i32,
+    amount: Option<i64>,
+    status: String,
+}
+
+async fn assemble(pool: &PgPool, rows: Vec<PurchaseRow>) -> Result<Vec<Purchase>, RepositoryError> {
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let mut withholdings: HashMap<Uuid, Vec<PurchaseWithholding>> = HashMap::new();
+    if !ids.is_empty() {
+        for row in sqlx::query_as::<_, WithholdingRow>(
+            "SELECT purchase_id, tax_id, name, rate, amount, status
+             FROM finance.purchase_withholdings
+             WHERE purchase_id = ANY($1)
+             ORDER BY purchase_id, name, tax_id",
+        )
+        .bind(&ids)
+        .fetch_all(pool)
+        .await?
+        {
+            withholdings.entry(row.purchase_id).or_default().push(
+                PurchaseWithholding::restore(
+                    row.tax_id,
+                    &row.name,
+                    WithholdingRate::new(row.rate).map_err(corrupt)?,
+                    row.amount,
+                    row.status.parse::<WithholdingStatus>().map_err(corrupt)?,
+                )
+                .map_err(corrupt)?,
+            );
+        }
+    }
+    rows.into_iter()
+        .map(|row| {
+            let taken = withholdings.remove(&row.id).unwrap_or_default();
+            row.into_purchase(taken)
+        })
+        .collect()
+}
+
 impl PurchaseRow {
-    fn into_purchase(self) -> Result<Purchase, RepositoryError> {
+    fn into_purchase(
+        self,
+        withholdings: Vec<PurchaseWithholding>,
+    ) -> Result<Purchase, RepositoryError> {
         let spot_price = match (
             self.spot_board_price_id,
             self.spot_board_price,
@@ -92,6 +145,7 @@ impl PurchaseRow {
                 self.item_value,
             )
             .map_err(corrupt)?,
+            withholdings,
             status: self.status.parse::<CommercialStatus>().map_err(corrupt)?,
             stock_movement_id: self.stock_movement_id,
             rejection_code: self.rejection_code,
@@ -115,16 +169,15 @@ impl PgPurchaseRepository {
 #[async_trait]
 impl PurchaseRepository for PgPurchaseRepository {
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Purchase>, RepositoryError> {
-        sqlx::query_as::<_, PurchaseRow>(concat!(
+        let rows = sqlx::query_as::<_, PurchaseRow>(concat!(
             select_purchases!(),
             " WHERE p.company_id = $1 AND p.id = $2"
         ))
         .bind(company_id)
         .bind(id)
-        .fetch_optional(&self.pool)
-        .await?
-        .map(PurchaseRow::into_purchase)
-        .transpose()
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(assemble(&self.pool, rows).await?.into_iter().next())
     }
 
     async fn list(
@@ -134,7 +187,7 @@ impl PurchaseRepository for PgPurchaseRepository {
         page: &PageRequest,
     ) -> Result<Page<Purchase>, RepositoryError> {
         let status = filter.status.map(|status| status.as_str());
-        let items = sqlx::query_as::<_, PurchaseRow>(concat!(
+        let rows = sqlx::query_as::<_, PurchaseRow>(concat!(
             select_purchases!(),
             filter_purchases!(),
             " ORDER BY p.purchased_on DESC, p.created_at DESC, p.id DESC LIMIT $9 OFFSET $10"
@@ -150,10 +203,8 @@ impl PurchaseRepository for PgPurchaseRepository {
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(PurchaseRow::into_purchase)
-        .collect::<Result<_, _>>()?;
+        .await?;
+        let items = assemble(&self.pool, rows).await?;
         let total: i64 = sqlx::query_scalar(concat!(
             "SELECT count(*) FROM finance.purchases p",
             filter_purchases!()

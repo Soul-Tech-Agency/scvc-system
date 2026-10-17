@@ -1384,10 +1384,11 @@ fn every_operation_documents_the_responses_it_can_give() {
             for status in [success, "400", "401", "403", "500"] {
                 assert!(statuses.contains(&status), "{context} lacks {status}");
             }
-            if path.contains("{id}") {
+            let by_id = path.contains("{id}") || path.contains("{producer_id}");
+            if by_id {
                 assert!(statuses.contains(&"404"), "{context} lacks 404");
             }
-            if method == "get" && !path.contains("{id}") && path != "/finance/settings" {
+            if method == "get" && !by_id && path != "/finance/settings" {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
             }
             if method == "patch" || (method == "delete" && path != "/contract-links/{id}") {
@@ -1419,7 +1420,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 68);
+    assert_eq!(total, 76);
 }
 
 impl Api {
@@ -1760,6 +1761,56 @@ fn routes() -> Vec<Route> {
             None,
             Some("freight:delete"),
         ),
+        route(
+            Method::POST,
+            "/withholding-taxes",
+            Some(
+                json!({ "name": "X", "rate": "1", "withheld_by_default": true, "active": true, "payee_id": "{a}", "due_day": 20 }),
+            ),
+            Some("withholding_tax:create"),
+        ),
+        route(
+            Method::GET,
+            "/withholding-taxes",
+            None,
+            Some("withholding_tax:read"),
+        ),
+        route(
+            Method::GET,
+            "/withholding-taxes/{a}",
+            None,
+            Some("withholding_tax:read"),
+        ),
+        route(
+            Method::PATCH,
+            "/withholding-taxes/{a}",
+            Some(json!({})),
+            Some("withholding_tax:update"),
+        ),
+        route(
+            Method::DELETE,
+            "/withholding-taxes/{a}",
+            None,
+            Some("withholding_tax:delete"),
+        ),
+        route(
+            Method::GET,
+            "/producer-withholdings/{a}",
+            None,
+            Some("withholding_tax:read"),
+        ),
+        route(
+            Method::PATCH,
+            "/producer-withholdings/{a}",
+            Some(json!({ "taxes": [] })),
+            Some("withholding_tax:update"),
+        ),
+        route(
+            Method::GET,
+            "/purchase-withholdings?from=2026-03-01&to=2026-03-31",
+            None,
+            Some("purchase:read"),
+        ),
     ]
 }
 
@@ -1769,7 +1820,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 67);
+    assert_eq!(routes.len(), 75);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);
@@ -1908,6 +1959,12 @@ async fn a_record_of_another_company_is_not_found_on_every_route_and_stays_untou
             json!({ "sale_contract_id": sale_contract["id"], "purchase_contract_id": purchase_contract["id"], "quantity": 10 * SACK }),
         )
         .await;
+    let tax = api
+        .created(
+            "/withholding-taxes",
+            json!({ "name": "Funrural", "rate": "1.63", "withheld_by_default": true, "active": true, "payee_id": api.supplier, "due_day": 20 }),
+        )
+        .await;
     let purchase = api
         .created(
             "/purchases",
@@ -1965,6 +2022,7 @@ async fn a_record_of_another_company_is_not_found_on_every_route_and_stays_untou
         ("withdrawals", &withdrawal),
         ("input-purchases", &input_purchase),
         ("freights", &freight),
+        ("withholding-taxes", &tax),
     ];
     for (resource, record) in &by_id {
         let uri = format!("/{resource}/{}", id(record));
@@ -2069,6 +2127,27 @@ async fn a_record_of_another_company_is_not_found_on_every_route_and_stays_untou
         ),
         (Method::DELETE, a("freights", &freight), None),
         (
+            Method::PATCH,
+            a("withholding-taxes", &tax),
+            Some(json!({ "rate": "2" })),
+        ),
+        (Method::DELETE, a("withholding-taxes", &tax), None),
+        (
+            Method::PATCH,
+            format!("/producer-withholdings/{}", api.producer),
+            Some(json!({ "taxes": [{ "tax_id": tax["id"], "withheld": false }] })),
+        ),
+        (
+            Method::GET,
+            format!("/producer-withholdings/{}", api.producer),
+            None,
+        ),
+        (
+            Method::PATCH,
+            a("purchases", &purchase),
+            Some(json!({ "withholding_tax_ids": [] })),
+        ),
+        (
             Method::POST,
             "/settlements".to_string(),
             Some(
@@ -2131,6 +2210,350 @@ async fn a_record_of_another_company_is_not_found_on_every_route_and_stays_untou
         .await["data"]["status"],
         "open"
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_tax_is_registered_withheld_on_purchases_and_listed_with_its_month_payable(pool: PgPool) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        2_000 * SACK,
+    );
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-01T08:00:00-03:00", "price_per_sack": 6_000 }),
+    )
+    .await;
+    let funrural_body = json!({
+        "name": "Funrural", "rate": "1.63", "withheld_by_default": true, "active": true,
+        "payee_id": api.supplier, "due_day": 20
+    });
+    let funrural = api
+        .created("/withholding-taxes", funrural_body.clone())
+        .await;
+    assert_eq!(funrural["rate"], "1.63");
+    assert_eq!(funrural["payee_name"], "Posto Estrada");
+    assert_eq!(funrural["due_day"], 20);
+    for (field, value, status, code, error_field) in [
+        ("rate", json!("0"), 422, "invalid", "rate"),
+        ("rate", json!("100.01"), 422, "invalid", "rate"),
+        ("rate", json!("1.631"), 422, "invalid", "rate"),
+        ("due_day", json!(32), 422, "invalid", "due_day"),
+        (
+            "name",
+            json!("Funrural"),
+            409,
+            "withholding_tax_name_in_use",
+            "",
+        ),
+    ] {
+        let mut body = funrural_body.clone();
+        body[field] = value;
+        if field != "name" {
+            body["name"] = json!(format!("Outro {field}"));
+        }
+        let (got, answer) = api
+            .owner(Method::POST, "/withholding-taxes", Some(body))
+            .await;
+        assert_eq!(got.as_u16(), status, "{field}: {answer}");
+        assert_eq!(answer["error"]["code"], code, "{field}");
+        if !error_field.is_empty() {
+            assert_eq!(answer["error"]["field"], error_field);
+        }
+    }
+    let listed = api.ok(Method::GET, "/withholding-taxes", None).await;
+    assert_eq!(listed["meta"]["total"], 1);
+
+    let purchase = api
+        .created(
+            "/purchases",
+            json!({
+                "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+                "quantity": 500 * SACK, "purchased_on": "2026-03-10", "spot_price": {}
+            }),
+        )
+        .await;
+    assert_eq!(purchase["gross_value"], 3_000_000);
+    assert_eq!(purchase["withheld_value"], 48_900);
+    assert_eq!(purchase["net_value"], 2_951_100);
+    assert_eq!(purchase["title_amount"], 2_951_100);
+    assert_eq!(
+        purchase["title_description"],
+        "Compra de Soja em 10/03/2026"
+    );
+    assert_eq!(
+        purchase["withholdings"],
+        json!([{ "tax_id": funrural["id"], "name": "Funrural", "rate": "1.63", "amount": 48_900, "status": "withheld" }])
+    );
+
+    let withheld = api
+        .ok(
+            Method::GET,
+            "/purchase-withholdings?from=2026-03-01&to=2026-03-31",
+            None,
+        )
+        .await;
+    let row = &withheld["data"][0];
+    assert_eq!(row["purchase_id"], purchase["id"]);
+    assert_eq!(row["purchased_on"], "2026-03-10");
+    assert_eq!(row["producer_id"], json!(api.producer));
+    assert_eq!(row["producer_name"], "João da Silva");
+    assert_eq!(row["product_id"], json!(api.soybean));
+    assert_eq!(row["product_name"], "Soja");
+    assert_eq!(row["gross_value"], 3_000_000);
+    assert_eq!(row["tax_id"], funrural["id"]);
+    assert_eq!(row["tax_name"], "Funrural");
+    assert_eq!(row["rate"], "1.63");
+    assert_eq!(row["amount"], 48_900);
+    assert_eq!(row["status"], "withheld");
+    assert_eq!(row["title_status"], "open");
+    assert_eq!(
+        withheld["meta"]["totals"],
+        json!([{ "tax_id": funrural["id"], "name": "Funrural", "amount": 48_900, "reverted": 0 }])
+    );
+    assert_eq!(withheld["meta"]["total"], 1);
+    let month = api
+        .ok(Method::GET, "/titles?origin=monthly_withholding", None)
+        .await["data"][0]
+        .clone();
+    assert_eq!(month["id"], row["title_id"]);
+    assert_eq!(month["description"], "Funrural retido em 03/2026");
+    assert_eq!(month["amount"], 48_900);
+    assert_eq!(month["partner_id"], json!(api.supplier));
+    assert_eq!(month["next_due_on"], "2026-04-20");
+
+    let uri = format!("/producer-withholdings/{}", api.producer);
+    let payroll = api
+        .ok(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "taxes": [{ "tax_id": funrural["id"], "withheld": false }] })),
+        )
+        .await;
+    assert_eq!(payroll["data"]["producer_name"], "João da Silva");
+    assert_eq!(payroll["data"]["taxes"][0]["setting"], false);
+    assert_eq!(payroll["data"]["taxes"][0]["withheld"], false);
+    let next = api
+        .created(
+            "/purchases",
+            json!({
+                "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+                "quantity": 500 * SACK, "purchased_on": "2026-03-25", "spot_price": {}
+            }),
+        )
+        .await;
+    assert_eq!(next["withholdings"], json!([]));
+    assert_eq!(next["net_value"], 3_000_000);
+    let changed = api
+        .ok(
+            Method::PATCH,
+            &format!("/purchases/{}", id(&next)),
+            Some(json!({ "withholding_tax_ids": [funrural["id"]] })),
+        )
+        .await;
+    assert_eq!(changed["data"]["net_value"], 2_951_100);
+    assert_eq!(changed["data"]["title_amount"], 2_951_100);
+    let month = api
+        .ok(
+            Method::GET,
+            &format!("/titles/{}", row["title_id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(month["data"]["amount"], 97_800);
+    let back = api
+        .ok(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "taxes": [{ "tax_id": funrural["id"], "withheld": null }] })),
+        )
+        .await;
+    assert!(back["data"]["taxes"][0]["setting"].is_null());
+    assert_eq!(back["data"]["taxes"][0]["withheld"], true);
+    assert_eq!(
+        api.ok(Method::GET, &uri, None).await["data"]["taxes"][0]["withheld"],
+        true
+    );
+
+    let (status, code) = api
+        .error(
+            Method::PATCH,
+            &format!("/purchases/{}", id(&next)),
+            Some(json!({ "withholding_tax_ids": [], "unknown": 1 })),
+        )
+        .await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::BAD_REQUEST, "bad_request")
+    );
+    let (status, _) = api
+        .error(Method::GET, "/purchase-withholdings?from=2026-03-01", None)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let stranger = api.another_company();
+    let foreign = stranger
+        .ok(
+            Method::GET,
+            "/purchase-withholdings?from=2026-03-01&to=2026-03-31",
+            None,
+        )
+        .await;
+    assert_eq!(foreign["data"], json!([]));
+    assert_eq!(foreign["meta"]["totals"], json!([]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_inactive_tax_is_never_withheld_for_a_producer_and_the_withheld_list_is_newest_first(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        2_000 * SACK,
+    );
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-01T08:00:00-03:00", "price_per_sack": 6_000 }),
+    )
+    .await;
+    let funrural = api
+        .created(
+            "/withholding-taxes",
+            json!({
+                "name": "Funrural", "rate": "1.63", "withheld_by_default": true, "active": true,
+                "payee_id": api.supplier, "due_day": 20
+            }),
+        )
+        .await;
+    let senar = api
+        .created(
+            "/withholding-taxes",
+            json!({
+                "name": "Senar", "rate": "0.20", "withheld_by_default": false, "active": true,
+                "payee_id": api.supplier, "due_day": 25
+            }),
+        )
+        .await;
+    let purchase = |purchased_on: &str| {
+        json!({
+            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+            "quantity": 500 * SACK, "purchased_on": purchased_on, "spot_price": {}
+        })
+    };
+    let first = api.created("/purchases", purchase("2026-03-10")).await;
+    let second = api.created("/purchases", purchase("2026-03-10")).await;
+    let third = api.created("/purchases", purchase("2026-03-25")).await;
+    let uri = format!("/producer-withholdings/{}", api.producer);
+    api.ok(
+        Method::PATCH,
+        &uri,
+        Some(json!({ "taxes": [{ "tax_id": funrural["id"], "withheld": true }] })),
+    )
+    .await;
+
+    let deactivated = api
+        .ok(
+            Method::PATCH,
+            &format!("/withholding-taxes/{}", id(&funrural)),
+            Some(json!({ "active": false })),
+        )
+        .await;
+    assert_eq!(deactivated["data"]["active"], false);
+
+    let producer = api.ok(Method::GET, &uri, None).await;
+    assert_eq!(
+        producer["data"]["taxes"],
+        json!([
+            {
+                "tax_id": funrural["id"], "name": "Funrural", "rate": "1.63", "active": false,
+                "withheld_by_default": true, "setting": true, "withheld": false
+            },
+            {
+                "tax_id": senar["id"], "name": "Senar", "rate": "0.20", "active": true,
+                "withheld_by_default": false, "setting": null, "withheld": false
+            },
+        ])
+    );
+    let mut naming_it = purchase("2026-03-26");
+    naming_it["withholding_tax_ids"] = json!([funrural["id"]]);
+    let (status, answer) = api.owner(Method::POST, "/purchases", Some(naming_it)).await;
+    assert_eq!(status.as_u16(), 422, "{answer}");
+    assert_eq!(answer["error"]["code"], "withholding_tax_inactive");
+    assert_eq!(
+        answer["error"]["message"],
+        "O imposto Funrural está inativo e não é retido em novas compras."
+    );
+    let defaulted = api.created("/purchases", purchase("2026-03-27")).await;
+    assert_eq!(defaulted["withholdings"], json!([]));
+    let kept = api
+        .ok(
+            Method::PATCH,
+            &format!("/purchases/{}", id(&first)),
+            Some(json!({ "withholding_tax_ids": [funrural["id"], senar["id"]] })),
+        )
+        .await;
+    assert_eq!(kept["data"]["withholdings"].as_array().unwrap().len(), 2);
+    assert_eq!(kept["data"]["withheld_value"], 48_900 + 6_000);
+
+    let list = api
+        .ok(
+            Method::GET,
+            "/purchase-withholdings?from=2026-03-01&to=2026-03-31",
+            None,
+        )
+        .await;
+    let order: Vec<(String, String)> = list["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["purchase_id"].as_str().unwrap().to_string(),
+                row["tax_name"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        order,
+        [
+            (id(&third), "Funrural".to_string()),
+            (id(&second), "Funrural".to_string()),
+            (id(&first), "Funrural".to_string()),
+            (id(&first), "Senar".to_string()),
+        ]
+    );
+    assert_eq!(
+        list["meta"]["totals"],
+        json!([
+            { "tax_id": funrural["id"], "name": "Funrural", "amount": 146_700, "reverted": 0 },
+            { "tax_id": senar["id"], "name": "Senar", "amount": 6_000, "reverted": 0 },
+        ])
+    );
+    let reverted = api
+        .ok(
+            Method::GET,
+            "/purchase-withholdings?from=2026-03-01&to=2026-03-31&status=reverted",
+            None,
+        )
+        .await;
+    assert_eq!(reverted["data"], json!([]));
+    let (status, answer) = api
+        .owner(
+            Method::GET,
+            "/purchase-withholdings?from=2026-03-01&to=2026-03-31&status=canceled",
+            None,
+        )
+        .await;
+    assert_eq!(status.as_u16(), 422, "{answer}");
+    assert_eq!(answer["error"]["code"], "invalid");
+    assert_eq!(answer["error"]["field"], "status");
+    assert_eq!(answer["error"]["message"], "Situação inválida.");
 }
 
 impl Api {

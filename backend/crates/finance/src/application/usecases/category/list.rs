@@ -50,6 +50,8 @@ impl ListCategoriesUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::Kit;
+    use crate::enterprise::value_objects::category_kind::CategoryKind;
+    use crate::enterprise::value_objects::system_category::SystemCategory;
 
     fn request(kind: Option<&str>) -> ListCategoriesRequest {
         ListCategoriesRequest {
@@ -70,14 +72,100 @@ mod tests {
             .unwrap();
         let second = usecase.handle(&kit.owner(), request(None)).await.unwrap();
 
-        assert_eq!(first.meta.total, 11);
-        assert_eq!(second.meta.total, 11);
+        assert_eq!(first.meta.total, 12);
+        assert_eq!(second.meta.total, 12);
         assert_eq!(
             kit.store.action_names(),
             ["finance.category.register_defaults"]
         );
         assert_eq!(first.data[0].name(), "Combustível");
-        assert_eq!(first.data[10].name(), "Venda de grão");
+        assert_eq!(first.data[11].name(), "Venda de grão");
+    }
+
+    fn without_withheld_tax(kit: &Kit) {
+        let defaults = Category::defaults(kit.company_id).unwrap();
+        kit.store.seed(|state| {
+            state.categories.extend(
+                defaults
+                    .into_iter()
+                    .filter(|category| category.system_key() != Some(SystemCategory::WithheldTax)),
+            )
+        });
+    }
+
+    #[tokio::test]
+    async fn a_company_whose_categories_exist_gets_impostos_retidos_the_next_time_they_are_read() {
+        let kit = Kit::new();
+        without_withheld_tax(&kit);
+
+        let listed = ListCategoriesUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), request(None))
+            .await
+            .unwrap();
+
+        let added = listed
+            .data
+            .iter()
+            .find(|category| category.system_key() == Some(SystemCategory::WithheldTax))
+            .unwrap();
+        assert_eq!(added.name(), "Impostos retidos");
+        assert_eq!(added.kind(), CategoryKind::Expense);
+        assert_eq!(listed.meta.total, 12);
+        assert_eq!(
+            kit.store.action_names(),
+            ["finance.category.register_system"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_user_category_of_that_name_and_kind_becomes_the_system_one() {
+        let kit = Kit::new();
+        without_withheld_tax(&kit);
+        let own = Category::new(kit.company_id, "Impostos retidos", CategoryKind::Expense).unwrap();
+        kit.store.seed(|state| state.categories.push(own.clone()));
+
+        ListCategoriesUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), request(None))
+            .await
+            .unwrap();
+
+        let state = kit.store.state();
+        let system: Vec<&Category> = state
+            .categories
+            .iter()
+            .filter(|category| category.system_key() == Some(SystemCategory::WithheldTax))
+            .collect();
+        assert_eq!(system.len(), 1);
+        assert_eq!(system[0].id(), own.id());
+        assert_eq!(state.actions[0].personal_fields, ["/name"]);
+    }
+
+    #[tokio::test]
+    async fn a_category_of_that_name_and_another_kind_keeps_its_name_beside_the_system_one() {
+        let kit = Kit::new();
+        without_withheld_tax(&kit);
+        let own = Category::new(kit.company_id, "Impostos retidos", CategoryKind::Income).unwrap();
+        kit.store.seed(|state| state.categories.push(own.clone()));
+
+        ListCategoriesUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), request(None))
+            .await
+            .unwrap();
+
+        let state = kit.store.state();
+        let system = state
+            .categories
+            .iter()
+            .find(|category| category.system_key() == Some(SystemCategory::WithheldTax))
+            .unwrap();
+        assert_eq!(system.name(), "Impostos retidos (sistema)");
+        assert_ne!(system.id(), own.id());
+        assert!(
+            state
+                .categories
+                .iter()
+                .any(|category| category.id() == own.id() && category.system_key().is_none())
+        );
     }
 
     #[tokio::test]

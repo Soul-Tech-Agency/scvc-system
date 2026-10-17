@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::corrupt;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::calendar::format_month;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
@@ -26,6 +27,7 @@ use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOriginKind;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
 const ACCOUNTS: &str = "financeiro/contas.csv";
 const TRANSACTIONS: &str = "financeiro/lancamentos.csv";
@@ -46,6 +48,10 @@ const INPUT_PURCHASE_ITEMS: &str = "financeiro/itens_das_compras_de_insumos.csv"
 const BOARD_PRICES: &str = "financeiro/lousas.csv";
 const FREIGHTS: &str = "financeiro/fretes.csv";
 const SETTINGS: &str = "financeiro/configuracoes.csv";
+const WITHHOLDING_TAXES: &str = "financeiro/impostos_retidos.csv";
+const PRODUCER_WITHHOLDINGS: &str = "financeiro/retencoes_dos_produtores.csv";
+const PURCHASE_WITHHOLDINGS: &str = "financeiro/retencoes_das_compras.csv";
+const MONTHLY_WITHHOLDINGS: &str = "financeiro/retencoes_mensais.csv";
 
 const PAGE_ROWS: i64 = 1_000;
 const FIRST_LINE: (Uuid, i16) = (Uuid::nil(), 0);
@@ -78,6 +84,10 @@ pub async fn export_company(
         board_prices(&mut tx, company_id).await?,
         freights(&mut tx, company_id).await?,
         settings(&mut tx, company_id).await?,
+        withholding_taxes(&mut tx, company_id).await?,
+        producer_withholdings(&mut tx, company_id).await?,
+        purchase_withholdings(&mut tx, company_id).await?,
+        monthly_withholdings(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -96,6 +106,15 @@ impl Cursor for Uuid {
         query: QueryAs<'q, Postgres, R, PgArguments>,
     ) -> QueryAs<'q, Postgres, R, PgArguments> {
         query.bind(self)
+    }
+}
+
+impl Cursor for (Uuid, Uuid) {
+    fn bind<'q, R>(
+        self,
+        query: QueryAs<'q, Postgres, R, PgArguments>,
+    ) -> QueryAs<'q, Postgres, R, PgArguments> {
+        query.bind(self.0).bind(self.1)
     }
 }
 
@@ -1274,6 +1293,198 @@ async fn settings(
             .unwrap_or_default(),
     ]);
     csv.finish(SETTINGS).map_err(corrupt)
+}
+
+fn percentage(hundredths: i32) -> CsvField<'static> {
+    CsvField::quantity(i64::from(hundredths), 2)
+}
+
+#[derive(FromRow)]
+struct WithholdingTaxRow {
+    id: Uuid,
+    name: String,
+    rate: i32,
+    withheld_by_default: bool,
+    active: bool,
+    payee_id: Uuid,
+    due_day: i16,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+async fn withholding_taxes(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Nome",
+        "Percentual",
+        "Retido por padrão",
+        "Ativo",
+        "Id do favorecido",
+        "Dia de vencimento",
+        "Criado em",
+        "Removido em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, name, rate, withheld_by_default, active, payee_id, due_day, created_at,
+                deleted_at
+         FROM finance.withholding_taxes
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &WithholdingTaxRow| row.id,
+        |row: WithholdingTaxRow| {
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::text(row.name),
+                percentage(row.rate),
+                CsvField::boolean(row.withheld_by_default),
+                CsvField::boolean(row.active),
+                CsvField::uuid(row.payee_id),
+                CsvField::integer(i64::from(row.due_day)),
+                CsvField::date_time(row.created_at),
+                removal(row.deleted_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(WITHHOLDING_TAXES).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct ProducerWithholdingRow {
+    producer_id: Uuid,
+    tax_id: Uuid,
+    withheld: bool,
+}
+
+async fn producer_withholdings(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new(["Id do produtor", "Id do imposto", "Retido"]);
+    each_row(
+        conn,
+        "SELECT producer_id, tax_id, withheld
+         FROM finance.producer_withholdings
+         WHERE company_id = $1 AND (producer_id, tax_id) > ($2, $3)
+         ORDER BY producer_id, tax_id
+         LIMIT $4",
+        company_id,
+        (Uuid::nil(), Uuid::nil()),
+        |row: &ProducerWithholdingRow| (row.producer_id, row.tax_id),
+        |row: ProducerWithholdingRow| {
+            csv.row([
+                CsvField::uuid(row.producer_id),
+                CsvField::uuid(row.tax_id),
+                CsvField::boolean(row.withheld),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(PRODUCER_WITHHOLDINGS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct PurchaseWithholdingRow {
+    purchase_id: Uuid,
+    tax_id: Uuid,
+    name: String,
+    rate: i32,
+    amount: Option<i64>,
+    status: String,
+}
+
+async fn purchase_withholdings(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id da compra",
+        "Id do imposto",
+        "Nome do imposto",
+        "Percentual",
+        "Valor retido",
+        "Situação",
+    ]);
+    each_row(
+        conn,
+        "SELECT w.purchase_id, w.tax_id, w.name, w.rate, w.amount, w.status
+         FROM finance.purchase_withholdings w
+         JOIN finance.purchases p ON p.id = w.purchase_id
+         WHERE p.company_id = $1 AND (w.purchase_id, w.tax_id) > ($2, $3)
+         ORDER BY w.purchase_id, w.tax_id
+         LIMIT $4",
+        company_id,
+        (Uuid::nil(), Uuid::nil()),
+        |row: &PurchaseWithholdingRow| (row.purchase_id, row.tax_id),
+        |row: PurchaseWithholdingRow| {
+            let status: WithholdingStatus = row.status.parse().map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.purchase_id),
+                CsvField::uuid(row.tax_id),
+                CsvField::text(row.name),
+                percentage(row.rate),
+                row.amount.map(CsvField::money).unwrap_or_default(),
+                CsvField::text(labels::withholding_status(status)),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(PURCHASE_WITHHOLDINGS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct MonthlyWithholdingRow {
+    id: Uuid,
+    tax_id: Uuid,
+    month: NaiveDate,
+    payee_id: Uuid,
+    due_on: NaiveDate,
+}
+
+async fn monthly_withholdings(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do imposto",
+        "Mês",
+        "Id do favorecido",
+        "Vencimento",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, tax_id, month, payee_id, due_on
+         FROM finance.monthly_withholdings
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &MonthlyWithholdingRow| row.id,
+        |row: MonthlyWithholdingRow| {
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.tax_id),
+                CsvField::text(format_month(row.month)),
+                CsvField::uuid(row.payee_id),
+                CsvField::date(row.due_on),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(MONTHLY_WITHHOLDINGS).map_err(corrupt)
 }
 
 #[cfg(test)]

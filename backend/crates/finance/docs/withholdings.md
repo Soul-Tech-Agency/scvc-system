@@ -1,0 +1,139 @@
+# Taxes withheld on purchases (Funrural and others)
+
+The company withholds some taxes from what it pays a producer for his grain (the Funrural, when the producer contributes on the sale: "retenção na nota") and pays them to the government itself, once a month (the DARF). When the producer contributes on his payroll ("na folha"), the company withholds nothing, of any part: he pays it himself. Spec: `docs/product/features/purchase-tax-withholding.md` (at the repository root).
+
+## Entities
+
+### WithholdingTax
+
+A tax the company withholds, in its registry.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| name | `String` | required (e.g., `Funrural`); unique within the company among taxes not removed |
+| rate | `i32` | hundredths of a percent (1,63% is `163`); from 1 to 10_000; the API takes and answers a decimal string with up to 2 places (`"1.63"`) |
+| withheld_by_default | `bool` | whether a producer without a setting of his own has it withheld |
+| active | `bool` | an inactive tax is never added to a purchase, on `register` or `update`; purchases that already have it keep it, also through an update (see Changing them) |
+| payee_id | `Uuid` | who the company pays it to: a partner of the company (`PartnerDirectory`), e.g., the Receita Federal registered as a partner |
+| due_day | `i16` | from 1 to 31: the day of the next month the month's payable is due (e.g., 20) |
+| created_at | `DateTime<Utc>` | set in `new` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+
+### ProducerWithholding
+
+A producer's own setting for a tax, set by hand, overriding the tax's `withheld_by_default` (e.g., the Funrural not withheld for a producer who contributes on his payroll). There is no year: it holds until changed.
+
+| Field | Type | Rules |
+|---|---|---|
+| company_id | `Uuid` | |
+| producer_id | `Uuid` | a partner of the company (`PartnerDirectory`); no type is required |
+| tax_id | `Uuid` | a tax of the company, not removed |
+| withheld | `bool` | |
+
+Without a setting, the tax's `withheld_by_default` holds. Nothing else decides it: not the producer's document (CPF or CNPJ), and not a contract.
+
+### PurchaseWithholding
+
+A tax withheld on one purchase. Exists only inside a `Purchase` (see Purchase in `docs/purchases-sales-withdrawals.md`).
+
+| Field | Type | Rules |
+|---|---|---|
+| tax_id | `Uuid` | the tax |
+| name | `String` | the tax's name, copied when chosen |
+| rate | `i32` | the tax's rate, copied when chosen: a later change of the tax's rate never changes it |
+| amount | `Option<i64>` | cents; `None` while the purchase is unpriced |
+| status | `WithholdingStatus` | `Withheld` (it counts in its month's payable once priced), `Canceled` (it left its month's payable), or `Reverted` (its purchase was canceled after its month was paid with it: the amount stays in that payable; see Undoing) |
+
+### MonthlyWithholding
+
+What the company owes the government for one tax in one month: the payable that the month's purchases grow.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id | `Uuid` | |
+| tax_id | `Uuid` | |
+| month | `NaiveDate` | the first day of the month of its purchases' `purchased_on`; unique with `company_id` and `tax_id` |
+| payee_id | `Uuid` | the tax's payee, copied when the month is created |
+| due_on | `NaiveDate` | the tax's `due_day` of the next month, copied when the month is created; a day that month doesn't have is its last day (31 in April is 30/04). It isn't moved to a business day: the clerk moves the payable's date by hand while it has no settlement |
+
+### Value objects
+
+- `WithholdingStatus`: `Withheld`, `Canceled`, or `Reverted`. Stored as `withheld` / `canceled` / `reverted`.
+
+## Withholding on a purchase
+
+- **Which taxes:** the purchase `register` request may name them (`withholding_tax_ids`, possibly empty); without it, the purchase takes the producer's: every active tax his `ProducerWithholding` says is withheld or, without a setting, whose `withheld_by_default` is true. A named tax inactive or removed is `DomainError::Rule` with code `withholding_tax_inactive`; one named twice is `invalid` on `withholding_tax_ids`. The names and rates are copied when they are chosen.
+- **The base:** the purchase's gross value, the sum of its items' values (sacas × price per saca, the adicional included).
+- **Each amount:** `gross × rate / 10_000`, computed in `i128` and rounded half up to the cent, for each tax on its own, never on another tax's amount. They are computed when the purchase is priced (at once, or later through `purchase update`), with the copied rates.
+- **The net value:** the gross minus the amounts. The rates of one purchase together must stay below 100% (`invalid` on `withholding_tax_ids`, "Os impostos retidos somam 100% ou mais do valor da compra."). Rounding per tax can still make the amounts reach the gross on a tiny purchase, so the amounts, as rounded, must stay below the gross (`invalid` on `withholding_tax_ids`, "Os impostos retidos não podem somar o valor total da compra."), checked when the purchase is registered, when it is priced later, and when its taxes change. A purchase whose gross rounds to 0 withholds 0 and has no payable, as a purchase of value 0 without taxes.
+- **The producer's payable** is the net value (see Titles in `docs/stock-and-pricing.md`); installments given with the purchase must add up to the net (`installments_total_mismatch`).
+- **The purchase's value** stays the gross: the grain costs the company the gross, and the contract's margin is gross. The withheld amounts are the producer's contribution, which the company collects and pays.
+- **The month's payable:** once the purchase is priced, each amount is added to its tax's `MonthlyWithholding` of the month of `purchased_on`, in the same transaction (see The payable to the government).
+
+### Changing them
+
+`purchase update` may set `withholding_tax_ids` while the purchase is `Pending`, or once `Priced` while its payable has no settlement (`title_has_settlements`). The list is the purchase's whole new set: a tax already on the purchase may stay in it even if it was deactivated since, keeping its copied name and rate; a tax newly added must be active (`withholding_tax_inactive`) and copies its current name and rate. The amounts are computed again; the producer's payable takes the new net (one installment keeps its due date; several need new `installments` in the same request, adding up to the new net: `installments_total_mismatch`); and each month's payable grows or shrinks by the difference. A change that would lower a month's payable below what was already paid on it is refused (`withholding_month_settled`): that month's tax was paid with this withholding, so the clerk settles it with the accountant first.
+
+- A tax left out of the new set leaves the purchase (it isn't kept as `Canceled`), so it no longer counts anywhere; `Canceled` is only for the withholdings of a canceled purchase (see Undoing).
+- On a `Canceled` or `Reverted` purchase, `withholding_tax_ids` answers `purchase_not_pending`.
+- `installments` without `withholding_tax_ids` is `invalid` on `installments` ("As parcelas só podem ser informadas junto com os impostos retidos."); a producer's payable of several installments with `withholding_tax_ids` but without `installments` answers `installments_total_mismatch`.
+
+### Undoing
+
+When a purchase is undone (see Applying a movement in `docs/stock-and-pricing.md`), its withholdings follow its producer's payable:
+
+- **Canceled** (its payable removed): each withholding becomes `Canceled` and its amount leaves its month's payable, which shrinks, or is removed when it reaches 0 without a settlement. If the month's payable would fall below what was already paid on it (the DARF was paid with this amount), it stays as it is, and the withholding becomes `Reverted`: paid to the government for a purchase that didn't happen. The system never takes it off another month by itself; the list of withheld amounts shows it, so the accountant compensates it.
+- **Reverted** (its payable already had settlements and stays): its withholdings stay `Withheld`, in their months' payables, as the producer's payable stays, for the user to settle both by hand.
+
+## The payable to the government
+
+- One payable per `MonthlyWithholding`, to its `payee_id`, in the system category `Impostos retidos` (`WithheldTax`, see `docs/categories-and-report.md`), so the report by category shows the taxes due and paid; with the month as its origin (`TitleOrigin::MonthlyWithholding(id)`), described `{tax name} retido em {mm/aaaa}` (e.g., `Funrural retido em 03/2026`).
+- Its total is the sum of the month's `Withheld` and `Reverted` amounts of that tax. It is created with one installment, due on `due_on`; the user may split it, like any title, keeping its total. The first priced purchase of the month creates the `MonthlyWithholding` and its payable; each later one grows it, in its own transaction, even after the payable was paid (what is left is still owed, and overdue once the date passed). It shrinks only as in Changing them and Undoing.
+- A growth or a shrink changes its last installment, as a fixation's receivable does. A shrink the last installment can't take (it would go to 0 or less while other installments remain, or below what was settled on it) counts as one that would fall below what was paid: a purchase update is refused (`withholding_month_settled`), and an undone purchase's withholding becomes `Reverted`; the user then fixes the payable's installments by hand.
+- A change of the tax's payee or due day applies to the months created from then on; an existing month keeps its own.
+
+## Usecases
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| withholding tax register | owner or `withholding_tax:create` | see WithholdingTax |
+| withholding tax get / list | owner or `withholding_tax:read` | `list` ordered by `name, id`; filter: `active` |
+| withholding tax update | owner or `withholding_tax:update` | the name, the rate, `withheld_by_default`, `active`, the payee, and `due_day`; the new name and rate reach only purchases registered, and taxes newly added to a purchase by an update, from then on (a tax already on a purchase keeps its copied name and rate, see Changing them); the new payee and day, only months created from then on |
+| withholding tax remove | owner or `withholding_tax:delete` | only a tax no purchase withheld (`withholding_tax_in_use`): one that was withheld is deactivated instead; also removes the producers' settings for it |
+| producer withholdings get | owner or `withholding_tax:read` | each tax not removed, with the producer's setting (or none) and whether it is withheld for him |
+| producer withholdings update | owner or `withholding_tax:update` | sets or clears (`null`) the producer's setting for each tax given |
+| purchase withholdings list | owner or `purchase:read` | the withholdings `Withheld` or `Reverted` of priced purchases, in a period by `purchased_on`; filters: `tax_id`, `producer_id`, `status` (only `withheld` or `reverted`; anything else is `invalid` on `status`, "Situação inválida.") |
+
+Choosing a purchase's taxes is part of `purchase register` (`purchase:create`) and `purchase update` (`purchase:update`). Months and their payables are never written through the API: purchases make them; their payables are paid and their due dates moved like any title.
+
+- A purchase `update` whose `withholding_tax_ids` is the purchase's current set and that has no `installments` changes nothing: it writes nothing and answers 200, even when the producer's payable has a settlement.
+- **A tax removed while a purchase withholds it:** a purchase `register` or `update` locks the taxes it withholds and refuses one removed meanwhile with 409 `conflict`, writing nothing; a tax `remove` locks the tax and answers 409 `conflict`, or 422 `withholding_tax_in_use`, when a purchase withheld it meanwhile. So a removed tax is never on a purchase.
+
+## Routes
+
+- `/withholding-taxes` (the standard routes). `GET` and `PATCH /producer-withholdings/{producer_id}`: the `PATCH` takes `taxes: [{ tax_id, withheld }]`, where `withheld` is `true`, `false`, or `null` (back to the tax's default); both answer `{ producer_id, producer_name, taxes: [{ tax_id, name, rate, active, withheld_by_default, setting, withheld }] }`, one per tax not removed, where `setting` is the producer's own (`true`, `false`, or `null` for none) and `withheld` whether a new purchase of his takes the tax (`false` for an inactive one). `GET /purchase-withholdings?from=&to=` (both required) answers one row per withholding, with `purchase_id`, `purchased_on`, `producer_id`, `producer_name`, `product_id`, `product_name`, `gross_value` (the purchase's), `tax_id`, `tax_name` (the name copied on the purchase), `rate` (copied, a decimal string), `amount`, `status`, and its month's payable as `title_id` and `title_status` (`null` while the month has none), ordered newest first: `purchased_on DESC`, then the purchase's `created_at DESC, id DESC`, then `tax_name`; its `meta` adds `totals`, one per tax: `tax_id`, `name` (the tax's current name in the registry, while each row keeps the name copied on its purchase), `amount` (the `Withheld` and `Reverted` ones), and `reverted`.
+- `POST /purchases` takes `withholding_tax_ids` (optional); `PATCH /purchases/{id}` takes `withholding_tax_ids` and, with it, `installments`. A purchase carries `withholdings` (`tax_id`, `name`, `rate`, `amount`, `status`), `gross_value`, `withheld_value` (the sum of its withholdings' amounts, whatever their status, so a canceled purchase still shows what it had withheld), and `net_value` (the last three `null` while unpriced).
+- A tax carries `payee_name` (`PartnerDirectory.names`).
+
+## Errors
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `withholding_tax_name_in_use` | 409 | Já existe um imposto com este nome nesta companhia. | tax `register` or `update` with the name of another tax not removed |
+| `withholding_tax_inactive` | 422 | O imposto {nome} está inativo e não é retido em novas compras. | a purchase `register` naming an inactive or removed tax, or a purchase `update` adding one the purchase didn't have |
+| `withholding_tax_in_use` | 422 | Este imposto já foi retido em compras. Desative-o em vez de removê-lo. | tax `remove` of a tax some purchase withheld |
+| `withholding_month_settled` | 422 | O {imposto} de {mm/aaaa} já foi pago ao governo com esta retenção. Acerte com o contador antes de mudar os impostos desta compra. | purchase `update` lowering a month's payable below what was already paid on it |
+
+A rate out of range or with more than 2 decimal places is `invalid` on `rate` ("Informe um percentual maior que 0 e até 100, com até 2 casas decimais."); a `due_day` outside 1 to 31 is `invalid` on `due_day` ("Informe um dia de vencimento de 1 a 31.").
+
+## Tables
+
+| Table | Description |
+|---|---|
+| `finance.withholding_taxes` | the registry; unique `(company_id, name)` among those not removed |
+| `finance.producer_withholdings` | the producers' settings; primary key `(company_id, producer_id, tax_id)` |
+| `finance.purchase_withholdings` | each purchase's withholdings; primary key `(purchase_id, tax_id)`; `amount` is the only nullable column |
+| `finance.monthly_withholdings` | the months; unique `(company_id, tax_id, month)` |

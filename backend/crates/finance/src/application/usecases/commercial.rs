@@ -55,6 +55,20 @@ pub fn generated(title: GeneratedTitle<'_>) -> Result<Title, DomainError> {
     })
 }
 
+pub fn check_net_total(installments: &[InstallmentDraft], net: i64) -> Result<(), UseCaseError> {
+    let total: i128 = installments
+        .iter()
+        .map(|installment| i128::from(installment.amount))
+        .sum();
+    if total != i128::from(net) {
+        return Err(rule(
+            "installments_total_mismatch",
+            "O total das parcelas deve ser igual ao valor a pagar ao produtor (o valor da compra menos os impostos retidos).",
+        ));
+    }
+    Ok(())
+}
+
 pub fn purchase_title(
     purchase: &Purchase,
     contract: Option<&Contract>,
@@ -62,21 +76,12 @@ pub fn purchase_title(
     category_id: Uuid,
     installments: Option<Vec<InstallmentDraft>>,
 ) -> Result<Option<Title>, UseCaseError> {
-    let Some(value) = purchase.value() else {
+    let Some(value) = purchase.net_value() else {
         return Ok(None);
     };
     let installments = match installments {
         Some(installments) => {
-            let total: i128 = installments
-                .iter()
-                .map(|installment| i128::from(installment.amount))
-                .sum();
-            if total != i128::from(value) {
-                return Err(rule(
-                    "installments_total_mismatch",
-                    "O total das parcelas deve ser igual ao valor da compra.",
-                ));
-            }
+            check_net_total(&installments, value)?;
             installments
         }
         None if value <= 0 => return Ok(None),

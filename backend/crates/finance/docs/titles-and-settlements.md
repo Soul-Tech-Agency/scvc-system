@@ -14,7 +14,7 @@ Aggregate: loaded and saved together with its installments, with a `version` (se
 | partner_id | `Uuid` | who pays or gets paid; must exist in the company (`PartnerDirectory`) |
 | description | `String` | required |
 | category_id | `Uuid` | an `Expense` category for a payable, an `Income` one for a receivable (`DomainError::Rule` with code `category_kind_mismatch`); a generated title gets its system category (see Category in `docs/categories-and-report.md`) |
-| origin | `TitleOrigin` | `Manual`, or the operation that generated it: `Purchase(id)`, `Sale(id)`, `Withdrawal(id)`, `Freight(id)`, or `InputPurchase(id)` |
+| origin | `TitleOrigin` | `Manual`, or the operation that generated it: `Purchase(id)`, `Sale(id)`, `Fixation(id)`, `Withdrawal(id)`, `Freight(id)`, `InputPurchase(id)`, `Brokerage(id)`, or `MonthlyWithholding(id)` |
 | installments | `Vec<Installment>` | at least one |
 | version | `i64` | concurrency control |
 | created_at | `DateTime<Utc>` | set in `new` |
@@ -58,7 +58,7 @@ Each settlement creates one transaction, with origin `Settlement`: `In` for a re
 ### Value objects
 
 - `TitleKind`: `Payable` or `Receivable`. Stored as `payable` / `receivable`.
-- `TitleOrigin`: `Manual`, `Purchase(id)`, `Sale(id)`, `Fixation(id)`, `Withdrawal(id)`, `Freight(id)`, or `InputPurchase(id)`. Stored as `origin` (`manual` / `purchase` / `sale` / `fixation` / `withdrawal` / `freight` / `input_purchase`) and `origin_id` (`NULL` for `manual`).
+- `TitleOrigin`: `Manual`, `Purchase(id)`, `Sale(id)`, `Fixation(id)`, `Withdrawal(id)`, `Freight(id)`, `InputPurchase(id)`, `Brokerage(id)` (a broker's commissions on a contract, see `docs/brokerage.md`), or `MonthlyWithholding(id)` (a tax withheld in a month, owed to the government, see `docs/withholdings.md`). Stored as `origin` (`manual` / `purchase` / `sale` / `fixation` / `withdrawal` / `freight` / `input_purchase` / `brokerage` / `monthly_withholding`) and `origin_id` (`NULL` for `manual`).
 
 ## Usecases
 
@@ -83,6 +83,7 @@ Each settlement creates one transaction, with origin `Settlement`: `In` for a re
 ## Routes
 
 - A title carries `amount`, `settled_amount`, `open_amount`, `status`, `overdue`, `has_settlements`, `next_due_on`, `version`, each installment's `open`, `status`, and `overdue`, and, for a generated title, the operation's status (`origin_status`). `GET`, `POST`, and `PATCH /titles` answer the title with its settlements not removed. `GET /titles` is ordered by the next open due date (settled titles last), then `created_at DESC, id DESC`; `status=open` keeps the titles with anything left to settle (partial and overdue included), `overdue` those with an open installment past its due date (Brasília's today), and `settled` the rest; `from` and `to` keep the titles with an installment due in the period; `origin` and `origin_id` filter by the operation. Its `meta` adds `totals`: `open_amount` and `overdue_amount` of the whole filtered set. `PATCH /titles/{id}` and `POST /settlements` take an optional `version`, the title's version the client read; a different one answers 409 `conflict`.
+- `GET /titles/{id}` also carries `partner_payment_account`: the partner's primary payment account (`PartnerDirectory.primary_payment_accounts`: the method and its details, the holder, and the notes), or `null` when he has none; it is `null` too for a caller without `partner_payment_account:read` (the owner has it), because those are the partner's bank data. The screen tells the two apart by the member's own permissions: with `:read`, a `null` means the partner has no account ("{parceiro} ainda não tem conta para pagamento.", with the link to register one for a member with `partner_payment_account:create`); without it, nothing is shown. The list doesn't carry it.
 
 ## Errors
 

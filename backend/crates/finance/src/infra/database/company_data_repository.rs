@@ -9,12 +9,15 @@ use crate::application::repositories::traits::company_data_repository::{
     CompanyDataRepository, CompanyFinanceCounts,
 };
 
-const PURGE_ORDER: [&str; 15] = [
+const PURGE_ORDER: [&str; 18] = [
     "DELETE FROM finance.settlements WHERE company_id = $1",
     "DELETE FROM finance.transactions WHERE company_id = $1",
     "DELETE FROM finance.titles WHERE company_id = $1",
     "DELETE FROM finance.sales WHERE company_id = $1",
     "DELETE FROM finance.purchases WHERE company_id = $1",
+    "DELETE FROM finance.monthly_withholdings WHERE company_id = $1",
+    "DELETE FROM finance.producer_withholdings WHERE company_id = $1",
+    "DELETE FROM finance.withholding_taxes WHERE company_id = $1",
     "DELETE FROM finance.fixations WHERE company_id = $1",
     "DELETE FROM finance.contract_links WHERE company_id = $1",
     "DELETE FROM finance.contracts WHERE company_id = $1",
@@ -77,7 +80,19 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
+        let withholdings: (i64, i64, i64) = sqlx::query_as(
+            "SELECT
+               (SELECT count(*) FROM finance.withholding_taxes WHERE company_id = $1),
+               (SELECT count(*) FROM finance.producer_withholdings WHERE company_id = $1),
+               (SELECT count(*) FROM finance.monthly_withholdings WHERE company_id = $1)",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(CompanyFinanceCounts {
+            withholding_taxes: withholdings.0,
+            producer_withholdings: withholdings.1,
+            monthly_withholdings: withholdings.2,
             accounts: row.0,
             transactions: row.1,
             categories: row.2,

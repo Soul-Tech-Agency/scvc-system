@@ -3,7 +3,83 @@ use shared_kernel::RepositoryError;
 
 use super::{FakeFinance, State};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::settings::Settings;
+use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+type MonthPlan = (Vec<MonthlyWithholding>, Vec<Stored<Title>>);
+
+fn plan_months(state: &State, changes: &Changes) -> Result<MonthPlan, RepositoryError> {
+    let mut months: Vec<MonthlyWithholding> = Vec::new();
+    let mut titles: Vec<Stored<Title>> = Vec::new();
+    for change in &changes.monthly_withholdings {
+        let wanted = change.month;
+        let month = state
+            .monthly_withholdings
+            .iter()
+            .chain(months.iter())
+            .find(|stored| {
+                stored.company_id() == wanted.company_id()
+                    && stored.tax_id() == wanted.tax_id()
+                    && stored.month() == wanted.month()
+            })
+            .copied();
+        let month = match month {
+            Some(month) => month,
+            None => {
+                months.push(wanted);
+                wanted
+            }
+        };
+        let origin = TitleOrigin::MonthlyWithholding(month.id());
+        let planned = titles.iter().position(|stored| {
+            let title = stored.entity();
+            title.origin() == origin && !title.is_removed()
+        });
+        let current = match planned {
+            Some(index) => Some(titles.remove(index)),
+            None => state
+                .titles
+                .iter()
+                .find(|title| title.origin() == origin && !title.is_removed())
+                .cloned()
+                .map(Stored::Changed),
+        };
+        match current {
+            Some(Stored::Changed(mut title)) => {
+                title.adjust(change.delta).map_err(|_| conflict("titles"))?;
+                titles.push(Stored::Changed(title));
+            }
+            Some(Stored::New(mut title)) => {
+                title.adjust(change.delta).map_err(|_| conflict("titles"))?;
+                titles.push(Stored::New(title));
+            }
+            None if change.delta == 0 => {}
+            None => {
+                let (Some(payable), true) = (&change.payable, change.delta > 0) else {
+                    return Err(conflict("titles"));
+                };
+                let title = Title::new(TitleDraft {
+                    company_id: month.company_id(),
+                    kind: TitleKind::Payable,
+                    partner_id: month.payee_id(),
+                    description: &payable.description,
+                    category_id: payable.category_id,
+                    origin,
+                    installments: vec![InstallmentDraft {
+                        due_on: month.due_on(),
+                        amount: change.delta,
+                    }],
+                })
+                .map_err(|_| conflict("titles"))?;
+                titles.push(Stored::New(title));
+            }
+        }
+    }
+    Ok((months, titles))
+}
 
 fn conflict(table: &str) -> RepositoryError {
     RepositoryError::Conflict(format!("finance.{table}"))
@@ -125,6 +201,40 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
             return Err(conflict("titles_origin_key"));
         }
     }
+    for change in &changes.purchases {
+        let removed = change.entity().withholdings().iter().any(|withholding| {
+            state
+                .withholding_taxes
+                .iter()
+                .any(|tax| tax.id() == withholding.tax_id() && tax.is_removed())
+        });
+        if removed {
+            return Err(conflict("withholding_taxes"));
+        }
+    }
+    for change in &changes.withholding_taxes {
+        let tax = change.entity();
+        if tax.is_removed()
+            && state.purchases.iter().any(|purchase| {
+                purchase
+                    .withholdings()
+                    .iter()
+                    .any(|withholding| withholding.tax_id() == tax.id())
+            })
+        {
+            return Err(conflict("purchase_withholdings"));
+        }
+        if !tax.is_removed()
+            && state.withholding_taxes.iter().any(|stored| {
+                stored.id() != tax.id()
+                    && stored.company_id() == tax.company_id()
+                    && !stored.is_removed()
+                    && stored.name() == tax.name()
+            })
+        {
+            return Err(conflict("withholding_taxes_name_key"));
+        }
+    }
     for board_price in &changes.board_prices {
         if state.board_prices.iter().any(|stored| {
             stored.company_id() == board_price.company_id()
@@ -149,7 +259,12 @@ impl UnitOfWork for FakeFinance {
             return Ok(false);
         }
         check(&state, &changes)?;
-        let writes = !changes.accounts.is_empty()
+        let (new_months, month_titles) = plan_months(&state, &changes)?;
+        let writes = !changes.withholding_taxes.is_empty()
+            || !changes.producer_withholdings.is_empty()
+            || !changes.cleared_producer_withholdings.is_empty()
+            || !changes.monthly_withholdings.is_empty()
+            || !changes.accounts.is_empty()
             || !changes.purged_accounts.is_empty()
             || !changes.transactions.is_empty()
             || !changes.categories.is_empty()
@@ -197,10 +312,39 @@ impl UnitOfWork for FakeFinance {
             withdrawals,
             input_purchases,
             freights,
+            withholding_taxes,
+            producer_withholdings,
+            cleared_producer_withholdings,
+            monthly_withholdings: _,
             actions,
             events,
             inbox,
         } = changes;
+
+        for change in &withholding_taxes {
+            let tax = change.entity();
+            if tax.is_removed() {
+                state
+                    .producer_withholdings
+                    .retain(|setting| setting.tax_id() != tax.id());
+            }
+        }
+        apply_plain!(state.withholding_taxes, withholding_taxes);
+        for setting in cleared_producer_withholdings
+            .into_iter()
+            .chain(producer_withholdings.iter().copied())
+        {
+            state.producer_withholdings.retain(|stored| {
+                (stored.company_id(), stored.producer_id(), stored.tax_id())
+                    != (
+                        setting.company_id(),
+                        setting.producer_id(),
+                        setting.tax_id(),
+                    )
+            });
+        }
+        state.producer_withholdings.extend(producer_withholdings);
+        state.monthly_withholdings.extend(new_months);
 
         apply_versioned!(state.accounts, accounts);
         state.accounts.retain(|stored| {
@@ -211,6 +355,7 @@ impl UnitOfWork for FakeFinance {
         apply_plain!(state.transactions, transactions);
         apply_plain!(state.categories, categories);
         apply_versioned!(state.titles, titles);
+        apply_versioned!(state.titles, month_titles);
         state.titles.retain(|stored| {
             !purged_titles
                 .iter()

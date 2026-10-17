@@ -64,6 +64,7 @@ pub struct RegisterPurchaseBody {
     purchased_on: NaiveDate,
     spot_price: Option<SpotPriceBody>,
     contract: Option<ContractPriceBody>,
+    withholding_tax_ids: Option<Vec<Uuid>>,
     installments: Option<Vec<InstallmentBody>>,
 }
 
@@ -72,6 +73,21 @@ pub struct RegisterPurchaseBody {
 pub struct UpdatePurchaseBody {
     spot_price: Option<SpotPriceBody>,
     contract: Option<ContractPriceBody>,
+    withholding_tax_ids: Option<Vec<Uuid>>,
+    installments: Option<Vec<InstallmentBody>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PurchaseWithholdingData {
+    tax_id: Uuid,
+    #[schema(example = "Funrural")]
+    name: String,
+    #[schema(example = "1.63")]
+    rate: String,
+    #[schema(required = true, example = 48_900)]
+    amount: Option<i64>,
+    #[schema(example = "withheld")]
+    status: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -128,6 +144,13 @@ pub struct PurchaseData {
     items: Vec<PurchaseItemData>,
     #[schema(required = true)]
     value: Option<i64>,
+    withholdings: Vec<PurchaseWithholdingData>,
+    #[schema(required = true, example = 3_000_000)]
+    gross_value: Option<i64>,
+    #[schema(required = true, example = 48_900)]
+    withheld_value: Option<i64>,
+    #[schema(required = true, example = 2_951_100)]
+    net_value: Option<i64>,
     #[serde(flatten)]
     title: TitleSummaryData,
     created_at: DateTime<Utc>,
@@ -173,6 +196,20 @@ impl PurchaseData {
                 value: item.value(),
             }],
             value: purchase.value(),
+            withholdings: purchase
+                .withholdings()
+                .iter()
+                .map(|withholding| PurchaseWithholdingData {
+                    tax_id: withholding.tax_id(),
+                    name: withholding.name().to_string(),
+                    rate: withholding.rate().as_decimal(),
+                    amount: withholding.amount(),
+                    status: withholding.status().as_str().to_string(),
+                })
+                .collect(),
+            gross_value: purchase.value(),
+            withheld_value: purchase.withheld_value(),
+            net_value: purchase.net_value(),
             title: TitleSummaryData::from_labels(labels, purchase.id()),
             created_at: purchase.created_at(),
         }
@@ -217,16 +254,16 @@ pub struct PurchaseListQuery {
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = RegisterPurchaseBody,
-        description = "A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the lousa entry in effect at the end of `purchased_on`, or another entry in effect at some moment of that date, plus the typed premium), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the lousa plus the contract's premium for one a fixar), or neither, to be priced later. `installments` only with a price, adding up to its value"
+        description = "A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the lousa entry in effect at the end of `purchased_on`, or another entry in effect at some moment of that date, plus the typed premium), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the lousa plus the contract's premium for one a fixar), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. `installments` only with a price, adding up to its net value (the value minus the taxes withheld)"
     ),
     responses(
-        (status = 201, description = "The purchase; once priced, its payable is generated. `inventory` then moves the grain (`stock_movement_id` is set) or refuses it (the purchase is canceled, with `rejection_code`)", body = PurchaseBody),
+        (status = 201, description = "The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set) or refuses it (the purchase is canceled, with `rejection_code`)", body = PurchaseBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `purchase:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The producer, the product, the harvest, the contract, or the lousa entry doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The contract changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The producer doesn't have the quantity of that harvest (`insufficient_stock`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), installments that don't add up (`installments_total_mismatch`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 404, description = "The producer, the product, the harvest, the contract, the lousa entry, or a withholding tax doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The contract, or a month's withheld-tax payable, changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The producer doesn't have the quantity of that harvest (`insufficient_stock`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -247,6 +284,7 @@ pub async fn register(
                     purchased_on: body.purchased_on,
                     spot_price: body.spot_price.map(SpotPriceBody::input),
                     contract: body.contract.map(ContractPriceBody::input),
+                    withholding_tax_ids: body.withholding_tax_ids,
                     installments: body.installments.map(inputs),
                 },
             )
@@ -344,16 +382,16 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The purchase's id")),
     request_body(
         content = UpdatePurchaseBody,
-        description = "Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`; any other field answers 400"
+        description = "Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `installments` only with `withholding_tax_ids`. Any other field answers 400"
     ),
     responses(
-        (status = 200, description = "The purchase; once priced, its payable is generated", body = PurchaseBody),
+        (status = 200, description = "The purchase; once priced, its payable is generated or revalued, and each month's withheld-tax payable grows or shrinks by the difference", body = PurchaseBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `purchase:update` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such purchase, contract, or lousa entry in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "It, or the contract, changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Not pending (`purchase_not_pending`), or the price rules of `finance_purchase_register`", body = ErrorBody),
+        (status = 404, description = "No such purchase, contract, lousa entry, or withholding tax in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "It, the contract, its payable, or a month's withheld-tax payable changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Not pending for a price, or canceled or reverted (`purchase_not_pending`), a payable with settlements (`title_has_settlements`), a change that would lower a month's withheld-tax payable below what was paid on it (`withholding_month_settled`), installments that don't add up to the new net value (`installments_total_mismatch`), the tax rules of `finance_purchase_register`, or the price rules of `finance_purchase_register`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -370,6 +408,8 @@ pub async fn update(
                 id,
                 spot_price: body.spot_price.map(SpotPriceBody::input),
                 contract: body.contract.map(ContractPriceBody::input),
+                withholding_tax_ids: body.withholding_tax_ids,
+                installments: body.installments.map(inputs),
             },
         )
         .await?;

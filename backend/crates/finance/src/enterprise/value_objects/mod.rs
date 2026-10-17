@@ -78,3 +78,5 @@ pub mod ticket_direction;
 pub mod title_kind;
 pub mod title_origin;
 pub mod transaction_origin;
+pub mod withholding_rate;
+pub mod withholding_status;

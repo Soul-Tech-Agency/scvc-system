@@ -14,6 +14,7 @@ mod settlement;
 mod title;
 mod transaction;
 mod withdrawal;
+mod withholding;
 
 use std::sync::Arc;
 
@@ -152,6 +153,21 @@ pub fn router(
                 .patch(freight::update)
                 .delete(freight::remove),
         )
+        .route(
+            "/withholding-taxes",
+            post(withholding::register).get(withholding::list),
+        )
+        .route(
+            "/withholding-taxes/{id}",
+            get(withholding::get)
+                .patch(withholding::update)
+                .delete(withholding::remove),
+        )
+        .route(
+            "/producer-withholdings/{producer_id}",
+            get(withholding::producer_get).patch(withholding::producer_update),
+        )
+        .route("/purchase-withholdings", get(withholding::purchase_list))
         .with_state(Arc::new(finance))
 }
 
@@ -226,6 +242,14 @@ pub fn router(
         freight::get,
         freight::update,
         freight::remove,
+        withholding::register,
+        withholding::list,
+        withholding::get,
+        withholding::update,
+        withholding::remove,
+        withholding::producer_get,
+        withholding::producer_update,
+        withholding::purchase_list,
     ),
     components(schemas(
         common::TitleSummaryData,
@@ -295,6 +319,7 @@ pub fn router(
         purchase::RegisterPurchaseBody,
         purchase::UpdatePurchaseBody,
         purchase::SpotPriceData,
+        purchase::PurchaseWithholdingData,
         purchase::PurchaseItemData,
         purchase::PurchaseData,
         purchase::PurchaseBody,
@@ -323,9 +348,23 @@ pub fn router(
         freight::FreightData,
         freight::FreightBody,
         freight::FreightListBody,
+        withholding::RegisterWithholdingTaxBody,
+        withholding::UpdateWithholdingTaxBody,
+        withholding::WithholdingTaxData,
+        withholding::WithholdingTaxBody,
+        withholding::WithholdingTaxListBody,
+        withholding::ProducerWithholdingTaxData,
+        withholding::ProducerWithholdingsData,
+        withholding::ProducerWithholdingsBody,
+        withholding::ProducerWithholdingSettingBody,
+        withholding::UpdateProducerWithholdingsBody,
+        withholding::WithheldAmountData,
+        withholding::WithheldTotalData,
+        withholding::WithheldAmountListMeta,
+        withholding::WithheldAmountListBody,
     )),
     modifiers(&ActiveCompanyHeader),
-    tags((name = "finance", description = "Accounts, payables and receivables, contracts, the lousa, purchases, sales, withdrawals, input purchases, and freight"))
+    tags((name = "finance", description = "Accounts, payables and receivables, contracts, the lousa, purchases, sales, withdrawals, input purchases, freight, and the taxes withheld on purchases"))
 )]
 pub struct ApiDoc;
 

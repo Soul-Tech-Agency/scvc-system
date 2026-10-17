@@ -2,9 +2,87 @@ use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::money::{cents, value_of};
+use crate::enterprise::value_objects::text::NAME;
+use crate::enterprise::value_objects::withholding_rate::{FULL_RATE, WithholdingRate};
+use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PurchaseWithholding {
+    tax_id: Uuid,
+    name: String,
+    rate: WithholdingRate,
+    amount: Option<i64>,
+    status: WithholdingStatus,
+}
+
+impl PurchaseWithholding {
+    fn of(tax: &WithholdingTax) -> Self {
+        Self {
+            tax_id: tax.id(),
+            name: tax.name().to_string(),
+            rate: tax.rate(),
+            amount: None,
+            status: WithholdingStatus::Withheld,
+        }
+    }
+
+    pub fn restore(
+        tax_id: Uuid,
+        name: &str,
+        rate: WithholdingRate,
+        amount: Option<i64>,
+        status: WithholdingStatus,
+    ) -> Result<Self, DomainError> {
+        if amount.is_some_and(|amount| amount < 0) {
+            return Err(DomainError::Invalid {
+                field: "withholdings",
+                message: "Retenção da compra inválida.".to_string(),
+            });
+        }
+        Ok(Self {
+            tax_id,
+            name: NAME.required(name)?,
+            rate,
+            amount,
+            status,
+        })
+    }
+
+    pub fn tax_id(&self) -> Uuid {
+        self.tax_id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn rate(&self) -> WithholdingRate {
+        self.rate
+    }
+
+    pub fn amount(&self) -> Option<i64> {
+        self.amount
+    }
+
+    pub fn status(&self) -> WithholdingStatus {
+        self.status
+    }
+
+    pub fn counts(&self) -> bool {
+        self.status != WithholdingStatus::Canceled
+    }
+}
+
+fn invalid_taxes(message: &str) -> DomainError {
+    DomainError::Invalid {
+        field: "withholding_tax_ids",
+        message: message.to_string(),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpotPrice {
@@ -121,6 +199,7 @@ pub struct Purchase {
     spot_price: Option<SpotPrice>,
     contract_id: Option<Uuid>,
     item: PurchaseItem,
+    withholdings: Vec<PurchaseWithholding>,
     status: CommercialStatus,
     stock_movement_id: Option<Uuid>,
     rejection_code: Option<String>,
@@ -148,6 +227,7 @@ pub struct PurchaseRecord {
     pub spot_price: Option<SpotPrice>,
     pub contract_id: Option<Uuid>,
     pub item: PurchaseItem,
+    pub withholdings: Vec<PurchaseWithholding>,
     pub status: CommercialStatus,
     pub stock_movement_id: Option<Uuid>,
     pub rejection_code: Option<String>,
@@ -185,6 +265,7 @@ impl Purchase {
             spot_price: None,
             contract_id: None,
             item: PurchaseItem::unpriced(draft.quantity),
+            withholdings: Vec::new(),
             status: CommercialStatus::Pending,
             stock_movement_id: None,
             rejection_code: None,
@@ -212,6 +293,7 @@ impl Purchase {
             spot_price: record.spot_price,
             contract_id: record.contract_id,
             item: record.item,
+            withholdings: record.withholdings,
             status: record.status,
             stock_movement_id: record.stock_movement_id,
             rejection_code: record.rejection_code,
@@ -290,6 +372,106 @@ impl Purchase {
         self.item.value
     }
 
+    pub fn withholdings(&self) -> &[PurchaseWithholding] {
+        &self.withholdings
+    }
+
+    pub fn withheld_value(&self) -> Option<i64> {
+        self.value()?;
+        Some(
+            self.withholdings
+                .iter()
+                .filter_map(PurchaseWithholding::amount)
+                .sum(),
+        )
+    }
+
+    pub fn net_value(&self) -> Option<i64> {
+        Some(self.value()? - self.withheld_value()?)
+    }
+
+    pub fn check_open(&self) -> Result<(), DomainError> {
+        if matches!(
+            self.status,
+            CommercialStatus::Pending | CommercialStatus::Priced
+        ) {
+            return Ok(());
+        }
+        self.check_pending()
+    }
+
+    pub fn withhold(&mut self, taxes: &[WithholdingTax]) -> Result<(), DomainError> {
+        self.check_open()?;
+        let mut ids: Vec<Uuid> = taxes.iter().map(WithholdingTax::id).collect();
+        ids.sort();
+        ids.dedup();
+        if ids.len() != taxes.len() {
+            return Err(invalid_taxes("Um imposto foi informado mais de uma vez."));
+        }
+        let mut withholdings = Vec::with_capacity(taxes.len());
+        for tax in taxes {
+            let kept = self
+                .withholdings
+                .iter()
+                .find(|withholding| withholding.tax_id == tax.id() && withholding.counts());
+            match kept {
+                Some(kept) => withholdings.push(PurchaseWithholding {
+                    amount: None,
+                    status: WithholdingStatus::Withheld,
+                    ..kept.clone()
+                }),
+                None => {
+                    tax.check_withholdable()?;
+                    withholdings.push(PurchaseWithholding::of(tax));
+                }
+            }
+        }
+        let total: i32 = withholdings
+            .iter()
+            .map(|withholding| withholding.rate.hundredths())
+            .sum();
+        if total >= FULL_RATE {
+            return Err(invalid_taxes(
+                "Os impostos retidos somam 100% ou mais do valor da compra.",
+            ));
+        }
+        withholdings.sort_by(|a, b| (&a.name, a.tax_id).cmp(&(&b.name, b.tax_id)));
+        self.withholdings = withholdings;
+        self.compute_withholdings()
+    }
+
+    fn compute_withholdings(&mut self) -> Result<(), DomainError> {
+        let gross = self.item.value;
+        for withholding in &mut self.withholdings {
+            withholding.amount = match gross {
+                Some(gross) => Some(withholding.rate.amount_of(gross)?),
+                None => None,
+            };
+        }
+        if let (Some(gross), Some(withheld)) = (gross, self.withheld_value())
+            && withheld > 0
+            && withheld >= gross
+        {
+            return Err(invalid_taxes(
+                "Os impostos retidos não podem somar o valor total da compra.",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn cancel_withholdings(&mut self, reverted: &[Uuid]) {
+        for withholding in &mut self.withholdings {
+            if withholding.status != WithholdingStatus::Withheld {
+                continue;
+            }
+            withholding.status = if reverted.contains(&withholding.tax_id) {
+                WithholdingStatus::Reverted
+            } else {
+                WithholdingStatus::Canceled
+            };
+        }
+    }
+
     pub fn check_pending(&self) -> Result<(), DomainError> {
         if self.status == CommercialStatus::Pending {
             return Ok(());
@@ -313,7 +495,7 @@ impl Purchase {
             value: Some(value_of(self.quantity, price_per_sack)?),
         };
         self.status = CommercialStatus::Priced;
-        Ok(())
+        self.compute_withholdings()
     }
 
     pub fn price_at_spot(&mut self, spot: SpotPrice) -> Result<(), DomainError> {
@@ -446,6 +628,286 @@ mod tests {
         assert_eq!(canceled.rejection_code(), Some("insufficient_stock"));
         assert_eq!(reverted.status(), CommercialStatus::Reverted);
         assert!(reverted.is_undone());
+    }
+
+    fn tax(name: &str, rate: i32) -> WithholdingTax {
+        use crate::enterprise::entities::withholding_tax::WithholdingTaxDraft;
+
+        WithholdingTax::new(WithholdingTaxDraft {
+            company_id: Uuid::now_v7(),
+            name,
+            rate: WithholdingRate::new(rate).unwrap(),
+            withheld_by_default: true,
+            active: true,
+            payee_id: Uuid::now_v7(),
+            due_day: 20,
+        })
+        .unwrap()
+    }
+
+    fn priced_at_60(sacks: i64) -> Purchase {
+        let mut purchase = purchase(sacks * 60_000);
+        purchase
+            .price_by_contract(Uuid::now_v7(), 6_000, None)
+            .unwrap();
+        purchase
+    }
+
+    #[test]
+    fn each_tax_is_withheld_on_the_gross_and_the_net_is_what_is_left() {
+        let mut purchase = priced_at_60(500);
+        purchase
+            .withhold(&[tax("Funrural", 150), tax("Senar", 20)])
+            .unwrap();
+
+        let amounts: Vec<(&str, Option<i64>)> = purchase
+            .withholdings()
+            .iter()
+            .map(|withholding| (withholding.name(), withholding.amount()))
+            .collect();
+        assert_eq!(
+            amounts,
+            [("Funrural", Some(45_000)), ("Senar", Some(6_000))]
+        );
+        assert_eq!(purchase.value(), Some(3_000_000));
+        assert_eq!(purchase.withheld_value(), Some(51_000));
+        assert_eq!(purchase.net_value(), Some(2_949_000));
+    }
+
+    #[test]
+    fn an_unpriced_purchase_withholds_with_the_copied_rate_once_priced() {
+        let mut purchase = purchase(500 * 60_000);
+        let mut funrural = tax("Funrural", 163);
+        purchase.withhold(std::slice::from_ref(&funrural)).unwrap();
+        funrural.set_rate(WithholdingRate::new(150).unwrap());
+
+        assert_eq!(purchase.withholdings()[0].amount(), None);
+        assert_eq!(purchase.net_value(), None);
+        purchase
+            .price_by_contract(Uuid::now_v7(), 6_000, None)
+            .unwrap();
+        assert_eq!(purchase.withholdings()[0].rate().hundredths(), 163);
+        assert_eq!(purchase.withholdings()[0].amount(), Some(48_900));
+        assert_eq!(purchase.net_value(), Some(2_951_100));
+    }
+
+    #[test]
+    fn rates_reaching_100_percent_or_a_tax_named_twice_are_invalid() {
+        let funrural = tax("Funrural", 163);
+        for taxes in [
+            vec![tax("A", 5_000), tax("B", 5_000)],
+            vec![funrural.clone(), funrural],
+        ] {
+            assert!(matches!(
+                priced_at_60(1).withhold(&taxes),
+                Err(DomainError::Invalid {
+                    field: "withholding_tax_ids",
+                    ..
+                })
+            ));
+        }
+        assert!(
+            priced_at_60(1)
+                .withhold(&[tax("A", 5_000), tax("B", 4_999)])
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_tax_already_on_the_purchase_keeps_its_copy_and_a_new_one_copies_the_current_values() {
+        let mut funrural = tax("Funrural", 163);
+        let mut senar = tax("Senar", 20);
+        let mut purchase = priced_at_60(500);
+        purchase.withhold(std::slice::from_ref(&funrural)).unwrap();
+        funrural.set_rate(WithholdingRate::new(150).unwrap());
+        funrural.rename("Funrural PF").unwrap();
+        senar.set_rate(WithholdingRate::new(25).unwrap());
+
+        purchase.withhold(&[funrural, senar]).unwrap();
+
+        let copies: Vec<(&str, i32, Option<i64>)> = purchase
+            .withholdings()
+            .iter()
+            .map(|withholding| {
+                (
+                    withholding.name(),
+                    withholding.rate().hundredths(),
+                    withholding.amount(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            copies,
+            [("Funrural", 163, Some(48_900)), ("Senar", 25, Some(7_500))]
+        );
+    }
+
+    #[test]
+    fn an_inactive_tax_is_refused_unless_the_purchase_already_withholds_it() {
+        let mut funrural = tax("Funrural", 163);
+        let mut purchase = priced_at_60(500);
+        purchase.withhold(std::slice::from_ref(&funrural)).unwrap();
+        funrural.set_active(false);
+        let mut senar = tax("Senar", 20);
+        senar.set_active(false);
+
+        purchase.withhold(std::slice::from_ref(&funrural)).unwrap();
+        assert_eq!(purchase.withholdings().len(), 1);
+        assert!(matches!(
+            purchase.withhold(&[funrural.clone(), senar]),
+            Err(DomainError::Rule {
+                code: "withholding_tax_inactive",
+                ..
+            })
+        ));
+        assert!(matches!(
+            priced_at_60(1).withhold(&[funrural]),
+            Err(DomainError::Rule {
+                code: "withholding_tax_inactive",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_tax_left_out_of_the_new_set_leaves_the_purchase_and_is_not_kept_as_canceled() {
+        let funrural = tax("Funrural", 163);
+        let senar = tax("Senar", 20);
+        let mut purchase = priced_at_60(500);
+        purchase
+            .withhold(&[funrural.clone(), senar.clone()])
+            .unwrap();
+        assert_eq!(purchase.withheld_value(), Some(54_900));
+
+        purchase.withhold(std::slice::from_ref(&senar)).unwrap();
+
+        let left: Vec<(&str, WithholdingStatus)> = purchase
+            .withholdings()
+            .iter()
+            .map(|withholding| (withholding.name(), withholding.status()))
+            .collect();
+        assert_eq!(left, [("Senar", WithholdingStatus::Withheld)]);
+        assert_eq!(purchase.withheld_value(), Some(6_000));
+        assert_eq!(purchase.net_value(), Some(2_994_000));
+        purchase.withhold(&[]).unwrap();
+        assert!(purchase.withholdings().is_empty());
+        assert_eq!(purchase.withheld_value(), Some(0));
+        assert_eq!(purchase.net_value(), Some(3_000_000));
+    }
+
+    #[test]
+    fn a_stored_withholding_has_a_name_and_no_negative_amount() {
+        let rate = WithholdingRate::new(163).unwrap();
+
+        assert!(
+            PurchaseWithholding::restore(
+                Uuid::now_v7(),
+                "Funrural",
+                rate,
+                Some(0),
+                WithholdingStatus::Withheld
+            )
+            .is_ok()
+        );
+        assert!(matches!(
+            PurchaseWithholding::restore(
+                Uuid::now_v7(),
+                "Funrural",
+                rate,
+                Some(-1),
+                WithholdingStatus::Withheld
+            ),
+            Err(DomainError::Invalid {
+                field: "withholdings",
+                ..
+            })
+        ));
+        assert!(matches!(
+            PurchaseWithholding::restore(
+                Uuid::now_v7(),
+                "  ",
+                rate,
+                None,
+                WithholdingStatus::Withheld
+            ),
+            Err(DomainError::Invalid { field: "name", .. })
+        ));
+    }
+
+    #[test]
+    fn amounts_rounded_up_to_the_gross_or_beyond_are_refused() {
+        for (grams, rates) in [(30, vec![5_000, 4_999]), (50, vec![3_000, 3_000, 3_000])] {
+            let taxes: Vec<WithholdingTax> = rates.iter().map(|rate| tax("T", *rate)).collect();
+            let mut priced = purchase(grams);
+            priced
+                .price_by_contract(Uuid::now_v7(), 6_000, None)
+                .unwrap();
+            let mut pending = purchase(grams);
+            pending.withhold(&taxes).unwrap();
+
+            for result in [
+                priced.withhold(&taxes),
+                pending.price_by_contract(Uuid::now_v7(), 6_000, None),
+            ] {
+                match result {
+                    Err(DomainError::Invalid { field, message }) => {
+                        assert_eq!(field, "withholding_tax_ids");
+                        assert_eq!(
+                            message,
+                            "Os impostos retidos não podem somar o valor total da compra."
+                        );
+                    }
+                    other => panic!("expected invalid withholding_tax_ids, got {other:?}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_purchase_worth_nothing_keeps_its_zero_withholdings() {
+        let mut purchase = purchase(1);
+        purchase.withhold(&[tax("Funrural", 163)]).unwrap();
+        purchase
+            .price_by_contract(Uuid::now_v7(), 6_000, None)
+            .unwrap();
+
+        assert_eq!(purchase.value(), Some(0));
+        assert_eq!(purchase.withheld_value(), Some(0));
+    }
+
+    #[test]
+    fn an_undone_purchase_takes_no_taxes() {
+        let mut purchase = priced_at_60(1);
+        purchase.undo(false, None);
+
+        assert!(matches!(
+            purchase.withhold(&[]),
+            Err(DomainError::Rule {
+                code: "purchase_not_pending",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn canceling_marks_each_withholding_canceled_or_reverted() {
+        let funrural = tax("Funrural", 163);
+        let senar = tax("Senar", 20);
+        let mut purchase = priced_at_60(500);
+        purchase.withhold(&[funrural.clone(), senar]).unwrap();
+
+        purchase.cancel_withholdings(&[funrural.id()]);
+
+        let statuses: Vec<WithholdingStatus> = purchase
+            .withholdings()
+            .iter()
+            .map(PurchaseWithholding::status)
+            .collect();
+        assert_eq!(
+            statuses,
+            [WithholdingStatus::Reverted, WithholdingStatus::Canceled]
+        );
+        assert_eq!(purchase.withheld_value(), Some(54_900));
     }
 
     #[test]

@@ -9,6 +9,7 @@
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | kind | `ContractKind` | `Purchase` (with a producer) or `Sale` (with a buyer) |
+| number | `Option<String>` | the contract's number, e.g., `004/2026`: suggested by the system, changeable by hand (see Contract number); every contract registered since numbers exist has one; older contracts have none until a user gives them one |
 | partner_id | `Uuid` | must exist in the company (`PartnerDirectory`) |
 | product_id | `Uuid` | a `Grain` product of the company |
 | harvest_id | `Uuid` | required: every contract is for one harvest (e.g., 500 sacas of Soja 2025/26); an `inventory` harvest of the company (`HarvestCatalog`, `NotFound` otherwise) of the product's crop (`DomainError::Rule` with code `harvest_crop_mismatch`) |
@@ -21,6 +22,8 @@
 | delivery_from | `NaiveDate` | start of the delivery period |
 | delivery_until | `NaiveDate` | end of the delivery period; not before `delivery_from` |
 | notes | `Option<String>` | |
+| brokerage | `Option<Brokerage>` | the current broker and his commission, on a purchase or sale contract; see `docs/brokerage.md` |
+| quality_items | `Vec<QualityItem>` | only on a sale contract: its classification standard, empty for none; see `docs/quality-standards.md` |
 | closed_at | `Option<DateTime<Utc>>` | set by `close`; a closed contract takes no new allocations, fixations, or links |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
@@ -28,6 +31,17 @@
 Computed in `get` and `list`: `delivered` (the quantity of the purchases or sales allocated to it that aren't `Canceled`: `Pending`, `Priced`, and `Reverted` ones count), `fixed` (for a sale contract, the sum of its fixations; for a purchase contract, the same as `delivered`, since each purchase is priced when registered), and, from its links, `covered`, `uncovered`, and the margin (see ContractLink).
 
 Only purchases and sales of the contract's harvest are allocated to it: one of another harvest, or sem safra, is `DomainError::Rule` with code `contract_harvest_mismatch` ("A safra da compra ou da venda não é a safra do contrato."). A sale whose grain left from another harvest is fixed in `inventory` or `weighing` (a ticket is reverted and reposted with the contract's harvest).
+
+### Contract number
+
+- **Its own sequence per kind and year:** purchase contracts and sale contracts are numbered apart (a company's purchase `004/2026` and sale `004/2026` are two contracts), because they are two books, and a sale often takes the buyer's number. The year is the year of the contract's registration, in Brasília time.
+- **The system's format:** `NNN/AAAA`, the sequence with at least 3 digits (`004/2026`, `1000/2026`).
+- **The suggestion:** the highest sequence in the system's format among the company's contracts of that kind and year, removed ones included, plus 1; `001/{year}` when there is none. A typed number in that format counts (typing `010/2026` makes the next `011/2026`); any other text (the buyer's `CT-7781`) doesn't.
+- **On `register`:** without `number`, the contract gets the suggestion when it is saved, under a lock per company, kind, and year, so two contracts registered at once get consecutive numbers. With `number`, it takes the typed one.
+- **Typed numbers:** trimmed, from 1 to 30 characters, without control characters. Unique within the company and kind among contracts not removed, compared without case; a repeated one answers 409 `contract_number_in_use`, and nothing is changed or renumbered by itself: the user types another.
+- **Changing it:** contract `update` changes it at any time, also on a closed contract, with the same rules; `null` isn't accepted once a contract has a number.
+- **Contracts registered before numbers existed** keep `number` empty ("sem número"): the column is added nullable and not filled, because their real numbers are on paper and a generated number would contradict them. The user types each one's real number; those in the system's format then count for the suggestion.
+- A contract's number is a document's number, not personal data: it isn't marked in the audit, like an input purchase's `invoice_number`.
 
 ### Fixation
 
@@ -70,7 +84,7 @@ Which purchase contract covers which sale contract, and for how much: for planni
 | `margin_partial` | Parcial | true while a side's price isn't known for all of the linked quantity |
 
 - A contract's price for the margin: `Fixed`, its price; a `ToBeFixed` purchase contract, the average price of its purchases; a `ToBeFixed` sale contract, the average price of its fixations. While part of it isn't priced yet, the margin uses what is priced and is marked partial; with nothing priced on a side, there is no margin ("preço a fixar").
-- The margin is gross: no freight, drying, taxes, or the cost of the payment terms.
+- The margin is gross: no freight, drying, taxes, commissions, or the cost of the payment terms. The margin after the brokers' commissions is shown beside it (see The margin after the commission in `docs/brokerage.md`).
 - A `margin_total` too large to compute in a 64-bit integer of cents (only with absurd quantities, around 10^17 grams or more) is `null`, with `margin_per_sack` still shown; the quantities themselves are never refused for it.
 
 ### Value objects
@@ -85,11 +99,12 @@ Which purchase contract covers which sale contract, and for how much: for planni
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| contract register | owner or `contract:create` | see Contract; a non-`Grain` product is `DomainError::Rule` with code `product_not_grain` |
+| contract register | owner or `contract:create` | see Contract; a non-`Grain` product is `DomainError::Rule` with code `product_not_grain`; may set the broker (`docs/brokerage.md`); a sale contract takes the request's `quality_items` or a copy of its product's standard (`docs/quality-standards.md`) |
 | contract get / list | owner or `contract:read` | with the computed figures (see Contract and ContractLink); filters: `kind`, `partner_id`, `product_id`, `harvest_id`, `payment_modality`, open or closed |
-| contract update | owner or `contract:update` | the notes, the delivery period, and the payment term (`payment_term_days` or `payment_due_on`, for purchases and sales from then on); the quantity, if not below what is delivered, fixed, or linked; the pricing, the `premium`, the payment modality, and the harvest only before any allocation or fixation |
+| contract next number | owner or `contract:create` | `GET /contracts/next-number?kind=`: the suggestion for a new contract of that kind (see Contract number); the number saved may be a later one if another contract takes it first |
+| contract update | owner or `contract:update` | the number at any time (see Contract number); the notes, the delivery period, and the payment term (`payment_term_days` or `payment_due_on`, for purchases and sales from then on); the quantity, if not below what is delivered, fixed, or linked; the pricing, the `premium`, the payment modality, and the harvest only before any allocation or fixation; the broker, his commission, and the date at any time, also on a closed contract (see Changing a brokerage in `docs/brokerage.md`); a sale contract's `quality_items` while it is open |
 | contract close | owner or `contract:update` | `CloseContractUseCase`: sets `closed_at` |
-| contract remove | owner or `contract:delete` | only without allocations and fixations; also removes its links |
+| contract remove | owner or `contract:delete` | only without allocations and fixations; also removes its links, and its brokerages, commissions, and their payables, refused while one of those payables has a settlement (`title_has_settlements`) |
 | fixation register | owner or `fixation:create` | see Fixation (`fixation_exceeds_contract`); then prices what waits for it and generates its receivable (see `docs/stock-and-pricing.md`). A purchase contract's fixation is a purchase register |
 | fixation get / list | owner or `fixation:read` | filter: `contract_id` |
 | fixation remove | owner or `fixation:delete` | only while no sale item uses it (`fixation_in_use`); a hard delete, with its receivable |
@@ -100,7 +115,7 @@ Which purchase contract covers which sale contract, and for how much: for planni
 
 ## Routes
 
-- A contract carries `status` (`open` or `closed`), its figures (`delivered`, `fixed`, `covered`, `uncovered`, `average_linked_price`, `margin_per_sack`, `margin_total`, `margin_partial`), `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations, rounded to the cent; `null` while nothing is priced), and `unpriced_delivered` (only for a sale contract a fixar: the delivered grams no fixation priced yet; `null` otherwise). `GET /contracts` takes `status=open|closed`. A link carries both contracts (partner, quantity, pricing, price, `effective_price`, `covered`, `uncovered`, `status`) and their product and harvest. A fixation carries `used_quantity`, `free_quantity`, and its receivable.
+- A contract carries `status` (`open` or `closed`), its figures (`delivered`, `fixed`, `covered`, `uncovered`, `average_linked_price`, `margin_per_sack`, `margin_total`, `margin_partial`), `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations, rounded to the cent; `null` while nothing is priced), and `unpriced_delivered` (only for a sale contract a fixar: the delivered grams no fixation priced yet; `null` otherwise), plus its `brokerage`, `commission_per_sack`, `margin_after_commission_per_sack`, and `margin_after_commission_total` (see Routes in `docs/brokerage.md`) and its `quality_items`. `GET /contracts` takes `status=open|closed`, `broker_id` (the contracts whose current brokerage has that broker), and `number` (the whole number, compared trimmed and without case). A contract carries its `number` (`null` for one registered before numbers existed). A link carries both contracts (number, partner, quantity, pricing, price, `effective_price`, `covered`, `uncovered`, `status`) and their product and harvest. A fixation carries `used_quantity`, `free_quantity`, and its receivable.
 
 ## Errors
 
@@ -120,11 +135,12 @@ Which purchase contract covers which sale contract, and for how much: for planni
 | `contracts_not_linkable` | 422 | Só é possível ligar contratos abertos do mesmo produto e da mesma safra. | contract link `register` of contracts that aren't an open sale and an open purchase contract of the same product and harvest |
 | `link_exceeds_contract` | 422 | A quantidade ligada passa do que o contrato ainda tem livre. | contract link `register` or `update` past a contract's quantity |
 | `contract_link_exists` | 409 | Esses contratos já estão ligados. Altere a quantidade da ligação. | contract link `register` of a pair already linked |
+| `contract_number_in_use` | 409 | Já existe um contrato de {compra\|venda} com o número {número}. | contract `register` or `update` with the number of another contract of the same kind, not removed |
 
 ## Tables
 
 | Table | Description |
 |---|---|
-| `finance.contracts` | contracts; with `version`; `CHECK` constraints tying `price_per_sack` and `premium` to `pricing`, `on_fixation` to `to_be_fixed`, and `payment_term_days` and `payment_due_on` to `payment_modality` |
+| `finance.contracts` | contracts; with `version`; `number` nullable (no backfill), unique `(company_id, kind, lower(number))` among those not removed where it is set; `CHECK` constraints tying `price_per_sack` and `premium` to `pricing`, `on_fixation` to `to_be_fixed`, and `payment_term_days` and `payment_due_on` to `payment_modality` |
 | `finance.fixations` | fixations |
 | `finance.contract_links` | links between a sale contract and a purchase contract; unique `(sale_contract_id, purchase_contract_id)`; index on `purchase_contract_id` |

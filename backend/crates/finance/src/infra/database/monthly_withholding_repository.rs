@@ -1,0 +1,65 @@
+use async_trait::async_trait;
+use chrono::NaiveDate;
+use shared_kernel::RepositoryError;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::application::repositories::traits::monthly_withholding_repository::MonthlyWithholdingRepository;
+use crate::enterprise::entities::monthly_withholding::{
+    MonthlyWithholding, MonthlyWithholdingRecord,
+};
+
+#[derive(sqlx::FromRow)]
+pub(super) struct MonthRow {
+    id: Uuid,
+    company_id: Uuid,
+    tax_id: Uuid,
+    month: NaiveDate,
+    payee_id: Uuid,
+    due_on: NaiveDate,
+}
+
+impl MonthRow {
+    pub(super) fn into_month(self) -> MonthlyWithholding {
+        MonthlyWithholding::restore(MonthlyWithholdingRecord {
+            id: self.id,
+            company_id: self.company_id,
+            tax_id: self.tax_id,
+            month: self.month,
+            payee_id: self.payee_id,
+            due_on: self.due_on,
+        })
+    }
+}
+
+pub struct PgMonthlyWithholdingRepository {
+    pool: PgPool,
+}
+
+impl PgMonthlyWithholdingRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl MonthlyWithholdingRepository for PgMonthlyWithholdingRepository {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        tax_id: Uuid,
+        month: NaiveDate,
+    ) -> Result<Option<MonthlyWithholding>, RepositoryError> {
+        Ok(sqlx::query_as::<_, MonthRow>(
+            "SELECT id, company_id, tax_id, month, payee_id, due_on
+             FROM finance.monthly_withholdings
+             WHERE company_id = $1 AND tax_id = $2 AND month = $3",
+        )
+        .bind(company_id)
+        .bind(tax_id)
+        .bind(month)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(MonthRow::into_month))
+    }
+}

@@ -20,19 +20,23 @@ use crate::enterprise::entities::account::{Account, BankDetails};
 use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
+use crate::enterprise::entities::producer_withholding::ProducerWithholding;
+use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxDraft};
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::ticket_direction::TicketDirection;
+use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 
 pub const SACK: i64 = 60_000;
 
-pub const PARTNER_NAMES: [&str; 4] = [
+pub const PARTNER_NAMES: [&str; 5] = [
     "João da Silva",
     "Cerealista Boa Safra",
     "Posto Estrada",
     "Transportes Rápidos",
+    "Receita Federal",
 ];
 
 pub fn sacks(count: i64) -> i64 {
@@ -193,6 +197,7 @@ pub struct Kit {
     pub buyer: Uuid,
     pub supplier: Uuid,
     pub carrier: Uuid,
+    pub government: Uuid,
 }
 
 pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
@@ -212,6 +217,9 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         withdrawals: store.clone(),
         input_purchases: store.clone(),
         freights: store.clone(),
+        withholding_taxes: store.clone(),
+        monthly_withholdings: store.clone(),
+        purchase_withholdings: store.clone(),
         unit_of_work: store.clone(),
     }
 }
@@ -248,12 +256,14 @@ impl Kit {
         let buyer = Uuid::now_v7();
         let supplier = Uuid::now_v7();
         let carrier = Uuid::now_v7();
+        let government = Uuid::now_v7();
         let partners = Arc::new(
             FakePartnerDirectory::default()
                 .with(company_id, producer, PARTNER_NAMES[0])
                 .with(company_id, buyer, PARTNER_NAMES[1])
                 .with(company_id, supplier, PARTNER_NAMES[2])
-                .with(company_id, carrier, PARTNER_NAMES[3]),
+                .with(company_id, carrier, PARTNER_NAMES[3])
+                .with(company_id, government, PARTNER_NAMES[4]),
         );
         let products = Arc::new(
             FakeProductCatalog::default()
@@ -292,7 +302,43 @@ impl Kit {
             buyer,
             supplier,
             carrier,
+            government,
         }
+    }
+
+    pub fn withholding_tax(
+        &self,
+        name: &str,
+        rate: i32,
+        withheld_by_default: bool,
+    ) -> WithholdingTax {
+        let tax = WithholdingTax::new(WithholdingTaxDraft {
+            company_id: self.company_id,
+            name,
+            rate: WithholdingRate::new(rate).unwrap(),
+            withheld_by_default,
+            active: true,
+            payee_id: self.government,
+            due_day: 20,
+        })
+        .unwrap();
+        self.store_tax(&tax);
+        tax
+    }
+
+    pub fn store_tax(&self, tax: &WithholdingTax) {
+        self.store.seed(|state| {
+            state
+                .withholding_taxes
+                .retain(|stored| stored.id() != tax.id());
+            state.withholding_taxes.push(tax.clone());
+        });
+    }
+
+    pub fn producer_setting(&self, tax: &WithholdingTax, withheld: bool) {
+        let setting = ProducerWithholding::new(self.company_id, self.producer, tax.id(), withheld);
+        self.store
+            .seed(|state| state.producer_withholdings.push(setting));
     }
 
     pub fn owner(&self) -> Actor {
@@ -511,6 +557,29 @@ impl Kit {
         .unwrap();
         self.store.seed(|state| state.titles.push(title.clone()));
         title
+    }
+
+    pub fn month_payables(&self) -> Vec<crate::enterprise::entities::title::Title> {
+        use crate::enterprise::value_objects::title_origin::TitleOriginKind;
+
+        let mut titles: Vec<_> = self
+            .store
+            .live_titles()
+            .into_iter()
+            .filter(|title| title.origin().kind() == TitleOriginKind::MonthlyWithholding)
+            .collect();
+        titles.sort_by_key(|title| title.installments()[0].due_on());
+        titles
+    }
+
+    pub fn payable_of(&self, purchase_id: Uuid) -> crate::enterprise::entities::title::Title {
+        use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+        self.store
+            .live_titles()
+            .into_iter()
+            .find(|title| title.origin() == TitleOrigin::Purchase(purchase_id))
+            .unwrap()
     }
 
     pub fn store_title(&self, title: &crate::enterprise::entities::title::Title) {

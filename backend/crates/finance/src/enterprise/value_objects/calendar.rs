@@ -1,4 +1,4 @@
-use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::America::Sao_Paulo;
 
 pub fn today() -> NaiveDate {
@@ -29,6 +29,14 @@ pub fn end_of(date: NaiveDate) -> DateTime<Utc> {
 
 pub fn format_date(date: NaiveDate) -> String {
     date.format("%d/%m/%Y").to_string()
+}
+
+pub fn first_of_month(date: NaiveDate) -> NaiveDate {
+    date.with_day(1).unwrap_or(date)
+}
+
+pub fn format_month(date: NaiveDate) -> String {
+    date.format("%m/%Y").to_string()
 }
 
 #[cfg(test)]
@@ -71,5 +79,11 @@ mod tests {
     #[test]
     fn dates_are_written_day_month_year() {
         assert_eq!(format_date(date("2026-03-09")), "09/03/2026");
+    }
+
+    #[test]
+    fn a_month_starts_on_its_first_day_and_is_written_month_year() {
+        assert_eq!(first_of_month(date("2026-03-25")), date("2026-03-01"));
+        assert_eq!(format_month(date("2026-03-01")), "03/2026");
     }
 }

@@ -17,6 +17,9 @@ This file holds the rules every task in `finance` needs. The rest lives in `docs
 | `docs/accounts-and-transactions.md` | `Account`, `Transaction`, transfers between accounts, balances | working on accounts, manual transactions, or transfers |
 | `docs/titles-and-settlements.md` | `Title`, `Installment`, `Settlement` (baixa and estorno), the titles' routes and filters | working on payables and receivables, or their payments |
 | `docs/contracts.md` | `Contract`, `Fixation`, `ContractLink`, coverage and margin, `product_not_grain` and harvest errors | working on contracts, fixations of a sale contract, or links |
+| `docs/brokerage.md` | `Brokerage` and `Commission`: a contract's broker, his commissions and payable, changing them, the margin after the commission | working on brokers, commissions, or the margin |
+| `docs/quality-standards.md` | `QualityStandard` and `QualityItem`: the company's classification standard per product and a sale contract's copy | working on quality standards or a sale contract's standard |
+| `docs/withholdings.md` | `WithholdingTax`, `ProducerWithholding`, `PurchaseWithholding`, `MonthlyWithholding`: taxes withheld from purchases (Funrural), the net payable, the month's payable to the government | working on withheld taxes, or a purchase's value or payable |
 | `docs/purchases-sales-withdrawals.md` | the stock and the money (summary), `Purchase`, `Sale`, `Withdrawal`; also the list orders and request bodies of most routes | working on purchases, sales, or withdrawals, or on a list order or request body |
 | `docs/stock-and-pricing.md` | registering a purchase, applying a movement, pricing, items, the titles' due dates, examples | working on purchases, sales, contracts, or fixations |
 | `docs/input-purchases.md` | `InputPurchase`: supplies bought with their payable, and how one is undone | working on purchases of supplies |
@@ -52,14 +55,17 @@ withdrawal:read  withdrawal:update
 input_purchase:create  input_purchase:read
 category:create  category:read  category:update  category:delete
 finance_report:read
+withholding_tax:create  withholding_tax:read  withholding_tax:update  withholding_tax:delete
+commission:read
+quality_standard:read  quality_standard:update
 ```
 
 ## Routes
 
-The standard routes (`/accounts`, `/transactions`, `/categories`, `/titles`, `/settlements`, `/board-prices`, `/contracts`, `/fixations`, `/contract-links`, `/purchases`, `/sales`, `/withdrawals`, `/input-purchases`, `/freights`), plus `POST /accounts/{id}/transfer`, `POST /contracts/{id}/close`, `POST /sales/{id}/cancel`, `POST /withdrawals/{id}/cancel`, `GET` and `PATCH /finance/settings`, and `GET /finance/reports/categories?from=&to=` (both dates required). Sales and withdrawals have no register route (they follow the stock), purchases, sales, and withdrawals no remove or purge, input purchases only register, get, and list, and board prices no update.
+The standard routes (`/accounts`, `/transactions`, `/categories`, `/titles`, `/settlements`, `/board-prices`, `/contracts`, `/fixations`, `/contract-links`, `/purchases`, `/sales`, `/withdrawals`, `/input-purchases`, `/freights`, `/withholding-taxes`), plus `GET` and `PATCH /producer-withholdings/{producer_id}`, `GET /purchase-withholdings`, `GET /commissions` and `/commissions/{id}`, `GET /quality-standards`, `GET` and `PATCH /quality-standards/{product_id}`, `POST /accounts/{id}/transfer`, `GET /contracts/next-number?kind=`, `POST /contracts/{id}/close`, `POST /sales/{id}/cancel`, `POST /withdrawals/{id}/cancel`, `GET` and `PATCH /finance/settings`, and `GET /finance/reports/categories?from=&to=` (both dates required). Sales and withdrawals have no register route (they follow the stock), purchases, sales, and withdrawals no remove or purge, input purchases only register, get, and list, and board prices no update.
 
 - Responses embed what the screens show as flat fields: `partner_name`, `producer_name`, `buyer_name`, `supplier_name`, `carrier_name` (`PartnerDirectory.names`), `product_name` (and an input purchase item's `product_category`, `product_subcategory`, `product_unit`), `harvest_name`, `account_name`, `category_name`, and `ticket_scale_code` (`TicketDirectory`). A product, harvest, or partner the other module no longer finds has its name `null`. A response to a remove, purge, or cancel carries the names as `null`.
-- `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; `null` clears the optional fields that may be cleared (an account's `bank`; a contract's `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, and `premium`; a freight's `payment` and `informed_value`). An update that changes nothing writes nothing.
+- `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; `null` clears the optional fields that may be cleared (an account's `bank`; a contract's `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, `premium`, and `brokerage`, and its brokerage's `due_on`; a freight's `payment` and `informed_value`). An update that changes nothing writes nothing.
 - Names, descriptions, notes, bank details, and invoice numbers are trimmed, and are `invalid` when they hold a control character or exceed 200 characters.
 
 Each topic file adds the fields, filters, and orders of its own routes.

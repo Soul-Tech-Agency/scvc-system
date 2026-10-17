@@ -7,7 +7,9 @@ pub mod contract_repository;
 pub mod fixation_repository;
 pub mod freight_repository;
 pub mod input_purchase_repository;
+pub mod monthly_withholding_repository;
 pub mod purchase_repository;
+pub mod purchase_withholding_repository;
 pub mod sale_repository;
 pub mod settings_repository;
 pub mod settlement_repository;
@@ -15,6 +17,7 @@ pub mod title_repository;
 pub mod transaction_repository;
 pub mod unit_of_work;
 pub mod withdrawal_repository;
+pub mod withholding_tax_repository;
 
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard};
@@ -31,6 +34,8 @@ use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::input_purchase::InputPurchase;
+use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
+use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::settings::Settings;
@@ -38,6 +43,7 @@ use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
+use crate::enterprise::entities::withholding_tax::WithholdingTax;
 
 #[derive(Default)]
 pub struct State {
@@ -56,6 +62,9 @@ pub struct State {
     pub withdrawals: Vec<Withdrawal>,
     pub input_purchases: Vec<InputPurchase>,
     pub freights: Vec<Freight>,
+    pub withholding_taxes: Vec<WithholdingTax>,
+    pub producer_withholdings: Vec<ProducerWithholding>,
+    pub monthly_withholdings: Vec<MonthlyWithholding>,
     pub inbox: HashSet<(Uuid, String)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,

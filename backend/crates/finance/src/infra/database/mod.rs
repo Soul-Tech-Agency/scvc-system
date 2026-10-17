@@ -8,7 +8,9 @@ pub mod export;
 pub mod fixation_repository;
 pub mod freight_repository;
 pub mod input_purchase_repository;
+pub mod monthly_withholding_repository;
 pub mod purchase_repository;
+pub mod purchase_withholding_repository;
 pub mod queries;
 pub mod sale_repository;
 pub mod settings_repository;
@@ -17,6 +19,7 @@ pub mod title_repository;
 pub mod transaction_repository;
 pub mod unit_of_work;
 pub mod withdrawal_repository;
+pub mod withholding_tax_repository;
 
 use std::sync::Arc;
 
@@ -57,6 +60,15 @@ pub fn repositories(pool: &PgPool) -> Repositories {
             pool.clone(),
         )),
         freights: Arc::new(freight_repository::PgFreightRepository::new(pool.clone())),
+        withholding_taxes: Arc::new(withholding_tax_repository::PgWithholdingTaxRepository::new(
+            pool.clone(),
+        )),
+        monthly_withholdings: Arc::new(
+            monthly_withholding_repository::PgMonthlyWithholdingRepository::new(pool.clone()),
+        ),
+        purchase_withholdings: Arc::new(
+            purchase_withholding_repository::PgPurchaseWithholdingRepository::new(pool.clone()),
+        ),
         unit_of_work: Arc::new(unit_of_work::PgUnitOfWork::new(pool.clone())),
     }
 }

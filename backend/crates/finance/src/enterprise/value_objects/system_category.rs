@@ -6,6 +6,7 @@ pub enum SystemCategory {
     GrainSale,
     Freight,
     DryingCleaningFee,
+    WithheldTax,
 }
 
 text_enum!(SystemCategory, "system_key", "Categoria do sistema inválida.", {
@@ -13,14 +14,16 @@ text_enum!(SystemCategory, "system_key", "Categoria do sistema inválida.", {
     GrainSale => "grain_sale",
     Freight => "freight",
     DryingCleaningFee => "drying_cleaning_fee",
+    WithheldTax => "withheld_tax",
 });
 
 impl SystemCategory {
-    pub const EVERY: [SystemCategory; 4] = [
+    pub const EVERY: [SystemCategory; 5] = [
         SystemCategory::GrainPurchase,
         SystemCategory::GrainSale,
         SystemCategory::Freight,
         SystemCategory::DryingCleaningFee,
+        SystemCategory::WithheldTax,
     ];
 
     pub fn name(&self) -> &'static str {
@@ -29,12 +32,15 @@ impl SystemCategory {
             SystemCategory::GrainSale => "Venda de grão",
             SystemCategory::Freight => "Frete",
             SystemCategory::DryingCleaningFee => "Taxa de secagem e limpeza",
+            SystemCategory::WithheldTax => "Impostos retidos",
         }
     }
 
     pub fn kind(&self) -> CategoryKind {
         match self {
-            SystemCategory::GrainPurchase | SystemCategory::Freight => CategoryKind::Expense,
+            SystemCategory::GrainPurchase
+            | SystemCategory::Freight
+            | SystemCategory::WithheldTax => CategoryKind::Expense,
             SystemCategory::GrainSale | SystemCategory::DryingCleaningFee => CategoryKind::Income,
         }
     }
@@ -70,6 +76,7 @@ mod tests {
                 ("Venda de grão", CategoryKind::Income),
                 ("Frete", CategoryKind::Expense),
                 ("Taxa de secagem e limpeza", CategoryKind::Income),
+                ("Impostos retidos", CategoryKind::Expense),
             ]
         );
     }

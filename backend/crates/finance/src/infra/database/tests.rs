@@ -1455,6 +1455,9 @@ mod purge_and_defaults {
     use super::*;
     use crate::application::repositories::traits::board_price_repository::BoardPriceFilter;
     use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
+    use crate::application::repositories::traits::unit_of_work::{
+        MonthPayable, MonthlyWithholdingChange,
+    };
     use crate::application::usecases::commercial::{
         fixation_title, purchase_title, sale_title, withdrawal_title,
     };
@@ -1470,20 +1473,28 @@ mod purge_and_defaults {
     use crate::enterprise::entities::input_purchase::{
         InputPurchase, InputPurchaseDraft, InputPurchaseItem,
     };
+    use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
+    use crate::enterprise::entities::producer_withholding::ProducerWithholding;
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft, SpotPrice};
     use crate::enterprise::entities::sale::{Sale, SaleDraft};
     use crate::enterprise::entities::settings::Settings;
     use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
     use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
     use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
+    use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxDraft};
     use crate::enterprise::value_objects::cash_direction::CashDirection;
     use crate::enterprise::value_objects::freight_method::FreightMethod;
     use crate::enterprise::value_objects::freight_terms::FreightTerms;
     use crate::enterprise::value_objects::system_category::SystemCategory;
     use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+    use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 24] = [
+    const TABLES: [&str; 28] = [
+        "withholding_taxes",
+        "producer_withholdings",
+        "purchase_withholdings",
+        "monthly_withholdings",
         "accounts",
         "bank_accounts",
         "categories",
@@ -1832,6 +1843,46 @@ mod purge_and_defaults {
         changes.freights.push(Stored::New(freight));
         changes.titles.push(Stored::New(freight_payable));
 
+        let funrural = WithholdingTax::new(WithholdingTaxDraft {
+            company_id,
+            name: "Funrural",
+            rate: WithholdingRate::new(163).unwrap(),
+            withheld_by_default: true,
+            active: true,
+            payee_id: supplier,
+            due_day: 20,
+        })
+        .unwrap();
+        let mut withheld = Purchase::new(PurchaseDraft {
+            company_id,
+            producer_id: producer,
+            product_id: soybean,
+            quantity: sacks(500),
+            purchased_on: date("2026-03-10"),
+            harvest_id: None,
+        })
+        .unwrap();
+        withheld.withhold(std::slice::from_ref(&funrural)).unwrap();
+        withheld
+            .price_at_spot(SpotPrice::new(lousa.id(), 6_000, 0).unwrap())
+            .unwrap();
+        changes.producer_withholdings.push(ProducerWithholding::new(
+            company_id,
+            buyer,
+            funrural.id(),
+            false,
+        ));
+        changes.monthly_withholdings.push(MonthlyWithholdingChange {
+            month: MonthlyWithholding::new(&funrural, withheld.purchased_on()),
+            delta: 48_900,
+            payable: Some(MonthPayable {
+                description: "Funrural retido em 03/2026".to_string(),
+                category_id: category(SystemCategory::WithheldTax),
+            }),
+        });
+        changes.withholding_taxes.push(Stored::New(funrural));
+        changes.purchases.push(Stored::New(withheld));
+
         pg.save(changes).await;
     }
 
@@ -1914,14 +1965,14 @@ mod purge_and_defaults {
         );
 
         assert!(one.is_ok() && two.is_ok());
-        assert_eq!(rows(&pool, "categories").await, 11);
+        assert_eq!(rows(&pool, "categories").await, 12);
         let system: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM finance.categories WHERE system_key IS NOT NULL",
         )
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(system, 4);
+        assert_eq!(system, 5);
     }
 
     #[sqlx::test(migrations = false)]
@@ -2771,5 +2822,853 @@ mod lists {
                 .unwrap()
                 .total
         );
+    }
+}
+
+mod withholdings {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::application::repositories::traits::purchase_withholding_repository::PurchaseWithholdingFilter;
+    use crate::application::repositories::traits::withholding_tax_repository::WithholdingTaxFilter;
+    use crate::application::usecases::category::list::{
+        ListCategoriesRequest, ListCategoriesUseCase,
+    };
+    use crate::application::usecases::fixtures::{inbox, moment};
+    use crate::application::usecases::purchase::SpotPriceInput;
+    use crate::application::usecases::purchase::register::{
+        RegisterPurchaseRequest, RegisterPurchaseUseCase,
+    };
+    use crate::application::usecases::purchase::reject::{
+        RejectPurchaseRequest, RejectPurchaseUseCase,
+    };
+    use crate::application::usecases::purchase::update::{
+        UpdatePurchaseRequest, UpdatePurchaseUseCase,
+    };
+    use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
+    use crate::enterprise::entities::producer_withholding::ProducerWithholding;
+    use crate::enterprise::entities::purchase::Purchase;
+    use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxDraft};
+    use crate::enterprise::value_objects::category_kind::CategoryKind;
+    use crate::enterprise::value_objects::installment_status::InstallmentStatus;
+    use crate::enterprise::value_objects::system_category::SystemCategory;
+    use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
+    use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
+
+    const WITHHOLDINGS_VERSION: i64 = 20261017111229;
+
+    fn tax(pg: &Pg, name: &str, rate: i32, active: bool) -> WithholdingTax {
+        WithholdingTax::new(WithholdingTaxDraft {
+            company_id: pg.company_id(),
+            name,
+            rate: WithholdingRate::new(rate).unwrap(),
+            withheld_by_default: true,
+            active,
+            payee_id: pg.kit.government,
+            due_day: 20,
+        })
+        .unwrap()
+    }
+
+    async fn ready(pool: &PgPool) -> (Pg, WithholdingTax) {
+        let pg = Pg::new(pool).await;
+        pg.kit.stock.set(
+            pg.company_id(),
+            pg.kit.soybean.id,
+            Some(pg.kit.producer),
+            Some(pg.kit.harvest.id),
+            sacks(100_000),
+        );
+        pg.categories().await;
+        let funrural = tax(&pg, "Funrural", 163, true);
+        let mut changes = pg.audited(funrural.id());
+        changes.board_prices.push(
+            BoardPrice::restore(BoardPriceRecord {
+                id: Uuid::now_v7(),
+                company_id: pg.company_id(),
+                product_id: pg.kit.soybean.id,
+                effective_at: moment("2026-01-01T11:00:00Z"),
+                price_per_sack: 6_000,
+                created_at: Utc::now(),
+            })
+            .unwrap(),
+        );
+        changes
+            .withholding_taxes
+            .push(Stored::New(funrural.clone()));
+        pg.save(changes).await;
+        (pg, funrural)
+    }
+
+    fn purchase_request(pg: &Pg, purchased_on: &str, priced: bool) -> RegisterPurchaseRequest {
+        RegisterPurchaseRequest {
+            producer_id: pg.kit.producer,
+            product_id: pg.kit.soybean.id,
+            harvest_id: Some(pg.kit.harvest.id),
+            quantity: sacks(500),
+            purchased_on: date(purchased_on),
+            spot_price: priced.then_some(SpotPriceInput {
+                board_price_id: None,
+                premium: None,
+            }),
+            contract: None,
+            withholding_tax_ids: None,
+            installments: None,
+        }
+    }
+
+    async fn register(pg: &Pg, purchased_on: &str, priced: bool) -> Purchase {
+        RegisterPurchaseUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), purchase_request(pg, purchased_on, priced))
+            .await
+            .unwrap()
+            .data
+    }
+
+    async fn reject(pg: &Pg, purchase: &Purchase) -> Purchase {
+        RejectPurchaseUseCase::new(pg.repositories.clone())
+            .handle(
+                &pg.kit.system(),
+                RejectPurchaseRequest {
+                    purchase_id: purchase.id(),
+                    code: "insufficient_stock".to_string(),
+                    inbox: inbox("finance.PurchaseRejected"),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+            .unwrap()
+    }
+
+    async fn month_payables(pg: &Pg) -> Vec<Title> {
+        let mut titles = pg
+            .repositories
+            .titles
+            .list(
+                pg.company_id(),
+                &TitleFilter {
+                    origin: Some(TitleOriginKind::MonthlyWithholding),
+                    ..TitleFilter::default()
+                },
+                date("2026-01-01"),
+                &PageRequest::new(None, Some(100)).unwrap(),
+            )
+            .await
+            .unwrap()
+            .items;
+        titles.sort_by_key(|title| title.installments()[0].due_on());
+        titles
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purchases_of_one_month_at_the_same_time_wait_for_each_other_and_both_grow_it(
+        pool: PgPool,
+    ) {
+        let (pg, _) = ready(&pool).await;
+        let months = [
+            "2026-01-10",
+            "2026-02-10",
+            "2026-03-10",
+            "2026-04-10",
+            "2026-05-10",
+            "2026-06-10",
+        ];
+
+        for purchased_on in months {
+            let usecase = RegisterPurchaseUseCase::new(pg.repositories.clone(), pg.ports());
+            let (first, second) = (pg.owner(), pg.owner());
+            let (one, two) = tokio::join!(
+                usecase.handle(&first, purchase_request(&pg, purchased_on, true)),
+                usecase.handle(&second, purchase_request(&pg, purchased_on, true)),
+            );
+            assert!(one.is_ok() && two.is_ok(), "{purchased_on}");
+        }
+
+        let payables = month_payables(&pg).await;
+        assert_eq!(payables.len(), months.len());
+        assert!(payables.iter().all(|title| title.amount() == 97_800));
+        assert_eq!(
+            pg.count(
+                "SELECT count(*) FROM finance.monthly_withholdings WHERE company_id = $1",
+                pg.company_id()
+            )
+            .await,
+            6
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_tax_removed_while_a_purchase_withholds_it_never_stays_on_the_purchase(pool: PgPool) {
+        use crate::application::usecases::withholding_tax::remove::{
+            RemoveWithholdingTaxRequest, RemoveWithholdingTaxUseCase,
+        };
+
+        let (pg, _) = ready(&pool).await;
+        for round in 0..ROUNDS {
+            let raced = tax(&pg, &format!("Taxa {round}"), 1, true);
+            let mut changes = pg.audited(raced.id());
+            changes.withholding_taxes.push(Stored::New(raced.clone()));
+            pg.save(changes).await;
+            let register = RegisterPurchaseUseCase::new(pg.repositories.clone(), pg.ports());
+            let remove = RemoveWithholdingTaxUseCase::new(pg.repositories.clone());
+            let (clerk, owner) = (pg.owner(), pg.owner());
+
+            let (registered, removed) = tokio::join!(
+                register.handle(&clerk, purchase_request(&pg, "2026-03-10", true)),
+                remove.handle(&owner, RemoveWithholdingTaxRequest { id: raced.id() }),
+            );
+
+            let (withheld, gone): (bool, bool) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM finance.purchase_withholdings WHERE tax_id = $1),
+                        (SELECT deleted_at IS NOT NULL FROM finance.withholding_taxes WHERE id = $1)",
+            )
+            .bind(raced.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert!(!(withheld && gone), "round {round}");
+            assert!(registered.is_ok() || removed.is_ok(), "round {round}");
+            for failed in [registered.err(), removed.err()].into_iter().flatten() {
+                assert!(
+                    matches!(
+                        failed,
+                        UseCaseError::Repository(RepositoryError::Conflict(_))
+                            | UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                                code: "withholding_tax_in_use",
+                                ..
+                            })
+                    ),
+                    "round {round}: {failed:?}"
+                );
+            }
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purchase_naming_a_tax_removed_meanwhile_writes_nothing(pool: PgPool) {
+        let (pg, funrural) = ready(&pool).await;
+        let mut purchase = Purchase::new(crate::enterprise::entities::purchase::PurchaseDraft {
+            company_id: pg.company_id(),
+            producer_id: pg.kit.producer,
+            product_id: pg.kit.soybean.id,
+            quantity: sacks(10),
+            purchased_on: date("2026-03-10"),
+            harvest_id: None,
+        })
+        .unwrap();
+        purchase.withhold(std::slice::from_ref(&funrural)).unwrap();
+        let mut removed = funrural.clone();
+        removed.remove();
+        let mut removal = pg.audited(removed.id());
+        removal.withholding_taxes.push(Stored::Changed(removed));
+        pg.save(removal).await;
+
+        let mut changes = pg.audited(purchase.id());
+        changes.purchases.push(Stored::New(purchase.clone()));
+
+        assert!(matches!(
+            pg.repositories.unit_of_work.commit(changes).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(
+            pg.repositories
+                .purchases
+                .find(pg.company_id(), purchase.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    fn pending_purchase_with(pg: &Pg, tax: &WithholdingTax) -> Purchase {
+        let mut purchase = Purchase::new(crate::enterprise::entities::purchase::PurchaseDraft {
+            company_id: pg.company_id(),
+            producer_id: pg.kit.producer,
+            product_id: pg.kit.soybean.id,
+            quantity: sacks(10),
+            purchased_on: date("2026-03-10"),
+            harvest_id: None,
+        })
+        .unwrap();
+        purchase.withhold(std::slice::from_ref(tax)).unwrap();
+        purchase
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purchase_waits_for_a_removal_in_flight_and_is_refused_once_it_commits(pool: PgPool) {
+        let (pg, funrural) = ready(&pool).await;
+        let purchase = pending_purchase_with(&pg, &funrural);
+        let mut changes = pg.audited(purchase.id());
+        changes.purchases.push(Stored::New(purchase.clone()));
+        let mut removal = pool.begin().await.unwrap();
+        sqlx::query("UPDATE finance.withholding_taxes SET deleted_at = now() WHERE id = $1")
+            .bind(funrural.id())
+            .execute(&mut *removal)
+            .await
+            .unwrap();
+        let attempt = pg.repositories.unit_of_work.commit(changes);
+        tokio::pin!(attempt);
+
+        let blocked = tokio::time::timeout(std::time::Duration::from_millis(500), &mut attempt)
+            .await
+            .is_err();
+        removal.commit().await.unwrap();
+
+        assert!(blocked);
+        assert!(matches!(attempt.await, Err(RepositoryError::Conflict(_))));
+        assert!(
+            pg.repositories
+                .purchases
+                .find(pg.company_id(), purchase.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removal_waits_for_a_purchase_in_flight_and_is_refused_once_it_commits(pool: PgPool) {
+        let (pg, funrural) = ready(&pool).await;
+        let purchase = pending_purchase_with(&pg, &funrural);
+        let mut changes = pg.audited(purchase.id());
+        changes.purchases.push(Stored::New(purchase.clone()));
+        pg.save(changes).await;
+        sqlx::query("DELETE FROM finance.purchase_withholdings WHERE purchase_id = $1")
+            .bind(purchase.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut in_flight = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM finance.withholding_taxes WHERE id = $1 FOR SHARE")
+            .bind(funrural.id())
+            .execute(&mut *in_flight)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.purchase_withholdings (purchase_id, tax_id, name, rate, amount, status)
+             VALUES ($1, $2, 'Funrural', 163, NULL, 'withheld')",
+        )
+        .bind(purchase.id())
+        .bind(funrural.id())
+        .execute(&mut *in_flight)
+        .await
+        .unwrap();
+        let mut removed = funrural.clone();
+        removed.remove();
+        let mut changes = pg.audited(removed.id());
+        changes.withholding_taxes.push(Stored::Changed(removed));
+        let attempt = pg.repositories.unit_of_work.commit(changes);
+        tokio::pin!(attempt);
+
+        let blocked = tokio::time::timeout(std::time::Duration::from_millis(500), &mut attempt)
+            .await
+            .is_err();
+        in_flight.commit().await.unwrap();
+
+        assert!(blocked);
+        assert!(matches!(attempt.await, Err(RepositoryError::Conflict(_))));
+        let gone: bool = sqlx::query_scalar(
+            "SELECT deleted_at IS NOT NULL FROM finance.withholding_taxes WHERE id = $1",
+        )
+        .bind(funrural.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(!gone);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purchase_is_read_back_with_its_withholdings(pool: PgPool) {
+        let (pg, funrural) = ready(&pool).await;
+        let pending = register(&pg, "2026-03-10", false).await;
+        let priced = register(&pg, "2026-03-11", true).await;
+
+        for purchase in [pending, priced] {
+            let stored = pg
+                .repositories
+                .purchases
+                .find(pg.company_id(), purchase.id())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(stored, purchase);
+            assert_eq!(stored.withholdings()[0].tax_id(), funrural.id());
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_withheld_list_shows_each_amount_with_its_month_payable_and_the_totals(
+        pool: PgPool,
+    ) {
+        let (pg, funrural) = ready(&pool).await;
+        let first = register(&pg, "2026-03-10", true).await;
+        let second = register(&pg, "2026-03-25", true).await;
+        register(&pg, "2026-03-12", false).await;
+        register(&pg, "2026-04-02", true).await;
+        let mut march = month_payables(&pg).await[0].clone();
+        march.settle(1, 97_800).unwrap();
+        let mut paid = pg.audited(march.id());
+        paid.titles.push(Stored::Changed(march.clone()));
+        pg.save(paid).await;
+        let reverted = reject(&pg, &second).await;
+        assert_eq!(
+            reverted.withholdings()[0].status(),
+            WithholdingStatus::Reverted
+        );
+        let in_march = |filter: PurchaseWithholdingFilter| PurchaseWithholdingFilter {
+            period: DatePeriod::new(Some(date("2026-03-01")), Some(date("2026-03-31"))).unwrap(),
+            ..filter
+        };
+        let repository = pg.repositories.purchase_withholdings.clone();
+        let company_id = pg.company_id();
+        let list = |filter| {
+            let repository = repository.clone();
+            async move { repository.list(company_id, &filter, &page()).await.unwrap() }
+        };
+
+        let all = list(in_march(PurchaseWithholdingFilter::default())).await;
+
+        type Row = (
+            Uuid,
+            i64,
+            WithholdingStatus,
+            Option<Uuid>,
+            Option<InstallmentStatus>,
+        );
+        let rows: Vec<Row> = all
+            .items
+            .iter()
+            .map(|entry| {
+                (
+                    entry.purchase_id,
+                    entry.amount,
+                    entry.status,
+                    entry.title_id,
+                    entry.title_status,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (
+                    second.id(),
+                    48_900,
+                    WithholdingStatus::Reverted,
+                    Some(march.id()),
+                    Some(InstallmentStatus::Settled)
+                ),
+                (
+                    first.id(),
+                    48_900,
+                    WithholdingStatus::Withheld,
+                    Some(march.id()),
+                    Some(InstallmentStatus::Settled)
+                ),
+            ]
+        );
+        assert_eq!(all.total, 2);
+        assert_eq!(all.items[1].gross_value, 3_000_000);
+        assert_eq!(all.items[1].tax_name, "Funrural");
+        assert_eq!(all.items[1].rate.hundredths(), 163);
+        assert_eq!(all.totals.len(), 1);
+        assert_eq!(
+            (
+                all.totals[0].tax_id,
+                all.totals[0].name.as_str(),
+                all.totals[0].amount,
+                all.totals[0].reverted
+            ),
+            (funrural.id(), "Funrural", 97_800, 48_900)
+        );
+        let only_reverted = list(in_march(PurchaseWithholdingFilter {
+            status: Some(WithholdingStatus::Reverted),
+            ..PurchaseWithholdingFilter::default()
+        }))
+        .await;
+        assert_eq!(only_reverted.items.len(), 1);
+        assert_eq!(only_reverted.totals[0].amount, 48_900);
+        let other_producer = list(in_march(PurchaseWithholdingFilter {
+            producer_id: Some(pg.kit.buyer),
+            ..PurchaseWithholdingFilter::default()
+        }))
+        .await;
+        assert!(other_producer.items.is_empty() && other_producer.totals.is_empty());
+        let other_tax = list(in_march(PurchaseWithholdingFilter {
+            tax_id: Some(Uuid::now_v7()),
+            ..PurchaseWithholdingFilter::default()
+        }))
+        .await;
+        assert_eq!(other_tax.total, 0);
+        let foreign = pg
+            .repositories
+            .purchase_withholdings
+            .list(
+                Uuid::now_v7(),
+                &in_march(PurchaseWithholdingFilter::default()),
+                &page(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(foreign.total, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_month_payable_emptied_without_payment_is_removed_and_comes_back_with_a_new_purchase(
+        pool: PgPool,
+    ) {
+        let (pg, _) = ready(&pool).await;
+        let first = register(&pg, "2026-03-10", true).await;
+        let second = register(&pg, "2026-03-25", true).await;
+
+        UpdatePurchaseUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(
+                &pg.owner(),
+                UpdatePurchaseRequest {
+                    id: second.id(),
+                    withholding_tax_ids: Some(vec![]),
+                    ..UpdatePurchaseRequest::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(month_payables(&pg).await[0].amount(), 48_900);
+        reject(&pg, &first).await;
+        assert!(month_payables(&pg).await.is_empty());
+        register(&pg, "2026-03-28", true).await;
+
+        let payables = month_payables(&pg).await;
+        assert_eq!(payables.len(), 1);
+        assert_eq!(payables[0].amount(), 48_900);
+        assert_eq!(payables[0].description(), "Funrural retido em 03/2026");
+        assert_eq!(
+            pg.count(
+                "SELECT count(*) FROM finance.monthly_withholdings WHERE company_id = $1",
+                pg.company_id()
+            )
+            .await,
+            1
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_tax_left_out_of_a_purchase_leaves_its_rows_and_can_then_be_removed(pool: PgPool) {
+        use crate::application::usecases::withholding_tax::remove::{
+            RemoveWithholdingTaxRequest, RemoveWithholdingTaxUseCase,
+        };
+
+        let (pg, funrural) = ready(&pool).await;
+        let senar = tax(&pg, "Senar", 20, true);
+        let mut changes = pg.audited(senar.id());
+        changes.withholding_taxes.push(Stored::New(senar.clone()));
+        pg.save(changes).await;
+        let purchase = RegisterPurchaseUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(
+                &pg.owner(),
+                RegisterPurchaseRequest {
+                    withholding_tax_ids: Some(vec![funrural.id(), senar.id()]),
+                    ..purchase_request(&pg, "2026-03-10", true)
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let rows = "SELECT count(*) FROM finance.purchase_withholdings WHERE purchase_id = $1";
+        assert_eq!(pg.count(rows, purchase.id()).await, 2);
+        let remove = |id: Uuid| {
+            let usecase = RemoveWithholdingTaxUseCase::new(pg.repositories.clone());
+            let owner = pg.owner();
+            async move {
+                usecase
+                    .handle(&owner, RemoveWithholdingTaxRequest { id })
+                    .await
+            }
+        };
+        assert!(matches!(
+            remove(senar.id()).await,
+            Err(shared_kernel::UseCaseError::Domain(
+                shared_kernel::DomainError::Rule {
+                    code: "withholding_tax_in_use",
+                    ..
+                }
+            ))
+        ));
+
+        let changed = UpdatePurchaseUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(
+                &pg.owner(),
+                UpdatePurchaseRequest {
+                    id: purchase.id(),
+                    withholding_tax_ids: Some(vec![funrural.id()]),
+                    ..UpdatePurchaseRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(pg.count(rows, purchase.id()).await, 1);
+        let stored = pg
+            .repositories
+            .purchases
+            .find(pg.company_id(), purchase.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.withholdings(), changed.withholdings());
+        assert_eq!(stored.withheld_value(), Some(48_900));
+        assert!(
+            !pg.repositories
+                .withholding_taxes
+                .in_use(pg.company_id(), senar.id())
+                .await
+                .unwrap()
+        );
+        remove(senar.id()).await.unwrap();
+        let payables = month_payables(&pg).await;
+        assert_eq!(payables.len(), 1);
+        assert_eq!(payables[0].amount(), 48_900);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_tax_registry_reads_and_guards_in_the_database(pool: PgPool) {
+        let (pg, funrural) = ready(&pool).await;
+        let inactive = tax(&pg, "Senar", 20, false);
+        let mut removed = tax(&pg, "Antigo", 100, true);
+        removed.remove();
+        let mut changes = pg.audited(inactive.id());
+        changes
+            .withholding_taxes
+            .push(Stored::New(inactive.clone()));
+        changes.withholding_taxes.push(Stored::New(removed.clone()));
+        changes.producer_withholdings.push(ProducerWithholding::new(
+            pg.company_id(),
+            pg.kit.producer,
+            inactive.id(),
+            true,
+        ));
+        pg.save(changes).await;
+        register(&pg, "2026-03-10", true).await;
+        let taxes = &pg.repositories.withholding_taxes;
+        let company_id = pg.company_id();
+
+        let names = |page: shared_kernel::Page<WithholdingTax>| {
+            page.items
+                .iter()
+                .map(|tax| tax.name().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(
+                taxes
+                    .list(company_id, &WithholdingTaxFilter::default(), &page())
+                    .await
+                    .unwrap()
+            ),
+            ["Funrural", "Senar"]
+        );
+        assert_eq!(
+            names(
+                taxes
+                    .list(
+                        company_id,
+                        &WithholdingTaxFilter {
+                            active: Some(false)
+                        },
+                        &page()
+                    )
+                    .await
+                    .unwrap()
+            ),
+            ["Senar"]
+        );
+        assert!(
+            taxes
+                .find(company_id, removed.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            taxes
+                .find_many(company_id, &[removed.id(), funrural.id()])
+                .await
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(taxes.name_taken(company_id, "Senar", None).await.unwrap());
+        assert!(!taxes.name_taken(company_id, "Antigo", None).await.unwrap());
+        assert!(
+            !taxes
+                .name_taken(company_id, "Senar", Some(inactive.id()))
+                .await
+                .unwrap()
+        );
+        assert!(taxes.in_use(company_id, funrural.id()).await.unwrap());
+        assert!(!taxes.in_use(company_id, inactive.id()).await.unwrap());
+        let settings: Vec<(String, Option<bool>)> = taxes
+            .of_producer(company_id, pg.kit.producer)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|producer_tax| (producer_tax.tax.name().to_string(), producer_tax.setting))
+            .collect();
+        assert_eq!(
+            settings,
+            [
+                ("Funrural".to_string(), None),
+                ("Senar".to_string(), Some(true))
+            ]
+        );
+
+        let mut gone = inactive.clone();
+        gone.remove();
+        let mut removal = pg.audited(gone.id());
+        removal.withholding_taxes.push(Stored::Changed(gone));
+        pg.save(removal).await;
+        let mut used = funrural.clone();
+        used.remove();
+        let mut refused = pg.audited(used.id());
+        refused.withholding_taxes.push(Stored::Changed(used));
+        assert!(matches!(
+            pg.repositories.unit_of_work.commit(refused).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert_eq!(
+            pg.count(
+                "SELECT count(*) FROM finance.producer_withholdings WHERE company_id = $1",
+                company_id
+            )
+            .await,
+            0
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_company_with_categories_gets_impostos_retidos_from_its_own_category_of_that_name(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let mut changes = pg.audited(pg.company_id());
+        for category in Category::defaults(pg.company_id())
+            .unwrap()
+            .into_iter()
+            .filter(|category| category.system_key() != Some(SystemCategory::WithheldTax))
+        {
+            changes.categories.push(Stored::New(category));
+        }
+        let own =
+            Category::new(pg.company_id(), "Impostos retidos", CategoryKind::Expense).unwrap();
+        changes.categories.push(Stored::New(own.clone()));
+        pg.save(changes).await;
+
+        ListCategoriesUseCase::new(pg.repositories.clone())
+            .handle(
+                &pg.owner(),
+                ListCategoriesRequest {
+                    page: None,
+                    per_page: None,
+                    kind: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        let system = pg
+            .repositories
+            .categories
+            .system(pg.company_id(), SystemCategory::WithheldTax)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(system.id(), own.id());
+        assert_eq!(system.name(), "Impostos retidos");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_purchases_before_the_release_have_no_withholdings_and_keep_their_payables(
+        pool: PgPool,
+    ) {
+        let mut outbox = sqlx::migrate!("../../app/migrations");
+        outbox.dangerous_set_table_name("outbox._sqlx_migrations");
+        outbox.create_schema("outbox");
+        outbox.run(&pool).await.unwrap();
+        sqlx::migrate!()
+            .run_to(WITHHOLDINGS_VERSION - 1, &pool)
+            .await
+            .unwrap();
+        let company_id = Uuid::now_v7();
+        let (purchase_id, category_id, title_id) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        for statement in [
+            "INSERT INTO finance.categories (id, company_id, name, kind, system_key, created_at)
+             VALUES ($2, $1, 'Compra de grão', 'expense', 'grain_purchase', now())",
+            "INSERT INTO finance.purchases
+               (id, company_id, producer_id, product_id, quantity, purchased_on, status, created_at)
+             VALUES ($3, $1, $1, $1, 30000000, '2026-03-10', 'priced', now())",
+            "INSERT INTO finance.purchase_items (purchase_id, line, quantity, price_per_sack, value)
+             VALUES ($3, 1, 30000000, 6000, 3000000)",
+            "INSERT INTO finance.titles
+               (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+                created_at)
+             VALUES ($4, $1, 'payable', $1, 'Compra de Soja em 10/03/2026', $2, 'purchase', $3,
+                     now())",
+            "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
+             VALUES ($4, 1, '2026-03-10', 3000000, 0)",
+        ] {
+            sqlx::query(statement)
+                .bind(company_id)
+                .bind(category_id)
+                .bind(purchase_id)
+                .bind(title_id)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+
+        crate::migrate(&pool).await.unwrap();
+
+        let repositories = pg_repositories(&pool);
+        let purchase = repositories
+            .purchases
+            .find(company_id, purchase_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(purchase.withholdings().is_empty());
+        assert_eq!(purchase.value(), Some(3_000_000));
+        assert_eq!(purchase.net_value(), Some(3_000_000));
+        let title = repositories
+            .titles
+            .find(company_id, title_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(title.amount(), 3_000_000);
+        assert_eq!(title.version(), 0);
+        let system_keys: Vec<String> =
+            sqlx::query_scalar("SELECT system_key FROM finance.categories WHERE company_id = $1")
+                .bind(company_id)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(system_keys, ["grain_purchase"]);
+        for statement in [
+            "INSERT INTO finance.categories (id, company_id, name, kind, system_key, created_at)
+             VALUES (gen_random_uuid(), $1, 'Impostos retidos', 'expense', 'withheld_tax', now())",
+            "INSERT INTO finance.titles
+               (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+                created_at)
+             VALUES (gen_random_uuid(), $1, 'payable', $1, 'Funrural retido em 03/2026', $2,
+                     'monthly_withholding', gen_random_uuid(), now())",
+        ] {
+            sqlx::query(statement)
+                .bind(company_id)
+                .bind(category_id)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
     }
 }

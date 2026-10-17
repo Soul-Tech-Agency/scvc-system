@@ -10,6 +10,8 @@ use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::input_purchase::InputPurchase;
+use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
+use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::settings::Settings;
@@ -17,6 +19,20 @@ use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
+use crate::enterprise::entities::withholding_tax::WithholdingTax;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MonthPayable {
+    pub description: String,
+    pub category_id: uuid::Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MonthlyWithholdingChange {
+    pub month: MonthlyWithholding,
+    pub delta: i64,
+    pub payable: Option<MonthPayable>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stored<T> {
@@ -25,7 +41,6 @@ pub enum Stored<T> {
 }
 
 impl<T> Stored<T> {
-    #[cfg(test)]
     pub fn entity(&self) -> &T {
         match self {
             Stored::New(entity) | Stored::Changed(entity) => entity,
@@ -62,6 +77,10 @@ pub struct Changes {
     pub withdrawals: Vec<Stored<Withdrawal>>,
     pub input_purchases: Vec<Stored<InputPurchase>>,
     pub freights: Vec<Stored<Freight>>,
+    pub withholding_taxes: Vec<Stored<WithholdingTax>>,
+    pub producer_withholdings: Vec<ProducerWithholding>,
+    pub cleared_producer_withholdings: Vec<ProducerWithholding>,
+    pub monthly_withholdings: Vec<MonthlyWithholdingChange>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
     pub inbox: Option<InboxEntry>,

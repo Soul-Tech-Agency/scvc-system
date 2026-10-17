@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::purchase_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::commercial::{title_of, undo_title};
-use crate::application::usecases::{Repositories, require_system};
+use crate::application::usecases::{Repositories, require_system, withholding};
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -60,6 +60,13 @@ impl RejectPurchaseUseCase {
         let kept = undo_title(title, &mut changes);
         let mut purchase = stored.clone();
         purchase.undo(kept, Some(&request.code));
+        let months = if kept {
+            Vec::new()
+        } else {
+            withholding::cancel(&self.repositories, actor, &mut purchase).await?
+        };
+        let mut personal = withholding::name_paths(&stored, "");
+        personal.extend(withholding::name_paths(&purchase, "/purchase"));
         changes.actions.push(
             ActionPerformed::new(actor, "finance.purchase.reject", "purchase", purchase.id())
                 .before(purchase_json(&stored))
@@ -67,9 +74,14 @@ impl RejectPurchaseUseCase {
                     "purchase": purchase_json(&purchase),
                     "title_id": title_id,
                     "title_kept": kept,
+                    "withholding_months": withholding::months_json(&months),
                 }))
-                .subject_ids([purchase.producer_id()]),
+                .personal_fields(personal)
+                .subject_ids(
+                    std::iter::once(purchase.producer_id()).chain(withholding::payees(&months)),
+                ),
         );
+        changes.monthly_withholdings = months;
         changes.purchases.push(Stored::Changed(purchase.clone()));
         let applied = self.repositories.unit_of_work.commit(changes).await?;
 
@@ -82,11 +94,14 @@ impl RejectPurchaseUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date, inbox, sacks};
+    use crate::application::usecases::fixtures::{
+        Kit, assert_typed_text_is_personal, date, inbox, sacks,
+    };
     use crate::enterprise::entities::purchase::PurchaseDraft;
     use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
     use crate::enterprise::value_objects::title_kind::TitleKind;
+    use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
     fn priced(kit: &Kit) -> (Purchase, Title) {
         let mut purchase = Purchase::new(PurchaseDraft {
@@ -210,6 +225,205 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("system"))
         ));
+    }
+
+    async fn withheld(kit: &Kit, purchased_on: &str) -> Purchase {
+        use crate::application::usecases::purchase::SpotPriceInput;
+        use crate::application::usecases::purchase::register::{
+            RegisterPurchaseRequest, RegisterPurchaseUseCase,
+        };
+
+        RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequest {
+                    producer_id: kit.producer,
+                    product_id: kit.soybean.id,
+                    harvest_id: Some(kit.harvest.id),
+                    quantity: sacks(500),
+                    purchased_on: date(purchased_on),
+                    spot_price: Some(SpotPriceInput {
+                        board_price_id: None,
+                        premium: None,
+                    }),
+                    contract: None,
+                    withholding_tax_ids: None,
+                    installments: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data
+    }
+
+    fn withholding_kit() -> Kit {
+        let kit = Kit::new();
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            Some(kit.producer),
+            Some(kit.harvest.id),
+            sacks(5_000),
+        );
+        kit.board_price(kit.soybean.id, "2026-01-01T11:00:00Z", 6_000);
+        kit.withholding_tax("Funrural", 163, true);
+        kit
+    }
+
+    async fn reject(kit: &Kit, purchase: &Purchase) -> Purchase {
+        RejectPurchaseUseCase::new(kit.repositories.clone())
+            .handle(&kit.system(), request(purchase.id(), "insufficient_stock"))
+            .await
+            .unwrap()
+            .data
+            .unwrap()
+    }
+
+    fn statuses(purchase: &Purchase) -> Vec<WithholdingStatus> {
+        purchase
+            .withholdings()
+            .iter()
+            .map(|withholding| withholding.status())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_canceled_purchase_cancels_its_withholdings_and_shrinks_its_month() {
+        let kit = withholding_kit();
+        let first = withheld(&kit, "2026-03-10").await;
+        let second = withheld(&kit, "2026-03-25").await;
+
+        let canceled = reject(&kit, &second).await;
+
+        assert_eq!(canceled.status(), CommercialStatus::Canceled);
+        assert_eq!(statuses(&canceled), [WithholdingStatus::Canceled]);
+        assert_eq!(kit.month_payables()[0].amount(), 48_900);
+        reject(&kit, &first).await;
+        assert!(kit.month_payables().is_empty());
+        let action = kit.store.actions().pop().unwrap();
+        assert_eq!(action.subject_ids, [kit.producer, kit.government]);
+        assert_typed_text_is_personal(&action, &["Funrural"]);
+    }
+
+    #[tokio::test]
+    async fn a_purchase_whose_month_was_paid_with_it_keeps_the_amount_there_as_reverted() {
+        let kit = withholding_kit();
+        withheld(&kit, "2026-03-10").await;
+        let second = withheld(&kit, "2026-03-25").await;
+        let mut month = kit.month_payables()[0].clone();
+        month.settle(1, 97_800).unwrap();
+        kit.store_title(&month);
+
+        let canceled = reject(&kit, &second).await;
+
+        assert_eq!(canceled.status(), CommercialStatus::Canceled);
+        assert_eq!(statuses(&canceled), [WithholdingStatus::Reverted]);
+        assert_eq!(kit.month_payables()[0].amount(), 97_800);
+        assert_eq!(kit.month_payables().len(), 1);
+    }
+
+    fn split(month: &Title, first: i64, second: i64) -> Title {
+        let mut month = month.clone();
+        month
+            .replace_installments(vec![
+                InstallmentDraft {
+                    due_on: date("2026-04-20"),
+                    amount: first,
+                },
+                InstallmentDraft {
+                    due_on: date("2026-05-20"),
+                    amount: second,
+                },
+            ])
+            .unwrap();
+        month
+    }
+
+    #[tokio::test]
+    async fn a_shrink_the_last_installment_of_a_split_month_cannot_take_reverts_the_withholding() {
+        let kit = withholding_kit();
+        withheld(&kit, "2026-03-10").await;
+        let second = withheld(&kit, "2026-03-25").await;
+        kit.store_title(&split(&kit.month_payables()[0], 48_900, 48_900));
+
+        let canceled = reject(&kit, &second).await;
+
+        assert_eq!(canceled.status(), CommercialStatus::Canceled);
+        assert_eq!(statuses(&canceled), [WithholdingStatus::Reverted]);
+        let month = &kit.month_payables()[0];
+        assert_eq!(month.amount(), 97_800);
+        assert_eq!(month.installments().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_shrink_the_last_installment_of_a_split_month_can_take_cancels_the_withholding() {
+        let kit = withholding_kit();
+        withheld(&kit, "2026-03-10").await;
+        withheld(&kit, "2026-03-12").await;
+        let third = withheld(&kit, "2026-03-25").await;
+        kit.store_title(&split(&kit.month_payables()[0], 48_900, 97_800));
+
+        let canceled = reject(&kit, &third).await;
+
+        assert_eq!(statuses(&canceled), [WithholdingStatus::Canceled]);
+        let month = &kit.month_payables()[0];
+        assert_eq!(month.amount(), 97_800);
+        let amounts: Vec<i64> = month
+            .installments()
+            .iter()
+            .map(|installment| installment.amount())
+            .collect();
+        assert_eq!(amounts, [48_900, 48_900]);
+    }
+
+    #[tokio::test]
+    async fn an_unpriced_purchase_that_is_canceled_cancels_its_withholdings_and_touches_no_month() {
+        use crate::application::usecases::purchase::register::{
+            RegisterPurchaseRequest, RegisterPurchaseUseCase,
+        };
+
+        let kit = withholding_kit();
+        withheld(&kit, "2026-03-10").await;
+        let unpriced = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequest {
+                    producer_id: kit.producer,
+                    product_id: kit.soybean.id,
+                    harvest_id: Some(kit.harvest.id),
+                    quantity: sacks(500),
+                    purchased_on: date("2026-03-11"),
+                    spot_price: None,
+                    contract: None,
+                    withholding_tax_ids: None,
+                    installments: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let canceled = reject(&kit, &unpriced).await;
+
+        assert_eq!(canceled.status(), CommercialStatus::Canceled);
+        assert_eq!(statuses(&canceled), [WithholdingStatus::Canceled]);
+        assert_eq!(canceled.withholdings()[0].amount(), None);
+        assert_eq!(kit.month_payables()[0].amount(), 48_900);
+    }
+
+    #[tokio::test]
+    async fn a_purchase_reverted_with_its_paid_payable_keeps_its_withholdings() {
+        let kit = withholding_kit();
+        let purchase = withheld(&kit, "2026-03-10").await;
+        let mut payable = kit.payable_of(purchase.id());
+        payable.settle(1, 1_000).unwrap();
+        kit.store_title(&payable);
+
+        let reverted = reject(&kit, &purchase).await;
+
+        assert_eq!(reverted.status(), CommercialStatus::Reverted);
+        assert_eq!(statuses(&reverted), [WithholdingStatus::Withheld]);
+        assert_eq!(kit.month_payables()[0].amount(), 48_900);
     }
 
     #[tokio::test]

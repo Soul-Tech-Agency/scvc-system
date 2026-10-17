@@ -76,6 +76,33 @@ impl CategoryRepository for FakeFinance {
             .cloned())
     }
 
+    async fn system_keys(&self, company_id: Uuid) -> Result<Vec<SystemCategory>, RepositoryError> {
+        Ok(self
+            .state()
+            .categories
+            .iter()
+            .filter(|category| category.company_id() == company_id)
+            .filter_map(Category::system_key)
+            .collect())
+    }
+
+    async fn by_name(
+        &self,
+        company_id: Uuid,
+        name: &str,
+    ) -> Result<Option<Category>, RepositoryError> {
+        Ok(self
+            .state()
+            .categories
+            .iter()
+            .find(|category| {
+                category.company_id() == company_id
+                    && !category.is_removed()
+                    && category.name() == name
+            })
+            .cloned())
+    }
+
     async fn list(
         &self,
         company_id: Uuid,

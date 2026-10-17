@@ -11,13 +11,17 @@ pub(crate) mod fixtures;
 pub mod freight;
 pub mod input_purchase;
 pub mod movement;
+pub mod producer_withholding;
 pub mod purchase;
+pub mod purchase_withholding;
 pub mod sale;
 pub mod settings;
 pub mod settlement;
 pub mod title;
 pub mod transaction;
 pub mod withdrawal;
+pub mod withholding;
+pub mod withholding_tax;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -40,14 +44,18 @@ use crate::application::repositories::traits::contract_repository::ContractRepos
 use crate::application::repositories::traits::fixation_repository::FixationRepository;
 use crate::application::repositories::traits::freight_repository::FreightRepository;
 use crate::application::repositories::traits::input_purchase_repository::InputPurchaseRepository;
+use crate::application::repositories::traits::monthly_withholding_repository::MonthlyWithholdingRepository;
 use crate::application::repositories::traits::purchase_repository::PurchaseRepository;
+use crate::application::repositories::traits::purchase_withholding_repository::PurchaseWithholdingRepository;
 use crate::application::repositories::traits::sale_repository::SaleRepository;
 use crate::application::repositories::traits::settings_repository::SettingsRepository;
 use crate::application::repositories::traits::settlement_repository::SettlementRepository;
 use crate::application::repositories::traits::title_repository::TitleRepository;
 use crate::application::repositories::traits::transaction_repository::TransactionRepository;
-use crate::application::repositories::traits::unit_of_work::UnitOfWork;
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::repositories::traits::withdrawal_repository::WithdrawalRepository;
+use crate::application::repositories::traits::withholding_tax_repository::WithholdingTaxRepository;
+use crate::application::usecases::category::category_json;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::contract::Contract;
@@ -73,6 +81,9 @@ pub struct Repositories {
     pub withdrawals: Arc<dyn WithdrawalRepository>,
     pub input_purchases: Arc<dyn InputPurchaseRepository>,
     pub freights: Arc<dyn FreightRepository>,
+    pub withholding_taxes: Arc<dyn WithholdingTaxRepository>,
+    pub monthly_withholdings: Arc<dyn MonthlyWithholdingRepository>,
+    pub purchase_withholdings: Arc<dyn PurchaseWithholdingRepository>,
     pub unit_of_work: Arc<dyn UnitOfWork>,
 }
 
@@ -212,6 +223,62 @@ pub async fn ensure_categories(
         .categories
         .ensure_defaults(actor.company_id(), &defaults, &action)
         .await?;
+    add_missing_system_categories(repositories, actor).await
+}
+
+async fn add_missing_system_categories(
+    repositories: &Repositories,
+    actor: &Actor,
+) -> Result<(), UseCaseError> {
+    let present = repositories
+        .categories
+        .system_keys(actor.company_id())
+        .await?;
+    let mut changes = Changes::default();
+    for key in SystemCategory::EVERY {
+        if present.contains(&key) {
+            continue;
+        }
+        let existing = repositories
+            .categories
+            .by_name(actor.company_id(), key.name())
+            .await?;
+        let (change, action) = match existing {
+            Some(stored) if stored.can_become(key) => {
+                let mut category = stored.clone();
+                category.become_system(key);
+                let action = ActionPerformed::new(
+                    actor,
+                    "finance.category.register_system",
+                    "category",
+                    category.id(),
+                )
+                .before(category_json(&stored))
+                .after(category_json(&category))
+                .personal_fields(["/name"]);
+                (Stored::Changed(category), action)
+            }
+            existing => {
+                let category = match existing {
+                    Some(_) => Category::system_beside(actor.company_id(), key),
+                    None => Category::system(actor.company_id(), key),
+                };
+                let action = ActionPerformed::new(
+                    actor,
+                    "finance.category.register_system",
+                    "category",
+                    category.id(),
+                )
+                .after(category_json(&category));
+                (Stored::New(category), action)
+            }
+        };
+        changes.categories.push(change);
+        changes.actions.push(action);
+    }
+    if !changes.categories.is_empty() {
+        repositories.unit_of_work.commit(changes).await?;
+    }
     Ok(())
 }
 

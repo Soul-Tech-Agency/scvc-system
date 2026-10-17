@@ -38,6 +38,14 @@ pub trait CategoryRepository: Send + Sync {
         key: SystemCategory,
     ) -> Result<Option<Category>, RepositoryError>;
 
+    async fn system_keys(&self, company_id: Uuid) -> Result<Vec<SystemCategory>, RepositoryError>;
+
+    async fn by_name(
+        &self,
+        company_id: Uuid,
+        name: &str,
+    ) -> Result<Option<Category>, RepositoryError>;
+
     async fn list(
         &self,
         company_id: Uuid,

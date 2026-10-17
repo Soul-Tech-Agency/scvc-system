@@ -14,7 +14,7 @@ use crate::application::usecases::purchase::purchase_json;
 use crate::application::usecases::sale::sale_json;
 use crate::application::usecases::withdrawal::withdrawal_json;
 use crate::application::usecases::{
-    Ports, Repositories, product_name, require_system, system_category,
+    Ports, Repositories, product_name, require_system, system_category, withholding,
 };
 use crate::enterprise::entities::sale::{Sale, SaleDraft};
 use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
@@ -152,6 +152,7 @@ impl ApplyMovementUseCase {
             ActionPerformed::new(actor, ACTION_PURCHASE, "purchase", purchase.id())
                 .before(purchase_json(&stored))
                 .after(purchase_json(&purchase))
+                .personal_fields(withholding::name_paths(&purchase, ""))
                 .subject_ids([purchase.producer_id()]),
         );
         changes.purchases.push(Stored::Changed(purchase));
@@ -348,15 +349,27 @@ impl ApplyMovementUseCase {
             let kept = undo_title(title, changes);
             let mut purchase = stored.clone();
             purchase.undo(kept, None);
+            let months = if kept {
+                Vec::new()
+            } else {
+                withholding::cancel(&self.repositories, actor, &mut purchase).await?
+            };
+            let mut personal = withholding::name_paths(&stored, "");
+            personal.extend(withholding::name_paths(&purchase, "/purchase"));
             changes.actions.push(
                 ActionPerformed::new(actor, ACTION_PURCHASE, "purchase", purchase.id())
                     .before(purchase_json(&stored))
                     .after(json!({
                         "purchase": purchase_json(&purchase),
                         "title_kept": kept,
+                        "withholding_months": withholding::months_json(&months),
                     }))
-                    .subject_ids([purchase.producer_id()]),
+                    .personal_fields(personal)
+                    .subject_ids(
+                        std::iter::once(purchase.producer_id()).chain(withholding::payees(&months)),
+                    ),
             );
+            changes.monthly_withholdings.extend(months);
             changes.purchases.push(Stored::Changed(purchase));
             return Ok(MovementOutcome::PurchaseUndone(purchase_id));
         }
@@ -752,6 +765,225 @@ mod tests {
             CommercialStatus::Reverted
         );
         assert_eq!(kit.store.live_titles(), [payable]);
+    }
+
+    #[tokio::test]
+    async fn reversing_a_purchase_cancels_its_withholdings_and_takes_them_off_its_month() {
+        use crate::application::usecases::purchase::SpotPriceInput;
+        use crate::application::usecases::purchase::register::{
+            RegisterPurchaseRequest, RegisterPurchaseUseCase,
+        };
+        use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
+
+        let kit = Kit::new();
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            Some(kit.producer),
+            Some(kit.harvest.id),
+            sacks(500),
+        );
+        kit.board_price(kit.soybean.id, "2026-03-01T11:00:00Z", 6_000);
+        kit.withholding_tax("Funrural", 163, true);
+        let purchase = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequest {
+                    producer_id: kit.producer,
+                    product_id: kit.soybean.id,
+                    harvest_id: Some(kit.harvest.id),
+                    quantity: sacks(500),
+                    purchased_on: date("2026-03-10"),
+                    spot_price: Some(SpotPriceInput {
+                        board_price_id: None,
+                        premium: None,
+                    }),
+                    contract: None,
+                    withholding_tax_ids: None,
+                    installments: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(kit.month_payables()[0].amount(), 48_900);
+        let transfer = MovementRegistered {
+            purchase_id: Some(purchase.id()),
+            ..movement(
+                &kit,
+                MovementKind::Transfer,
+                Some(TransferPurpose::Purchase),
+                vec![
+                    change(&kit, Some(kit.producer), -sacks(500)),
+                    change(&kit, None, sacks(500)),
+                ],
+            )
+        };
+
+        apply(&kit, reversal_of(&transfer)).await.unwrap();
+
+        let stored = kit.store.state().purchases[0].clone();
+        assert_eq!(stored.status(), CommercialStatus::Canceled);
+        assert_eq!(
+            stored.withholdings()[0].status(),
+            WithholdingStatus::Canceled
+        );
+        assert!(kit.store.live_titles().is_empty());
+        let action = kit.store.actions().pop().unwrap();
+        assert_eq!(action.subject_ids, [kit.producer, kit.government]);
+        assert_eq!(
+            action.personal_fields,
+            ["/withholdings/0/name", "/purchase/withholdings/0/name"]
+        );
+    }
+
+    fn withholding_kit() -> Kit {
+        let kit = Kit::new();
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            Some(kit.producer),
+            Some(kit.harvest.id),
+            sacks(1_000),
+        );
+        kit.board_price(kit.soybean.id, "2026-03-01T11:00:00Z", 6_000);
+        kit.withholding_tax("Funrural", 163, true);
+        kit
+    }
+
+    async fn withheld_purchase(kit: &Kit, purchased_on: &str) -> Purchase {
+        use crate::application::usecases::purchase::SpotPriceInput;
+        use crate::application::usecases::purchase::register::{
+            RegisterPurchaseRequest, RegisterPurchaseUseCase,
+        };
+
+        RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequest {
+                    producer_id: kit.producer,
+                    product_id: kit.soybean.id,
+                    harvest_id: Some(kit.harvest.id),
+                    quantity: sacks(500),
+                    purchased_on: date(purchased_on),
+                    spot_price: Some(SpotPriceInput {
+                        board_price_id: None,
+                        premium: None,
+                    }),
+                    contract: None,
+                    withholding_tax_ids: None,
+                    installments: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data
+    }
+
+    fn purchase_transfer(kit: &Kit, purchase: &Purchase) -> MovementRegistered {
+        MovementRegistered {
+            purchase_id: Some(purchase.id()),
+            ..movement(
+                kit,
+                MovementKind::Transfer,
+                Some(TransferPurpose::Purchase),
+                vec![
+                    change(kit, Some(kit.producer), -sacks(500)),
+                    change(kit, None, sacks(500)),
+                ],
+            )
+        }
+    }
+
+    #[tokio::test]
+    async fn reversing_a_purchase_whose_payable_has_a_settlement_keeps_its_withholdings_in_the_month()
+     {
+        use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
+
+        let kit = withholding_kit();
+        let purchase = withheld_purchase(&kit, "2026-03-10").await;
+        let mut payable = kit.payable_of(purchase.id());
+        payable.settle(1, 1_000).unwrap();
+        kit.store_title(&payable);
+
+        apply(&kit, reversal_of(&purchase_transfer(&kit, &purchase)))
+            .await
+            .unwrap();
+
+        let stored = kit.store.state().purchases[0].clone();
+        assert_eq!(stored.status(), CommercialStatus::Reverted);
+        assert_eq!(
+            stored.withholdings()[0].status(),
+            WithholdingStatus::Withheld
+        );
+        assert_eq!(stored.withholdings()[0].amount(), Some(48_900));
+        assert_eq!(kit.month_payables()[0].amount(), 48_900);
+        assert_eq!(kit.payable_of(purchase.id()).amount(), 2_951_100);
+    }
+
+    #[tokio::test]
+    async fn recording_the_movement_on_a_withheld_purchase_marks_its_copied_tax_names_as_personal()
+    {
+        use crate::application::usecases::fixtures::assert_typed_text_is_personal;
+
+        let kit = withholding_kit();
+        let purchase = withheld_purchase(&kit, "2026-03-10").await;
+
+        apply(&kit, purchase_transfer(&kit, &purchase))
+            .await
+            .unwrap();
+
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == "finance.purchase.apply_movement")
+            .unwrap();
+        assert_eq!(action.subject_ids, [kit.producer]);
+        assert_typed_text_is_personal(&action, &["Funrural"]);
+        assert_eq!(kit.month_payables()[0].amount(), 48_900);
+    }
+
+    #[tokio::test]
+    async fn a_purchase_reversal_delivered_twice_takes_its_withholdings_off_its_month_once() {
+        let kit = withholding_kit();
+        withheld_purchase(&kit, "2026-03-10").await;
+        let second = withheld_purchase(&kit, "2026-03-25").await;
+        assert_eq!(kit.month_payables()[0].amount(), 97_800);
+        let reversal = reversal_of(&purchase_transfer(&kit, &second));
+        let entry = inbox(SUBSCRIBER);
+        let usecase = ApplyMovementUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let handle = |movement: MovementRegistered, inbox: InboxEntry| {
+            let usecase = &usecase;
+            let kit = &kit;
+            async move {
+                usecase
+                    .handle(&kit.system(), ApplyMovementRequest { movement, inbox })
+                    .await
+                    .unwrap()
+                    .data
+            }
+        };
+
+        assert!(matches!(
+            handle(reversal.clone(), entry).await,
+            MovementOutcome::PurchaseUndone(_)
+        ));
+        assert_eq!(
+            handle(reversal.clone(), entry).await,
+            MovementOutcome::Duplicate
+        );
+        handle(reversal, inbox(SUBSCRIBER)).await;
+
+        assert_eq!(kit.month_payables()[0].amount(), 48_900);
+        assert_eq!(
+            kit.store
+                .action_names()
+                .iter()
+                .filter(|name| name.as_str() == "finance.purchase.apply_movement")
+                .count(),
+            1
+        );
     }
 
     #[tokio::test]

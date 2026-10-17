@@ -1,0 +1,264 @@
+use std::collections::BTreeMap;
+
+use chrono::NaiveDate;
+use serde_json::json;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::commercial::title_of;
+use super::{Repositories, invalid, rule, system_category};
+use crate::application::repositories::traits::unit_of_work::{
+    MonthPayable, MonthlyWithholdingChange,
+};
+use crate::enterprise::entities::monthly_withholding::{MonthlyWithholding, describe};
+use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::withholding_tax::WithholdingTax;
+use crate::enterprise::value_objects::calendar::{first_of_month, format_month};
+use crate::enterprise::value_objects::system_category::SystemCategory;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
+
+pub async fn choose_taxes(
+    repositories: &Repositories,
+    company_id: Uuid,
+    producer_id: Uuid,
+    requested: Option<&[Uuid]>,
+) -> Result<Vec<WithholdingTax>, UseCaseError> {
+    let Some(ids) = requested else {
+        return Ok(repositories
+            .withholding_taxes
+            .of_producer(company_id, producer_id)
+            .await?
+            .into_iter()
+            .filter(|producer_tax| producer_tax.tax.withheld_for(producer_tax.setting))
+            .map(|producer_tax| producer_tax.tax)
+            .collect());
+    };
+    let mut unique = ids.to_vec();
+    unique.sort();
+    unique.dedup();
+    if unique.len() != ids.len() {
+        return Err(invalid(
+            "withholding_tax_ids",
+            "Um imposto foi informado mais de uma vez.",
+        ));
+    }
+    if unique.is_empty() {
+        return Ok(Vec::new());
+    }
+    let taxes = repositories
+        .withholding_taxes
+        .find_many(company_id, &unique)
+        .await?;
+    if taxes.len() != unique.len() {
+        return Err(UseCaseError::NotFound("withholding_tax"));
+    }
+    Ok(taxes)
+}
+
+fn counted(purchase: &Purchase) -> BTreeMap<Uuid, i64> {
+    purchase
+        .withholdings()
+        .iter()
+        .filter(|withholding| withholding.status() == WithholdingStatus::Withheld)
+        .filter_map(|withholding| Some((withholding.tax_id(), withholding.amount()?)))
+        .collect()
+}
+
+pub fn added(purchase: &Purchase) -> Vec<(Uuid, i64)> {
+    counted(purchase).into_iter().collect()
+}
+
+async fn month_payable(
+    repositories: &Repositories,
+    company_id: Uuid,
+    tax_id: Uuid,
+    purchased_on: NaiveDate,
+) -> Result<Option<Title>, UseCaseError> {
+    let Some(month) = repositories
+        .monthly_withholdings
+        .find(company_id, tax_id, first_of_month(purchased_on))
+        .await?
+    else {
+        return Ok(None);
+    };
+    title_of(
+        repositories,
+        company_id,
+        TitleOrigin::MonthlyWithholding(month.id()),
+    )
+    .await
+}
+
+async fn can_take_off(
+    repositories: &Repositories,
+    company_id: Uuid,
+    tax_id: Uuid,
+    purchased_on: NaiveDate,
+    amount: i64,
+) -> Result<bool, UseCaseError> {
+    Ok(
+        month_payable(repositories, company_id, tax_id, purchased_on)
+            .await?
+            .is_some_and(|title| title.can_adjust(-amount)),
+    )
+}
+
+pub async fn changed(
+    repositories: &Repositories,
+    before: &Purchase,
+    after: &Purchase,
+) -> Result<Vec<(Uuid, i64)>, UseCaseError> {
+    let old = counted(before);
+    let new = counted(after);
+    let mut deltas: BTreeMap<Uuid, i64> = BTreeMap::new();
+    for (tax_id, amount) in &new {
+        *deltas.entry(*tax_id).or_default() += amount;
+    }
+    for (tax_id, amount) in &old {
+        *deltas.entry(*tax_id).or_default() -= amount;
+    }
+    for (tax_id, delta) in &deltas {
+        if *delta >= 0
+            || can_take_off(
+                repositories,
+                after.company_id(),
+                *tax_id,
+                after.purchased_on(),
+                -delta,
+            )
+            .await?
+        {
+            continue;
+        }
+        let name = before
+            .withholdings()
+            .iter()
+            .find(|withholding| withholding.tax_id() == *tax_id)
+            .map_or("imposto", |withholding| withholding.name());
+        return Err(rule(
+            "withholding_month_settled",
+            &format!(
+                "O {name} de {} já foi pago ao governo com esta retenção. Acerte com o contador antes de mudar os impostos desta compra.",
+                format_month(after.purchased_on())
+            ),
+        ));
+    }
+    Ok(deltas
+        .into_iter()
+        .filter(|(_, delta)| *delta != 0)
+        .collect())
+}
+
+pub async fn cancel(
+    repositories: &Repositories,
+    actor: &Actor,
+    purchase: &mut Purchase,
+) -> Result<Vec<MonthlyWithholdingChange>, UseCaseError> {
+    let mut reverted = Vec::new();
+    let mut deltas = Vec::new();
+    for (tax_id, amount) in counted(purchase) {
+        if amount <= 0 {
+            continue;
+        }
+        if can_take_off(
+            repositories,
+            purchase.company_id(),
+            tax_id,
+            purchase.purchased_on(),
+            amount,
+        )
+        .await?
+        {
+            deltas.push((tax_id, -amount));
+        } else {
+            reverted.push(tax_id);
+        }
+    }
+    purchase.cancel_withholdings(&reverted);
+    month_changes(repositories, actor, purchase.purchased_on(), &deltas).await
+}
+
+pub async fn month_changes(
+    repositories: &Repositories,
+    actor: &Actor,
+    purchased_on: NaiveDate,
+    deltas: &[(Uuid, i64)],
+) -> Result<Vec<MonthlyWithholdingChange>, UseCaseError> {
+    let deltas: Vec<(Uuid, i64)> = deltas
+        .iter()
+        .copied()
+        .filter(|(_, delta)| *delta != 0)
+        .collect();
+    if deltas.is_empty() {
+        return Ok(Vec::new());
+    }
+    let company_id = actor.company_id();
+    let ids: Vec<Uuid> = deltas.iter().map(|(tax_id, _)| *tax_id).collect();
+    let taxes = repositories
+        .withholding_taxes
+        .find_many(company_id, &ids)
+        .await?;
+    let category = if deltas.iter().any(|(_, delta)| *delta > 0) {
+        Some(system_category(repositories, actor, SystemCategory::WithheldTax).await?)
+    } else {
+        None
+    };
+    let month_date = first_of_month(purchased_on);
+    let mut changes = Vec::new();
+    for (tax_id, delta) in deltas {
+        let tax = taxes
+            .iter()
+            .find(|tax| tax.id() == tax_id)
+            .ok_or(UseCaseError::NotFound("withholding_tax"))?;
+        let month = repositories
+            .monthly_withholdings
+            .find(company_id, tax_id, month_date)
+            .await?
+            .unwrap_or_else(|| MonthlyWithholding::new(tax, purchased_on));
+        changes.push(MonthlyWithholdingChange {
+            month,
+            delta,
+            payable: category
+                .as_ref()
+                .filter(|_| delta > 0)
+                .map(|category| MonthPayable {
+                    description: describe(tax.name(), month_date),
+                    category_id: category.id(),
+                }),
+        });
+    }
+    Ok(changes)
+}
+
+pub fn months_json(changes: &[MonthlyWithholdingChange]) -> serde_json::Value {
+    json!(
+        changes
+            .iter()
+            .map(|change| json!({
+                "month_id": change.month.id(),
+                "tax_id": change.month.tax_id(),
+                "month": change.month.month(),
+                "payee_id": change.month.payee_id(),
+                "delta": change.delta,
+            }))
+            .collect::<Vec<_>>()
+    )
+}
+
+pub fn payees(changes: &[MonthlyWithholdingChange]) -> Vec<Uuid> {
+    let mut ids: Vec<Uuid> = changes
+        .iter()
+        .map(|change| change.month.payee_id())
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+pub fn name_paths(purchase: &Purchase, prefix: &str) -> Vec<String> {
+    (0..purchase.withholdings().len())
+        .map(|index| format!("{prefix}/withholdings/{index}/name"))
+        .collect()
+}

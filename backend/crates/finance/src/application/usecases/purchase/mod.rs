@@ -64,6 +64,17 @@ pub fn purchase_json(purchase: &Purchase) -> serde_json::Value {
             "board_price_id": item.board_price_id(),
             "value": item.value(),
         }],
+        "withholdings": purchase
+            .withholdings()
+            .iter()
+            .map(|withholding| json!({
+                "tax_id": withholding.tax_id(),
+                "name": withholding.name(),
+                "rate": withholding.rate().hundredths(),
+                "amount": withholding.amount(),
+                "status": withholding.status().as_str(),
+            }))
+            .collect::<Vec<_>>(),
         "status": purchase.status().as_str(),
         "stock_movement_id": purchase.stock_movement_id(),
         "rejection_code": purchase.rejection_code(),
