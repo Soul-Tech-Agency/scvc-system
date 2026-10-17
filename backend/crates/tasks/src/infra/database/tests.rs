@@ -1,0 +1,984 @@
+use chrono::{Datelike, Days, Months, NaiveDate, Utc};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Caller, PageRequest, RepositoryError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::area_repository::PgAreaRepository;
+use super::export::export_company_page;
+use super::observation_repository::PgObservationRepository;
+use super::sector_repository::PgSectorRepository;
+use super::task_repository::PgTaskRepository;
+use super::testing::{actions, migrate};
+use super::unit_of_work::PgUnitOfWork;
+use crate::application::repositories::traits::area_repository::AreaRepository;
+use crate::application::repositories::traits::observation_repository::{
+    ObservationFilter, ObservationRepository, RecordKind,
+};
+use crate::application::repositories::traits::sector_repository::{SectorFilter, SectorRepository};
+use crate::application::repositories::traits::task_repository::{TaskFilter, TaskRepository};
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+use crate::enterprise::entities::area::Area;
+use crate::enterprise::entities::observation::{NewObservation, Observation};
+use crate::enterprise::entities::sector::{NewSector, Sector};
+use crate::enterprise::entities::task::{NewTask, Task};
+use crate::enterprise::value_objects::brasilia::today;
+use crate::enterprise::value_objects::observation_situation::ObservationSituation;
+use crate::enterprise::value_objects::people::RESPONSIBLES;
+use crate::enterprise::value_objects::priority::Priority;
+use crate::enterprise::value_objects::record_of::RecordOf;
+use crate::enterprise::value_objects::task_origin::TaskOrigin;
+use crate::enterprise::value_objects::task_situation::TaskSituation;
+use crate::enterprise::value_objects::task_status::TaskStatus;
+use crate::enterprise::value_objects::text::TASK_TITLE;
+
+struct Db {
+    pool: PgPool,
+    company_id: Uuid,
+    areas: PgAreaRepository,
+    sectors: PgSectorRepository,
+    tasks: PgTaskRepository,
+    observations: PgObservationRepository,
+    unit_of_work: PgUnitOfWork,
+}
+
+fn day(offset: i64) -> NaiveDate {
+    if offset >= 0 {
+        today() + Days::new(offset.unsigned_abs())
+    } else {
+        today() - Days::new(offset.unsigned_abs())
+    }
+}
+
+fn page() -> PageRequest {
+    PageRequest::new(None, None).unwrap()
+}
+
+fn audit(entity_id: Uuid) -> ActionPerformed {
+    ActionPerformed::new(&Caller::system(None), "tasks.test", "test", entity_id)
+}
+
+impl Db {
+    async fn new(pool: &PgPool) -> Self {
+        migrate(pool).await;
+        Self {
+            pool: pool.clone(),
+            company_id: Uuid::now_v7(),
+            areas: PgAreaRepository::new(pool.clone()),
+            sectors: PgSectorRepository::new(pool.clone()),
+            tasks: PgTaskRepository::new(pool.clone()),
+            observations: PgObservationRepository::new(pool.clone()),
+            unit_of_work: PgUnitOfWork::new(pool.clone()),
+        }
+    }
+
+    fn other(&self) -> Self {
+        Self {
+            pool: self.pool.clone(),
+            company_id: Uuid::now_v7(),
+            areas: PgAreaRepository::new(self.pool.clone()),
+            sectors: PgSectorRepository::new(self.pool.clone()),
+            tasks: PgTaskRepository::new(self.pool.clone()),
+            observations: PgObservationRepository::new(self.pool.clone()),
+            unit_of_work: PgUnitOfWork::new(self.pool.clone()),
+        }
+    }
+
+    async fn commit(&self, changes: Changes) -> Result<(), RepositoryError> {
+        self.unit_of_work.commit(changes).await
+    }
+
+    async fn area(&self, name: &str) -> Area {
+        let area = Area::new(self.company_id, name).unwrap();
+        self.commit(Changes {
+            areas: vec![Stored::New(area.clone())],
+            ..Changes::default()
+        })
+        .await
+        .unwrap();
+        area
+    }
+
+    async fn sector(&self, area: &Area, name: &str, frequency: i32, caretakers: &[Uuid]) -> Sector {
+        let sector = Sector::new(NewSector {
+            company_id: self.company_id,
+            area_id: area.id(),
+            name,
+            caretaker_ids: caretakers,
+            what_to_look_at: Some("Telhado"),
+            frequency_days: Some(frequency),
+        })
+        .unwrap();
+        self.commit(Changes {
+            sectors: vec![Stored::New(sector.clone())],
+            ..Changes::default()
+        })
+        .await
+        .unwrap();
+        sector
+    }
+
+    async fn new_task(
+        &self,
+        area: &Area,
+        title: &str,
+        responsibles: &[Uuid],
+        deadline: Option<NaiveDate>,
+        priority: Priority,
+    ) -> Task {
+        Task::new(NewTask {
+            company_id: self.company_id,
+            number: self.tasks.next_number(self.company_id).await.unwrap(),
+            title: &TASK_TITLE,
+            title_text: title,
+            description: Some("Descrição"),
+            notes: None,
+            area_id: area.id(),
+            sector_id: None,
+            requester_id: Uuid::now_v7(),
+            responsibles: &RESPONSIBLES,
+            responsible_ids: responsibles,
+            priority,
+            deadline,
+            origin: TaskOrigin::Manual,
+        })
+        .unwrap()
+    }
+
+    async fn task(
+        &self,
+        area: &Area,
+        title: &str,
+        responsibles: &[Uuid],
+        deadline: Option<NaiveDate>,
+        priority: Priority,
+    ) -> Task {
+        let task = self
+            .new_task(area, title, responsibles, deadline, priority)
+            .await;
+        self.commit(Changes {
+            tasks: vec![Stored::New(task.clone())],
+            ..Changes::default()
+        })
+        .await
+        .unwrap();
+        task
+    }
+
+    async fn observe(
+        &self,
+        record_of: RecordOf,
+        sector: Option<&Sector>,
+        date: NaiveDate,
+        point: Option<&str>,
+        situation: ObservationSituation,
+    ) -> Observation {
+        let observation = Observation::new(
+            NewObservation {
+                company_id: self.company_id,
+                date: Some(date),
+                record_of,
+                sector_id: sector.map(Sector::id),
+                point,
+                text: "Goteira sobre os sacos",
+                situation,
+                author_id: Uuid::now_v7(),
+            },
+            today(),
+        )
+        .unwrap();
+        self.commit(Changes {
+            observations: vec![Stored::New(observation.clone())],
+            ..Changes::default()
+        })
+        .await
+        .unwrap();
+        observation
+    }
+
+    async fn list_tasks(&self, filter: TaskFilter) -> Vec<i64> {
+        self.tasks
+            .list(self.company_id, &filter, &page())
+            .await
+            .unwrap()
+            .items
+            .iter()
+            .map(Task::number)
+            .collect()
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn areas_round_trip_list_by_name_and_free_the_name_of_a_removed_one(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let silos = db.area("Silos e Armazenagem").await;
+    let balanca = db.area("balança e Recepção").await;
+    let mut old = db.area("Antiga").await;
+    old.remove(Utc::now());
+    db.commit(Changes {
+        areas: vec![Stored::Changed(old.clone())],
+        actions: vec![audit(old.id())],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    db.other().area("Outra").await;
+
+    let active = db.areas.list(db.company_id, false, &page()).await.unwrap();
+    let all = db.areas.list(db.company_id, true, &page()).await.unwrap();
+
+    assert_eq!(active.items, [balanca.clone(), silos.clone()]);
+    assert_eq!(active.total, 2);
+    assert_eq!(all.total, 3);
+    assert_eq!(
+        db.areas.find(db.company_id, silos.id()).await.unwrap(),
+        Some(silos.clone())
+    );
+    assert_eq!(
+        db.areas.find(Uuid::now_v7(), silos.id()).await.unwrap(),
+        None
+    );
+    assert!(
+        db.areas
+            .name_taken(db.company_id, "SILOS E ARMAZENAGEM", None)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !db.areas
+            .name_taken(db.company_id, "silos e armazenagem", Some(silos.id()))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !db.areas
+            .name_taken(db.company_id, "antiga", None)
+            .await
+            .unwrap()
+    );
+    db.area("Antiga").await;
+    assert_eq!(actions(&pool).await[0].action, "tasks.test");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_repeated_area_name_is_a_conflict_in_the_database(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    db.area("Geral").await;
+
+    let repeated = db
+        .commit(Changes {
+            areas: vec![Stored::New(Area::new(db.company_id, "GERAL").unwrap())],
+            ..Changes::default()
+        })
+        .await;
+
+    assert!(
+        matches!(repeated, Err(RepositoryError::Conflict(constraint)) if constraint == "areas_name_key")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn sectors_keep_their_caretakers_in_order_and_list_by_area_then_name(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let barracao = db.area("Barracão").await;
+    let animais = db.area("Animais").await;
+    let (joao, pedro) = (Uuid::now_v7(), Uuid::now_v7());
+    let oficina = db.sector(&barracao, "Oficina", 7, &[pedro, joao]).await;
+    let deposito = db.sector(&barracao, "Depósito", 7, &[]).await;
+    let galinheiro = db.sector(&animais, "Galinheiro", 1, &[joao]).await;
+    let mut changed = oficina.clone();
+    changed.set_caretakers(&[joao]).unwrap();
+    changed.set_what_to_look_at(None).unwrap();
+    db.commit(Changes {
+        sectors: vec![Stored::Changed(changed.clone())],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+
+    let all = db
+        .sectors
+        .list(db.company_id, &SectorFilter::default(), &page())
+        .await
+        .unwrap();
+    let searched = db
+        .sectors
+        .list(
+            db.company_id,
+            &SectorFilter {
+                area_id: Some(barracao.id()),
+                search: Some("ofi".to_string()),
+                include_removed: false,
+            },
+            &page(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(all.items, [galinheiro, deposito, changed.clone()]);
+    assert_eq!(searched.items, [changed]);
+    assert_eq!(
+        db.sectors
+            .find(db.company_id, oficina.id())
+            .await
+            .unwrap()
+            .unwrap()
+            .caretaker_ids(),
+        [joao]
+    );
+    assert!(
+        db.sectors
+            .has_active_in_area(db.company_id, barracao.id())
+            .await
+            .unwrap()
+    );
+    assert_eq!(db.sectors.active(db.company_id).await.unwrap().len(), 3);
+    assert!(
+        db.sectors
+            .name_taken(db.company_id, "OFICINA", None)
+            .await
+            .unwrap()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_area_with_active_sectors_is_not_removed_and_a_removed_area_takes_no_sector(
+    pool: PgPool,
+) {
+    let db = Db::new(&pool).await;
+    let barracao = db.area("Barracão").await;
+    db.sector(&barracao, "Oficina", 7, &[]).await;
+    let mut removed = barracao.clone();
+    removed.remove(Utc::now());
+
+    let in_use = db
+        .commit(Changes {
+            areas: vec![Stored::Changed(removed)],
+            ..Changes::default()
+        })
+        .await;
+    let mut empty = db.area("Geral").await;
+    empty.remove(Utc::now());
+    db.commit(Changes {
+        areas: vec![Stored::Changed(empty.clone())],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    let in_removed = db
+        .commit(Changes {
+            sectors: vec![Stored::New(
+                Sector::new(NewSector {
+                    company_id: db.company_id,
+                    area_id: empty.id(),
+                    name: "Pátio",
+                    caretaker_ids: &[],
+                    what_to_look_at: None,
+                    frequency_days: Some(1),
+                })
+                .unwrap(),
+            )],
+            ..Changes::default()
+        })
+        .await;
+
+    assert!(matches!(in_use, Err(RepositoryError::Conflict(_))));
+    assert!(matches!(in_removed, Err(RepositoryError::Conflict(_))));
+}
+
+#[sqlx::test(migrations = false)]
+async fn tasks_take_the_companys_next_number_and_a_stale_one_or_version_conflicts(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let joao = Uuid::now_v7();
+    let first = db
+        .task(&area, "Primeira", &[joao], None, Priority::High)
+        .await;
+    let stale = db
+        .new_task(&area, "Atrasada", &[joao], None, Priority::Low)
+        .await;
+    let second = db
+        .task(
+            &area,
+            "Segunda",
+            &[joao, Uuid::now_v7()],
+            None,
+            Priority::Low,
+        )
+        .await;
+    let elsewhere = db.other();
+    let other_area = elsewhere.area("Geral").await;
+    let others = elsewhere
+        .task(&other_area, "Outra", &[joao], None, Priority::Low)
+        .await;
+
+    let repeated = db
+        .commit(Changes {
+            tasks: vec![Stored::New(stale)],
+            ..Changes::default()
+        })
+        .await;
+    let mut done = first.clone();
+    done.change_status(TaskStatus::Done, None, None, today())
+        .unwrap();
+    db.commit(Changes {
+        tasks: vec![Stored::Changed(done.clone())],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    let outdated = db
+        .commit(Changes {
+            tasks: vec![Stored::Changed(done.clone())],
+            ..Changes::default()
+        })
+        .await;
+
+    assert_eq!(
+        (first.number(), second.number(), others.number()),
+        (1, 2, 1)
+    );
+    assert!(matches!(repeated, Err(RepositoryError::Conflict(_))));
+    assert!(matches!(outdated, Err(RepositoryError::Conflict(_))));
+    let stored = db
+        .tasks
+        .find(db.company_id, first.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.status(), TaskStatus::Done);
+    assert_eq!(stored.concluded_on(), Some(today()));
+    assert_eq!(stored.version(), 1);
+    assert_eq!(
+        db.tasks
+            .find(db.company_id, second.id())
+            .await
+            .unwrap()
+            .unwrap()
+            .responsible_ids(),
+        second.responsible_ids()
+    );
+    assert_eq!(db.tasks.next_number(db.company_id).await.unwrap(), 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_task_list_filters_by_every_criterion(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let geral = db.area("Geral").await;
+    let barracao = db.area("Barracão").await;
+    let (joao, pedro) = (Uuid::now_v7(), Uuid::now_v7());
+    db.task(
+        &geral,
+        "Trocar lâmpada da moega",
+        &[joao],
+        Some(day(1)),
+        Priority::High,
+    )
+    .await;
+    db.task(
+        &geral,
+        "Varrer o pátio",
+        &[pedro],
+        Some(day(0)),
+        Priority::Low,
+    )
+    .await;
+    let overdue = db
+        .task(
+            &barracao,
+            "Consertar portão",
+            &[joao, pedro],
+            Some(day(-2)),
+            Priority::Medium,
+        )
+        .await;
+    let mut canceled = db
+        .task(&barracao, "Pintar", &[joao], Some(day(-5)), Priority::Low)
+        .await;
+    canceled
+        .change_status(TaskStatus::Canceled, None, Some("Duplicada"), today())
+        .unwrap();
+    db.commit(Changes {
+        tasks: vec![Stored::Changed(canceled)],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    let filter = TaskFilter::on(today());
+
+    assert_eq!(db.list_tasks(filter.clone()).await, [4, 3, 2, 1]);
+    assert_eq!(
+        db.list_tasks(TaskFilter {
+            statuses: vec![TaskStatus::ToDo, TaskStatus::Canceled],
+            ..filter.clone()
+        })
+        .await,
+        [4, 3, 2, 1]
+    );
+    assert_eq!(
+        db.list_tasks(TaskFilter {
+            statuses: vec![TaskStatus::Canceled],
+            ..filter.clone()
+        })
+        .await,
+        [4]
+    );
+    for (situation, expected) in [
+        (TaskSituation::OnSchedule, vec![1]),
+        (TaskSituation::DueToday, vec![2]),
+        (TaskSituation::Overdue, vec![3]),
+    ] {
+        assert_eq!(
+            db.list_tasks(TaskFilter {
+                situation: Some(situation),
+                ..filter.clone()
+            })
+            .await,
+            expected
+        );
+    }
+    assert_eq!(
+        db.list_tasks(TaskFilter {
+            area_id: Some(barracao.id()),
+            responsible_id: Some(pedro),
+            ..filter.clone()
+        })
+        .await,
+        [3]
+    );
+    assert_eq!(
+        db.list_tasks(TaskFilter {
+            priority: Some(Priority::High),
+            ..filter.clone()
+        })
+        .await,
+        [1]
+    );
+    assert_eq!(
+        db.list_tasks(TaskFilter {
+            any_responsible_of: Some(vec![pedro]),
+            ..filter.clone()
+        })
+        .await,
+        [3, 2]
+    );
+    assert!(
+        db.list_tasks(TaskFilter {
+            any_responsible_of: Some(Vec::new()),
+            ..filter.clone()
+        })
+        .await
+        .is_empty()
+    );
+    assert_eq!(
+        db.list_tasks(TaskFilter {
+            search: Some("MOEGA".to_string()),
+            ..filter.clone()
+        })
+        .await,
+        [1]
+    );
+    assert_eq!(
+        db.list_tasks(TaskFilter {
+            search: Some("3".to_string()),
+            ..filter.clone()
+        })
+        .await,
+        [3]
+    );
+    assert_eq!(
+        db.list_tasks(TaskFilter {
+            created_from: Some(day(1)),
+            ..filter.clone()
+        })
+        .await,
+        Vec::<i64>::new()
+    );
+    assert_eq!(
+        db.list_tasks(TaskFilter {
+            created_from: Some(today()),
+            created_to: Some(today()),
+            requester_id: Some(overdue.requester_id()),
+            ..filter.clone()
+        })
+        .await,
+        [3]
+    );
+    assert!(db.other().list_tasks(filter).await.is_empty());
+    let mut responsibles = vec![joao, pedro];
+    responsibles.sort();
+    assert_eq!(
+        db.tasks.responsible_ids(db.company_id).await.unwrap(),
+        responsibles
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn mine_lists_his_open_tasks_overdue_first_then_due_today_on_schedule_and_without_deadline(
+    pool: PgPool,
+) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let joao = Uuid::now_v7();
+    db.task(&area, "Sem prazo", &[joao], None, Priority::High)
+        .await;
+    db.task(&area, "Depois", &[joao], Some(day(4)), Priority::High)
+        .await;
+    db.task(&area, "Hoje baixa", &[joao], Some(day(0)), Priority::Low)
+        .await;
+    db.task(&area, "Hoje alta", &[joao], Some(day(0)), Priority::High)
+        .await;
+    db.task(&area, "Atrasada 1", &[joao], Some(day(-1)), Priority::High)
+        .await;
+    db.task(&area, "Atrasada 3", &[joao], Some(day(-3)), Priority::Low)
+        .await;
+    db.task(
+        &area,
+        "De outro",
+        &[Uuid::now_v7()],
+        Some(day(-9)),
+        Priority::High,
+    )
+    .await;
+
+    let mine = db
+        .tasks
+        .list_mine(db.company_id, joao, &page())
+        .await
+        .unwrap();
+
+    let titles: Vec<&str> = mine.items.iter().map(Task::title).collect();
+    assert_eq!(
+        titles,
+        [
+            "Atrasada 3",
+            "Atrasada 1",
+            "Hoje alta",
+            "Hoje baixa",
+            "Depois",
+            "Sem prazo"
+        ]
+    );
+    assert_eq!(mine.total, 6);
+}
+
+#[sqlx::test(migrations = false)]
+async fn for_month_takes_open_tasks_and_those_created_or_concluded_in_it(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let joao = Uuid::now_v7();
+    db.task(&area, "Aberta", &[joao], None, Priority::Low).await;
+    let mut concluded = db
+        .task(&area, "Concluída", &[joao], None, Priority::Low)
+        .await;
+    concluded
+        .change_status(TaskStatus::Done, None, None, today())
+        .unwrap();
+    db.commit(Changes {
+        tasks: vec![Stored::Changed(concluded)],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    let first = today().with_day0(0).unwrap();
+    let next = first.checked_add_months(Months::new(1)).unwrap();
+    let long_ago = NaiveDate::from_ymd_opt(2020, 1, 1).unwrap();
+
+    let this_month = db
+        .tasks
+        .for_month(db.company_id, first, next)
+        .await
+        .unwrap();
+    let another = db
+        .tasks
+        .for_month(
+            db.company_id,
+            long_ago,
+            NaiveDate::from_ymd_opt(2020, 2, 1).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(this_month.len(), 2);
+    assert_eq!(another.len(), 1);
+    assert_eq!(another[0].title(), "Aberta");
+}
+
+#[sqlx::test(migrations = false)]
+async fn observations_are_listed_with_filters_by_day_and_by_last_visit(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let barracao = db.area("Barracão").await;
+    let geral = db.area("Geral").await;
+    let oficina = db.sector(&barracao, "Oficina", 7, &[]).await;
+    let task = db
+        .task(
+            &geral,
+            "Trocar lâmpada",
+            &[Uuid::now_v7()],
+            None,
+            Priority::Low,
+        )
+        .await;
+    let old = db
+        .observe(
+            RecordOf::Inspection,
+            Some(&oficina),
+            day(-3),
+            Some("telhado"),
+            ObservationSituation::Minor,
+        )
+        .await;
+    let recent = db
+        .observe(
+            RecordOf::Inspection,
+            Some(&oficina),
+            day(0),
+            None,
+            ObservationSituation::Severe,
+        )
+        .await;
+    let on_task = db
+        .observe(
+            RecordOf::Task(task.id()),
+            None,
+            day(0),
+            None,
+            ObservationSituation::Done,
+        )
+        .await;
+    let list = |filter: ObservationFilter| {
+        let observations = &db.observations;
+        let company_id = db.company_id;
+        async move {
+            observations
+                .list(company_id, &filter, &page())
+                .await
+                .unwrap()
+                .items
+                .iter()
+                .map(Observation::id)
+                .collect::<Vec<_>>()
+        }
+    };
+
+    assert_eq!(
+        list(ObservationFilter::default()).await,
+        [on_task.id(), recent.id(), old.id()]
+    );
+    assert_eq!(
+        list(ObservationFilter {
+            area_id: Some(geral.id()),
+            ..ObservationFilter::default()
+        })
+        .await,
+        [on_task.id()]
+    );
+    assert_eq!(
+        list(ObservationFilter {
+            area_id: Some(barracao.id()),
+            situations: vec![ObservationSituation::Minor, ObservationSituation::Ok],
+            ..ObservationFilter::default()
+        })
+        .await,
+        [old.id()]
+    );
+    assert_eq!(
+        list(ObservationFilter {
+            task_id: Some(task.id()),
+            ..ObservationFilter::default()
+        })
+        .await,
+        [on_task.id()]
+    );
+    assert_eq!(
+        list(ObservationFilter {
+            record_of: Some(RecordKind::Inspection),
+            from: Some(day(-1)),
+            sector_id: Some(oficina.id()),
+            author_id: Some(recent.author_id()),
+            ..ObservationFilter::default()
+        })
+        .await,
+        [recent.id()]
+    );
+    let stored = db
+        .observations
+        .find(db.company_id, old.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored, old);
+    assert_eq!(
+        db.observations.on_day(db.company_id, day(0)).await.unwrap(),
+        [recent, on_task]
+    );
+    let last = db
+        .observations
+        .last_observed(db.company_id, day(-1))
+        .await
+        .unwrap();
+    assert_eq!(last.get(&oficina.id()), Some(&day(-3)));
+    assert_eq!(last.len(), 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_observation_and_the_task_it_opens_are_saved_together_and_found_by_origin(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Silos e Armazenagem").await;
+    let silo = db.sector(&area, "Silo 2", 1, &[]).await;
+    let observation = Observation::new(
+        NewObservation {
+            company_id: db.company_id,
+            date: None,
+            record_of: RecordOf::Inspection,
+            sector_id: Some(silo.id()),
+            point: Some("escada"),
+            text: "Escada do silo 2 solta",
+            situation: ObservationSituation::Severe,
+            author_id: Uuid::now_v7(),
+        },
+        today(),
+    )
+    .unwrap();
+    let opened = Task::new(NewTask {
+        origin: TaskOrigin::Observation(observation.id()),
+        ..NewTask {
+            company_id: db.company_id,
+            number: 1,
+            title: &TASK_TITLE,
+            title_text: "Fixar a escada",
+            description: None,
+            notes: None,
+            area_id: area.id(),
+            sector_id: Some(silo.id()),
+            requester_id: observation.author_id(),
+            responsibles: &RESPONSIBLES,
+            responsible_ids: &[Uuid::now_v7()],
+            priority: Priority::High,
+            deadline: Some(day(1)),
+            origin: TaskOrigin::Manual,
+        }
+    })
+    .unwrap();
+    db.commit(Changes {
+        observations: vec![Stored::New(observation.clone())],
+        tasks: vec![Stored::New(opened.clone())],
+        actions: vec![audit(observation.id()), audit(opened.id())],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    let mut edited = observation.clone();
+    edited.set_text("Escada solta e torta").unwrap();
+    db.commit(Changes {
+        observations: vec![Stored::Changed(edited.clone())],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    let stale = db
+        .commit(Changes {
+            observations: vec![Stored::Changed(edited)],
+            ..Changes::default()
+        })
+        .await;
+
+    assert_eq!(
+        db.tasks
+            .opened_by(db.company_id, &[observation.id()])
+            .await
+            .unwrap(),
+        [opened]
+    );
+    assert_eq!(actions(&pool).await.len(), 2);
+    assert!(matches!(stale, Err(RepositoryError::Conflict(_))));
+    let stored = db
+        .observations
+        .find(db.company_id, observation.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.text(), "Escada solta e torta");
+    assert_eq!(stored.version(), 1);
+}
+
+fn text_of(entries: &[shared_kernel::export::ExportEntry], path: &str) -> String {
+    let entry = entries
+        .iter()
+        .find(|entry| entry.path() == path)
+        .unwrap_or_else(|| panic!("{path} missing"));
+    String::from_utf8(entry.bytes().to_vec()).unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_writes_areas_sectors_responsibles_tasks_and_observations(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let (joao, pedro) = (Uuid::now_v7(), Uuid::now_v7());
+    let area = db.area("Silos e Armazenagem").await;
+    let sector = db.sector(&area, "Silo 2", 7, &[pedro]).await;
+    let task = db
+        .task(
+            &area,
+            "=Trocar lâmpada",
+            &[joao, pedro],
+            Some(day(-2)),
+            Priority::High,
+        )
+        .await;
+    db.observe(
+        RecordOf::Inspection,
+        Some(&sector),
+        day(0),
+        Some("escada"),
+        ObservationSituation::Moderate,
+    )
+    .await;
+    db.observe(
+        RecordOf::Task(task.id()),
+        None,
+        day(0),
+        None,
+        ObservationSituation::Done,
+    )
+    .await;
+
+    let (entries, has_more) = export_company_page(&pool, db.company_id, 1).await.unwrap();
+    let (later, _) = export_company_page(&pool, db.company_id, 2).await.unwrap();
+    let (empty, _) = export_company_page(&pool, Uuid::now_v7(), 1).await.unwrap();
+
+    let paths: Vec<&str> = entries.iter().map(|entry| entry.path()).collect();
+    assert_eq!(
+        paths,
+        [
+            "tarefas/areas.csv",
+            "tarefas/setores.csv",
+            "tarefas/responsaveis.csv",
+            "tarefas/tarefas.csv",
+            "tarefas/observacoes.csv",
+        ]
+    );
+    assert!(!has_more);
+    assert!(later.is_empty());
+    assert!(empty.is_empty());
+    let responsibles = text_of(&entries, "tarefas/responsaveis.csv");
+    assert!(responsibles.contains(&format!("Setor;{};{pedro}", sector.id())));
+    assert!(responsibles.contains(&format!("Tarefa;{};{joao}", task.id())));
+    let tasks = text_of(&entries, "tarefas/tarefas.csv");
+    assert!(tasks.contains("'=Trocar lâmpada"));
+    assert!(tasks.contains(";Alta;"));
+    assert!(tasks.contains(";A fazer;"));
+    assert!(tasks.contains(";Atrasada;2;Manual;"));
+    let observations = text_of(&entries, "tarefas/observacoes.csv");
+    assert!(observations.contains(";Vistoria;;"));
+    assert!(observations.contains(";Silos e Armazenagem;Silo 2;escada;Média;"));
+    assert!(observations.contains(&format!(
+        ";Tarefa;{};;Silos e Armazenagem;;;Feito;",
+        task.id()
+    )));
+    let sectors = text_of(&entries, "tarefas/setores.csv");
+    assert!(sectors.contains(";Silos e Armazenagem;Silo 2;Telhado;7;"));
+    assert!(matches!(
+        export_company_page(&pool, db.company_id, 0).await,
+        Err(RepositoryError::Unexpected(_))
+    ));
+}

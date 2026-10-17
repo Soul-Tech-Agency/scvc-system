@@ -1,0 +1,131 @@
+use shared_kernel::DomainError;
+use uuid::Uuid;
+
+pub const NOT_A_MEMBER: &str = "Escolha um membro da companhia.";
+
+pub struct PeopleRules {
+    pub field: &'static str,
+    pub min: usize,
+    pub max: usize,
+    pub too_few: &'static str,
+    pub too_many: &'static str,
+}
+
+pub const RESPONSIBLES: PeopleRules = PeopleRules {
+    field: "responsible_ids",
+    min: 1,
+    max: 10,
+    too_few: "Escolha pelo menos um responsável.",
+    too_many: "Escolha no máximo 10 responsáveis.",
+};
+
+pub const ACTION_RESPONSIBLES: PeopleRules = PeopleRules {
+    field: "action.responsible_ids",
+    ..RESPONSIBLES
+};
+
+pub const CARETAKERS: PeopleRules = PeopleRules {
+    field: "caretaker_ids",
+    min: 0,
+    max: 3,
+    too_few: "Escolha os responsáveis pelo setor.",
+    too_many: "Escolha no máximo 3 responsáveis pelo setor.",
+};
+
+impl PeopleRules {
+    fn error(&self, message: &str) -> DomainError {
+        DomainError::Invalid {
+            field: self.field,
+            message: message.to_string(),
+        }
+    }
+
+    pub fn check(&self, ids: &[Uuid]) -> Result<Vec<Uuid>, DomainError> {
+        let mut people: Vec<Uuid> = Vec::with_capacity(ids.len());
+        for id in ids {
+            if !people.contains(id) {
+                people.push(*id);
+            }
+        }
+        if people.len() < self.min {
+            return Err(self.error(self.too_few));
+        }
+        if people.len() > self.max {
+            return Err(self.error(self.too_many));
+        }
+        Ok(people)
+    }
+}
+
+pub fn not_a_member(field: &'static str) -> DomainError {
+    DomainError::Invalid {
+        field,
+        message: NOT_A_MEMBER.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message_of(result: Result<Vec<Uuid>, DomainError>) -> (&'static str, String) {
+        match result {
+            Err(DomainError::Invalid { field, message }) => (field, message),
+            other => panic!("expected invalid, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn keeps_the_order_and_drops_repeats() {
+        let (joao, pedro) = (Uuid::now_v7(), Uuid::now_v7());
+
+        assert_eq!(
+            RESPONSIBLES.check(&[joao, pedro, joao]).unwrap(),
+            vec![joao, pedro]
+        );
+    }
+
+    #[test]
+    fn a_task_needs_one_to_ten_responsibles() {
+        let eleven: Vec<Uuid> = (0..11).map(|_| Uuid::now_v7()).collect();
+
+        assert_eq!(
+            message_of(RESPONSIBLES.check(&[])),
+            (
+                "responsible_ids",
+                "Escolha pelo menos um responsável.".to_string()
+            )
+        );
+        assert_eq!(
+            message_of(RESPONSIBLES.check(&eleven)),
+            (
+                "responsible_ids",
+                "Escolha no máximo 10 responsáveis.".to_string()
+            )
+        );
+        assert!(RESPONSIBLES.check(&eleven[..10]).is_ok());
+    }
+
+    #[test]
+    fn a_sector_takes_no_caretaker_up_to_three() {
+        let four: Vec<Uuid> = (0..4).map(|_| Uuid::now_v7()).collect();
+
+        assert!(CARETAKERS.check(&[]).unwrap().is_empty());
+        assert!(CARETAKERS.check(&four[..3]).is_ok());
+        assert_eq!(
+            message_of(CARETAKERS.check(&four)),
+            (
+                "caretaker_ids",
+                "Escolha no máximo 3 responsáveis pelo setor.".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn an_action_answers_on_its_own_field() {
+        assert_eq!(
+            message_of(ACTION_RESPONSIBLES.check(&[])).0,
+            "action.responsible_ids"
+        );
+    }
+}
