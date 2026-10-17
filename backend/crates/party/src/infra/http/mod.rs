@@ -4052,6 +4052,141 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn an_employee_and_a_supplier_are_registered_and_listed_by_type(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let who = || As::Owner(owner.id(), company.id());
+        send(
+            &pool,
+            who(),
+            Method::POST,
+            "/partners",
+            Some(partner_request("123.456.789-09")),
+        )
+        .await;
+
+        for (partner_type, document) in [
+            ("employee", "111.444.777-35"),
+            ("supplier", "529.982.247-25"),
+        ] {
+            let mut request = partner_request(document);
+            request["types"] = json!([partner_type]);
+            let (created, partner) =
+                send(&pool, who(), Method::POST, "/partners", Some(request)).await;
+            let (listed, partners) = send(
+                &pool,
+                who(),
+                Method::GET,
+                &format!("/partners?type={partner_type}"),
+                None,
+            )
+            .await;
+
+            assert_eq!(created, StatusCode::CREATED, "{partner_type}: {partner}");
+            assert_eq!(partner["data"]["types"], json!([partner_type]));
+            assert_eq!(listed, StatusCode::OK, "{partner_type}: {partners}");
+            assert_eq!(partners["meta"]["total"], 1, "{partner_type}: {partners}");
+            assert_eq!(partners["data"][0]["id"], partner["data"]["id"]);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_partners_types_are_patched_into_an_employee_and_a_supplier_and_audited(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let who = || As::Owner(owner.id(), company.id());
+        let (_, created) = send(
+            &pool,
+            who(),
+            Method::POST,
+            "/partners",
+            Some(partner_request("529.982.247-25")),
+        )
+        .await;
+        let id = created["data"]["id"].as_str().unwrap().to_string();
+        let path = format!("/partners/{id}");
+
+        let (patched, body) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &path,
+            Some(json!({ "types": ["employee", "supplier"] })),
+        )
+        .await;
+        let (duplicated, duplicated_body) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &path,
+            Some(json!({ "types": ["employee", "employee"] })),
+        )
+        .await;
+        let (unknown, _) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &path,
+            Some(json!({ "types": ["funcionario"] })),
+        )
+        .await;
+        let (_, employees) = send(&pool, who(), Method::GET, "/partners?type=employee", None).await;
+        let (_, suppliers) = send(&pool, who(), Method::GET, "/partners?type=supplier", None).await;
+        let (_, producers) = send(&pool, who(), Method::GET, "/partners?type=producer", None).await;
+        let (_, stored) = send(&pool, who(), Method::GET, &path, None).await;
+
+        assert_eq!(patched, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["types"], json!(["employee", "supplier"]));
+        assert_eq!(duplicated, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(duplicated_body["error"]["field"], "types");
+        assert_eq!(unknown, StatusCode::BAD_REQUEST);
+        assert_eq!(employees["meta"]["total"], 1);
+        assert_eq!(suppliers["meta"]["total"], 1);
+        assert_eq!(producers["meta"]["total"], 0);
+        assert_eq!(stored["data"]["types"], json!(["employee", "supplier"]));
+        let update: Vec<Value> = outbox_payloads(&pool, "ActionPerformed")
+            .await
+            .into_iter()
+            .map(|row| row["payload"].clone())
+            .filter(|payload| payload["action"] == "party.partner.update")
+            .collect();
+        assert_eq!(update.len(), 1);
+        assert_eq!(update[0]["before"]["types"], json!(["producer"]));
+        assert_eq!(update[0]["after"]["types"], json!(["employee", "supplier"]));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_employee_and_a_supplier_can_have_payment_accounts(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let who = || As::Owner(owner.id(), company.id());
+
+        for (partner_type, document) in [
+            ("employee", "111.444.777-35"),
+            ("supplier", "529.982.247-25"),
+        ] {
+            let mut request = partner_request(document);
+            request["types"] = json!([partner_type]);
+            let (_, partner) = send(&pool, who(), Method::POST, "/partners", Some(request)).await;
+            let id = partner["data"]["id"].as_str().unwrap();
+
+            let (status, account) = send(
+                &pool,
+                who(),
+                Method::POST,
+                &format!("/partners/{id}/payment-accounts"),
+                Some(pix_account("document", document)),
+            )
+            .await;
+
+            assert_eq!(status, StatusCode::CREATED, "{partner_type}: {account}");
+            assert_eq!(account["data"]["primary"], true, "{partner_type}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn another_methods_object_and_a_page_size_out_of_bounds_are_422(pool: PgPool) {
         migrate(&pool).await;
         let (owner, _, company) = seed(&pool).await;

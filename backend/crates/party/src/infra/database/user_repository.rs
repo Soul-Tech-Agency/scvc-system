@@ -313,7 +313,7 @@ mod tests {
             &anonymous(),
             &UserRegistered {
                 user_id: user.id(),
-                email: user.email().as_str().to_string(),
+                email: Some(user.email().as_str().to_string()),
                 phone: user.phone().as_str().to_string(),
                 confirmation_channel: Channel::Email,
             },

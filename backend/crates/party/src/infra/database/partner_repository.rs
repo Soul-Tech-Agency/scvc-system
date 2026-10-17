@@ -630,6 +630,213 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn stores_an_employee_and_a_supplier_alone_or_with_another_type_and_lists_them_by_type(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool);
+        let mut employee = partner(company.id(), "Funcionário José", "52998224725");
+        employee.change_types(vec![PartnerType::Employee]).unwrap();
+        let mut supplier = partner(company.id(), "Loja B", "11144477735");
+        supplier.change_types(vec![PartnerType::Supplier]).unwrap();
+        let mut both = partner(company.id(), "Produtor e Fornecedor", "12345678909");
+        both.change_types(vec![
+            PartnerType::Producer,
+            PartnerType::Employee,
+            PartnerType::Supplier,
+        ])
+        .unwrap();
+        for partner in [&employee, &supplier, &both] {
+            repository
+                .register(partner, &action(partner.id()))
+                .await
+                .unwrap();
+        }
+
+        for (stored, types) in [
+            (&employee, vec![PartnerType::Employee]),
+            (&supplier, vec![PartnerType::Supplier]),
+            (
+                &both,
+                vec![
+                    PartnerType::Producer,
+                    PartnerType::Employee,
+                    PartnerType::Supplier,
+                ],
+            ),
+        ] {
+            assert_eq!(
+                repository
+                    .find_by_id(company.id(), stored.id())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .types(),
+                types.as_slice()
+            );
+        }
+        for (partner_type, expected) in [
+            (
+                PartnerType::Employee,
+                ["Produtor e Fornecedor", "Funcionário José"],
+            ),
+            (PartnerType::Supplier, ["Produtor e Fornecedor", "Loja B"]),
+        ] {
+            assert_eq!(
+                names(
+                    &repository,
+                    company.id(),
+                    PartnerFilter {
+                        partner_type: Some(partner_type),
+                        search: None
+                    }
+                )
+                .await,
+                expected
+            );
+        }
+    }
+
+    const WIDEN: &str = include_str!(
+        "../../../migrations/20261017201232_add_employee_and_supplier_partner_types.up.sql"
+    );
+    const NARROW: &str = include_str!(
+        "../../../migrations/20261017201232_add_employee_and_supplier_partner_types.down.sql"
+    );
+
+    async fn run_sql(pool: &PgPool, sql: &'static str) -> Result<(), sqlx::Error> {
+        sqlx::raw_sql(sql).execute(pool).await.map(|_| ())
+    }
+
+    async fn check_allows_supplier(pool: &PgPool) -> bool {
+        let definition: String = sqlx::query_scalar(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'partners_types_check'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        definition.contains("supplier") && definition.contains("employee")
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_down_file_refuses_to_narrow_the_check_while_an_employee_or_a_supplier_is_stored(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+
+        for (types, document) in [
+            (vec![PartnerType::Employee], "52998224725"),
+            (vec![PartnerType::Supplier], "11144477735"),
+            (
+                vec![PartnerType::Producer, PartnerType::Supplier],
+                "12345678909",
+            ),
+        ] {
+            let mut stored = partner(company.id(), "Parceiro", document);
+            stored.change_types(types.clone()).unwrap();
+            repository
+                .register(&stored, &action(stored.id()))
+                .await
+                .unwrap();
+
+            let refused = run_sql(&pool, NARROW).await.unwrap_err().to_string();
+
+            assert!(
+                refused.contains("party.partners has partners of type employee or supplier"),
+                "{types:?}: {refused}"
+            );
+            assert!(check_allows_supplier(&pool).await, "{types:?}");
+            assert_eq!(
+                repository
+                    .find_by_id(company.id(), stored.id())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .types(),
+                types.as_slice()
+            );
+            sqlx::query("DELETE FROM party.partners WHERE id = $1")
+                .bind(stored.id())
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_up_file_widens_the_check_over_existing_partners_and_the_down_file_reverts_it(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        run_sql(&pool, NARROW).await.unwrap();
+        assert!(!check_allows_supplier(&pool).await);
+        let mut customer = partner(company.id(), "Cliente", "52998224725");
+        customer.change_types(vec![PartnerType::Customer]).unwrap();
+        let mut broker = partner(company.id(), "Corretor e Produtor", "11144477735");
+        broker
+            .change_types(vec![PartnerType::Producer, PartnerType::Broker])
+            .unwrap();
+        for stored in [&customer, &broker] {
+            repository
+                .register(stored, &action(stored.id()))
+                .await
+                .unwrap();
+        }
+        let mut employee = partner(company.id(), "Funcionário", "12345678909");
+        employee.change_types(vec![PartnerType::Employee]).unwrap();
+        assert!(
+            repository
+                .register(&employee, &action(employee.id()))
+                .await
+                .is_err()
+        );
+
+        run_sql(&pool, WIDEN).await.unwrap();
+
+        assert!(check_allows_supplier(&pool).await);
+        for stored in [&customer, &broker] {
+            let loaded = repository
+                .find_by_id(company.id(), stored.id())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(loaded.name(), stored.name());
+            assert_eq!(loaded.types(), stored.types());
+        }
+        repository
+            .register(&employee, &action(employee.id()))
+            .await
+            .unwrap();
+        run_sql(&pool, NARROW).await.unwrap_err();
+        assert!(check_allows_supplier(&pool).await);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_check_still_refuses_an_unknown_type_and_an_empty_list(pool: PgPool) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+
+        for types in ["{foreman}", "{}", "{employee,foreman}", "{Employee}"] {
+            let result = sqlx::query(
+                "INSERT INTO party.partners (id, company_id, name, normalized_name, phone, document, types, created_at)
+                 VALUES ($1, $2, 'X', 'x', '+5514999999999', '52998224725', $3::text[], now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(company.id())
+            .bind(types)
+            .execute(&pool)
+            .await;
+
+            assert!(result.is_err(), "{types}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_document_is_unique_among_the_companys_active_partners(pool: PgPool) {
         migrate(&pool).await;
         let company = company(&pool).await;

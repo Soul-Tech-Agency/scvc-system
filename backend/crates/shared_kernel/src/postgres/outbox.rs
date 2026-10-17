@@ -158,7 +158,7 @@ mod tests {
 
     use super::*;
     use crate::actor::Caller;
-    use crate::events::{LoginCodeRequested, PartnerPurged, UserPurged};
+    use crate::events::{LoginCodeRequested, PartnerPurged, UserPurged, UserRegistered};
     use crate::postgres::create_outbox;
     use crate::value_objects::{Channel, LoginCodePurpose};
 
@@ -453,6 +453,52 @@ mod tests {
 
         assert_eq!(claimed, vec![event]);
         assert!(claimed[0].sensitive);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn claim_returns_a_user_registered_stored_before_the_email_became_optional(pool: PgPool) {
+        create_outbox(&pool).await;
+        let id = Uuid::now_v7();
+        let user_id = Uuid::now_v7();
+        let stored = serde_json::json!({
+            "id": id,
+            "event_type": "UserRegistered",
+            "occurred_at": "2026-10-14T19:00:00Z",
+            "request_id": null,
+            "actor": { "kind": "anonymous" },
+            "sensitive": false,
+            "payload": {
+                "user_id": user_id,
+                "email": "maria@example.com",
+                "phone": "+5514999999999",
+                "confirmation_channel": "email",
+            },
+        });
+        sqlx::query(
+            "INSERT INTO outbox.events (id, event_type, payload) VALUES ($1, 'UserRegistered', $2)",
+        )
+        .bind(id)
+        .bind(stored)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut conn = pool.acquire().await.unwrap();
+        let claimed = claim(&mut conn, &types(&["UserRegistered"]), 20)
+            .await
+            .unwrap();
+
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(
+            claimed[0].decode::<UserRegistered>().unwrap(),
+            UserRegistered {
+                user_id,
+                email: Some("maria@example.com".to_string()),
+                phone: "+5514999999999".to_string(),
+                confirmation_channel: Channel::Email,
+            }
+        );
+        assert_eq!(row(&pool, id).await.unwrap().attempts, 0);
     }
 
     #[sqlx::test(migrations = false)]

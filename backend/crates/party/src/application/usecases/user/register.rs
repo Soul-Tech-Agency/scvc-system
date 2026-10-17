@@ -71,7 +71,7 @@ impl RegisterUserUseCase {
             caller,
             &UserRegistered {
                 user_id: user.id(),
-                email: user.email().as_str().to_string(),
+                email: Some(user.email().as_str().to_string()),
                 phone: user.phone().as_str().to_string(),
                 confirmation_channel: request.confirmation_channel,
             },
@@ -147,7 +147,7 @@ mod tests {
             decode::<UserRegistered>(&events[0]),
             UserRegistered {
                 user_id: user.id(),
-                email: "ana@example.com".to_string(),
+                email: Some("ana@example.com".to_string()),
                 phone: "+5514999999999".to_string(),
                 confirmation_channel: Channel::WhatsApp,
             }

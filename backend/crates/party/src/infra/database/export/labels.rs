@@ -73,6 +73,8 @@ pub fn partner_type(partner_type: PartnerType) -> &'static str {
         PartnerType::GrainMerchant => "Cerealista",
         PartnerType::Driver => "Motorista",
         PartnerType::Broker => "Corretor",
+        PartnerType::Employee => "Funcionário",
+        PartnerType::Supplier => "Fornecedor",
     }
 }
 
@@ -379,6 +381,8 @@ mod tests {
                 PartnerType::GrainMerchant,
                 PartnerType::Driver,
                 PartnerType::Broker,
+                PartnerType::Employee,
+                PartnerType::Supplier,
             ]
             .map(partner_type),
             [
@@ -387,7 +391,9 @@ mod tests {
                 "Transportadora",
                 "Cerealista",
                 "Motorista",
-                "Corretor"
+                "Corretor",
+                "Funcionário",
+                "Fornecedor"
             ]
         );
     }

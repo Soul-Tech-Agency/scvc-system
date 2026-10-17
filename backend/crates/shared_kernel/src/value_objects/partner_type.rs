@@ -10,6 +10,8 @@ pub enum PartnerType {
     GrainMerchant,
     Driver,
     Broker,
+    Employee,
+    Supplier,
 }
 
 text_enum!(PartnerType, "partner_type", "Tipo de parceiro inválido.", {
@@ -19,6 +21,8 @@ text_enum!(PartnerType, "partner_type", "Tipo de parceiro inválido.", {
     GrainMerchant => "grain_merchant",
     Driver => "driver",
     Broker => "broker",
+    Employee => "employee",
+    Supplier => "supplier",
 });
 
 #[cfg(test)]

@@ -183,7 +183,10 @@ impl TicketImport {
         let mut participants = Vec::new();
         let mut types = HashSet::new();
         for participant in &draft.participants {
-            if participant.partner_type == PartnerType::Broker {
+            if matches!(
+                participant.partner_type,
+                PartnerType::Broker | PartnerType::Employee | PartnerType::Supplier
+            ) {
                 return Err(DomainError::Invalid {
                     field: "partner_type",
                     message: "Tipo de parceiro inválido.".to_string(),
@@ -638,6 +641,30 @@ mod tests {
                     assert_eq!(message, "Tipo de parceiro inválido.");
                 }
                 other => panic!("expected invalid partner_type, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_an_employee_or_a_supplier_participant_because_scales_have_neither_role() {
+        for partner_type in [PartnerType::Employee, PartnerType::Supplier] {
+            for (external_id, name) in [("90", "Vinicius"), ("", "")] {
+                let mut ticket = draft();
+                ticket.participants.push(ParticipantDraft {
+                    partner_type,
+                    external_id: external_id.to_string(),
+                    name: name.to_string(),
+                });
+
+                match TicketImport::new(ticket) {
+                    Err(DomainError::Invalid { field, message }) => {
+                        assert_eq!(field, "partner_type");
+                        assert_eq!(message, "Tipo de parceiro inválido.");
+                    }
+                    other => {
+                        panic!("expected invalid partner_type for {partner_type}, got {other:?}")
+                    }
+                }
             }
         }
     }

@@ -251,6 +251,154 @@ mod tests {
         PageRequest::new(None, None).unwrap()
     }
 
+    const WIDEN: &str = include_str!(
+        "../../../migrations/20261017201232_add_employee_and_supplier_partner_types.up.sql"
+    );
+    const NARROW: &str = include_str!(
+        "../../../migrations/20261017201232_add_employee_and_supplier_partner_types.down.sql"
+    );
+
+    async fn run_sql(pool: &PgPool, sql: &'static str) -> Result<(), sqlx::Error> {
+        sqlx::raw_sql(sql).execute(pool).await.map(|_| ())
+    }
+
+    async fn stored_types(pool: &PgPool) -> (Vec<(Uuid, String)>, Vec<(Uuid, String)>) {
+        let aliases =
+            sqlx::query_as("SELECT id, partner_type FROM weighing.participant_aliases ORDER BY id")
+                .fetch_all(pool)
+                .await
+                .unwrap();
+        let participants = sqlx::query_as(
+            "SELECT ticket_id, partner_type FROM weighing.ticket_participants ORDER BY ticket_id, partner_type",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        (aliases, participants)
+    }
+
+    async fn retype_an_alias(
+        pool: &PgPool,
+        id: Uuid,
+        partner_type: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE weighing.participant_aliases SET partner_type = $2 WHERE id = $1")
+            .bind(id)
+            .bind(partner_type)
+            .execute(pool)
+            .await
+            .map(|_| ())
+    }
+
+    async fn retype_a_participant(
+        pool: &PgPool,
+        ticket_id: Uuid,
+        from: &str,
+        to: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE weighing.ticket_participants SET partner_type = $3
+             WHERE ticket_id = $1 AND partner_type = $2",
+        )
+        .bind(ticket_id)
+        .bind(from)
+        .bind(to)
+        .execute(pool)
+        .await
+        .map(|_| ())
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_down_file_refuses_to_narrow_the_checks_while_an_alias_or_a_participant_has_a_new_type(
+        pool: PgPool,
+    ) {
+        let pg = PgWorld::new(pool.clone()).await;
+        pg.import(pg.request()).await;
+        let before = stored_types(&pool).await;
+        let (alias_id, alias_type) = before.0[0].clone();
+        let (ticket_id, participant_type) = before.1[0].clone();
+
+        for new_type in ["employee", "supplier"] {
+            retype_an_alias(&pool, alias_id, new_type).await.unwrap();
+            let refused = run_sql(&pool, NARROW).await.unwrap_err().to_string();
+            assert!(
+                refused.contains("weighing has participants of type employee or supplier"),
+                "alias {new_type}: {refused}"
+            );
+            retype_an_alias(&pool, alias_id, &alias_type).await.unwrap();
+
+            retype_a_participant(&pool, ticket_id, &participant_type, new_type)
+                .await
+                .unwrap();
+            let refused = run_sql(&pool, NARROW).await.unwrap_err().to_string();
+            assert!(
+                refused.contains("weighing has participants of type employee or supplier"),
+                "participant {new_type}: {refused}"
+            );
+            retype_a_participant(&pool, ticket_id, new_type, &participant_type)
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(stored_types(&pool).await, before);
+        retype_an_alias(&pool, alias_id, "employee").await.unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_up_file_widens_both_checks_over_existing_tickets_and_the_down_file_reverts_them(
+        pool: PgPool,
+    ) {
+        let pg = PgWorld::new(pool.clone()).await;
+        pg.import(pg.request()).await;
+        let before = stored_types(&pool).await;
+        let (alias_id, alias_type) = before.0[0].clone();
+        let (ticket_id, participant_type) = before.1[0].clone();
+        run_sql(&pool, NARROW).await.unwrap();
+        assert!(
+            retype_an_alias(&pool, alias_id, "employee").await.is_err(),
+            "alias"
+        );
+        assert!(
+            retype_a_participant(&pool, ticket_id, &participant_type, "supplier")
+                .await
+                .is_err(),
+            "participant"
+        );
+
+        run_sql(&pool, WIDEN).await.unwrap();
+
+        assert_eq!(stored_types(&pool).await, before);
+        retype_an_alias(&pool, alias_id, "employee").await.unwrap();
+        retype_an_alias(&pool, alias_id, &alias_type).await.unwrap();
+        retype_a_participant(&pool, ticket_id, &participant_type, "supplier")
+            .await
+            .unwrap();
+        retype_a_participant(&pool, ticket_id, "supplier", &participant_type)
+            .await
+            .unwrap();
+        assert_eq!(stored_types(&pool).await, before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_checks_still_refuse_an_unknown_role(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        pg.import(pg.request()).await;
+        let (aliases, participants) = stored_types(&pool).await;
+
+        for role in ["foreman", "Employee", "funcionario", ""] {
+            assert!(
+                retype_an_alias(&pool, aliases[0].0, role).await.is_err(),
+                "alias {role}"
+            );
+            assert!(
+                retype_a_participant(&pool, participants[0].0, &participants[0].1, role)
+                    .await
+                    .is_err(),
+                "participant {role}"
+            );
+        }
+    }
+
     #[sqlx::test(migrations = false)]
     async fn the_code_lists_filter_by_link_owner_and_a_name_search_inside_one_company(
         pool: PgPool,
