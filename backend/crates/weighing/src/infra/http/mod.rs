@@ -1924,6 +1924,39 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_ticket_list_filters_by_an_employee_or_a_supplier_role_and_finds_nothing(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        api.send(&scale["id"], api.ticket()).await;
+        let partner_id = Uuid::now_v7();
+
+        for role in ["employee", "supplier"] {
+            let (status, body) = api
+                .owner(
+                    Method::GET,
+                    &format!("/tickets?partner_id={partner_id}&partner_type={role}"),
+                    None,
+                )
+                .await;
+            let (without_partner, error) = api
+                .owner(Method::GET, &format!("/tickets?partner_type={role}"), None)
+                .await;
+
+            assert_eq!(status, StatusCode::OK, "{role}: {body}");
+            assert_eq!(body["data"], json!([]), "{role}: {body}");
+            assert_eq!(body["meta"]["total"], 0, "{role}: {body}");
+            assert_eq!(
+                without_partner,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{role}: {error}"
+            );
+            assert_eq!(error["error"]["field"], "partner_type", "{role}: {error}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn decimals_come_back_as_strings_without_trailing_zeros(pool: PgPool) {
         let api = api(&pool).await;
         let scale = api.scale().await;

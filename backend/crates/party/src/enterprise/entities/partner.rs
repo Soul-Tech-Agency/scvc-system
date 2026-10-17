@@ -243,6 +243,19 @@ mod tests {
     }
 
     #[test]
+    fn accepts_an_employee_or_a_supplier_alone_and_rejects_either_twice() {
+        for partner_type in [PartnerType::Employee, PartnerType::Supplier] {
+            let partner = new_partner("Loja B", vec![partner_type]).unwrap();
+
+            assert_eq!(partner.types(), &[partner_type]);
+            assert!(matches!(
+                new_partner("Loja B", vec![partner_type, partner_type]),
+                Err(DomainError::Invalid { field: "types", .. })
+            ));
+        }
+    }
+
+    #[test]
     fn rename_updates_the_normalized_name() {
         let mut partner = new_partner("João", vec![PartnerType::Producer]).unwrap();
 

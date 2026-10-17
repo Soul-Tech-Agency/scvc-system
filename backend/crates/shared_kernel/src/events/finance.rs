@@ -62,7 +62,8 @@ impl_event!(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::events::assert_round_trip;
+    use crate::actor::Caller;
+    use crate::events::{EventEnvelope, assert_round_trip};
 
     #[test]
     fn every_finance_event_round_trips_through_an_envelope() {
@@ -113,5 +114,52 @@ mod tests {
             amount: i64::MAX,
             recorded: false,
         });
+    }
+
+    #[test]
+    fn a_purchase_request_expense_changed_has_the_json_types_of_the_catalog() {
+        let envelope = EventEnvelope::new(
+            &Caller::system(None),
+            &PurchaseRequestExpenseChanged {
+                company_id: Uuid::now_v7(),
+                purchase_request_id: Uuid::now_v7(),
+                origin: "title".to_string(),
+                origin_id: Uuid::now_v7(),
+                amount: 41_000,
+                recorded: false,
+            },
+        );
+
+        assert_eq!(envelope.event_type, "PurchaseRequestExpenseChanged");
+        assert!(!envelope.sensitive);
+        for key in ["company_id", "purchase_request_id", "origin", "origin_id"] {
+            assert!(envelope.payload[key].is_string(), "{key}");
+        }
+        assert!(envelope.payload["amount"].is_i64());
+        assert!(envelope.payload["recorded"].is_boolean());
+        assert_eq!(envelope.payload.as_object().unwrap().len(), 6);
+    }
+
+    #[test]
+    fn a_purchase_request_expense_changed_requires_every_field() {
+        let payload = serde_json::json!({
+            "company_id": Uuid::now_v7(),
+            "purchase_request_id": Uuid::now_v7(),
+            "origin": "input_purchase",
+            "origin_id": Uuid::now_v7(),
+            "amount": 41_000,
+            "recorded": true,
+        });
+        assert!(serde_json::from_value::<PurchaseRequestExpenseChanged>(payload.clone()).is_ok());
+
+        for key in payload.as_object().unwrap().keys() {
+            let mut without = payload.clone();
+            without.as_object_mut().unwrap().remove(key);
+
+            assert!(
+                serde_json::from_value::<PurchaseRequestExpenseChanged>(without).is_err(),
+                "{key}"
+            );
+        }
     }
 }
