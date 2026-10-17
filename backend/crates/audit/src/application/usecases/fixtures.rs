@@ -83,8 +83,51 @@ pub fn change_record_fields(
         after: Some(json!({ "name": "João Silva", "types": ["producer"] })),
         personal_fields: vec!["/name".to_string()],
         subject_ids: Vec::new(),
+        read_permission: None,
         occurred_at,
     }
+}
+
+pub fn payment_account_record(company_id: Uuid, read_permission: Option<&str>) -> ChangeRecord {
+    let mut fields = change_record_fields(
+        Some(company_id),
+        CallerKind::User(Uuid::now_v7()),
+        minutes_ago(1),
+    );
+    fields.action = "party.partner_payment_account.update".to_string();
+    fields.entity = "partner_payment_account".to_string();
+    fields.before = Some(json!({
+        "method": "pix",
+        "pix_key_type": "document",
+        "pix_key": "52998224725",
+        "bank_code": null,
+        "holder": { "name": "Maria da Silva", "document": "11144477735" },
+        "notes": null,
+        "primary": true,
+    }));
+    fields.after = Some(json!({
+        "method": "pix",
+        "pix_key_type": "email",
+        "pix_key": "joao@example.com",
+        "bank_code": null,
+        "holder": null,
+        "notes": "chave nova",
+        "primary": true,
+    }));
+    fields.personal_fields = [
+        "/pix_key",
+        "/bank_code",
+        "/branch",
+        "/number",
+        "/holder/name",
+        "/holder/document",
+        "/notes",
+    ]
+    .map(String::from)
+    .to_vec();
+    fields.subject_ids = vec![Uuid::now_v7()];
+    fields.read_permission = read_permission.map(String::from);
+    ChangeRecord::new(fields).unwrap()
 }
 
 pub fn change_record(

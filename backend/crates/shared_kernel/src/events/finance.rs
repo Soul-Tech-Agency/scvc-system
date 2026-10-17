@@ -28,7 +28,25 @@ pub struct InputPurchaseRegistered {
     pub items: Vec<InputPurchaseItem>,
 }
 
-impl_event!(PurchaseRegistered, InputPurchaseRegistered);
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WithholdingTaxPaymentChanged {
+    pub company_id: Uuid,
+    pub tax_id: Uuid,
+    pub tax_name: String,
+    pub previous_payee_id: Uuid,
+    pub previous_payee_name: Option<String>,
+    pub payee_id: Uuid,
+    pub payee_name: Option<String>,
+    pub previous_due_day: i16,
+    pub due_day: i16,
+    pub changed_by: Option<Uuid>,
+}
+
+impl_event!(
+    PurchaseRegistered,
+    InputPurchaseRegistered,
+    WithholdingTaxPaymentChanged
+);
 
 #[cfg(test)]
 mod tests {
@@ -55,6 +73,18 @@ mod tests {
                 quantity: 10,
                 cost: 150_000,
             }],
+        });
+        assert_round_trip(WithholdingTaxPaymentChanged {
+            company_id: Uuid::now_v7(),
+            tax_id: Uuid::now_v7(),
+            tax_name: "Funrural".to_string(),
+            previous_payee_id: Uuid::now_v7(),
+            previous_payee_name: None,
+            payee_id: Uuid::now_v7(),
+            payee_name: Some("Receita Federal".to_string()),
+            previous_due_day: 20,
+            due_day: 31,
+            changed_by: Some(Uuid::now_v7()),
         });
     }
 }

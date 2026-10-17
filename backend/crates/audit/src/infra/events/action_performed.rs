@@ -100,6 +100,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn registers_the_permission_the_event_carries_and_none_for_an_older_event() {
+        let repository = Arc::new(FakeChangeRecordRepository::default());
+        let subscriber =
+            ActionPerformedSubscriber::new(RegisterChangeRecordUseCase::new(repository.clone()));
+        let protected = ActionPerformed::new(
+            &Caller::system(None),
+            "party.partner_payment_account.register",
+            "partner_payment_account",
+            Uuid::now_v7(),
+        )
+        .after(json!({ "pix_key": "52998224725" }))
+        .personal_fields(["/pix_key"])
+        .read_permission("partner_payment_account:read")
+        .envelope();
+        let older = ActionPerformed::new(
+            &Caller::system(None),
+            "party.partner.update",
+            "partner",
+            Uuid::now_v7(),
+        )
+        .envelope();
+        assert!(older.payload.get("read_permission").is_none());
+
+        subscriber.handle(&protected).await.unwrap();
+        subscriber.handle(&older).await.unwrap();
+
+        let records = repository.all();
+        assert_eq!(
+            records[0].read_permission(),
+            Some("partner_payment_account:read")
+        );
+        assert_eq!(records[1].read_permission(), None);
+    }
+
+    #[tokio::test]
     async fn a_payload_of_another_shape_is_an_error_and_registers_nothing() {
         let repository = Arc::new(FakeChangeRecordRepository::default());
         let subscriber =

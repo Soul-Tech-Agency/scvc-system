@@ -7,6 +7,7 @@ pub mod send_company_purge_canceled;
 pub mod send_company_purge_scheduled;
 pub mod send_member_added;
 pub mod send_payment_account_changed;
+pub mod send_withholding_tax_payment_changed;
 
 use std::collections::HashSet;
 
@@ -24,6 +25,9 @@ use crate::application::repositories::traits::delivery_repository::DeliveryRepos
 use crate::enterprise::entities::delivery::Delivery;
 use crate::enterprise::value_objects::delivery::content::Content;
 use crate::enterprise::value_objects::delivery::destination::Destination;
+
+const AN_INTEGRATION: &str = "Uma integração";
+const A_MEMBER: &str = "Um membro";
 
 pub struct Outgoing {
     pub user_id: Uuid,
@@ -68,6 +72,19 @@ fn owners(members: &[MemberRecipient]) -> impl Iterator<Item = &Recipient> {
         .iter()
         .filter(|member| member.owner)
         .map(|member| &member.recipient)
+}
+
+fn changed_by_name(members: &[MemberRecipient], changed_by: Option<Uuid>) -> String {
+    let Some(user_id) = changed_by else {
+        return AN_INTEGRATION.to_string();
+    };
+    members
+        .iter()
+        .find(|member| member.recipient.user_id == user_id)
+        .map_or_else(
+            || A_MEMBER.to_string(),
+            |member| member.recipient.name.clone(),
+        )
 }
 
 fn name_in(members: &[MemberRecipient], user_id: Uuid) -> Result<String, UseCaseError> {

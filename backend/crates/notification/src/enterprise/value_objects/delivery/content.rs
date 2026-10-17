@@ -53,7 +53,17 @@ pub enum Content {
         change: AccountChange,
         primary: bool,
     },
+    WithholdingTaxPaymentChanged {
+        tax_name: String,
+        changed_by_name: String,
+        previous_payee_name: Option<String>,
+        payee_name: Option<String>,
+        previous_due_day: i16,
+        due_day: i16,
+    },
 }
+
+const REMOVED_PAYEE: &str = "um parceiro removido";
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Text {
@@ -91,6 +101,7 @@ impl Content {
             Content::CompanyExportReady { .. } => Template::CompanyExportReady,
             Content::CompanyPurgedNotice { .. } => Template::CompanyPurgedNotice,
             Content::PaymentAccountChanged { .. } => Template::PaymentAccountChanged,
+            Content::WithholdingTaxPaymentChanged { .. } => Template::WithholdingTaxPaymentChanged,
         }
     }
 
@@ -267,6 +278,26 @@ impl Content {
                     }
                 ),
             ),
+            (
+                Content::WithholdingTaxPaymentChanged {
+                    tax_name,
+                    changed_by_name,
+                    previous_payee_name,
+                    payee_name,
+                    previous_due_day,
+                    due_day,
+                },
+                _,
+            ) => (
+                format!("Pagamento do imposto {tax_name} alterado"),
+                format!(
+                    "{changed_by_name} alterou o pagamento do imposto {tax_name}. Antes, ele era pago a {}, com vencimento no dia {}. Agora, é pago a {}, com vencimento no dia {}. Se você não reconhece essa alteração, confira no {app_name} antes de pagar esse imposto.",
+                    payee(previous_payee_name.as_deref()),
+                    checked_due_day(*previous_due_day)?,
+                    payee(payee_name.as_deref()),
+                    checked_due_day(*due_day)?
+                ),
+            ),
         };
 
         Ok(Text {
@@ -302,6 +333,18 @@ fn when(days_left: i64) -> Result<String, DomainError> {
         1 => Ok("amanhã".to_string()),
         days if days >= 2 => Ok(format!("em {days} dias")),
         _ => Err(invalid("days_left", "Dias restantes inválidos.")),
+    }
+}
+
+fn payee(name: Option<&str>) -> &str {
+    name.unwrap_or(REMOVED_PAYEE)
+}
+
+fn checked_due_day(day: i16) -> Result<i16, DomainError> {
+    if (1..=31).contains(&day) {
+        Ok(day)
+    } else {
+        Err(invalid("due_day", "Dia de vencimento inválido."))
     }
 }
 
@@ -724,6 +767,68 @@ mod tests {
             let body = whatsapp_text(&payment_account(AccountChange::Added, method, false));
 
             assert!(body.contains(label), "{body}");
+        }
+    }
+
+    fn withholding_tax_payment(
+        previous_payee_name: Option<&str>,
+        payee_name: Option<&str>,
+        previous_due_day: i16,
+        due_day: i16,
+    ) -> Content {
+        Content::WithholdingTaxPaymentChanged {
+            tax_name: "Funrural".to_string(),
+            changed_by_name: "Ana".to_string(),
+            previous_payee_name: previous_payee_name.map(String::from),
+            payee_name: payee_name.map(String::from),
+            previous_due_day,
+            due_day,
+        }
+    }
+
+    #[test]
+    fn renders_the_withholding_tax_payment_notice_with_the_old_and_new_payee_and_day() {
+        let content =
+            withholding_tax_payment(Some("Receita Federal"), Some("Posto Estrada"), 20, 25);
+        let expected_body = "Ana alterou o pagamento do imposto Funrural. Antes, ele era pago a Receita Federal, com vencimento no dia 20. Agora, é pago a Posto Estrada, com vencimento no dia 25. Se você não reconhece essa alteração, confira no Safra antes de pagar esse imposto.";
+
+        assert_eq!(content.template(), Template::WithholdingTaxPaymentChanged);
+        assert_eq!(
+            email(&content),
+            (
+                "Pagamento do imposto Funrural alterado".to_string(),
+                expected_body.to_string()
+            )
+        );
+        assert_eq!(whatsapp_text(&content), expected_body);
+    }
+
+    #[test]
+    fn a_payee_without_a_name_is_told_as_a_removed_partner() {
+        let body = whatsapp_text(&withholding_tax_payment(
+            None,
+            Some("Receita Federal"),
+            20,
+            20,
+        ));
+
+        assert!(
+            body.contains("Antes, ele era pago a um parceiro removido, com vencimento no dia 20."),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn rejects_a_withholding_tax_due_day_outside_1_to_31() {
+        for (previous, current) in [(0, 20), (20, 32)] {
+            assert!(matches!(
+                withholding_tax_payment(Some("A"), Some("B"), previous, current)
+                    .render(Channel::Email, APP),
+                Err(DomainError::Invalid {
+                    field: "due_day",
+                    ..
+                })
+            ));
         }
     }
 

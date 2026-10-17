@@ -2711,7 +2711,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's change records, newest first (`occurred_at`, then `id`). `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value",
+            "description": "The company's change records, newest first (`occurred_at`, then `id`). `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A record that needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`) has each of them, in `before` and `after`, as `\"[restricted]\"`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2807,7 +2807,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The change record",
+            "description": "The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `\"[restricted]\"`",
             "content": {
               "application/json": {
                 "schema": {

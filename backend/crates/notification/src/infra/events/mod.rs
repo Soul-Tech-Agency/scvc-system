@@ -7,6 +7,7 @@ mod member_added;
 mod partner_payment_account_changed;
 mod tickets_awaiting_stock_detected;
 mod user_purged;
+mod withholding_tax_payment_changed;
 
 use std::sync::Arc;
 
@@ -26,6 +27,7 @@ use crate::application::usecases::delivery::send_company_purge_canceled::SendCom
 use crate::application::usecases::delivery::send_company_purge_scheduled::SendCompanyPurgeScheduledUseCase;
 use crate::application::usecases::delivery::send_member_added::SendMemberAddedUseCase;
 use crate::application::usecases::delivery::send_payment_account_changed::SendPaymentAccountChangedUseCase;
+use crate::application::usecases::delivery::send_withholding_tax_payment_changed::SendWithholdingTaxPaymentChangedUseCase;
 use crate::infra::database::delivery_repository::PgDeliveryRepository;
 use certificate_expiry_detected::CertificateExpiryDetectedSubscriber;
 use company_export_ready::CompanyExportReadySubscriber;
@@ -36,6 +38,7 @@ use member_added::MemberAddedSubscriber;
 use partner_payment_account_changed::PartnerPaymentAccountChangedSubscriber;
 use tickets_awaiting_stock_detected::TicketsAwaitingStockDetectedSubscriber;
 use user_purged::UserPurgedSubscriber;
+use withholding_tax_payment_changed::WithholdingTaxPaymentChangedSubscriber;
 
 pub fn subscribers(
     pool: PgPool,
@@ -101,7 +104,20 @@ pub fn subscribers(
             ),
         )),
         Arc::new(PartnerPaymentAccountChangedSubscriber::new(
-            SendPaymentAccountChangedUseCase::new(deliveries.clone(), directory, gateway, app_name),
+            SendPaymentAccountChangedUseCase::new(
+                deliveries.clone(),
+                directory.clone(),
+                gateway.clone(),
+                app_name.clone(),
+            ),
+        )),
+        Arc::new(WithholdingTaxPaymentChangedSubscriber::new(
+            SendWithholdingTaxPaymentChangedUseCase::new(
+                deliveries.clone(),
+                directory,
+                gateway,
+                app_name,
+            ),
         )),
         Arc::new(UserPurgedSubscriber::new(PurgeUserDeliveriesUseCase::new(
             deliveries,
@@ -166,6 +182,10 @@ mod tests {
                     "notification.PartnerPaymentAccountChanged",
                     "PartnerPaymentAccountChanged"
                 ),
+                (
+                    "notification.WithholdingTaxPaymentChanged",
+                    "WithholdingTaxPaymentChanged"
+                ),
                 ("notification.UserPurged", "UserPurged"),
             ]
         );
@@ -228,7 +248,7 @@ mod persistence_tests {
     use serde_json::{Value, json};
     use shared_kernel::events::{
         ActionPerformed, CompanyExportReady, CompanyPurgeScheduled, InboxEntry, LoginCodeRequested,
-        MemberAdded, PartnerPaymentAccountChanged, UserPurged,
+        MemberAdded, PartnerPaymentAccountChanged, UserPurged, WithholdingTaxPaymentChanged,
     };
     use shared_kernel::value_objects::{Channel, LoginCodePurpose};
     use shared_kernel::{Caller, inbox};
@@ -626,6 +646,48 @@ mod persistence_tests {
             audit["company_id"] == json!(company_id)
                 && audit["after"]["template"] == "payment_account_changed"
         }));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_withholding_tax_payment_notice_is_saved_once_per_owner_and_channel(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, ana, bruno) = (Uuid::now_v7(), ana(), bruno());
+        let gateway = Arc::new(FakeMessageGateway::default());
+        let subscriber = subscriber(
+            &pool,
+            FakeRecipientDirectory::default()
+                .with_members(company_id, vec![owner(&ana), owner(&bruno)]),
+            gateway.clone(),
+            "notification.WithholdingTaxPaymentChanged",
+        );
+        let event = EventEnvelope::new(
+            &Caller::system(Some(Uuid::now_v7())),
+            &WithholdingTaxPaymentChanged {
+                company_id,
+                tax_id: Uuid::now_v7(),
+                tax_name: "Funrural".to_string(),
+                previous_payee_id: Uuid::now_v7(),
+                previous_payee_name: Some("Receita Federal".to_string()),
+                payee_id: Uuid::now_v7(),
+                payee_name: Some("Posto Estrada".to_string()),
+                previous_due_day: 20,
+                due_day: 20,
+                changed_by: Some(bruno.user_id),
+            },
+        );
+
+        subscriber.handle(&event).await.unwrap();
+        subscriber.handle(&event).await.unwrap();
+
+        assert_eq!(gateway.sent().len(), 4);
+        let templates: Vec<String> =
+            sqlx::query_scalar("SELECT template FROM notification.deliveries")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(templates, ["withholding_tax_payment_changed"; 4]);
+        assert_eq!(count(&pool, "notification.inbox").await, 1);
+        assert_eq!(audits(&pool).await.len(), 4);
     }
 
     #[sqlx::test(migrations = false)]

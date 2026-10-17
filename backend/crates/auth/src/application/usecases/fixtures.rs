@@ -20,6 +20,10 @@ pub const CATALOG: &[&str] = &[
     "integration_key:delete",
     "partner:create",
     "partner:read",
+    "partner_payment_account:create",
+    "partner_payment_account:read",
+    "partner_payment_account:update",
+    "partner_payment_account:delete",
     "ticket:create",
     "ticket:read",
 ];

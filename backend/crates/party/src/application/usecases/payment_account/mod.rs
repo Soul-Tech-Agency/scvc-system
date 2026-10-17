@@ -22,6 +22,8 @@ use crate::enterprise::value_objects::payment_account::pix_key::{PixKey, PixKeyT
 
 const ENTITY: &str = "partner_payment_account";
 
+const READ_PERMISSION: &str = "partner_payment_account:read";
+
 const PERSONAL_FIELDS: [&str; 7] = [
     "/pix_key",
     "/bank_code",
@@ -169,7 +171,8 @@ fn audit(
 ) -> ActionPerformed {
     let mut record = ActionPerformed::new(actor, action, ENTITY, account.id())
         .personal_fields(PERSONAL_FIELDS)
-        .subject_ids([account.partner_id()]);
+        .subject_ids([account.partner_id()])
+        .read_permission(READ_PERMISSION);
     if let Some(before) = before {
         record = record.before(before);
     }
@@ -259,6 +262,38 @@ mod tests {
             }
             _ => found.push(path),
         }
+    }
+
+    #[test]
+    fn every_audit_record_shows_its_personal_values_only_to_who_reads_payment_accounts() {
+        let actor = Actor::user(
+            None,
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            true,
+            std::collections::BTreeSet::new(),
+        );
+        let account = full_account();
+
+        for action in [
+            "party.partner_payment_account.register",
+            "party.partner_payment_account.update",
+            "party.partner_payment_account.remove",
+        ] {
+            let record = audit(&actor, action, &account, None, Some(account_json(&account)));
+
+            assert_eq!(
+                record.read_permission.as_deref(),
+                Some("partner_payment_account:read"),
+                "{action}"
+            );
+        }
+        let mut actions = Vec::new();
+        unmark_previous_primary(&actor, &[account], &mut actions);
+        assert_eq!(
+            actions[0].read_permission.as_deref(),
+            Some("partner_payment_account:read")
+        );
     }
 
     #[test]

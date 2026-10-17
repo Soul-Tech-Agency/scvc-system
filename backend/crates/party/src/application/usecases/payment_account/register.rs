@@ -743,6 +743,10 @@ mod tests {
         assert_eq!(action.company_id, Some(setup.company.id()));
         assert_eq!(action.personal_fields, PERSONAL_FIELDS);
         assert_eq!(action.subject_ids, [setup.joao.id()]);
+        assert_eq!(
+            action.read_permission.as_deref(),
+            Some("partner_payment_account:read")
+        );
         assert_eq!(action.before, None);
         let after = action.after.as_ref().unwrap();
         assert_eq!(after["holder"]["document"], "11144477735");

@@ -9,6 +9,11 @@ use crate::enterprise::value_objects::secret::{Secret, SecretHash};
 
 const MAX_NAME_LENGTH: usize = 200;
 const KEY_PERMISSION_PREFIX: &str = "integration_key:";
+const PAYMENT_ACCOUNT_WRITES: [&str; 3] = [
+    "partner_payment_account:create",
+    "partner_payment_account:update",
+    "partner_payment_account:delete",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IntegrationKey {
@@ -44,7 +49,7 @@ impl IntegrationKey {
         secret: &Secret,
     ) -> Result<Self, DomainError> {
         let name = required_name(name)?;
-        check_permissions(&permissions)?;
+        check_grantable(&permissions)?;
 
         Ok(Self {
             id: Uuid::now_v7(),
@@ -131,7 +136,7 @@ impl IntegrationKey {
         &mut self,
         permissions: BTreeSet<Permission>,
     ) -> Result<(), DomainError> {
-        check_permissions(&permissions)?;
+        check_grantable(&permissions)?;
         self.permissions = permissions;
         Ok(())
     }
@@ -182,6 +187,20 @@ fn check_permissions(permissions: &BTreeSet<Permission>) -> Result<(), DomainErr
     Ok(())
 }
 
+fn check_grantable(permissions: &BTreeSet<Permission>) -> Result<(), DomainError> {
+    check_permissions(permissions)?;
+    if permissions
+        .iter()
+        .any(|permission| PAYMENT_ACCOUNT_WRITES.contains(&permission.as_str()))
+    {
+        return Err(DomainError::Invalid {
+            field: "permissions",
+            message: "Uma chave de integração não pode cadastrar, alterar nem remover contas para pagamento dos parceiros.".to_string(),
+        });
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::convert::Infallible;
@@ -193,6 +212,10 @@ mod tests {
         "ticket:create",
         "integration_key:create",
         "integration_key:read",
+        "partner_payment_account:create",
+        "partner_payment_account:read",
+        "partner_payment_account:update",
+        "partner_payment_account:delete",
     ];
 
     fn permissions(values: &[&str]) -> BTreeSet<Permission> {
@@ -298,6 +321,71 @@ mod tests {
                 "permissions"
             );
         }
+    }
+
+    #[test]
+    fn can_never_create_update_or_delete_partner_payment_accounts() {
+        for permission in [
+            "partner_payment_account:create",
+            "partner_payment_account:update",
+            "partner_payment_account:delete",
+        ] {
+            assert_eq!(
+                invalid_field(new_key("ERP", &["partner:read", permission])),
+                (
+                    "permissions",
+                    "Uma chave de integração não pode cadastrar, alterar nem remover contas para pagamento dos parceiros.".to_string()
+                ),
+                "{permission}"
+            );
+        }
+    }
+
+    #[test]
+    fn may_read_partner_payment_accounts() {
+        let key = new_key("ERP", &["partner_payment_account:read"]).unwrap();
+
+        assert_eq!(
+            key.permissions(),
+            &permissions(&["partner_payment_account:read"])
+        );
+    }
+
+    #[test]
+    fn change_permissions_refuses_a_partner_payment_account_write_and_keeps_the_old_ones() {
+        let mut key = new_key("ERP", &["partner:read"]).unwrap();
+
+        assert!(
+            key.change_permissions(permissions(&[
+                "partner:read",
+                "partner_payment_account:update"
+            ]))
+            .is_err()
+        );
+        assert_eq!(key.permissions(), &permissions(&["partner:read"]));
+    }
+
+    #[test]
+    fn a_stored_key_with_a_partner_payment_account_write_is_still_restored() {
+        let key = new_key("ERP", &["partner:read"]).unwrap();
+
+        let restored = IntegrationKey::restore(IntegrationKeyRecord {
+            id: key.id(),
+            company_id: key.company_id(),
+            name: key.name().to_string(),
+            secret_hash: key.secret_hash().clone(),
+            last_four: key.last_four().to_string(),
+            permissions: permissions(&["partner:read", "partner_payment_account:create"]),
+            created_by: key.created_by(),
+            created_at: key.created_at(),
+            revoked_at: None,
+        })
+        .unwrap();
+
+        assert_eq!(
+            restored.permissions(),
+            &permissions(&["partner:read", "partner_payment_account:create"])
+        );
     }
 
     #[test]
