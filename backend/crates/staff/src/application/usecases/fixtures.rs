@@ -331,4 +331,31 @@ impl World {
             .unwrap(),
         );
     }
+
+    pub fn held_punch(&self) -> (TimePunch, TimePunch) {
+        let entrada = self.punch(&self.jose, at(date("2025-10-31"), "22:00"));
+        self.close_month_at(&self.jose, "2025-10", at(date("2025-11-01"), "01:00"));
+        let held = self.punch(&self.jose, at(date("2025-11-01"), "06:00"));
+        (entrada, held)
+    }
+}
+
+pub async fn sheet_of(
+    world: &World,
+    month: &str,
+) -> crate::application::usecases::time_sheet::TimeSheetView {
+    crate::application::usecases::time_sheet::get::GetTimeSheetUseCase::new(
+        world.store.clone(),
+        world.sources(),
+    )
+    .handle(
+        &owner(world.company_id),
+        crate::application::usecases::time_sheet::get::GetTimeSheetRequest {
+            employee_id: world.jose.id(),
+            month: month.to_string(),
+        },
+    )
+    .await
+    .unwrap()
+    .data
 }

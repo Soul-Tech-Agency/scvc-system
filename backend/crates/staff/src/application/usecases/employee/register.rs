@@ -459,4 +459,25 @@ mod tests {
             Some("28625587887")
         );
     }
+
+    #[tokio::test]
+    #[ignore = "defect: a hire dated before the person's later record answers on terminated_on, a field the register request lacks"]
+    async fn a_hire_dated_before_the_persons_later_record_is_invalid_on_admitted_on() {
+        let world = World::new();
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.terminate(Some(date("2025-01-31")), None).unwrap()
+        });
+
+        let result = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                RegisterEmployeeRequest {
+                    admitted_on: Some(date("2020-01-01")),
+                    ..request(world.jose.partner_id())
+                },
+            )
+            .await;
+
+        assert_eq!(invalid_field(result), "admitted_on");
+    }
 }

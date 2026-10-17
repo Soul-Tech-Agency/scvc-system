@@ -825,4 +825,131 @@ mod tests {
         assert!(pairs[0].saida().is_some());
         assert!(matches!(first.role, PunchRole::Entrada | PunchRole::Saida));
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_own_punch_written_while_a_month_closed_unseen_is_refused(pool: PgPool) {
+        use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
+        use crate::enterprise::entities::time_sheet_closing::{NewClosing, TimeSheetClosing};
+        use crate::enterprise::value_objects::month::Month;
+        use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
+
+        let pg = stored(&pool).await;
+        let closing = TimeSheetClosing::new(
+            NewClosing {
+                company_id: pg.world.company_id,
+                employee_id: pg.world.jose.id(),
+                month: Month::parse("2026-09").unwrap(),
+                signed_on: Some(date("2026-10-03")),
+                closed_by: pg.world.manager_user,
+            },
+            date("2026-10-03"),
+        )
+        .unwrap();
+        PgTimeSheetClosingRepository::new(pool.clone())
+            .register(&closing, &action(closing.id()))
+            .await
+            .unwrap();
+        let punch = TimePunch::new(
+            &pg.world.jose,
+            PunchOrigin::Employee,
+            None,
+            at(date("2026-10-16"), "07:58"),
+        )
+        .unwrap();
+
+        let unseen = pg
+            .punches
+            .register(&punch, None, Some(&[]), &action(punch.id()))
+            .await;
+        let seen = pg
+            .punches
+            .register(
+                &punch,
+                None,
+                Some(&[Month::parse("2026-09").unwrap()]),
+                &action(punch.id()),
+            )
+            .await;
+
+        assert!(matches!(unseen, Err(RepositoryError::Conflict(_))));
+        assert!(seen.is_ok());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_punch_after_the_closing_of_its_entradas_month_starts_a_new_pair_in_the_database(
+        pool: PgPool,
+    ) {
+        use crate::application::ports::fakes::clock::FixedClock;
+        use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
+        use crate::application::usecases::time_sheet::SheetSources;
+        use crate::application::usecases::time_sheet::get::{
+            GetTimeSheetRequest, GetTimeSheetUseCase,
+        };
+        use crate::enterprise::entities::time_sheet_closing::{
+            TimeSheetClosing, TimeSheetClosingRecord,
+        };
+        use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
+
+        let pg = stored(&pool).await;
+        let closings = Arc::new(PgTimeSheetClosingRepository::new(pool.clone()));
+        let employees = Arc::new(PgEmployeeRepository::new(pool.clone()));
+        let repository = Arc::new(PgTimePunchRepository::new(pool.clone()));
+        pg.punch(at(date("2025-10-31"), "22:00")).await;
+        let closing = TimeSheetClosing::restore(TimeSheetClosingRecord {
+            id: Uuid::now_v7(),
+            company_id: pg.world.company_id,
+            employee_id: pg.world.jose.id(),
+            month: date("2025-10-01"),
+            signed_on: date("2025-11-01"),
+            closed_by: pg.world.manager_user,
+            created_at: at(date("2025-11-01"), "01:00"),
+            reopened_at: None,
+            reopened_by: None,
+            reopen_reason: None,
+        })
+        .unwrap();
+        closings
+            .register(&closing, &action(closing.id()))
+            .await
+            .unwrap();
+        let own = RegisterOwnPunchUseCase::new(
+            employees.clone(),
+            repository.clone(),
+            closings.clone(),
+            Arc::new(FixedClock(at(date("2025-11-01"), "06:00"))),
+        )
+        .handle(&pg.world.jose_actor(), RegisterOwnPunchRequest)
+        .await
+        .unwrap();
+        let sheet = |month: &str| {
+            let usecase = GetTimeSheetUseCase::new(
+                employees.clone(),
+                SheetSources {
+                    punches: repository.clone(),
+                    closings: closings.clone(),
+                    partners: Arc::new(pg.world.partners()),
+                    memberships: Arc::new(pg.world.memberships()),
+                    companies: Arc::new(pg.world.companies()),
+                },
+            );
+            let request = GetTimeSheetRequest {
+                employee_id: pg.world.jose.id(),
+                month: month.to_string(),
+            };
+            let actor = crate::application::usecases::fixtures::owner(pg.world.company_id);
+            async move { usecase.handle(&actor, request).await.unwrap().data }
+        };
+
+        let october = sheet("2025-10").await;
+        let november = sheet("2025-11").await;
+
+        assert_eq!(own.role, PunchRole::Entrada);
+        assert_eq!(october.sheet.total_minutes(), 0);
+        assert!(october.sheet.days()[30].incomplete());
+        assert_eq!(november.sheet.days()[0].pairs().len(), 1);
+        assert_eq!(
+            november.sheet.days()[0].pairs()[0].entrada().punch_id,
+            own.data.id()
+        );
+    }
 }

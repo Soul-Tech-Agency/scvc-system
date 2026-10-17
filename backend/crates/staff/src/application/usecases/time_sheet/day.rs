@@ -184,7 +184,7 @@ impl GetTimeSheetDayUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::{World, days_ago, member, owner};
+    use crate::application::usecases::fixtures::{World, date, days_ago, member, owner};
     use crate::enterprise::entities::time_sheet_closing::{
         TimeSheetClosing, TimeSheetClosingRecord,
     };
@@ -602,5 +602,32 @@ mod tests {
 
         assert!(view.adjusted.contains(&punches[1].id()));
         assert!(!view.adjusted.contains(&punches[0].id()));
+    }
+
+    #[tokio::test]
+    async fn the_held_punch_is_an_entrada_of_its_day_in_the_day_view() {
+        let world = World::new();
+        let (entrada, held) = world.held_punch();
+
+        let view = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                GetTimeSheetDayRequest {
+                    date: Some(date("2025-11-01")),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let jose = view
+            .employees
+            .iter()
+            .find(|listed| listed.employee.id() == world.jose.id())
+            .unwrap();
+        assert_eq!(jose.day.pairs().len(), 1);
+        assert_eq!(jose.day.pairs()[0].entrada().punch_id, held.id());
+        assert_eq!(jose.day.pairs()[0].saida(), None);
+        assert_ne!(entrada.id(), held.id());
     }
 }

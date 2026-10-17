@@ -459,4 +459,83 @@ mod tests {
 
         assert_eq!(invalid_field(result), "punched_at");
     }
+
+    #[tokio::test]
+    async fn a_manager_cannot_make_the_held_punch_close_the_entrada_of_a_closed_month() {
+        let world = World::new();
+        let (_, held) = world.held_punch();
+
+        let result = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                change_to(held.id(), at(date("2025-11-01"), "06:10")),
+            )
+            .await;
+
+        assert_eq!(rule_code(result), "month_closed");
+        assert_eq!(
+            world.store.punch(held.id()).unwrap().punched_at(),
+            at(date("2025-11-01"), "06:00")
+        );
+        assert!(world.store.actions().is_empty());
+        let october = crate::application::usecases::fixtures::sheet_of(&world, "2025-10").await;
+        let night = october
+            .sheet
+            .days()
+            .iter()
+            .find(|day| day.date() == date("2025-10-31"))
+            .unwrap();
+        assert!(night.incomplete());
+        assert_eq!(october.sheet.total_minutes(), 0);
+    }
+
+    #[tokio::test]
+    async fn the_held_punch_moves_freely_out_of_the_entradas_window() {
+        let world = World::new();
+        let (_, held) = world.held_punch();
+
+        let result = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                change_to(held.id(), at(date("2025-11-03"), "08:00")),
+            )
+            .await;
+
+        assert!(result.is_ok());
+        let october = crate::application::usecases::fixtures::sheet_of(&world, "2025-10").await;
+        assert_eq!(october.sheet.total_minutes(), 0);
+    }
+
+    #[tokio::test]
+    async fn after_the_month_is_reopened_the_held_punch_changes_as_any_other() {
+        use crate::application::usecases::time_sheet::reopen::{
+            ReopenTimeSheetRequest, ReopenTimeSheetUseCase,
+        };
+        let world = World::new();
+        let (_, held) = world.held_punch();
+        ReopenTimeSheetUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(world.memberships()),
+        )
+        .handle(
+            &owner(world.company_id),
+            ReopenTimeSheetRequest {
+                employee_id: world.jose.id(),
+                month: "2025-10".to_string(),
+                reason: Some("Conferir a saída".to_string()),
+            },
+        )
+        .await
+        .unwrap();
+
+        let result = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                change_to(held.id(), at(date("2025-11-01"), "06:10")),
+            )
+            .await;
+
+        assert!(result.is_ok());
+    }
 }

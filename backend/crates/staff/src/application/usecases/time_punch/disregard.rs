@@ -348,4 +348,40 @@ mod tests {
             Err(UseCaseError::Forbidden("time_punch:update"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_held_punch_can_be_disregarded_and_the_closed_month_stays_as_it_was() {
+        let world = World::new();
+        let (_, held) = world.held_punch();
+
+        let result = usecase(&world)
+            .handle(&owner(world.company_id), request(held.id()))
+            .await;
+
+        assert!(result.is_ok());
+        let october = crate::application::usecases::fixtures::sheet_of(&world, "2025-10").await;
+        assert_eq!(october.sheet.total_minutes(), 0);
+        let night = october
+            .sheet
+            .days()
+            .iter()
+            .find(|day| day.date() == date("2025-10-31"))
+            .unwrap();
+        assert!(night.incomplete());
+    }
+
+    #[tokio::test]
+    async fn the_saida_that_closed_the_entrada_before_the_closing_is_not_disregarded() {
+        let world = World::new();
+        world.punch(&world.jose, at(date("2025-10-31"), "22:00"));
+        let saida = world.punch(&world.jose, at(date("2025-11-01"), "00:30"));
+        world.close_month_at(&world.jose, "2025-10", at(date("2025-11-01"), "01:00"));
+        world.punch(&world.jose, at(date("2025-11-01"), "06:00"));
+
+        let result = usecase(&world)
+            .handle(&owner(world.company_id), request(saida.id()))
+            .await;
+
+        assert_eq!(rule_code(result), "month_closed");
+    }
 }

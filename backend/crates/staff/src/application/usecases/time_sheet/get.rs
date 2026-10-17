@@ -488,4 +488,74 @@ mod tests {
             Err(UseCaseError::Forbidden("time_punch:read"))
         ));
     }
+
+    #[tokio::test]
+    async fn a_month_closed_again_after_a_reopening_counts_the_punches_recorded_meanwhile() {
+        let world = World::new();
+        let (_, held) = world.held_punch();
+        ReopenTimeSheetUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(world.memberships()),
+        )
+        .handle(
+            &owner(world.company_id),
+            ReopenTimeSheetRequest {
+                employee_id: world.jose.id(),
+                month: "2025-10".to_string(),
+                reason: Some("Conferir a saída".to_string()),
+            },
+        )
+        .await
+        .unwrap();
+        let reopened = usecase(&world)
+            .handle(&owner(world.company_id), request(&world, "2025-10"))
+            .await
+            .unwrap()
+            .data;
+        world.close_month_at(&world.jose, "2025-10", at(date("2025-11-03"), "10:00"));
+
+        let closed_again = usecase(&world)
+            .handle(&owner(world.company_id), request(&world, "2025-10"))
+            .await
+            .unwrap()
+            .data;
+
+        for view in [reopened, closed_again] {
+            let night = &line(&view, "2025-10-31").pairs()[0];
+            assert_eq!(night.saida().map(|saida| saida.punch_id), Some(held.id()));
+            assert_eq!(night.minutes(), 8 * 60);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_closed_months_open_entrada_stays_incomplete_and_the_new_month_starts_clean() {
+        let world = World::new();
+        let (entrada, held) = world.held_punch();
+
+        let october = usecase(&world)
+            .handle(&owner(world.company_id), request(&world, "2025-10"))
+            .await
+            .unwrap()
+            .data;
+        let november = usecase(&world)
+            .handle(&owner(world.company_id), request(&world, "2025-11"))
+            .await
+            .unwrap()
+            .data;
+
+        let night = &line(&october, "2025-10-31").pairs()[0];
+        assert_eq!(night.entrada().punch_id, entrada.id());
+        assert_eq!(night.saida(), None);
+        assert!(night.incomplete());
+        assert!(!night.in_progress());
+        assert_eq!(october.sheet.days_worked(), 1);
+        assert_eq!(
+            line(&november, "2025-11-01").pairs()[0].entrada().punch_id,
+            held.id()
+        );
+        assert_eq!(november.sheet.total_minutes(), 0);
+        assert_eq!(november.sheet.days_worked(), 1);
+        assert!(october.closing.is_some());
+    }
 }

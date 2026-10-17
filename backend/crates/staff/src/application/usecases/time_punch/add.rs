@@ -451,4 +451,52 @@ mod tests {
         assert_eq!(world.store.actions().len(), 1);
         assert_eq!(world.store.adjustments().len(), 1);
     }
+
+    #[tokio::test]
+    async fn a_punch_added_after_the_held_one_pairs_with_it_and_the_closed_month_is_untouched() {
+        let world = World::new();
+        let (_, held) = world.held_punch();
+
+        let response = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                request(&world, at(date("2025-11-01"), "09:00")),
+            )
+            .await
+            .unwrap();
+
+        let november = crate::application::usecases::fixtures::sheet_of(&world, "2025-11").await;
+        let first = november
+            .sheet
+            .days()
+            .iter()
+            .find(|day| day.date() == date("2025-11-01"))
+            .unwrap();
+        assert_eq!(first.pairs().len(), 1);
+        assert_eq!(first.pairs()[0].entrada().punch_id, held.id());
+        assert_eq!(
+            first.pairs()[0].saida().map(|saida| saida.punch_id),
+            Some(response.data.id())
+        );
+        let october = crate::application::usecases::fixtures::sheet_of(&world, "2025-10").await;
+        assert_eq!(october.sheet.total_minutes(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_saida_added_up_to_the_held_punchs_time_for_the_closed_months_entrada_is_refused() {
+        let world = World::new();
+        world.held_punch();
+
+        for time in ["01:30", "05:00", "05:59", "06:00"] {
+            let result = usecase(&world)
+                .handle(
+                    &owner(world.company_id),
+                    request(&world, at(date("2025-11-01"), time)),
+                )
+                .await;
+
+            assert_eq!(rule_code(result), "month_closed", "{time}");
+        }
+        assert_eq!(world.store.punches().len(), 2);
+    }
 }
