@@ -38,15 +38,15 @@ One store's prices for the request. Exists only inside a `PurchaseRequest`.
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | store_name | `String` | required ("Informe a loja."); typed, suggested from the company's earlier quotes; two quotes may name the same store |
-| product_unit_price | `i64` | cents per unit of the request; greater than or equal to 0 ("O preço não pode ser negativo."), and at most a technical bound ("O preço é grande demais."), whose final value comes from the implementation |
-| service_unit_price | `i64` | the labor, cents per unit of the request; the same rules as `product_unit_price` |
+| product_unit_price | `i64` | cents per unit of the request; greater than or equal to 0 ("O preço não pode ser negativo.") and below R$ 100.000.000,00 ("O preço deve ser menor que R$ 100.000.000,00.") |
+| service_unit_price | `i64` | the labor, cents per unit of the request; greater than or equal to 0 and below R$ 100.000.000,00 |
 | created_at | `DateTime<Utc>` | set in `new` |
 
 **Invariant:** the two prices aren't both 0 (`invalid` on `product_unit_price`: "Informe o preço do produto ou do serviço.").
 
-`total()` is `quantity × (product_unit_price + service_unit_price)` of its request, rounded half up to the cent, computed in `Decimal`; a change of the request's quantity moves it. A quote whose total equals `lowest_total()` is `lowest` ("Menor preço"); a tie marks each one.
+**Invariant:** every quote's total fits in cents and is above R$ 0,00. A quote registered or fixed with a total that doesn't fit answers `invalid` on `product_unit_price` ("O total desta cotação passa do limite. Confira a quantidade e os preços."), and one whose total rounds to R$ 0,00 ("O total desta cotação fica em R$ 0,00. Confira a quantidade e os preços."); a change of the request's quantity that would do either to one of its quotes answers `invalid` on `quantity` ("Com essa quantidade, o total de uma cotação passa do limite. Confira a quantidade e os preços." / "Com essa quantidade, o total de uma cotação fica em R$ 0,00. Confira a quantidade e os preços."). A total never saturates.
 
-**A total must fit and be above 0:** a total that doesn't fit in `i64` cents, or that rounds to 0 (0,001 Unidade at R$ 0,01), is refused with 422 `invalid`: at a quote's `register` or `update`, on `product_unit_price` ("O total da cotação fica zero ou grande demais. Confira a quantidade e os preços."); at a request's `update` that would do it to any of its quotes, on `quantity` ("Com essa quantidade, o total de uma cotação fica zero ou grande demais.").
+`total()` is `quantity × (product_unit_price + service_unit_price)` of its request, rounded half up to the cent, computed in `Decimal`; a change of the request's quantity moves it. A quote whose total equals `lowest_total()` is `lowest` ("Menor preço"); a tie marks each one.
 
 Example: 10 Saco; Loja A R$ 38,00 + R$ 5,00 = R$ 430,00; Loja B R$ 41,00 + R$ 0,00 = R$ 410,00 (Menor preço); Loja C R$ 36,50 + R$ 8,00 = R$ 445,00. With quantity `2.5` and R$ 33,33 + R$ 0,00, the total is R$ 83,33 (83,325 rounded half up).
 
@@ -90,7 +90,7 @@ The request's unit is how it was asked, not the stock's: a stock product asked i
 |---|---|---|
 | register | owner or `purchase_request:create` | see PurchaseRequest; gets the next number; starts `Waiting` |
 | get / list | owner or `purchase_request:read` | see Routes; the prices only with `quote:read` (see the permissions in `CLAUDE.md`) |
-| update | owner or `purchase_request:update` | `requested_on`, `requested_by`, and `notes` in any status but `Canceled`; `item`, `product_id`, `quantity`, and `unit` only in `Waiting`, `Quoting`, or `Rejected` (`purchase_request_choice_made` in `AwaitingApproval` or `Approved`, `purchase_request_bought` in `Bought`); `bought_on` and `bought_by` only in `Bought` (`purchase_request_not_bought`), with the rules of Buying in `docs/choosing-and-buying.md`; any change in `Canceled` answers `purchase_request_canceled` |
+| update | owner or `purchase_request:update` | `requested_on`, `requested_by`, and `notes` in any status but `Canceled`; `item`, `product_id`, `quantity`, and `unit` only in `Waiting`, `Quoting`, or `Rejected` (`purchase_request_choice_made` in `AwaitingApproval` or `Approved`, `purchase_request_bought` in `Bought`); `bought_on` and `bought_by` only in `Bought` (`purchase_request_not_bought`), with the rules of Buying in `docs/choosing-and-buying.md`; any update in `Canceled`, even one that changes nothing, answers `purchase_request_canceled`, as a quote change does |
 | cancel | owner or `purchase_request:delete` | see Canceling in `docs/choosing-and-buying.md` |
 | remove / purge | — | not exposed: a request is canceled |
 | person names | owner or `purchase_request:read` | `GET /purchase-requests/person-names?search=`: the distinct `requested_by` and `bought_by` of the company's requests containing the term, compared without case or accents, at most 20, in alphabetical order, so the same person is typed the same way |
@@ -109,7 +109,7 @@ A quote change in another status answers `purchase_request_choice_made` (`Awaiti
 ## Routes
 
 - `POST /purchase-requests` takes `requested_on` (optional), `item`, `product_id` (optional), `quantity` (a decimal string), `unit`, `requested_by`, and `notes` (optional), and answers 201 with the request. `PATCH /purchase-requests/{id}` takes the fields of `update`.
-- `POST /purchase-requests/{id}/quotes` takes `store_name`, `product_unit_price`, and `service_unit_price`; `PATCH` and `DELETE /purchase-requests/{id}/quotes/{quote_id}` change or remove one. All three answer the request: the `POST` with 201, the other two with 200.
+- `POST /purchase-requests/{id}/quotes` takes `store_name`, `product_unit_price`, and `service_unit_price`, and answers 201; `PATCH` and `DELETE /purchase-requests/{id}/quotes/{quote_id}` change or remove one. All three answer the request.
 - A request carries `id`, `number` (the text `012/2026`), `requested_on`, `item`, `product_id`, `product_name`, `quantity` (a decimal string), `unit`, `requested_by`, `notes`, `status`, `pending_expense`, `quotes` (each with `id`, `store_name`, `product_unit_price`, `service_unit_price`, `total`, and `lowest`, in the order they were registered), `lowest_total`, `choice`, `approval`, `bought`, `cancellation`, and `expense` (their fields in Routes in `docs/choosing-and-buying.md`), `version`, and `created_at`. The list's items carry the same without `quotes`, with `quotes_count`.
 - `GET /purchase-requests` is ordered by `year DESC, sequence DESC`. Filters: `status` (one or more, as a comma-separated list: `status=quoting,awaiting_approval`), `pending_expense` (`true` keeps the requests in "Falta lançar"; `false` keeps every other request, bought or not), `from` and `to` (dates on `requested_on`), `requested_by` (the exact name), `product_id`, and `search`, which finds the requests whose item contains the term (compared without case or accents) or whose number is the term (`12/2026` or `012/2026`).
 

@@ -1,0 +1,362 @@
+use chrono::{Datelike, NaiveDate, Utc};
+use rust_decimal::Decimal;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::usecases::{
+    Labels, Ports, Repositories, check_product, labels, personal_fields, request_json,
+};
+use crate::enterprise::entities::purchase_request::{PurchaseRequest, RequestInput};
+use crate::enterprise::value_objects::calendar::date_of;
+use crate::enterprise::value_objects::request_number::RequestNumber;
+
+pub struct RegisterPurchaseRequestRequest {
+    pub requested_on: Option<NaiveDate>,
+    pub item: Option<String>,
+    pub product_id: Option<Uuid>,
+    pub quantity: Option<Decimal>,
+    pub unit: Option<String>,
+    pub requested_by: Option<String>,
+    pub notes: Option<String>,
+}
+
+pub struct RegisterPurchaseRequestResponse {
+    pub data: PurchaseRequest,
+    pub labels: Labels,
+}
+
+pub struct RegisterPurchaseRequestUseCase {
+    repositories: Repositories,
+    ports: Ports,
+}
+
+fn registration(actor: &Actor, request: &PurchaseRequest) -> ActionPerformed {
+    ActionPerformed::new(
+        actor,
+        "procurement.purchase_request.register",
+        "purchase_request",
+        request.id(),
+    )
+    .after(request_json(request))
+    .personal_fields(personal_fields(&[request]))
+}
+
+impl RegisterPurchaseRequestUseCase {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RegisterPurchaseRequestRequest,
+    ) -> Result<RegisterPurchaseRequestResponse, UseCaseError> {
+        actor.require("purchase_request:create")?;
+
+        let now = Utc::now();
+        let today = date_of(now);
+        let draft = PurchaseRequest::new(
+            actor.company_id(),
+            RequestNumber::following(0, today.year()),
+            RequestInput {
+                requested_on: request.requested_on,
+                item: request.item,
+                product_id: request.product_id,
+                quantity: request.quantity,
+                unit: request.unit,
+                requested_by: request.requested_by,
+                notes: request.notes,
+            },
+            today,
+            now,
+        )?;
+        if let Some(product_id) = draft.product_id() {
+            check_product(&self.ports, actor.company_id(), product_id).await?;
+        }
+
+        let purchase_request = self
+            .repositories
+            .requests
+            .register(&draft, &|numbered: &PurchaseRequest| {
+                registration(actor, numbered)
+            })
+            .await?;
+
+        let labels = labels(&self.ports, actor, &[&purchase_request]).await?;
+        Ok(RegisterPurchaseRequestResponse {
+            data: purchase_request,
+            labels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, year};
+    use crate::application::usecases::today;
+    use crate::enterprise::value_objects::request_status::PurchaseRequestStatus;
+
+    fn request() -> RegisterPurchaseRequestRequest {
+        RegisterPurchaseRequestRequest {
+            requested_on: None,
+            item: Some("Cimento CP-II 50 kg".to_string()),
+            product_id: None,
+            quantity: Some(Decimal::from(10)),
+            unit: Some("bag".to_string()),
+            requested_by: Some("Zé (oficina)".to_string()),
+            notes: None,
+        }
+    }
+
+    fn usecase(kit: &Kit) -> RegisterPurchaseRequestUseCase {
+        RegisterPurchaseRequestUseCase::new(kit.repositories.clone(), kit.ports.clone())
+    }
+
+    #[tokio::test]
+    async fn the_twelfth_request_of_the_year_is_number_012_and_waiting() {
+        let kit = Kit::new();
+        for sequence in 1..=11 {
+            kit.seed(&kit.new_request(sequence, "Prego"));
+        }
+
+        let registered = usecase(&kit)
+            .handle(&kit.member(&["purchase_request:create"]), request())
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(registered.number().to_string(), format!("012/{}", year()));
+        assert_eq!(registered.status(), PurchaseRequestStatus::Waiting);
+        assert_eq!(registered.requested_on(), today());
+        assert_eq!(kit.stored(registered.id()), registered);
+    }
+
+    #[tokio::test]
+    async fn the_numbers_start_at_one_each_year_and_per_company() {
+        let kit = Kit::new();
+        let other = Kit::new();
+        let mut last_year = kit.new_request(40, "Prego");
+        last_year.renumber(RequestNumber::new(year() - 1, 40).unwrap());
+        kit.seed(&last_year);
+        other.seed(&other.new_request(7, "Prego"));
+        kit.adopt(&other);
+
+        let registered = usecase(&kit)
+            .handle(&kit.owner(), request())
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(registered.number().sequence(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_audit_names_the_number_given_when_saved() {
+        let kit = Kit::new();
+        kit.seed(&kit.new_request(1, "Prego"));
+
+        let registered = usecase(&kit)
+            .handle(&kit.owner(), request())
+            .await
+            .unwrap()
+            .data;
+
+        let number = format!("002/{}", year());
+        assert_eq!(registered.number().to_string(), number);
+        assert_eq!(
+            kit.store.actions()[0].after.as_ref().unwrap()["number"],
+            number
+        );
+    }
+
+    #[tokio::test]
+    async fn records_the_registration_with_its_personal_fields() {
+        let kit = Kit::new();
+
+        let registered = usecase(&kit)
+            .handle(&kit.owner(), request())
+            .await
+            .unwrap()
+            .data;
+
+        let actions = kit.store.actions();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].action, "procurement.purchase_request.register");
+        assert_eq!(actions[0].entity_id, registered.id());
+        assert!(actions[0].before.is_none());
+        assert_eq!(actions[0].personal_fields, ["/item", "/requested_by"]);
+        assert!(actions[0].subject_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn rejects_a_request_without_the_item() {
+        let kit = Kit::new();
+
+        let result = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequestRequest {
+                    item: None,
+                    ..request()
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "item",
+                ..
+            }))
+        ));
+        assert!(kit.store.state().requests.is_empty());
+    }
+
+    #[tokio::test]
+    async fn takes_a_stock_product_outside_grain() {
+        let kit = Kit::new();
+
+        let registered = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequestRequest {
+                    item: Some("Óleo 15W40".to_string()),
+                    product_id: Some(kit.oil),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(registered.data.product_id(), Some(kit.oil));
+        assert_eq!(registered.labels.product(kit.oil), Some("Óleo 15W40"));
+    }
+
+    #[tokio::test]
+    async fn rejects_a_grain_product() {
+        let kit = Kit::new();
+
+        let result = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequestRequest {
+                    product_id: Some(kit.soybean),
+                    ..request()
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "product_is_grain",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_product_of_another_company_is_not_found() {
+        let kit = Kit::new();
+        let other = Kit::new();
+
+        let result = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequestRequest {
+                    product_id: Some(other.oil),
+                    ..request()
+                },
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("product"))));
+    }
+
+    #[tokio::test]
+    async fn needs_purchase_request_create() {
+        let kit = Kit::new();
+
+        let result = usecase(&kit)
+            .handle(&kit.member(&["purchase_request:read"]), request())
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Forbidden("purchase_request:create"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_conflict_while_saving_answers_conflict_and_writes_nothing() {
+        let kit = Kit::new();
+        kit.store.seed(|state| state.register_conflicts = 1);
+
+        let result = usecase(&kit).handle(&kit.owner(), request()).await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Conflict(_)
+            ))
+        ));
+        assert!(kit.store.state().requests.is_empty());
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_past_date_is_kept_and_a_future_one_is_invalid() {
+        let kit = Kit::new();
+        let past = today() - chrono::Duration::days(3);
+
+        let registered = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequestRequest {
+                    requested_on: Some(past),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let future = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequestRequest {
+                    requested_on: Some(today() + chrono::Duration::days(1)),
+                    ..request()
+                },
+            )
+            .await;
+
+        assert_eq!(registered.requested_on(), past);
+        assert!(matches!(
+            future,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "requested_on",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.state().requests.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_member_without_quote_read_registers_and_gets_no_prices_back() {
+        let kit = Kit::new();
+
+        let response = usecase(&kit)
+            .handle(&kit.member(&["purchase_request:create"]), request())
+            .await
+            .unwrap();
+
+        assert!(!response.labels.shows_prices());
+    }
+}
