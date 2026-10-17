@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { delay } from "msw";
 import { Toaster } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -252,23 +253,22 @@ describe("the shell's entries for removed companies and exports", () => {
     const user = userEvent.setup();
     api([aCompany({ id: "c1" })]);
     server.use(
-      http.get("/company-exports", ({ response }) =>
-        response(200).json(
+      http.get("/company-exports", async ({ response }) => {
+        await delay(1_100);
+        return response(200).json(
           pageOf([{ id: "e1", company_name: "Fazenda Antiga", status: "building" as const }]),
-        ),
-      ),
+        );
+      }),
     );
     setActiveCompanyId("c1");
     visit("/companhia");
     await screen.findByRole("heading", { name: "Página" });
 
-    await waitFor(async () => {
-      await user.click(screen.getByRole("button", { name: "Luan" }));
-      expect(await screen.findByRole("menuitem", { name: "Dados exportados" })).toHaveAttribute(
-        "href",
-        "/companhias/exportacoes",
-      );
-    });
+    await user.click(screen.getByRole("button", { name: "Luan" }));
+
+    expect(
+      await screen.findByRole("menuitem", { name: "Dados exportados" }, { timeout: 5_000 }),
+    ).toHaveAttribute("href", "/companhias/exportacoes");
   });
 
   it("hides both entries when there is nothing to show", async () => {

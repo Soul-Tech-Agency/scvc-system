@@ -51,7 +51,7 @@ const STATUSES = ["open", "overdue", "settled", "todas"] as const;
 type StatusFilter = (typeof STATUSES)[number];
 
 const ORIGINS: Readonly<Record<TitleKind, readonly string[]>> = {
-  payable: ["manual", "purchase", "freight", "input_purchase"],
+  payable: ["manual", "purchase", "freight", "input_purchase", "monthly_withholding"],
   receivable: ["manual", "sale", "fixation", "withdrawal"],
 };
 

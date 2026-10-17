@@ -90,7 +90,7 @@ describe("PartnersPage, the list and the filters", { timeout: 20_000 }, () => {
     expect(await screen.findByText("12.ABC.345/01DE-35")).toBeInTheDocument();
   });
 
-  it("offers the five types and all of them in the type filter", async () => {
+  it("offers the six types and all of them in the type filter", async () => {
     servePartners();
     renderPartners();
 
@@ -104,6 +104,7 @@ describe("PartnersPage, the list and the filters", { timeout: 20_000 }, () => {
       "Transportadora",
       "Cerealista",
       "Motorista",
+      "Corretor",
     ]);
   });
 

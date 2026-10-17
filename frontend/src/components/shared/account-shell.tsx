@@ -49,6 +49,7 @@ import {
   settleCompanyChoice,
   useCompanyChoiceRequested,
 } from "@/lib/company-required";
+import { purgeExpiredDrafts } from "@/lib/drafts";
 import { isUnauthenticated } from "@/lib/query-client";
 import { isActiveHref } from "@/lib/navigation";
 import {
@@ -204,6 +205,10 @@ export function AccountShell({ children }: { children: ReactNode }) {
   const allowsBare =
     isPicker || alwaysBare || (BARE_WHEN_NO_COMPANY as readonly string[]).includes(pathname);
   const needsPicker = Boolean(list) && !active && !allowsBare && !goneId;
+
+  useEffect(() => {
+    purgeExpiredDrafts();
+  }, []);
 
   useEffect(() => {
     if (staleStoredId && !goneId) clearActiveCompanyId();

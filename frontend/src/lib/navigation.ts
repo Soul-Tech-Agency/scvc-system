@@ -19,6 +19,7 @@ import {
   Package,
   PackageOpen,
   PackagePlus,
+  Percent,
   ReceiptText,
   Scale,
   ScanBarcode,
@@ -215,6 +216,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Truck,
     kinds: EVERY_KIND,
     requires: "freight:read",
+  },
+  {
+    group: "finance",
+    label: "Impostos retidos",
+    href: "/financeiro/impostos-retidos",
+    icon: Percent,
+    kinds: EVERY_KIND,
+    requires: ["purchase:read", "withholding_tax:read"],
   },
   {
     group: "finance",

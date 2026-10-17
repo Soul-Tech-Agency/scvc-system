@@ -45,6 +45,8 @@ import {
   CATEGORIES_NO_PERMISSION,
   REMOVED_PARTNER_LABEL,
   TITLE_KIND_TEXTS,
+  WITHHELD_TAX_ORIGIN,
+  WITHHELD_TAX_TOTAL_NOTICE,
   originWords,
   type TitleKind,
 } from "../lib/labels";
@@ -84,8 +86,11 @@ const KIND_FORM_TEXTS: Readonly<
   },
 };
 
+const CHANGES_ALLOWED = "Você pode mudar a descrição, a categoria e a divisão em parcelas.";
+
 export function generatedNotice(origin: string): string {
-  return `Esta conta vem de ${originWords(origin).indefinite}. O valor total é o da operação e não muda. Você pode mudar a descrição, a categoria e a divisão em parcelas.`;
+  if (origin === WITHHELD_TAX_ORIGIN) return `${WITHHELD_TAX_TOTAL_NOTICE} ${CHANGES_ALLOWED}`;
+  return `Esta conta vem de ${originWords(origin).indefinite}. O valor total é o da operação e não muda. ${CHANGES_ALLOWED}`;
 }
 
 const API_ERRORS: ApiErrorOptions<TitleFormInput> = {

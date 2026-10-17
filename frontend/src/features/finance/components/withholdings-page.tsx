@@ -1,0 +1,512 @@
+"use client";
+
+import { Percent } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useEffect, useState } from "react";
+
+import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
+import { EmptyState } from "@/components/shared/empty-state";
+import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterSelect } from "@/components/shared/filter-select";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
+import { LoadingState } from "@/components/shared/loading-state";
+import { PageHeader } from "@/components/shared/page-header";
+import { PartnerCombobox } from "@/components/shared/partner-combobox";
+import { PeriodFilter } from "@/components/shared/period-filter";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useCan } from "@/lib/account/active-company-context";
+import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { useMediaQuery } from "@/lib/use-media-query";
+
+import { usePurchaseWithholdings, useWithholdingTaxes, type WithheldAmount, type WithheldTotal } from "../api/withholdings";
+import { producerName } from "../lib/commercial";
+import { MISSING_PARTNER_LABEL, useMissingPartner } from "../lib/missing-records";
+import { isForbidden } from "../lib/page-errors";
+import { REMOVED_PRODUCT_LABEL } from "../lib/labels";
+import { WITHHOLDING_PATHS, purchasePath, titleHref } from "../lib/paths";
+import { monthTitleText, withholdingCountText, withholdingLabel } from "../lib/withholdings";
+import { TitleStatusBadge, WithholdingStatusBadge } from "./finance-badges";
+import { FilteredEmpty } from "./list-parts";
+import { RowActions, type RowAction } from "./row-actions";
+import { TextLink } from "./text-link";
+import { WithholdingsNav } from "./withholdings-nav";
+
+export const WITHHOLDINGS_TEXTS = {
+  title: "Impostos retidos",
+  description: "O que a companhia reteve dos produtores nas compras de grão e paga ao governo.",
+  caption: "Impostos retidos no período",
+  totals: "Totais do período",
+  totalsCaption: "Totais do período por imposto",
+  tax: "Imposto",
+  withheldInPeriod: "Retido no período",
+  reverted: "Revertido",
+  total: "Total",
+  emptyTitle: "Nenhum imposto retido neste período",
+  emptyText:
+    "As compras de grão com imposto retido aparecem aqui, com o total de cada imposto. Confira o período ou os filtros.",
+  seeTaxes: "Ver os impostos cadastrados",
+  filteredText:
+    "Nenhuma retenção corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
+  revertedLine:
+    "Revertido: a compra foi desfeita depois de o imposto do mês ser pago com ela. O valor continua na conta do governo daquele mês, para o contador compensar. O sistema não tira esse valor de outro mês.",
+  canceledLine: "Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da conta do mês.",
+  categoryLine: "O que já foi retido de cada compra também está em Contas a pagar, na categoria «Impostos retidos».",
+  missingTax: "Imposto não encontrado",
+  inactive: "(inativo)",
+};
+
+const DEFAULT_PERIOD = "mes";
+
+const STATUSES = ["withheld", "reverted"] as const;
+type StatusFilter = (typeof STATUSES)[number];
+
+const STATUS_OPTIONS = [
+  { value: "withheld", label: "Retidas" },
+  { value: "reverted", label: "Revertidas" },
+] as const;
+
+const filterParsers = {
+  imposto: parseAsString,
+  produtor: parseAsString,
+  situacao: parseAsStringLiteral(STATUSES),
+};
+
+const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
+
+type FilterValues = {
+  period: PeriodValue;
+  imposto: string | null;
+  produtor: string | null;
+  situacao: StatusFilter | null;
+};
+
+function MonthTitle({ row }: { row: WithheldAmount }) {
+  const canRead = useCan("title:read");
+  if (row.title_id === null) return <EmptyValue />;
+  const text = monthTitleText(row.purchased_on);
+  return (
+    <span className="flex flex-col items-start gap-1">
+      {canRead ? <TextLink href={titleHref(row.title_id, "payable")}>{text}</TextLink> : <span>{text}</span>}
+      {row.title_status ? <TitleStatusBadge status={row.title_status} kind="payable" /> : null}
+    </span>
+  );
+}
+
+function StatusCell({ row }: { row: WithheldAmount }) {
+  return (
+    <WithholdingStatusBadge
+      status={row.status}
+      title={row.status === "reverted" ? WITHHOLDINGS_TEXTS.revertedLine : undefined}
+    />
+  );
+}
+
+function TotalsBlock({ totals, isDesktop }: { totals: readonly WithheldTotal[]; isDesktop: boolean }) {
+  if (totals.length === 0) return null;
+  const sum = totals.reduce(
+    (all, total) => ({ amount: all.amount + total.amount, reverted: all.reverted + total.reverted }),
+    { amount: 0, reverted: 0 },
+  );
+  return (
+    <section aria-labelledby="totais-do-periodo" className="mb-4 flex flex-col gap-2">
+      <h2 id="totais-do-periodo" className="text-base font-semibold">
+        {WITHHOLDINGS_TEXTS.totals}
+      </h2>
+      {isDesktop ? (
+        <div className="max-w-2xl rounded-lg border">
+          <Table>
+            <caption className="sr-only">{WITHHOLDINGS_TEXTS.totalsCaption}</caption>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead scope="col" className="rounded-tl-lg bg-muted px-3">
+                  {WITHHOLDINGS_TEXTS.tax}
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3 text-right">
+                  {WITHHOLDINGS_TEXTS.withheldInPeriod}
+                </TableHead>
+                <TableHead scope="col" className="rounded-tr-lg bg-muted px-3 text-right">
+                  {WITHHOLDINGS_TEXTS.reverted}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {totals.map((total) => (
+                <TableRow key={total.tax_id} className="h-10 hover:bg-transparent">
+                  <TableHead scope="row" className="px-3 font-normal whitespace-normal wrap-anywhere">
+                    {total.name}
+                  </TableHead>
+                  <TableCell className="px-3 text-right tabular-nums">
+                    <Money value={total.amount} />
+                  </TableCell>
+                  <TableCell className="px-3 text-right tabular-nums">
+                    <Money value={total.reverted} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+            {totals.length > 1 ? (
+              <TableFooter>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead scope="row" className="px-3 font-semibold">
+                    {WITHHOLDINGS_TEXTS.total}
+                  </TableHead>
+                  <TableCell className="px-3 text-right font-semibold tabular-nums">
+                    <Money value={sum.amount} />
+                  </TableCell>
+                  <TableCell className="px-3 text-right font-semibold tabular-nums">
+                    <Money value={sum.reverted} />
+                  </TableCell>
+                </TableRow>
+              </TableFooter>
+            ) : null}
+          </Table>
+        </div>
+      ) : (
+        <ul aria-label={WITHHOLDINGS_TEXTS.totalsCaption} className="divide-y rounded-lg border">
+          {[...totals, ...(totals.length > 1 ? [{ tax_id: "total", name: WITHHOLDINGS_TEXTS.total, ...sum }] : [])].map(
+            (total) => (
+              <li key={total.tax_id} className="flex flex-col gap-1 p-3">
+                <h3 className="font-medium wrap-anywhere">{total.name}</h3>
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 text-sm">
+                  <dt>{WITHHOLDINGS_TEXTS.withheldInPeriod}</dt>
+                  <dd className="text-right">
+                    <Money value={total.amount} />
+                  </dd>
+                  <dt>{WITHHOLDINGS_TEXTS.reverted}</dt>
+                  <dd className="text-right">
+                    <Money value={total.reverted} />
+                  </dd>
+                </dl>
+              </li>
+            ),
+          )}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function TotalsSkeleton() {
+  return (
+    <div className="mb-4 flex max-w-2xl flex-col gap-2">
+      <Skeleton className="h-5 w-40" />
+      <Skeleton className="h-20" />
+    </div>
+  );
+}
+
+function WithholdingsList() {
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const canReadTaxes = useCan("withholding_tax:read");
+  const canReadTitles = useCan("title:read");
+  const pagination = usePaginationParams();
+  const { filters, setFilters, clearFilters, activeKeys } = useListFilters(filterParsers);
+  const [, setPeriodKeys] = useQueryStates(periodKeys);
+  const period = usePeriodParams({ defaultPreset: DEFAULT_PERIOD });
+  const [today] = useState(() => todayInBrasilia());
+  const [announce, setAnnounce] = useState(false);
+  const range = periodDateParams(period.value, today);
+  const withholdings = usePurchaseWithholdings({
+    ...pagination.apiParams,
+    from: range.from ?? today,
+    to: range.to ?? today,
+    ...(filters.imposto ? { tax_id: filters.imposto } : {}),
+    ...(filters.produtor ? { producer_id: filters.produtor } : {}),
+    ...(filters.situacao ? { status: filters.situacao } : {}),
+  });
+  const taxes = useWithholdingTaxes(undefined, { enabled: canReadTaxes });
+  const partnerMissing = useMissingPartner(filters.produtor);
+  const taxMissing =
+    filters.imposto !== null && taxes.data !== undefined && !taxes.data.data.some((tax) => tax.id === filters.imposto);
+
+  if (isForbidden(withholdings.error)) return <ForbiddenState />;
+
+  const taxOptions = (taxes.data?.data ?? []).map((tax) => ({
+    value: tax.id,
+    label: tax.active ? tax.name : `${tax.name} ${WITHHOLDINGS_TEXTS.inactive}`,
+  }));
+  const periodChanged = period.value.preset !== DEFAULT_PERIOD;
+  const otherFiltered = activeKeys.length > 0;
+  const isFiltered = otherFiltered || periodChanged;
+
+  const clearAll = () => {
+    setAnnounce(true);
+    clearFilters();
+    void setPeriodKeys(null);
+  };
+
+  const values: FilterValues = {
+    period: period.value,
+    imposto: filters.imposto,
+    produtor: filters.produtor,
+    situacao: filters.situacao,
+  };
+
+  const apply = ({ period: nextPeriod, ...rest }: FilterValues) => {
+    setAnnounce(true);
+    setFilters(rest);
+    if (nextPeriod !== period.value) period.setValue(nextPeriod);
+  };
+
+  const periodControl = (value: PeriodValue, change: (next: PeriodValue) => void) => (
+    <div className="max-md:w-full">
+      <PeriodFilter value={value} onChange={change} />
+    </div>
+  );
+  const statusControl = (value: StatusFilter | null, change: (next: StatusFilter | null) => void) => (
+    <FilterSelect
+      label="Situação"
+      allLabel="Todas"
+      options={STATUS_OPTIONS}
+      value={value}
+      onChange={(next) => change(STATUSES.find((status) => status === next) ?? null)}
+    />
+  );
+  const otherControls = (draft: FilterValues, change: (patch: Partial<FilterValues>) => void) => (
+    <>
+      {canReadTaxes ? (
+        <FilterSelect
+          label="Imposto"
+          allLabel={taxMissing && draft.imposto === filters.imposto ? WITHHOLDINGS_TEXTS.missingTax : "Todos"}
+          allOptionLabel="Todos os impostos"
+          options={taxOptions}
+          value={draft.imposto}
+          onChange={(next) => change({ imposto: next })}
+        />
+      ) : null}
+      <PartnerCombobox
+        variant="filter"
+        label="Produtor"
+        allLabel={partnerMissing && draft.produtor === filters.produtor ? MISSING_PARTNER_LABEL : undefined}
+        allOptionLabel="Todos os produtores"
+        value={draft.produtor}
+        onChange={(next) => change({ produtor: next })}
+      />
+    </>
+  );
+  const otherCount = activeKeys.filter((key) => key !== "situacao").length;
+
+  const filterArea = isDesktop ? (
+    <FilterBar<FilterValues>
+      values={values}
+      onChange={apply}
+      renderFilters={(draft, change) => (
+        <>
+          {periodControl(draft.period, (next) => change({ period: next }))}
+          {otherControls(draft, change)}
+          {statusControl(draft.situacao, (situacao) => change({ situacao }))}
+        </>
+      )}
+      filterCount={canReadTaxes ? 4 : 3}
+      activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
+      isFiltered={isFiltered}
+      onClear={clearAll}
+    />
+  ) : (
+    <div className="flex flex-col gap-3">
+      {periodControl(period.value, (next) => {
+        setAnnounce(true);
+        period.setValue(next);
+      })}
+      {statusControl(filters.situacao, (situacao) => {
+        setAnnounce(true);
+        setFilters({ situacao });
+      })}
+      <FilterBar<FilterValues>
+        values={values}
+        onChange={apply}
+        renderFilters={otherControls}
+        filterCount={canReadTaxes ? 2 : 1}
+        activeCount={otherCount}
+        isFiltered={isFiltered}
+        onClear={clearAll}
+        sheetFrom={1}
+      />
+    </div>
+  );
+
+  const menuLabel = (row: WithheldAmount) => `Ações do imposto ${row.tax_name} da compra de ${producerName(row)}`;
+  const actions = (row: WithheldAmount): RowAction[] => [
+    { kind: "link", label: "Ver compra", href: purchasePath(row.purchase_id) },
+    ...(canReadTitles && row.title_id
+      ? [{ kind: "link" as const, label: "Ver a conta do mês", href: titleHref(row.title_id, "payable") }]
+      : []),
+  ];
+
+  const helper = createDataTableColumnHelper<WithheldAmount>();
+  const columns = helper.columns([
+    helper.display({
+      id: "purchase",
+      header: "Compra",
+      meta: { className: "whitespace-normal wrap-anywhere" },
+      cell: (info) => (
+        <span className="flex flex-col">
+          <TextLink href={purchasePath(info.row.original.purchase_id)} className="wrap-anywhere">
+            {producerName(info.row.original)}
+          </TextLink>
+          <span className="text-sm text-muted-foreground">
+            <DateTime value={info.row.original.purchased_on} format="date" />
+          </span>
+          <span className="text-sm tabular-nums lg:hidden">
+            <Money value={info.row.original.gross_value} />
+          </span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "product",
+      header: "Produto",
+      meta: { className: "whitespace-normal wrap-anywhere" },
+      cell: (info) => info.row.original.product_name ?? REMOVED_PRODUCT_LABEL,
+    }),
+    helper.display({
+      id: "gross",
+      header: "Valor da compra",
+      meta: { align: "right", className: "max-lg:hidden" },
+      cell: (info) => <Money value={info.row.original.gross_value} />,
+    }),
+    helper.display({
+      id: "tax",
+      header: "Imposto",
+      meta: { className: "whitespace-normal wrap-anywhere" },
+      cell: (info) => withholdingLabel(info.row.original.tax_name, info.row.original.rate),
+    }),
+    helper.display({
+      id: "amount",
+      header: "Retido",
+      meta: { align: "right" },
+      cell: (info) => <Money value={info.row.original.amount} />,
+    }),
+    helper.display({
+      id: "status",
+      header: "Situação",
+      cell: (info) => (
+        <span className="flex flex-col items-start gap-2">
+          <StatusCell row={info.row.original} />
+          <span className="lg:hidden">
+            <MonthTitle row={info.row.original} />
+          </span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "title",
+      header: "Conta do mês",
+      meta: { className: "max-lg:hidden" },
+      cell: (info) => <MonthTitle row={info.row.original} />,
+    }),
+    helper.display({
+      id: "actions",
+      header: "Ações",
+      meta: { align: "right", hiddenHeader: true },
+      cell: (info) => <RowActions label={menuLabel(info.row.original)} actions={actions(info.row.original)} />,
+    }),
+  ]);
+
+  const data = withholdings.data;
+  const total = data?.meta.total;
+  const totals = data?.meta.totals ?? [];
+  const reverted = totals.some((line) => line.reverted > 0);
+  const status =
+    announce && data && !withholdings.isFetching && total !== undefined ? withholdingCountText(total) : "";
+
+  const empty = otherFiltered ? (
+    <FilteredEmpty description={WITHHOLDINGS_TEXTS.filteredText} onClear={clearAll} />
+  ) : (
+    <EmptyState
+      icon={Percent}
+      title={WITHHOLDINGS_TEXTS.emptyTitle}
+      description={WITHHOLDINGS_TEXTS.emptyText}
+      action={
+        canReadTaxes ? (
+          <Button asChild variant="outline">
+            <Link href={WITHHOLDING_PATHS.taxes}>{WITHHOLDINGS_TEXTS.seeTaxes}</Link>
+          </Button>
+        ) : null
+      }
+    />
+  );
+
+  return (
+    <div className="flex min-w-0 flex-col">
+      <PageHeader title={WITHHOLDINGS_TEXTS.title} description={WITHHOLDINGS_TEXTS.description} />
+      <WithholdingsNav />
+      <p role="status" className="sr-only">
+        {status}
+      </p>
+      <div className="mb-4 flex min-w-0 flex-col gap-3">{filterArea}</div>
+      {withholdings.isPending && !data ? <TotalsSkeleton /> : <TotalsBlock totals={totals} isDesktop={isDesktop} />}
+      <DataTable<WithheldAmount>
+        caption={WITHHOLDINGS_TEXTS.caption}
+        columns={columns}
+        data={data?.data}
+        total={total}
+        getRowId={(row) => `${row.purchase_id}-${row.tax_id}`}
+        isPending={withholdings.isPending}
+        isFetching={withholdings.isFetching}
+        error={withholdings.error}
+        onRetry={() => void withholdings.refetch()}
+        empty={empty}
+        pagination={{
+          page: pagination.page,
+          perPage: pagination.perPage,
+          onPageChange: pagination.setPage,
+          onPerPageChange: pagination.setPerPage,
+        }}
+        mobileRow={(row) => (
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex items-start justify-between gap-3">
+              <TextLink href={purchasePath(row.purchase_id)} className="min-h-11 min-w-0 pt-2.5 wrap-anywhere">
+                {producerName(row)}
+              </TextLink>
+              <RowActions label={menuLabel(row)} actions={actions(row)} />
+            </div>
+            <span className="text-sm text-muted-foreground">
+              <DateTime value={row.purchased_on} format="date" />
+            </span>
+            <span className="text-sm wrap-anywhere">{row.product_name ?? REMOVED_PRODUCT_LABEL}</span>
+            <span className="text-sm tabular-nums">
+              {"Compra de "}
+              <Money value={row.gross_value} />
+            </span>
+            <span className="text-sm wrap-anywhere">{withholdingLabel(row.tax_name, row.rate)}</span>
+            <span className="flex flex-wrap items-center gap-2 text-sm tabular-nums">
+              {"Retido "}
+              <Money value={row.amount} />
+              <StatusCell row={row} />
+            </span>
+            <MonthTitle row={row} />
+          </div>
+        )}
+      />
+      <div className="mt-4 flex max-w-prose flex-col gap-1 text-sm text-muted-foreground">
+        {reverted ? <p>{WITHHOLDINGS_TEXTS.revertedLine}</p> : null}
+        <p>{WITHHOLDINGS_TEXTS.canceledLine}</p>
+        <p>{WITHHOLDINGS_TEXTS.categoryLine}</p>
+      </div>
+    </div>
+  );
+}
+
+function TaxesRedirect() {
+  const router = useRouter();
+
+  useEffect(() => {
+    router.replace(WITHHOLDING_PATHS.taxes);
+  }, [router]);
+
+  return <LoadingState />;
+}
+
+export function WithholdingsPage() {
+  const canRead = useCan("purchase:read");
+  const canReadTaxes = useCan("withholding_tax:read");
+  if (canRead) return <WithholdingsList />;
+  return canReadTaxes ? <TaxesRedirect /> : <ForbiddenState />;
+}

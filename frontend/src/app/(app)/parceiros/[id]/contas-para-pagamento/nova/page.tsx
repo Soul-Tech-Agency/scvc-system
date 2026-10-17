@@ -1,0 +1,20 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+
+import { LoadingState } from "@/components/shared/loading-state";
+import { PaymentAccountNewPage } from "@/features/party/components/payment-account-form";
+
+export const metadata: Metadata = { title: "Parceiros" };
+
+export default async function PaymentAccountNewRoute({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <PaymentAccountNewPage partnerId={id} />
+    </Suspense>
+  );
+}

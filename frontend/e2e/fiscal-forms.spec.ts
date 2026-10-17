@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { aFiscalProfile } from "@/features/fiscal/test/factories";
 import { anInvoice, errorBody, pageOf } from "@/test/factories";
 
+import { continueTo } from "./fiscal-steps";
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import {
@@ -122,7 +123,7 @@ test.describe("Perfil fiscal", () => {
 });
 
 test.describe("Anexar nota recebida", () => {
-  test("attaches a note from its XML and opens it", async ({ page }) => {
+  test("attaches a note from its XML in two steps and opens it", async ({ page }) => {
     const attached = anInvoice({ id: "n9", direction: "received", number: "4821", issue: null, operation: null, operation_id: null });
     let body = "";
     await open(page, "/fiscal/notas/anexar", {
@@ -136,7 +137,8 @@ test.describe("Anexar nota recebida", () => {
     });
 
     await expect(page).toHaveTitle("Anexar nota recebida · Management");
-    await expect(page.getByRole("radio", { name: "NF-e" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Arquivos" })).toBeVisible();
+    await expect(page.getByText("Etapa 1 de 4", { exact: true })).toBeVisible();
     await expectAccessible(page);
 
     await waitForHydration(page);
@@ -148,6 +150,10 @@ test.describe("Anexar nota recebida", () => {
     await expect(
       page.getByText("Vamos ler os dados da nota no XML. Se houver diferença com o que está no sistema, avisamos."),
     ).toBeVisible();
+    await expect(page.getByText("Etapa 1 de 2", { exact: true })).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+    await continueTo(page, "A que se refere (opcional)");
+    await expect(page.getByText("Estes dados são opcionais. Continue se não tiver agora.")).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     await page.getByRole("button", { name: "Anexar nota" }).click();
 
@@ -157,14 +163,24 @@ test.describe("Anexar nota recebida", () => {
     expect(body).not.toContain('name="number"');
   });
 
-  test("shows the validation of a typed note accessibly", async ({ page }) => {
+  test("shows the validation of each step of a typed note accessibly", async ({ page }) => {
     await open(page, "/fiscal/notas/anexar", { ...signedIn() });
 
     await waitForHydration(page);
-    await page.getByRole("button", { name: "Anexar nota" }).click();
-
+    await page.getByRole("button", { name: "Continuar" }).click();
     await expect(page.getByText("Envie o XML, o PDF ou os dois.", { exact: true })).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+
+    await page.getByLabel("PDF da nota (opcional)").setInputFiles({
+      name: "nf-4821.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF"),
+    });
+    await continueTo(page, "A nota");
+    await page.getByRole("button", { name: "Continuar" }).click();
     await expect(page.getByText("Informe a chave de acesso.")).toBeVisible();
+    await expect(page.getByText("Informe o número da nota.")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Chave de acesso" })).toBeFocused();
     expect(await wcagViolations(page)).toEqual([]);
   });
 });

@@ -1,6 +1,5 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { delay } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorBody } from "@/test/factories";
@@ -12,6 +11,7 @@ import { financeSettings } from "../test/finance-factories";
 import { renderPage } from "../test/helpers";
 import {
   chooseProduct,
+  continueStep,
   quantityBox,
   serveMovementForm,
   type FormHarness,
@@ -31,12 +31,12 @@ const SETTINGS_LINK = "Ver as configurações (abre em outra aba)";
 let harness: FormHarness;
 let settingsReads: number;
 
-function serveSettings(reply: "ok" | "forbidden" | "slow" = "ok") {
+function serveSettings(reply: "ok" | "forbidden" = "ok", hold?: Promise<void>) {
   settingsReads = 0;
   server.use(
     http.get("/finance/settings", async ({ response }) => {
       settingsReads += 1;
-      if (reply === "slow") await delay(300);
+      if (hold) await hold;
       if (reply === "forbidden") {
         return response(403).json(errorBody("forbidden", "Você não tem permissão."));
       }
@@ -47,6 +47,13 @@ function serveSettings(reply: "ok" | "forbidden" | "slow" = "ok") {
 
 function buyerBox() {
   return within(screen.getByRole("group", { name: "Para" })).getByRole("combobox", { name: "Dono" });
+}
+
+async function reachDestination() {
+  await continueStep("Produto e quantidade");
+  await chooseProduct(/^Diesel S10/);
+  await userEvent.type(quantityBox(), "50");
+  await continueStep("Para onde");
 }
 
 describe("MovementFormPage, the price line of a Venda", () => {
@@ -64,6 +71,8 @@ describe("MovementFormPage, the price line of a Venda", () => {
     expect(screen.queryByText(/O financeiro cobra/)).toBeNull();
 
     await userEvent.click(screen.getByRole("radio", { name: "Venda" }));
+    await waitFor(() => expect(settingsReads).toBe(1));
+    await reachDestination();
 
     const para = screen.getByRole("group", { name: "Para" });
     expect(await within(para).findByText(/O financeiro cobra/)).toHaveTextContent(PRICE_LINE);
@@ -78,12 +87,18 @@ describe("MovementFormPage, the price line of a Venda", () => {
   });
 
   it("shows a short skeleton while the settings load", async () => {
-    serveSettings("slow");
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    serveSettings("ok", hold);
     const { container } = renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer" });
 
     await userEvent.click(await screen.findByRole("radio", { name: "Venda" }));
+    await reachDestination();
 
     expect(container.querySelector('[data-slot="field"] [data-slot="skeleton"]')).not.toBeNull();
+    release();
     expect(await screen.findByText(/O financeiro cobra/)).toHaveTextContent(PRICE_LINE);
   });
 
@@ -93,8 +108,7 @@ describe("MovementFormPage, the price line of a Venda", () => {
 
     await userEvent.click(await screen.findByRole("radio", { name: "Venda" }));
     await waitFor(() => expect(settingsReads).toBe(1));
-    await chooseProduct(/^Diesel S10/);
-    await userEvent.type(quantityBox(), "50");
+    await reachDestination();
     await userEvent.click(buyerBox());
     await userEvent.click(await screen.findByRole("option", { name: /João da Silva/ }));
 

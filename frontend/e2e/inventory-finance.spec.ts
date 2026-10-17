@@ -1,9 +1,38 @@
 import { expect, test } from "@playwright/test";
 
 import { TITLE_ID } from "@/features/inventory/test/finance-factories";
-import { errorBody } from "@/test/factories";
+import { aProduct, aStockBalance, errorBody, pageOf } from "@/test/factories";
 
-import { expectAccessible, openFinance as open } from "./inventory-finance-mock";
+import { expectAccessible, openFinance as open, reply } from "./inventory-finance-mock";
+import { chooseSaleAndReachTheBuyer } from "./inventory-steps";
+import { owner } from "./support/mock-api";
+
+const diesel = aProduct({ id: "d1", name: "Diesel S10", category: "fuel", subcategory: "diesel_s10", unit: "liter" });
+const dieselForm = {
+  "GET /products": () => reply(pageOf([diesel], 20)),
+  "GET /products/*": () => reply({ data: diesel }),
+  "GET /stock-balances": () =>
+    reply(
+      pageOf(
+        [
+          aStockBalance({
+            company_id: owner.id,
+            product_id: "d1",
+            product_name: "Diesel S10",
+            category: "fuel",
+            subcategory: "diesel_s10",
+            unit: "liter",
+            harvest_id: null,
+            harvest_name: null,
+            quantity: 3_000_000,
+            value: 1_830_000,
+            average_cost: 610,
+          }),
+        ],
+        100,
+      ),
+    ),
+};
 
 test.describe("Estorno com conta baixada", () => {
   test("warns about the baixa of the purchase's conta inside the dialog, accessible at every width", async ({ page }) => {
@@ -36,9 +65,9 @@ test.describe("Estorno com conta baixada", () => {
 
 test.describe("Venda no registro de movimento", () => {
   test("shows the price line with the acréscimo under the buyer, accessible at every width", async ({ page }) => {
-    await open(page, "/estoque/movimentos/novo?tipo=transfer");
+    await open(page, "/estoque/movimentos/novo?tipo=transfer", dieselForm);
 
-    await page.getByRole("radio", { name: "Venda" }).check();
+    await chooseSaleAndReachTheBuyer(page);
     const para = page.getByRole("group", { name: "Para" });
     await expect(para).toContainText(
       "O financeiro cobra a lousa em vigor mais R$ 15,00 por saca. Se não houver lousa em vigor, a venda espera até a lousa ser lançada.",
@@ -53,13 +82,14 @@ test.describe("Venda no registro de movimento", () => {
   test("leaves the price line out when the settings can not be read", async ({ page }) => {
     let reads = 0;
     await open(page, "/estoque/movimentos/novo?tipo=transfer", {
+      ...dieselForm,
       "GET /finance/settings": () => {
         reads += 1;
         return { status: 403, body: errorBody("forbidden", "Você não tem permissão.") };
       },
     });
 
-    await page.getByRole("radio", { name: "Venda" }).check();
+    await chooseSaleAndReachTheBuyer(page);
     const para = page.getByRole("group", { name: "Para" });
     await expect(para.getByRole("combobox", { name: "Dono" })).toBeVisible();
     await expect.poll(() => reads).toBe(1);

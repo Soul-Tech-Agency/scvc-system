@@ -1,0 +1,94 @@
+import { formatCount } from "@/lib/formatters";
+import { MAX_RATE_HUNDREDTHS, formatPercent, rateHundredths } from "@/lib/percent";
+import { withholdingTotals } from "@/lib/units";
+
+import { periodWithholdingsPath } from "./paths";
+import { monthOf } from "./period";
+
+export type WithholdingChoice = { tax_id: string; name: string; rate: string };
+
+export type WithholdingOption = WithholdingChoice & { line: string | null };
+
+export type WithholdingSetting = { setting: boolean | null; withheld_by_default: boolean };
+
+export const WITHHOLDING_MESSAGES = {
+  atOrAbove100: "Os impostos retidos somam 100% ou mais do valor da compra.",
+};
+
+export const WITHHOLDING_TEXTS = {
+  inactiveKept: "Inativo: não é retido em compras novas. Esta compra já o retém e pode continuar com ele.",
+  laterAmounts: "O valor retido é calculado quando o preço for definido.",
+  noPermission: "Você não tem permissão para ver os impostos.",
+  noActive: "Nenhum imposto ativo.",
+  revertedExplained:
+    "A compra foi desfeita depois de o imposto do mês ser pago com ela. O valor continua na conta do governo daquele mês, para o contador compensar.",
+  canceledTitle: "Saiu da conta do governo do mês.",
+};
+
+const SOURCE_LINES = {
+  producerWithheld: "Padrão do produtor: retido na nota.",
+  producerPayroll: "Padrão do produtor: na folha, não retido.",
+  taxWithheld: "Padrão do imposto: retido.",
+  taxNotWithheld: "Padrão do imposto: não retido.",
+};
+
+export function withholdingLabel(name: string, rate: string): string {
+  return `${name} · ${formatPercent(rate)}`;
+}
+
+export function withholdingSourceLine(tax: WithholdingSetting): string {
+  if (tax.setting === true) return SOURCE_LINES.producerWithheld;
+  if (tax.setting === false) return SOURCE_LINES.producerPayroll;
+  return tax.withheld_by_default ? SOURCE_LINES.taxWithheld : SOURCE_LINES.taxNotWithheld;
+}
+
+export function ratesReachWhole(choices: readonly { rate: string }[]): boolean {
+  const total = choices.reduce((sum, choice) => sum + (rateHundredths(choice.rate) ?? 0), 0);
+  return total >= MAX_RATE_HUNDREDTHS;
+}
+
+export type WithholdingBreakdown = {
+  lines: { choice: WithholdingChoice; amount: number | null }[];
+  withheld: number | null;
+  net: number | null;
+};
+
+export function withholdingBreakdown(
+  gross: number | null,
+  choices: readonly WithholdingChoice[],
+): WithholdingBreakdown {
+  const totals = gross === null ? null : withholdingTotals(gross, choices.map((choice) => choice.rate));
+  return {
+    lines: choices.map((choice, index) => ({ choice, amount: totals?.amounts[index] ?? null })),
+    withheld: totals?.withheld ?? null,
+    net: totals?.net ?? null,
+  };
+}
+
+export function sameTaxes(a: readonly { tax_id: string }[], b: readonly { tax_id: string }[]): boolean {
+  if (a.length !== b.length) return false;
+  const ids = new Set(a.map((item) => item.tax_id));
+  return b.every((item) => ids.has(item.tax_id));
+}
+
+export function monthText(date: string): string {
+  return `${date.slice(5, 7)}/${date.slice(0, 4)}`;
+}
+
+export function monthTitleText(date: string): string {
+  return `Conta de ${monthText(date)}`;
+}
+
+export function monthWithholdingsPath(date: string): string {
+  const month = monthOf(date);
+  return periodWithholdingsPath(month.from, month.to);
+}
+
+export function withholdingCountText(count: number): string {
+  if (count === 1) return "1 retenção encontrada";
+  return `${formatCount(count)} retenções encontradas`;
+}
+
+export function withholdingTaxCountText(count: number): string {
+  return count === 1 ? "1 imposto" : `${formatCount(count)} impostos`;
+}

@@ -155,6 +155,10 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
     status: "priced",
     stock_movement_id: null,
     value: 2_196_000,
+    gross_value: 2_196_000,
+    withheld_value: 0,
+    net_value: 2_196_000,
+    withholdings: [],
     ...overrides,
   };
 }

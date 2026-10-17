@@ -6,6 +6,7 @@ import {
   isBeyondSafeInteger,
 } from "@/lib/formatters";
 import { splitDecimalText } from "@/lib/number-text";
+import { MAX_RATE_HUNDREDTHS, rateHundredths } from "@/lib/percent";
 
 export type QuantityUnit = "kg" | "L" | "sc" | "un";
 
@@ -230,4 +231,41 @@ export function costPerUnit(
     BigInt(quantity),
   );
   return Number(perUnit);
+}
+
+export function withholdingAmount(
+  grossCents: number | null | undefined,
+  rate: string | null | undefined,
+): number | null {
+  if (typeof grossCents !== "number" || !Number.isSafeInteger(grossCents) || grossCents < 0) {
+    return null;
+  }
+  const hundredths = rateHundredths(rate);
+  if (hundredths === null) return null;
+  return Number(
+    divideHalfUp(BigInt(grossCents) * BigInt(hundredths), BigInt(MAX_RATE_HUNDREDTHS)),
+  );
+}
+
+export type WithholdingTotals = {
+  amounts: number[];
+  withheld: number;
+  net: number;
+};
+
+export function withholdingTotals(
+  grossCents: number | null | undefined,
+  rates: readonly string[],
+): WithholdingTotals | null {
+  if (typeof grossCents !== "number" || !Number.isSafeInteger(grossCents) || grossCents < 0) {
+    return null;
+  }
+  const amounts: number[] = [];
+  for (const rate of rates) {
+    const amount = withholdingAmount(grossCents, rate);
+    if (amount === null) return null;
+    amounts.push(amount);
+  }
+  const withheld = amounts.reduce((sum, amount) => sum + amount, 0);
+  return { amounts, withheld, net: grossCents - withheld };
 }

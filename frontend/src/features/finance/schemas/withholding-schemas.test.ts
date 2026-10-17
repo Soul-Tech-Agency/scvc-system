@@ -1,0 +1,199 @@
+import { describe, expect, it } from "vitest";
+
+import { HARVEST_ID, PRODUCER_ID, SOY_ID, sacks } from "../test/factories";
+import { INSTALLMENT_MESSAGES } from "./installments-schema";
+import { purchaseFormSchema, EMPTY_PRICE, type PurchaseFormInput } from "./purchase-schema";
+import { purchaseWithholdingSchema } from "./purchase-withholding-schema";
+import { changedSettings, producerWithholdingDefaults } from "./producer-withholding-schema";
+import { dueDayOf, withholdingTaxFormSchema, type WithholdingTaxFormInput } from "./withholding-tax-schema";
+
+const TODAY = "2026-03-10";
+const funrural = { tax_id: "f", name: "Funrural", rate: "1.63" };
+
+function issues(result: { success: boolean; error?: { issues: { path: PropertyKey[]; message: string }[] } }) {
+  return Object.fromEntries((result.error?.issues ?? []).map((issue) => [issue.path.join("."), issue.message]));
+}
+
+function taxInput(overrides: Partial<WithholdingTaxFormInput> = {}): WithholdingTaxFormInput {
+  return {
+    name: " Funrural ",
+    rate: "1.63",
+    withheldByDefault: "true",
+    payee: "p1",
+    dueDay: "20",
+    active: true,
+    ...overrides,
+  };
+}
+
+function purchaseInput(overrides: Partial<PurchaseFormInput> = {}): PurchaseFormInput {
+  return {
+    ...EMPTY_PRICE,
+    producer: PRODUCER_ID,
+    product: SOY_ID,
+    harvest: HARVEST_ID,
+    quantity: sacks(500),
+    unit: "sc",
+    date: TODAY,
+    pricing: "spot",
+    boardPrice: "bp1",
+    boardPricePrice: 6_000,
+    premium: 0,
+    payment: "single",
+    installments: [{ due_on: TODAY, amount: null }],
+    withholdings: null,
+    ...overrides,
+  };
+}
+
+describe("withholdingTaxFormSchema", () => {
+  const schema = withholdingTaxFormSchema({ payeeRequired: true });
+
+  it("builds the tax with the rate as a decimal string (AC-1)", () => {
+    expect(schema.parse(taxInput())).toEqual({
+      name: "Funrural",
+      rate: "1.63",
+      withheld_by_default: true,
+      payee_id: "p1",
+      due_day: 20,
+      active: true,
+    });
+    expect(schema.parse(taxInput({ withheldByDefault: "false", rate: "2" })).withheld_by_default).toBe(false);
+  });
+
+  it("asks for each field with the spec's words", () => {
+    const result = schema.safeParse(
+      taxInput({ name: "  ", rate: null, withheldByDefault: null, payee: null, dueDay: "" }),
+    );
+    expect(issues(result)).toEqual({
+      name: "Informe o nome do imposto.",
+      rate: "Informe o percentual.",
+      withheldByDefault: "Escolha como as compras novas começam.",
+      payee: "Escolha a quem o imposto é pago.",
+      dueDay: "Informe um dia de 1 a 31.",
+    });
+  });
+
+  it("refuses a rate of 0, above 100, or with more than two places, and a day out of 1 to 31", () => {
+    const range = "Informe um percentual maior que 0 e até 100, com até 2 casas decimais.";
+    expect(issues(schema.safeParse(taxInput({ rate: "0" }))).rate).toBe(range);
+    expect(issues(schema.safeParse(taxInput({ rate: "100.01" }))).rate).toBe(range);
+    expect(issues(schema.safeParse(taxInput({ rate: { invalid: range } }))).rate).toBe(range);
+    expect(issues(schema.safeParse(taxInput({ dueDay: "0" }))).dueDay).toBe("Informe um dia de 1 a 31.");
+    expect(issues(schema.safeParse(taxInput({ dueDay: "32" }))).dueDay).toBe("Informe um dia de 1 a 31.");
+    expect(issues(schema.safeParse(taxInput({ name: "a".repeat(201) }))).name).toBe("Use no máximo 200 caracteres.");
+    expect(dueDayOf("31")).toBe(31);
+    expect(dueDayOf("1")).toBe(1);
+  });
+
+  it("does not ask for the payee when the member cannot choose one", () => {
+    const result = withholdingTaxFormSchema({ payeeRequired: false }).parse(taxInput({ payee: null }));
+    expect(result.payee_id).toBeNull();
+  });
+});
+
+describe("purchaseFormSchema with taxes", () => {
+  const schema = purchaseFormSchema(TODAY);
+
+  it("sends the checked taxes, empty when none, and nothing when they were not shown", () => {
+    expect(schema.parse(purchaseInput({ withholdings: [funrural] })).withholding_tax_ids).toEqual(["f"]);
+    expect(schema.parse(purchaseInput({ withholdings: [] })).withholding_tax_ids).toEqual([]);
+    expect(schema.parse(purchaseInput()).withholding_tax_ids).toBeUndefined();
+  });
+
+  it("refuses rates that reach 100% together (AC-8)", () => {
+    const result = schema.safeParse(
+      purchaseInput({
+        withholdings: [
+          { tax_id: "a", name: "A", rate: "60" },
+          { tax_id: "b", name: "B", rate: "40" },
+        ],
+      }),
+    );
+    expect(issues(result).withholdings).toBe("Os impostos retidos somam 100% ou mais do valor da compra.");
+  });
+
+  it("makes the installments add up to the net value (AC-7)", () => {
+    const wrong = schema.safeParse(
+      purchaseInput({
+        withholdings: [funrural],
+        payment: "installments",
+        installments: [
+          { due_on: "2026-04-10", amount: 1_500_000 },
+          { due_on: "2026-05-10", amount: 1_500_000 },
+        ],
+      }),
+    );
+    expect(issues(wrong)["installments.root"]).toBe(INSTALLMENT_MESSAGES.sum(2_951_100));
+    const right = schema.parse(
+      purchaseInput({
+        withholdings: [funrural],
+        payment: "installments",
+        installments: [
+          { due_on: "2026-04-10", amount: 1_475_550 },
+          { due_on: "2026-05-10", amount: 1_475_550 },
+        ],
+      }),
+    );
+    expect(right.installments).toHaveLength(2);
+  });
+});
+
+describe("purchaseWithholdingSchema", () => {
+  it("sends the whole list of taxes and, only with several parcelas, the new ones", () => {
+    const single = purchaseWithholdingSchema({ gross: 3_000_000, split: false });
+    expect(single.parse({ withholdings: [], installments: [] })).toEqual({ withholding_tax_ids: [] });
+    const split = purchaseWithholdingSchema({ gross: 3_000_000, split: true });
+    expect(
+      split.parse({
+        withholdings: [],
+        installments: [
+          { due_on: "2026-04-10", amount: 1_500_000 },
+          { due_on: "2026-05-10", amount: 1_500_000 },
+        ],
+      }),
+    ).toEqual({
+      withholding_tax_ids: [],
+      installments: [
+        { due_on: "2026-04-10", amount: 1_500_000 },
+        { due_on: "2026-05-10", amount: 1_500_000 },
+      ],
+    });
+  });
+
+  it("asks the parcelas to close the new net and the rates to stay below 100%", () => {
+    const split = purchaseWithholdingSchema({ gross: 3_000_000, split: true });
+    const result = split.safeParse({
+      withholdings: [{ tax_id: "a", name: "A", rate: "100" }],
+      installments: [{ due_on: "2026-04-10", amount: 2_951_100 }],
+    });
+    expect(issues(result).withholdings).toBe("Os impostos retidos somam 100% ou mais do valor da compra.");
+    expect(issues(result)["installments.root"]).toBe(INSTALLMENT_MESSAGES.sum(0));
+  });
+});
+
+describe("producer withholding settings", () => {
+  const taxes = [
+    { tax_id: "a", name: "A", rate: "1.63", active: true, withheld_by_default: true, setting: null, withheld: true },
+    { tax_id: "b", name: "B", rate: "0.2", active: true, withheld_by_default: false, setting: true, withheld: true },
+  ];
+
+  it("starts from the producer's current setting and sends only what changed", () => {
+    const start = producerWithholdingDefaults(taxes);
+    expect(start.taxes.map((row) => row.choice)).toEqual(["default", "withheld"]);
+    expect(changedSettings(taxes, start)).toEqual({ taxes: [] });
+    expect(
+      changedSettings(taxes, {
+        taxes: [
+          { tax_id: "a", choice: "payroll" },
+          { tax_id: "b", choice: "default" },
+        ],
+      }),
+    ).toEqual({
+      taxes: [
+        { tax_id: "a", withheld: false },
+        { tax_id: "b", withheld: null },
+      ],
+    });
+  });
+});

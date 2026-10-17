@@ -1,9 +1,11 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import type { ReactElement } from "react";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
-import { aCompany } from "@/test/factories";
-import { renderInCompany } from "@/test/render";
+import { accountKeys } from "@/lib/account/keys";
+import { aCompany, aUser } from "@/test/factories";
+import { createTestQueryClient, renderInCompany } from "@/test/render";
 
 export type Served = { queries: URLSearchParams[]; bodies: unknown[] };
 
@@ -31,17 +33,25 @@ export function renderPage(
     company = activeCompany,
     searchParams = "",
     onUrlUpdate,
+    queryClient,
   }: {
     membership?: ActiveCompany["membership"];
     company?: ActiveCompany["company"];
     searchParams?: string;
     onUrlUpdate?: OnUrlUpdateFunction;
+    queryClient?: QueryClient;
   } = {},
 ) {
   return renderInCompany(
     <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={onUrlUpdate} hasMemory>
       {ui}
     </NuqsTestingAdapter>,
-    { company, ...(membership ? { membership } : {}) },
+    { company, ...(membership ? { membership } : {}), ...(queryClient ? { queryClient } : {}) },
   );
+}
+
+export function meQueryClient(): QueryClient {
+  const queryClient = createTestQueryClient();
+  queryClient.setQueryData(accountKeys.me(), aUser());
+  return queryClient;
 }

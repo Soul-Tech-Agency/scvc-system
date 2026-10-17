@@ -49,6 +49,7 @@ describe("PeriodFilter", () => {
       "Últimos 7 dias",
       "Últimos 30 dias",
       "Este mês",
+      "Mês passado",
       "Personalizado",
     ]);
     expect(within(list).getByRole("radio", { name: "Últimos 7 dias" })).toBeChecked();
@@ -104,6 +105,16 @@ describe("PeriodFilter", () => {
       '{"preset":"personalizado","from":"2026-10-01","to":"2026-10-14"}',
     );
     expect(trigger()).toHaveAccessibleName("Período: 01/10/2026 a 14/10/2026");
+  });
+
+  it("chooses last month and names it on the trigger", async () => {
+    render(<Controlled />);
+    await userEvent.click(trigger());
+
+    await userEvent.click(screen.getByRole("radio", { name: "Mês passado" }));
+
+    expect(screen.getByRole("status")).toHaveTextContent('"preset":"mes-passado"');
+    expect(trigger()).toHaveAccessibleName("Período: Mês passado");
   });
 
   it("offers Todo o período only where enabled, and names it on the trigger", async () => {

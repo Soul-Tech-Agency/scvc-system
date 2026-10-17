@@ -285,6 +285,49 @@ describe("PartnerNewPage", { timeout: 20_000 }, () => {
 describe("PartnerEditPage", { timeout: 20_000 }, () => {
   beforeEach(() => resetNavigation());
 
+  it("shows the partner's pages under the header, and none on a new partner", async () => {
+    servePartner();
+    const first = renderEdit();
+
+    const nav = await screen.findByRole("navigation", { name: "Páginas do parceiro" });
+    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Dados",
+      "Contas para pagamento",
+      "Impostos retidos",
+    ]);
+    first.unmount();
+
+    const second = renderEdit(restrictedTo("partner:read"));
+    expect(await screen.findByRole("heading", { level: 1, name: "João da Silva" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Páginas do parceiro" })).not.toBeInTheDocument();
+    second.unmount();
+
+    renderNew();
+    expect(screen.getByRole("heading", { level: 1, name: "Novo parceiro" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Páginas do parceiro" })).not.toBeInTheDocument();
+  });
+
+  it("offers Nova conta para pagamento only to who can register accounts but not read them", async () => {
+    servePartner();
+    const first = renderEdit(restrictedTo("partner:read", "partner_payment_account:create"));
+
+    expect(
+      await screen.findByRole("link", { name: "Nova conta para pagamento" }),
+    ).toHaveAttribute("href", "/parceiros/p1/contas-para-pagamento/nova");
+    first.unmount();
+
+    const second = renderEdit();
+    expect(await screen.findByRole("heading", { level: 1, name: "João da Silva" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Nova conta para pagamento" })).not.toBeInTheDocument();
+    second.unmount();
+
+    renderEdit(
+      restrictedTo("partner:read", "partner_payment_account:create", "partner_payment_account:read"),
+    );
+    expect(await screen.findByRole("heading", { level: 1, name: "João da Silva" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Nova conta para pagamento" })).not.toBeInTheDocument();
+  });
+
   it("loads the partner with the address open and sends only what changed", async () => {
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
     servePartner();

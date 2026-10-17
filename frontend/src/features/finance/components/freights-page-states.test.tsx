@@ -60,6 +60,7 @@ describe("FreightsPage: dates and periods", () => {
       "Últimos 7 dias",
       "Últimos 30 dias",
       "Este mês",
+      "Mês passado",
       "Todo o período",
       "Personalizado",
     ]);

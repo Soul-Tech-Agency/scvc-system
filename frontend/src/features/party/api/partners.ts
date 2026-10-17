@@ -46,7 +46,7 @@ export function usePartner(id: string, enabled = true) {
   return useQuery({ ...partnerQueryOptions(id), enabled });
 }
 
-function refreshPermissionsOnForbidden(queryClient: QueryClient, error: unknown): void {
+export function refreshPermissionsOnForbidden(queryClient: QueryClient, error: unknown): void {
   if (isApiError(error) && error.status === 403) {
     void queryClient.invalidateQueries({ queryKey: companyKeys.all });
   }

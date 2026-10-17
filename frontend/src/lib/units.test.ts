@@ -10,6 +10,8 @@ import {
   productUnitSymbol,
   quantityDecimalsMessage,
   quantityInputText,
+  withholdingAmount,
+  withholdingTotals,
 } from "./units";
 
 const NBSP = " ";
@@ -298,5 +300,52 @@ describe("costPerUnit", () => {
 
   it("stays exact for large numbers", () => {
     expect(costPerUnit(900_719_925_474_099, 1_000, "kilogram")).toBe(900_719_925_474_099);
+  });
+});
+
+describe("withholdingAmount", () => {
+  it("rounds each tax half up to the cent, as the backend does", () => {
+    expect(withholdingAmount(2_196_000, "1.63")).toBe(35_795);
+    expect(withholdingAmount(3_000_000, "1.50")).toBe(45_000);
+    expect(withholdingAmount(3_000_000, "0.20")).toBe(6_000);
+    expect(withholdingAmount(50, "1.00")).toBe(1);
+    expect(withholdingAmount(49, "1.00")).toBe(0);
+  });
+
+  it("takes the rate as the API writes it, with or without the cents", () => {
+    expect(withholdingAmount(10_000, "1.5")).toBe(150);
+    expect(withholdingAmount(10_000, "100")).toBe(10_000);
+  });
+
+  it("stays exact on a gross the size of a whole harvest", () => {
+    expect(withholdingAmount(9_007_199_254_740_991, "1.63")).toBe(146_817_347_852_278);
+  });
+
+  it("has no amount without a gross or a rate it can read", () => {
+    expect(withholdingAmount(null, "1.63")).toBeNull();
+    expect(withholdingAmount(-1, "1.63")).toBeNull();
+    expect(withholdingAmount(10_000, "1.633")).toBeNull();
+    expect(withholdingAmount(10_000, "abc")).toBeNull();
+    expect(withholdingAmount(10_000, null)).toBeNull();
+  });
+});
+
+describe("withholdingTotals", () => {
+  it("works each tax out on the gross, never on another tax, and nets the rest", () => {
+    expect(withholdingTotals(3_000_000, ["1.50", "0.20"])).toEqual({
+      amounts: [45_000, 6_000],
+      withheld: 51_000,
+      net: 2_949_000,
+    });
+    expect(withholdingTotals(2_196_000, ["1.63"])).toEqual({
+      amounts: [35_795],
+      withheld: 35_795,
+      net: 2_160_205,
+    });
+  });
+
+  it("keeps the gross with no tax, and has nothing without a gross", () => {
+    expect(withholdingTotals(2_196_000, [])).toEqual({ amounts: [], withheld: 0, net: 2_196_000 });
+    expect(withholdingTotals(null, ["1.63"])).toBeNull();
   });
 });

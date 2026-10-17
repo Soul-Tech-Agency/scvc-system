@@ -44,6 +44,7 @@ describe("record keys", () => {
       carrier: "Transportadora",
       grain_merchant: "Cerealista",
       driver: "Motorista",
+      broker: "Corretor",
     });
   });
 });

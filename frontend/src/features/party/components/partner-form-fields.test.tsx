@@ -476,7 +476,7 @@ describe("PartnerNewPage, saving another and failing", { timeout: 20_000 }, () =
     await waitFor(() =>
       expect(group).toHaveAccessibleDescription("Escolha pelo menos um tipo."),
     );
-    expect(within(group).getAllByRole("checkbox")).toHaveLength(5);
+    expect(within(group).getAllByRole("checkbox")).toHaveLength(6);
   });
 });
 

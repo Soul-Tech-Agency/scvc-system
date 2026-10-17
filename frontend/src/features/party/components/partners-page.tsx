@@ -40,8 +40,11 @@ import {
   NEW_PARTNER_PATH,
   partnerCountText,
   partnerPath,
+  partnerPaymentAccountsPath,
+  partnerWithholdingsPath,
   partnersFoundText,
 } from "./partner-labels";
+import { PARTNER_PAGE_LABELS } from "./partner-section-nav";
 
 export const PARTNERS_TITLE = "Parceiros";
 
@@ -89,6 +92,8 @@ function PartnerActions({
   canDelete: boolean;
   onRemove: (partner: Partner) => void;
 }) {
+  const canReadAccounts = useCan("partner_payment_account:read");
+  const canReadWithholdings = useCan("withholding_tax:read");
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -106,6 +111,20 @@ function PartnerActions({
         <DropdownMenuItem asChild className="max-md:min-h-11">
           <Link href={partnerPath(partner.id)}>{canUpdate ? "Editar" : "Ver"}</Link>
         </DropdownMenuItem>
+        {canReadAccounts ? (
+          <DropdownMenuItem asChild className="max-md:min-h-11">
+            <Link href={partnerPaymentAccountsPath(partner.id)}>
+              {PARTNER_PAGE_LABELS.paymentAccounts}
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
+        {canReadWithholdings ? (
+          <DropdownMenuItem asChild className="max-md:min-h-11">
+            <Link href={partnerWithholdingsPath(partner.id)}>
+              {PARTNER_PAGE_LABELS.withholdings}
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
         {canDelete ? (
           <>
             <DropdownMenuSeparator />

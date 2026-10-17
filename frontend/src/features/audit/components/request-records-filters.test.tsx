@@ -66,6 +66,7 @@ describe("RequestRecordsPage filters and period", () => {
       "Últimos 7 dias",
       "Últimos 30 dias",
       "Este mês",
+      "Mês passado",
       "Personalizado",
     ]);
   });

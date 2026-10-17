@@ -9,6 +9,7 @@ import {
   subscribeActiveCompany,
   useActiveCompanyId,
 } from "./active-company";
+import { draftKey } from "./drafts";
 
 describe("active company", () => {
   it("is null when none was chosen", () => {
@@ -61,6 +62,34 @@ describe("active company subscription", () => {
     unsubscribe();
 
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the drafts of the company that was left, keeping the others", () => {
+    setActiveCompanyId("company-1");
+    window.sessionStorage.setItem(draftKey("u1", "company-1", "parceiro"), "{}");
+    window.sessionStorage.setItem(draftKey("u1", "company-2", "parceiro"), "{}");
+
+    setActiveCompanyId("company-1");
+    expect(window.sessionStorage.length).toBe(2);
+
+    setActiveCompanyId("company-2");
+    expect(window.sessionStorage.getItem(draftKey("u1", "company-1", "parceiro"))).toBeNull();
+    expect(window.sessionStorage.getItem(draftKey("u1", "company-2", "parceiro"))).toBe("{}");
+
+    clearActiveCompanyId();
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it("clears the drafts of the company another tab left", () => {
+    window.sessionStorage.setItem(draftKey("u1", "company-1", "parceiro"), "{}");
+    const unsubscribe = subscribeActiveCompany(vi.fn());
+
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: ACTIVE_COMPANY_KEY, oldValue: "company-1", newValue: "company-2" }),
+    );
+    unsubscribe();
+
+    expect(window.sessionStorage.length).toBe(0);
   });
 
   it("re-renders the components that read it", () => {

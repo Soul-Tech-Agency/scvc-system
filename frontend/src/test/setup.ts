@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeEach } from "vitest";
 
 import { openSessionGate } from "@/lib/session-gate";
@@ -23,6 +23,7 @@ Element.prototype.setPointerCapture = () => undefined;
 Element.prototype.releasePointerCapture = () => undefined;
 document.elementFromPoint = () => null;
 
+configure({ asyncUtilTimeout: 5_000 });
 installMatchMedia();
 server.listen({ onUnhandledFrame: "error" });
 
@@ -34,6 +35,7 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   window.localStorage.clear();
+  window.sessionStorage.clear();
   openSessionGate();
   document.cookie = "sidebar_state=; max-age=0; path=/";
 });

@@ -12,6 +12,12 @@ import type { RegisterPurchaseBody, UpdatePurchaseBody } from "../api/purchases"
 import type { Pricing } from "../lib/contracts";
 import { valueOf } from "../lib/grain-value";
 import type { InstallmentInput } from "../lib/installments";
+import {
+  WITHHOLDING_MESSAGES,
+  ratesReachWhole,
+  withholdingBreakdown,
+  type WithholdingChoice,
+} from "../lib/withholdings";
 import type { ContractQuantityUnit } from "./contract-schema";
 import { installmentIssues, installmentValues } from "./installments-schema";
 
@@ -55,6 +61,7 @@ export type PurchaseFormInput = PurchasePriceInput & {
   date: string;
   payment: PurchasePayment;
   installments: InstallmentInput[];
+  withholdings: WithholdingChoice[] | null;
 };
 
 export type PurchaseFormValues = RegisterPurchaseBody;
@@ -170,6 +177,7 @@ export function purchaseFormSchema(today: string) {
       date: z.string(),
       payment: z.enum(PURCHASE_PAYMENTS),
       installments: z.array(z.custom<InstallmentInput>()),
+      withholdings: z.custom<WithholdingChoice[] | null>(),
     })
     .transform((values, context): PurchaseFormValues => {
       let failed = false;
@@ -188,10 +196,13 @@ export function purchaseFormSchema(today: string) {
       if (!date.success) add(["date"], date.error.issues[0]?.message ?? DATE_MESSAGES.invalid);
       else if (date.data > today) add(["date"], PURCHASE_MESSAGES.future);
       for (const issue of priceIssues(values)) add(issue.path, issue.message);
+      const withholdings = values.withholdings ?? null;
+      if (withholdings && ratesReachWhole(withholdings)) add(["withholdings"], WITHHOLDING_MESSAGES.atOrAbove100);
       const priced = values.pricing === "spot" || values.pricing === "contract";
       const split = priced && values.payment === "installments";
       if (split) {
-        const expected = purchaseValueOf(values.quantity, pricePerSackOf(values));
+        const gross = purchaseValueOf(values.quantity, pricePerSackOf(values));
+        const expected = withholdingBreakdown(gross, withholdings ?? []).net;
         for (const issue of installmentIssues(values.installments, expected)) {
           add(["installments", ...issue.path], issue.message);
         }
@@ -204,6 +215,7 @@ export function purchaseFormSchema(today: string) {
         quantity,
         purchased_on: date.data,
         ...priceBodyOf(values),
+        ...(withholdings ? { withholding_tax_ids: withholdings.map((choice) => choice.tax_id) } : {}),
         ...(split ? { installments: installmentValues(values.installments) } : {}),
       };
     });

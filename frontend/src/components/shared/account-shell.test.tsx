@@ -165,7 +165,7 @@ describe("AccountShell", () => {
     await waitFor(() => expect(getActiveCompanyId()).toBeNull());
   });
 
-  it("signs out from the user menu", async () => {
+  it("signs out from the user menu, clearing every draft of the tab", async () => {
     api();
     server.use(
       http.delete("/auth/sessions/current", ({ response }) =>
@@ -183,14 +183,27 @@ describe("AccountShell", () => {
       ),
     );
     setActiveCompanyId("c1");
+    const draft = JSON.stringify({
+      version: 1,
+      savedAt: new Date().toISOString(),
+      step: "parceiro",
+      furthest: "parceiro",
+      values: { name: "Pedro" },
+      omitted: [],
+    });
+    window.sessionStorage.setItem("rascunho:u1:c1:parceiro", draft);
+    window.sessionStorage.setItem("rascunho:u1:c2:parceiro", draft);
     visit("/companhia");
     await screen.findByRole("heading", { name: "Página de Cerealista Boa Safra" });
+    expect(window.sessionStorage.getItem("rascunho:u1:c1:parceiro")).toBe(draft);
 
     await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Luan" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Sair" }));
 
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/entrar"));
     expect(getActiveCompanyId()).toBeNull();
+    expect(window.sessionStorage.getItem("rascunho:u1:c1:parceiro")).toBeNull();
+    expect(window.sessionStorage.getItem("rascunho:u1:c2:parceiro")).toBeNull();
   });
 
   it("shows an error state with a retry when the user cannot be loaded", async () => {

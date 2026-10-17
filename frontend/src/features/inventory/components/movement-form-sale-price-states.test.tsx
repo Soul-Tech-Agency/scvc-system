@@ -1,6 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { delay, HttpResponse } from "msw";
+import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { aCompany, errorBody } from "@/test/factories";
@@ -13,8 +13,10 @@ import { financeSettings } from "../test/finance-factories";
 import { renderPage } from "../test/helpers";
 import {
   chooseProduct,
+  continueStep,
   quantityBox,
   serveMovementForm,
+  stepHeading,
   type FormHarness,
 } from "../test/movement-form-harness";
 import { MovementFormPage } from "./movement-form";
@@ -25,18 +27,28 @@ vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
 const TAIL = "Se não houver lousa em vigor, a venda espera até a lousa ser lançada.";
+const PRODUCT_STEP = "Produto e quantidade";
+const DESTINATION_STEP = "Para onde";
 
 let harness: FormHarness;
 let settingsReads: number;
 
 type Reply = { markup: number } | { status: 403 | 404 | 500 } | "network";
 
-function serveSettings(reply: Reply = { markup: 1_000 }, wait = 0) {
+function gate() {
+  let open: () => void = () => undefined;
+  const promise = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { promise, open };
+}
+
+function serveSettings(reply: Reply = { markup: 1_000 }, hold?: Promise<void>) {
   settingsReads = 0;
   server.use(
     http.get("/finance/settings", async () => {
       settingsReads += 1;
-      if (wait) await delay(wait);
+      if (hold) await hold;
       if (reply === "network") return HttpResponse.error();
       if ("status" in reply) {
         return HttpResponse.json(errorBody("internal", "Falha."), { status: reply.status });
@@ -51,9 +63,29 @@ function serveSettings(reply: Reply = { markup: 1_000 }, wait = 0) {
 const para = () => screen.getByRole("group", { name: "Para" });
 const buyerBox = () => within(para()).getByRole("combobox", { name: "Dono" });
 
+async function reachDestination() {
+  await continueStep(PRODUCT_STEP);
+  await chooseProduct(/^Diesel S10/);
+  await userEvent.type(quantityBox(), "50");
+  await continueStep(DESTINATION_STEP);
+}
+
+async function backToKind() {
+  await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
+  await stepHeading(PRODUCT_STEP);
+  await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
+  await stepHeading("Tipo");
+}
+
+async function forwardToDestination() {
+  await continueStep(PRODUCT_STEP);
+  await continueStep(DESTINATION_STEP);
+}
+
 async function openSale(options: Parameters<typeof renderPage>[1] = {}) {
   renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer", ...options });
   await userEvent.click(await screen.findByRole("radio", { name: "Venda" }));
+  await reachDestination();
 }
 
 describe("MovementFormPage, the price line of a Venda, with the markup", () => {
@@ -104,7 +136,7 @@ describe("MovementFormPage, the price line of a Venda, only in a Venda", () => {
     serveSettings();
     renderPage(<MovementFormPage />, { searchParams: `?tipo=${kind}` });
 
-    expect(await screen.findByRole("combobox", { name: "Produto" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2 })).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 60));
 
     expect(settingsReads).toBe(0);
@@ -120,6 +152,7 @@ describe("MovementFormPage, the price line of a Venda, only in a Venda", () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer" });
 
     await userEvent.click(await screen.findByRole("radio", { name: "Para outra companhia" }));
+    await reachDestination();
     expect(await screen.findByRole("combobox", { name: "Companhia de destino" })).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 60));
 
@@ -132,16 +165,23 @@ describe("MovementFormPage, the price line of a Venda, only in a Venda", () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer" });
 
     await userEvent.click(await screen.findByRole("radio", { name: "Correção de dono ou safra" }));
+    await reachDestination();
     expect(screen.queryByText(/O financeiro cobra/)).toBeNull();
 
+    await backToKind();
     await userEvent.click(screen.getByRole("radio", { name: "Venda" }));
+    await forwardToDestination();
     expect(await screen.findByText(/O financeiro cobra/)).toBeInTheDocument();
 
+    await backToKind();
     await userEvent.click(screen.getByRole("radio", { name: "Correção de dono ou safra" }));
+    await forwardToDestination();
     await waitFor(() => expect(screen.queryByText(/O financeiro cobra/)).toBeNull());
     expect(screen.queryByRole("link", { name: "Ver as configurações (abre em outra aba)" })).toBeNull();
 
+    await backToKind();
     await userEvent.click(screen.getByRole("radio", { name: "Venda" }));
+    await forwardToDestination();
     expect(await screen.findByText(/O financeiro cobra/)).toBeInTheDocument();
   });
 });
@@ -162,14 +202,12 @@ describe("MovementFormPage, the price line of a Venda, when the read fails", () 
     await openSale();
     await waitFor(() => expect(settingsReads).toBe(1));
 
-    await chooseProduct(/^Diesel S10/);
-    await userEvent.type(quantityBox(), "50");
     await userEvent.click(buyerBox());
     await userEvent.click(await screen.findByRole("option", { name: /João da Silva/ }));
 
+    await waitFor(() => expect(para().querySelector('[data-slot="skeleton"]')).toBeNull());
     expect(screen.queryByText(/O financeiro cobra/)).toBeNull();
     expect(screen.queryByRole("link", { name: "Ver as configurações (abre em outra aba)" })).toBeNull();
-    expect(para().querySelector('[data-slot="skeleton"]')).toBeNull();
     expect(buyerBox()).not.toHaveAttribute("aria-describedby");
     expect(screen.queryByRole("alert")).toBeNull();
 
@@ -178,21 +216,25 @@ describe("MovementFormPage, the price line of a Venda, when the read fails", () 
   });
 
   it("replaces the skeleton with nothing when a slow read finally fails", async () => {
-    serveSettings({ status: 500 }, 250);
+    const hold = gate();
+    serveSettings({ status: 500 }, hold.promise);
     await openSale();
 
     expect(para().querySelector('[data-slot="skeleton"]')).not.toBeNull();
+    hold.open();
     await waitFor(() => expect(para().querySelector('[data-slot="skeleton"]')).toBeNull());
     expect(screen.queryByText(/O financeiro cobra/)).toBeNull();
     expect(buyerBox()).not.toHaveAttribute("aria-describedby");
   });
 
   it("does not guess an amount while the read is pending", async () => {
-    serveSettings({ markup: 1_000 }, 300);
+    const hold = gate();
+    serveSettings({ markup: 1_000 }, hold.promise);
     await openSale();
 
     expect(screen.queryByText(/O financeiro cobra/)).toBeNull();
     expect(para()).not.toHaveTextContent("R$");
+    hold.open();
     expect(await within(para()).findByText(/O financeiro cobra/)).toBeInTheDocument();
   });
 });
@@ -207,8 +249,6 @@ describe("MovementFormPage, the price line of a Venda, and the buyer field", () 
     serveSettings({ markup: 1_500 });
     await openSale();
     await within(para()).findByText(/O financeiro cobra/);
-    await chooseProduct(/^Diesel S10/);
-    await userEvent.type(quantityBox(), "50");
 
     await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
 
@@ -230,13 +270,18 @@ describe("MovementFormPage, the price line of a Venda, and the buyer field", () 
     expect(screen.getByRole("link", { name: "Ver as configurações (abre em outra aba)" })).toHaveFocus();
   });
 
-  it("keeps the price line when no partner can be listed", async () => {
+  it("stops a Venda on the kind step, and says why, when no partner can be listed", async () => {
     serveSettings();
-    await openSale({
+    renderPage(<MovementFormPage />, {
+      searchParams: "?tipo=transfer",
       membership: restrictedTo("movement:create", "product:read", "stock_balance:read"),
     });
 
-    expect(await within(para()).findByText(/O financeiro cobra/)).toBeInTheDocument();
-    expect(within(para()).getByText("Você não tem permissão para ver os parceiros.")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("radio", { name: "Venda" }));
+
+    const next = screen.getByRole("button", { name: "Continuar" });
+    expect(next).toBeDisabled();
+    expect(next).toHaveAccessibleDescription("Você não tem permissão para ver os parceiros.");
+    expect(harness.sent).toEqual([]);
   });
 });

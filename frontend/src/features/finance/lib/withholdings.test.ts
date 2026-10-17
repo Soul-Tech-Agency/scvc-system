@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+
+import { WITHHELD_TAX_HINTS, generatedTitleHint, titleOriginLabel } from "./labels";
+import {
+  monthTitleText,
+  monthWithholdingsPath,
+  ratesReachWhole,
+  sameTaxes,
+  withholdingBreakdown,
+  withholdingCountText,
+  withholdingLabel,
+  withholdingSourceLine,
+} from "./withholdings";
+
+const funrural = { tax_id: "f", name: "Funrural", rate: "1.63" };
+
+describe("withholdings lib", () => {
+  it("names a tax with the rate it carries", () => {
+    expect(withholdingLabel("Funrural", "1.63")).toBe("Funrural · 1,63%");
+    expect(withholdingLabel("Imposto B", "0.2")).toBe("Imposto B · 0,20%");
+  });
+
+  it("says where the starting choice came from, the producer's setting beating the tax's", () => {
+    expect(withholdingSourceLine({ setting: true, withheld_by_default: false })).toBe(
+      "Padrão do produtor: retido na nota.",
+    );
+    expect(withholdingSourceLine({ setting: false, withheld_by_default: true })).toBe(
+      "Padrão do produtor: na folha, não retido.",
+    );
+    expect(withholdingSourceLine({ setting: null, withheld_by_default: true })).toBe("Padrão do imposto: retido.");
+    expect(withholdingSourceLine({ setting: null, withheld_by_default: false })).toBe(
+      "Padrão do imposto: não retido.",
+    );
+  });
+
+  it("works each tax out on the gross, rounded half up on its own (AC-2, AC-5, AC-6)", () => {
+    expect(withholdingBreakdown(3_000_000, [funrural])).toMatchObject({ withheld: 48_900, net: 2_951_100 });
+    const two = withholdingBreakdown(3_000_000, [
+      { tax_id: "a", name: "A", rate: "1.50" },
+      { tax_id: "b", name: "B", rate: "0.20" },
+    ]);
+    expect(two.lines.map((line) => line.amount)).toEqual([45_000, 6_000]);
+    expect(two.net).toBe(2_949_000);
+    expect(withholdingBreakdown(2_196_000, [funrural])).toMatchObject({ withheld: 35_795, net: 2_160_205 });
+    expect(withholdingBreakdown(null, [funrural])).toMatchObject({ withheld: null, net: null });
+    expect(withholdingBreakdown(1_000, [])).toMatchObject({ withheld: 0, net: 1_000 });
+  });
+
+  it("tells when the rates together reach 100%", () => {
+    expect(ratesReachWhole([{ rate: "60" }, { rate: "39.99" }])).toBe(false);
+    expect(ratesReachWhole([{ rate: "60" }, { rate: "40" }])).toBe(true);
+  });
+
+  it("compares two sets of taxes without their order", () => {
+    expect(sameTaxes([{ tax_id: "a" }, { tax_id: "b" }], [{ tax_id: "b" }, { tax_id: "a" }])).toBe(true);
+    expect(sameTaxes([{ tax_id: "a" }], [{ tax_id: "b" }])).toBe(false);
+    expect(sameTaxes([], [{ tax_id: "a" }])).toBe(false);
+  });
+
+  it("names the month's conta and links the month's withholdings", () => {
+    expect(monthTitleText("2026-03-10")).toBe("Conta de 03/2026");
+    expect(monthWithholdingsPath("2026-02-10")).toBe(
+      "/financeiro/impostos-retidos?periodo=personalizado&de=2026-02-01&ate=2026-02-28",
+    );
+  });
+
+  it("counts the withholdings found", () => {
+    expect(withholdingCountText(1)).toBe("1 retenção encontrada");
+    expect(withholdingCountText(12)).toBe("12 retenções encontradas");
+  });
+
+  it("labels the conta of a month's withheld tax", () => {
+    expect(titleOriginLabel("monthly_withholding")).toBe("Imposto retido");
+    expect(generatedTitleHint("monthly_withholding")).toBe(WITHHELD_TAX_HINTS.short);
+    expect(generatedTitleHint("monthly_withholding", { full: true })).toBe(
+      "Vem dos impostos retidos: sai quando as compras do mês forem desfeitas.",
+    );
+    expect(generatedTitleHint("purchase", { full: true })).toBe("Vem de uma compra: desfaça a compra.");
+  });
+});

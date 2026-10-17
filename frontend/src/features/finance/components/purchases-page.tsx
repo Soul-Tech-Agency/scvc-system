@@ -12,7 +12,7 @@ import { DateTime, EmptyValue, Money, Quantity } from "@/components/shared/forma
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
-import { formatCount } from "@/lib/formatters";
+import { formatCount, formatMoney } from "@/lib/formatters";
 
 import { purchaseKeys, type PurchaseListParams } from "../api/keys";
 import { usePendingPurchaseCount, usePurchases, type Purchase } from "../api/purchases";
@@ -81,6 +81,21 @@ function usePurchaseActions() {
       ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("purchase", purchase.id) }]
       : []),
   ];
+}
+
+export function netLineText(purchase: Pick<Purchase, "withheld_value" | "net_value">): string | null {
+  if (purchase.withheld_value === null || purchase.withheld_value <= 0 || purchase.net_value === null) return null;
+  return `A pagar ${formatMoney(purchase.net_value)}`;
+}
+
+function ValueCell({ purchase, align = "end" }: { purchase: Purchase; align?: "start" | "end" }) {
+  const net = netLineText(purchase);
+  return (
+    <span className={align === "end" ? "flex flex-col items-end" : "flex flex-col items-start"}>
+      <Money value={purchase.value} />
+      {net ? <span className="text-sm text-muted-foreground tabular-nums">{net}</span> : null}
+    </span>
+  );
 }
 
 function PriceCell({ purchase, align = "end" }: { purchase: Purchase; align?: "start" | "end" }) {
@@ -167,7 +182,7 @@ function PurchasesList() {
         <span className="flex flex-col items-end">
           <Quantity value={info.row.original.quantity} unit="sc" also="kg" abbr={info.row.original.id === firstId} />
           <span className="lg:hidden">
-            <Money value={info.row.original.value} />
+            <ValueCell purchase={info.row.original} />
           </span>
         </span>
       ),
@@ -182,7 +197,7 @@ function PurchasesList() {
       id: "value",
       header: "Valor",
       meta: { align: "right", className: "max-lg:hidden" },
-      cell: (info) => <Money value={info.row.original.value} />,
+      cell: (info) => <ValueCell purchase={info.row.original} />,
     }),
     helper.display({
       id: "status",
@@ -266,6 +281,9 @@ function PurchasesList() {
               <span aria-hidden="true">·</span>
               <Money value={purchase.value} />
             </span>
+            {netLineText(purchase) ? (
+              <span className="text-sm text-muted-foreground tabular-nums">{netLineText(purchase)}</span>
+            ) : null}
             <span>
               <CommercialStatusBadge status={purchase.status} record="purchase" />
             </span>

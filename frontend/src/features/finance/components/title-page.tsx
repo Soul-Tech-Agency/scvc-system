@@ -13,6 +13,7 @@ import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-valu
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
+import { PaymentAccountSummary } from "@/components/shared/payment-account-summary";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,12 +25,13 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 import type { Settlement } from "../api/settlements";
-import { useTitle, type Installment, type TitleDetail } from "../api/titles";
+import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
 import {
   REMOVED_ACCOUNT_LABEL,
   REMOVED_CATEGORY_LABEL,
   REMOVED_PARTNER_LABEL,
   TITLE_KIND_TEXTS,
+  WITHHELD_TAX_ORIGIN,
   capitalizedOrigin,
   generatedTitleHint,
   isTitleKind,
@@ -38,8 +40,11 @@ import {
 } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
+  WITHHOLDING_PATHS,
   historyPath,
+  newPartnerPaymentAccountPath,
   partnerPath,
+  partnerPaymentAccountsPath,
   statementPath,
   titleEditPath,
   titleHref,
@@ -65,6 +70,14 @@ export const TITLE_PAGE_TEXTS = {
   edit: "Editar",
   more: "Mais ações",
   hasSettlements: "Estorne as baixas antes.",
+  withheldTax:
+    "Esta conta soma o imposto retido nas compras do mês. Ela cresce a cada compra e diminui se uma compra for desfeita antes de o mês ser pago. Se ela já foi paga e cresceu, o que falta é o que ainda se deve.",
+  seeWithholdings: "Ver os impostos retidos",
+  withheldTaxDue: "O vencimento pode ser mudado à mão enquanto não houver baixa.",
+  howToPay: "Como pagar",
+  noPaymentAccount: "ainda não tem conta para pagamento.",
+  newPaymentAccount: "Cadastrar conta para pagamento",
+  seePaymentAccounts: "Ver as contas para pagamento de",
 };
 
 const NET_EXPLAINED: Readonly<Record<TitleKind, string>> = {
@@ -93,7 +106,7 @@ function SectionHeading({
   );
 }
 
-function OriginNotices({ title }: { title: TitleDetail }) {
+function OperationNotice({ title }: { title: TitleDetail }) {
   const href = useOriginHref(title);
   if (title.origin_status === "reverted") {
     const words = originWords(title.origin);
@@ -122,6 +135,69 @@ function OriginNotices({ title }: { title: TitleDetail }) {
     );
   }
   return null;
+}
+
+function WithheldTaxNotice() {
+  const canReadPurchases = useCan("purchase:read");
+  return (
+    <Alert variant="info" role="status">
+      <Info aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-1">
+        <p>{TITLE_PAGE_TEXTS.withheldTax}</p>
+        {canReadPurchases ? (
+          <Link href={WITHHOLDING_PATHS.list} className="font-medium">
+            {TITLE_PAGE_TEXTS.seeWithholdings}
+          </Link>
+        ) : null}
+        <p>{TITLE_PAGE_TEXTS.withheldTaxDue}</p>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function OriginNotices({ title }: { title: TitleDetail }) {
+  return (
+    <>
+      <OperationNotice title={title} />
+      {title.origin === WITHHELD_TAX_ORIGIN ? <WithheldTaxNotice /> : null}
+    </>
+  );
+}
+
+function PaymentAccountSection({ title }: { title: TitleWithPaymentAccount }) {
+  const canReadAccounts = useCan("partner_payment_account:read");
+  const canCreateAccounts = useCan("partner_payment_account:create");
+  const canReadPartners = useCan("partner:read");
+  const account = title.partner_payment_account;
+  if (title.kind !== "payable" || account === undefined || !canReadAccounts) return null;
+  if (account === null && title.partner_name === null) return null;
+  return (
+    <section aria-labelledby="como-pagar" className="flex flex-col gap-3">
+      <SectionHeading id="como-pagar">{TITLE_PAGE_TEXTS.howToPay}</SectionHeading>
+      {account === null ? (
+        <>
+          <p className="text-sm text-muted-foreground">{`${title.partner_name} ${TITLE_PAGE_TEXTS.noPaymentAccount}`}</p>
+          {canCreateAccounts ? (
+            <Button asChild variant="outline" size="sm" className="self-start max-sm:h-11">
+              <Link href={newPartnerPaymentAccountPath(title.partner_id)}>{TITLE_PAGE_TEXTS.newPaymentAccount}</Link>
+            </Button>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <PaymentAccountSummary
+            account={{ ...account, primary: true }}
+            partnerName={title.partner_name ?? REMOVED_PARTNER_LABEL}
+          />
+          {canReadPartners && title.partner_name !== null ? (
+            <TextLink href={partnerPaymentAccountsPath(title.partner_id)} className="self-start">
+              {`${TITLE_PAGE_TEXTS.seePaymentAccounts} ${title.partner_name}`}
+            </TextLink>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
 }
 
 function PartnerValue({ title }: { title: TitleDetail }) {
@@ -403,7 +479,7 @@ function SettlementsSection({
   );
 }
 
-function TitleView({ title, kind }: { title: TitleDetail; kind: TitleKind }) {
+function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: TitleKind }) {
   const router = useRouter();
   const canSettle = useCan("settlement:create");
   const canReverse = useCan("settlement:delete");
@@ -422,7 +498,7 @@ function TitleView({ title, kind }: { title: TitleDetail; kind: TitleKind }) {
 
   const removeHint =
     title.origin !== "manual"
-      ? generatedTitleHint(title.origin)
+      ? generatedTitleHint(title.origin, { full: true })
       : title.has_settlements
         ? TITLE_PAGE_TEXTS.hasSettlements
         : null;
@@ -499,6 +575,7 @@ function TitleView({ title, kind }: { title: TitleDetail; kind: TitleKind }) {
           <LabeledValue label="Em aberto" value={<Money value={title.open_amount} />} />
         </LabeledValueList>
       </section>
+      <PaymentAccountSection title={title} />
       <InstallmentsSection
         title={title}
         kind={kind}
