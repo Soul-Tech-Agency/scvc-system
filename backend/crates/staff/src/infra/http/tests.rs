@@ -483,6 +483,34 @@ async fn the_manager_fixes_a_forgotten_saida_and_closes_the_month(pool: PgPool) 
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_sheets_documents_go_only_to_readers_of_employees(pool: PgPool) {
+    let api = api(&pool).await;
+    let uri = format!(
+        "/employees/{}/time-sheets/{}",
+        api.world.jose.id(),
+        last_month().label()
+    );
+
+    let (_, hours_only) = api
+        .call(As::Member(&["time_punch:read"]), Method::GET, &uri, None)
+        .await;
+    let (_, reader) = api
+        .call(
+            As::Member(&["time_punch:read", "employee:read"]),
+            Method::GET,
+            &uri,
+            None,
+        )
+        .await;
+
+    assert_eq!(hours_only["data"]["employee_name"], "José da Silva");
+    assert!(hours_only["data"]["employee_document"].is_null());
+    assert!(hours_only["data"]["company_document"].is_null());
+    assert_eq!(reader["data"]["employee_document"], "52998224725");
+    assert_eq!(reader["data"]["company_document"], "12345678000195");
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_day_view_lists_the_day_and_the_days_to_check(pool: PgPool) {
     let api = api(&pool).await;
     let day = days_ago(3);

@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{SheetSources, TimeSheetView, time_sheet};
+use super::{Documents, SheetSources, TimeSheetView, time_sheet};
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::usecases::require_or_hide;
 use crate::enterprise::value_objects::calendar::date_of;
@@ -53,7 +53,8 @@ impl GetTimeSheetUseCase {
             .find_by_id(actor.company_id(), request.employee_id)
             .await?
             .ok_or(UseCaseError::NotFound("employee"))?;
-        let data = time_sheet(&self.sources, employee, month, now).await?;
+        let documents = Documents::for_actor(actor, &employee);
+        let data = time_sheet(&self.sources, employee, month, documents, now).await?;
         Ok(GetTimeSheetResponse {
             data,
             server_time: now,
@@ -111,7 +112,7 @@ mod tests {
 
         let response = usecase(&world)
             .handle(
-                &member(world.company_id, &["time_punch:read"]),
+                &member(world.company_id, &["time_punch:read", "employee:read"]),
                 request(&world, "2025-10"),
             )
             .await
@@ -138,6 +139,34 @@ mod tests {
         assert_eq!(view.employee.job_title(), "Operador de secador");
         assert!(view.closing.is_none());
         assert!(response.server_time <= Utc::now());
+    }
+
+    #[tokio::test]
+    async fn the_documents_go_only_to_owners_members_with_employee_read_and_himself() {
+        let world = World::new();
+        let read = |actor: shared_kernel::Actor| {
+            let usecase = usecase(&world);
+            let request = request(&world, "2025-10");
+            async move { usecase.handle(&actor, request).await.unwrap().data.header }
+        };
+
+        let hours_only = read(member(world.company_id, &["time_punch:read"])).await;
+        let owner_view = read(owner(world.company_id)).await;
+        let himself = read(crate::application::usecases::fixtures::user(
+            world.company_id,
+            world.jose_user,
+            &["time_punch:read"],
+        ))
+        .await;
+
+        assert_eq!(hours_only.employee_name.as_deref(), Some("José da Silva"));
+        assert_eq!(hours_only.company_name.as_deref(), Some("Cerealista Marco"));
+        assert_eq!(hours_only.employee_document, None);
+        assert_eq!(hours_only.company_document, None);
+        for header in [owner_view, himself] {
+            assert_eq!(header.employee_document.as_deref(), Some("52998224725"));
+            assert_eq!(header.company_document.as_deref(), Some("12345678000195"));
+        }
     }
 
     #[tokio::test]

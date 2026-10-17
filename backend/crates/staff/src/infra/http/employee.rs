@@ -197,7 +197,7 @@ pub struct EmployeeListQuery {
         (status = 403, description = "Missing `employee:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such partner in the company, or removed, or a `user_id` that is no account (`not_found`)", body = ErrorBody),
         (status = 409, description = "The person is already an active employee (`employee_exists`), the account is linked to another employee (`employee_account_in_use`), or one was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The partner isn't marked Funcionário (`partner_not_employee`), the account isn't a member (`not_a_member`), or invalid data (`invalid`, with `field`: `kind`, `job_title`, `admitted_on`, `notes`)", body = ErrorBody),
+        (status = 422, description = "The partner isn't marked Funcionário (`partner_not_employee`), the account isn't a member (`not_a_member`), or invalid data (`invalid`, with `field`: `kind`, `job_title`, `admitted_on`, `notes`, `terminated_on`; the records of one person never overlap)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -341,7 +341,7 @@ pub async fn get(
         (status = 403, description = "Missing `employee:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed, or a `user_id` that is no account (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), or another `version` (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The account isn't a member (`not_a_member`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`)", body = ErrorBody),
+        (status = 422, description = "The account isn't a member (`not_a_member`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`; the records of one person never overlap)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -384,7 +384,7 @@ pub async fn update(
         (status = 403, description = "Missing `employee:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The employee was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A date missing, before the admission, or before the last valid punch (`invalid`, with `field` `terminated_on`)", body = ErrorBody),
+        (status = 422, description = "A date missing, before the admission, before the last valid punch, or on or after the admission of the person's next record (`invalid`, with `field` `terminated_on`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

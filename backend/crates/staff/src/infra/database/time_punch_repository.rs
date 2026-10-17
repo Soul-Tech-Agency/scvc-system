@@ -794,6 +794,12 @@ mod tests {
         let usecase = RegisterOwnPunchUseCase::new(
             Arc::new(PgEmployeeRepository::new(pool.clone())),
             Arc::new(PgTimePunchRepository::new(pool.clone())),
+            Arc::new(
+                crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository::new(
+                    pool.clone(),
+                ),
+            ),
+            Arc::new(crate::infra::clock::SystemClock),
         );
         let actor = pg.world.jose_actor();
 

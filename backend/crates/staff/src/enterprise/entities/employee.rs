@@ -10,6 +10,8 @@ pub const TERMINATION_MESSAGE: &str =
 pub const ADMISSION_AFTER_PUNCH_MESSAGE: &str =
     "A admissão não pode ser depois da primeira marcação de ponto.";
 pub const REHIRE_MESSAGE: &str = "A admissão deve ser depois do último desligamento desta pessoa.";
+pub const OVERLAP_MESSAGE: &str =
+    "O desligamento não pode passar da admissão do vínculo seguinte desta pessoa.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Employee {
@@ -217,19 +219,27 @@ impl Employee {
         Ok(())
     }
 
-    pub fn check_rehire(&self, previous: &[Employee]) -> Result<(), DomainError> {
-        let last_termination = previous
+    fn overlaps(&self, other: &Employee) -> bool {
+        self.admitted_on <= other.terminated_on.unwrap_or(NaiveDate::MAX)
+            && other.admitted_on <= self.terminated_on.unwrap_or(NaiveDate::MAX)
+    }
+
+    pub fn check_overlap(&self, same_person: &[Employee]) -> Result<(), DomainError> {
+        let overlapping: Vec<&Employee> = same_person
             .iter()
             .filter(|other| other.id != self.id && other.partner_id == self.partner_id)
-            .filter(|other| !other.is_removed() && other.created_at <= self.created_at)
-            .filter_map(Employee::terminated_on)
-            .max();
-        match last_termination {
-            Some(last_day) if self.admitted_on <= last_day => {
-                Err(invalid("admitted_on", REHIRE_MESSAGE))
-            }
-            _ => Ok(()),
+            .filter(|other| !other.is_removed() && self.overlaps(other))
+            .collect();
+        if overlapping
+            .iter()
+            .any(|other| other.admitted_on <= self.admitted_on)
+        {
+            return Err(invalid("admitted_on", REHIRE_MESSAGE));
         }
+        if !overlapping.is_empty() {
+            return Err(invalid("terminated_on", OVERLAP_MESSAGE));
+        }
+        Ok(())
     }
 
     pub fn terminate(
@@ -425,14 +435,47 @@ mod tests {
         };
 
         assert_eq!(
-            field_of(rehired("2026-09-30").check_rehire(std::slice::from_ref(&previous))),
+            field_of(rehired("2026-09-30").check_overlap(std::slice::from_ref(&previous))),
             "admitted_on"
         );
         assert!(
             rehired("2026-10-01")
-                .check_rehire(std::slice::from_ref(&previous))
+                .check_overlap(std::slice::from_ref(&previous))
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn the_periods_of_one_person_never_overlap() {
+        let mut earlier = Employee::new(input()).unwrap();
+        earlier.terminate(Some(date("2026-09-30")), None).unwrap();
+        let mut later = Employee::new(NewEmployee {
+            company_id: earlier.company_id(),
+            partner_id: earlier.partner_id(),
+            admitted_on: Some(date("2026-10-01")),
+            ..input()
+        })
+        .unwrap();
+        let others = [earlier.clone(), later.clone()];
+
+        earlier.change_termination(Some(date("2026-10-01")));
+        let past_the_next_admission = earlier.check_overlap(&others);
+        earlier.change_termination(None);
+        let undone = earlier.check_overlap(&others);
+        later.change_admission(date("2026-09-15"));
+        let moved_back = later.check_overlap(&others);
+        let mut removed = others[1].clone();
+        removed.remove();
+        let with_removed = earlier.check_overlap(&[others[0].clone(), removed]);
+
+        assert_eq!(field_of(past_the_next_admission), "terminated_on");
+        assert_eq!(field_of(undone), "terminated_on");
+        assert_eq!(field_of(moved_back), "admitted_on");
+        assert!(with_removed.is_ok());
+        assert!(matches!(
+            earlier.check_overlap(&others),
+            Err(DomainError::Invalid { message, .. }) if message == OVERLAP_MESSAGE
+        ));
     }
 
     #[test]

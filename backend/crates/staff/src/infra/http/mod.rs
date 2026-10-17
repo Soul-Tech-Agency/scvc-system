@@ -37,6 +37,7 @@ use crate::application::usecases::time_sheet::day::GetTimeSheetDayUseCase;
 use crate::application::usecases::time_sheet::get::GetTimeSheetUseCase;
 use crate::application::usecases::time_sheet::get_own::GetOwnTimeSheetUseCase;
 use crate::application::usecases::time_sheet::reopen::ReopenTimeSheetUseCase;
+use crate::infra::clock::SystemClock;
 use crate::infra::database::employee_repository::PgEmployeeRepository;
 use crate::infra::database::time_punch_repository::PgTimePunchRepository;
 use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
@@ -136,7 +137,12 @@ pub fn router(
             partners,
             memberships.clone(),
         ),
-        register_own_punch: RegisterOwnPunchUseCase::new(employees.clone(), punches.clone()),
+        register_own_punch: RegisterOwnPunchUseCase::new(
+            employees.clone(),
+            punches.clone(),
+            closings.clone(),
+            Arc::new(SystemClock),
+        ),
         add_punch: AddPunchUseCase::new(
             employees.clone(),
             punches.clone(),

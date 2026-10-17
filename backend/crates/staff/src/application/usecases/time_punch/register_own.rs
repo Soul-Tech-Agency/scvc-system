@@ -1,16 +1,17 @@
 use std::sync::Arc;
 
-use chrono::Utc;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 
 use super::punch_json;
+use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
-use crate::application::usecases::{own_employee, subjects};
+use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
+use crate::application::usecases::{closed_months_of, own_employee, subjects};
 use crate::enterprise::entities::time_punch::{TimePunch, not_an_employee};
 use crate::enterprise::value_objects::calendar::date_of;
-use crate::enterprise::value_objects::pairing::{PunchRole, pairs, role_of};
+use crate::enterprise::value_objects::pairing::{PunchRole, pair_punches, role_of};
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
 
 pub struct RegisterOwnPunchRequest;
@@ -23,16 +24,22 @@ pub struct RegisterOwnPunchResponse {
 pub struct RegisterOwnPunchUseCase {
     employee_repository: Arc<dyn EmployeeRepository>,
     time_punch_repository: Arc<dyn TimePunchRepository>,
+    time_sheet_closing_repository: Arc<dyn TimeSheetClosingRepository>,
+    clock: Arc<dyn Clock>,
 }
 
 impl RegisterOwnPunchUseCase {
     pub fn new(
         employee_repository: Arc<dyn EmployeeRepository>,
         time_punch_repository: Arc<dyn TimePunchRepository>,
+        time_sheet_closing_repository: Arc<dyn TimeSheetClosingRepository>,
+        clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             employee_repository,
             time_punch_repository,
+            time_sheet_closing_repository,
+            clock,
         }
     }
 
@@ -41,18 +48,26 @@ impl RegisterOwnPunchUseCase {
         actor: &Actor,
         _request: RegisterOwnPunchRequest,
     ) -> Result<RegisterOwnPunchResponse, UseCaseError> {
-        let now = Utc::now();
+        let now = self.clock.now();
         let employee = own_employee(actor, self.employee_repository.as_ref(), date_of(now))
             .await?
             .ok_or_else(not_an_employee)?;
         let punch = TimePunch::new(&employee, PunchOrigin::Employee, None, now)?;
+        let closed = closed_months_of(
+            self.time_sheet_closing_repository.as_ref(),
+            actor.company_id(),
+            &[employee.id()],
+        )
+        .await?
+        .remove(&employee.id())
+        .unwrap_or_default();
 
         let action =
             ActionPerformed::new(actor, "staff.time_punch.register", "time_punch", punch.id())
                 .after(punch_json(&punch, None))
                 .subject_ids(subjects(&employee));
         self.time_punch_repository
-            .register(&punch, None, None, &action)
+            .register(&punch, None, Some(&closed.months()), &action)
             .await?;
 
         let around = self
@@ -64,24 +79,154 @@ impl RegisterOwnPunchUseCase {
                 None,
             )
             .await?;
-        let role = role_of(&pairs(&around, now), punch.id()).unwrap_or(PunchRole::Entrada);
+        let role =
+            role_of(&pair_punches(&around, &closed, now), punch.id()).unwrap_or(PunchRole::Entrada);
         Ok(RegisterOwnPunchResponse { data: punch, role })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use chrono::Duration;
+    use chrono::{DateTime, Duration, Utc};
     use uuid::Uuid;
 
     use super::*;
+    use crate::application::ports::fakes::clock::FixedClock;
     use crate::application::usecases::fixtures::{
-        World, date, integration, member, owner, rule_code, user,
+        World, at, date, integration, member, owner, rule_code, user,
+    };
+    use crate::application::usecases::time_punch::add::{AddPunchRequest, AddPunchUseCase};
+    use crate::application::usecases::time_sheet::TimeSheetView;
+    use crate::application::usecases::time_sheet::get::{GetTimeSheetRequest, GetTimeSheetUseCase};
+    use crate::application::usecases::time_sheet::reopen::{
+        ReopenTimeSheetRequest, ReopenTimeSheetUseCase,
     };
     use crate::enterprise::value_objects::pairing::PunchRole;
+    use crate::enterprise::value_objects::time_sheet::SheetDay;
+
+    async fn sheet(world: &World, month: &str) -> TimeSheetView {
+        GetTimeSheetUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &owner(world.company_id),
+                GetTimeSheetRequest {
+                    employee_id: world.jose.id(),
+                    month: month.to_string(),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+    }
+
+    fn line<'a>(view: &'a TimeSheetView, day: &str) -> &'a SheetDay {
+        view.sheet
+            .days()
+            .iter()
+            .find(|line| line.date() == date(day))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_punch_after_its_entradas_month_closed_starts_a_new_pair_until_the_month_reopens() {
+        let world = World::new();
+        world.punch(&world.jose, at(date("2025-10-31"), "22:00"));
+        world.close_month_at(&world.jose, "2025-10", at(date("2025-11-01"), "01:00"));
+
+        let own = at_time(&world, at(date("2025-11-01"), "06:00"))
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .await
+            .unwrap();
+        let october = sheet(&world, "2025-10").await;
+        let november = sheet(&world, "2025-11").await;
+        let added = AddPunchUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(world.memberships()),
+        )
+        .handle(
+            &owner(world.company_id),
+            AddPunchRequest {
+                employee_id: world.jose.id(),
+                punched_at: Some(at(date("2025-11-01"), "06:00")),
+                reason: Some("Esqueceu de bater a saída".to_string()),
+            },
+        )
+        .await;
+        ReopenTimeSheetUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(world.memberships()),
+        )
+        .handle(
+            &owner(world.company_id),
+            ReopenTimeSheetRequest {
+                employee_id: world.jose.id(),
+                month: "2025-10".to_string(),
+                reason: Some("Conferir a saída".to_string()),
+            },
+        )
+        .await
+        .unwrap();
+        let reopened = sheet(&world, "2025-10").await;
+
+        assert_eq!(own.role, PunchRole::Entrada);
+        let night = &line(&october, "2025-10-31").pairs()[0];
+        assert_eq!(night.saida(), None);
+        assert!(night.incomplete());
+        assert_eq!(october.sheet.total_minutes(), 0);
+        let first = &line(&november, "2025-11-01").pairs()[0];
+        assert_eq!(first.entrada().punch_id, own.data.id());
+        assert_eq!(rule_code(added), "month_closed");
+        assert_eq!(world.store.punches().len(), 2);
+        let night = &line(&reopened, "2025-10-31").pairs()[0];
+        assert_eq!(
+            night.saida().map(|saida| saida.punch_id),
+            Some(own.data.id())
+        );
+        assert_eq!(night.minutes(), 8 * 60);
+    }
+
+    #[tokio::test]
+    async fn a_punch_recorded_before_the_months_closing_closes_its_entrada_as_usual() {
+        let world = World::new();
+        world.punch(&world.jose, at(date("2025-10-31"), "22:00"));
+        world.close_month_at(&world.jose, "2025-10", at(date("2025-11-01"), "07:00"));
+
+        let own = at_time(&world, at(date("2025-11-01"), "06:00"))
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .await
+            .unwrap();
+
+        assert_eq!(own.role, PunchRole::Saida);
+    }
+
+    #[tokio::test]
+    async fn after_the_termination_the_morning_saida_is_not_his_to_punch() {
+        let world = World::new();
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.terminate(Some(date("2025-11-30")), None).unwrap()
+        });
+        world.punch(&world.jose, at(date("2025-11-30"), "22:00"));
+
+        let result = at_time(&world, at(date("2025-12-01"), "06:00"))
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .await;
+
+        assert_eq!(rule_code(result), "not_an_employee");
+    }
 
     fn usecase(world: &World) -> RegisterOwnPunchUseCase {
-        RegisterOwnPunchUseCase::new(world.store.clone(), world.store.clone())
+        at_time(world, Utc::now())
+    }
+
+    fn at_time(world: &World, now: DateTime<Utc>) -> RegisterOwnPunchUseCase {
+        RegisterOwnPunchUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(FixedClock(now)),
+        )
     }
 
     #[tokio::test]

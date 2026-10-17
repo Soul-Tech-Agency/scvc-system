@@ -60,6 +60,11 @@ impl TerminateEmployeeUseCase {
         let before = employee.clone();
         let span = punch_span(self.time_punch_repository.as_ref(), &employee).await?;
         employee.terminate(request.terminated_on, span)?;
+        let same_person = self
+            .employee_repository
+            .of_partner(actor.company_id(), employee.partner_id())
+            .await?;
+        employee.check_overlap(&same_person)?;
 
         let action =
             ActionPerformed::new(actor, "staff.employee.terminate", "employee", employee.id())
@@ -198,6 +203,38 @@ mod tests {
                 .await
                 .is_ok()
         );
+    }
+
+    #[tokio::test]
+    async fn a_termination_past_the_next_records_admission_is_invalid() {
+        let world = World::new();
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.terminate(Some(date("2025-01-31")), None).unwrap()
+        });
+        let mut later = Employee::new(crate::enterprise::entities::employee::NewEmployee {
+            company_id: world.company_id,
+            partner_id: world.jose.partner_id(),
+            kind: Some("day_laborer"),
+            user_id: None,
+            job_title: Some("Colheita"),
+            admitted_on: Some(date("2025-03-01")),
+            notes: None,
+        })
+        .unwrap();
+        later.terminate(Some(date("2025-04-30")), None).unwrap();
+        world.store.add_employee(later);
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+        let terminate = |terminated_on: &str| TerminateEmployeeRequest {
+            id: world.jose.id(),
+            terminated_on: Some(date(terminated_on)),
+        };
+
+        let overlapping = usecase.handle(&actor, terminate("2025-03-01")).await;
+        let before_it = usecase.handle(&actor, terminate("2025-02-28")).await;
+
+        assert_eq!(invalid_field(overlapping), "terminated_on");
+        assert!(before_it.is_ok());
     }
 
     #[tokio::test]

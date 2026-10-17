@@ -7,10 +7,11 @@ use uuid::Uuid;
 
 use super::{SheetSources, adjusted_punches, punch_ids};
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
-use crate::application::usecases::unique;
+use crate::application::usecases::{closed_months_of, unique};
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::time_punch::TimePunch;
 use crate::enterprise::value_objects::calendar::{date_of, end_of, start_of};
+use crate::enterprise::value_objects::collation::collation_key;
 use crate::enterprise::value_objects::employment_kind::EmploymentKind;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::time_sheet::{SheetDay, sheet_days};
@@ -55,8 +56,9 @@ pub struct GetTimeSheetDayUseCase {
     sources: SheetSources,
 }
 
-fn by_name(name: &Option<String>, id: Uuid) -> (bool, &str, Uuid) {
-    (name.is_none(), name.as_deref().unwrap_or_default(), id)
+fn by_name(name: &Option<String>, id: Uuid) -> (bool, String, &str, Uuid) {
+    let text = name.as_deref().unwrap_or_default();
+    (name.is_none(), collation_key(text), text, id)
 }
 
 impl GetTimeSheetDayUseCase {
@@ -102,17 +104,7 @@ impl GetTimeSheetDayUseCase {
                 .or_default()
                 .push(punch);
         }
-        let closed: HashSet<(Uuid, Month)> = if ids.is_empty() {
-            HashSet::new()
-        } else {
-            self.sources
-                .closings
-                .open_of(company_id, &ids)
-                .await?
-                .iter()
-                .map(|closing| (closing.employee_id(), closing.month()))
-                .collect()
-        };
+        let closed = closed_months_of(self.sources.closings.as_ref(), company_id, &ids).await?;
         let partner_ids = unique(employees.iter().map(Employee::partner_id));
         let names: HashMap<Uuid, String> = if partner_ids.is_empty() {
             HashMap::new()
@@ -130,15 +122,16 @@ impl GetTimeSheetDayUseCase {
         let mut to_check = Vec::new();
         for employee in employees {
             let name = names.get(&employee.partner_id()).cloned();
+            let months = closed.get(&employee.id()).cloned().unwrap_or_default();
             let mut book = sheet_days(
                 punches_of
                     .get(&employee.id())
                     .map_or(&[][..], Vec::as_slice),
+                &months,
                 now,
             );
             for (day, line) in book.range(check_from..=today) {
-                if (line.has_long_pair() || line.incomplete())
-                    && !closed.contains(&(employee.id(), Month::of(*day)))
+                if (line.has_long_pair() || line.incomplete()) && !months.contains(Month::of(*day))
                 {
                     to_check.push(DayToCheck {
                         employee_id: employee.id(),
@@ -513,7 +506,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "defect: names are compared by bytes, so lower case and accents sort last"]
     async fn employees_are_ordered_by_the_pt_br_alphabet() {
         use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
         use shared_kernel::value_objects::PartnerType;

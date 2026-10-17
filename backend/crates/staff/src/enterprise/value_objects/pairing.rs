@@ -1,8 +1,11 @@
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use uuid::Uuid;
 
 use crate::enterprise::entities::time_punch::TimePunch;
 use crate::enterprise::value_objects::calendar::{date_of, to_the_minute};
+use crate::enterprise::value_objects::month::Month;
 
 const WINDOW_HOURS: i64 = 24;
 const LONG_MINUTES: i64 = 12 * 60;
@@ -105,22 +108,84 @@ impl Pair {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClosedMonths {
+    closed_at: BTreeMap<Month, DateTime<Utc>>,
+    exempt: Option<Uuid>,
+}
+
+impl ClosedMonths {
+    pub fn new(closings: impl IntoIterator<Item = (Month, DateTime<Utc>)>) -> Self {
+        Self {
+            closed_at: closings.into_iter().collect(),
+            exempt: None,
+        }
+    }
+
+    pub fn exempting(self, punch_id: Uuid) -> Self {
+        Self {
+            exempt: Some(punch_id),
+            ..self
+        }
+    }
+
+    pub fn months(&self) -> Vec<Month> {
+        self.closed_at.keys().copied().collect()
+    }
+
+    pub fn contains(&self, month: Month) -> bool {
+        self.closed_at.contains_key(&month)
+    }
+
+    fn keeps_open(&self, entrada: PunchMark, next: &Next) -> bool {
+        Some(next.mark.punch_id) != self.exempt
+            && self
+                .closed_at
+                .get(&Month::of(date_of(entrada.at)))
+                .is_some_and(|closed_at| next.created_at > *closed_at)
+    }
+}
+
+struct Next {
+    mark: PunchMark,
+    created_at: DateTime<Utc>,
+}
+
+#[cfg(test)]
 pub fn pairs<'a>(
     punches: impl IntoIterator<Item = &'a TimePunch>,
     now: DateTime<Utc>,
 ) -> Vec<Pair> {
-    let mut marks: Vec<PunchMark> = punches
+    pair_punches(punches, &ClosedMonths::default(), now)
+}
+
+pub fn pair_punches<'a>(
+    punches: impl IntoIterator<Item = &'a TimePunch>,
+    closed: &ClosedMonths,
+    now: DateTime<Utc>,
+) -> Vec<Pair> {
+    let mut punches: Vec<Next> = punches
         .into_iter()
         .filter(|punch| !punch.disregarded())
-        .map(PunchMark::of)
+        .map(|punch| Next {
+            mark: PunchMark::of(punch),
+            created_at: punch.created_at(),
+        })
         .collect();
-    marks.sort();
+    punches.sort_by_key(|next| {
+        (
+            next.mark.at,
+            Some(next.mark.punch_id) != closed.exempt,
+            next.mark.punch_id,
+        )
+    });
 
     let mut pairs = Vec::new();
     let mut open: Option<PunchMark> = None;
-    for mark in marks {
+    for next in punches {
+        let mark = next.mark;
         match open.take() {
-            Some(entrada) if within_window(entrada, mark) => {
+            Some(entrada) if within_window(entrada, mark) && !closed.keeps_open(entrada, &next) => {
                 pairs.push(Pair::closed(entrada, mark));
             }
             Some(entrada) => {
@@ -471,5 +536,101 @@ mod tests {
         assert_eq!(pairs.iter().map(Pair::minutes).sum::<i64>(), 3 * 9 * 60);
         assert!(pairs[3].in_progress());
         assert_eq!(pairs[3].saida(), None);
+    }
+
+    fn october_closed_at(at: &str) -> ClosedMonths {
+        ClosedMonths::new([(Month::parse("2026-10").unwrap(), brasilia(at))])
+    }
+
+    #[test]
+    fn a_punch_recorded_after_its_entradas_month_closed_starts_a_new_pair() {
+        let entrada = punch("2026-10-31T22:00:00");
+        let next = punch("2026-11-01T06:00:00");
+
+        let pairs = pair_punches(
+            [&entrada, &next],
+            &october_closed_at("2026-11-01T01:00:00"),
+            brasilia("2026-11-01T07:00:00"),
+        );
+
+        assert_eq!(pairs.len(), 2);
+        assert_eq!(pairs[0].saida(), None);
+        assert!(pairs[0].incomplete());
+        assert_eq!(pairs[0].day().to_string(), "2026-10-31");
+        assert_eq!(role_of(&pairs, next.id()), Some(PunchRole::Entrada));
+        assert_eq!(pairs[1].day().to_string(), "2026-11-01");
+        assert!(pairs[1].in_progress());
+    }
+
+    #[test]
+    fn a_punch_recorded_before_the_closing_still_closes_the_entrada() {
+        let entrada = punch("2026-10-31T22:00:00");
+        let next = punch("2026-11-01T00:30:00");
+
+        let pairs = pair_punches(
+            [&entrada, &next],
+            &october_closed_at("2026-11-01T01:00:00"),
+            brasilia("2026-11-01T07:00:00"),
+        );
+
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(role_of(&pairs, next.id()), Some(PunchRole::Saida));
+    }
+
+    #[test]
+    fn without_the_closing_or_for_the_exempt_punch_the_pairs_are_as_usual() {
+        let entrada = punch("2026-10-31T22:00:00");
+        let next = punch("2026-11-01T06:00:00");
+        let now = brasilia("2026-11-01T07:00:00");
+
+        let reopened = pair_punches([&entrada, &next], &ClosedMonths::default(), now);
+        let exempt = pair_punches(
+            [&entrada, &next],
+            &october_closed_at("2026-11-01T01:00:00").exempting(next.id()),
+            now,
+        );
+
+        for pairs in [reopened, exempt] {
+            assert_eq!(pairs.len(), 1);
+            assert_eq!(pairs[0].minutes(), 8 * 60);
+        }
+    }
+
+    #[test]
+    fn the_exempt_punch_goes_first_among_punches_at_the_same_time() {
+        let entrada = punch("2026-10-31T22:00:00");
+        let own = punch("2026-11-01T06:00:00");
+        let added = punch("2026-11-01T06:00:00");
+        let closed = october_closed_at("2026-11-01T01:00:00");
+        let now = brasilia("2026-11-01T07:00:00");
+
+        let checked = pair_punches(
+            [&entrada, &own, &added],
+            &closed.clone().exempting(added.id()),
+            now,
+        );
+        let shown = pair_punches([&entrada, &own, &added], &closed, now);
+
+        assert_eq!(
+            checked[0].saida().map(|saida| saida.punch_id),
+            Some(added.id())
+        );
+        assert_eq!(shown[0].saida(), None);
+        assert!(shown[0].incomplete());
+    }
+
+    #[test]
+    fn a_closed_month_holds_only_its_own_entradas() {
+        let entrada = punch("2026-11-02T07:00:00");
+        let next = punch("2026-11-02T11:00:00");
+
+        let pairs = pair_punches(
+            [&entrada, &next],
+            &october_closed_at("2026-11-01T01:00:00"),
+            brasilia("2026-11-02T12:00:00"),
+        );
+
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].minutes(), 4 * 60);
     }
 }

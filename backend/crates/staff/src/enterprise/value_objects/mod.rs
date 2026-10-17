@@ -1,5 +1,6 @@
 pub mod adjustment_kind;
 pub mod calendar;
+pub mod collation;
 pub mod employment_kind;
 pub mod month;
 pub mod pairing;

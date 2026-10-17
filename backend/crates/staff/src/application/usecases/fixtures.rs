@@ -15,7 +15,9 @@ use crate::application::repositories::fakes::store::FakeStore;
 use crate::application::usecases::time_sheet::SheetSources;
 use crate::enterprise::entities::employee::{Employee, NewEmployee};
 use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
-use crate::enterprise::entities::time_sheet_closing::{NewClosing, TimeSheetClosing};
+use crate::enterprise::entities::time_sheet_closing::{
+    NewClosing, TimeSheetClosing, TimeSheetClosingRecord,
+};
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
@@ -307,6 +309,25 @@ impl World {
                 },
                 signed_on,
             )
+            .unwrap(),
+        );
+    }
+
+    pub fn close_month_at(&self, employee: &Employee, month: &str, closed_at: DateTime<Utc>) {
+        let month = Month::parse(month).unwrap();
+        self.store.add_closing(
+            TimeSheetClosing::restore(TimeSheetClosingRecord {
+                id: Uuid::now_v7(),
+                company_id: self.company_id,
+                employee_id: employee.id(),
+                month: month.first_day(),
+                signed_on: date_of(closed_at),
+                closed_by: self.manager_user,
+                created_at: closed_at,
+                reopened_at: None,
+                reopened_by: None,
+                reopen_reason: None,
+            })
             .unwrap(),
         );
     }

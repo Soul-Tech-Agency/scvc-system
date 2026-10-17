@@ -5,7 +5,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use crate::enterprise::entities::time_punch::TimePunch;
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::month::Month;
-use crate::enterprise::value_objects::pairing::{Pair, PunchMark, pairs};
+use crate::enterprise::value_objects::pairing::{ClosedMonths, Pair, PunchMark, pair_punches};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SheetDay {
@@ -56,9 +56,13 @@ impl SheetDay {
     }
 }
 
-pub fn sheet_days(punches: &[TimePunch], now: DateTime<Utc>) -> BTreeMap<NaiveDate, SheetDay> {
+pub fn sheet_days(
+    punches: &[TimePunch],
+    closed: &ClosedMonths,
+    now: DateTime<Utc>,
+) -> BTreeMap<NaiveDate, SheetDay> {
     let mut days: BTreeMap<NaiveDate, SheetDay> = BTreeMap::new();
-    for pair in pairs(punches, now) {
+    for pair in pair_punches(punches, closed, now) {
         let date = pair.day();
         days.entry(date)
             .or_insert_with(|| SheetDay::empty(date))
@@ -88,8 +92,18 @@ pub struct TimeSheet {
 }
 
 impl TimeSheet {
+    #[cfg(test)]
     pub fn build(month: Month, punches: &[TimePunch], now: DateTime<Utc>) -> Self {
-        let mut book = sheet_days(punches, now);
+        Self::compute(month, punches, &ClosedMonths::default(), now)
+    }
+
+    pub fn compute(
+        month: Month,
+        punches: &[TimePunch],
+        closed: &ClosedMonths,
+        now: DateTime<Utc>,
+    ) -> Self {
+        let mut book = sheet_days(punches, closed, now);
         let days = month
             .days()
             .map(|date| book.remove(&date).unwrap_or_else(|| SheetDay::empty(date)))

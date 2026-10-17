@@ -5,13 +5,18 @@ pub(crate) mod fixtures;
 pub mod time_punch;
 pub mod time_sheet;
 
-use chrono::{NaiveDate, Utc};
+use std::collections::HashMap;
+
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Actor, CallerKind, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
+use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::value_objects::calendar::date_of;
+use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::pairing::ClosedMonths;
 
 fn conflict(code: &'static str, message: &str) -> UseCaseError {
     UseCaseError::Conflict {
@@ -79,6 +84,27 @@ async fn require_or_hide(
         return Err(UseCaseError::NotFound("employee"));
     }
     Err(UseCaseError::Forbidden(permission))
+}
+
+async fn closed_months_of(
+    closings: &dyn TimeSheetClosingRepository,
+    company_id: Uuid,
+    employee_ids: &[Uuid],
+) -> Result<HashMap<Uuid, ClosedMonths>, UseCaseError> {
+    if employee_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut found: HashMap<Uuid, Vec<(Month, DateTime<Utc>)>> = HashMap::new();
+    for closing in closings.open_of(company_id, employee_ids).await? {
+        found
+            .entry(closing.employee_id())
+            .or_default()
+            .push((closing.month(), closing.created_at()));
+    }
+    Ok(found
+        .into_iter()
+        .map(|(employee_id, months)| (employee_id, ClosedMonths::new(months)))
+        .collect())
 }
 
 #[cfg(test)]
@@ -218,11 +244,18 @@ mod tests {
             .await
             .unwrap();
 
-        let own = RegisterOwnPunchUseCase::new(store.clone(), store.clone())
-            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
-            .await
-            .unwrap()
-            .data;
+        let own = RegisterOwnPunchUseCase::new(
+            store.clone(),
+            store.clone(),
+            store.clone(),
+            Arc::new(crate::application::ports::fakes::clock::FixedClock(
+                chrono::Utc::now(),
+            )),
+        )
+        .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+        .await
+        .unwrap()
+        .data;
         let added =
             AddPunchUseCase::new(store.clone(), store.clone(), store.clone(), memberships())
                 .handle(

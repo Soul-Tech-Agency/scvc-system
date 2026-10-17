@@ -3,7 +3,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use shared_kernel::{Actor, UseCaseError};
 
-use super::{SheetSources, TimeSheetView, time_sheet};
+use super::{Documents, SheetSources, TimeSheetView, time_sheet};
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::usecases::own_employee;
 use crate::enterprise::entities::time_punch::not_an_employee;
@@ -42,7 +42,7 @@ impl GetOwnTimeSheetUseCase {
             .await?
             .ok_or_else(not_an_employee)?;
         let month = Month::parse(&request.month)?;
-        let data = time_sheet(&self.sources, employee, month, now).await?;
+        let data = time_sheet(&self.sources, employee, month, Documents::Shown, now).await?;
         Ok(GetOwnTimeSheetResponse {
             data,
             server_time: now,
@@ -85,6 +85,14 @@ mod tests {
 
         assert_eq!(view.employee.id(), world.jose.id());
         assert_eq!(view.sheet.total_minutes(), 8 * 60 + 4);
+        assert_eq!(
+            view.header.employee_document.as_deref(),
+            Some("52998224725")
+        );
+        assert_eq!(
+            view.header.company_document.as_deref(),
+            Some("12345678000195")
+        );
     }
 
     #[tokio::test]

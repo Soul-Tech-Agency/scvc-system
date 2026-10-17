@@ -82,7 +82,7 @@ impl RegisterEmployeeUseCase {
         if same_person.iter().any(Employee::holds_uniqueness) {
             return Err(employee_exists());
         }
-        employee.check_rehire(&same_person)?;
+        employee.check_overlap(&same_person)?;
         if let Some(user_id) = employee.user_id() {
             check_account(
                 self.membership_directory.as_ref(),

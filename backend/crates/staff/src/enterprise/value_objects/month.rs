@@ -14,7 +14,10 @@ fn invalid() -> DomainError {
 impl Month {
     pub fn parse(text: &str) -> Result<Self, DomainError> {
         let (year, month) = text.split_once('-').ok_or_else(invalid)?;
-        if year.len() != 4 || month.len() != 2 {
+        let digits = |part: &str, length: usize| {
+            part.len() == length && part.chars().all(|character| character.is_ascii_digit())
+        };
+        if !digits(year, 4) || !digits(month, 2) {
             return Err(invalid());
         }
         let year: i32 = year.parse().map_err(|_| invalid())?;
@@ -139,7 +142,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "defect: a sign in the year or the month is accepted"]
     fn rejects_a_sign_in_the_year_or_the_month() {
         for text in ["2026-+1", "+026-10", "-001-10"] {
             assert!(Month::parse(text).is_err(), "{text}");

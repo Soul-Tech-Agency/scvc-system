@@ -104,25 +104,19 @@ impl UpdateEmployeeUseCase {
         }
         let span = punch_span(self.time_punch_repository.as_ref(), &employee).await?;
         employee.check_dates(span)?;
-        if employee.admitted_on() != before.admitted_on() {
-            let same_person = self
-                .employee_repository
-                .of_partner(actor.company_id(), employee.partner_id())
-                .await?;
-            employee.check_rehire(&same_person)?;
-        }
-        if employee.holds_uniqueness() && !before.holds_uniqueness() {
-            let same_person = self
-                .employee_repository
-                .of_partner(actor.company_id(), employee.partner_id())
-                .await?;
-            if same_person
+        let same_person = self
+            .employee_repository
+            .of_partner(actor.company_id(), employee.partner_id())
+            .await?;
+        if employee.holds_uniqueness()
+            && !before.holds_uniqueness()
+            && same_person
                 .iter()
                 .any(|other| other.id() != employee.id() && other.holds_uniqueness())
-            {
-                return Err(employee_exists());
-            }
+        {
+            return Err(employee_exists());
         }
+        employee.check_overlap(&same_person)?;
         match employee.user_id() {
             Some(user_id) if employee.user_id() != before.user_id() => {
                 check_account(
@@ -364,6 +358,86 @@ mod tests {
             ),
             "employee_exists"
         );
+    }
+
+    fn rehire(world: &World, admitted_on: &str, terminated_on: Option<&str>) -> Employee {
+        let mut rehired = Employee::new(crate::enterprise::entities::employee::NewEmployee {
+            company_id: world.company_id,
+            partner_id: world.jose.partner_id(),
+            kind: Some("registered"),
+            user_id: None,
+            job_title: Some("Operador"),
+            admitted_on: Some(date(admitted_on)),
+            notes: None,
+        })
+        .unwrap();
+        if let Some(last_day) = terminated_on {
+            rehired.terminate(Some(date(last_day)), None).unwrap();
+        }
+        world.store.add_employee(rehired.clone());
+        rehired
+    }
+
+    #[tokio::test]
+    async fn the_records_of_one_person_never_overlap() {
+        let world = World::new();
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.terminate(Some(date("2025-01-31")), None).unwrap()
+        });
+        let later = rehire(&world, "2025-03-01", Some("2025-06-30"));
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        let undone = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    terminated_on: Some(None),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await;
+        let past_the_next = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    terminated_on: Some(Some(date("2025-03-01"))),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await;
+        let moved_back = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    admitted_on: Some(date("2025-01-31")),
+                    ..UpdateEmployeeRequest::new(later.id())
+                },
+            )
+            .await;
+        let still_apart = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    terminated_on: Some(Some(date("2025-02-28"))),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await;
+
+        match undone {
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "terminated_on");
+                assert_eq!(
+                    message,
+                    "O desligamento não pode passar da admissão do vínculo seguinte desta pessoa."
+                );
+            }
+            _ => panic!("expected an overlap on terminated_on"),
+        }
+        assert_eq!(invalid_field(past_the_next), "terminated_on");
+        assert_eq!(invalid_field(moved_back), "admitted_on");
+        assert!(still_apart.is_ok());
     }
 
     #[tokio::test]

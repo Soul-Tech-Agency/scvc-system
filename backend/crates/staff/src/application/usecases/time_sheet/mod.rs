@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{Value, json};
-use shared_kernel::UseCaseError;
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::unique;
+use super::{closed_months_of, unique};
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -39,6 +39,23 @@ pub struct SheetHeader {
     pub company_document: Option<String>,
     pub employee_name: Option<String>,
     pub employee_document: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Documents {
+    Shown,
+    Hidden,
+}
+
+impl Documents {
+    pub fn for_actor(actor: &Actor, employee: &Employee) -> Self {
+        let himself = actor.user_id().is_some() && actor.user_id() == employee.user_id();
+        if himself || actor.has("employee:read") {
+            Self::Shown
+        } else {
+            Self::Hidden
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,6 +131,7 @@ pub(crate) async fn time_sheet(
     sources: &SheetSources,
     employee: Employee,
     month: Month,
+    documents: Documents,
     now: DateTime<Utc>,
 ) -> Result<TimeSheetView, UseCaseError> {
     let company_id = employee.company_id();
@@ -126,7 +144,11 @@ pub(crate) async fn time_sheet(
             Some(end_of(month.last_day()) + Duration::hours(24)),
         )
         .await?;
-    let sheet = TimeSheet::build(month, &punches, now);
+    let closed = closed_months_of(sources.closings.as_ref(), company_id, &[employee.id()])
+        .await?
+        .remove(&employee.id())
+        .unwrap_or_default();
+    let sheet = TimeSheet::compute(month, &punches, &closed, now);
     let adjusted = adjusted_punches(
         sources.punches.as_ref(),
         company_id,
@@ -144,11 +166,12 @@ pub(crate) async fn time_sheet(
         .await?
         .remove(&employee.partner_id());
     let company = sources.companies.find(company_id).await?;
+    let shown = documents == Documents::Shown;
     let header = SheetHeader {
         company_name: company.as_ref().map(|company| company.name.clone()),
-        company_document: company.map(|company| company.document),
+        company_document: company.map(|company| company.document).filter(|_| shown),
         employee_name: partner.as_ref().map(|partner| partner.name.clone()),
-        employee_document: partner.map(|partner| partner.document),
+        employee_document: partner.map(|partner| partner.document).filter(|_| shown),
     };
     Ok(TimeSheetView {
         employee,

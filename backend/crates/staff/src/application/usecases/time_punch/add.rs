@@ -189,6 +189,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_saida_after_the_termination_waits_for_the_termination_to_move() {
+        let world = World::new();
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.terminate(Some(date("2025-11-30")), None).unwrap()
+        });
+        world.punch(&world.jose, at(date("2025-11-30"), "22:00"));
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        let refused = usecase
+            .handle(&actor, request(&world, at(date("2025-12-01"), "06:00")))
+            .await;
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.terminate(Some(date("2025-12-01")), None).unwrap()
+        });
+        let added = usecase
+            .handle(&actor, request(&world, at(date("2025-12-01"), "06:00")))
+            .await;
+
+        assert_eq!(invalid_field(refused), "punched_at");
+        assert!(added.is_ok());
+    }
+
+    #[tokio::test]
     async fn a_reason_under_three_characters_is_invalid() {
         let world = World::new();
 

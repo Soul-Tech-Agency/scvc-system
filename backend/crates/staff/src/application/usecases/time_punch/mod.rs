@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use shared_kernel::{DomainError, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
-use super::{rule, unique};
+use super::{closed_months_of, rule, unique};
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::repositories::traits::time_punch_repository::{
     PunchFilter, TimePunchRepository,
@@ -23,7 +23,7 @@ use crate::enterprise::entities::time_punch::TimePunch;
 use crate::enterprise::entities::time_punch_adjustment::TimePunchAdjustment;
 use crate::enterprise::value_objects::calendar::{date_of, end_of, start_of};
 use crate::enterprise::value_objects::month::Month;
-use crate::enterprise::value_objects::pairing::{Pair, pairs};
+use crate::enterprise::value_objects::pairing::{Pair, pair_punches};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PunchLabels {
@@ -108,13 +108,11 @@ pub(crate) async fn closed_months_untouched(
     changed: &TimePunch,
     now: DateTime<Utc>,
 ) -> Result<Vec<Month>, UseCaseError> {
-    let mut months: Vec<Month> = closings
-        .open_of(employee.company_id(), &[employee.id()])
+    let closed = closed_months_of(closings, employee.company_id(), &[employee.id()])
         .await?
-        .iter()
-        .map(|closing| closing.month())
-        .collect();
-    months.sort();
+        .remove(&employee.id())
+        .unwrap_or_default();
+    let months = closed.months();
     if months.is_empty() {
         return Ok(months);
     }
@@ -143,7 +141,10 @@ pub(crate) async fn closed_months_untouched(
         .cloned()
         .chain([changed.clone()])
         .collect();
-    if in_months(pairs(&before, now), &months) != in_months(pairs(&after, now), &months) {
+    let exempt = closed.clone().exempting(changed.id());
+    if in_months(pair_punches(&before, &closed, now), &months)
+        != in_months(pair_punches(&after, &exempt, now), &months)
+    {
         return Err(month_closed());
     }
     Ok(months)
