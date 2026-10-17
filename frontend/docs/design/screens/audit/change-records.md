@@ -204,7 +204,7 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 |---|---|---|---|
 | O que foi feito | the action in words, as a link to `/auditoria/alteracoes/{id}` | left | `action` |
 | Quem fez | see below | left | `actor_kind`, `actor_id` |
-| Registro | the kind of record in words; below it, in `text-muted-foreground`, the record's name when the saved data has one (`after.name`, else `before.name`: a partner, a product, a harvest), or "Dado anonimizado" when that value was anonymized | left | `entity`, `before`, `after` |
+| Registro | the kind of record in words; below it, in `text-muted-foreground`, the record's name when the saved data has one (`after.name`, else `before.name`: a partner, a product, a harvest), or "Dado anonimizado" when that value was anonymized, or "Dado restrito" when it came as `[restricted]` | left | `entity`, `before`, `after` |
 | Quando | `DateTime` with seconds | right, `tabular-nums` | `occurred_at` |
 
 **Quem fez:**
