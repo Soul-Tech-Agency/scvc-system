@@ -23,6 +23,7 @@ use crate::enterprise::value_objects::freight_terms::FreightTerms;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::quality_limit::{QualityLimitKind, QualityUnit};
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOriginKind;
@@ -52,6 +53,8 @@ const WITHHOLDING_TAXES: &str = "financeiro/impostos_retidos.csv";
 const PRODUCER_WITHHOLDINGS: &str = "financeiro/retencoes_dos_produtores.csv";
 const PURCHASE_WITHHOLDINGS: &str = "financeiro/retencoes_das_compras.csv";
 const MONTHLY_WITHHOLDINGS: &str = "financeiro/retencoes_mensais.csv";
+const QUALITY_STANDARDS: &str = "financeiro/padroes_de_classificacao.csv";
+const CONTRACT_QUALITY_ITEMS: &str = "financeiro/classificacao_dos_contratos.csv";
 
 const PAGE_ROWS: i64 = 1_000;
 const FIRST_LINE: (Uuid, i16) = (Uuid::nil(), 0);
@@ -88,6 +91,8 @@ pub async fn export_company(
         producer_withholdings(&mut tx, company_id).await?,
         purchase_withholdings(&mut tx, company_id).await?,
         monthly_withholdings(&mut tx, company_id).await?,
+        quality_items(&mut tx, company_id, QualityTable::Standards).await?,
+        quality_items(&mut tx, company_id, QualityTable::Contracts).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -1488,6 +1493,93 @@ async fn monthly_withholdings(
     )
     .await?;
     csv.finish(MONTHLY_WITHHOLDINGS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct QualityItemRow {
+    owner_id: Uuid,
+    position: i16,
+    name: String,
+    limit_kind: String,
+    max_value: Option<Decimal>,
+    unit: Option<String>,
+    allowed: Option<bool>,
+    text: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+enum QualityTable {
+    Standards,
+    Contracts,
+}
+
+async fn quality_items(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    table: QualityTable,
+) -> Result<ExportEntry, RepositoryError> {
+    let (owner, sql, path) = match table {
+        QualityTable::Standards => (
+            "Id do produto",
+            "SELECT product_id AS owner_id, position, name, limit_kind, max_value, unit, allowed,
+                    text
+             FROM finance.quality_standard_items
+             WHERE company_id = $1 AND (product_id, position) > ($2, $3)
+             ORDER BY product_id, position
+             LIMIT $4",
+            QUALITY_STANDARDS,
+        ),
+        QualityTable::Contracts => (
+            "Id do contrato",
+            "SELECT contract_id AS owner_id, position, name, limit_kind, max_value, unit, allowed,
+                    text
+             FROM finance.contract_quality_items
+             WHERE company_id = $1 AND (contract_id, position) > ($2, $3)
+             ORDER BY contract_id, position
+             LIMIT $4",
+            CONTRACT_QUALITY_ITEMS,
+        ),
+    };
+    let mut csv = CsvWriter::new([
+        owner,
+        "Posição",
+        "Item",
+        "Tipo",
+        "Valor máximo",
+        "Unidade",
+        "Permitido",
+        "Texto",
+    ]);
+    each_row(
+        conn,
+        sql,
+        company_id,
+        FIRST_LINE,
+        |row: &QualityItemRow| (row.owner_id, row.position),
+        |row: QualityItemRow| {
+            let kind: QualityLimitKind = row.limit_kind.parse().map_err(corrupt)?;
+            let unit = row
+                .unit
+                .as_deref()
+                .map(str::parse::<QualityUnit>)
+                .transpose()
+                .map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.owner_id),
+                CsvField::integer(i64::from(row.position)),
+                CsvField::text(row.name),
+                CsvField::text(labels::quality_limit_kind(kind)),
+                row.max_value.map(CsvField::decimal).unwrap_or_default(),
+                unit.map(|unit| CsvField::text(labels::quality_unit(unit)))
+                    .unwrap_or_default(),
+                row.allowed.map(CsvField::boolean).unwrap_or_default(),
+                row.text.map(CsvField::text).unwrap_or_default(),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(path).map_err(corrupt)
 }
 
 #[cfg(test)]

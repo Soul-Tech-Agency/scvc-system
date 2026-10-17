@@ -73,6 +73,8 @@ pub const PERMISSIONS: &[&str] = &[
     "withholding_tax:read",
     "withholding_tax:update",
     "withholding_tax:delete",
+    "quality_standard:read",
+    "quality_standard:update",
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
@@ -144,6 +146,8 @@ mod tests {
                 "withholding_tax:read",
                 "withholding_tax:update",
                 "withholding_tax:delete",
+                "quality_standard:read",
+                "quality_standard:update",
             ]
         );
     }

@@ -89,6 +89,7 @@ impl RemoveContractUseCase {
             data: ContractView {
                 contract,
                 figures: current.figures,
+                quality_items: current.quality_items,
             },
             labels,
         })

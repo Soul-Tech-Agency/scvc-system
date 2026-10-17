@@ -7,6 +7,7 @@ use crate::application::repositories::traits::contract_repository::ContractTotal
 use crate::application::usecases::Repositories;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_link::ContractLink;
+use crate::enterprise::entities::quality_standard::QualityItems;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, round_div};
 use crate::enterprise::value_objects::pricing::Pricing;
@@ -29,6 +30,7 @@ pub struct ContractFigures {
 pub struct ContractView {
     pub contract: Contract,
     pub figures: ContractFigures,
+    pub quality_items: QualityItems,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -157,6 +159,15 @@ pub async fn views(
     }
     let ids: Vec<Uuid> = contracts.iter().map(Contract::id).collect();
     let totals = repositories.contracts.totals(company_id, &ids).await?;
+    let sale_ids: Vec<Uuid> = contracts
+        .iter()
+        .filter(|contract| contract.kind() == ContractKind::Sale)
+        .map(Contract::id)
+        .collect();
+    let mut qualities = repositories
+        .quality_standards
+        .of_contracts(company_id, &sale_ids)
+        .await?;
     let links = repositories.links.of_contracts(company_id, &ids).await?;
     let mut other_ids: Vec<Uuid> = links
         .iter()
@@ -191,7 +202,12 @@ pub async fn views(
         .map(|contract| {
             let own_totals = totals.get(&contract.id()).copied().unwrap_or_default();
             let figures = compute(&contract, &own_totals, &links, &others);
-            ContractView { contract, figures }
+            let quality_items = qualities.remove(&contract.id()).unwrap_or_default();
+            ContractView {
+                contract,
+                figures,
+                quality_items,
+            }
         })
         .collect())
 }

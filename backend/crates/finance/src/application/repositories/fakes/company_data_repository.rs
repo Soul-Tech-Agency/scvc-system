@@ -40,6 +40,18 @@ impl CompanyDataRepository for FakeFinance {
             withholding_taxes: count!(state.withholding_taxes, company_id),
             producer_withholdings: count!(state.producer_withholdings, company_id),
             monthly_withholdings: count!(state.monthly_withholdings, company_id),
+            quality_standard_items: state
+                .quality_standards
+                .iter()
+                .filter(|standard| standard.company_id() == company_id)
+                .map(|standard| standard.items().len() as i64)
+                .sum(),
+            contract_quality_items: state
+                .contract_qualities
+                .iter()
+                .filter(|quality| quality.company_id() == company_id)
+                .map(|quality| quality.items().len() as i64)
+                .sum(),
         })
     }
 
@@ -101,6 +113,12 @@ impl CompanyDataRepository for FakeFinance {
             .retain(|item| item.company_id() != company_id);
         state
             .monthly_withholdings
+            .retain(|item| item.company_id() != company_id);
+        state
+            .quality_standards
+            .retain(|item| item.company_id() != company_id);
+        state
+            .contract_qualities
             .retain(|item| item.company_id() != company_id);
         state.actions.push(action.clone());
         state.inbox.insert(key);

@@ -14,6 +14,7 @@ pub mod movement;
 pub mod producer_withholding;
 pub mod purchase;
 pub mod purchase_withholding;
+pub mod quality_standard;
 pub mod sale;
 pub mod settings;
 pub mod settlement;
@@ -47,6 +48,7 @@ use crate::application::repositories::traits::input_purchase_repository::InputPu
 use crate::application::repositories::traits::monthly_withholding_repository::MonthlyWithholdingRepository;
 use crate::application::repositories::traits::purchase_repository::PurchaseRepository;
 use crate::application::repositories::traits::purchase_withholding_repository::PurchaseWithholdingRepository;
+use crate::application::repositories::traits::quality_standard_repository::QualityStandardRepository;
 use crate::application::repositories::traits::sale_repository::SaleRepository;
 use crate::application::repositories::traits::settings_repository::SettingsRepository;
 use crate::application::repositories::traits::settlement_repository::SettlementRepository;
@@ -84,6 +86,7 @@ pub struct Repositories {
     pub withholding_taxes: Arc<dyn WithholdingTaxRepository>,
     pub monthly_withholdings: Arc<dyn MonthlyWithholdingRepository>,
     pub purchase_withholdings: Arc<dyn PurchaseWithholdingRepository>,
+    pub quality_standards: Arc<dyn QualityStandardRepository>,
     pub unit_of_work: Arc<dyn UnitOfWork>,
 }
 

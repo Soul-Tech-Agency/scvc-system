@@ -10,6 +10,7 @@ pub mod input_purchase_repository;
 pub mod monthly_withholding_repository;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
+pub mod quality_standard_repository;
 pub mod sale_repository;
 pub mod settings_repository;
 pub mod settlement_repository;
@@ -37,6 +38,7 @@ use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::quality_standard::{ContractQuality, QualityStandard};
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::settlement::Settlement;
@@ -65,6 +67,8 @@ pub struct State {
     pub withholding_taxes: Vec<WithholdingTax>,
     pub producer_withholdings: Vec<ProducerWithholding>,
     pub monthly_withholdings: Vec<MonthlyWithholding>,
+    pub quality_standards: Vec<QualityStandard>,
+    pub contract_qualities: Vec<ContractQuality>,
     pub inbox: HashSet<(Uuid, String)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,

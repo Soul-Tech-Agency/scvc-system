@@ -74,6 +74,8 @@ impl PurgeCompanyFinanceUseCase {
             "withholding_taxes": counts.withholding_taxes,
             "producer_withholdings": counts.producer_withholdings,
             "monthly_withholdings": counts.monthly_withholdings,
+            "quality_standard_items": counts.quality_standard_items,
+            "contract_quality_items": counts.contract_quality_items,
         }));
         let purged = self
             .company_data
