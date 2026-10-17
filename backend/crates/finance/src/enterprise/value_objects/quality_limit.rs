@@ -428,4 +428,52 @@ mod tests {
             ));
         }
     }
+
+    #[test]
+    fn rejects_each_field_that_belongs_to_another_kind() {
+        let value = Some(Decimal::ONE);
+        let unit = Some("percent");
+        let allowed = Some(true);
+        let text = Some("Declarado Intacta");
+        let cases = [
+            ("maximum", value, unit, None, text),
+            ("maximum", value, unit, allowed, None),
+            ("yes_no", None, unit, allowed, None),
+            ("yes_no", value, None, allowed, None),
+            ("yes_no", None, None, allowed, text),
+            ("text", value, None, None, text),
+            ("text", None, unit, None, text),
+            ("text", None, None, allowed, text),
+        ];
+
+        for (kind, value, unit, allowed, text) in cases {
+            let result = QualityLimit::new(
+                "items",
+                QualityLimitParts {
+                    kind,
+                    value,
+                    unit,
+                    allowed,
+                    text,
+                },
+            );
+
+            assert!(
+                matches!(result, Err(DomainError::Invalid { field: "items", .. })),
+                "{kind} with {value:?} {unit:?} {allowed:?} {text:?} was accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn a_maximum_of_exactly_one_hundred_percent_and_a_negative_zero_are_allowed() {
+        assert_eq!(
+            maximum_of("100.00", "percent").unwrap().max_value(),
+            Some(Decimal::ONE_HUNDRED)
+        );
+        assert_eq!(
+            maximum_of("-0.00", "units").unwrap().max_value(),
+            Some(Decimal::ZERO)
+        );
+    }
 }

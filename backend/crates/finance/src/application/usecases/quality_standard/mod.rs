@@ -95,7 +95,37 @@ pub(crate) mod testing {
 
     use super::{QualityItemInput, quality_items};
     use crate::application::usecases::fixtures::Kit;
-    use crate::enterprise::entities::quality_standard::QualityStandard;
+    use crate::enterprise::entities::contract::Contract;
+    use crate::enterprise::entities::quality_standard::{
+        CONTRACT_FIELD, ContractQuality, QualityItems, QualityStandard,
+    };
+
+    pub fn seed_contract_items(
+        kit: &Kit,
+        contract: &Contract,
+        inputs: &[QualityItemInput],
+    ) -> QualityItems {
+        let items = quality_items(CONTRACT_FIELD, inputs).unwrap();
+        let quality = ContractQuality::new(contract, items.clone()).unwrap();
+        kit.store
+            .seed(|state| state.contract_qualities.push(quality));
+        items
+    }
+
+    pub fn seed_foreign_standard(
+        kit: &Kit,
+        product_id: Uuid,
+        inputs: &[QualityItemInput],
+    ) -> QualityStandard {
+        let standard = QualityStandard::new(
+            Uuid::now_v7(),
+            product_id,
+            quality_items("items", inputs).unwrap(),
+        );
+        kit.store
+            .seed(|state| state.quality_standards.push(standard.clone()));
+        standard
+    }
 
     pub fn seed_standard(
         kit: &Kit,

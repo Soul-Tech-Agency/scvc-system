@@ -97,6 +97,9 @@ impl ListContractsUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::quality_standard::testing::{
+        maximum, seed_contract_items, soybean_standard,
+    };
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
@@ -298,6 +301,51 @@ mod tests {
         assert_eq!(purchases.data[0].contract.id(), purchase.id());
         assert_eq!(closed_ones.data.len(), 1);
         assert_eq!(closed_ones.data[0].contract.id(), closed.id());
+    }
+
+    #[tokio::test]
+    async fn each_listed_contract_carries_its_own_items() {
+        let kit = Kit::new();
+        let fixed = |kind| {
+            kit.contract(
+                kind,
+                500,
+                Pricing::Fixed(6_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            )
+        };
+        let sale = fixed(ContractKind::Sale);
+        let other_sale = fixed(ContractKind::Sale);
+        let bare_sale = fixed(ContractKind::Sale);
+        let purchase = fixed(ContractKind::Purchase);
+        seed_contract_items(&kit, &sale, &soybean_standard());
+        seed_contract_items(&kit, &other_sale, &[maximum("Umidade", "13", "percent")]);
+        let usecase = ListContractsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let listed = usecase
+            .handle(&kit.member(&["contract:read"]), request())
+            .await
+            .unwrap();
+
+        let names_of = |id| -> Vec<String> {
+            listed
+                .data
+                .iter()
+                .find(|view| view.contract.id() == id)
+                .unwrap()
+                .quality_items
+                .items()
+                .iter()
+                .map(|item| item.name().to_string())
+                .collect()
+        };
+        assert_eq!(listed.data.len(), 4);
+        assert_eq!(names_of(sale.id()).len(), 5);
+        assert_eq!(names_of(other_sale.id()), ["Umidade"]);
+        assert!(names_of(bare_sale.id()).is_empty());
+        assert!(names_of(purchase.id()).is_empty());
     }
 
     #[tokio::test]

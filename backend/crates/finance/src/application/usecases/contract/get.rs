@@ -57,6 +57,9 @@ impl GetContractUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{Kit, sacks};
+    use crate::application::usecases::quality_standard::testing::{
+        seed_contract_items, soybean_standard,
+    };
     use crate::enterprise::entities::contract_link::ContractLink;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
@@ -104,6 +107,53 @@ mod tests {
         assert_eq!(sale_view.figures.margin_per_sack, Some(500));
         assert_eq!(sale_view.figures.margin_total, Some(250_000));
         assert_eq!(purchase_view.figures.uncovered, 0);
+    }
+
+    #[tokio::test]
+    async fn contract_read_alone_shows_a_sale_contracts_items_and_a_purchase_has_none() {
+        let kit = Kit::new();
+        let fixed = |kind| {
+            kit.contract(
+                kind,
+                500,
+                Pricing::Fixed(6_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            )
+        };
+        let sale = fixed(ContractKind::Sale);
+        let sale_without = fixed(ContractKind::Sale);
+        let purchase = fixed(ContractKind::Purchase);
+        let items = seed_contract_items(&kit, &sale, &soybean_standard());
+        let usecase = GetContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let reader = kit.member(&["contract:read"]);
+
+        let with_items = usecase
+            .handle(&reader, GetContractRequest { id: sale.id() })
+            .await
+            .unwrap()
+            .data;
+        let without_items = usecase
+            .handle(
+                &reader,
+                GetContractRequest {
+                    id: sale_without.id(),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let of_purchase = usecase
+            .handle(&reader, GetContractRequest { id: purchase.id() })
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(with_items.quality_items, items);
+        assert_eq!(with_items.quality_items.items().len(), 5);
+        assert!(without_items.quality_items.is_empty());
+        assert!(of_purchase.quality_items.is_empty());
     }
 
     #[tokio::test]

@@ -1295,6 +1295,173 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn an_update_without_items_keeps_them_and_leaves_them_out_of_the_audit() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit);
+            let items = with_items(&kit, &contract, &soybean_standard());
+
+            let response = usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    UpdateContractRequest {
+                        notes: Some(Some("Entrega no porto".to_string())),
+                        ..request(contract.id())
+                    },
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(response.data.quality_items, items);
+            assert_eq!(stored_items(&kit, contract.id()), items);
+            let action = &kit.store.actions()[0];
+            assert!(
+                action
+                    .before
+                    .as_ref()
+                    .unwrap()
+                    .get("quality_items")
+                    .is_none()
+            );
+            assert!(
+                action
+                    .after
+                    .as_ref()
+                    .unwrap()
+                    .get("quality_items")
+                    .is_none()
+            );
+            assert_eq!(action.personal_fields, ["/notes"]);
+        }
+
+        #[tokio::test]
+        async fn items_and_notes_change_together_in_one_audited_update() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit);
+            with_items(&kit, &contract, &soybean_standard());
+
+            let response = usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    UpdateContractRequest {
+                        notes: Some(Some("Entrega no porto".to_string())),
+                        ..items_request(contract.id(), changed_umidade())
+                    },
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(response.data.contract.notes(), Some("Entrega no porto"));
+            assert_eq!(umidade(&response.data.quality_items).as_deref(), Some("13"));
+            assert_eq!(kit.store.commits(), 1);
+            assert_eq!(kit.store.action_names(), ["finance.contract.update"]);
+            let action = &kit.store.actions()[0];
+            assert_eq!(action.after.as_ref().unwrap()["notes"], "Entrega no porto");
+            assert_eq!(
+                action.after.as_ref().unwrap()["quality_items"][0]["max_value"],
+                "13"
+            );
+            assert_typed_text_is_personal(
+                action,
+                &[
+                    "Entrega no porto",
+                    "Umidade",
+                    "Tipo de produto",
+                    "Declarado Intacta",
+                ],
+            );
+        }
+
+        #[tokio::test]
+        async fn the_same_items_in_another_order_are_a_change() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit);
+            with_items(&kit, &contract, &soybean_standard());
+            let mut reordered = soybean_standard();
+            reordered.reverse();
+
+            let response = usecase(&kit)
+                .handle(&kit.owner(), items_request(contract.id(), reordered))
+                .await
+                .unwrap();
+
+            let listed: Vec<(i16, &str)> = response
+                .data
+                .quality_items
+                .items()
+                .iter()
+                .map(|item| (item.position(), item.name()))
+                .collect();
+            assert_eq!(
+                listed,
+                [
+                    (1, "Tipo de produto"),
+                    (2, "Insetos vivos"),
+                    (3, "Ardidos e avariados (total)"),
+                    (4, "Matérias estranhas e impurezas"),
+                    (5, "Umidade"),
+                ]
+            );
+            assert_eq!(kit.store.commits(), 1);
+        }
+
+        #[tokio::test]
+        async fn removing_the_items_audits_the_old_ones_and_an_empty_list_after() {
+            let kit = Kit::new();
+            let contract = kit.noted(sale_contract(&kit), "Entrega no porto");
+            with_items(&kit, &contract, &soybean_standard());
+
+            usecase(&kit)
+                .handle(&kit.owner(), items_request(contract.id(), vec![]))
+                .await
+                .unwrap();
+
+            let action = &kit.store.actions()[0];
+            assert_eq!(
+                action.before.as_ref().unwrap()["quality_items"]
+                    .as_array()
+                    .map(Vec::len),
+                Some(5)
+            );
+            assert_eq!(
+                action.after.as_ref().unwrap()["quality_items"],
+                serde_json::json!([])
+            );
+            assert_typed_text_is_personal(
+                action,
+                &[
+                    "Umidade",
+                    "Insetos vivos",
+                    "Tipo de produto",
+                    "Declarado Intacta",
+                ],
+            );
+        }
+
+        #[tokio::test]
+        async fn the_items_change_publishes_no_event_and_leaves_other_contracts_alone() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit);
+            let other = sale_contract(&kit);
+            with_items(&kit, &contract, &soybean_standard());
+            let other_items = with_items(&kit, &other, &soybean_standard());
+
+            usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    items_request(contract.id(), changed_umidade()),
+                )
+                .await
+                .unwrap();
+
+            assert!(kit.store.events().is_empty());
+            assert_eq!(stored_items(&kit, other.id()), other_items);
+            assert_eq!(
+                umidade(&stored_items(&kit, contract.id())).as_deref(),
+                Some("13")
+            );
+        }
+
+        #[tokio::test]
         async fn changing_the_items_requires_contract_update() {
             let kit = Kit::new();
             let contract = sale_contract(&kit);

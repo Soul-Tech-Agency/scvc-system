@@ -4141,3 +4141,92 @@ async fn the_standards_need_their_permissions_and_belong_to_the_company(pool: Pg
     assert_eq!(foreign["data"], json!([]));
     assert_eq!(foreign_get, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_contracts_items_follow_the_contract_permissions_not_the_standards(pool: PgPool) {
+    let api = api(&pool).await;
+    let umidade = |value: i64| json!([{ "name": "Umidade", "limit": { "kind": "maximum", "value": value, "unit": "percent" } }]);
+    let body = json!({
+        "kind": "sale",
+        "partner_id": api.buyer,
+        "product_id": api.soybean,
+        "harvest_id": api.harvest,
+        "quantity": 100 * SACK,
+        "delivery_from": "2026-01-01",
+        "delivery_until": "2026-06-30",
+        "pricing": "fixed",
+        "price_per_sack": 6_500,
+        "payment_modality": "on_delivery",
+        "quality_items": umidade(13),
+    });
+
+    let (standard_register, _) = api
+        .call(
+            Some(&["quality_standard:update", "quality_standard:read"]),
+            Method::POST,
+            "/contracts",
+            Some(body.clone()),
+        )
+        .await;
+    let (registered, created) = api
+        .call(
+            Some(&["contract:create"]),
+            Method::POST,
+            "/contracts",
+            Some(body),
+        )
+        .await;
+    let uri = format!("/contracts/{}", id(&created["data"]));
+    let (standard_update, _) = api
+        .call(
+            Some(&["quality_standard:update", "contract:read"]),
+            Method::PATCH,
+            &uri,
+            Some(json!({ "quality_items": umidade(12) })),
+        )
+        .await;
+    let (updated, changed) = api
+        .call(
+            Some(&["contract:update"]),
+            Method::PATCH,
+            &uri,
+            Some(json!({ "quality_items": umidade(12) })),
+        )
+        .await;
+    let (read, read_body) = api
+        .call(Some(&["contract:read"]), Method::GET, &uri, None)
+        .await;
+    let (listed, list_body) = api
+        .call(Some(&["contract:read"]), Method::GET, "/contracts", None)
+        .await;
+    let (standard_read, _) = api
+        .call(Some(&["quality_standard:read"]), Method::GET, &uri, None)
+        .await;
+    let (standards_listing, _) = api
+        .call(
+            Some(&["contract:read", "contract:update"]),
+            Method::GET,
+            "/quality-standards",
+            None,
+        )
+        .await;
+
+    assert_eq!(standard_register, StatusCode::FORBIDDEN);
+    assert_eq!(registered, StatusCode::CREATED);
+    assert_eq!(created["data"]["quality_items"][0]["limit"]["value"], "13");
+    assert_eq!(standard_update, StatusCode::FORBIDDEN);
+    assert_eq!(updated, StatusCode::OK);
+    assert_eq!(changed["data"]["quality_items"][0]["limit"]["value"], "12");
+    assert_eq!(read, StatusCode::OK);
+    assert_eq!(
+        read_body["data"]["quality_items"][0]["limit"]["value"],
+        "12"
+    );
+    assert_eq!(listed, StatusCode::OK);
+    assert_eq!(
+        list_body["data"][0]["quality_items"][0]["limit"]["value"],
+        "12"
+    );
+    assert_eq!(standard_read, StatusCode::FORBIDDEN);
+    assert_eq!(standards_listing, StatusCode::FORBIDDEN);
+}

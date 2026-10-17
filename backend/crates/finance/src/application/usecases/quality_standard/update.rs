@@ -103,7 +103,7 @@ mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal};
     use crate::application::usecases::quality_standard::testing::{
-        maximum, seed_standard, soybean_standard, text, yes_no,
+        maximum, seed_foreign_standard, seed_standard, soybean_standard, text, yes_no,
     };
     use crate::enterprise::value_objects::quality_limit::{QualityLimit, QualityUnit};
 
@@ -260,6 +260,106 @@ mod tests {
             .unwrap();
 
         assert_eq!(kit.store.commits(), 0);
+    }
+
+    #[tokio::test]
+    async fn the_first_standard_is_audited_without_before_and_a_replacement_with_both() {
+        let kit = Kit::new();
+
+        usecase(&kit)
+            .handle(&kit.owner(), request(&kit, soybean_standard()))
+            .await
+            .unwrap();
+        usecase(&kit)
+            .handle(
+                &kit.owner(),
+                request(&kit, vec![maximum("Umidade", "13.00", "percent")]),
+            )
+            .await
+            .unwrap();
+        usecase(&kit)
+            .handle(&kit.owner(), request(&kit, vec![]))
+            .await
+            .unwrap();
+
+        let actions = kit.store.actions();
+        assert_eq!(
+            kit.store.action_names(),
+            [
+                "finance.quality_standard.update",
+                "finance.quality_standard.update",
+                "finance.quality_standard.update"
+            ]
+        );
+        assert!(actions[0].before.is_none());
+        assert_eq!(
+            actions[0].after.as_ref().unwrap()["items"]
+                .as_array()
+                .map(Vec::len),
+            Some(5)
+        );
+        assert_eq!(
+            actions[1].before.as_ref().unwrap()["items"][0]["max_value"],
+            "14"
+        );
+        assert_eq!(
+            actions[1].after.as_ref().unwrap()["items"][0]["max_value"],
+            "13"
+        );
+        assert_eq!(
+            actions[2].before.as_ref().unwrap()["items"]
+                .as_array()
+                .map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(
+            actions[2].after.as_ref().unwrap()["items"],
+            serde_json::json!([])
+        );
+        assert!(
+            actions
+                .iter()
+                .all(|action| action.after.as_ref().unwrap()["product_id"]
+                    == serde_json::json!(kit.soybean.id))
+        );
+        assert!(kit.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn another_company_standard_for_the_same_product_is_neither_read_nor_replaced() {
+        let kit = Kit::new();
+        let foreign =
+            seed_foreign_standard(&kit, kit.soybean.id, &[maximum("Umidade", "12", "percent")]);
+
+        usecase(&kit)
+            .handle(&kit.owner(), request(&kit, soybean_standard()))
+            .await
+            .unwrap();
+        usecase(&kit)
+            .handle(&kit.owner(), request(&kit, vec![]))
+            .await
+            .unwrap();
+
+        assert!(kit.store.actions()[0].before.is_none());
+        assert_eq!(kit.store.state().quality_standards.clone(), [foreign]);
+    }
+
+    #[tokio::test]
+    async fn changing_one_product_standard_leaves_the_others_alone() {
+        let kit = Kit::new();
+        let corn = seed_standard(&kit, kit.corn.id, &[maximum("Umidade", "14.5", "percent")]);
+
+        usecase(&kit)
+            .handle(&kit.owner(), request(&kit, soybean_standard()))
+            .await
+            .unwrap();
+        usecase(&kit)
+            .handle(&kit.owner(), request(&kit, vec![]))
+            .await
+            .unwrap();
+
+        let standards = kit.store.state().quality_standards.clone();
+        assert_eq!(standards, [corn]);
     }
 
     #[tokio::test]

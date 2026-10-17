@@ -77,7 +77,7 @@ mod tests {
     use super::*;
     use crate::application::usecases::fixtures::Kit;
     use crate::application::usecases::quality_standard::testing::{
-        maximum, seed_standard, soybean_standard,
+        maximum, seed_foreign_standard, seed_standard, soybean_standard,
     };
 
     fn request(product_id: Option<Uuid>) -> ListQualityStandardsRequest {
@@ -114,6 +114,28 @@ mod tests {
                 .map(|product| product.name.as_str()),
             Some("Milho")
         );
+    }
+
+    #[tokio::test]
+    async fn never_lists_the_standards_of_another_company_in_the_same_store() {
+        let kit = Kit::new();
+        let soybean = seed_standard(&kit, kit.soybean.id, &soybean_standard());
+        seed_foreign_standard(&kit, kit.soybean.id, &[maximum("Umidade", "12", "percent")]);
+        seed_foreign_standard(&kit, kit.corn.id, &[maximum("Umidade", "12", "percent")]);
+
+        let all = usecase(&kit)
+            .handle(&kit.owner(), request(None))
+            .await
+            .unwrap();
+        let corn = usecase(&kit)
+            .handle(&kit.owner(), request(Some(kit.corn.id)))
+            .await
+            .unwrap();
+
+        assert_eq!(all.data, [soybean]);
+        assert_eq!(all.meta.total, 1);
+        assert!(corn.data.is_empty());
+        assert_eq!(corn.meta.total, 0);
     }
 
     #[tokio::test]

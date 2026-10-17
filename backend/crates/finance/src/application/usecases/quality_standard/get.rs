@@ -61,7 +61,7 @@ mod tests {
     use super::*;
     use crate::application::usecases::fixtures::Kit;
     use crate::application::usecases::quality_standard::testing::{
-        seed_standard, soybean_standard,
+        seed_foreign_standard, seed_standard, soybean_standard,
     };
 
     fn usecase(kit: &Kit) -> GetQualityStandardUseCase {
@@ -107,6 +107,24 @@ mod tests {
                 Err(UseCaseError::NotFound("quality_standard"))
             ));
         }
+    }
+
+    #[tokio::test]
+    async fn the_standard_of_another_company_for_the_same_product_is_not_found() {
+        let kit = Kit::new();
+        seed_foreign_standard(&kit, kit.soybean.id, &soybean_standard());
+
+        assert!(matches!(
+            usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    GetQualityStandardRequest {
+                        product_id: kit.soybean.id,
+                    },
+                )
+                .await,
+            Err(UseCaseError::NotFound("quality_standard"))
+        ));
     }
 
     #[tokio::test]

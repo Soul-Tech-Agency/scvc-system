@@ -4610,6 +4610,60 @@ mod quality_standards {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn two_standard_updates_at_once_never_mix_their_lists(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let usecase = UpdateQualityStandardUseCase::new(pg.repositories.clone(), pg.ports());
+        let owner = pg.owner();
+        let product_id = pg.kit.soybean.id;
+        let first = vec![
+            maximum("Umidade", "14", "percent"),
+            maximum("Impurezas", "1", "percent"),
+            maximum("Temperatura", "30", "celsius"),
+        ];
+        let second = vec![maximum("Ardidos", "8", "percent")];
+
+        for _ in 0..ROUNDS {
+            let (one, two) = tokio::join!(
+                usecase.handle(
+                    &owner,
+                    UpdateQualityStandardRequest {
+                        product_id,
+                        items: first.clone()
+                    }
+                ),
+                usecase.handle(
+                    &owner,
+                    UpdateQualityStandardRequest {
+                        product_id,
+                        items: second.clone()
+                    }
+                ),
+            );
+            for result in [&one, &two] {
+                assert!(result.is_ok() || is_conflict(result));
+            }
+            let stored = pg
+                .repositories
+                .quality_standards
+                .find(pg.company_id(), product_id)
+                .await
+                .unwrap()
+                .unwrap();
+            let names: Vec<&str> = stored
+                .items()
+                .items()
+                .iter()
+                .map(|item| item.name())
+                .collect();
+            assert!(
+                names == ["Umidade", "Impurezas", "Temperatura"] || names == ["Ardidos"],
+                "{names:?}"
+            );
+            set_standard(&pg, product_id, vec![]).await;
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_items_of_another_company_are_never_read_or_replaced(pool: PgPool) {
         let pg = Pg::new(&pool).await;
         let contract = pg.sale_contract(100);
