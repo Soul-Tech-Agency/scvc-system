@@ -30,7 +30,7 @@ frontend/
     ├── components/
     │   ├── ui/             # shadcn/ui components, as generated; changed only for theming
     │   └── shared/         # app-wide components: DataTable, MoneyInput, DocumentInput, PageHeader...
-    ├── features/<module>/  # one folder per backend module: party, auth, inventory, weighing, finance, fiscal, audit
+    ├── features/<module>/  # one folder per backend module: party, auth, inventory, weighing, finance, fiscal, audit, tasks, staff, procurement, farming, drying
     │   ├── api/            # fetch functions over the typed client, query keys, query and mutation hooks
     │   ├── schemas/        # form schemas (Zod)
     │   └── components/     # the module's components and forms
@@ -65,8 +65,9 @@ frontend/
 Match the backend:
 
 - **Money**: integer cents in the API. Shown with `Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })`; inputs take reais and convert to cents with integer math, never floats.
-- **Quantities**: the product's smallest unit in the API (grams, milliliters, units). Shown in kg or L, and in sacas of 60 kg for grain where the screen says so. Helpers in `lib/units.ts`.
-- **Dates**: the API sends ISO 8601 with offset; they are shown in Brasília time (`America/Sao_Paulo`), as `dd/MM/yyyy` and `HH:mm`. Dates without time are sent as `yyyy-MM-dd`.
+- **Quantities**: the product's smallest unit in the API (grams, milliliters, units). Shown in kg or L, and in sacas of 60 kg for grain where the screen says so. Helpers in `lib/units.ts`. A ticket's discount weights, `final_weight_kg`, and `stock_weight_kg` are decimal strings of up to 3 places (`"857.5"`), read and written with string and integer math, never through a float.
+- **Areas**: whole square meters in the API; typed and shown in alqueire paulista (the default), hectares, and alqueire mineiro (design system 7.13). Helpers in `lib/units.ts`.
+- **Dates**: the API sends ISO 8601 with offset; they are shown in Brasília time (`America/Sao_Paulo`), as `dd/MM/yyyy` and `HH:mm`. Dates without time are sent as `yyyy-MM-dd`; a month is `yyyy-MM`, shown as `MM/yyyy`.
 - **Documents**: CPF and CNPJ inputs with masks; a CNPJ can be alphanumeric (12 letters or digits, then 2 digits), so the mask accepts letters in its first 12 positions. Sent without punctuation, in uppercase.
 - **Phones** with a Brazilian mask, sent with `+55`; **CEP** with 8 digits.
 
@@ -75,7 +76,7 @@ Match the backend:
 - shadcn/ui components first: compose them, don't fork them. A component used by two modules goes to `components/shared/`.
 - Every view has loading (Skeleton), empty, and error states. Destructive actions are confirmed with an `AlertDialog`; success shows a toast.
 - Accessible (WCAG 2.2 AA): labels on every input, keyboard navigation, visible focus, enough contrast, and color never as the only signal.
-- Designed for desktop first, but every screen works at 360 px wide.
+- Designed for desktop first, but every screen works at 360 px wide. The exception is the phone-first screens (design system 6.22), designed at 360 px first: the employee's Início and Meu ponto; Hoje, Minhas tarefas, a task, a new observation, the day's round, and a routine's run of tasks; and the drying log in its phone layout.
 - Colors, fonts, spacing, and radius only from the theme tokens in `docs/design/system/tokens-color.md` and `tokens-type-spacing.md`; no hard-coded colors.
 - Texts users read are in pt-BR and come from the screen spec.
 

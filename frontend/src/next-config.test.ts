@@ -50,6 +50,15 @@ describe("security headers in next.config", () => {
     expect(headers.get("Permissions-Policy")).toContain("camera=()");
   });
 
+  it("lets the page show photos and play videos from blob URLs, and never opens the camera", async () => {
+    const { headers } = await loadHeaders({ NODE_ENV: "production" });
+    const csp = directives(headers.get("Content-Security-Policy") ?? "");
+
+    expect(csp.get("img-src")).toEqual(["'self'", "blob:", "data:"]);
+    expect(csp.get("media-src")).toEqual(["'self'", "blob:"]);
+    expect(headers.get("Permissions-Policy")).toContain("camera=()");
+  });
+
   it("lets the page connect only to itself when no API URL is set", async () => {
     const csp = await policyFor({ NODE_ENV: "production", NEXT_PUBLIC_API_URL: undefined });
 

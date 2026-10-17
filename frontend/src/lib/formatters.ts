@@ -133,3 +133,12 @@ export function formatPhone(value: string | null | undefined): string {
 export function formatContact(contact: string): string {
   return isPhoneContact(contact) ? maskPhone(contact) : contact;
 }
+
+export function formatDuration(minutes: number | null | undefined): string {
+  if (minutes == null) return EMPTY_VALUE;
+  assertInteger(minutes, "minutes");
+  const absolute = Math.abs(minutes);
+  const hours = Math.trunc(absolute / 60);
+  const rest = String(absolute % 60).padStart(2, "0");
+  return `${minutes < 0 ? MINUS_SIGN : ""}${countFormat.format(hours)}h${rest}`;
+}

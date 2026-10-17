@@ -152,6 +152,7 @@ export type StepFormProps<
   hasPreset?: boolean;
   submitDisabled?: boolean;
   submitDescribedBy?: string;
+  errorSummary?: boolean;
   className?: string;
 };
 
@@ -261,6 +262,7 @@ function StepFormPage<
   apiErrors,
   submitDisabled,
   submitDescribedBy,
+  errorSummary = false,
   className,
 }: StepFormProps<TFieldValues, TContext, TTransformed>) {
   const id = useId();
@@ -272,6 +274,7 @@ function StepFormPage<
       form={form}
       onSubmit={(values) => onSubmit(values, { another: false })}
       apiErrors={apiErrors}
+      errorSummary={errorSummary}
       className={className}
       onKeyDown={submitOnRadioEnter}
     >

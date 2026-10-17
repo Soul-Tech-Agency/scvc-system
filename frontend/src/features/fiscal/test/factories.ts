@@ -115,6 +115,7 @@ type SaleData = components["schemas"]["SaleData"];
 
 const NO_CONTRACT = {
   contract_id: null,
+  contract_number: null,
   contract_kind: null,
   contract_partner_name: null,
   contract_payment_modality: null,
@@ -139,6 +140,7 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
   return {
     ...NO_CONTRACT,
     ...NO_TITLE,
+    commission: null,
     id: "01960000-0000-7000-8000-000000000201",
     created_at: "2026-10-12T12:00:00Z",
     harvest_id: null,
@@ -167,6 +169,7 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
   return {
     ...NO_CONTRACT,
     ...NO_TITLE,
+    commission: null,
     id: "01960000-0000-7000-8000-000000000401",
     buyer_id: "01960000-0000-7000-8000-000000000501",
     buyer_name: "Empresa B",

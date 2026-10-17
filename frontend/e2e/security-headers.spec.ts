@@ -45,6 +45,7 @@ for (const route of ROUTES) {
       expect(connect).toHaveLength(2);
       expect(connect[1]).toMatch(/^https?:\/\/[^*/]+$/);
       expect(csp.get("img-src")).toEqual(["'self'", "blob:", "data:"]);
+      expect(csp.get("media-src")).toEqual(["'self'", "blob:"]);
       expect(csp.get("font-src")).toEqual(["'self'"]);
     });
 

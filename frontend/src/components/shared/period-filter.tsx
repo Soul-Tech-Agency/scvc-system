@@ -55,17 +55,19 @@ function dateError(value: string): string | undefined {
   return isCalendarDate(value) ? undefined : DATE_MESSAGES.invalid;
 }
 
-function PresetList({
+export function PresetList<P extends string>({
   presets,
+  labels,
   selected,
   onChoose,
   listRef,
   label,
   describedBy,
 }: {
-  presets: readonly PeriodPreset[];
-  selected: PeriodPreset;
-  onChoose: (preset: PeriodPreset) => void;
+  presets: readonly P[];
+  labels: Readonly<Record<P, string>>;
+  selected: P;
+  onChoose: (preset: P) => void;
   listRef: RefObject<HTMLDivElement | null>;
   label: string;
   describedBy?: string;
@@ -137,7 +139,7 @@ function PresetList({
               aria-hidden="true"
               className={cn("size-4 shrink-0", !isSelected && "invisible")}
             />
-            {PERIOD_PRESET_LABELS[preset]}
+            {labels[preset]}
           </div>
         );
       })}
@@ -233,6 +235,7 @@ export function PeriodFilter({
       ) : null}
       <PresetList
         presets={presets}
+        labels={PERIOD_PRESET_LABELS}
         selected={custom ? "personalizado" : value.preset}
         onChoose={choose}
         listRef={listRef}
@@ -297,6 +300,7 @@ export function PeriodFilter({
     <Popover open={open} onOpenChange={changeOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
+        aria-label={label}
         align="start"
         collisionPadding={8}
         className="max-h-(--radix-popover-content-available-height) w-72 overflow-y-auto p-2"

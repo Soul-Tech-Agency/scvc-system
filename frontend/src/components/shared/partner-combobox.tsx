@@ -24,28 +24,67 @@ export const PARTNER_CREATE_HREF = "/parceiros/novo";
 export const PARTNERS_NO_PERMISSION = "Você não tem permissão para ver os parceiros.";
 export const COMPANY_STOCK_LABEL = "Estoque da companhia";
 
+export const SEARCH_ALL_PARTNERS = "Digite para buscar em todos os parceiros.";
+
+export type TypeFirstTexts = {
+  emptyText: string;
+  createLabel: string;
+  allOptionLabel: string;
+};
+
+export const TYPE_FIRST_TEXTS: Readonly<Partial<Record<string, TypeFirstTexts>>> = {
+  broker: {
+    emptyText: "Nenhum corretor cadastrado. Digite para buscar em todos os parceiros.",
+    createLabel: "Cadastrar corretor",
+    allOptionLabel: "Todos os corretores",
+  },
+  supplier: {
+    emptyText: "Nenhum fornecedor cadastrado. Digite para buscar em todos os parceiros.",
+    createLabel: "Cadastrar fornecedor",
+    allOptionLabel: "Todos os fornecedores",
+  },
+};
+
 export type PartnerComboboxProps = RecordPickerProps<Partner> & {
   type?: PartnerType;
+  typeFirst?: PartnerType;
+  createHref?: string;
 };
 
 export function partnerCountText(count: number): string {
   return count === 1 ? "1 parceiro" : `${formatCount(count)} parceiros`;
 }
 
-export function PartnerCombobox({ type, companyId, ...props }: PartnerComboboxProps) {
+export function PartnerCombobox({
+  type,
+  typeFirst,
+  createHref,
+  companyId,
+  ...props
+}: PartnerComboboxProps) {
   const scope = { companyId };
-  const params = (search: string) => ({
-    per_page: PICKER_PAGE_SIZE,
-    ...(search ? { search } : {}),
-    ...(type ? { type } : {}),
-  });
+  const first = typeFirst ? TYPE_FIRST_TEXTS[typeFirst] : undefined;
+  const listsFirst = (search: string) => Boolean(typeFirst) && search === "";
+  const params = (search: string) => {
+    const listType = type ?? (listsFirst(search) ? typeFirst : undefined);
+    return {
+      per_page: PICKER_PAGE_SIZE,
+      ...(search ? { search } : {}),
+      ...(listType ? { type: listType } : {}),
+    };
+  };
+  const firstCreateHref = typeFirst ? `${PARTNER_CREATE_HREF}?tipo=${typeFirst}` : PARTNER_CREATE_HREF;
   const source: RecordSource<Partner> = {
     readPermission: "partner:read",
     createPermission: "partner:create",
-    createHref: PARTNER_CREATE_HREF,
-    createLabel: PARTNER_CREATE_LABEL,
+    createHref: (search) =>
+      createHref ?? (first && listsFirst(search) ? firstCreateHref : PARTNER_CREATE_HREF),
+    createLabel: (search) =>
+      first && listsFirst(search) ? first.createLabel : PARTNER_CREATE_LABEL,
     noPermissionText: PARTNERS_NO_PERMISSION,
-    emptyText: PARTNER_EMPTY_TEXT,
+    emptyText: (search) => (first && listsFirst(search) ? first.emptyText : PARTNER_EMPTY_TEXT),
+    footer: (search, count) =>
+      typeFirst && listsFirst(search) && count > 0 ? SEARCH_ALL_PARTNERS : null,
     searchLabel: PARTNER_SEARCH_LABEL,
     placeholder: PARTNER_PLACEHOLDER,
     countText: partnerCountText,
@@ -60,5 +99,14 @@ export function PartnerCombobox({ type, companyId, ...props }: PartnerComboboxPr
       description: maskDocument(partner.document),
     }),
   };
-  return <RecordCombobox source={source} companyId={companyId} {...props} />;
+  const allOptionLabel =
+    props.allOptionLabel ?? (props.variant === "filter" ? first?.allOptionLabel : undefined);
+  return (
+    <RecordCombobox
+      source={source}
+      companyId={companyId}
+      {...props}
+      allOptionLabel={allOptionLabel}
+    />
+  );
 }

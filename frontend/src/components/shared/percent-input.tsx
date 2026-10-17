@@ -22,7 +22,7 @@ export type PercentInputProps = Omit<
 > & {
   value: PercentFieldValue;
   onChange: (value: PercentFieldValue) => void;
-};
+} & ({ decimals?: 2; invalidMessage?: never } | { decimals: 0; invalidMessage: string });
 
 function sanitize(text: string): string {
   let result = "";
@@ -37,6 +37,19 @@ function sanitize(text: string): string {
     }
   }
   return result;
+}
+
+function wholeValueOf(text: string, invalidMessage: string): PercentFieldValue {
+  if (text.includes(",")) return { invalid: invalidMessage };
+  const digits = text.replace(/\D/g, "");
+  if (digits === "") return null;
+  return digits.replace(/^0+(?=\d)/, "");
+}
+
+function wholeTextOf(value: PercentFieldValue): string | null {
+  if (isInvalidNumber(value)) return null;
+  if (value === null) return "";
+  return /^\d+$/.test(value) ? value : "";
 }
 
 function valueOf(text: string): PercentFieldValue {
@@ -60,22 +73,26 @@ function textOf(value: PercentFieldValue): string | null {
 export function PercentInput({
   value,
   onChange,
+  decimals = 2,
+  invalidMessage,
   className,
   disabled,
   ...props
 }: PercentInputProps) {
-  const [text, setText] = useState(() => textOf(value) ?? "");
+  const whole = decimals === 0;
+  const display = whole ? wholeTextOf : textOf;
+  const [text, setText] = useState(() => display(value) ?? "");
   const [synced, setSynced] = useState(value);
 
   if (synced !== value) {
     setSynced(value);
-    const next = textOf(value);
+    const next = display(value);
     if (next !== null) setText(next);
   }
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const nextText = sanitize(event.target.value);
-    const next = valueOf(nextText);
+    const next = whole ? wholeValueOf(nextText, invalidMessage ?? "") : valueOf(nextText);
     setText(nextText);
     setSynced(next);
     onChange(next);
@@ -86,7 +103,7 @@ export function PercentInput({
       <InputGroupInput
         {...props}
         type="text"
-        inputMode="decimal"
+        inputMode={whole ? "numeric" : "decimal"}
         autoComplete="off"
         disabled={disabled}
         value={text}

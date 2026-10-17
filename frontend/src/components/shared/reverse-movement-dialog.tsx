@@ -59,6 +59,7 @@ export type ReverseMovementDialogProps = {
   record: ReversibleRecord;
   productName: string | null;
   notice?: ReactNode;
+  extra?: ReactNode;
   onReversed?: (movement: Movement) => void;
   onCloseAutoFocus?: (event: Event) => void;
 };
@@ -70,6 +71,7 @@ export function ReverseMovementDialog({
   record,
   productName,
   notice,
+  extra,
   onReversed,
   onCloseAutoFocus,
 }: ReverseMovementDialogProps) {
@@ -92,6 +94,7 @@ export function ReverseMovementDialog({
         <>
           <span className="block">{REVERSE_STOCK_SENTENCE}</span>
           <span className="mt-2 block">{FINANCE_SENTENCE[record]}</span>
+          {extra ? <span className="mt-2 block">{extra}</span> : null}
         </>
       }
       confirmLabel={REVERSE_LABEL}

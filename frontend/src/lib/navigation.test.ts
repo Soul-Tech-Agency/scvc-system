@@ -25,7 +25,10 @@ function labels(sections: ReturnType<typeof visibleNavigation>) {
 
 describe("visibleNavigation", () => {
   const STOCK = ["Estoque", ["Saldos", "Movimentos", "Produtos", "Safras"]];
-  const COMMERCIAL = ["Comercial", ["Contratos", "Lousa", "Compras de grão", "Vendas", "Retiradas"]];
+  const COMMERCIAL = [
+    "Comercial",
+    ["Contratos", "Lousa", "Compras", "Vendas", "Retiradas", "Padrões de classificação"],
+  ];
   const FINANCE = [
     "Financeiro",
     [
@@ -36,6 +39,7 @@ describe("visibleNavigation", () => {
       "Compras de insumos",
       "Fretes",
       "Impostos retidos",
+      "Comissões",
       "Categorias",
       "Resumo por categoria",
       "Configurações",
@@ -84,9 +88,10 @@ describe("visibleNavigation", () => {
       ["/estoque/safras", "harvest:read"],
       ["/comercial/contratos", "contract:read"],
       ["/comercial/lousa", "board_price:read"],
-      ["/comercial/compras", "purchase:read"],
+      ["/comercial/compras", ["purchase:read", "purchase_request:read"]],
       ["/comercial/vendas", "sale:read"],
       ["/comercial/retiradas", "withdrawal:read"],
+      ["/comercial/padroes-de-classificacao", "quality_standard:read"],
       ["/financeiro/contas-a-pagar", "title:read"],
       ["/financeiro/contas-a-receber", "title:read"],
       ["/financeiro/contas", "account:read"],
@@ -94,6 +99,7 @@ describe("visibleNavigation", () => {
       ["/financeiro/compras-de-insumos", "input_purchase:read"],
       ["/financeiro/fretes", "freight:read"],
       ["/financeiro/impostos-retidos", ["purchase:read", "withholding_tax:read"]],
+      ["/financeiro/comissoes", "commission:read"],
       ["/financeiro/categorias", "category:read"],
       ["/financeiro/resumo-por-categoria", "finance_report:read"],
       ["/financeiro/configuracoes", ["sale:read", "withdrawal:read"]],
@@ -139,7 +145,7 @@ describe("visibleNavigation", () => {
       ["Companhia", ["Dados da companhia"]],
     ]);
     expect(labels(visibleNavigation("grain_merchant", restricted("purchase:read")))).toEqual([
-      ["Comercial", ["Compras de grão"]],
+      ["Comercial", ["Compras"]],
       ["Financeiro", ["Impostos retidos"]],
       ["Companhia", ["Dados da companhia"]],
     ]);

@@ -4,16 +4,15 @@ import type { ReactNode } from "react";
 
 import { NotAvailableState } from "@/components/shared/not-available-state";
 import { useActiveCompany } from "@/lib/account/active-company-context";
-import type { CompanyKind } from "@/lib/navigation";
+import { NAV_ITEMS, kindsForHref, type CompanyKind, type NavItem } from "@/lib/navigation";
 
-export function KindGate({
-  kinds,
-  children,
-}: {
-  kinds: readonly CompanyKind[];
-  children: ReactNode;
-}) {
+type KindGateProps =
+  | { kinds: readonly CompanyKind[]; href?: never; items?: never; children: ReactNode }
+  | { href: string; kinds?: never; items?: readonly NavItem[]; children: ReactNode };
+
+export function KindGate({ kinds, href, items = NAV_ITEMS, children }: KindGateProps) {
   const active = useActiveCompany();
-  if (active && !kinds.includes(active.company.kind)) return <NotAvailableState />;
+  const served = kinds ?? (href === undefined ? null : kindsForHref(href, items));
+  if (active && served && !served.includes(active.company.kind)) return <NotAvailableState />;
   return children;
 }

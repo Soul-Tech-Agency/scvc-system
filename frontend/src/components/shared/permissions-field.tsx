@@ -13,6 +13,7 @@ import {
   actionLabel,
   parsePermission,
   permissionCode,
+  resourceHint,
   resourceLabel,
   type PermissionAction,
 } from "@/lib/permissions";
@@ -39,6 +40,7 @@ const KNOWN_ORDER = Object.keys(RESOURCE_LABELS);
 type ResourceRow = {
   resource: string;
   label: string;
+  hint: string | null;
   actions: ReadonlySet<PermissionAction>;
 };
 
@@ -60,6 +62,7 @@ export function permissionRows(
   return [...known, ...unknown].map((resource) => ({
     resource,
     label: resourceLabel(resource),
+    hint: resourceHint(resource),
     actions: byResource.get(resource) ?? new Set(),
   }));
 }
@@ -157,6 +160,15 @@ export function PermissionsField({
     return checked === codes.length ? true : "indeterminate";
   };
 
+  const hintId = (row: ResourceRow) => (row.hint ? `${id}-${row.resource}-hint` : undefined);
+
+  const hintLine = (row: ResourceRow) =>
+    row.hint ? (
+      <FieldDescription id={hintId(row)} className="text-sm font-normal text-muted-foreground">
+        {row.hint}
+      </FieldDescription>
+    ) : null;
+
   const cell = (row: ResourceRow, action: PermissionAction): ReactNode => {
     const code = permissionCode(row.resource, action);
     const name = `${actionLabel(row.resource, action)} ${row.label}`;
@@ -164,6 +176,7 @@ export function PermissionsField({
     const checkbox = (
       <Checkbox
         aria-label={name}
+        aria-describedby={isDesktop ? hintId(row) : undefined}
         checked={selected.has(code)}
         disabled={!enabled}
         onCheckedChange={(checked) => setCodes([code], checked === true)}
@@ -251,12 +264,14 @@ export function PermissionsField({
                     <span className="flex items-center gap-3">
                       <Checkbox
                         aria-label={`${MARK_ROW_LABEL} ${row.label}`}
+                        aria-describedby={hintId(row)}
                         checked={groupState(rowCodes)}
                         disabled={rowCodes.length === 0}
                         onCheckedChange={() => toggleGroup(rowCodes)}
                       />
                       {row.label}
                     </span>
+                    {row.hint ? <div className="mt-1 pl-7">{hintLine(row)}</div> : null}
                   </th>
                   {PERMISSION_ACTIONS.map((action) => (
                     <td key={action} className="px-2 py-2 text-center">
@@ -288,11 +303,13 @@ export function PermissionsField({
                 key={row.resource}
                 role="group"
                 aria-labelledby={labelId}
+                aria-describedby={hintId(row)}
                 className="flex flex-col gap-1 border-b py-3 last:border-0"
               >
                 <span id={labelId} className="text-sm font-medium">
                   {row.label}
                 </span>
+                {hintLine(row)}
                 <div className="flex flex-wrap gap-x-4">
                   {PERMISSION_ACTIONS.filter((action) => row.actions.has(action)).map(
                     (action) => (

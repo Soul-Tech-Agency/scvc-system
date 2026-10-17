@@ -17,7 +17,7 @@ Decided by the user: the paper time clock becomes digital. Each employee punches
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | employee_id | `Uuid` | an employee of the company |
-| punched_at | `DateTime<Utc>` | its current time: for the employee's own punch, the server's time when it arrives; for a punch a manager adds or changes, the time typed (to the minute), not in the future, on a day between the employee's `admitted_on` and `terminated_on` (Brasília) |
+| punched_at | `DateTime<Utc>` | its current time: for the employee's own punch, the server's time when it arrives; for a punch a manager adds or changes, the time typed (to the minute), not in the future, on a day between the employee's `admitted_on` and `terminated_on` (Brasília). A Saída after `terminated_on` (a night shift ending the morning after his last day) can be neither punched nor added: the manager extends `terminated_on` first (see Terminating in `docs/employees.md`), then adds it |
 | origin | `PunchOrigin` | `Employee` (his own punch) or `Manager` (added by a manager) |
 | disregarded | `bool` | set by a `Disregard` adjustment; a disregarded punch leaves the pairs and the hours, and stays on the sheet as "Desconsiderado" |
 | version | `i64` | concurrency control |
@@ -70,6 +70,7 @@ A month closed after the employee signed its printed sheet.
 - **The day of a pair** is the Brasília date of its Entrada, also when its Saída is on the next day (a night shift at the dryer counts on the night it began). A month's sheet shows the pairs whose Entrada is in that month.
 - **Hours:** a pair counts its Saída minus its Entrada, both truncated to the minute ("8h04"). A day sums its pairs, and a month sums its days.
 - **Incomplete:** an Entrada still open more than 24 hours after it shows "Marcação incompleta" on its day and counts nothing. One open for less than that is "Em andamento".
+- **A closed month never changes:** a punch recorded (`created_at`) after the closing of its open Entrada's month doesn't close that Entrada. It starts a new pair, as an Entrada of its own month, and the closed month keeps its "Marcação incompleta". So an employee's own punch never changes a closed month. A manager adding that Saída gets `month_closed` (see Closing). Once the month is reopened, the pairs are computed as usual again.
 - Example: 07:58, 11:30, 13:00, 17:32 on 16/10 are Entrada, Saída, Entrada, Saída: 3h32 + 4h32 = 8h04. With only 07:58, 11:30, 13:00 on 16/10 and 07:00 on 17/10, 13:00–07:00 is a pair of 18h00 marked "Jornada com mais de 12 horas"; the manager adds the forgotten Saída at 17:30 on 16/10, and the day becomes 3h32 + 4h30 = 8h02, with 07:00 an Entrada of 17/10.
 
 ## The monthly sheet (espelho de ponto)
@@ -84,7 +85,9 @@ A month closed after the employee signed its printed sheet.
 
 The screen prints it on A4, never cutting a line between pages, with a legend for the marks, the declaration "Declaro que as marcações acima correspondem à minha jornada de trabalho neste mês.", and two signature lines: `Funcionário` and `Empregador`.
 
-**Closing:** after the employee signs the printed sheet, a manager closes the month with the date he signed. A closed month's punches can't be added, changed, or disregarded. That includes an adjustment that would change a pair counted in that month, such as a Saída early on the next month's first day (`DomainError::Rule` with code `month_closed`). Reopening needs a reason and is audited.
+**Closing:** after the employee signs the printed sheet, a manager closes the month with the date he signed. A closed month's punches can't be added, changed, or disregarded. That includes an adjustment that would change a pair counted in that month, such as a Saída early on the next month's first day (`DomainError::Rule` with code `month_closed`). The employee's own punches never touch it (see A closed month never changes in Pairs and hours). Reopening needs a reason and is audited.
+
+**After the termination:** once the termination takes effect, the former employee is no longer current. "Meu ponto" and his own sheets answer `not_an_employee`. His sheets stay with the managers (`time_punch:read`) and on the printed copies.
 
 ## Usecases
 
@@ -96,8 +99,8 @@ The screen prints it on A4, never cutting a line between pages, with a legend fo
 | disregard | owner or `time_punch:update` | `DisregardPunchUseCase`: with its `Disregard` adjustment and reason; once only (`punch_disregarded`) |
 | list | owner or `time_punch:read` | filters: `employee_id`, a period of dates (`from`, `to`, Brasília), `adjusted`; ordered by `punched_at, id`; each punch with its adjustments |
 | list_own | the employee himself | his own punches in a period, as `list` |
-| sheet | owner or `time_punch:read` | `GetTimeSheetUseCase`: an employee's sheet for a month |
-| sheet_own | the employee himself | his own sheet for a month |
+| time_sheet get | owner or `time_punch:read` | `GetTimeSheetUseCase` (operation `staff_time_sheet_get`): an employee's sheet for a month |
+| time_sheet get_own | the employee himself | `GetOwnTimeSheetUseCase` (operation `staff_time_sheet_get_own`): his own sheet for a month |
 | day | owner or `time_punch:read` | `GetTimeSheetDayUseCase`: the manager's view of one day and the days to check (see The day view) |
 | close | owner or `time_punch:update` | `CloseTimeSheetUseCase`: see TimeSheetClosing |
 | reopen | owner or `time_punch:update` | `ReopenTimeSheetUseCase`: with a reason |
@@ -108,12 +111,12 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 
 | Usecases | Routes |
 |---|---|
-| register_own | `POST /time-punches` (201, no body) |
-| list_own, sheet_own | `GET /employees/me/time-punches?from=&to=`, `GET /employees/me/time-sheets/{yyyy-mm}` |
+| register_own | `POST /time-punches` (201; the answer is below) |
+| list_own, time_sheet get_own | `GET /employees/me/time-punches?from=&to=`, `GET /employees/me/time-sheets/{yyyy-mm}` |
 | add | `POST /employees/{id}/time-punches`, with `punched_at` and `reason` |
 | change, disregard | `PATCH /time-punches/{id}` with `punched_at`, `reason`, and an optional `version`; `POST /time-punches/{id}/disregard` with `reason` |
 | list | `GET /time-punches` |
-| sheet, close, reopen | `GET /employees/{id}/time-sheets/{yyyy-mm}`; `POST /employees/{id}/time-sheets/{yyyy-mm}/close` with `signed_on`; `POST /employees/{id}/time-sheets/{yyyy-mm}/reopen` with `reason` |
+| time_sheet get, close, reopen | `GET /employees/{id}/time-sheets/{yyyy-mm}`; `POST /employees/{id}/time-sheets/{yyyy-mm}/close` with `signed_on`; `POST /employees/{id}/time-sheets/{yyyy-mm}/reopen` with `reason` |
 | day | `GET /time-sheets/day?date=` (`yyyy-mm-dd`; Brasília's today when absent) |
 
 - `POST /time-punches` answers 201 with `{ "data": { "id", "punched_at", "role" } }`, `role` being `entrada` or `saida` (its place in the pairs right after it is saved). The screen shows "Ponto registrado às {HH:mm}.".
@@ -121,13 +124,13 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 - The screen asks to confirm a punch less than 5 minutes after the employee's previous one ("Você já registrou o ponto às {HH:mm}. Registrar outro?"). It is a screen rule only: the API takes both.
 - **A pair**, in the sheets and the day view: `{ "entrada": { "punch_id", "at", "adjusted" }, "saida": { "punch_id", "at", "adjusted" } | null, "minutes", "long", "in_progress", "incomplete" }`. `long` is the mark of a pair over 12 hours; `saida` is `null` for an open Entrada, `in_progress` within 24 hours, `incomplete` after. A disregarded punch is listed apart, in its day's `disregarded`.
 - **Names:** each adjustment carries `adjusted_by_name`, and a closing `closed_by_name` and `reopened_by_name`, the users' names (`MembershipDirectory.user_names`); `null` for a user no longer found.
-- **The sheet's header** carries `company_name`, `company_document`, `employee_name`, `employee_document`, `employee_kind` (`registered` or `day_laborer`, "Registrado" or "Diarista" on the screen), `job_title`, `admitted_on`, and `month`.
+- **The sheet's header** carries `company_name`, `company_document`, `employee_name`, `employee_document`, `employee_kind` (`registered` or `day_laborer`, "Registrado" or "Diarista" on the screen), `job_title`, `admitted_on`, and `month`. The two documents (a farm's document can be its owner's CPF) go only to the employee himself, the owners, and members with `employee:read`; to anyone else (`time_punch:read` alone) they are `null`.
 
 ## The day view
 
 `GET /time-sheets/day?date=` answers, for the manager's screen:
 
-- **The day:** each employee current on that date (admitted on or before it, not terminated before it, not removed), with his name, kind, the day's pairs, its disregarded punches, and its minutes. Registered employees always appear, even with no punch, so a missing one shows. Diaristas appear only when they punched that day, because a diarista who didn't come isn't missing. Ordered by name.
+- **The day:** each employee current on that date (admitted on or before it, not terminated before it, not removed), with his name, kind, the day's pairs, its disregarded punches, and its minutes. Registered employees always appear, even with no punch, so a missing one shows. Diaristas appear only when they punched that day, because a diarista who didn't come isn't missing. Ordered by name in pt-BR collation (case and accents ignored: "Álvaro" before "Bruno"), then by id.
 - **The days to check:** across the employees, every day of the last 30 days up to the server's today (Brasília) with a pair marked `long` or `incomplete`, as `{ employee_id, employee_name, date, reasons: ["long_pair" | "incomplete"] }`, newest first. Days in a closed month are left out: they can't be adjusted anymore.
 - Not paginated: a company's employees fit one answer. `meta.server_time` as above.
 
@@ -135,7 +138,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `not_an_employee` | 422 | Você não está cadastrado como funcionário ativo desta companhia. | `register_own`, `list_own`, or `sheet_own` by a caller who isn't a current employee (an integration key included) |
+| `not_an_employee` | 422 | Você não está cadastrado como funcionário ativo desta companhia. | `register_own`, `list_own`, or `time_sheet get_own` by a caller who isn't a current employee (an integration key, and a former employee once his termination takes effect, included) |
 | `month_closed` | 422 | Este mês já foi fechado. Reabra o mês para ajustar. | an adjustment that touches a closed month |
 | `month_not_ended` | 422 | O mês ainda não terminou. | `close` of the current or a future month |
 | `month_already_closed` | 409 | Este mês já foi fechado. | `close` of a month already closed and not reopened |

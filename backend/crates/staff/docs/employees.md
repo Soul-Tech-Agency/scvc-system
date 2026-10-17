@@ -25,6 +25,10 @@ An employee is a person who works for the company: registered (CLT) or a diarist
 - **Status** (computed, shown on the screens): `Active` ("Ativo") while `terminated_on` is empty or today or later; `Terminated` ("Desligado em dd/mm/aaaa") after.
 - **Uniqueness**, among employees not removed and without `terminated_on`: one per partner (`DomainError::Rule` with code `employee_exists`) and one per linked account (`employee_account_in_use`).
 - **Rehire:** a new employee for the same partner, once the previous one has `terminated_on`; its `admitted_on` must be after that date (`DomainError::Invalid` on `admitted_on`, "A admissão deve ser depois do último desligamento desta pessoa."). The old record stays.
+- **No overlap:** the periods of one partner's employees not removed (from `admitted_on` to `terminated_on`, open when it is empty) never overlap. A `register`, `terminate`, or `update` that would make two of them overlap answers 422 `invalid`.
+  - On `admitted_on`, with the rehire's message. Examples: an admission moved back into an earlier record's period, or a register for a partner whose terminated record ends on or after the new admission.
+  - On `terminated_on`, "O desligamento não pode passar da admissão do vínculo seguinte desta pessoa.". Examples: a termination moved past the next record's admission, or a termination undone (`terminated_on: null`) while a later record exists.
+  - A register while the partner has a record without `terminated_on` still answers `employee_exists`.
 - A removed member keeps his link: it gives nothing, because the access is the membership. A removed or purged partner leaves the employee with `partner_name` `null`.
 
 ### Diaristas
@@ -42,7 +46,9 @@ Decided by the user: there are diaristas (day laborers), and they may punch the 
 
 ## Terminating
 
-- `terminate` sets `terminated_on` (or changes it). Undoing a termination entered by mistake is `update` with `terminated_on: null`, allowed while the uniqueness above still holds.
+- `terminate` sets `terminated_on` (or changes it). Undoing a termination entered by mistake is `update` with `terminated_on: null`, allowed while the uniqueness and the no-overlap rule above still hold.
+- A Saída after `terminated_on` (a night shift ending the morning after the last day) is neither punched nor added: the manager first moves `terminated_on` to that day, then adds the punch (`docs/time-clock.md`).
+- Once the termination takes effect, the former employee loses "Meu ponto" and his own sheets (`not_an_employee`); the managers keep them.
 - **Access, first slice:** terminating doesn't touch the membership. The answer carries the linked `user_id`, and the screen offers to remove that member at once ("Remover o acesso de {nome} à companhia?", `party`'s member `remove`, which needs `member:delete`).
 - **Access, second slice (decided):** the termination takes effect the day after `terminated_on` (Brasília). Then `staff` publishes `EmployeeTerminated` (`company_id`, `employee_id`, `user_id`, `terminated_on`): at once, from `terminate`, when that day has already come; otherwise from the daily job (see Jobs in `docs/integration.md`), once per termination. `party` removes the linked user's membership, never an owner's (see `remove_employee_access` in `crates/party/docs/companies-and-members.md`). Undoing the termination afterwards doesn't give the access back.
 - The reference photo of the face check is deleted when the termination takes effect (see `docs/face-check.md`).
@@ -76,7 +82,9 @@ The standard routes (`/employees`), plus `GET /employees/me` (`get_own`) and `PO
 | `not_a_member` | 422 | Esta conta não é membro da companhia. | linking an account that isn't a member of the company |
 | `employee_has_records` | 422 | O funcionário já tem marcações de ponto. Use Desligar. | `remove` or `purge` of an employee with punches |
 | `invalid` (`terminated_on`) | 422 | O desligamento não pode ser antes da admissão nem da última marcação de ponto. | `terminate` or `update` with such a date |
-| `invalid` (`admitted_on`) | 422 | A admissão não pode ser depois da primeira marcação de ponto. | `update` with such a date (the rehire's message is in Employee) |
+| `invalid` (`terminated_on`) | 422 | O desligamento não pode passar da admissão do vínculo seguinte desta pessoa. | `terminate` or `update` that would overlap the partner's next record (see No overlap in Employee) |
+| `invalid` (`admitted_on`) | 422 | A admissão não pode ser depois da primeira marcação de ponto. | `update` with such a date |
+| `invalid` (`admitted_on`) | 422 | A admissão deve ser depois do último desligamento desta pessoa. | `register` or `update` that would overlap the partner's earlier record (see Rehire and No overlap in Employee) |
 
 A partner of another company or removed, or a user id that is no account, answers 404 `not_found`.
 

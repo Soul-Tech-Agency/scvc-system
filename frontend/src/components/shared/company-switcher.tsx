@@ -19,6 +19,8 @@ import type { Company } from "@/lib/account/queries";
 import { formatDocument } from "@/lib/formatters";
 import { CREATE_COMPANY_PATH, REMOVED_COMPANIES_PATH } from "@/lib/routes";
 
+export const COMPANIES_LABEL = "Companhias";
+
 export const SEARCH_COMPANY_LABEL = "Buscar companhia";
 export const CREATE_COMPANY_LABEL = "Criar companhia";
 export const REMOVED_COMPANIES_LABEL = "Companhias removidas";
@@ -78,7 +80,11 @@ export function CompanySwitcher({
             <ChevronsUpDown aria-hidden="true" className="text-muted-foreground" />
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-1">
+        <PopoverContent
+          aria-label={COMPANIES_LABEL}
+          align="start"
+          className="w-80 max-w-[calc(100vw-2rem)] p-1"
+        >
           {companies.length > SEARCH_THRESHOLD ? (
             <Command label={SEARCH_COMPANY_LABEL} filter={matches} className="rounded-none bg-transparent p-0">
               <CommandInput placeholder={SEARCH_COMPANY_LABEL} />

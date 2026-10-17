@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeEach } from "vitest";
 
 import { openSessionGate } from "@/lib/session-gate";
 
-import { installMatchMedia, setViewportWidth } from "./match-media";
+import { installMatchMedia, setCoarsePointer, setViewportWidth } from "./match-media";
 import { server } from "./msw/server";
 
 const DEFAULT_VIEWPORT_WIDTH = 1280;
@@ -29,6 +29,7 @@ server.listen({ onUnhandledFrame: "error" });
 
 beforeEach(() => {
   setViewportWidth(DEFAULT_VIEWPORT_WIDTH);
+  setCoarsePointer(false);
 });
 
 afterEach(() => {

@@ -14,7 +14,7 @@
 ## Sign-up
 
 1. `party` registers the user as unconfirmed and publishes `UserRegistered`, with the channel the user chose for the confirmation (`email` or `whatsapp`; always `whatsapp` for a user without e-mail).
-2. `auth` consumes it and sends a `SignUp` code through that channel, to the event's `email` or `phone`. An `email` channel with no `email` in the event (never published by `party`) records only the inbox entry and sends nothing.
+2. `auth` consumes it and sends a `SignUp` code through that channel, to the event's `email` or `phone`. An `email` channel with no `email` in the event (never published by `party`) is an error: the subscriber returns a fixed text (never the payload), records no inbox entry, and sends nothing. The outbox retries it and finally keeps it as failed, so a publisher bug shows instead of leaving a user stuck without a code.
 3. Confirming the code confirms the account and logs the user in (step 4 above).
 4. Asking for a new code (`POST /auth/codes`) for an unconfirmed user sends a new `SignUp` code.
 5. A user who doesn't confirm within 24 hours is purged by `party`, which frees the e-mail, phone, and document.

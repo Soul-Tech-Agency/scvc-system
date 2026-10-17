@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { seriousAxeViolations } from "@/test/axe";
+
 import { DateInput } from "./date-input";
 
 function Controlled({ initial = "" }: { initial?: string }) {
@@ -65,6 +67,34 @@ describe("DateInput", () => {
     expect(output()).toHaveTextContent("2026-10-20");
     expect(field()).toHaveValue("20/10/2026");
     expect(screen.queryByRole("grid")).not.toBeInTheDocument();
+  });
+
+  it("names the calendar's popover with the field's label", async () => {
+    render(<Controlled />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Abrir calendário" }));
+
+    expect(screen.getByRole("dialog", { name: "Vencimento" })).toContainElement(screen.getByRole("grid"));
+    expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
+  });
+
+  it("takes the name from a visible label, without the optional mark", async () => {
+    function Labelled() {
+      const [value, setValue] = useState("");
+      return (
+        <>
+          <label htmlFor="pago">
+            Data do pagamento <span>(opcional)</span>
+          </label>
+          <DateInput id="pago" value={value} onChange={setValue} />
+        </>
+      );
+    }
+    render(<Labelled />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Abrir calendário" }));
+
+    expect(screen.getByRole("dialog", { name: "Data do pagamento" })).toBeInTheDocument();
   });
 
   it("names the calendar button as the screen asks, in the tooltip too", async () => {

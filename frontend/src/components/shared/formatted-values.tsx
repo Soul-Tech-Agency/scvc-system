@@ -6,6 +6,7 @@ import {
   formatDateTime,
   formatDateTimeSeconds,
   formatDateTimeText,
+  formatDuration,
   formatMoney,
   formatTime,
   isBeyondSafeInteger,
@@ -17,10 +18,16 @@ import {
   TooLargeValue,
   moneyTooLargeExplanation,
   quantityTooLargeExplanation,
+  tooLargeExplanation,
 } from "@/components/shared/too-large-value";
 import {
+  AREA_UNITS,
+  AREA_UNIT_ORDER,
+  formatArea,
   formatQuantity,
   isQuantityTooLarge,
+  kgDecimalToGrams,
+  type AreaUnit,
   type QuantityBase,
   type QuantityUnit,
 } from "@/lib/units";
@@ -65,7 +72,7 @@ export function Money({ value, per, emptyText, className }: MoneyProps) {
 }
 
 export type QuantityProps = {
-  value: number | null | undefined;
+  value: number | string | null | undefined;
   unit: QuantityUnit;
   base?: QuantityBase;
   signed?: boolean;
@@ -94,6 +101,12 @@ function quantityText(
   );
 }
 
+function kgDecimalGramDigits(value: string): string | null {
+  const match = /^-?(\d+)(?:\.(\d{1,3}))?$/.exec(value.trim());
+  if (!match) return null;
+  return `${match[1]}${(match[2] ?? "").padEnd(3, "0")}`.replace(/^0+(?=\d)/, "");
+}
+
 export function Quantity({
   value,
   unit,
@@ -106,6 +119,25 @@ export function Quantity({
   className,
 }: QuantityProps) {
   if (value == null) return <EmptyValue hiddenText={emptyText} className={className} />;
+  if (typeof value === "string") {
+    const grams = kgDecimalToGrams(value);
+    if (grams !== null) {
+      return (
+        <Quantity
+          value={grams}
+          unit={unit}
+          signed={signed}
+          also={also}
+          layout={layout}
+          abbr={abbr}
+          className={className}
+        />
+      );
+    }
+    const digits = kgDecimalGramDigits(value);
+    if (digits === null) return <EmptyValue hiddenText={emptyText} className={className} />;
+    return <TooLargeValue explanation={tooLargeExplanation(digits, "gramas", false)} className={className} />;
+  }
   if (isQuantityTooLarge(value, { base })) {
     return (
       <TooLargeValue
@@ -190,4 +222,81 @@ export function FileSize({
 }) {
   if (bytes == null) return <EmptyValue hiddenText={emptyText} className={className} />;
   return <span className={cn("tabular-nums", className)}>{formatFileSize(bytes)}</span>;
+}
+
+export function Duration({
+  minutes,
+  emptyText,
+  className,
+}: {
+  minutes: number | null | undefined;
+  emptyText?: string;
+  className?: string;
+}) {
+  if (minutes == null) return <EmptyValue hiddenText={emptyText} className={className} />;
+  return <span className={cn("tabular-nums", className)}>{formatDuration(minutes)}</span>;
+}
+
+export type AreaVariant = "full" | "stacked" | "value";
+
+function AreaUnitText({ m2, unit, abbr }: { m2: number; unit: AreaUnit; abbr: boolean }) {
+  const text = formatArea(m2, unit);
+  const { symbol, name } = AREA_UNITS[unit];
+  if (!abbr || unit === "hectare") return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, -symbol.length)}
+      <abbr title={name}>alq.</abbr>
+      {symbol.slice("alq.".length)}
+    </>
+  );
+}
+
+export function Area({
+  m2,
+  variant = "full",
+  unit = "hectare",
+  abbr = false,
+  emptyText,
+  className,
+}: {
+  m2: number | null | undefined;
+  variant?: AreaVariant;
+  unit?: AreaUnit;
+  abbr?: boolean;
+  emptyText?: string;
+  className?: string;
+}) {
+  if (m2 == null) return <EmptyValue hiddenText={emptyText} className={className} />;
+  if (variant === "value") {
+    return (
+      <span className={cn("tabular-nums", className)}>
+        <AreaUnitText m2={m2} unit={unit} abbr={abbr} />
+      </span>
+    );
+  }
+  if (variant === "stacked") {
+    return (
+      <span className={cn("inline-flex flex-col tabular-nums", className)}>
+        <span>
+          <AreaUnitText m2={m2} unit="hectare" abbr={abbr} />
+        </span>
+        <span className="text-muted-foreground">
+          <AreaUnitText m2={m2} unit="alqueire_paulista" abbr={abbr} />
+          {" · "}
+          <AreaUnitText m2={m2} unit="alqueire_mineiro" abbr={abbr} />
+        </span>
+      </span>
+    );
+  }
+  return (
+    <span className={cn("tabular-nums", className)}>
+      {AREA_UNIT_ORDER.map((each, index) => (
+        <span key={each}>
+          {index > 0 ? " · " : null}
+          <AreaUnitText m2={m2} unit={each} abbr={abbr} />
+        </span>
+      ))}
+    </span>
+  );
 }

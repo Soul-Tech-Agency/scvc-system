@@ -47,8 +47,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 ## Numbers, quantities, and money
 
 - Money is an integer number of cents (`i64`, `BIGINT`). The API receives and returns cents.
-- A request's quantity is a decimal greater than 0 with up to 3 places (`rust_decimal`, `NUMERIC(15,3)`), sent and answered as a decimal string (`"2.5"`), as a freight's `measure` in `finance`.
-- A quote's total is `quantity × (product_unit_price + service_unit_price)`, rounded half up to the cent; it is computed, never stored.
+- A request's quantity is a decimal greater than 0 with up to 3 places and below 1 trillion (`rust_decimal`, `NUMERIC(15,3)`), sent and answered as a decimal string (`"2.5"`), as a freight's `measure` in `finance`; a quote's prices have a technical upper bound (see `docs/requests-and-quotes.md`).
+- A quote's total is `quantity × (product_unit_price + service_unit_price)`, rounded half up to the cent; it is computed, never stored. A total that doesn't fit in `i64` cents or rounds to 0 is refused (422).
 - Item, names, notes, and reasons are trimmed, and are `invalid` when a required one is empty, when they hold a control character, or above 200 characters (the same technical guard as `finance`).
 - A date the business sees (today, the request's year) is in Brasília time.
 
@@ -83,7 +83,7 @@ purchase_approval:create
 - `purchase_request:delete` is the cancel.
 - `quote:update` covers fixing a quote, choosing the store, undoing the choice, buying (with or without a quote), and undoing the purchase.
 - `purchase_approval:create` covers approving and rejecting; only a logged user decides (an integration key answers 403 `forbidden`).
-- `Settings`: `get` for any member of the company, `update` for the owner only.
+- `Settings`: `get` for any member of the company (no permission checked; a 403 comes only from `app`'s middleware), `update` for the owner only.
 - A caller without `quote:read` (the owner has it) gets requests without their prices: `quotes`, `lowest_total`, `choice`, `approval`, and `expense` come `null`.
 
 ## Company kinds

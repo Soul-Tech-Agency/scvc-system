@@ -52,12 +52,12 @@ describe("the resources of the batch 1 in the permission matrix", () => {
     }
   });
 
-  it.fails("names commission as Comissões dos corretores, a resource of the finance module", () => {
+  it("names commission as Comissões dos corretores, a resource of the finance module", () => {
     expect(resourceLabel("commission")).toBe("Comissões dos corretores");
     expect(RESOURCE_MODULES.commission).toBe("finance");
   });
 
-  it.fails("names quality_standard as Padrões de classificação, a resource of the finance module", () => {
+  it("names quality_standard as Padrões de classificação, a resource of the finance module", () => {
     expect(resourceLabel("quality_standard")).toBe("Padrões de classificação");
     expect(RESOURCE_MODULES.quality_standard).toBe("finance");
   });

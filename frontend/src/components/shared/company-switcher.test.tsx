@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { seriousAxeViolations } from "@/test/axe";
 import { aCompany } from "@/test/factories";
 import { resetNavigation, router } from "@/test/navigation";
 import { renderWithProviders } from "@/test/render";
@@ -37,6 +38,15 @@ describe("CompanySwitcher", () => {
     expect(other).not.toHaveAttribute("aria-current");
     expect(screen.getByRole("button", { name: "Criar companhia" })).toBeInTheDocument();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  it("names its popover Companhias, with no serious axe violation while open", async () => {
+    renderWithProviders(<CompanySwitcher companies={[active, farm]} active={active} onChoose={vi.fn()} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Cerealista Boa Safra Cerealista" }));
+
+    expect(screen.getByRole("dialog", { name: "Companhias" })).toBeInTheDocument();
+    expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
   });
 
   it("chooses another company and announces it", async () => {

@@ -1,12 +1,22 @@
 "use client";
 
-import { X } from "lucide-react";
+import { Camera, ImagePlus, Info, Video, X, type LucideIcon } from "lucide-react";
 import { useId, useState, type ChangeEvent, type Ref } from "react";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { formatFileSize, fileExtension } from "@/lib/files";
 import { isInvalidNumber, type FileFieldValue } from "@/lib/form-schemas";
+import {
+  ACCEPT_GALLERY,
+  ACCEPT_MEDIA_FILES,
+  ACCEPT_PHOTOS,
+  ACCEPT_VIDEOS,
+  mediaKind,
+  type MediaKind,
+} from "@/lib/media";
 import { useForwardedInput } from "@/lib/use-mask-caret";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 export const FILE_INPUT_TEXTS = {
@@ -22,7 +32,18 @@ export type FileInputMessages = {
   empty: string;
 };
 
-export type FileInputProps = {
+export const MEDIA_INPUT_TEXTS = {
+  legend: "Adicionar fotos e vídeos",
+  takePhoto: "Tirar foto",
+  recordVideo: "Gravar vídeo",
+  gallery: "Escolher da galeria",
+  chooseFiles: "Escolher arquivos",
+} as const;
+
+export const COARSE_POINTER_QUERY = "(pointer: coarse)";
+
+export type SingleFileInputProps = {
+  multiple?: false;
   id?: string;
   name?: string;
   value: FileFieldValue;
@@ -49,7 +70,7 @@ function acceptedExtensions(accept: string): string[] {
 
 export function fileProblem(
   file: File,
-  { accept, maxBytes, messages }: Pick<FileInputProps, "accept" | "maxBytes" | "messages">,
+  { accept, maxBytes, messages }: Pick<SingleFileInputProps, "accept" | "maxBytes" | "messages">,
 ): string | null {
   const extensions = acceptedExtensions(accept);
   if (extensions.length > 0 && !extensions.includes(fileExtension(file.name))) return messages.type;
@@ -62,7 +83,7 @@ export function chosenFileAnnouncement(file: File): string {
   return `Arquivo escolhido: ${file.name}, ${formatFileSize(file.size)}`;
 }
 
-export function FileInput({
+function SingleFileInput({
   id,
   name,
   value,
@@ -76,7 +97,7 @@ export function FileInput({
   ref,
   className,
   ...aria
-}: FileInputProps) {
+}: SingleFileInputProps) {
   const input = useForwardedInput(ref);
   const fallbackId = useId();
   const inputId = id ?? fallbackId;
@@ -157,4 +178,242 @@ export function FileInput({
       </p>
     </div>
   );
+}
+
+export type MediaLimitMessages = {
+  photoLimit: string;
+  videoLimit: string;
+  photoOverflow: string;
+  videoOverflow: string;
+};
+
+export type MultipleFileInputProps = {
+  multiple: true;
+  kinds?: readonly MediaKind[];
+  maxPhotos: number;
+  maxVideos: number;
+  existing: { photos: number; videos: number };
+  onFiles: (files: File[]) => void;
+  messages: MediaLimitMessages;
+  disabled?: boolean;
+  className?: string;
+};
+
+export type FileInputProps = SingleFileInputProps | MultipleFileInputProps;
+
+export type MediaChoice = {
+  kept: File[];
+  photoOverflow: boolean;
+  videoOverflow: boolean;
+};
+
+export function chooseMedia(
+  files: readonly File[],
+  { photos, videos }: { photos: number; videos: number },
+): MediaChoice {
+  const kept: File[] = [];
+  let photoSlots = Math.max(0, photos);
+  let videoSlots = Math.max(0, videos);
+  let photoOverflow = false;
+  let videoOverflow = false;
+  for (const file of files) {
+    const kind = mediaKind(file);
+    if (kind === "photo") {
+      if (photoSlots === 0) {
+        photoOverflow = true;
+        continue;
+      }
+      photoSlots -= 1;
+    } else if (kind === "video") {
+      if (videoSlots === 0) {
+        videoOverflow = true;
+        continue;
+      }
+      videoSlots -= 1;
+    }
+    kept.push(file);
+  }
+  return { kept, photoOverflow, videoOverflow };
+}
+
+export function addedAnnouncement(count: number): string {
+  return count === 1 ? "1 arquivo adicionado." : `${count} arquivos adicionados.`;
+}
+
+function MediaButton({
+  id,
+  label,
+  icon: Icon,
+  accept,
+  capture,
+  multiple,
+  disabled,
+  variant,
+  className,
+  onChoose,
+}: {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  accept: string;
+  capture?: "environment";
+  multiple?: boolean;
+  disabled: boolean;
+  variant: "outline" | "ghost";
+  className?: string;
+  onChoose: (files: File[]) => void;
+}) {
+  return (
+    <span className={cn("flex", className)}>
+      <input
+        id={id}
+        type="file"
+        accept={accept}
+        capture={capture}
+        multiple={multiple}
+        disabled={disabled}
+        onChange={(event) => {
+          const chosen = Array.from(event.target.files ?? []);
+          event.target.value = "";
+          if (chosen.length > 0) onChoose(chosen);
+        }}
+        className="peer sr-only"
+      />
+      <label
+        htmlFor={id}
+        className={cn(
+          buttonVariants({ variant }),
+          "h-11 w-full cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background",
+          disabled && "pointer-events-none opacity-50",
+        )}
+      >
+        <Icon aria-hidden="true" />
+        {label}
+      </label>
+    </span>
+  );
+}
+
+function MultipleFileInput({
+  kinds = ["photo", "video"],
+  maxPhotos,
+  maxVideos,
+  existing,
+  onFiles,
+  messages,
+  disabled = false,
+  className,
+}: MultipleFileInputProps) {
+  const id = useId();
+  const isPhone = useMediaQuery(COARSE_POINTER_QUERY);
+  const [announcement, setAnnouncement] = useState("");
+  const [overflow, setOverflow] = useState<string[]>([]);
+  const takesPhotos = kinds.includes("photo");
+  const takesVideos = kinds.includes("video");
+  const photoSlots = takesPhotos ? Math.max(0, maxPhotos - existing.photos) : 0;
+  const videoSlots = takesVideos ? Math.max(0, maxVideos - existing.videos) : 0;
+  const photosFull = takesPhotos && photoSlots === 0;
+  const videosFull = takesVideos && videoSlots === 0;
+
+  const choose = (files: File[]) => {
+    const result = chooseMedia(files, { photos: photoSlots, videos: videoSlots });
+    setOverflow([
+      ...(result.photoOverflow ? [messages.photoOverflow] : []),
+      ...(result.videoOverflow ? [messages.videoOverflow] : []),
+    ]);
+    setAnnouncement(result.kept.length > 0 ? addedAnnouncement(result.kept.length) : "");
+    if (result.kept.length > 0) onFiles(result.kept);
+  };
+
+  const accepted = [
+    ...(photoSlots > 0 ? ["image/jpeg", "image/png", "image/webp"] : []),
+    ...(videoSlots > 0 ? ["video/mp4", "video/quicktime", "video/webm"] : []),
+  ];
+  const galleryAccept = [
+    ...(photoSlots > 0 ? [ACCEPT_PHOTOS] : []),
+    ...(videoSlots > 0 ? [ACCEPT_VIDEOS] : []),
+  ].join(",");
+  const nothingFits = photoSlots === 0 && videoSlots === 0;
+
+  return (
+    <fieldset className={cn("flex flex-col gap-2", className)}>
+      <legend className="sr-only">{MEDIA_INPUT_TEXTS.legend}</legend>
+      {isPhone ? (
+        <div className="flex flex-col gap-2">
+          <div className="flex gap-2">
+            {takesPhotos ? (
+              <MediaButton
+                id={`${id}-photo`}
+                label={MEDIA_INPUT_TEXTS.takePhoto}
+                icon={Camera}
+                accept={ACCEPT_PHOTOS}
+                capture="environment"
+                disabled={disabled || photosFull}
+                variant="outline"
+                className="flex-1"
+                onChoose={choose}
+              />
+            ) : null}
+            {takesVideos ? (
+              <MediaButton
+                id={`${id}-video`}
+                label={MEDIA_INPUT_TEXTS.recordVideo}
+                icon={Video}
+                accept={ACCEPT_VIDEOS}
+                capture="environment"
+                disabled={disabled || videosFull}
+                variant="outline"
+                className="flex-1"
+                onChoose={choose}
+              />
+            ) : null}
+          </div>
+          <MediaButton
+            id={`${id}-gallery`}
+            label={MEDIA_INPUT_TEXTS.gallery}
+            icon={ImagePlus}
+            accept={galleryAccept || ACCEPT_GALLERY}
+            multiple
+            disabled={disabled || nothingFits}
+            variant="ghost"
+            onChoose={choose}
+          />
+        </div>
+      ) : (
+        <MediaButton
+          id={`${id}-files`}
+          label={MEDIA_INPUT_TEXTS.chooseFiles}
+          icon={ImagePlus}
+          accept={accepted.join(",") || ACCEPT_MEDIA_FILES}
+          multiple
+          disabled={disabled || nothingFits}
+          variant="outline"
+          className="md:w-fit"
+          onChoose={choose}
+        />
+      )}
+      {photosFull ? <p className="text-sm text-muted-foreground">{messages.photoLimit}</p> : null}
+      {videosFull ? <p className="text-sm text-muted-foreground">{messages.videoLimit}</p> : null}
+      {overflow.length > 0 ? (
+        <Alert variant="info">
+          <Info aria-hidden="true" />
+          <AlertDescription>
+            {overflow.map((text) => (
+              <span key={text} className="block">
+                {text}
+              </span>
+            ))}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+    </fieldset>
+  );
+}
+
+export function FileInput(props: FileInputProps) {
+  if (props.multiple) return <MultipleFileInput {...props} />;
+  return <SingleFileInput {...props} />;
 }
