@@ -31,7 +31,7 @@ An owner's request to purge the company (see Purging a company).
 | cancel_purge | owner only | `CancelCompanyPurgeUseCase`; any owner, not only the one who asked; also for a removed company the user owns; see Purging a company |
 | confirm_purge | `System` only | `ConfirmCompanyPurgeUseCase`, called by the `CompanyPurgeConfirmed` subscriber |
 | start_scheduled_purges | `System` only | `StartScheduledCompanyPurgesUseCase`, run every minute by `app` |
-| purge | `System` only | `PurgeCompanyUseCase`, called by the `CompanyExportReady` subscriber: deletes the company, its members, its partners, and its purge request; publishes `CompanyPurged` |
+| purge | `System` only | `PurgeCompanyUseCase`, called by the `CompanyExportReady` subscriber: deletes the company, its members, its partners with their payment accounts, and its purge request; publishes `CompanyPurged` |
 
 ## Routes
 

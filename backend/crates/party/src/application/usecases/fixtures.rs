@@ -9,7 +9,13 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::company::Company;
 use crate::enterprise::entities::partner::Partner;
+use crate::enterprise::entities::partner_payment_account::PartnerPaymentAccount;
 use crate::enterprise::entities::user::User;
+use crate::enterprise::value_objects::payment_account::bank_account::{
+    BankAccount, BankAccountKind,
+};
+use crate::enterprise::value_objects::payment_account::method::PaymentDetails;
+use crate::enterprise::value_objects::payment_account::pix_key::{PixKey, PixKeyType};
 
 pub const CATALOG: &[&str] = &[
     "company:update",
@@ -108,6 +114,32 @@ pub fn partner(company_id: Uuid, name: &str, document: &str) -> Partner {
         None,
     )
     .unwrap()
+}
+
+pub fn payment_account(
+    partner: &Partner,
+    details: PaymentDetails,
+    primary: bool,
+) -> PartnerPaymentAccount {
+    PartnerPaymentAccount::new(
+        partner.company_id(),
+        partner.id(),
+        details,
+        None,
+        None,
+        primary,
+    )
+    .unwrap()
+}
+
+pub fn pix(key_type: PixKeyType, key: &str) -> PaymentDetails {
+    PaymentDetails::Pix(PixKey::new(key_type, key).unwrap())
+}
+
+pub fn bank(number: &str) -> PaymentDetails {
+    PaymentDetails::BankAccount(
+        BankAccount::new("001", "1234-5", number, BankAccountKind::Checking).unwrap(),
+    )
 }
 
 pub fn decode<E: Event>(envelope: &EventEnvelope) -> E {

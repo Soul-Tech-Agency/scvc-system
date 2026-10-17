@@ -17,6 +17,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | `docs/companies-and-members.md` | `Company` and `Member`, `Role`, `Contact`, the company and member usecases and routes, privilege escalation in practice, their errors and tables | creating, listing, or changing companies, or adding, changing, or removing members |
 | `docs/company-purge.md` | `CompanyPurgeRequest`, the purge usecases and routes, the purge flow (request, code, 24 hours, start, purge, a removed company), their errors and table | anything about purging a company |
 | `docs/partners.md` | `Partner`, `PartnerType`, the partners' personal data, the partner usecases and the `search` filter, their error and tables | registering, listing, changing, or purging partners |
+| `docs/payment-accounts.md` | `PartnerPaymentAccount`: a partner's ways to be paid (PIX, bank account, boleto, cheque, cash), the primary one, their personal data, the owners' notice, usecases, routes, errors, and table | a partner's payment accounts, or purging a partner |
 | `docs/integration.md` | Concurrency (the `Company` aggregate), the public queries other modules and `app` use (including `export_company`), the events published and consumed, the inbox | changing what other modules read or receive from `party`, or the company and member writes |
 
 ## Glossary
@@ -34,6 +35,10 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Permissão | `Permission` |
 | Parceiro | `Partner` |
 | Tipo de parceiro | `PartnerType` (shared_kernel) |
+| Corretor | `PartnerType::Broker` |
+| Conta para pagamento do parceiro | `PartnerPaymentAccount` |
+| Forma de pagamento (PIX, conta bancária, boleto, cheque, dinheiro) | `PaymentMethod` |
+| Conta principal / titular | `primary` / `holder` |
 | Documento (CPF ou CNPJ) | `Document` (shared_kernel) |
 | Troca de e-mail ou telefone | `ContactChange` |
 | Pedido para apagar a companhia | `CompanyPurgeRequest` |
@@ -50,6 +55,7 @@ Exported in `pub const PERMISSIONS`:
 company:update
 member:create   member:read   member:update   member:delete
 partner:create  partner:read  partner:update  partner:delete
+partner_payment_account:create  partner_payment_account:read  partner_payment_account:update  partner_payment_account:delete
 ```
 
 **Owner only (cannot be granted):** removing or purging the company, making someone an owner, demoting an owner, and every `purge`.
@@ -61,7 +67,7 @@ partner:create  partner:read  partner:update  partner:delete
 
 ## Routes
 
-Users and companies don't follow the standard routes, because they act on the logged-in user or on the active company. Members and partners do (`/members`, `/partners`).
+Users and companies don't follow the standard routes, because they act on the logged-in user or on the active company. Members and partners do (`/members`, `/partners`), and a partner's payment accounts are nested under him (`/partners/{id}/payment-accounts`).
 
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. In `PATCH /partners/{id}`, `address: null` and `state_registration: null` clear them.
 - An update that changes nothing writes nothing and records no `ActionPerformed`.

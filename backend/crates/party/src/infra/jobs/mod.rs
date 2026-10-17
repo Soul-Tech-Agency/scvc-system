@@ -160,13 +160,11 @@ mod tests {
     }
 
     async fn outbox_payloads(pool: &PgPool, event_type: &str) -> Vec<serde_json::Value> {
-        sqlx::query_scalar(
-            "SELECT payload FROM outbox.events WHERE event_type = $1 ORDER BY created_at, id",
-        )
-        .bind(event_type)
-        .fetch_all(pool)
-        .await
-        .unwrap()
+        sqlx::query_scalar("SELECT payload FROM outbox.events WHERE event_type = $1 ORDER BY id")
+            .bind(event_type)
+            .fetch_all(pool)
+            .await
+            .unwrap()
     }
 
     #[sqlx::test(migrations = false)]

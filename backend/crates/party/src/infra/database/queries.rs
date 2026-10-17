@@ -7,9 +7,11 @@ use uuid::Uuid;
 
 use super::corrupt;
 use super::partner_repository::{AddressRow, partner_types};
+use super::payment_account_repository::AccountRow;
 use crate::application::queries::company::CompanySummary;
 use crate::application::queries::member::{MemberContact, MembershipSummary};
 use crate::application::queries::partner::{PartnerDetails, PartnerSummary};
+use crate::application::queries::payment_account::PaymentAccountSummary;
 use crate::application::queries::user::{UserContact, UserSummary};
 use crate::enterprise::value_objects::contact::Contact;
 use crate::enterprise::value_objects::member::role::Role;
@@ -53,6 +55,49 @@ pub async fn find_partners(
                 id,
                 name,
                 types: partner_types(&types)?,
+            })
+        })
+        .collect()
+}
+
+pub async fn find_primary_payment_accounts(
+    pool: &PgPool,
+    company_id: Uuid,
+    partner_ids: &[Uuid],
+) -> Result<Vec<PaymentAccountSummary>, RepositoryError> {
+    let rows: Vec<AccountRow> = sqlx::query_as(
+        "SELECT a.id, a.company_id, a.partner_id, a.method, a.pix_key_type, a.pix_key,
+                a.bank_code, a.branch, a.number, a.account_kind, a.holder_name,
+                a.holder_document, a.notes, a.is_primary, a.created_at, a.deleted_at
+         FROM party.partner_payment_accounts a
+         JOIN party.partners p ON p.id = a.partner_id
+         WHERE a.company_id = $1 AND p.company_id = $1 AND a.partner_id = ANY($2)
+           AND a.is_primary AND a.deleted_at IS NULL AND p.deleted_at IS NULL
+         ORDER BY a.partner_id",
+    )
+    .bind(company_id)
+    .bind(partner_ids)
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|row| {
+            let account = row.into_account()?;
+            let pix = account.details().pix_key();
+            let bank = account.details().bank_account();
+            Ok(PaymentAccountSummary {
+                partner_id: account.partner_id(),
+                account_id: account.id(),
+                method: account.method().as_str().to_string(),
+                pix_key_type: pix.map(|key| key.key_type().as_str().to_string()),
+                pix_key: pix.map(|key| key.as_str().to_string()),
+                bank_code: bank.map(|bank| bank.bank_code().to_string()),
+                branch: bank.map(|bank| bank.branch().to_string()),
+                number: bank.map(|bank| bank.number().to_string()),
+                account_kind: bank.map(|bank| bank.kind().as_str().to_string()),
+                holder_name: account.holder().map(|holder| holder.name().to_string()),
+                holder_document: account.holder().map(|holder| holder.document().clone()),
+                notes: account.notes().map(str::to_string),
             })
         })
         .collect()

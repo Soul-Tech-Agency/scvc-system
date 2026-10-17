@@ -24,7 +24,7 @@ A person or company the company does business with. Belongs to a company.
 
 ### Value objects
 
-- `PartnerType`: fixed enum from `shared_kernel`, because `weighing` uses it too; stored as `customer`, `producer`, `carrier`, `grain_merchant`, or `driver`. Companies cannot create their own types. A partner can have several types.
+- `PartnerType`: fixed enum from `shared_kernel`, because `weighing` uses it too; stored as `customer`, `producer`, `carrier`, `grain_merchant`, `driver`, or `broker` (corretor). Companies cannot create their own types. A partner can have several types.
 
 ## Usecases
 
@@ -36,7 +36,7 @@ A person or company the company does business with. Belongs to a company.
 | get / list | owner or `partner:read` | `list` filters: `type`, and `search`, which finds the partners whose name contains the term (compared through `normalized_name`, so "joao" finds "JOÃO") or whose document starts with it (typed with or without punctuation); a blank or punctuation-only `search` returns every partner |
 | update | owner or `partner:update` | same rules as `register` |
 | remove | owner or `partner:delete` | |
-| purge | owner only | also works on a removed partner; publishes `PartnerPurged` |
+| purge | owner only | also works on a removed partner; deletes his payment accounts (`docs/payment-accounts.md`) in the same transaction; publishes `PartnerPurged` |
 
 ## Errors
 

@@ -3,6 +3,7 @@ pub mod contact_change_repository;
 pub mod export;
 pub mod member_repository;
 pub mod partner_repository;
+pub mod payment_account_repository;
 pub mod queries;
 pub mod user_repository;
 

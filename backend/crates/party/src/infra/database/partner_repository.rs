@@ -579,6 +579,57 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn stores_a_broker_alone_or_with_another_type_and_lists_it_by_type(pool: PgPool) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool);
+        let mut alone = partner(company.id(), "Corretor Silva", "52998224725");
+        alone.change_types(vec![PartnerType::Broker]).unwrap();
+        let mut both = partner(company.id(), "Produtor e Corretor", "11144477735");
+        both.change_types(vec![PartnerType::Producer, PartnerType::Broker])
+            .unwrap();
+        let other = partner(company.id(), "Só Produtor", "12345678909");
+        for partner in [&alone, &both, &other] {
+            repository
+                .register(partner, &action(partner.id()))
+                .await
+                .unwrap();
+        }
+
+        let loaded = repository
+            .find_by_id(company.id(), both.id())
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(
+            loaded.types(),
+            &[PartnerType::Producer, PartnerType::Broker]
+        );
+        assert_eq!(
+            repository
+                .find_by_id(company.id(), alone.id())
+                .await
+                .unwrap()
+                .unwrap()
+                .types(),
+            &[PartnerType::Broker]
+        );
+        assert_eq!(
+            names(
+                &repository,
+                company.id(),
+                PartnerFilter {
+                    partner_type: Some(PartnerType::Broker),
+                    search: None
+                }
+            )
+            .await,
+            ["Produtor e Corretor", "Corretor Silva"]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_document_is_unique_among_the_companys_active_partners(pool: PgPool) {
         migrate(&pool).await;
         let company = company(&pool).await;

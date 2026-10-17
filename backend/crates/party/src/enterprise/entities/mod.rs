@@ -3,6 +3,7 @@ pub mod company_purge_request;
 pub mod contact_change;
 pub mod member;
 pub mod partner;
+pub mod partner_payment_account;
 pub mod user;
 
 use shared_kernel::DomainError;

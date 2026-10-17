@@ -8,13 +8,14 @@ use sqlx::{Acquire, Postgres};
 pub use application::queries::company::CompanySummary;
 pub use application::queries::member::{MemberContact, MembershipSummary};
 pub use application::queries::partner::{PartnerDetails, PartnerSummary};
+pub use application::queries::payment_account::PaymentAccountSummary;
 pub use application::queries::user::{UserContact, UserSummary};
 pub use enterprise::value_objects::contact::Contact;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
     find_companies, find_company_document, find_member_contacts, find_membership,
-    find_owner_contacts, find_partner_details, find_partners, find_user_by_contact,
-    find_user_contacts,
+    find_owner_contacts, find_partner_details, find_partners, find_primary_payment_accounts,
+    find_user_by_contact, find_user_contacts,
 };
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
@@ -30,6 +31,10 @@ pub const PERMISSIONS: &[&str] = &[
     "partner:read",
     "partner:update",
     "partner:delete",
+    "partner_payment_account:create",
+    "partner_payment_account:read",
+    "partner_payment_account:update",
+    "partner_payment_account:delete",
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
@@ -59,6 +64,10 @@ mod tests {
                 "partner:read",
                 "partner:update",
                 "partner:delete",
+                "partner_payment_account:create",
+                "partner_payment_account:read",
+                "partner_payment_account:update",
+                "partner_payment_account:delete",
             ]
         );
     }

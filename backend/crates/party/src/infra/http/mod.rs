@@ -2,6 +2,7 @@ mod common;
 mod company;
 mod member;
 mod partner;
+mod payment_account;
 mod user;
 
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use crate::application::repositories::traits::company_repository::CompanyReposit
 use crate::application::repositories::traits::contact_change_repository::ContactChangeRepository;
 use crate::application::repositories::traits::member_repository::MemberRepository;
 use crate::application::repositories::traits::partner_repository::PartnerRepository;
+use crate::application::repositories::traits::payment_account_repository::PaymentAccountRepository;
 use crate::application::repositories::traits::user_repository::UserRepository;
 use crate::application::usecases::company::cancel_purge::CancelCompanyPurgeUseCase;
 use crate::application::usecases::company::get::GetCompanyUseCase;
@@ -36,6 +38,11 @@ use crate::application::usecases::partner::purge::PurgePartnerUseCase;
 use crate::application::usecases::partner::register::RegisterPartnerUseCase;
 use crate::application::usecases::partner::remove::RemovePartnerUseCase;
 use crate::application::usecases::partner::update::UpdatePartnerUseCase;
+use crate::application::usecases::payment_account::get::GetPaymentAccountUseCase;
+use crate::application::usecases::payment_account::list::ListPaymentAccountsUseCase;
+use crate::application::usecases::payment_account::register::RegisterPaymentAccountUseCase;
+use crate::application::usecases::payment_account::remove::RemovePaymentAccountUseCase;
+use crate::application::usecases::payment_account::update::UpdatePaymentAccountUseCase;
 use crate::application::usecases::user::get::GetUserUseCase;
 use crate::application::usecases::user::purge::PurgeUserUseCase;
 use crate::application::usecases::user::register::RegisterUserUseCase;
@@ -46,6 +53,7 @@ use crate::infra::database::company_repository::PgCompanyRepository;
 use crate::infra::database::contact_change_repository::PgContactChangeRepository;
 use crate::infra::database::member_repository::PgMemberRepository;
 use crate::infra::database::partner_repository::PgPartnerRepository;
+use crate::infra::database::payment_account_repository::PgPaymentAccountRepository;
 use crate::infra::database::user_repository::PgUserRepository;
 
 struct UseCases {
@@ -74,6 +82,11 @@ struct UseCases {
     update_partner: UpdatePartnerUseCase,
     remove_partner: RemovePartnerUseCase,
     purge_partner: PurgePartnerUseCase,
+    register_payment_account: RegisterPaymentAccountUseCase,
+    list_payment_accounts: ListPaymentAccountsUseCase,
+    get_payment_account: GetPaymentAccountUseCase,
+    update_payment_account: UpdatePaymentAccountUseCase,
+    remove_payment_account: RemovePaymentAccountUseCase,
 }
 
 type PartyState = axum::extract::State<Arc<UseCases>>;
@@ -84,7 +97,9 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
     let contact_changes: Arc<dyn ContactChangeRepository> =
         Arc::new(PgContactChangeRepository::new(pool.clone()));
     let members: Arc<dyn MemberRepository> = Arc::new(PgMemberRepository::new(pool.clone()));
-    let partners: Arc<dyn PartnerRepository> = Arc::new(PgPartnerRepository::new(pool));
+    let partners: Arc<dyn PartnerRepository> = Arc::new(PgPartnerRepository::new(pool.clone()));
+    let payment_accounts: Arc<dyn PaymentAccountRepository> =
+        Arc::new(PgPaymentAccountRepository::new(pool));
 
     let usecases = UseCases {
         register_user: RegisterUserUseCase::new(users.clone()),
@@ -109,13 +124,32 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         get_member: GetMemberUseCase::new(members),
         update_member: UpdateMemberUseCase::new(companies.clone(), permission_catalog),
         remove_member: RemoveMemberUseCase::new(companies.clone()),
-        purge_member: PurgeMemberUseCase::new(companies),
+        purge_member: PurgeMemberUseCase::new(companies.clone()),
         register_partner: RegisterPartnerUseCase::new(partners.clone()),
         list_partners: ListPartnersUseCase::new(partners.clone()),
         get_partner: GetPartnerUseCase::new(partners.clone()),
         update_partner: UpdatePartnerUseCase::new(partners.clone()),
         remove_partner: RemovePartnerUseCase::new(partners.clone()),
-        purge_partner: PurgePartnerUseCase::new(partners),
+        purge_partner: PurgePartnerUseCase::new(partners.clone()),
+        register_payment_account: RegisterPaymentAccountUseCase::new(
+            payment_accounts.clone(),
+            partners.clone(),
+            companies.clone(),
+        ),
+        list_payment_accounts: ListPaymentAccountsUseCase::new(
+            payment_accounts.clone(),
+            partners.clone(),
+        ),
+        get_payment_account: GetPaymentAccountUseCase::new(
+            payment_accounts.clone(),
+            partners.clone(),
+        ),
+        update_payment_account: UpdatePaymentAccountUseCase::new(
+            payment_accounts.clone(),
+            partners.clone(),
+            companies,
+        ),
+        remove_payment_account: RemovePaymentAccountUseCase::new(payment_accounts, partners),
     };
 
     Router::new()
@@ -159,6 +193,16 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
                 .delete(partner::remove),
         )
         .route("/partners/{id}/purge", post(partner::purge))
+        .route(
+            "/partners/{id}/payment-accounts",
+            post(payment_account::register).get(payment_account::list),
+        )
+        .route(
+            "/partners/{id}/payment-accounts/{account_id}",
+            get(payment_account::get)
+                .patch(payment_account::update)
+                .delete(payment_account::remove),
+        )
         .with_state(Arc::new(usecases))
 }
 
@@ -192,6 +236,11 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         partner::update,
         partner::remove,
         partner::purge,
+        payment_account::register,
+        payment_account::list,
+        payment_account::get,
+        payment_account::update,
+        payment_account::remove,
     ),
     components(schemas(
         shared_kernel::value_objects::Channel,
@@ -232,6 +281,20 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         partner::PartnerData,
         partner::PartnerBody,
         partner::PartnerListBody,
+        payment_account::PartnerPaymentMethod,
+        payment_account::PartnerPixKeyType,
+        payment_account::PartnerBankAccountKind,
+        payment_account::PartnerPixInput,
+        payment_account::PartnerBankAccountInput,
+        payment_account::PaymentAccountHolderInput,
+        payment_account::RegisterPaymentAccountBody,
+        payment_account::UpdatePaymentAccountBody,
+        payment_account::PartnerPixData,
+        payment_account::PartnerBankAccountData,
+        payment_account::PaymentAccountHolderData,
+        payment_account::PaymentAccountData,
+        payment_account::PaymentAccountBody,
+        payment_account::PaymentAccountListBody,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "party", description = "Users, companies, members, and partners"))
@@ -240,7 +303,7 @@ pub struct ApiDoc;
 
 const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
 
-const COMPANY_PATHS: [&str; 9] = [
+const COMPANY_PATHS: [&str; 11] = [
     "/company",
     "/company/purge",
     "/company/purge/cancel",
@@ -250,6 +313,8 @@ const COMPANY_PATHS: [&str; 9] = [
     "/partners",
     "/partners/{id}",
     "/partners/{id}/purge",
+    "/partners/{id}/payment-accounts",
+    "/partners/{id}/payment-accounts/{account_id}",
 ];
 
 struct ActiveCompanyHeader;
@@ -604,13 +669,11 @@ mod tests {
     }
 
     async fn outbox_payloads(pool: &PgPool, event_type: &str) -> Vec<Value> {
-        sqlx::query_scalar(
-            "SELECT payload FROM outbox.events WHERE event_type = $1 ORDER BY created_at, id",
-        )
-        .bind(event_type)
-        .fetch_all(pool)
-        .await
-        .unwrap()
+        sqlx::query_scalar("SELECT payload FROM outbox.events WHERE event_type = $1 ORDER BY id")
+            .bind(event_type)
+            .fetch_all(pool)
+            .await
+            .unwrap()
     }
 
     async fn member_count(pool: &PgPool, company_id: Uuid) -> i64 {
@@ -2011,7 +2074,9 @@ mod tests {
 
     async fn status_without_credentials(method: &Method, path: &str) -> StatusCode {
         let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
-        let uri = path.replace("{id}", &Uuid::now_v7().to_string());
+        let uri = path
+            .replace("{id}", &Uuid::now_v7().to_string())
+            .replace("{account_id}", &Uuid::now_v7().to_string());
         let mut request = Request::builder()
             .method(method.clone())
             .uri(uri)
@@ -2033,7 +2098,7 @@ mod tests {
     async fn every_documented_operation_is_routed() {
         let operations = documented_operations();
 
-        assert_eq!(operations.len(), 27);
+        assert_eq!(operations.len(), 32);
         for (method, path) in operations {
             let status = status_without_credentials(&method, &path).await;
             assert!(
@@ -3087,6 +3152,956 @@ mod tests {
             )
             .await;
             assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{method} {path}");
+        }
+    }
+
+    async fn joao(pool: &PgPool, owner: &User, company: &Company) -> String {
+        let (_, created) = send(
+            pool,
+            As::Owner(owner.id(), company.id()),
+            Method::POST,
+            "/partners",
+            Some(partner_request("529.982.247-25")),
+        )
+        .await;
+        created["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    fn pix_account(key_type: &str, key: &str) -> Value {
+        json!({ "method": "pix", "pix": { "key_type": key_type, "key": key } })
+    }
+
+    fn bank_account() -> Value {
+        json!({
+            "method": "bank_account",
+            "bank_account": { "bank_code": "001", "branch": "1234-5", "number": "12345-6", "kind": "checking" }
+        })
+    }
+
+    async fn audits_of(pool: &PgPool, prefix: &str) -> Vec<Value> {
+        outbox_payloads(pool, "ActionPerformed")
+            .await
+            .into_iter()
+            .map(|row| row["payload"].clone())
+            .filter(|payload| {
+                payload["action"]
+                    .as_str()
+                    .is_some_and(|action| action.starts_with(prefix))
+            })
+            .collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac1_ac2_accounts_are_registered_made_primary_and_listed_primary_first(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let partner_id = joao(&pool, &owner, &company).await;
+        let who = || As::Owner(owner.id(), company.id());
+        let accounts = format!("/partners/{partner_id}/payment-accounts");
+
+        let (created, pix) = send(
+            &pool,
+            who(),
+            Method::POST,
+            &accounts,
+            Some(pix_account("document", "529.982.247-25")),
+        )
+        .await;
+        let (_, bank) = send(&pool, who(), Method::POST, &accounts, Some(bank_account())).await;
+        let bank_id = bank["data"]["id"].as_str().unwrap().to_string();
+        let (refused, refused_body) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &format!("{accounts}/{bank_id}"),
+            Some(json!({ "primary": false })),
+        )
+        .await;
+        let (made, made_body) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &format!("{accounts}/{bank_id}"),
+            Some(json!({ "primary": true })),
+        )
+        .await;
+        let (_, list) = send(&pool, who(), Method::GET, &accounts, None).await;
+        let (_, read) = send(
+            &pool,
+            who(),
+            Method::GET,
+            &format!("{accounts}/{bank_id}"),
+            None,
+        )
+        .await;
+
+        assert_eq!(created, StatusCode::CREATED);
+        assert_eq!(
+            pix["data"]["pix"],
+            json!({ "key_type": "document", "key": "52998224725" })
+        );
+        assert_eq!(pix["data"]["primary"], true);
+        assert!(pix["data"]["bank_account"].is_null());
+        assert!(pix["data"]["holder"].is_null());
+        assert_eq!(bank["data"]["primary"], false);
+        assert_eq!(
+            bank["data"]["bank_account"],
+            json!({ "bank_code": "001", "branch": "1234-5", "number": "12345-6", "kind": "checking" })
+        );
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused_body["error"]["code"], "invalid");
+        assert_eq!(refused_body["error"]["field"], "primary");
+        assert_eq!(
+            refused_body["error"]["message"],
+            "Escolha outra conta como principal."
+        );
+        assert_eq!(made, StatusCode::OK);
+        assert_eq!(made_body["data"]["primary"], true);
+        assert_eq!(list["meta"]["total"], 2);
+        assert_eq!(list["data"][0]["id"], json!(bank_id));
+        assert_eq!(list["data"][1]["id"], pix["data"]["id"]);
+        assert_eq!(list["data"][1]["primary"], false);
+        assert_eq!(read["data"]["method"], "bank_account");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac3_ac4_ac6_invalid_accounts_answer_422_on_their_field(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let partner_id = joao(&pool, &owner, &company).await;
+        let accounts = format!("/partners/{partner_id}/payment-accounts");
+        let mut no_kind = bank_account();
+        no_kind["bank_account"]
+            .as_object_mut()
+            .unwrap()
+            .remove("kind");
+        let mut no_number = bank_account();
+        no_number["bank_account"]["number"] = json!("");
+
+        for (body, field, message) in [
+            (
+                pix_account("random", "not-a-uuid"),
+                "pix_key",
+                Some("A chave PIX não é válida para o tipo escolhido."),
+            ),
+            (pix_account("phone", "123"), "pix_key", None),
+            (no_kind, "account_kind", None),
+            (no_number, "number", None),
+            (
+                json!({ "method": "cash", "holder": { "name": "Maria" } }),
+                "holder",
+                Some("Informe o nome e o CPF ou CNPJ do titular."),
+            ),
+            (
+                json!({ "method": "cash", "holder": { "name": "Maria", "document": "111.444.777-36" } }),
+                "holder",
+                None,
+            ),
+            (
+                json!({ "method": "boleto", "notes": "a\u{0}b" }),
+                "notes",
+                None,
+            ),
+        ] {
+            let (status, response) = send(
+                &pool,
+                As::Owner(owner.id(), company.id()),
+                Method::POST,
+                &accounts,
+                Some(body),
+            )
+            .await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{field}");
+            assert_eq!(response["error"]["field"], field);
+            if let Some(message) = message {
+                assert_eq!(response["error"]["message"], message);
+            }
+        }
+        let (_, list) = send(
+            &pool,
+            As::Owner(owner.id(), company.id()),
+            Method::GET,
+            &accounts,
+            None,
+        )
+        .await;
+        assert_eq!(list["meta"]["total"], 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac3_keys_are_kept_normalized_by_their_type(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let partner_id = joao(&pool, &owner, &company).await;
+        let accounts = format!("/partners/{partner_id}/payment-accounts");
+        let mut keys = Vec::new();
+
+        for (key_type, key) in [
+            ("phone", "(14) 99999-1111"),
+            ("email", "Joao@Example.com"),
+            ("random", "7D9F0C3A-1B2C-4D5E-8F90-A1B2C3D4E5F6"),
+        ] {
+            let (_, created) = send(
+                &pool,
+                As::Owner(owner.id(), company.id()),
+                Method::POST,
+                &accounts,
+                Some(pix_account(key_type, key)),
+            )
+            .await;
+            keys.push(created["data"]["pix"]["key"].clone());
+        }
+
+        assert_eq!(
+            keys,
+            [
+                json!("+5514999991111"),
+                json!("joao@example.com"),
+                json!("7d9f0c3a-1b2c-4d5e-8f90-a1b2c3d4e5f6")
+            ]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac5_a_repeated_account_answers_409_payment_account_exists(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let partner_id = joao(&pool, &owner, &company).await;
+        let accounts = format!("/partners/{partner_id}/payment-accounts");
+        let who = || As::Owner(owner.id(), company.id());
+        let holder = json!({
+            "method": "check",
+            "holder": { "name": "Maria", "document": "111.444.777-35" },
+            "notes": "nominal à esposa"
+        });
+        let (created, check) =
+            send(&pool, who(), Method::POST, &accounts, Some(holder.clone())).await;
+        send(&pool, who(), Method::POST, &accounts, Some(bank_account())).await;
+        send(
+            &pool,
+            who(),
+            Method::POST,
+            &accounts,
+            Some(pix_account("email", "joao@example.com")),
+        )
+        .await;
+
+        for body in [
+            json!({ "method": "check" }),
+            bank_account(),
+            pix_account("email", "JOAO@example.com"),
+        ] {
+            let (status, response) = send(&pool, who(), Method::POST, &accounts, Some(body)).await;
+            assert_eq!(status, StatusCode::CONFLICT);
+            assert_eq!(response["error"]["code"], "payment_account_exists");
+            assert_eq!(
+                response["error"]["message"],
+                "Esta conta já está cadastrada para este parceiro."
+            );
+        }
+        assert_eq!(created, StatusCode::CREATED);
+        assert!(check["data"]["pix"].is_null());
+        assert!(check["data"]["bank_account"].is_null());
+        assert_eq!(
+            check["data"]["holder"],
+            json!({ "name": "Maria", "document": "11144477735" })
+        );
+        assert_eq!(check["data"]["notes"], "nominal à esposa");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac7_the_primary_is_removed_only_when_it_is_the_last_account(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let partner_id = joao(&pool, &owner, &company).await;
+        let accounts = format!("/partners/{partner_id}/payment-accounts");
+        let who = || As::Owner(owner.id(), company.id());
+        let (_, primary) = send(
+            &pool,
+            who(),
+            Method::POST,
+            &accounts,
+            Some(json!({ "method": "cash" })),
+        )
+        .await;
+        let (_, other) = send(
+            &pool,
+            who(),
+            Method::POST,
+            &accounts,
+            Some(json!({ "method": "boleto" })),
+        )
+        .await;
+        let primary = format!("{accounts}/{}", primary["data"]["id"].as_str().unwrap());
+        let other = format!("{accounts}/{}", other["data"]["id"].as_str().unwrap());
+
+        let (refused, refused_body) = send(&pool, who(), Method::DELETE, &primary, None).await;
+        let (removed_other, removed_body) = send(&pool, who(), Method::DELETE, &other, None).await;
+        let (removed_primary, _) = send(&pool, who(), Method::DELETE, &primary, None).await;
+        let (gone, _) = send(&pool, who(), Method::GET, &primary, None).await;
+        let (_, list) = send(&pool, who(), Method::GET, &accounts, None).await;
+
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused_body["error"]["code"], "primary_payment_account");
+        assert_eq!(
+            refused_body["error"]["message"],
+            "Esta é a conta principal. Escolha outra conta principal antes de removê-la."
+        );
+        assert_eq!(removed_other, StatusCode::OK);
+        assert!(!removed_body["data"]["deleted_at"].is_null());
+        assert_eq!(removed_primary, StatusCode::OK);
+        assert_eq!(gone, StatusCode::NOT_FOUND);
+        assert_eq!(list["meta"]["total"], 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac8_a_patch_never_changes_the_method(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let partner_id = joao(&pool, &owner, &company).await;
+        let accounts = format!("/partners/{partner_id}/payment-accounts");
+        let who = || As::Owner(owner.id(), company.id());
+        let (_, pix) = send(
+            &pool,
+            who(),
+            Method::POST,
+            &accounts,
+            Some(pix_account("document", "52998224725")),
+        )
+        .await;
+        let account = format!("{accounts}/{}", pix["data"]["id"].as_str().unwrap());
+
+        for body in [
+            json!({ "method": "bank_account" }),
+            json!({ "bank_account": { "number": "12345-6" } }),
+        ] {
+            let (status, response) = send(&pool, who(), Method::PATCH, &account, Some(body)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(response["error"]["field"], "method");
+            assert_eq!(
+                response["error"]["message"],
+                "A forma de pagamento não muda. Cadastre outra conta."
+            );
+        }
+        let (unknown, _) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &account,
+            Some(json!({ "kind": "x" })),
+        )
+        .await;
+        let (changed, changed_body) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &account,
+            Some(json!({ "pix": { "key": "111.444.777-35" }, "notes": "chave nova" })),
+        )
+        .await;
+        let (cleared, cleared_body) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &account,
+            Some(json!({ "notes": null })),
+        )
+        .await;
+
+        assert_eq!(unknown, StatusCode::BAD_REQUEST);
+        assert_eq!(changed, StatusCode::OK);
+        assert_eq!(changed_body["data"]["pix"]["key"], "11144477735");
+        assert_eq!(changed_body["data"]["notes"], "chave nova");
+        assert_eq!(cleared, StatusCode::OK);
+        assert!(cleared_body["data"]["notes"].is_null());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac9_each_action_needs_its_own_payment_account_permission(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let partner_id = joao(&pool, &owner, &company).await;
+        let accounts = format!("/partners/{partner_id}/payment-accounts");
+        let (_, created) = send(
+            &pool,
+            As::Owner(owner.id(), company.id()),
+            Method::POST,
+            &accounts,
+            Some(json!({ "method": "cash" })),
+        )
+        .await;
+        let account = format!("{accounts}/{}", created["data"]["id"].as_str().unwrap());
+        let partner_permissions = || {
+            As::Member(
+                Uuid::now_v7(),
+                company.id(),
+                &[
+                    "partner:read",
+                    "partner:create",
+                    "partner:update",
+                    "partner:delete",
+                ],
+            )
+        };
+
+        for (method, uri, body) in [
+            (
+                Method::POST,
+                accounts.clone(),
+                Some(json!({ "method": "boleto" })),
+            ),
+            (Method::GET, accounts.clone(), None),
+            (Method::GET, account.clone(), None),
+            (
+                Method::PATCH,
+                account.clone(),
+                Some(json!({ "notes": "x" })),
+            ),
+            (Method::DELETE, account.clone(), None),
+        ] {
+            let (status, response) =
+                send(&pool, partner_permissions(), method.clone(), &uri, body).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
+            assert_eq!(response["error"]["code"], "forbidden");
+        }
+        let (read, _) = send(
+            &pool,
+            As::Member(
+                Uuid::now_v7(),
+                company.id(),
+                &["partner_payment_account:read"],
+            ),
+            Method::GET,
+            &accounts,
+            None,
+        )
+        .await;
+        let (key, _) = send(
+            &pool,
+            As::Key(
+                Uuid::now_v7(),
+                company.id(),
+                &["partner_payment_account:create"],
+            ),
+            Method::POST,
+            &accounts,
+            Some(json!({ "method": "boleto" })),
+        )
+        .await;
+        assert_eq!(read, StatusCode::OK);
+        assert_eq!(key, StatusCode::CREATED);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac10_ac11_changes_are_told_to_the_owners_and_audited_with_personal_fields(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        let partner_id = joao(&pool, &owner, &company).await;
+        let accounts = format!("/partners/{partner_id}/payment-accounts");
+        let clerk = || {
+            As::Member(
+                ana.id(),
+                company.id(),
+                &[
+                    "partner_payment_account:create",
+                    "partner_payment_account:update",
+                    "partner_payment_account:delete",
+                ],
+            )
+        };
+        let (_, pix) = send(
+            &pool,
+            clerk(),
+            Method::POST,
+            &accounts,
+            Some(pix_account("document", "52998224725")),
+        )
+        .await;
+        let mut bank = bank_account();
+        bank["holder"] = json!({ "name": "Maria", "document": "11144477735" });
+        bank["notes"] = json!("conta da esposa");
+        let (_, created) = send(&pool, clerk(), Method::POST, &accounts, Some(bank)).await;
+        let bank_id = created["data"]["id"].as_str().unwrap().to_string();
+        send(
+            &pool,
+            clerk(),
+            Method::PATCH,
+            &format!("{accounts}/{bank_id}"),
+            Some(json!({ "primary": true })),
+        )
+        .await;
+        send(
+            &pool,
+            clerk(),
+            Method::PATCH,
+            &format!("{accounts}/{bank_id}"),
+            Some(json!({ "primary": true })),
+        )
+        .await;
+        let pix_id = pix["data"]["id"].as_str().unwrap();
+        send(
+            &pool,
+            clerk(),
+            Method::DELETE,
+            &format!("{accounts}/{pix_id}"),
+            None,
+        )
+        .await;
+
+        let events = outbox_payloads(&pool, "PartnerPaymentAccountChanged").await;
+        let mut payloads: Vec<String> = events
+            .iter()
+            .map(|row| row["payload"].to_string())
+            .collect();
+        payloads.sort();
+        let told = |account_id: &str, method: &str, change: &str, primary: bool| {
+            json!({
+                "company_id": company.id(),
+                "company_name": "Cerealista Boa Safra",
+                "partner_id": partner_id,
+                "partner_name": "João da Silva",
+                "account_id": account_id,
+                "method": method,
+                "change": change,
+                "primary": primary,
+                "changed_by": ana.id(),
+            })
+        };
+        let mut expected: Vec<String> = [
+            told(pix_id, "pix", "added", true),
+            told(&bank_id, "bank_account", "added", false),
+            told(&bank_id, "bank_account", "updated", true),
+        ]
+        .iter()
+        .map(Value::to_string)
+        .collect();
+        expected.sort();
+        assert_eq!(payloads, expected);
+        assert!(!events.iter().any(|row| row.to_string().contains("12345-6")));
+
+        let audits = audits_of(&pool, "party.partner_payment_account.").await;
+        let mut actions: Vec<(String, String)> = audits
+            .iter()
+            .map(|audit| {
+                (
+                    audit["action"].as_str().unwrap().to_string(),
+                    audit["entity_id"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        actions.sort();
+        let mut expected_actions: Vec<(String, String)> = [
+            ("register", pix_id),
+            ("register", bank_id.as_str()),
+            ("update", bank_id.as_str()),
+            ("update", pix_id),
+            ("remove", pix_id),
+        ]
+        .iter()
+        .map(|(action, id)| {
+            (
+                format!("party.partner_payment_account.{action}"),
+                id.to_string(),
+            )
+        })
+        .collect();
+        expected_actions.sort();
+        assert_eq!(actions, expected_actions);
+        for audit in &audits {
+            assert_eq!(audit["entity"], "partner_payment_account");
+            assert_eq!(audit["subject_ids"], json!([partner_id]));
+            assert_eq!(
+                audit["personal_fields"],
+                json!([
+                    "/pix_key",
+                    "/bank_code",
+                    "/branch",
+                    "/number",
+                    "/holder/name",
+                    "/holder/document",
+                    "/notes"
+                ])
+            );
+        }
+        let bank_register = audits
+            .iter()
+            .find(|audit| {
+                audit["action"] == "party.partner_payment_account.register"
+                    && audit["entity_id"] == json!(bank_id)
+            })
+            .unwrap();
+        assert_eq!(bank_register["after"]["holder"]["document"], "11144477735");
+        assert_eq!(bank_register["after"]["notes"], "conta da esposa");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac12_purging_the_partner_deletes_his_accounts_and_removing_him_keeps_them(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let partner_id = joao(&pool, &owner, &company).await;
+        let who = || As::Owner(owner.id(), company.id());
+        let accounts = format!("/partners/{partner_id}/payment-accounts");
+        send(
+            &pool,
+            who(),
+            Method::POST,
+            &accounts,
+            Some(json!({ "method": "cash" })),
+        )
+        .await;
+        send(&pool, who(), Method::POST, &accounts, Some(bank_account())).await;
+        let rows = || async {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM party.partner_payment_accounts")
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        };
+
+        send(
+            &pool,
+            who(),
+            Method::DELETE,
+            &format!("/partners/{partner_id}"),
+            None,
+        )
+        .await;
+        let kept = rows().await;
+        let (hidden, _) = send(&pool, who(), Method::GET, &accounts, None).await;
+        let (purged, _) = send(
+            &pool,
+            who(),
+            Method::POST,
+            &format!("/partners/{partner_id}/purge"),
+            None,
+        )
+        .await;
+
+        assert_eq!(kept, 2);
+        assert_eq!(hidden, StatusCode::NOT_FOUND);
+        assert_eq!(purged, StatusCode::OK);
+        assert_eq!(rows().await, 0);
+        assert_eq!(
+            outbox_payloads(&pool, "PartnerPurged").await[0]["payload"]["partner_id"],
+            json!(partner_id)
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_account_of_another_partner_or_company_is_a_404(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        let partner_id = joao(&pool, &owner, &company).await;
+        let who = || As::Owner(owner.id(), company.id());
+        let (_, maria) = send(
+            &pool,
+            who(),
+            Method::POST,
+            "/partners",
+            Some(partner_request("111.444.777-35")),
+        )
+        .await;
+        let maria_id = maria["data"]["id"].as_str().unwrap();
+        let (_, created) = send(
+            &pool,
+            who(),
+            Method::POST,
+            &format!("/partners/{partner_id}/payment-accounts"),
+            Some(json!({ "method": "cash" })),
+        )
+        .await;
+        let account_id = created["data"]["id"].as_str().unwrap();
+        let other = Company::new(
+            "Fazenda",
+            shared_kernel::value_objects::Document::new("11444777000161").unwrap(),
+            shared_kernel::value_objects::CompanyKind::Farm,
+            ana.id(),
+        )
+        .unwrap();
+        PgCompanyRepository::new(pool.clone())
+            .register(
+                &other,
+                &ActionPerformed::new(&anonymous(), "test", "company", other.id()),
+            )
+            .await
+            .unwrap();
+
+        for (user_id, company_id, uri) in [
+            (
+                owner.id(),
+                company.id(),
+                format!("/partners/{maria_id}/payment-accounts/{account_id}"),
+            ),
+            (
+                ana.id(),
+                other.id(),
+                format!("/partners/{partner_id}/payment-accounts/{account_id}"),
+            ),
+        ] {
+            for method in [Method::GET, Method::PATCH, Method::DELETE] {
+                let (status, _) = send(
+                    &pool,
+                    As::Owner(user_id, company_id),
+                    method.clone(),
+                    &uri,
+                    Some(json!({ "notes": "x" })),
+                )
+                .await;
+                assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
+            }
+        }
+        let (listed, _) = send(
+            &pool,
+            As::Owner(ana.id(), other.id()),
+            Method::GET,
+            &format!("/partners/{partner_id}/payment-accounts"),
+            None,
+        )
+        .await;
+        assert_eq!(listed, StatusCode::NOT_FOUND);
+    }
+
+    fn string_leaves(value: &Value, found: &mut Vec<String>) {
+        match value {
+            Value::String(text) => found.push(text.clone()),
+            Value::Array(items) => items.iter().for_each(|item| string_leaves(item, found)),
+            Value::Object(map) => map.values().for_each(|item| string_leaves(item, found)),
+            _ => {}
+        }
+    }
+
+    fn anonymize_like_the_audit(record: &Value) -> Vec<Value> {
+        let paths: Vec<&str> = record["personal_fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|path| path.as_str().unwrap())
+            .collect();
+        ["before", "after"]
+            .iter()
+            .map(|key| {
+                let mut state = record[*key].clone();
+                for path in &paths {
+                    if let Some(value) = state.pointer_mut(path).filter(|value| !value.is_null()) {
+                        *value = json!("[anonymized]");
+                    }
+                }
+                state
+            })
+            .collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac11_ac12_purging_the_partner_leaves_no_account_data_in_the_audit_records(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let partner_id = joao(&pool, &owner, &company).await;
+        let accounts = format!("/partners/{partner_id}/payment-accounts");
+        let who = || As::Owner(owner.id(), company.id());
+        let mut pix = pix_account("email", "Pix.Secreto@Example.com");
+        pix["holder"] = json!({ "name": "Maria da Silva", "document": "111.444.777-35" });
+        pix["notes"] = json!("pix da esposa");
+        let bank = json!({
+            "method": "bank_account",
+            "bank_account": {
+                "bank_code": "341", "branch": "7788-9", "number": "55443-2", "kind": "savings"
+            },
+            "holder": { "name": "Carlos Souza", "document": "11.222.333/0001-81" },
+            "notes": "conta da empresa"
+        });
+        let (_, pix_created) = send(&pool, who(), Method::POST, &accounts, Some(pix)).await;
+        let (_, bank_created) = send(&pool, who(), Method::POST, &accounts, Some(bank)).await;
+        let pix_uri = format!("{accounts}/{}", pix_created["data"]["id"].as_str().unwrap());
+        let bank_uri = format!(
+            "{accounts}/{}",
+            bank_created["data"]["id"].as_str().unwrap()
+        );
+        send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &bank_uri,
+            Some(json!({ "primary": true })),
+        )
+        .await;
+        send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &pix_uri,
+            Some(json!({ "notes": "observação nova do pix" })),
+        )
+        .await;
+        let (removed, _) = send(&pool, who(), Method::DELETE, &pix_uri, None).await;
+        send(
+            &pool,
+            who(),
+            Method::DELETE,
+            &format!("/partners/{partner_id}"),
+            None,
+        )
+        .await;
+        let (purged, _) = send(
+            &pool,
+            who(),
+            Method::POST,
+            &format!("/partners/{partner_id}/purge"),
+            None,
+        )
+        .await;
+        assert_eq!(removed, StatusCode::OK);
+        assert_eq!(purged, StatusCode::OK);
+
+        let records = audits_of(&pool, "party.partner_payment_account.").await;
+        let sensitive = [
+            "pix.secreto@example.com",
+            "pix da esposa",
+            "Maria da Silva",
+            "11144477735",
+            "341",
+            "7788-9",
+            "55443-2",
+            "Carlos Souza",
+            "11222333000181",
+            "conta da empresa",
+            "observação nova do pix",
+        ];
+        let mut before_anonymizing = Vec::new();
+        for record in &records {
+            string_leaves(&record["before"], &mut before_anonymizing);
+            string_leaves(&record["after"], &mut before_anonymizing);
+        }
+        for value in sensitive {
+            assert!(
+                before_anonymizing.iter().any(|leaf| leaf == value),
+                "{value} was never audited"
+            );
+        }
+
+        assert_eq!(records.len(), 6);
+        let mut resolved = BTreeSet::new();
+        for record in &records {
+            assert_eq!(record["subject_ids"], json!([partner_id]));
+            for state in anonymize_like_the_audit(record) {
+                let mut leaves = Vec::new();
+                string_leaves(&state, &mut leaves);
+                for leaf in &leaves {
+                    assert!(!sensitive.contains(&leaf.as_str()), "{leaf} survived");
+                }
+                let text = state.to_string();
+                for value in sensitive.iter().filter(|value| value.len() > 3) {
+                    assert!(!text.contains(value), "{value} survived inside {text}");
+                }
+            }
+            for path in record["personal_fields"].as_array().unwrap() {
+                let path = path.as_str().unwrap();
+                for key in ["before", "after"] {
+                    if record[key]
+                        .pointer(path)
+                        .is_some_and(|value| !value.is_null())
+                    {
+                        resolved.insert(path.to_string());
+                    }
+                }
+            }
+        }
+        assert_eq!(resolved.len(), 7, "{resolved:?}");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_broker_is_registered_listed_by_type_and_can_have_payment_accounts(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let who = || As::Owner(owner.id(), company.id());
+        let mut request = partner_request("111.444.777-35");
+        request["types"] = json!(["broker"]);
+        let (created, broker) = send(&pool, who(), Method::POST, "/partners", Some(request)).await;
+        send(
+            &pool,
+            who(),
+            Method::POST,
+            "/partners",
+            Some(partner_request("529.982.247-25")),
+        )
+        .await;
+        let broker_id = broker["data"]["id"].as_str().unwrap();
+
+        let (listed, brokers) =
+            send(&pool, who(), Method::GET, "/partners?type=broker", None).await;
+        let (account, account_body) = send(
+            &pool,
+            who(),
+            Method::POST,
+            &format!("/partners/{broker_id}/payment-accounts"),
+            Some(pix_account("document", "111.444.777-35")),
+        )
+        .await;
+
+        assert_eq!(created, StatusCode::CREATED);
+        assert_eq!(broker["data"]["types"], json!(["broker"]));
+        assert_eq!(listed, StatusCode::OK);
+        assert_eq!(brokers["meta"]["total"], 1);
+        assert_eq!(brokers["data"][0]["id"], json!(broker_id));
+        assert_eq!(account, StatusCode::CREATED);
+        assert_eq!(account_body["data"]["primary"], true);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn another_methods_object_and_a_page_size_out_of_bounds_are_422(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let partner_id = joao(&pool, &owner, &company).await;
+        let accounts = format!("/partners/{partner_id}/payment-accounts");
+        let who = || As::Owner(owner.id(), company.id());
+        let mut cash_with_pix = json!({ "method": "cash" });
+        cash_with_pix["pix"] = json!({ "key_type": "email", "key": "a@b.com" });
+        let mut pix_with_bank = pix_account("email", "a@b.com");
+        pix_with_bank["bank_account"] = bank_account()["bank_account"].clone();
+        let mut boleto_with_bank = json!({ "method": "boleto" });
+        boleto_with_bank["bank_account"] = bank_account()["bank_account"].clone();
+
+        for body in [cash_with_pix, pix_with_bank, boleto_with_bank] {
+            let (status, response) = send(&pool, who(), Method::POST, &accounts, Some(body)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(response["error"]["field"], "method");
+            assert_eq!(
+                response["error"]["message"],
+                "Envie só os dados da forma de pagamento escolhida."
+            );
+        }
+        for query in ["per_page=0", "per_page=101", "page=0"] {
+            let (status, response) = send(
+                &pool,
+                who(),
+                Method::GET,
+                &format!("{accounts}?{query}"),
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+            assert_eq!(response["error"]["code"], "invalid");
+        }
+        let (_, list) = send(&pool, who(), Method::GET, &accounts, None).await;
+        assert_eq!(list["meta"]["total"], 0);
+    }
+
+    #[test]
+    fn the_payment_account_data_always_carries_its_nullable_fields() {
+        let spec = party_spec();
+        let schema = &spec["components"]["schemas"]["PaymentAccountData"];
+        let required = schema["required"].as_array().unwrap();
+
+        for field in ["pix", "bank_account", "holder", "notes", "deleted_at"] {
+            assert!(required.contains(&json!(field)), "{field} is not required");
+            assert!(
+                schema["properties"][field].to_string().contains("\"null\""),
+                "{field} is not nullable"
+            );
         }
     }
 }

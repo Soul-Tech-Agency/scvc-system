@@ -3,6 +3,7 @@ pub mod company;
 pub(crate) mod fixtures;
 pub mod member;
 pub mod partner;
+pub mod payment_account;
 pub mod user;
 
 use shared_kernel::{Caller, CallerKind, UseCaseError};

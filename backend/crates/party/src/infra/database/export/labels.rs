@@ -3,11 +3,18 @@ use std::collections::BTreeMap;
 use shared_kernel::value_objects::{CompanyKind, PartnerType};
 
 use crate::enterprise::value_objects::member::role::Role;
+use crate::enterprise::value_objects::payment_account::bank_account::BankAccountKind;
+use crate::enterprise::value_objects::payment_account::method::PaymentMethod;
+use crate::enterprise::value_objects::payment_account::pix_key::PixKeyType;
 
-const RESOURCES: [(&str, &str); 35] = [
+const RESOURCES: [(&str, &str); 36] = [
     ("company", "Dados da companhia"),
     ("member", "Membros"),
     ("partner", "Parceiros"),
+    (
+        "partner_payment_account",
+        "Contas para pagamento dos parceiros",
+    ),
     ("integration_key", "Chaves de integração"),
     ("product", "Produtos"),
     ("harvest", "Safras"),
@@ -66,6 +73,40 @@ pub fn partner_type(partner_type: PartnerType) -> &'static str {
         PartnerType::GrainMerchant => "Cerealista",
         PartnerType::Driver => "Motorista",
         PartnerType::Broker => "Corretor",
+    }
+}
+
+pub fn payment_method(method: PaymentMethod) -> &'static str {
+    match method {
+        PaymentMethod::Pix => "PIX",
+        PaymentMethod::BankAccount => "Conta bancária (TED)",
+        PaymentMethod::Boleto => "Boleto",
+        PaymentMethod::Check => "Cheque",
+        PaymentMethod::Cash => "Dinheiro",
+    }
+}
+
+pub fn pix_key_type(key_type: PixKeyType) -> &'static str {
+    match key_type {
+        PixKeyType::Document => "CPF ou CNPJ",
+        PixKeyType::Phone => "Celular",
+        PixKeyType::Email => "E-mail",
+        PixKeyType::Random => "Aleatória",
+    }
+}
+
+pub fn pix_key(key_type: PixKeyType, value: &str) -> String {
+    match key_type {
+        PixKeyType::Document => document(value),
+        PixKeyType::Phone => phone(value),
+        PixKeyType::Email | PixKeyType::Random => value.to_string(),
+    }
+}
+
+pub fn account_kind(kind: BankAccountKind) -> &'static str {
+    match kind {
+        BankAccountKind::Checking => "Corrente",
+        BankAccountKind::Savings => "Poupança",
     }
 }
 
@@ -252,6 +293,76 @@ mod tests {
     #[test]
     fn the_cep_is_written_with_its_dash() {
         assert_eq!(zip("01310100"), "01310-100");
+    }
+
+    #[test]
+    fn the_payment_account_permissions_have_their_own_label() {
+        assert_eq!(
+            permissions(
+                Role::Restricted,
+                &codes(&[
+                    "partner_payment_account:create",
+                    "partner_payment_account:read",
+                    "partner:read",
+                ]),
+            ),
+            "Parceiros: Ver; Contas para pagamento dos parceiros: Ver, Criar"
+        );
+    }
+
+    #[test]
+    fn the_payment_account_words_users_read() {
+        assert_eq!(
+            [
+                PaymentMethod::Pix,
+                PaymentMethod::BankAccount,
+                PaymentMethod::Boleto,
+                PaymentMethod::Check,
+                PaymentMethod::Cash,
+            ]
+            .map(payment_method),
+            [
+                "PIX",
+                "Conta bancária (TED)",
+                "Boleto",
+                "Cheque",
+                "Dinheiro"
+            ]
+        );
+        assert_eq!(
+            [
+                PixKeyType::Document,
+                PixKeyType::Phone,
+                PixKeyType::Email,
+                PixKeyType::Random,
+            ]
+            .map(pix_key_type),
+            ["CPF ou CNPJ", "Celular", "E-mail", "Aleatória"]
+        );
+        assert_eq!(
+            [BankAccountKind::Checking, BankAccountKind::Savings].map(account_kind),
+            ["Corrente", "Poupança"]
+        );
+    }
+
+    #[test]
+    fn a_pix_key_is_written_as_the_screens_show_it() {
+        assert_eq!(
+            pix_key(PixKeyType::Document, "52998224725"),
+            "529.982.247-25"
+        );
+        assert_eq!(
+            pix_key(PixKeyType::Phone, "+5514999991111"),
+            "(14) 99999-1111"
+        );
+        assert_eq!(
+            pix_key(PixKeyType::Email, "joao@example.com"),
+            "joao@example.com"
+        );
+        assert_eq!(
+            pix_key(PixKeyType::Random, "7d9f0c3a-1b2c-4d5e-8f90-a1b2c3d4e5f6"),
+            "7d9f0c3a-1b2c-4d5e-8f90-a1b2c3d4e5f6"
+        );
     }
 
     #[test]

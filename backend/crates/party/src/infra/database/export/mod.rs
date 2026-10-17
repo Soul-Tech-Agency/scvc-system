@@ -8,11 +8,13 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
+use super::payment_account_repository::AccountRow;
 use crate::enterprise::value_objects::member::role::Role;
 
 const COMPANY: &str = "companhia/companhia.csv";
 const MEMBERS: &str = "companhia/membros.csv";
 const PARTNERS: &str = "companhia/parceiros.csv";
+const PAYMENT_ACCOUNTS: &str = "companhia/contas_de_pagamento_dos_parceiros.csv";
 
 pub async fn export_company(
     pool: &PgPool,
@@ -26,6 +28,7 @@ pub async fn export_company(
         company(&mut tx, company_id).await?,
         members(&mut tx, company_id).await?,
         partners(&mut tx, company_id).await?,
+        payment_accounts(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -222,6 +225,72 @@ async fn partners(
     csv.finish(PARTNERS).map_err(corrupt)
 }
 
+async fn payment_accounts(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<AccountRow> = sqlx::query_as(
+        "SELECT id, company_id, partner_id, method, pix_key_type, pix_key, bank_code, branch,
+                number, account_kind, holder_name, holder_document, notes, is_primary,
+                created_at, deleted_at
+         FROM party.partner_payment_accounts
+         WHERE company_id = $1
+         ORDER BY created_at, id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do parceiro",
+        "Forma de pagamento",
+        "Tipo da chave PIX",
+        "Chave PIX",
+        "Código do banco",
+        "Agência",
+        "Número da conta",
+        "Tipo de conta",
+        "Nome do titular",
+        "CPF ou CNPJ do titular",
+        "Observações",
+        "Principal",
+        "Criada em",
+        "Removida em",
+    ]);
+    for row in rows {
+        let account = row.into_account()?;
+        let pix = account.details().pix_key();
+        let bank = account.details().bank_account();
+        let text = |value: Option<String>| value.map(CsvField::text).unwrap_or_default();
+        csv.row([
+            CsvField::uuid(account.id()),
+            CsvField::uuid(account.partner_id()),
+            CsvField::text(labels::payment_method(account.method())),
+            text(pix.map(|key| labels::pix_key_type(key.key_type()).to_string())),
+            text(pix.map(|key| labels::pix_key(key.key_type(), key.as_str()))),
+            text(bank.map(|bank| bank.bank_code().to_string())),
+            text(bank.map(|bank| bank.branch().to_string())),
+            text(bank.map(|bank| bank.number().to_string())),
+            text(bank.map(|bank| labels::account_kind(bank.kind()).to_string())),
+            text(account.holder().map(|holder| holder.name().to_string())),
+            text(
+                account
+                    .holder()
+                    .map(|holder| labels::document(holder.document().as_str())),
+            ),
+            text(account.notes().map(str::to_string)),
+            CsvField::boolean(account.is_primary()),
+            CsvField::date_time(account.created_at()),
+            account
+                .deleted_at()
+                .map(CsvField::date_time)
+                .unwrap_or_default(),
+        ]);
+    }
+    csv.finish(PAYMENT_ACCOUNTS).map_err(corrupt)
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::{DateTime, Utc};
@@ -233,6 +302,9 @@ mod tests {
     use crate::infra::database::testing::migrate;
 
     const BOM: &str = "\u{feff}";
+    const PAYMENT_ACCOUNTS_HEADER: &str = "Id;Id do parceiro;Forma de pagamento;Tipo da chave PIX;\
+        Chave PIX;Código do banco;Agência;Número da conta;Tipo de conta;Nome do titular;\
+        CPF ou CNPJ do titular;Observações;Principal;Criada em;Removida em";
 
     fn at(text: &str) -> DateTime<Utc> {
         text.parse().unwrap()
@@ -358,6 +430,38 @@ mod tests {
             .execute(self.pool)
             .await
             .unwrap();
+            id
+        }
+
+        async fn payment_account(
+            &self,
+            company_id: Uuid,
+            partner_id: Uuid,
+            columns: [Option<&str>; 10],
+            primary: bool,
+            dates: (&str, Option<&str>),
+        ) -> Uuid {
+            let id = Uuid::now_v7();
+            let mut query = sqlx::query(
+                "INSERT INTO party.partner_payment_accounts
+                   (id, company_id, partner_id, method, pix_key_type, pix_key, bank_code, branch,
+                    number, account_kind, holder_name, holder_document, notes, is_primary,
+                    created_at, deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+            )
+            .bind(id)
+            .bind(company_id)
+            .bind(partner_id);
+            for column in columns {
+                query = query.bind(column);
+            }
+            query
+                .bind(primary)
+                .bind(at(dates.0))
+                .bind(dates.1.map(at))
+                .execute(self.pool)
+                .await
+                .unwrap();
             id
         }
 
@@ -586,6 +690,158 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn exports_every_payment_account_removed_ones_included_as_the_screens_show_them(
+        pool: PgPool,
+    ) {
+        let s = scenario(&pool).await;
+        let seed = Seed { pool: &pool };
+        let pix = seed
+            .payment_account(
+                s.company,
+                s.joao,
+                [
+                    Some("pix"),
+                    Some("document"),
+                    Some("52998224725"),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                ],
+                true,
+                ("2026-03-02T13:00:00Z", None),
+            )
+            .await;
+        let bank = seed
+            .payment_account(
+                s.company,
+                s.joao,
+                [
+                    Some("bank_account"),
+                    None,
+                    None,
+                    Some("001"),
+                    Some("1234-5"),
+                    Some("12345-6"),
+                    Some("savings"),
+                    Some("Maria; da Silva"),
+                    Some("11144477735"),
+                    Some("=SUM(1)"),
+                ],
+                false,
+                ("2026-03-02T14:00:00Z", Some("2026-04-01T12:00:00Z")),
+            )
+            .await;
+        let phone = seed
+            .payment_account(
+                s.company,
+                s.formula,
+                [
+                    Some("pix"),
+                    Some("phone"),
+                    Some("+5514999991111"),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                ],
+                true,
+                ("2026-03-03T13:00:00Z", None),
+            )
+            .await;
+        let elsewhere = seed
+            .payment_account(
+                s.other_company,
+                s.other_partner,
+                [
+                    Some("cash"),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                ],
+                true,
+                ("2026-03-04T13:00:00Z", None),
+            )
+            .await;
+
+        let files = export_company(&pool, s.company).await.unwrap();
+
+        let exported = file(&files, "companhia/contas_de_pagamento_dos_parceiros.csv");
+        assert_eq!(
+            exported,
+            csv(&[
+                PAYMENT_ACCOUNTS_HEADER.to_string(),
+                format!(
+                    "{pix};{};PIX;CPF ou CNPJ;529.982.247-25;;;;;;;;Sim;02/03/2026 10:00;",
+                    s.joao
+                ),
+                format!(
+                    "{bank};{};Conta bancária (TED);;;001;1234-5;12345-6;Poupança;\
+                     \"Maria; da Silva\";111.444.777-35;'=SUM(1);Não;02/03/2026 11:00;\
+                     01/04/2026 09:00",
+                    s.joao
+                ),
+                format!(
+                    "{phone};{};PIX;Celular;(14) 99999-1111;;;;;;;;Sim;03/03/2026 10:00;",
+                    s.formula
+                ),
+            ])
+        );
+        assert!(!exported.contains(&elsewhere.to_string()));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn exports_a_removed_only_account_with_the_primary_it_had(pool: PgPool) {
+        let s = scenario(&pool).await;
+        let seed = Seed { pool: &pool };
+        let cash = seed
+            .payment_account(
+                s.company,
+                s.joao,
+                [
+                    Some("cash"),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                ],
+                true,
+                ("2026-03-02T13:00:00Z", Some("2026-04-01T12:00:00Z")),
+            )
+            .await;
+
+        let files = export_company(&pool, s.company).await.unwrap();
+
+        assert_eq!(
+            file(&files, "companhia/contas_de_pagamento_dos_parceiros.csv"),
+            csv(&[
+                PAYMENT_ACCOUNTS_HEADER.to_string(),
+                format!(
+                    "{cash};{};Dinheiro;;;;;;;;;;Sim;02/03/2026 10:00;01/04/2026 09:00",
+                    s.joao
+                ),
+            ])
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn never_exports_another_company_data(pool: PgPool) {
         let s = scenario(&pool).await;
 
@@ -644,6 +900,10 @@ mod tests {
                     "Id;Nome;Documento;Telefone;Tipos;Inscrição estadual;CEP;Rua;Número;\
                      Complemento;Bairro;UF;Município;Código IBGE do município;Criado em;\
                      Removido em",
+                ),
+                (
+                    "companhia/contas_de_pagamento_dos_parceiros.csv",
+                    PAYMENT_ACCOUNTS_HEADER,
                 ),
             ]
             .map(|(path, header)| (path.to_string(), csv(&[header.to_string()])))
