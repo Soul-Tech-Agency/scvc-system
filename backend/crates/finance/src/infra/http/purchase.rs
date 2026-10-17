@@ -8,7 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::{ContractSummaryData, FinanceState, TitleSummaryData};
+use super::common::{ContractSummaryData, DeliveryCommissionData, FinanceState, TitleSummaryData};
 use super::title::{InstallmentBody, inputs};
 use crate::application::usecases::Labels;
 use crate::application::usecases::purchase::get::{GetPurchaseRequest, GetPurchaseUseCase};
@@ -153,6 +153,8 @@ pub struct PurchaseData {
     net_value: Option<i64>,
     #[serde(flatten)]
     title: TitleSummaryData,
+    #[schema(required = true)]
+    commission: Option<DeliveryCommissionData>,
     created_at: DateTime<Utc>,
 }
 
@@ -211,6 +213,7 @@ impl PurchaseData {
             withheld_value: purchase.withheld_value(),
             net_value: purchase.net_value(),
             title: TitleSummaryData::from_labels(labels, purchase.id()),
+            commission: DeliveryCommissionData::of(labels, purchase.id()),
             created_at: purchase.created_at(),
         }
     }
@@ -352,7 +355,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The purchase's id")),
     responses(
-        (status = 200, description = "The purchase, with its price, its payable, and the stock's answer", body = PurchaseBody),
+        (status = 200, description = "The purchase, with its price, its payable, the stock's answer, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read`", body = PurchaseBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `purchase:read` (`forbidden`)", body = ErrorBody),
@@ -385,7 +388,7 @@ pub async fn get(
         description = "Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `installments` only with `withholding_tax_ids`. Any other field answers 400"
     ),
     responses(
-        (status = 200, description = "The purchase; once priced, its payable is generated or revalued, and each month's withheld-tax payable grows or shrinks by the difference", body = PurchaseBody),
+        (status = 200, description = "The purchase; once priced, its payable is generated or revalued, and each month's withheld-tax payable grows or shrinks by the difference; allocated to a contract with a broker, it earns his commission (`commission`, `null` for a caller without `commission:read`)", body = PurchaseBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `purchase:update` (`forbidden`)", body = ErrorBody),

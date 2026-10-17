@@ -14,7 +14,9 @@ use crate::application::repositories::traits::unit_of_work::{
 };
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
+use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::category::Category;
+use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::entities::fixation::Fixation;
@@ -1364,6 +1366,142 @@ async fn write_freight(
     Ok(())
 }
 
+async fn write_brokerage(
+    conn: &mut PgConnection,
+    change: &Stored<Brokerage>,
+) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(brokerage) => {
+            sqlx::query(
+                "INSERT INTO finance.brokerages
+                   (id, company_id, contract_id, broker_id, rate_kind, rate_value, due_on, ended_at,
+                    created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            )
+            .bind(brokerage.id())
+            .bind(brokerage.company_id())
+            .bind(brokerage.contract_id())
+            .bind(brokerage.broker_id())
+            .bind(brokerage.rate().kind().as_str())
+            .bind(brokerage.rate().stored_value())
+            .bind(brokerage.due_on())
+            .bind(brokerage.ended_at())
+            .bind(brokerage.created_at())
+            .execute(&mut *conn)
+            .await
+            .map_err(write_error)?;
+        }
+        Stored::Changed(brokerage) => {
+            let updated = sqlx::query(
+                "UPDATE finance.brokerages
+                 SET broker_id = $3, rate_kind = $4, rate_value = $5, due_on = $6, ended_at = $7
+                 WHERE id = $1 AND company_id = $2",
+            )
+            .bind(brokerage.id())
+            .bind(brokerage.company_id())
+            .bind(brokerage.broker_id())
+            .bind(brokerage.rate().kind().as_str())
+            .bind(brokerage.rate().stored_value())
+            .bind(brokerage.due_on())
+            .bind(brokerage.ended_at())
+            .execute(&mut *conn)
+            .await?;
+            expect_one(updated.rows_affected(), "brokerages")?;
+        }
+    }
+    Ok(())
+}
+
+async fn write_commission(
+    conn: &mut PgConnection,
+    change: &Stored<Commission>,
+) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(commission) => {
+            sqlx::query(
+                "INSERT INTO finance.commissions
+                   (id, company_id, brokerage_id, origin, origin_id, earned_on, rate_kind,
+                    rate_value, value, status, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            )
+            .bind(commission.id())
+            .bind(commission.company_id())
+            .bind(commission.brokerage_id())
+            .bind(commission.origin().kind().as_str())
+            .bind(commission.origin().id())
+            .bind(commission.earned_on())
+            .bind(commission.rate().kind().as_str())
+            .bind(commission.rate().stored_value())
+            .bind(commission.value())
+            .bind(commission.status().as_str())
+            .bind(commission.created_at())
+            .execute(&mut *conn)
+            .await
+            .map_err(write_error)?;
+        }
+        Stored::Changed(commission) => {
+            let updated = sqlx::query(
+                "UPDATE finance.commissions
+                 SET rate_kind = $3, rate_value = $4, value = $5, status = $6
+                 WHERE id = $1 AND company_id = $2",
+            )
+            .bind(commission.id())
+            .bind(commission.company_id())
+            .bind(commission.rate().kind().as_str())
+            .bind(commission.rate().stored_value())
+            .bind(commission.value())
+            .bind(commission.status().as_str())
+            .execute(&mut *conn)
+            .await?;
+            expect_one(updated.rows_affected(), "commissions")?;
+        }
+    }
+    Ok(())
+}
+
+async fn write_brokerages(
+    conn: &mut PgConnection,
+    changes: &Changes,
+) -> Result<(), RepositoryError> {
+    let ids: Vec<Uuid> = changes
+        .deleted_commissions
+        .iter()
+        .map(Commission::id)
+        .collect();
+    if !ids.is_empty() {
+        sqlx::query("DELETE FROM finance.commissions WHERE id = ANY($1)")
+            .bind(&ids)
+            .execute(&mut *conn)
+            .await?;
+    }
+    let ids: Vec<Uuid> = changes
+        .deleted_brokerages
+        .iter()
+        .map(Brokerage::id)
+        .collect();
+    if !ids.is_empty() {
+        sqlx::query("DELETE FROM finance.brokerages WHERE id = ANY($1)")
+            .bind(&ids)
+            .execute(&mut *conn)
+            .await?;
+    }
+    let (changed, new): (Vec<_>, Vec<_>) = changes
+        .brokerages
+        .iter()
+        .partition(|change| matches!(change, Stored::Changed(_)));
+    for change in changed.into_iter().chain(new) {
+        write_brokerage(conn, change).await?;
+    }
+    let (changed, new): (Vec<_>, Vec<_>) = changes
+        .commissions
+        .iter()
+        .partition(|change| matches!(change, Stored::Changed(_)));
+    for change in changed.into_iter().chain(new) {
+        write_commission(conn, change).await?;
+    }
+    Ok(())
+}
+
 async fn enqueue(
     conn: &mut PgConnection,
     actions: &[ActionPerformed],
@@ -1442,6 +1580,7 @@ impl UnitOfWork for PgUnitOfWork {
         for change in &changes.freights {
             write_freight(&mut tx, change).await?;
         }
+        write_brokerages(&mut tx, &changes).await?;
         for fixation in &changes.deleted_fixations {
             delete_fixation(&mut tx, fixation).await?;
         }

@@ -7,7 +7,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::{ContractSummaryData, FinanceState, TitleSummaryData};
+use super::common::{ContractSummaryData, DeliveryCommissionData, FinanceState, TitleSummaryData};
 use crate::application::usecases::Labels;
 use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
 use crate::application::usecases::sale::get::{GetSaleRequest, GetSaleUseCase};
@@ -105,6 +105,8 @@ pub struct SaleData {
     value: Option<i64>,
     #[serde(flatten)]
     title: TitleSummaryData,
+    #[schema(required = true)]
+    commission: Option<DeliveryCommissionData>,
     created_at: DateTime<Utc>,
 }
 
@@ -146,6 +148,7 @@ impl SaleData {
             unpriced_quantity: sale.unpriced_quantity(),
             value: sale.value(),
             title: TitleSummaryData::from_labels(labels, sale.id()),
+            commission: DeliveryCommissionData::of(labels, sale.id()),
             created_at: sale.created_at(),
         }
     }
@@ -240,7 +243,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The sale's id")),
     responses(
-        (status = 200, description = "The sale, with its priced items and its receivable", body = SaleBody),
+        (status = 200, description = "The sale, with its priced items and its receivable, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read`", body = SaleBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `sale:read` (`forbidden`)", body = ErrorBody),
@@ -273,7 +276,7 @@ pub async fn get(
         description = "Prices a pending sale: the buyer, and either the buyer's typed price or a sale contract of the buyer for the product and the sale's harvest. With a buyer and every item priced, the sale is priced and its receivable is generated (for a contract a fixar, its items' values join their fixations' receivables)"
     ),
     responses(
-        (status = 200, description = "The sale", body = SaleBody),
+        (status = 200, description = "The sale; allocated to a contract with a broker, it earns his commission (`commission`, `null` for a caller without `commission:read`), and leaving a contract undoes the commission it earned there", body = SaleBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `sale:update` (`forbidden`)", body = ErrorBody),

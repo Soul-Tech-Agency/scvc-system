@@ -158,6 +158,7 @@ mod tests {
                 "Venda de grão",
                 "Frete",
                 "Taxa de secagem e limpeza",
+                "Comissão de corretagem",
                 "Impostos retidos",
                 "Energia",
                 "Salários",
@@ -173,7 +174,7 @@ mod tests {
                 .iter()
                 .filter(|category| category.system_key().is_some())
                 .count(),
-            5
+            6
         );
         assert!(
             defaults

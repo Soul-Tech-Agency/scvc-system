@@ -15,6 +15,7 @@ use crate::application::usecases::{LabelIds, Repositories, conflict};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
+use figures::ContractView;
 
 pub const IN_USE: &str = "O contrato já tem compras, vendas ou fixações: o preço, o adicional, a modalidade de pagamento e a safra não mudam mais.";
 
@@ -74,12 +75,18 @@ pub fn contract_json(contract: &Contract) -> serde_json::Value {
     })
 }
 
-pub fn label_ids<'a>(contracts: impl Iterator<Item = &'a Contract>) -> LabelIds {
+pub fn label_ids<'a>(views: impl Iterator<Item = &'a ContractView>) -> LabelIds {
     let mut ids = LabelIds::default();
-    for contract in contracts {
+    for view in views {
+        let contract = &view.contract;
         ids.partners.push(contract.partner_id());
         ids.products.push(contract.product_id());
         ids.harvests.push(contract.harvest_id());
+        ids.partners.extend(
+            view.brokerage
+                .as_ref()
+                .map(|brokerage| brokerage.broker_id()),
+        );
     }
     ids
 }

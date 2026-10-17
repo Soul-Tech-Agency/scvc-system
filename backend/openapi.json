@@ -2880,6 +2880,267 @@
         ]
       }
     },
+    "/commissions": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_commission_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "broker_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contract_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "brokerage_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "earned"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-31"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The brokers' commissions, latest `earned_on` first, then `created_at` and `id`; `from` and `to` are dates on `earned_on`; `status` is `pending` (a percentage waiting for its delivery's price), `earned`, `canceled`, or `reverted` (its delivery was undone after the broker's payable was paid, kept for the user to settle by hand). Each one carries its contract, its broker, its delivery (`origin` and `origin_id`, `null` for the `fixed` amount), and its brokerage's `due_on` and payable (`title_id`, `title_status`), all three `null` while the brokerage has no date (\"a pagar, sem data\"). `meta.totals` sums the whole filtered set: `earned` (earned and reverted commissions), `without_due_date` (those of brokerages without a date), `open` and `settled` (those of brokerages with a date, the payable's payments counted against the oldest commissions first)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `commission:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page, status, or period (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/commissions/{id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_commission_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The commission's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The commission, as `finance_commission_list` answers it. Commissions are never created, changed, or removed through the API: they follow the deliveries and the contract's brokerage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `commission:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such commission in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/companies": {
       "get": {
         "tags": [
@@ -4719,11 +4980,20 @@
               "type": "string"
             },
             "example": "004/2026"
+          },
+          {
+            "name": "broker_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case. Each one comes with its figures (see `finance_contract_get`)",
+            "description": "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker. Each one comes with its figures and its brokerage (see `finance_contract_get`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4806,7 +5076,7 @@
           }
         ],
         "requestBody": {
-          "description": "Without `number`, the contract gets the next number of its kind and year (`NNN/AAAA`, the year of the registration in Brasília time) when it is saved, so it may be a later one than `finance_contract_next_number` answered; with `number`, it keeps the typed one, trimmed",
+          "description": "Without `number`, the contract gets the next number of its kind and year (`NNN/AAAA`, the year of the registration in Brasília time) when it is saved, so it may be a later one than `finance_contract_next_number` answered; with `number`, it keeps the typed one, trimmed. `brokerage` sets the broker (any partner of the company), his commission (`rate`: `per_sack` or `fixed` in cents, or `percentage` as a decimal string with up to 2 places), and the payment date agreed with him (`due_on`, optional); the company pays every commission",
           "content": {
             "application/json": {
               "schema": {
@@ -4818,7 +5088,7 @@
         },
         "responses": {
           "201": {
-            "description": "The contract, open, with its `number`",
+            "description": "The contract, open, with its `number` and its `brokerage`; a `fixed` commission is earned at once and, with a `due_on`, becomes the broker's payable (`Comissão de corretagem: contrato de {compra|venda} de {produto} ({safra})`, in the category `Comissão de corretagem`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4858,7 +5128,7 @@
             }
           },
           "404": {
-            "description": "The partner, the product, or the harvest doesn't exist in the company (`not_found`)",
+            "description": "The partner, the broker, the product, or the harvest doesn't exist in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4878,7 +5148,7 @@
             }
           },
           "422": {
-            "description": "A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on`, a `number` empty, past 30 characters, or with a control character",
+            "description": "A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on`, a `number` empty, past 30 characters, or with a control character, a broker without `broker_id` (`broker_id`), or a commission missing, of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5029,7 +5299,7 @@
         ],
         "responses": {
           "200": {
-            "description": "with its figures: `delivered` (the purchases or sales not canceled allocated to it), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity)",
+            "description": "with its figures: `delivered` (the purchases or sales not canceled allocated to it), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5123,7 +5393,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The contract, removed, with its links deleted",
+            "description": "The contract, removed, with its links, its brokerages, their commissions, and their payables deleted",
             "content": {
               "application/json": {
                 "schema": {
@@ -5183,7 +5453,7 @@
             }
           },
           "422": {
-            "description": "It has purchases, sales, or fixations (`contract_in_use`)",
+            "description": "It has purchases, sales, or fixations (`contract_in_use`), or a broker's payable of it has a payment (`title_has_settlements`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5236,7 +5506,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The number changes any time, also on a closed contract, trimmed, and never back to `null` once the contract has one (`null` on a contract without a number changes nothing); a typed `NNN/AAAA` moves the sequence of its kind and year. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the pricing, the premium, the modality, and the harvest, only before any purchase, sale, or fixation (the harvest also only without links)",
+          "description": "Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The number changes any time, also on a closed contract, trimmed, and never back to `null` once the contract has one (`null` on a contract without a number changes nothing); a typed `NNN/AAAA` moves the sequence of its kind and year. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the pricing, the premium, the modality, and the harvest, only before any purchase, sale, or fixation (the harvest also only without links). `brokerage` changes the broker, his commission, or his date at any time, also on a closed contract (only the fields that change; `due_on: null` clears the date), and `brokerage: null` removes the broker. Before any payment of the broker's payable, the change applies to the whole brokerage (a new rate values its commissions again, a new broker takes them and the payable, a date generates or moves the payable, and removing the broker removes the brokerage, its commissions, and its payable); after a payment, what was earned stays, and a new brokerage with the new terms takes the deliveries from then on, except a `fixed` amount of the same broker, which changes in place, never below what was paid",
           "content": {
             "application/json": {
               "schema": {
@@ -5288,7 +5558,7 @@
             }
           },
           "404": {
-            "description": "No such contract or harvest in the company (`not_found`)",
+            "description": "No such contract, harvest, or broker in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5308,7 +5578,7 @@
             }
           },
           "422": {
-            "description": "The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character",
+            "description": "The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), a `fixed` commission below what its payable already paid (`commission_below_paid`), the date of a `fixed` commission whose payable has a payment (`title_has_settlements`), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character, a new broker without `broker_id` or `rate`, or a commission of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -16451,7 +16721,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The purchase, with its price, its payable, and the stock's answer",
+            "description": "The purchase, with its price, its payable, the stock's answer, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -16556,7 +16826,7 @@
         },
         "responses": {
           "200": {
-            "description": "The purchase; once priced, its payable is generated or revalued, and each month's withheld-tax payable grows or shrinks by the difference",
+            "description": "The purchase; once priced, its payable is generated or revalued, and each month's withheld-tax payable grows or shrinks by the difference; allocated to a contract with a broker, it earns his commission (`commission`, `null` for a caller without `commission:read`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -17128,7 +17398,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The sale, with its priced items and its receivable",
+            "description": "The sale, with its priced items and its receivable, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -17233,7 +17503,7 @@
         },
         "responses": {
           "200": {
-            "description": "The sale",
+            "description": "The sale; allocated to a contract with a broker, it earns his commission (`commission`, `null` for a caller without `commission:read`), and leaving a contract undoes the commission it earned there",
             "content": {
               "application/json": {
                 "schema": {
@@ -23692,6 +23962,37 @@
           }
         }
       },
+      "BrokerageBody": {
+        "type": "object",
+        "properties": {
+          "broker_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-06-30"
+          },
+          "rate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RateBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "CancelInvoiceBody": {
         "type": "object",
         "required": [
@@ -24022,6 +24323,230 @@
           "status": {
             "type": "string",
             "example": "accepted"
+          }
+        }
+      },
+      "CommissionBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CommissionData"
+          }
+        }
+      },
+      "CommissionData": {
+        "type": "object",
+        "required": [
+          "id",
+          "brokerage_id",
+          "contract_id",
+          "contract_number",
+          "contract_kind",
+          "contract_partner_name",
+          "product_name",
+          "harvest_name",
+          "broker_id",
+          "broker_name",
+          "origin",
+          "origin_id",
+          "earned_on",
+          "rate",
+          "value",
+          "status",
+          "due_on",
+          "title_id",
+          "title_status"
+        ],
+        "properties": {
+          "broker_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "broker_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Vinicius"
+          },
+          "brokerage_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contract_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "sale"
+          },
+          "contract_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "004/2026"
+          },
+          "contract_partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Cerealista Boa Safra"
+          },
+          "due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-06-30"
+          },
+          "earned_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja 2025/26"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "origin": {
+            "type": "string",
+            "example": "sale"
+          },
+          "origin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "rate": {
+            "$ref": "#/components/schemas/RateData"
+          },
+          "status": {
+            "type": "string",
+            "example": "earned"
+          },
+          "title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "title_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "open"
+          },
+          "value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 5000
+          }
+        }
+      },
+      "CommissionListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommissionData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/CommissionListMeta"
+          }
+        }
+      },
+      "CommissionListMeta": {
+        "type": "object",
+        "required": [
+          "page",
+          "per_page",
+          "total",
+          "totals"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "per_page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/CommissionTotalsData"
+          }
+        }
+      },
+      "CommissionTotalsData": {
+        "type": "object",
+        "required": [
+          "earned",
+          "without_due_date",
+          "open",
+          "settled"
+        ],
+        "properties": {
+          "earned": {
+            "type": "integer",
+            "format": "int64",
+            "example": 9575
+          },
+          "open": {
+            "type": "integer",
+            "format": "int64",
+            "example": 4575
+          },
+          "settled": {
+            "type": "integer",
+            "format": "int64",
+            "example": 5000
+          },
+          "without_due_date": {
+            "type": "integer",
+            "format": "int64",
+            "example": 0
           }
         }
       },
@@ -24452,6 +24977,85 @@
           }
         }
       },
+      "ContractBrokerageData": {
+        "type": "object",
+        "required": [
+          "id",
+          "broker_id",
+          "broker_name",
+          "rate",
+          "due_on",
+          "commissions_total",
+          "title_id",
+          "title_status",
+          "title_amount",
+          "title_has_settlements"
+        ],
+        "properties": {
+          "broker_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "broker_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Vinicius"
+          },
+          "commissions_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 9575
+          },
+          "due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-06-30"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rate": {
+            "$ref": "#/components/schemas/RateData"
+          },
+          "title_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 9575
+          },
+          "title_has_settlements": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "title_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "open"
+          }
+        }
+      },
       "ContractData": {
         "type": "object",
         "required": [
@@ -24486,6 +25090,10 @@
           "margin_per_sack",
           "margin_total",
           "margin_partial",
+          "brokerage",
+          "commission_per_sack",
+          "margin_after_commission_per_sack",
+          "margin_after_commission_total",
           "created_at",
           "deleted_at"
         ],
@@ -24497,12 +25105,30 @@
             ],
             "format": "int64"
           },
+          "brokerage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContractBrokerageData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "closed_at": {
             "type": [
               "string",
               "null"
             ],
             "format": "date-time"
+          },
+          "commission_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 10
           },
           "covered": {
             "type": "integer",
@@ -24560,6 +25186,22 @@
           "kind": {
             "type": "string",
             "example": "purchase"
+          },
+          "margin_after_commission_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 490
+          },
+          "margin_after_commission_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 245000
           },
           "margin_partial": {
             "type": "boolean"
@@ -24900,6 +25542,32 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "DeliveryCommissionData": {
+        "type": "object",
+        "required": [
+          "id",
+          "value",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "example": "earned"
+          },
+          "value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 5000
           }
         }
       },
@@ -28021,9 +28689,20 @@
               "gross_value",
               "withheld_value",
               "net_value",
+              "commission",
               "created_at"
             ],
             "properties": {
+              "commission": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DeliveryCommissionData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "created_at": {
                 "type": "string",
                 "format": "date-time"
@@ -28257,6 +28936,58 @@
           }
         }
       },
+      "RateBody": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "example": "per_sack"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RateValueData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RateData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "example": "per_sack"
+          },
+          "value": {
+            "$ref": "#/components/schemas/RateValueData"
+          }
+        }
+      },
+      "RateValueData": {
+        "oneOf": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "example": 10
+          },
+          {
+            "type": "string",
+            "example": "0.50"
+          }
+        ]
+      },
       "RegisterAccountBody": {
         "type": "object",
         "required": [
@@ -28373,6 +29104,16 @@
           "delivery_until"
         ],
         "properties": {
+          "brokerage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BrokerageBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "delivery_from": {
             "type": "string",
             "format": "date",
@@ -29696,6 +30437,7 @@
               "items",
               "unpriced_quantity",
               "value",
+              "commission",
               "created_at"
             ],
             "properties": {
@@ -29712,6 +30454,16 @@
                   "null"
                 ],
                 "example": "Cerealista Boa Safra"
+              },
+              "commission": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DeliveryCommissionData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "created_at": {
                 "type": "string",
@@ -31816,6 +32568,16 @@
       "UpdateContractBody": {
         "type": "object",
         "properties": {
+          "brokerage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BrokerageBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "delivery_from": {
             "type": [
               "string",
@@ -33322,7 +34084,7 @@
     },
     {
       "name": "finance",
-      "description": "Accounts, payables and receivables, contracts, the lousa, purchases, sales, withdrawals, input purchases, freight, and the taxes withheld on purchases"
+      "description": "Accounts, payables and receivables, contracts, the lousa, purchases, sales, withdrawals, input purchases, freight, the taxes withheld on purchases, and the brokers' commissions"
     },
     {
       "name": "fiscal",

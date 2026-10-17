@@ -5,6 +5,9 @@ use uuid::Uuid;
 
 use super::{ContractInput, SpotPriceInput, label_ids, purchase_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::brokerage::{
+    books_json, brokers, earn, purchase_delivery, settle_books, write_books,
+};
 use crate::application::usecases::commercial::{
     check_net_total, price_purchase, purchase_title, title_of,
 };
@@ -176,6 +179,13 @@ impl UpdatePurchaseUseCase {
         if purchase != stored || title.is_some() {
             let months =
                 month_changes(&self.repositories, actor, purchase.purchased_on(), &deltas).await?;
+            let mut books = Vec::new();
+            if let Some(contract) = &contract {
+                books.extend(
+                    earn(&self.repositories, contract, &purchase_delivery(&purchase)).await?,
+                );
+            }
+            settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
             let mut personal = name_paths(&stored, "");
             personal.extend(name_paths(&purchase, "/purchase"));
             let action =
@@ -185,9 +195,14 @@ impl UpdatePurchaseUseCase {
                         "purchase": purchase_json(&purchase),
                         "title_id": title.as_ref().map(|title| title.entity().id()),
                         "withholding_months": months_json(&months),
+                        "commissions": books_json(&books),
                     }))
                     .personal_fields(personal)
-                    .subject_ids(std::iter::once(purchase.producer_id()).chain(payees(&months)));
+                    .subject_ids(
+                        std::iter::once(purchase.producer_id())
+                            .chain(payees(&months))
+                            .chain(brokers(&books)),
+                    );
             let mut changes = Changes::audited(action);
             changes.purchases.push(Stored::Changed(purchase.clone()));
             changes.titles.extend(title);
@@ -195,6 +210,7 @@ impl UpdatePurchaseUseCase {
             if let Some(contract) = contract {
                 changes.touched_contracts.push(contract);
             }
+            write_books(&books, &mut changes);
             self.repositories.unit_of_work.commit(changes).await?;
         }
 
@@ -202,7 +218,7 @@ impl UpdatePurchaseUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&purchase)),
+            label_ids(actor, std::iter::once(&purchase)),
         )
         .await?;
         Ok(UpdatePurchaseResponse {

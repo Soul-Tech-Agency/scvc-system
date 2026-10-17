@@ -1,6 +1,8 @@
 pub mod account_repository;
 pub mod board_price_repository;
+pub mod brokerage_repository;
 pub mod category_repository;
+pub mod commission_repository;
 pub mod company_data_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
@@ -28,7 +30,9 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
+use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::category::Category;
+use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::entities::fixation::Fixation;
@@ -65,6 +69,8 @@ pub struct State {
     pub withholding_taxes: Vec<WithholdingTax>,
     pub producer_withholdings: Vec<ProducerWithholding>,
     pub monthly_withholdings: Vec<MonthlyWithholding>,
+    pub brokerages: Vec<Brokerage>,
+    pub commissions: Vec<Commission>,
     pub inbox: HashSet<(Uuid, String)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,

@@ -107,7 +107,7 @@ mod tests {
             .find(|line| line.category.name() == "Energia")
             .unwrap();
         assert_eq!((energy.due, energy.done), (0, 700));
-        assert_eq!(report.len(), 12);
+        assert_eq!(report.len(), 13);
     }
 
     #[tokio::test]

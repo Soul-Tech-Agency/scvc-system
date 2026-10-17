@@ -6,6 +6,9 @@ use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::commission_origin::CommissionOriginKind;
+use crate::enterprise::value_objects::commission_rate::CommissionRateKind;
+use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::freight_method::FreightMethod;
 use crate::enterprise::value_objects::freight_terms::FreightTerms;
@@ -66,6 +69,7 @@ pub fn title_origin(origin: TitleOriginKind) -> &'static str {
         TitleOriginKind::Withdrawal => "Retirada",
         TitleOriginKind::Freight => "Frete",
         TitleOriginKind::InputPurchase => "Compra de insumos",
+        TitleOriginKind::Brokerage => "Corretagem",
         TitleOriginKind::MonthlyWithholding => "Imposto retido no mês",
     }
 }
@@ -75,6 +79,31 @@ pub fn withholding_status(status: WithholdingStatus) -> &'static str {
         WithholdingStatus::Withheld => "Retida",
         WithholdingStatus::Canceled => CANCELED,
         WithholdingStatus::Reverted => "Revertida",
+    }
+}
+
+pub fn commission_rate_kind(kind: CommissionRateKind) -> &'static str {
+    match kind {
+        CommissionRateKind::PerSack => "Por saca",
+        CommissionRateKind::Percentage => "Percentual",
+        CommissionRateKind::Fixed => "Valor fixo",
+    }
+}
+
+pub fn commission_origin(origin: CommissionOriginKind) -> &'static str {
+    match origin {
+        CommissionOriginKind::Purchase => "Compra",
+        CommissionOriginKind::Sale => "Venda",
+        CommissionOriginKind::Fixed => "Valor fixo do contrato",
+    }
+}
+
+pub fn commission_status(status: CommissionStatus) -> &'static str {
+    match status {
+        CommissionStatus::Pending => "Aguardando preço",
+        CommissionStatus::Earned => "Ganha",
+        CommissionStatus::Canceled => CANCELED,
+        CommissionStatus::Reverted => "Revertida",
     }
 }
 
@@ -220,6 +249,7 @@ mod tests {
                 "Retirada",
                 "Frete",
                 "Compra de insumos",
+                "Corretagem",
                 "Imposto retido no mês"
             ]
         );
@@ -230,6 +260,22 @@ mod tests {
         assert_eq!(
             words(WithholdingStatus::ALL, withholding_status),
             ["Retida", "Cancelada", "Revertida"]
+        );
+    }
+
+    #[test]
+    fn names_the_commissions_as_their_list_does() {
+        assert_eq!(
+            words(CommissionRateKind::ALL, commission_rate_kind),
+            ["Por saca", "Percentual", "Valor fixo"]
+        );
+        assert_eq!(
+            words(CommissionOriginKind::ALL, commission_origin),
+            ["Compra", "Venda", "Valor fixo do contrato"]
+        );
+        assert_eq!(
+            words(CommissionStatus::ALL, commission_status),
+            ["Aguardando preço", "Ganha", "Cancelada", "Revertida"]
         );
     }
 

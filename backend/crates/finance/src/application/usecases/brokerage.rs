@@ -1,0 +1,909 @@
+use std::collections::{HashMap, HashSet};
+
+use chrono::NaiveDate;
+use serde_json::json;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::commercial::{GeneratedTitle, generated, title_of};
+use super::{Ports, Repositories, invalid, product_name, require_partner, rule, system_category};
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms, describe};
+use crate::enterprise::entities::commission::{Commission, Delivery};
+use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::entities::title::{InstallmentDraft, Title, title_has_settlements};
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+use crate::enterprise::value_objects::commission_rate::{CommissionRate, RateValue, missing_rate};
+use crate::enterprise::value_objects::commission_status::CommissionStatus;
+use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::system_category::SystemCategory;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+pub const COMMISSION_BELOW_PAID: &str =
+    "O valor da comissão não pode ficar abaixo do que já foi pago ao corretor.";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RateValueInput {
+    Cents(i64),
+    Text(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RateInput {
+    pub kind: String,
+    pub value: Option<RateValueInput>,
+}
+
+impl RateInput {
+    pub fn rate(&self) -> Result<CommissionRate, UseCaseError> {
+        let value = self.value.as_ref().map(|value| match value {
+            RateValueInput::Cents(cents) => RateValue::Cents(*cents),
+            RateValueInput::Text(text) => RateValue::Text(text),
+        });
+        Ok(CommissionRate::parse(&self.kind, value)?)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BrokerageInput {
+    pub broker_id: Option<Uuid>,
+    pub rate: Option<RateInput>,
+    pub due_on: Option<Option<NaiveDate>>,
+}
+
+impl BrokerageInput {
+    fn new_terms(&self) -> Result<BrokerageTerms, UseCaseError> {
+        let broker_id = self
+            .broker_id
+            .ok_or_else(|| invalid("broker_id", "Informe o corretor."))?;
+        let rate = match &self.rate {
+            Some(rate) => rate.rate()?,
+            None => return Err(missing_rate().into()),
+        };
+        Ok(BrokerageTerms {
+            broker_id,
+            rate,
+            due_on: self.due_on.flatten(),
+        })
+    }
+
+    fn merged(&self, current: BrokerageTerms) -> Result<BrokerageTerms, UseCaseError> {
+        Ok(BrokerageTerms {
+            broker_id: self.broker_id.unwrap_or(current.broker_id),
+            rate: match &self.rate {
+                Some(rate) => rate.rate()?,
+                None => current.rate,
+            },
+            due_on: self.due_on.unwrap_or(current.due_on),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BrokeragePatch {
+    Remove,
+    Set(BrokerageInput),
+}
+
+pub fn purchase_delivery(purchase: &Purchase) -> Delivery {
+    Delivery {
+        origin: CommissionOrigin::Purchase(purchase.id()),
+        date: purchase.purchased_on(),
+        quantity: purchase.quantity(),
+        gross: purchase.value(),
+    }
+}
+
+pub fn sale_delivery(sale: &Sale) -> Delivery {
+    Delivery {
+        origin: CommissionOrigin::Sale(sale.id()),
+        date: sale.sold_on(),
+        quantity: sale.quantity(),
+        gross: sale.value(),
+    }
+}
+
+pub fn rate_json(rate: CommissionRate) -> serde_json::Value {
+    json!({
+        "kind": rate.kind().as_str(),
+        "value": rate.stored_value(),
+    })
+}
+
+pub fn brokerage_json(brokerage: Option<&Brokerage>) -> serde_json::Value {
+    match brokerage {
+        None => serde_json::Value::Null,
+        Some(brokerage) => json!({
+            "id": brokerage.id(),
+            "contract_id": brokerage.contract_id(),
+            "broker_id": brokerage.broker_id(),
+            "rate": rate_json(brokerage.rate()),
+            "due_on": brokerage.due_on(),
+            "ended_at": brokerage.ended_at(),
+            "created_at": brokerage.created_at(),
+        }),
+    }
+}
+
+pub fn with_brokerage(
+    mut value: serde_json::Value,
+    brokerage: Option<&Brokerage>,
+) -> serde_json::Value {
+    if let Some(object) = value.as_object_mut() {
+        object.insert("brokerage".to_string(), brokerage_json(brokerage));
+    }
+    value
+}
+
+pub fn commission_json(commission: &Commission) -> serde_json::Value {
+    json!({
+        "id": commission.id(),
+        "brokerage_id": commission.brokerage_id(),
+        "origin": commission.origin().kind().as_str(),
+        "origin_id": commission.origin().id(),
+        "earned_on": commission.earned_on(),
+        "rate": rate_json(commission.rate()),
+        "value": commission.value(),
+        "status": commission.status().as_str(),
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    Unchanged,
+    New,
+    Changed,
+    Deleted,
+}
+
+#[derive(Debug, Clone)]
+pub struct Book {
+    contract: Contract,
+    brokerage: Brokerage,
+    state: State,
+    commissions: Vec<Commission>,
+    stored: HashSet<Uuid>,
+    changed: HashSet<Uuid>,
+    deleted: Vec<Commission>,
+    payable: Option<Title>,
+    payable_before: Option<Title>,
+    removed_payable: Option<Title>,
+}
+
+impl Book {
+    pub fn start(contract: &Contract, terms: BrokerageTerms) -> Self {
+        let brokerage = Brokerage::new(contract.company_id(), contract.id(), terms);
+        let mut book = Self {
+            contract: contract.clone(),
+            brokerage,
+            state: State::New,
+            commissions: Vec::new(),
+            stored: HashSet::new(),
+            changed: HashSet::new(),
+            deleted: Vec::new(),
+            payable: None,
+            payable_before: None,
+            removed_payable: None,
+        };
+        if let Some(fixed) = Commission::fixed(&book.brokerage) {
+            book.add(fixed);
+        }
+        book
+    }
+
+    pub async fn load(
+        repositories: &Repositories,
+        contract: &Contract,
+        brokerage: Brokerage,
+    ) -> Result<Self, UseCaseError> {
+        let company_id = brokerage.company_id();
+        let commissions = repositories
+            .commissions
+            .of_brokerages(company_id, &[brokerage.id()])
+            .await?;
+        let payable = title_of(
+            repositories,
+            company_id,
+            TitleOrigin::Brokerage(brokerage.id()),
+        )
+        .await?;
+        Ok(Self {
+            contract: contract.clone(),
+            stored: commissions.iter().map(Commission::id).collect(),
+            commissions,
+            brokerage,
+            state: State::Unchanged,
+            changed: HashSet::new(),
+            deleted: Vec::new(),
+            payable_before: payable.clone(),
+            payable,
+            removed_payable: None,
+        })
+    }
+
+    pub fn brokerage(&self) -> &Brokerage {
+        &self.brokerage
+    }
+
+    pub fn broker_id(&self) -> Uuid {
+        self.brokerage.broker_id()
+    }
+
+    pub fn is_live(&self) -> bool {
+        self.state != State::Deleted && self.brokerage.is_current()
+    }
+
+    pub fn has_settlements(&self) -> bool {
+        self.payable.as_ref().is_some_and(Title::has_settlements)
+    }
+
+    pub fn paid(&self) -> i64 {
+        self.payable.as_ref().map_or(0, Title::settled)
+    }
+
+    pub fn total(&self) -> i64 {
+        self.commissions.iter().map(Commission::counted).sum()
+    }
+
+    fn add(&mut self, commission: Commission) {
+        self.changed.insert(commission.id());
+        self.commissions.push(commission);
+    }
+
+    fn mark_changed(&mut self) {
+        if self.state == State::Unchanged {
+            self.state = State::Changed;
+        }
+    }
+
+    fn live_index(&self, origin: CommissionOrigin) -> Option<usize> {
+        self.commissions.iter().position(|commission| {
+            commission.origin() == origin && commission.status() != CommissionStatus::Canceled
+        })
+    }
+
+    pub fn earn(&mut self, delivery: &Delivery) -> Result<Option<Commission>, UseCaseError> {
+        let Some(commission) = Commission::on_delivery(&self.brokerage, delivery)? else {
+            return Ok(None);
+        };
+        self.add(commission.clone());
+        Ok(Some(commission))
+    }
+
+    pub fn price(&mut self, delivery: &Delivery) -> Result<Option<Commission>, UseCaseError> {
+        let (Some(index), Some(gross)) = (self.live_index(delivery.origin), delivery.gross) else {
+            return Ok(None);
+        };
+        if !self.commissions[index].is_pending() {
+            return Ok(None);
+        }
+        self.commissions[index].price(gross)?;
+        let commission = self.commissions[index].clone();
+        self.changed.insert(commission.id());
+        Ok(Some(commission))
+    }
+
+    fn can_take_off(&self, value: i64) -> bool {
+        let Some(payable) = &self.payable else {
+            return true;
+        };
+        if value <= 0 {
+            return true;
+        }
+        let after = self.total() - value;
+        match payable.settled() {
+            0 => after >= 0,
+            paid => after >= paid,
+        }
+    }
+
+    pub fn undo(&mut self, origin: CommissionOrigin) -> Option<Commission> {
+        let index = self.live_index(origin)?;
+        let value = self.commissions[index].counted();
+        if self.can_take_off(value) {
+            self.commissions[index].cancel();
+        } else {
+            self.commissions[index].revert();
+        }
+        let commission = self.commissions[index].clone();
+        self.changed.insert(commission.id());
+        Some(commission)
+    }
+
+    pub fn end(&mut self) {
+        self.brokerage.end();
+        self.mark_changed();
+    }
+
+    pub fn remove(&mut self) {
+        self.state = State::Deleted;
+        let stored = std::mem::take(&mut self.commissions);
+        self.deleted = stored
+            .into_iter()
+            .filter(|commission| self.stored.contains(&commission.id()))
+            .collect();
+        self.changed.clear();
+        if let Some(mut payable) = self.payable.take() {
+            payable.remove();
+            self.removed_payable = Some(payable);
+        }
+    }
+
+    fn drop_live(&mut self) {
+        let (canceled, live): (Vec<Commission>, Vec<Commission>) =
+            std::mem::take(&mut self.commissions)
+                .into_iter()
+                .partition(|commission| commission.status() == CommissionStatus::Canceled);
+        self.commissions = canceled;
+        for commission in live {
+            self.changed.remove(&commission.id());
+            if self.stored.contains(&commission.id()) {
+                self.deleted.push(commission);
+            }
+        }
+    }
+
+    fn set_terms(&mut self, terms: BrokerageTerms) {
+        self.brokerage.set_terms(terms);
+        self.mark_changed();
+    }
+
+    async fn retune(
+        &mut self,
+        repositories: &Repositories,
+        terms: BrokerageTerms,
+    ) -> Result<(), UseCaseError> {
+        let old = self.brokerage.rate();
+        self.set_terms(terms);
+        let rate = terms.rate;
+        if old == rate {
+            return Ok(());
+        }
+        if old.is_fixed() != rate.is_fixed() {
+            self.drop_live();
+            if rate.is_fixed() {
+                if let Some(fixed) = Commission::fixed(&self.brokerage) {
+                    self.add(fixed);
+                }
+            } else {
+                for delivery in
+                    uncovered_deliveries(repositories, &self.contract, self.brokerage.id()).await?
+                {
+                    self.earn(&delivery)?;
+                }
+            }
+            return Ok(());
+        }
+        let deliveries: HashMap<CommissionOrigin, Delivery> = if rate.is_fixed() {
+            HashMap::new()
+        } else {
+            contract_deliveries(repositories, &self.contract)
+                .await?
+                .into_iter()
+                .map(|(delivery, _)| (delivery.origin, delivery))
+                .collect()
+        };
+        for index in 0..self.commissions.len() {
+            let commission = &self.commissions[index];
+            if commission.status() == CommissionStatus::Canceled {
+                continue;
+            }
+            let delivery = match commission.origin() {
+                CommissionOrigin::Fixed => Delivery {
+                    origin: CommissionOrigin::Fixed,
+                    date: commission.earned_on(),
+                    quantity: 0,
+                    gross: None,
+                },
+                origin => match deliveries.get(&origin) {
+                    Some(delivery) => *delivery,
+                    None => continue,
+                },
+            };
+            self.commissions[index].revalue(rate, &delivery)?;
+            let id = self.commissions[index].id();
+            self.changed.insert(id);
+        }
+        Ok(())
+    }
+
+    pub fn reconcile(&mut self) -> Result<Option<(NaiveDate, i64)>, UseCaseError> {
+        if self.state == State::Deleted {
+            return Ok(None);
+        }
+        let target = self.total();
+        let broker_id = self.brokerage.broker_id();
+        match (self.brokerage.due_on(), self.payable.take()) {
+            (Some(due_on), Some(mut payable)) => {
+                if target == 0 && !payable.has_settlements() {
+                    payable.remove();
+                    self.removed_payable = Some(payable);
+                    return Ok(None);
+                }
+                if payable.partner_id() != broker_id {
+                    payable.reassign(broker_id)?;
+                }
+                let delta = target - payable.amount();
+                let moved = payable
+                    .installments()
+                    .iter()
+                    .any(|installment| installment.due_on() != due_on);
+                if moved && !payable.has_settlements() {
+                    payable.revalue(vec![InstallmentDraft {
+                        due_on,
+                        amount: target,
+                    }])?;
+                } else if delta != 0 {
+                    payable.adjust(delta)?;
+                }
+                self.payable = Some(payable);
+                Ok(None)
+            }
+            (Some(due_on), None) if target > 0 => Ok(Some((due_on, target))),
+            (None, Some(mut payable)) => {
+                if payable.has_settlements() {
+                    self.payable = Some(payable);
+                    return Err(title_has_settlements().into());
+                }
+                payable.remove();
+                self.removed_payable = Some(payable);
+                Ok(None)
+            }
+            (_, payable) => {
+                self.payable = payable;
+                Ok(None)
+            }
+        }
+    }
+
+    pub async fn settle(
+        &mut self,
+        repositories: &Repositories,
+        ports: &Ports,
+        actor: &Actor,
+    ) -> Result<(), UseCaseError> {
+        if let Some((due_on, amount)) = self.reconcile()? {
+            self.payable = Some(
+                self.new_payable(repositories, ports, actor, due_on, amount)
+                    .await?,
+            );
+        }
+        Ok(())
+    }
+
+    async fn new_payable(
+        &self,
+        repositories: &Repositories,
+        ports: &Ports,
+        actor: &Actor,
+        due_on: NaiveDate,
+        amount: i64,
+    ) -> Result<Title, UseCaseError> {
+        let company_id = self.contract.company_id();
+        let category =
+            system_category(repositories, actor, SystemCategory::BrokerCommission).await?;
+        let product = product_name(ports, company_id, self.contract.product_id()).await?;
+        let harvest = ports
+            .harvests
+            .find(company_id, &[self.contract.harvest_id()])
+            .await?
+            .into_iter()
+            .find(|harvest| harvest.id == self.contract.harvest_id())
+            .map(|harvest| harvest.name);
+        let description = describe(self.contract.kind(), product.as_deref(), harvest.as_deref());
+        Ok(generated(GeneratedTitle {
+            company_id,
+            kind: TitleKind::Payable,
+            partner_id: self.brokerage.broker_id(),
+            description: &description,
+            category_id: category.id(),
+            origin: TitleOrigin::Brokerage(self.brokerage.id()),
+            installments: vec![InstallmentDraft { due_on, amount }],
+        })?)
+    }
+
+    fn payable_changed(&self) -> bool {
+        self.removed_payable.is_some() || self.payable != self.payable_before
+    }
+
+    pub fn has_changes(&self) -> bool {
+        self.state != State::Unchanged
+            || !self.deleted.is_empty()
+            || !self.changed.is_empty()
+            || self.payable_changed()
+    }
+
+    pub fn payable(&self) -> Option<&Title> {
+        self.payable.as_ref()
+    }
+
+    pub fn write(&self, changes: &mut Changes) {
+        if !self.has_changes() {
+            return;
+        }
+        match self.state {
+            State::New => changes.brokerages.push(Stored::New(self.brokerage.clone())),
+            State::Changed => changes
+                .brokerages
+                .push(Stored::Changed(self.brokerage.clone())),
+            State::Deleted => changes.deleted_brokerages.push(self.brokerage.clone()),
+            State::Unchanged => {}
+        }
+        changes
+            .deleted_commissions
+            .extend(self.deleted.iter().cloned());
+        for commission in &self.commissions {
+            if !self.changed.contains(&commission.id()) {
+                continue;
+            }
+            if self.stored.contains(&commission.id()) {
+                changes
+                    .commissions
+                    .push(Stored::Changed(commission.clone()));
+            } else {
+                changes.commissions.push(Stored::New(commission.clone()));
+            }
+        }
+        if let Some(removed) = &self.removed_payable {
+            changes.titles.push(Stored::Changed(removed.clone()));
+        }
+        if let Some(payable) = &self.payable
+            && self.payable != self.payable_before
+        {
+            let known = self
+                .payable_before
+                .as_ref()
+                .is_some_and(|before| before.id() == payable.id());
+            changes.titles.push(if known {
+                Stored::Changed(payable.clone())
+            } else {
+                Stored::New(payable.clone())
+            });
+        }
+        let contract_id = self.contract.id();
+        let present = changes
+            .contracts
+            .iter()
+            .any(|stored| stored.entity().id() == contract_id)
+            || changes
+                .touched_contracts
+                .iter()
+                .any(|touched| touched.id() == contract_id);
+        if !present {
+            changes.touched_contracts.push(self.contract.clone());
+        }
+    }
+
+    pub fn json(&self) -> serde_json::Value {
+        json!({
+            "brokerage": brokerage_json(Some(&self.brokerage)),
+            "removed": self.state == State::Deleted,
+            "commissions": self
+                .commissions
+                .iter()
+                .filter(|commission| self.changed.contains(&commission.id()))
+                .map(commission_json)
+                .collect::<Vec<_>>(),
+            "removed_commission_ids": self
+                .deleted
+                .iter()
+                .map(Commission::id)
+                .collect::<Vec<_>>(),
+            "title_id": self
+                .payable
+                .as_ref()
+                .or(self.removed_payable.as_ref())
+                .map(Title::id),
+        })
+    }
+}
+
+pub fn books_json(books: &[Book]) -> serde_json::Value {
+    json!(books.iter().map(Book::json).collect::<Vec<_>>())
+}
+
+pub fn brokers(books: &[Book]) -> Vec<Uuid> {
+    let mut ids: Vec<Uuid> = books.iter().map(Book::broker_id).collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+pub fn write_books(books: &[Book], changes: &mut Changes) {
+    for book in books {
+        book.write(changes);
+    }
+}
+
+pub async fn settle_books(
+    books: &mut [Book],
+    repositories: &Repositories,
+    ports: &Ports,
+    actor: &Actor,
+) -> Result<(), UseCaseError> {
+    for book in books.iter_mut() {
+        book.settle(repositories, ports, actor).await?;
+    }
+    Ok(())
+}
+
+async fn contract_deliveries(
+    repositories: &Repositories,
+    contract: &Contract,
+) -> Result<Vec<(Delivery, CommercialStatus)>, UseCaseError> {
+    let company_id = contract.company_id();
+    Ok(match contract.kind() {
+        ContractKind::Purchase => repositories
+            .purchases
+            .of_contract(company_id, contract.id())
+            .await?
+            .iter()
+            .map(|purchase| (purchase_delivery(purchase), purchase.status()))
+            .collect(),
+        ContractKind::Sale => repositories
+            .sales
+            .of_contract(company_id, contract.id())
+            .await?
+            .iter()
+            .map(|sale| (sale_delivery(sale), sale.status()))
+            .collect(),
+    })
+}
+
+async fn uncovered_deliveries(
+    repositories: &Repositories,
+    contract: &Contract,
+    brokerage_id: Uuid,
+) -> Result<Vec<Delivery>, UseCaseError> {
+    let company_id = contract.company_id();
+    let others: Vec<Uuid> = repositories
+        .brokerages
+        .of_contract(company_id, contract.id())
+        .await?
+        .iter()
+        .map(Brokerage::id)
+        .filter(|id| *id != brokerage_id)
+        .collect();
+    let covered: HashSet<CommissionOrigin> = if others.is_empty() {
+        HashSet::new()
+    } else {
+        repositories
+            .commissions
+            .of_brokerages(company_id, &others)
+            .await?
+            .iter()
+            .filter(|commission| commission.status() != CommissionStatus::Canceled)
+            .map(Commission::origin)
+            .collect()
+    };
+    Ok(contract_deliveries(repositories, contract)
+        .await?
+        .into_iter()
+        .filter(|(delivery, status)| {
+            *status != CommercialStatus::Canceled && !covered.contains(&delivery.origin)
+        })
+        .map(|(delivery, _)| delivery)
+        .collect())
+}
+
+pub async fn current_book(
+    repositories: &Repositories,
+    contract: &Contract,
+) -> Result<Option<Book>, UseCaseError> {
+    let current = repositories
+        .brokerages
+        .current_of(contract.company_id(), &[contract.id()])
+        .await?
+        .into_iter()
+        .next();
+    match current {
+        Some(brokerage) => Ok(Some(Book::load(repositories, contract, brokerage).await?)),
+        None => Ok(None),
+    }
+}
+
+pub async fn earn(
+    repositories: &Repositories,
+    contract: &Contract,
+    delivery: &Delivery,
+) -> Result<Option<Book>, UseCaseError> {
+    let Some(mut book) = current_book(repositories, contract).await? else {
+        return Ok(None);
+    };
+    Ok(book.earn(delivery)?.map(|_| book))
+}
+
+async fn books_of_deliveries(
+    repositories: &Repositories,
+    company_id: Uuid,
+    delivery_ids: &[Uuid],
+) -> Result<Vec<Book>, UseCaseError> {
+    if delivery_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut brokerage_ids: Vec<Uuid> = repositories
+        .commissions
+        .of_deliveries(company_id, delivery_ids)
+        .await?
+        .iter()
+        .filter(|commission| commission.status() != CommissionStatus::Canceled)
+        .map(Commission::brokerage_id)
+        .collect();
+    brokerage_ids.sort();
+    brokerage_ids.dedup();
+    if brokerage_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let brokerages = repositories
+        .brokerages
+        .find_many(company_id, &brokerage_ids)
+        .await?;
+    let mut contract_ids: Vec<Uuid> = brokerages.iter().map(Brokerage::contract_id).collect();
+    contract_ids.sort();
+    contract_ids.dedup();
+    let contracts = repositories
+        .contracts
+        .find_many(company_id, &contract_ids)
+        .await?;
+    let mut books = Vec::new();
+    for brokerage in brokerages {
+        let Some(contract) = contracts
+            .iter()
+            .find(|contract| contract.id() == brokerage.contract_id())
+        else {
+            continue;
+        };
+        books.push(Book::load(repositories, contract, brokerage).await?);
+    }
+    Ok(books)
+}
+
+pub async fn price(
+    repositories: &Repositories,
+    company_id: Uuid,
+    deliveries: &[Delivery],
+) -> Result<Vec<Book>, UseCaseError> {
+    let priced: Vec<&Delivery> = deliveries
+        .iter()
+        .filter(|delivery| delivery.gross.is_some())
+        .collect();
+    let ids: Vec<Uuid> = priced
+        .iter()
+        .filter_map(|delivery| delivery.origin.id())
+        .collect();
+    let mut books = books_of_deliveries(repositories, company_id, &ids).await?;
+    for book in &mut books {
+        for delivery in &priced {
+            book.price(delivery)?;
+        }
+    }
+    books.retain(Book::has_changes);
+    Ok(books)
+}
+
+pub async fn undo(
+    repositories: &Repositories,
+    company_id: Uuid,
+    origin: CommissionOrigin,
+) -> Result<Option<Book>, UseCaseError> {
+    let Some(id) = origin.id() else {
+        return Ok(None);
+    };
+    for mut book in books_of_deliveries(repositories, company_id, &[id]).await? {
+        if book.undo(origin).is_some() {
+            return Ok(Some(book));
+        }
+    }
+    Ok(None)
+}
+
+pub async fn release(
+    repositories: &Repositories,
+    company_id: Uuid,
+    origin: CommissionOrigin,
+) -> Result<Option<Book>, UseCaseError> {
+    let book = undo(repositories, company_id, origin).await?;
+    if book.as_ref().is_some_and(|book| {
+        book.commissions.iter().any(|commission| {
+            commission.origin() == origin && commission.status() == CommissionStatus::Reverted
+        })
+    }) {
+        return Err(title_has_settlements().into());
+    }
+    Ok(book)
+}
+
+pub async fn register_brokerage(
+    repositories: &Repositories,
+    ports: &Ports,
+    actor: &Actor,
+    contract: &Contract,
+    input: &BrokerageInput,
+) -> Result<Book, UseCaseError> {
+    let terms = input.new_terms()?;
+    require_partner(ports, contract.company_id(), terms.broker_id).await?;
+    let mut book = Book::start(contract, terms);
+    book.settle(repositories, ports, actor).await?;
+    Ok(book)
+}
+
+pub async fn change_brokerage(
+    repositories: &Repositories,
+    ports: &Ports,
+    actor: &Actor,
+    contract: &Contract,
+    patch: &BrokeragePatch,
+) -> Result<Vec<Book>, UseCaseError> {
+    let current = current_book(repositories, contract).await?;
+    let (input, mut book) = match (patch, current) {
+        (BrokeragePatch::Remove, None) => return Ok(Vec::new()),
+        (BrokeragePatch::Set(input), None) => {
+            return Ok(vec![
+                register_brokerage(repositories, ports, actor, contract, input).await?,
+            ]);
+        }
+        (BrokeragePatch::Remove, Some(mut book)) => {
+            if book.has_settlements() {
+                book.end();
+            } else {
+                book.remove();
+            }
+            return Ok(vec![book]);
+        }
+        (BrokeragePatch::Set(input), Some(book)) => (input, book),
+    };
+    let before = book.brokerage().terms();
+    let terms = input.merged(before)?;
+    if terms == before {
+        return Ok(Vec::new());
+    }
+    if terms.broker_id != before.broker_id {
+        require_partner(ports, contract.company_id(), terms.broker_id).await?;
+    }
+    if !book.has_settlements() {
+        book.retune(repositories, terms).await?;
+        book.settle(repositories, ports, actor).await?;
+        return Ok(vec![book]);
+    }
+    if let (CommissionRate::Fixed(_), CommissionRate::Fixed(amount)) = (before.rate, terms.rate)
+        && terms.broker_id == before.broker_id
+    {
+        if terms.due_on != before.due_on {
+            return Err(title_has_settlements().into());
+        }
+        if amount < book.paid() {
+            return Err(rule("commission_below_paid", COMMISSION_BELOW_PAID));
+        }
+        book.retune(repositories, terms).await?;
+        book.settle(repositories, ports, actor).await?;
+        return Ok(vec![book]);
+    }
+    book.end();
+    let mut next = Book::start(contract, terms);
+    next.settle(repositories, ports, actor).await?;
+    Ok(vec![book, next])
+}
+
+pub async fn remove_brokerages(
+    repositories: &Repositories,
+    contract: &Contract,
+) -> Result<Vec<Book>, UseCaseError> {
+    let mut books = Vec::new();
+    for brokerage in repositories
+        .brokerages
+        .of_contract(contract.company_id(), contract.id())
+        .await?
+    {
+        let mut book = Book::load(repositories, contract, brokerage).await?;
+        if book.has_settlements() {
+            return Err(title_has_settlements().into());
+        }
+        book.remove();
+        books.push(book);
+    }
+    Ok(books)
+}

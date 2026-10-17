@@ -1,6 +1,8 @@
 pub mod account_repository;
 pub mod board_price_repository;
+pub mod brokerage_repository;
 pub mod category_repository;
+pub mod commission_repository;
 pub mod company_data_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
@@ -69,6 +71,12 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         purchase_withholdings: Arc::new(
             purchase_withholding_repository::PgPurchaseWithholdingRepository::new(pool.clone()),
         ),
+        brokerages: Arc::new(brokerage_repository::PgBrokerageRepository::new(
+            pool.clone(),
+        )),
+        commissions: Arc::new(commission_repository::PgCommissionRepository::new(
+            pool.clone(),
+        )),
         unit_of_work: Arc::new(unit_of_work::PgUnitOfWork::new(pool.clone())),
     }
 }

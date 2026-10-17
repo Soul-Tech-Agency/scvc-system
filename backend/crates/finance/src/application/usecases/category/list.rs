@@ -72,14 +72,15 @@ mod tests {
             .unwrap();
         let second = usecase.handle(&kit.owner(), request(None)).await.unwrap();
 
-        assert_eq!(first.meta.total, 12);
-        assert_eq!(second.meta.total, 12);
+        assert_eq!(first.meta.total, 13);
+        assert_eq!(second.meta.total, 13);
         assert_eq!(
             kit.store.action_names(),
             ["finance.category.register_defaults"]
         );
         assert_eq!(first.data[0].name(), "Combustível");
-        assert_eq!(first.data[11].name(), "Venda de grão");
+        assert_eq!(first.data[1].name(), "Comissão de corretagem");
+        assert_eq!(first.data[12].name(), "Venda de grão");
     }
 
     fn without_withheld_tax(kit: &Kit) {
@@ -110,7 +111,39 @@ mod tests {
             .unwrap();
         assert_eq!(added.name(), "Impostos retidos");
         assert_eq!(added.kind(), CategoryKind::Expense);
-        assert_eq!(listed.meta.total, 12);
+        assert_eq!(listed.meta.total, 13);
+        assert_eq!(
+            kit.store.action_names(),
+            ["finance.category.register_system"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_company_whose_categories_exist_gets_comissao_de_corretagem_the_next_time_they_are_read()
+     {
+        let kit = Kit::new();
+        let defaults = Category::defaults(kit.company_id).unwrap();
+        kit.store.seed(|state| {
+            state.categories.extend(
+                defaults.into_iter().filter(|category| {
+                    category.system_key() != Some(SystemCategory::BrokerCommission)
+                }),
+            )
+        });
+
+        let listed = ListCategoriesUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), request(None))
+            .await
+            .unwrap();
+
+        let added = listed
+            .data
+            .iter()
+            .find(|category| category.system_key() == Some(SystemCategory::BrokerCommission))
+            .unwrap();
+        assert_eq!(added.name(), "Comissão de corretagem");
+        assert_eq!(added.kind(), CategoryKind::Expense);
+        assert_eq!(listed.meta.total, 13);
         assert_eq!(
             kit.store.action_names(),
             ["finance.category.register_system"]

@@ -23,6 +23,8 @@ pub struct CompanyFinanceCounts {
     pub withholding_taxes: i64,
     pub producer_withholdings: i64,
     pub monthly_withholdings: i64,
+    pub brokerages: i64,
+    pub commissions: i64,
 }
 
 impl CompanyFinanceCounts {

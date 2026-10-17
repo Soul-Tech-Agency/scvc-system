@@ -115,6 +115,11 @@ struct Ids {
     funrural: Uuid,
     senar: Uuid,
     march: Uuid,
+    broker: Uuid,
+    brokerage: Uuid,
+    ended_brokerage: Uuid,
+    commission: Uuid,
+    canceled_commission: Uuid,
 }
 
 impl Ids {
@@ -182,6 +187,11 @@ impl Ids {
             funrural: id(),
             senar: id(),
             march: id(),
+            broker: id(),
+            brokerage: id(),
+            ended_brokerage: id(),
+            commission: id(),
+            canceled_commission: id(),
         }
     }
 
@@ -230,6 +240,10 @@ impl Ids {
             self.funrural,
             self.senar,
             self.march,
+            self.brokerage,
+            self.ended_brokerage,
+            self.commission,
+            self.canceled_commission,
         ]
     }
 }
@@ -1248,6 +1262,86 @@ async fn withholdings(pool: &PgPool, s: &Ids) {
     .await;
 }
 
+async fn brokerages(pool: &PgPool, s: &Ids) {
+    for (id, kind, value, due_on, ended_at, created_at) in [
+        (
+            s.brokerage,
+            "per_sack",
+            10_i64,
+            Some("2026-06-30"),
+            None,
+            "2026-03-06T12:30:00Z",
+        ),
+        (
+            s.ended_brokerage,
+            "percentage",
+            50,
+            None,
+            Some("2026-03-06T12:30:00Z"),
+            "2026-03-06T12:10:00Z",
+        ),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.brokerages
+                   (id, company_id, contract_id, broker_id, rate_kind, rate_value, due_on,
+                    ended_at, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(s.sale_contract)
+            .bind(s.broker)
+            .bind(kind)
+            .bind(value)
+            .bind(due_on.map(day))
+            .bind(ended_at.map(at))
+            .bind(at(created_at)),
+        )
+        .await;
+    }
+    for (id, brokerage_id, origin_id, kind, rate, value, status) in [
+        (
+            s.commission,
+            s.brokerage,
+            s.contract_sale,
+            "per_sack",
+            10_i64,
+            Some(1_000_i64),
+            "earned",
+        ),
+        (
+            s.canceled_commission,
+            s.ended_brokerage,
+            s.canceled_sale,
+            "percentage",
+            50,
+            None,
+            "canceled",
+        ),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.commissions
+                   (id, company_id, brokerage_id, origin, origin_id, earned_on, rate_kind,
+                    rate_value, value, status, created_at)
+                 VALUES ($1, $2, $3, 'sale', $4, '2026-03-11', $5, $6, $7, $8, now())",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(brokerage_id)
+            .bind(origin_id)
+            .bind(kind)
+            .bind(rate)
+            .bind(value)
+            .bind(status),
+        )
+        .await;
+    }
+}
+
 async fn seed(pool: &PgPool) -> Ids {
     let s = Ids::new();
     categories(pool, &s).await;
@@ -1262,6 +1356,7 @@ async fn seed(pool: &PgPool) -> Ids {
     input_purchases(pool, &s).await;
     freights(pool, &s).await;
     withholdings(pool, &s).await;
+    brokerages(pool, &s).await;
     exec(
         pool,
         sqlx::query(
@@ -1332,8 +1427,12 @@ const PRODUCER_WITHHOLDINGS_HEADER: &str = "Id do produtor;Id do imposto;Retido"
 const PURCHASE_WITHHOLDINGS_HEADER: &str =
     "Id da compra;Id do imposto;Nome do imposto;Percentual;Valor retido;Situação";
 const MONTHLY_WITHHOLDINGS_HEADER: &str = "Id;Id do imposto;Mês;Id do favorecido;Vencimento";
+const BROKERAGES_HEADER: &str = "Id;Id do contrato;Id do corretor;Tipo de comissão;Comissão;\
+                                 Data de pagamento;Encerrada em;Criada em";
+const COMMISSIONS_HEADER: &str = "Id;Id da corretagem;Origem;Id da origem;Ganha em;\
+                                  Tipo de comissão;Comissão;Valor;Situação";
 
-fn headers() -> [(&'static str, &'static str); 23] {
+fn headers() -> [(&'static str, &'static str); 25] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/lancamentos.csv", TRANSACTIONS_HEADER),
@@ -1370,6 +1469,8 @@ fn headers() -> [(&'static str, &'static str); 23] {
             "financeiro/retencoes_mensais.csv",
             MONTHLY_WITHHOLDINGS_HEADER,
         ),
+        ("financeiro/corretagens.csv", BROKERAGES_HEADER),
+        ("financeiro/comissoes.csv", COMMISSIONS_HEADER),
     ]
 }
 
@@ -1380,7 +1481,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 23] = [
+    let rows: [Vec<String>; 25] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -1632,6 +1733,26 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             "{};{};03/2026;{};20/04/2026",
             s.march, s.funrural, s.government
         )],
+        vec![
+            format!(
+                "{};{};{};Por saca;0,10;30/06/2026;;06/03/2026 09:30",
+                s.brokerage, s.sale_contract, s.broker
+            ),
+            format!(
+                "{};{};{};Percentual;0,5;;06/03/2026 09:30;06/03/2026 09:10",
+                s.ended_brokerage, s.sale_contract, s.broker
+            ),
+        ],
+        vec![
+            format!(
+                "{};{};Venda;{};11/03/2026;Por saca;0,10;10,00;Ganha",
+                s.commission, s.brokerage, s.contract_sale
+            ),
+            format!(
+                "{};{};Venda;{};11/03/2026;Percentual;0,5;;Cancelada",
+                s.canceled_commission, s.ended_brokerage, s.canceled_sale
+            ),
+        ],
     ];
     headers()
         .into_iter()

@@ -1,7 +1,9 @@
 pub mod account;
 pub mod board_price;
+pub mod brokerage;
 pub mod category;
 pub mod commercial;
+pub mod commission;
 pub mod company;
 pub mod contract;
 pub mod contract_link;
@@ -38,7 +40,9 @@ use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::account_repository::AccountRepository;
 use crate::application::repositories::traits::board_price_repository::BoardPriceRepository;
+use crate::application::repositories::traits::brokerage_repository::BrokerageRepository;
 use crate::application::repositories::traits::category_repository::CategoryRepository;
+use crate::application::repositories::traits::commission_repository::CommissionRepository;
 use crate::application::repositories::traits::contract_link_repository::ContractLinkRepository;
 use crate::application::repositories::traits::contract_repository::ContractRepository;
 use crate::application::repositories::traits::fixation_repository::FixationRepository;
@@ -58,9 +62,11 @@ use crate::application::repositories::traits::withholding_tax_repository::Withho
 use crate::application::usecases::category::category_json;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::category::Category;
+use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -84,6 +90,8 @@ pub struct Repositories {
     pub withholding_taxes: Arc<dyn WithholdingTaxRepository>,
     pub monthly_withholdings: Arc<dyn MonthlyWithholdingRepository>,
     pub purchase_withholdings: Arc<dyn PurchaseWithholdingRepository>,
+    pub brokerages: Arc<dyn BrokerageRepository>,
+    pub commissions: Arc<dyn CommissionRepository>,
     pub unit_of_work: Arc<dyn UnitOfWork>,
 }
 
@@ -295,6 +303,7 @@ pub struct Labels {
     board_prices: HashMap<Uuid, BoardPrice>,
     titles: HashMap<Uuid, Title>,
     origin_statuses: HashMap<Uuid, String>,
+    commissions: HashMap<Uuid, Commission>,
 }
 
 impl Labels {
@@ -341,6 +350,10 @@ impl Labels {
     pub fn origin_status(&self, origin_id: Uuid) -> Option<&str> {
         self.origin_statuses.get(&origin_id).map(String::as_str)
     }
+
+    pub fn commission_of(&self, delivery_id: Uuid) -> Option<&Commission> {
+        self.commissions.get(&delivery_id)
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -356,6 +369,7 @@ pub struct LabelIds {
     pub board_prices: Vec<Uuid>,
     pub titles: Vec<TitleOrigin>,
     pub origin_statuses: Vec<TitleOrigin>,
+    pub commissions: Vec<Uuid>,
 }
 
 fn unique(mut ids: Vec<Uuid>) -> Vec<Uuid> {
@@ -479,6 +493,25 @@ pub async fn load_labels(
             .titles
             .origin_statuses(company_id, &origins)
             .await?;
+    }
+    let delivery_ids = unique(ids.commissions);
+    if !delivery_ids.is_empty() {
+        let mut found = repositories
+            .commissions
+            .of_deliveries(company_id, &delivery_ids)
+            .await?;
+        found.sort_by_key(|commission| {
+            (
+                commission.status() != CommissionStatus::Canceled,
+                commission.created_at(),
+                commission.id(),
+            )
+        });
+        for commission in found {
+            if let Some(delivery_id) = commission.origin().id() {
+                labels.commissions.insert(delivery_id, commission);
+            }
+        }
     }
     Ok(labels)
 }

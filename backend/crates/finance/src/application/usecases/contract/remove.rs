@@ -6,6 +6,9 @@ use uuid::Uuid;
 use super::figures::{ContractView, view};
 use super::{contract_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::brokerage::{
+    books_json, brokers, remove_brokerages, write_books,
+};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
 use crate::enterprise::entities::contract_link::ContractLink;
 
@@ -61,6 +64,7 @@ impl RemoveContractUseCase {
             .links
             .of_contracts(actor.company_id(), &[stored.id()])
             .await?;
+        let books = remove_brokerages(&self.repositories, &stored).await?;
         let mut contract = stored.clone();
         contract.remove();
 
@@ -70,28 +74,25 @@ impl RemoveContractUseCase {
                 .after(json!({
                     "contract": contract_json(&contract),
                     "removed_link_ids": links.iter().map(ContractLink::id).collect::<Vec<_>>(),
+                    "removed_brokerages": books_json(&books),
                 }))
                 .personal_fields(["/notes", "/contract/notes"])
-                .subject_ids([contract.partner_id()]);
+                .subject_ids(std::iter::once(contract.partner_id()).chain(brokers(&books)));
         let mut changes = Changes::audited(action);
         changes.contracts.push(Stored::Changed(contract.clone()));
+        write_books(&books, &mut changes);
         changes.deleted_links = links;
         self.repositories.unit_of_work.commit(changes).await?;
 
+        let data = ContractView::plain(contract, current.figures);
         let labels = load_labels(
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&contract)),
+            label_ids(std::iter::once(&data)),
         )
         .await?;
-        Ok(RemoveContractResponse {
-            data: ContractView {
-                contract,
-                figures: current.figures,
-            },
-            labels,
-        })
+        Ok(RemoveContractResponse { data, labels })
     }
 }
 
@@ -242,5 +243,99 @@ mod tests {
         );
         assert_typed_text_is_personal(action, &["Entrega na balsa"]);
         assert_eq!(action.subject_ids, [kit.buyer]);
+    }
+
+    mod brokerage {
+        use super::*;
+        use crate::application::usecases::brokerage::{BrokerageInput, RateInput, RateValueInput};
+        use crate::application::usecases::contract::register::{
+            RegisterContractRequest, RegisterContractUseCase,
+        };
+        use crate::enterprise::entities::contract::Contract;
+
+        async fn fixed_contract(kit: &Kit) -> Contract {
+            RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RegisterContractRequest {
+                        kind: "sale".to_string(),
+                        number: None,
+                        partner_id: kit.buyer,
+                        product_id: kit.soybean.id,
+                        harvest_id: Some(kit.harvest.id),
+                        quantity: sacks(500),
+                        pricing: "fixed".to_string(),
+                        price_per_sack: Some(6_500),
+                        premium: None,
+                        payment_modality: "on_delivery".to_string(),
+                        payment_term_days: None,
+                        payment_due_on: None,
+                        delivery_from: date("2026-02-01"),
+                        delivery_until: date("2026-04-30"),
+                        notes: None,
+                        brokerage: Some(BrokerageInput {
+                            broker_id: Some(kit.broker),
+                            rate: Some(RateInput {
+                                kind: "fixed".to_string(),
+                                value: Some(RateValueInput::Cents(50_000)),
+                            }),
+                            due_on: Some(Some(date("2026-06-30"))),
+                        }),
+                    },
+                )
+                .await
+                .unwrap()
+                .data
+                .contract
+        }
+
+        async fn remove(
+            kit: &Kit,
+            contract: &Contract,
+        ) -> Result<RemoveContractResponse, UseCaseError> {
+            RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), RemoveContractRequest { id: contract.id() })
+                .await
+        }
+
+        #[tokio::test]
+        async fn removing_a_contract_removes_its_brokerages_commissions_and_payables() {
+            let kit = Kit::new();
+            let contract = fixed_contract(&kit).await;
+            let brokerage = kit.brokerages()[0].clone();
+
+            remove(&kit, &contract).await.unwrap();
+
+            assert!(kit.brokerages().is_empty());
+            assert!(kit.commissions().is_empty());
+            assert!(kit.broker_payable(brokerage.id()).is_none());
+            let action = kit
+                .store
+                .actions()
+                .into_iter()
+                .find(|action| action.action == "finance.contract.remove")
+                .unwrap();
+            assert!(action.subject_ids.contains(&kit.broker));
+        }
+
+        #[tokio::test]
+        async fn a_contract_whose_broker_payable_has_a_payment_is_not_removed() {
+            let kit = Kit::new();
+            let contract = fixed_contract(&kit).await;
+            let brokerage = kit.brokerages()[0].clone();
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 10_000);
+
+            let result = remove(&kit, &contract).await;
+
+            assert!(matches!(
+                result,
+                Err(UseCaseError::Domain(DomainError::Rule {
+                    code: "title_has_settlements",
+                    ..
+                }))
+            ));
+            assert_eq!(kit.brokerages().len(), 1);
+            assert!(!kit.store.state().contracts[0].is_removed());
+        }
     }
 }

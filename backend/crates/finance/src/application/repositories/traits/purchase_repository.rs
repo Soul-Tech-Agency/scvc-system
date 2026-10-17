@@ -26,4 +26,10 @@ pub trait PurchaseRepository: Send + Sync {
         filter: &PurchaseFilter,
         page: &PageRequest,
     ) -> Result<Page<Purchase>, RepositoryError>;
+
+    async fn of_contract(
+        &self,
+        company_id: Uuid,
+        contract_id: Uuid,
+    ) -> Result<Vec<Purchase>, RepositoryError>;
 }

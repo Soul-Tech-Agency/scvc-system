@@ -40,6 +40,8 @@ impl CompanyDataRepository for FakeFinance {
             withholding_taxes: count!(state.withholding_taxes, company_id),
             producer_withholdings: count!(state.producer_withholdings, company_id),
             monthly_withholdings: count!(state.monthly_withholdings, company_id),
+            brokerages: count!(state.brokerages, company_id),
+            commissions: count!(state.commissions, company_id),
         })
     }
 
@@ -101,6 +103,12 @@ impl CompanyDataRepository for FakeFinance {
             .retain(|item| item.company_id() != company_id);
         state
             .monthly_withholdings
+            .retain(|item| item.company_id() != company_id);
+        state
+            .brokerages
+            .retain(|item| item.company_id() != company_id);
+        state
+            .commissions
             .retain(|item| item.company_id() != company_id);
         state.actions.push(action.clone());
         state.inbox.insert(key);

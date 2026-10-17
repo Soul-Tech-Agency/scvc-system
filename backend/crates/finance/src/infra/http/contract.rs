@@ -8,8 +8,9 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::{FinanceState, present};
+use super::common::{FinanceState, RateBody, RateData, present};
 use crate::application::usecases::Labels;
+use crate::application::usecases::brokerage::{BrokerageInput, BrokeragePatch};
 use crate::application::usecases::contract::close::{CloseContractRequest, CloseContractUseCase};
 use crate::application::usecases::contract::figures::ContractView;
 use crate::application::usecases::contract::get::{GetContractRequest, GetContractUseCase};
@@ -26,6 +27,26 @@ use crate::application::usecases::contract::remove::{
 use crate::application::usecases::contract::update::{
     UpdateContractRequest, UpdateContractUseCase,
 };
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BrokerageBody {
+    broker_id: Option<Uuid>,
+    rate: Option<RateBody>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<NaiveDate>, example = "2026-06-30")]
+    due_on: Option<Option<NaiveDate>>,
+}
+
+impl BrokerageBody {
+    fn input(self) -> BrokerageInput {
+        BrokerageInput {
+            broker_id: self.broker_id,
+            rate: self.rate.map(RateBody::input),
+            due_on: self.due_on,
+        }
+    }
+}
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterContractBody {
@@ -54,6 +75,7 @@ pub struct RegisterContractBody {
     #[schema(example = "2026-04-30")]
     delivery_until: NaiveDate,
     notes: Option<String>,
+    brokerage: Option<BrokerageBody>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -83,6 +105,54 @@ pub struct UpdateContractBody {
     premium: Option<Option<i64>>,
     payment_modality: Option<String>,
     harvest_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<BrokerageBody>)]
+    brokerage: Option<Option<BrokerageBody>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContractBrokerageData {
+    id: Uuid,
+    broker_id: Uuid,
+    #[schema(required = true, example = "Vinicius")]
+    broker_name: Option<String>,
+    rate: RateData,
+    #[schema(required = true, example = "2026-06-30")]
+    due_on: Option<NaiveDate>,
+    #[schema(required = true, example = 9_575)]
+    commissions_total: Option<i64>,
+    #[schema(required = true)]
+    title_id: Option<Uuid>,
+    #[schema(required = true, example = "open")]
+    title_status: Option<String>,
+    #[schema(required = true, example = 9_575)]
+    title_amount: Option<i64>,
+    #[schema(required = true)]
+    title_has_settlements: Option<bool>,
+}
+
+impl ContractBrokerageData {
+    fn of(view: &ContractView, labels: &Labels) -> Option<Self> {
+        let brokerage = view.brokerage.as_ref()?;
+        let owed = view.owed.as_ref();
+        let payable = owed.and_then(|owed| owed.payable.as_ref());
+        Some(Self {
+            id: brokerage.id(),
+            broker_id: brokerage.broker_id(),
+            broker_name: labels.partner(brokerage.broker_id()).map(str::to_string),
+            rate: RateData::of(brokerage.rate()),
+            due_on: brokerage.due_on(),
+            commissions_total: owed.map(|owed| owed.commissions_total),
+            title_id: payable.map(|title| title.id()),
+            title_status: payable.map(|title| title.status().as_str().to_string()),
+            title_amount: payable.map(|title| title.amount()),
+            title_has_settlements: owed.map(|owed| {
+                owed.payable
+                    .as_ref()
+                    .is_some_and(|title| title.has_settlements())
+            }),
+        })
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -137,6 +207,14 @@ pub struct ContractData {
     #[schema(required = true)]
     margin_total: Option<i64>,
     margin_partial: bool,
+    #[schema(required = true)]
+    brokerage: Option<ContractBrokerageData>,
+    #[schema(required = true, example = 10)]
+    commission_per_sack: Option<i64>,
+    #[schema(required = true, example = 490)]
+    margin_after_commission_per_sack: Option<i64>,
+    #[schema(required = true, example = 245_000)]
+    margin_after_commission_total: Option<i64>,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -184,6 +262,10 @@ impl ContractData {
             margin_per_sack: figures.margin_per_sack,
             margin_total: figures.margin_total,
             margin_partial: figures.margin_partial,
+            brokerage: ContractBrokerageData::of(view, labels),
+            commission_per_sack: figures.commission_per_sack,
+            margin_after_commission_per_sack: figures.margin_after_commission_per_sack,
+            margin_after_commission_total: figures.margin_after_commission_total,
             created_at: contract.created_at(),
             deleted_at: contract.deleted_at(),
         }
@@ -219,6 +301,7 @@ pub struct ContractListQuery {
     status: Option<String>,
     #[param(example = "004/2026")]
     number: Option<String>,
+    broker_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -239,7 +322,7 @@ pub struct ContractNumberBody {
     data: ContractNumberData,
 }
 
-const FIGURES: &str = "with its figures: `delivered` (the purchases or sales not canceled allocated to it), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity)";
+const FIGURES: &str = "with its figures: `delivered` (the purchases or sales not canceled allocated to it), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is)";
 
 #[utoipa::path(
     post,
@@ -249,16 +332,16 @@ const FIGURES: &str = "with its figures: `delivered` (the purchases or sales not
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = RegisterContractBody,
-        description = "Without `number`, the contract gets the next number of its kind and year (`NNN/AAAA`, the year of the registration in Brasília time) when it is saved, so it may be a later one than `finance_contract_next_number` answered; with `number`, it keeps the typed one, trimmed"
+        description = "Without `number`, the contract gets the next number of its kind and year (`NNN/AAAA`, the year of the registration in Brasília time) when it is saved, so it may be a later one than `finance_contract_next_number` answered; with `number`, it keeps the typed one, trimmed. `brokerage` sets the broker (any partner of the company), his commission (`rate`: `per_sack` or `fixed` in cents, or `percentage` as a decimal string with up to 2 places), and the payment date agreed with him (`due_on`, optional); the company pays every commission"
     ),
     responses(
-        (status = 201, description = "The contract, open, with its `number`", body = ContractBody),
+        (status = 201, description = "The contract, open, with its `number` and its `brokerage`; a `fixed` commission is earned at once and, with a `due_on`, becomes the broker's payable (`Comissão de corretagem: contrato de {compra|venda} de {produto} ({safra})`, in the category `Comissão de corretagem`)", body = ContractBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The partner, the product, or the harvest doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "The partner, the broker, the product, or the harvest doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another contract of the same kind, not removed, has the typed number, compared trimmed and without case (`contract_number_in_use`), or the next number was taken at the same time too often (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on`, a `number` empty, past 30 characters, or with a control character", body = ErrorBody),
+        (status = 422, description = "A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on`, a `number` empty, past 30 characters, or with a control character, a broker without `broker_id` (`broker_id`), or a commission missing, of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -287,6 +370,7 @@ pub async fn register(
                     delivery_from: body.delivery_from,
                     delivery_until: body.delivery_until,
                     notes: body.notes,
+                    brokerage: body.brokerage.map(BrokerageBody::input),
                 },
             )
             .await?;
@@ -306,7 +390,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(ContractListQuery),
     responses(
-        (status = 200, description = "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case. Each one comes with its figures (see `finance_contract_get`)", body = ContractListBody),
+        (status = 200, description = "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker. Each one comes with its figures and its brokerage (see `finance_contract_get`)", body = ContractListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:read` (`forbidden`)", body = ErrorBody),
@@ -332,6 +416,7 @@ pub async fn list(
                 payment_modality: query.payment_modality,
                 status: query.status,
                 number: query.number,
+                broker_id: query.broker_id,
             },
         )
         .await?;
@@ -414,16 +499,16 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The contract's id")),
     request_body(
         content = UpdateContractBody,
-        description = "Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The number changes any time, also on a closed contract, trimmed, and never back to `null` once the contract has one (`null` on a contract without a number changes nothing); a typed `NNN/AAAA` moves the sequence of its kind and year. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the pricing, the premium, the modality, and the harvest, only before any purchase, sale, or fixation (the harvest also only without links)"
+        description = "Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The number changes any time, also on a closed contract, trimmed, and never back to `null` once the contract has one (`null` on a contract without a number changes nothing); a typed `NNN/AAAA` moves the sequence of its kind and year. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the pricing, the premium, the modality, and the harvest, only before any purchase, sale, or fixation (the harvest also only without links). `brokerage` changes the broker, his commission, or his date at any time, also on a closed contract (only the fields that change; `due_on: null` clears the date), and `brokerage: null` removes the broker. Before any payment of the broker's payable, the change applies to the whole brokerage (a new rate values its commissions again, a new broker takes them and the payable, a date generates or moves the payable, and removing the broker removes the brokerage, its commissions, and its payable); after a payment, what was earned stays, and a new brokerage with the new terms takes the deliveries from then on, except a `fixed` amount of the same broker, which changes in place, never below what was paid"
     ),
     responses(
         (status = 200, description = "The contract with the changes", body = ContractBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:update` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such contract or harvest in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such contract, harvest, or broker in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another contract of the same kind, not removed, has the number, compared trimmed and without case (`contract_number_in_use`), or it was changed, or got an allocation, at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character", body = ErrorBody),
+        (status = 422, description = "The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), a `fixed` commission below what its payable already paid (`commission_below_paid`), the date of a `fixed` commission whose payable has a payment (`title_has_settlements`), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character, a new broker without `broker_id` or `rate`, or a commission of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -450,6 +535,10 @@ pub async fn update(
                 premium: body.premium,
                 payment_modality: body.payment_modality,
                 harvest_id: body.harvest_id,
+                brokerage: body.brokerage.map(|brokerage| match brokerage {
+                    Some(brokerage) => BrokeragePatch::Set(brokerage.input()),
+                    None => BrokeragePatch::Remove,
+                }),
             },
         )
         .await?;
@@ -496,13 +585,13 @@ pub async fn close(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The contract's id")),
     responses(
-        (status = 200, description = "The contract, removed, with its links deleted", body = ContractBody),
+        (status = 200, description = "The contract, removed, with its links, its brokerages, their commissions, and their payables deleted", body = ContractBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such contract in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "It was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "It has purchases, sales, or fixations (`contract_in_use`)", body = ErrorBody),
+        (status = 422, description = "It has purchases, sales, or fixations (`contract_in_use`), or a broker's payable of it has a payment (`title_has_settlements`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

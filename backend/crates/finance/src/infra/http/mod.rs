@@ -1,6 +1,7 @@
 mod account;
 mod board_price;
 mod category;
+mod commission;
 mod common;
 mod contract;
 mod contract_link;
@@ -169,6 +170,8 @@ pub fn router(
             get(withholding::producer_get).patch(withholding::producer_update),
         )
         .route("/purchase-withholdings", get(withholding::purchase_list))
+        .route("/commissions", get(commission::list))
+        .route("/commissions/{id}", get(commission::get))
         .with_state(Arc::new(finance))
 }
 
@@ -252,10 +255,16 @@ pub fn router(
         withholding::producer_get,
         withholding::producer_update,
         withholding::purchase_list,
+        commission::list,
+        commission::get,
     ),
     components(schemas(
         common::TitleSummaryData,
         common::ContractSummaryData,
+        common::RateValueData,
+        common::RateBody,
+        common::RateData,
+        common::DeliveryCommissionData,
         account::BankBody,
         account::RegisterAccountBody,
         account::UpdateAccountBody,
@@ -305,6 +314,8 @@ pub fn router(
         settings::UpdateSettingsBody,
         settings::SettingsData,
         settings::SettingsBody,
+        contract::BrokerageBody,
+        contract::ContractBrokerageData,
         contract::RegisterContractBody,
         contract::UpdateContractBody,
         contract::ContractData,
@@ -372,9 +383,14 @@ pub fn router(
         withholding::WithheldTotalData,
         withholding::WithheldAmountListMeta,
         withholding::WithheldAmountListBody,
+        commission::CommissionData,
+        commission::CommissionBody,
+        commission::CommissionTotalsData,
+        commission::CommissionListMeta,
+        commission::CommissionListBody,
     )),
     modifiers(&ActiveCompanyHeader),
-    tags((name = "finance", description = "Accounts, payables and receivables, contracts, the lousa, purchases, sales, withdrawals, input purchases, freight, and the taxes withheld on purchases"))
+    tags((name = "finance", description = "Accounts, payables and receivables, contracts, the lousa, purchases, sales, withdrawals, input purchases, freight, the taxes withheld on purchases, and the brokers' commissions"))
 )]
 pub struct ApiDoc;
 

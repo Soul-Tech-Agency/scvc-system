@@ -59,4 +59,28 @@ impl PurchaseRepository for FakeFinance {
         });
         Ok(paginate(purchases, page))
     }
+
+    async fn of_contract(
+        &self,
+        company_id: Uuid,
+        contract_id: Uuid,
+    ) -> Result<Vec<Purchase>, RepositoryError> {
+        let mut purchases: Vec<Purchase> = self
+            .state()
+            .purchases
+            .iter()
+            .filter(|purchase| {
+                purchase.company_id() == company_id && purchase.contract_id() == Some(contract_id)
+            })
+            .cloned()
+            .collect();
+        purchases.sort_by_key(|purchase| {
+            (
+                purchase.purchased_on(),
+                purchase.created_at(),
+                purchase.id(),
+            )
+        });
+        Ok(purchases)
+    }
 }

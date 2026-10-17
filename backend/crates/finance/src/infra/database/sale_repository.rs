@@ -227,6 +227,24 @@ impl SaleRepository for PgSaleRepository {
         Ok(Page { items, total })
     }
 
+    async fn of_contract(
+        &self,
+        company_id: Uuid,
+        contract_id: Uuid,
+    ) -> Result<Vec<Sale>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        let rows = sqlx::query_as::<_, SaleRow>(concat!(
+            select_sales!(),
+            " WHERE s.company_id = $1 AND s.contract_id = $2
+              ORDER BY s.sold_on, s.created_at, s.id"
+        ))
+        .bind(company_id)
+        .bind(contract_id)
+        .fetch_all(&mut *conn)
+        .await?;
+        assemble(&mut conn, rows).await
+    }
+
     async fn awaiting_fixation(
         &self,
         company_id: Uuid,

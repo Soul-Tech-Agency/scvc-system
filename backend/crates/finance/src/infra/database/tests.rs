@@ -1490,7 +1490,9 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 28] = [
+    const TABLES: [&str; 30] = [
+        "brokerages",
+        "commissions",
         "withholding_taxes",
         "producer_withholdings",
         "purchase_withholdings",
@@ -1668,6 +1670,21 @@ mod purge_and_defaults {
         let selling = contract(ContractKind::Sale, buyer);
         changes.contracts.push(Stored::New(buying.clone()));
         changes.contracts.push(Stored::New(selling.clone()));
+        let brokerage = crate::enterprise::entities::brokerage::Brokerage::new(
+            company_id,
+            selling.id(),
+            crate::enterprise::entities::brokerage::BrokerageTerms {
+                broker_id: supplier,
+                rate: crate::enterprise::value_objects::commission_rate::CommissionRate::Fixed(
+                    50_000,
+                ),
+                due_on: None,
+            },
+        );
+        changes.commissions.extend(
+            crate::enterprise::entities::commission::Commission::fixed(&brokerage).map(Stored::New),
+        );
+        changes.brokerages.push(Stored::New(brokerage));
         let fixation = Fixation::new(
             company_id,
             selling.id(),
@@ -1965,14 +1982,14 @@ mod purge_and_defaults {
         );
 
         assert!(one.is_ok() && two.is_ok());
-        assert_eq!(rows(&pool, "categories").await, 12);
+        assert_eq!(rows(&pool, "categories").await, 13);
         let system: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM finance.categories WHERE system_key IS NOT NULL",
         )
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(system, 5);
+        assert_eq!(system, 6);
     }
 
     #[sqlx::test(migrations = false)]
@@ -3711,6 +3728,7 @@ mod contract_numbers {
             delivery_from: date("2026-01-01"),
             delivery_until: date("2026-06-30"),
             notes: None,
+            brokerage: None,
         }
     }
 
@@ -3893,6 +3911,7 @@ mod contract_numbers {
                     premium: None,
                     payment_modality: None,
                     harvest_id: None,
+                    brokerage: None,
                 },
             )
             .await
@@ -4102,6 +4121,7 @@ mod contract_numbers {
             premium: None,
             payment_modality: None,
             harvest_id: None,
+            brokerage: None,
         };
 
         let taken = usecase
@@ -4243,5 +4263,429 @@ mod contract_numbers {
                 .iter()
                 .all(|contract| contract.number().is_none())
         );
+    }
+}
+
+mod brokerages {
+    use chrono::{DateTime, Utc};
+
+    use super::*;
+    use crate::application::repositories::traits::commission_repository::{
+        CommissionFilter, CommissionPage,
+    };
+    use crate::application::repositories::traits::contract_repository::ContractFilter;
+    use crate::application::repositories::traits::unit_of_work::UnitOfWork;
+    use crate::application::usecases::brokerage::{
+        BrokerageInput, BrokeragePatch, RateInput, RateValueInput,
+    };
+    use crate::application::usecases::contract::register::{
+        RegisterContractRequest, RegisterContractUseCase,
+    };
+    use crate::application::usecases::contract::update::{
+        UpdateContractRequest, UpdateContractUseCase,
+    };
+    use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms};
+    use crate::enterprise::entities::commission::{Commission, CommissionRecord};
+    use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+    use crate::enterprise::value_objects::commission_rate::CommissionRate;
+    use crate::enterprise::value_objects::commission_status::CommissionStatus;
+    use crate::enterprise::value_objects::system_category::SystemCategory;
+
+    fn fixed(cents: i64) -> Option<RateInput> {
+        Some(RateInput {
+            kind: "fixed".to_string(),
+            value: Some(RateValueInput::Cents(cents)),
+        })
+    }
+
+    async fn change(pg: &Pg, contract_id: Uuid, patch: BrokeragePatch) {
+        UpdateContractUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(
+                &pg.owner(),
+                UpdateContractRequest {
+                    id: contract_id,
+                    number: None,
+                    notes: None,
+                    delivery_from: None,
+                    delivery_until: None,
+                    payment_term_days: None,
+                    payment_due_on: None,
+                    quantity: None,
+                    pricing: None,
+                    price_per_sack: None,
+                    premium: None,
+                    payment_modality: None,
+                    harvest_id: None,
+                    brokerage: Some(patch),
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    async fn payable(pg: &Pg, brokerage_id: Uuid) -> Option<Title> {
+        pg.repositories
+            .titles
+            .by_origins(pg.company_id(), &[TitleOrigin::Brokerage(brokerage_id)])
+            .await
+            .unwrap()
+            .into_iter()
+            .next()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_brokerage_its_commission_and_its_payable_are_written_changed_and_removed(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let contract = RegisterContractUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(
+                &pg.owner(),
+                RegisterContractRequest {
+                    kind: "sale".to_string(),
+                    number: None,
+                    partner_id: pg.kit.buyer,
+                    product_id: pg.kit.soybean.id,
+                    harvest_id: Some(pg.kit.harvest.id),
+                    quantity: sacks(500),
+                    pricing: "fixed".to_string(),
+                    price_per_sack: Some(6_500),
+                    premium: None,
+                    payment_modality: "on_delivery".to_string(),
+                    payment_term_days: None,
+                    payment_due_on: None,
+                    delivery_from: date("2026-01-01"),
+                    delivery_until: date("2026-06-30"),
+                    notes: None,
+                    brokerage: Some(BrokerageInput {
+                        broker_id: Some(pg.kit.broker),
+                        rate: fixed(50_000),
+                        due_on: Some(Some(date("2026-06-30"))),
+                    }),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+            .contract;
+        let brokerage = pg
+            .repositories
+            .brokerages
+            .current_of(pg.company_id(), &[contract.id()])
+            .await
+            .unwrap()
+            .remove(0);
+        let registered = payable(&pg, brokerage.id()).await.unwrap();
+        let category = pg
+            .repositories
+            .categories
+            .system(pg.company_id(), SystemCategory::BrokerCommission)
+            .await
+            .unwrap()
+            .unwrap();
+
+        change(
+            &pg,
+            contract.id(),
+            BrokeragePatch::Set(BrokerageInput {
+                rate: fixed(60_000),
+                ..BrokerageInput::default()
+            }),
+        )
+        .await;
+        let commissions = pg
+            .repositories
+            .commissions
+            .of_brokerages(pg.company_id(), &[brokerage.id()])
+            .await
+            .unwrap();
+        let changed = payable(&pg, brokerage.id()).await.unwrap();
+        change(&pg, contract.id(), BrokeragePatch::Remove).await;
+
+        assert_eq!(brokerage.broker_id(), pg.kit.broker);
+        assert_eq!(brokerage.due_on(), Some(date("2026-06-30")));
+        assert_eq!(registered.amount(), 50_000);
+        assert_eq!(registered.category_id(), category.id());
+        assert_eq!(commissions.len(), 1);
+        assert_eq!(commissions[0].origin(), CommissionOrigin::Fixed);
+        assert_eq!(commissions[0].value(), Some(60_000));
+        assert_eq!(commissions[0].rate(), CommissionRate::Fixed(60_000));
+        assert_eq!(changed.amount(), 60_000);
+        assert!(payable(&pg, brokerage.id()).await.is_none());
+        assert_eq!(
+            pg.count(
+                "SELECT count(*) FROM finance.brokerages WHERE contract_id = $1",
+                contract.id()
+            )
+            .await,
+            0
+        );
+        assert_eq!(
+            pg.count(
+                "SELECT count(*) FROM finance.commissions WHERE brokerage_id = $1",
+                brokerage.id()
+            )
+            .await,
+            0
+        );
+    }
+
+    fn brokerage(pg: &Pg, contract: &Contract, broker_id: Uuid, due_on: Option<&str>) -> Brokerage {
+        Brokerage::new(
+            pg.company_id(),
+            contract.id(),
+            BrokerageTerms {
+                broker_id,
+                rate: CommissionRate::PerSack(10),
+                due_on: due_on.map(date),
+            },
+        )
+    }
+
+    fn commission(
+        brokerage: &Brokerage,
+        earned_on: &str,
+        value: i64,
+        status: CommissionStatus,
+    ) -> Commission {
+        Commission::restore(CommissionRecord {
+            id: Uuid::now_v7(),
+            company_id: brokerage.company_id(),
+            brokerage_id: brokerage.id(),
+            origin: CommissionOrigin::Sale(Uuid::now_v7()),
+            earned_on: date(earned_on),
+            rate: brokerage.rate(),
+            value: Some(value),
+            status,
+            created_at: "2026-03-01T12:00:00Z".parse::<DateTime<Utc>>().unwrap(),
+        })
+        .unwrap()
+    }
+
+    fn broker_payable(
+        pg: &Pg,
+        category: &Category,
+        brokerage: &Brokerage,
+        amount: i64,
+        paid: i64,
+    ) -> Title {
+        let mut title = Title::new(TitleDraft {
+            company_id: pg.company_id(),
+            kind: TitleKind::Payable,
+            partner_id: brokerage.broker_id(),
+            description: "Comissão de corretagem: contrato de venda de Soja (Soja 2025/26)",
+            category_id: category.id(),
+            origin: TitleOrigin::Brokerage(brokerage.id()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-06-30"),
+                amount,
+            }],
+        })
+        .unwrap();
+        title.settle(1, paid).unwrap();
+        title
+    }
+
+    struct Seeded {
+        dated: Brokerage,
+        undated: Brokerage,
+        ended: Brokerage,
+        contract: Contract,
+        other_broker: Uuid,
+    }
+
+    async fn seed(pg: &Pg) -> Seeded {
+        let categories = pg.categories().await;
+        pg.kit.categories();
+        let category = categories
+            .iter()
+            .find(|category| category.system_key() == Some(SystemCategory::BrokerCommission))
+            .unwrap()
+            .clone();
+        let contract = pg.sale_contract(1_000);
+        let other_contract = pg.sale_contract(1_000);
+        let other_broker = Uuid::now_v7();
+        let mut ended = brokerage(pg, &contract, other_broker, Some("2026-05-31"));
+        ended.end();
+        let dated = brokerage(pg, &contract, pg.kit.broker, Some("2026-06-30"));
+        let undated = brokerage(pg, &other_contract, pg.kit.broker, None);
+        let commissions = [
+            commission(&ended, "2026-03-01", 3_000, CommissionStatus::Reverted),
+            commission(&dated, "2026-03-10", 5_000, CommissionStatus::Earned),
+            commission(&dated, "2026-03-11", 5_000, CommissionStatus::Earned),
+            commission(&dated, "2026-03-12", 5_000, CommissionStatus::Canceled),
+            commission(&undated, "2026-04-02", 5_000, CommissionStatus::Earned),
+        ];
+        let mut changes = pg.audited(contract.id());
+        changes.contracts.push(Stored::New(contract.clone()));
+        changes.contracts.push(Stored::New(other_contract));
+        changes
+            .brokerages
+            .extend([&ended, &dated, &undated].map(|brokerage| Stored::New(brokerage.clone())));
+        changes
+            .commissions
+            .extend(commissions.into_iter().map(Stored::New));
+        changes.titles.push(Stored::New(broker_payable(
+            pg, &category, &dated, 10_000, 6_000,
+        )));
+        changes.titles.push(Stored::New(broker_payable(
+            pg, &category, &ended, 3_000, 3_000,
+        )));
+        pg.save(changes.clone()).await;
+        assert!(
+            UnitOfWork::commit(pg.kit.store.as_ref(), changes)
+                .await
+                .unwrap()
+        );
+        Seeded {
+            dated,
+            undated,
+            ended,
+            contract,
+            other_broker,
+        }
+    }
+
+    fn ids(page: &CommissionPage) -> Vec<Uuid> {
+        page.items.iter().map(Commission::id).collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_commission_list_and_its_totals_of_the_database_match_the_fake(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let seeded = seed(&pg).await;
+        let page = PageRequest::new(None, None).unwrap();
+        let filters = [
+            CommissionFilter::default(),
+            CommissionFilter {
+                broker_id: Some(pg.kit.broker),
+                ..CommissionFilter::default()
+            },
+            CommissionFilter {
+                broker_id: Some(seeded.other_broker),
+                ..CommissionFilter::default()
+            },
+            CommissionFilter {
+                contract_id: Some(seeded.contract.id()),
+                ..CommissionFilter::default()
+            },
+            CommissionFilter {
+                brokerage_id: Some(seeded.undated.id()),
+                ..CommissionFilter::default()
+            },
+            CommissionFilter {
+                brokerage_id: Some(seeded.ended.id()),
+                ..CommissionFilter::default()
+            },
+            CommissionFilter {
+                status: Some(CommissionStatus::Canceled),
+                ..CommissionFilter::default()
+            },
+            CommissionFilter {
+                period: DatePeriod::new(Some(date("2026-03-11")), Some(date("2026-03-31")))
+                    .unwrap(),
+                ..CommissionFilter::default()
+            },
+        ];
+
+        for filter in filters {
+            let real = pg
+                .repositories
+                .commissions
+                .list(pg.company_id(), &filter, &page)
+                .await
+                .unwrap();
+            let fake = pg
+                .kit
+                .repositories
+                .commissions
+                .list(pg.company_id(), &filter, &page)
+                .await
+                .unwrap();
+            assert_eq!(ids(&real), ids(&fake), "{filter:?}");
+            assert_eq!(real.total, fake.total, "{filter:?}");
+            assert_eq!(real.totals, fake.totals, "{filter:?}");
+        }
+        let all = pg
+            .repositories
+            .commissions
+            .list(pg.company_id(), &CommissionFilter::default(), &page)
+            .await
+            .unwrap();
+        assert_eq!(all.totals.earned, 18_000);
+        assert_eq!(all.totals.without_due_date, 5_000);
+        assert_eq!(all.totals.settled, 9_000);
+        assert_eq!(all.totals.open, 4_000);
+        assert_eq!(seeded.dated.contract_id(), seeded.contract.id());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_contract_list_finds_the_contracts_of_a_current_broker(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let seeded = seed(&pg).await;
+        let page = PageRequest::new(None, None).unwrap();
+
+        for (broker_id, wanted) in [(pg.kit.broker, 2), (seeded.other_broker, 0)] {
+            let listed = pg
+                .repositories
+                .contracts
+                .list(
+                    pg.company_id(),
+                    &ContractFilter {
+                        broker_id: Some(broker_id),
+                        ..ContractFilter::default()
+                    },
+                    &page,
+                )
+                .await
+                .unwrap();
+            assert_eq!(listed.total, wanted);
+            assert_eq!(listed.items.len() as i64, wanted);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_contract_keeps_one_current_brokerage_and_a_delivery_one_live_commission(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let seeded = seed(&pg).await;
+        let second = brokerage(&pg, &seeded.contract, pg.kit.broker, None);
+        let mut twice = pg.audited(second.id());
+        twice.brokerages.push(Stored::New(second));
+        let live = pg
+            .repositories
+            .commissions
+            .of_brokerages(pg.company_id(), &[seeded.dated.id()])
+            .await
+            .unwrap()
+            .remove(0);
+        let mut copy = commission(&seeded.dated, "2026-03-20", 1, CommissionStatus::Earned);
+        copy = Commission::restore(CommissionRecord {
+            id: copy.id(),
+            company_id: copy.company_id(),
+            brokerage_id: copy.brokerage_id(),
+            origin: live.origin(),
+            earned_on: copy.earned_on(),
+            rate: copy.rate(),
+            value: copy.value(),
+            status: copy.status(),
+            created_at: copy.created_at(),
+        })
+        .unwrap();
+        let mut duplicated = pg.audited(copy.id());
+        duplicated.commissions.push(Stored::New(copy));
+
+        let brokerage_result = pg.repositories.unit_of_work.commit(twice).await;
+        let commission_result = pg.repositories.unit_of_work.commit(duplicated).await;
+
+        assert!(matches!(
+            brokerage_result,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(matches!(
+            commission_result,
+            Err(RepositoryError::Conflict(_))
+        ));
     }
 }

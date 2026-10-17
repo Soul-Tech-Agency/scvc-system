@@ -32,12 +32,13 @@ use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 
 pub const SACK: i64 = 60_000;
 
-pub const PARTNER_NAMES: [&str; 5] = [
+pub const PARTNER_NAMES: [&str; 6] = [
     "João da Silva",
     "Cerealista Boa Safra",
     "Posto Estrada",
     "Transportes Rápidos",
     "Receita Federal",
+    "Vinicius Corretor",
 ];
 
 pub fn sacks(count: i64) -> i64 {
@@ -200,6 +201,7 @@ pub struct Kit {
     pub supplier: Uuid,
     pub carrier: Uuid,
     pub government: Uuid,
+    pub broker: Uuid,
 }
 
 pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
@@ -222,6 +224,8 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         withholding_taxes: store.clone(),
         monthly_withholdings: store.clone(),
         purchase_withholdings: store.clone(),
+        brokerages: store.clone(),
+        commissions: store.clone(),
         unit_of_work: store.clone(),
     }
 }
@@ -259,13 +263,15 @@ impl Kit {
         let supplier = Uuid::now_v7();
         let carrier = Uuid::now_v7();
         let government = Uuid::now_v7();
+        let broker = Uuid::now_v7();
         let partners = Arc::new(
             FakePartnerDirectory::default()
                 .with(company_id, producer, PARTNER_NAMES[0])
                 .with(company_id, buyer, PARTNER_NAMES[1])
                 .with(company_id, supplier, PARTNER_NAMES[2])
                 .with(company_id, carrier, PARTNER_NAMES[3])
-                .with(company_id, government, PARTNER_NAMES[4]),
+                .with(company_id, government, PARTNER_NAMES[4])
+                .with(company_id, broker, PARTNER_NAMES[5]),
         );
         let products = Arc::new(
             FakeProductCatalog::default()
@@ -306,6 +312,7 @@ impl Kit {
             supplier,
             carrier,
             government,
+            broker,
         }
     }
 
@@ -776,6 +783,67 @@ impl Kit {
             state.titles.extend(title);
         });
         freight
+    }
+}
+
+impl Kit {
+    pub fn brokerage(
+        &self,
+        contract: &Contract,
+        rate: crate::enterprise::value_objects::commission_rate::CommissionRate,
+        due_on: Option<&str>,
+    ) -> crate::enterprise::entities::brokerage::Brokerage {
+        use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms};
+        use crate::enterprise::entities::commission::Commission;
+
+        let brokerage = Brokerage::new(
+            self.company_id,
+            contract.id(),
+            BrokerageTerms {
+                broker_id: self.broker,
+                rate,
+                due_on: due_on.map(date),
+            },
+        );
+        let fixed = Commission::fixed(&brokerage);
+        self.store.seed(|state| {
+            state.brokerages.push(brokerage.clone());
+            state.commissions.extend(fixed);
+        });
+        brokerage
+    }
+
+    pub fn brokerages(&self) -> Vec<crate::enterprise::entities::brokerage::Brokerage> {
+        self.store.state().brokerages.clone()
+    }
+
+    pub fn commissions(&self) -> Vec<crate::enterprise::entities::commission::Commission> {
+        let mut commissions = self.store.state().commissions.clone();
+        commissions.sort_by_key(|commission| (commission.created_at(), commission.id()));
+        commissions
+    }
+
+    pub fn broker_payable(
+        &self,
+        brokerage_id: Uuid,
+    ) -> Option<crate::enterprise::entities::title::Title> {
+        use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+        self.store
+            .live_titles()
+            .into_iter()
+            .find(|title| title.origin() == TitleOrigin::Brokerage(brokerage_id))
+    }
+
+    pub fn pay(
+        &self,
+        title: &crate::enterprise::entities::title::Title,
+        amount: i64,
+    ) -> crate::enterprise::entities::title::Title {
+        let mut paid = title.clone();
+        paid.settle(1, amount).unwrap();
+        self.store_title(&paid);
+        paid
     }
 }
 

@@ -5,9 +5,12 @@ use uuid::Uuid;
 
 use super::purchase_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::brokerage::{self, books_json, brokers, write_books};
 use crate::application::usecases::commercial::{title_of, undo_title};
 use crate::application::usecases::{Repositories, require_system, withholding};
 use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct RejectPurchaseRequest {
@@ -65,6 +68,20 @@ impl RejectPurchaseUseCase {
         } else {
             withholding::cancel(&self.repositories, actor, &mut purchase).await?
         };
+        let mut books = Vec::new();
+        if purchase.status() == CommercialStatus::Canceled {
+            books.extend(
+                brokerage::undo(
+                    &self.repositories,
+                    actor.company_id(),
+                    CommissionOrigin::Purchase(purchase.id()),
+                )
+                .await?,
+            );
+        }
+        for book in &mut books {
+            book.reconcile()?;
+        }
         let mut personal = withholding::name_paths(&stored, "");
         personal.extend(withholding::name_paths(&purchase, "/purchase"));
         changes.actions.push(
@@ -75,14 +92,18 @@ impl RejectPurchaseUseCase {
                     "title_id": title_id,
                     "title_kept": kept,
                     "withholding_months": withholding::months_json(&months),
+                    "commissions": books_json(&books),
                 }))
                 .personal_fields(personal)
                 .subject_ids(
-                    std::iter::once(purchase.producer_id()).chain(withholding::payees(&months)),
+                    std::iter::once(purchase.producer_id())
+                        .chain(withholding::payees(&months))
+                        .chain(brokers(&books)),
                 ),
         );
         changes.monthly_withholdings = months;
         changes.purchases.push(Stored::Changed(purchase.clone()));
+        write_books(&books, &mut changes);
         let applied = self.repositories.unit_of_work.commit(changes).await?;
 
         Ok(RejectPurchaseResponse {
@@ -440,5 +461,72 @@ mod tests {
         assert_eq!(action.action, "finance.purchase.reject");
         assert!(action.personal_fields.is_empty());
         assert_eq!(action.subject_ids, [kit.producer]);
+    }
+
+    #[tokio::test]
+    async fn a_rejected_purchase_cancels_its_commission() {
+        use crate::application::usecases::purchase::ContractInput;
+        use crate::application::usecases::purchase::register::{
+            RegisterPurchaseRequest, RegisterPurchaseUseCase,
+        };
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::commission_status::CommissionStatus;
+        use crate::enterprise::value_objects::contract_kind::ContractKind;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+        use crate::enterprise::value_objects::pricing::Pricing;
+
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            1_000,
+            Pricing::Fixed(6_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let brokerage = kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            Some(kit.producer),
+            Some(kit.harvest.id),
+            sacks(500),
+        );
+        let purchase = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequest {
+                    producer_id: kit.producer,
+                    product_id: kit.soybean.id,
+                    harvest_id: Some(kit.harvest.id),
+                    quantity: sacks(500),
+                    purchased_on: date("2026-03-10"),
+                    spot_price: None,
+                    contract: Some(ContractInput {
+                        contract_id: contract.id(),
+                        board_price_id: None,
+                    }),
+                    withholding_tax_ids: Some(Vec::new()),
+                    installments: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        RejectPurchaseUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.system(),
+                RejectPurchaseRequest {
+                    purchase_id: purchase.id(),
+                    code: "insufficient_stock".to_string(),
+                    inbox: inbox("finance.PurchaseRejected"),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(kit.commissions()[0].status(), CommissionStatus::Canceled);
+        assert!(kit.broker_payable(brokerage.id()).is_none());
     }
 }

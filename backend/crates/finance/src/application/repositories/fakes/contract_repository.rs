@@ -46,8 +46,8 @@ impl ContractRepository for FakeFinance {
         filter: &ContractFilter,
         page: &PageRequest,
     ) -> Result<Page<Contract>, RepositoryError> {
-        let mut contracts: Vec<Contract> = self
-            .state()
+        let state = self.state();
+        let mut contracts: Vec<Contract> = state
             .contracts
             .iter()
             .filter(|contract| contract.company_id() == company_id && !contract.is_removed())
@@ -71,9 +71,17 @@ impl ContractRepository for FakeFinance {
                             .number()
                             .is_some_and(|stored| stored.same_as(number))
                     })
+                    && filter.broker_id.is_none_or(|broker_id| {
+                        state.brokerages.iter().any(|brokerage| {
+                            brokerage.contract_id() == contract.id()
+                                && brokerage.is_current()
+                                && brokerage.broker_id() == broker_id
+                        })
+                    })
             })
             .cloned()
             .collect();
+        drop(state);
         contracts.sort_by_key(|contract| std::cmp::Reverse((contract.created_at(), contract.id())));
         Ok(paginate(contracts, page))
     }

@@ -64,7 +64,7 @@ impl ListPurchasesUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(purchases.items.iter()),
+            label_ids(actor, purchases.items.iter()),
         )
         .await?;
 

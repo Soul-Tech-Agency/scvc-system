@@ -10,6 +10,7 @@ pub enum TitleOriginKind {
     Withdrawal,
     Freight,
     InputPurchase,
+    Brokerage,
     MonthlyWithholding,
 }
 
@@ -21,6 +22,7 @@ text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
     Withdrawal => "withdrawal",
     Freight => "freight",
     InputPurchase => "input_purchase",
+    Brokerage => "brokerage",
     MonthlyWithholding => "monthly_withholding",
 });
 
@@ -33,6 +35,7 @@ pub enum TitleOrigin {
     Withdrawal(Uuid),
     Freight(Uuid),
     InputPurchase(Uuid),
+    Brokerage(Uuid),
     MonthlyWithholding(Uuid),
 }
 
@@ -52,6 +55,7 @@ impl TitleOrigin {
             (TitleOriginKind::Withdrawal, Some(id)) => Ok(TitleOrigin::Withdrawal(id)),
             (TitleOriginKind::Freight, Some(id)) => Ok(TitleOrigin::Freight(id)),
             (TitleOriginKind::InputPurchase, Some(id)) => Ok(TitleOrigin::InputPurchase(id)),
+            (TitleOriginKind::Brokerage, Some(id)) => Ok(TitleOrigin::Brokerage(id)),
             (TitleOriginKind::MonthlyWithholding, Some(id)) => {
                 Ok(TitleOrigin::MonthlyWithholding(id))
             }
@@ -67,6 +71,7 @@ impl TitleOrigin {
             TitleOrigin::Withdrawal(_) => TitleOriginKind::Withdrawal,
             TitleOrigin::Freight(_) => TitleOriginKind::Freight,
             TitleOrigin::InputPurchase(_) => TitleOriginKind::InputPurchase,
+            TitleOrigin::Brokerage(_) => TitleOriginKind::Brokerage,
             TitleOrigin::MonthlyWithholding(_) => TitleOriginKind::MonthlyWithholding,
         }
     }
@@ -80,6 +85,7 @@ impl TitleOrigin {
             | TitleOrigin::Withdrawal(id)
             | TitleOrigin::Freight(id)
             | TitleOrigin::InputPurchase(id)
+            | TitleOrigin::Brokerage(id)
             | TitleOrigin::MonthlyWithholding(id) => Some(*id),
         }
     }
@@ -106,6 +112,7 @@ mod tests {
             TitleOrigin::Withdrawal(id),
             TitleOrigin::Freight(id),
             TitleOrigin::InputPurchase(id),
+            TitleOrigin::Brokerage(id),
             TitleOrigin::MonthlyWithholding(id),
         ] {
             assert_eq!(

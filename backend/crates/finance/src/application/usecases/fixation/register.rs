@@ -6,6 +6,9 @@ use uuid::Uuid;
 
 use super::{FixationView, fixation_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::brokerage::{
+    books_json, brokers, price, sale_delivery, settle_books, write_books,
+};
 use crate::application::usecases::commercial::FixationPool;
 use crate::application::usecases::sale::sale_json;
 use crate::application::usecases::{
@@ -94,6 +97,7 @@ impl RegisterFixationUseCase {
         let mut pool = FixationPool::single(&contract, name, category.id(), fixation.clone());
         let mut changes = Changes::default();
         let mut priced = Vec::new();
+        let mut deliveries = Vec::new();
         for stored in self
             .repositories
             .sales
@@ -112,8 +116,11 @@ impl RegisterFixationUseCase {
                     .subject_ids(sale.buyer_id()),
             );
             priced.push(sale.id());
+            deliveries.push(sale_delivery(&sale));
             changes.sales.push(Stored::Changed(sale));
         }
+        let mut books = price(&self.repositories, actor.company_id(), &deliveries).await?;
+        settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
         let receivable_id = pool.title_of(fixation.id()).map(|title| title.id());
         pool.write(&mut changes);
         changes.actions.insert(
@@ -128,11 +135,13 @@ impl RegisterFixationUseCase {
                 "fixation": fixation_json(&fixation),
                 "priced_sale_ids": priced,
                 "title_id": receivable_id,
+                "commissions": books_json(&books),
             }))
-            .subject_ids([contract.partner_id()]),
+            .subject_ids(std::iter::once(contract.partner_id()).chain(brokers(&books))),
         );
         changes.fixations.push(fixation.clone());
         changes.touched_contracts.push(contract);
+        write_books(&books, &mut changes);
         self.repositories.unit_of_work.commit(changes).await?;
 
         let used_quantity = self
@@ -617,5 +626,67 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("fixation:create"))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_fixation_that_prices_a_sale_values_its_percentage_commission() {
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::commission_status::CommissionStatus;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+        use crate::enterprise::value_objects::pricing::Pricing;
+
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        let brokerage = kit.brokerage(
+            &contract,
+            CommissionRate::Percentage(50),
+            Some("2026-06-30"),
+        );
+        let sale = kit.sale(kit.buyer, 500, "2026-03-10T15:00:00Z");
+        UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    id: sale.id(),
+                    buyer_id: None,
+                    price_per_sack: None,
+                    contract_id: Some(contract.id()),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(kit.commissions()[0].status(), CommissionStatus::Pending);
+
+        RegisterFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterFixationRequest {
+                    contract_id: contract.id(),
+                    quantity: sacks(500),
+                    price_per_sack: 6_500,
+                    fixed_on: date("2026-03-12"),
+                },
+            )
+            .await
+            .unwrap();
+
+        let commission = &kit.commissions()[0];
+        assert_eq!(commission.status(), CommissionStatus::Earned);
+        assert_eq!(commission.value(), Some(16_250));
+        assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 16_250);
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == "finance.fixation.register")
+            .unwrap();
+        assert!(action.subject_ids.contains(&kit.broker));
     }
 }

@@ -5,6 +5,7 @@ pub mod reject;
 pub mod update;
 
 use serde_json::json;
+use shared_kernel::Actor;
 use uuid::Uuid;
 
 use crate::application::usecases::LabelIds;
@@ -82,9 +83,13 @@ pub fn purchase_json(purchase: &Purchase) -> serde_json::Value {
     })
 }
 
-pub fn label_ids<'a>(purchases: impl Iterator<Item = &'a Purchase>) -> LabelIds {
+pub fn label_ids<'a>(actor: &Actor, purchases: impl Iterator<Item = &'a Purchase>) -> LabelIds {
     let mut ids = LabelIds::default();
+    let commissions = actor.has("commission:read");
     for purchase in purchases {
+        if commissions {
+            ids.commissions.push(purchase.id());
+        }
         ids.partners.push(purchase.producer_id());
         ids.products.push(purchase.product_id());
         ids.harvests.extend(purchase.harvest_id());

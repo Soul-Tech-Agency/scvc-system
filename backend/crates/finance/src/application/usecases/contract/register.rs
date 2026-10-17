@@ -3,10 +3,13 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::figures::{ContractFigures, ContractView};
+use super::figures::{BrokerageOwed, ContractFigures, ContractView};
 use super::{contract_json, ensure_number_free, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::board_price::register::PRODUCT_NOT_GRAIN;
+use crate::application::usecases::brokerage::{
+    Book, BrokerageInput, books_json, register_brokerage, with_brokerage,
+};
 use crate::application::usecases::{
     Labels, Ports, Repositories, find_product, invalid, load_labels, require_partner, rule,
 };
@@ -34,6 +37,7 @@ pub struct RegisterContractRequest {
     pub delivery_from: NaiveDate,
     pub delivery_until: NaiveDate,
     pub notes: Option<String>,
+    pub brokerage: Option<BrokerageInput>,
 }
 
 pub struct RegisterContractResponse {
@@ -68,18 +72,28 @@ pub async fn check_harvest(
     Ok(())
 }
 
-fn registration(actor: &Actor, contract: &Contract) -> Changes {
+fn registration(actor: &Actor, contract: &Contract, book: Option<&Book>) -> Changes {
+    let mut after = with_brokerage(contract_json(contract), book.map(Book::brokerage));
+    if let (Some(book), Some(object)) = (book, after.as_object_mut()) {
+        object.insert(
+            "brokerage_changes".to_string(),
+            books_json(std::slice::from_ref(book)),
+        );
+    }
     let action = ActionPerformed::new(
         actor,
         "finance.contract.register",
         "contract",
         contract.id(),
     )
-    .after(contract_json(contract))
+    .after(after)
     .personal_fields(["/notes"])
-    .subject_ids([contract.partner_id()]);
+    .subject_ids(std::iter::once(contract.partner_id()).chain(book.map(Book::broker_id)));
     let mut changes = Changes::audited(action);
     changes.contracts.push(Stored::New(contract.clone()));
+    if let Some(book) = book {
+        book.write(&mut changes);
+    }
     changes
 }
 
@@ -95,6 +109,7 @@ impl RegisterContractUseCase {
         &self,
         actor: &Actor,
         contract: &mut Contract,
+        book: Option<&Book>,
     ) -> Result<(), UseCaseError> {
         let year = contract.registered_year();
         let mut attempt = 1;
@@ -105,7 +120,7 @@ impl RegisterContractUseCase {
                 .highest_sequence(actor.company_id(), contract.kind(), year)
                 .await?;
             contract.set_number(ContractNumber::following(highest, year));
-            let mut changes = registration(actor, contract);
+            let mut changes = registration(actor, contract, book);
             changes.suggested_numbers.push(contract.id());
             match self.repositories.unit_of_work.commit(changes).await {
                 Err(RepositoryError::Conflict(_)) if attempt < NUMBER_ATTEMPTS => attempt += 1,
@@ -162,6 +177,13 @@ impl RegisterContractUseCase {
             product.subcategory.as_deref(),
         )
         .await?;
+        let book = match &request.brokerage {
+            Some(input) => Some(
+                register_brokerage(&self.repositories, &self.ports, actor, &contract, input)
+                    .await?,
+            ),
+            None => None,
+        };
 
         match number {
             Some(number) => {
@@ -176,33 +198,48 @@ impl RegisterContractUseCase {
                 contract.set_number(number);
                 self.repositories
                     .unit_of_work
-                    .commit(registration(actor, &contract))
+                    .commit(registration(actor, &contract, book.as_ref()))
                     .await?;
             }
-            None => self.save_with_suggestion(actor, &mut contract).await?,
+            None => {
+                self.save_with_suggestion(actor, &mut contract, book.as_ref())
+                    .await?
+            }
         }
 
+        let brokerage = book.as_ref().map(|book| book.brokerage().clone());
+        let data = ContractView {
+            figures: ContractFigures {
+                uncovered: contract.quantity(),
+                effective_price: contract.pricing().price_per_sack(),
+                unpriced_delivered: (contract.kind() == ContractKind::Sale
+                    && contract.pricing().is_to_be_fixed())
+                .then_some(0),
+                commission_per_sack: brokerage.as_ref().and_then(|brokerage| {
+                    brokerage
+                        .rate()
+                        .per_sack(contract.pricing().price_per_sack(), contract.quantity())
+                }),
+                ..ContractFigures::default()
+            },
+            owed: book
+                .as_ref()
+                .filter(|_| actor.has("commission:read"))
+                .map(|book| BrokerageOwed {
+                    commissions_total: book.total(),
+                    payable: book.payable().cloned(),
+                }),
+            brokerage,
+            contract,
+        };
         let labels = load_labels(
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&contract)),
+            label_ids(std::iter::once(&data)),
         )
         .await?;
-        Ok(RegisterContractResponse {
-            data: ContractView {
-                figures: ContractFigures {
-                    uncovered: contract.quantity(),
-                    effective_price: contract.pricing().price_per_sack(),
-                    unpriced_delivered: (contract.kind() == ContractKind::Sale
-                        && contract.pricing().is_to_be_fixed())
-                    .then_some(0),
-                    ..ContractFigures::default()
-                },
-                contract,
-            },
-            labels,
-        })
+        Ok(RegisterContractResponse { data, labels })
     }
 }
 
@@ -237,6 +274,7 @@ mod tests {
             delivery_from: date("2026-02-01"),
             delivery_until: date("2026-04-30"),
             notes: Some("Contrato do Produtor A".to_string()),
+            brokerage: None,
         }
     }
 
@@ -837,5 +875,199 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(stored.number().map(ContractNumber::as_str), Some("CT-7781"));
+    }
+
+    mod brokerage {
+        use super::*;
+        use crate::application::usecases::brokerage::{RateInput, RateValueInput};
+        use crate::application::usecases::fixtures::assert_typed_text_is_personal;
+        use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+
+        fn rate(kind: &str, value: Option<RateValueInput>) -> Option<RateInput> {
+            Some(RateInput {
+                kind: kind.to_string(),
+                value,
+            })
+        }
+
+        fn brokered(
+            kit: &Kit,
+            rate: Option<RateInput>,
+            due_on: Option<&str>,
+        ) -> RegisterContractRequest {
+            RegisterContractRequest {
+                brokerage: Some(BrokerageInput {
+                    broker_id: Some(kit.broker),
+                    rate,
+                    due_on: Some(due_on.map(date)),
+                }),
+                ..sale(kit, None)
+            }
+        }
+
+        async fn register(
+            kit: &Kit,
+            request: RegisterContractRequest,
+        ) -> Result<RegisterContractResponse, UseCaseError> {
+            RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), request)
+                .await
+        }
+
+        #[tokio::test]
+        async fn a_sale_contract_registered_with_a_broker_shows_its_brokerage() {
+            let kit = Kit::new();
+
+            let response = register(
+                &kit,
+                brokered(
+                    &kit,
+                    rate("per_sack", Some(RateValueInput::Cents(10))),
+                    Some("2026-06-30"),
+                ),
+            )
+            .await
+            .unwrap();
+
+            let brokerage = response.data.brokerage.as_ref().unwrap();
+            assert_eq!(brokerage.broker_id(), kit.broker);
+            assert_eq!(brokerage.rate(), CommissionRate::PerSack(10));
+            assert_eq!(brokerage.due_on(), Some(date("2026-06-30")));
+            assert_eq!(brokerage.contract_id(), response.data.contract.id());
+            assert_eq!(response.data.figures.commission_per_sack, Some(10));
+            assert_eq!(
+                response.labels.partner(kit.broker),
+                Some("Vinicius Corretor")
+            );
+            let owed = response.data.owed.as_ref().unwrap();
+            assert_eq!(owed.commissions_total, 0);
+            assert!(owed.payable.is_none());
+            assert_eq!(kit.brokerages().len(), 1);
+            assert!(kit.commissions().is_empty());
+        }
+
+        #[tokio::test]
+        async fn the_record_of_the_contract_names_its_broker() {
+            let kit = Kit::new();
+
+            register(
+                &kit,
+                brokered(
+                    &kit,
+                    rate("per_sack", Some(RateValueInput::Cents(10))),
+                    None,
+                ),
+            )
+            .await
+            .unwrap();
+
+            let action = &kit.store.actions()[0];
+            assert_eq!(action.subject_ids, [kit.buyer, kit.broker]);
+            assert_eq!(
+                action.after.as_ref().unwrap()["brokerage"]["broker_id"],
+                kit.broker.to_string()
+            );
+            assert_typed_text_is_personal(action, &["Contrato do Produtor A"]);
+        }
+
+        #[tokio::test]
+        async fn a_broker_who_is_not_a_partner_of_the_company_is_not_found() {
+            let kit = Kit::new();
+            let mut request = brokered(
+                &kit,
+                rate("per_sack", Some(RateValueInput::Cents(10))),
+                None,
+            );
+            if let Some(brokerage) = request.brokerage.as_mut() {
+                brokerage.broker_id = Some(Uuid::now_v7());
+            }
+
+            let result = register(&kit, request).await;
+
+            assert!(matches!(result, Err(UseCaseError::NotFound("partner"))));
+            assert_eq!(kit.store.commits(), 0);
+        }
+
+        #[tokio::test]
+        async fn a_broker_without_a_valid_rate_is_invalid_on_rate() {
+            let kit = Kit::new();
+
+            for invalid in [
+                None,
+                rate("per_sack", None),
+                rate("per_sack", Some(RateValueInput::Cents(0))),
+                rate("fixed", Some(RateValueInput::Cents(-1))),
+                rate(
+                    "percentage",
+                    Some(RateValueInput::Text("100.01".to_string())),
+                ),
+                rate(
+                    "percentage",
+                    Some(RateValueInput::Text("0.505".to_string())),
+                ),
+            ] {
+                let result = register(&kit, brokered(&kit, invalid.clone(), None)).await;
+                assert!(
+                    matches!(
+                        result,
+                        Err(UseCaseError::Domain(DomainError::Invalid {
+                            field: "rate",
+                            ..
+                        }))
+                    ),
+                    "{invalid:?}"
+                );
+            }
+            assert_eq!(kit.store.commits(), 0);
+        }
+
+        #[tokio::test]
+        async fn a_fixed_amount_is_earned_when_the_contract_starts_and_owed_on_its_date() {
+            let kit = Kit::new();
+
+            let response = register(
+                &kit,
+                brokered(
+                    &kit,
+                    rate("fixed", Some(RateValueInput::Cents(50_000))),
+                    Some("2026-06-30"),
+                ),
+            )
+            .await
+            .unwrap();
+
+            let commissions = kit.commissions();
+            assert_eq!(commissions.len(), 1);
+            assert_eq!(commissions[0].origin(), CommissionOrigin::Fixed);
+            assert_eq!(commissions[0].value(), Some(50_000));
+            let brokerage = response.data.brokerage.unwrap();
+            let payable = kit.broker_payable(brokerage.id()).unwrap();
+            assert_eq!(payable.amount(), 50_000);
+            assert_eq!(payable.partner_id(), kit.broker);
+            assert_eq!(payable.installments()[0].due_on(), date("2026-06-30"));
+            assert_eq!(response.data.owed.unwrap().commissions_total, 50_000);
+        }
+
+        #[tokio::test]
+        async fn a_member_without_commission_read_gets_no_owed_amounts_back() {
+            let kit = Kit::new();
+
+            let response =
+                RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(
+                        &kit.member(&["contract:create"]),
+                        brokered(
+                            &kit,
+                            rate("fixed", Some(RateValueInput::Cents(50_000))),
+                            Some("2026-06-30"),
+                        ),
+                    )
+                    .await
+                    .unwrap();
+
+            assert!(response.data.brokerage.is_some());
+            assert!(response.data.owed.is_none());
+        }
     }
 }

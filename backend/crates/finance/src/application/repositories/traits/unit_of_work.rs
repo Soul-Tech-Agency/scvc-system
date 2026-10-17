@@ -4,7 +4,9 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
+use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::category::Category;
+use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::entities::fixation::Fixation;
@@ -82,6 +84,10 @@ pub struct Changes {
     pub producer_withholdings: Vec<ProducerWithholding>,
     pub cleared_producer_withholdings: Vec<ProducerWithholding>,
     pub monthly_withholdings: Vec<MonthlyWithholdingChange>,
+    pub brokerages: Vec<Stored<Brokerage>>,
+    pub deleted_brokerages: Vec<Brokerage>,
+    pub commissions: Vec<Stored<Commission>>,
+    pub deleted_commissions: Vec<Commission>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
     pub inbox: Option<InboxEntry>,

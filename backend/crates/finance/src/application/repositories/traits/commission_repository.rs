@@ -1,0 +1,56 @@
+use async_trait::async_trait;
+use shared_kernel::{PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::value_objects::commission_status::CommissionStatus;
+use crate::enterprise::value_objects::period::DatePeriod;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommissionFilter {
+    pub broker_id: Option<Uuid>,
+    pub contract_id: Option<Uuid>,
+    pub brokerage_id: Option<Uuid>,
+    pub status: Option<CommissionStatus>,
+    pub period: DatePeriod,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CommissionTotals {
+    pub earned: i64,
+    pub without_due_date: i64,
+    pub open: i64,
+    pub settled: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommissionPage {
+    pub items: Vec<Commission>,
+    pub total: i64,
+    pub totals: CommissionTotals,
+}
+
+#[async_trait]
+pub trait CommissionRepository: Send + Sync {
+    async fn find(&self, company_id: Uuid, id: Uuid)
+    -> Result<Option<Commission>, RepositoryError>;
+
+    async fn of_brokerages(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<Vec<Commission>, RepositoryError>;
+
+    async fn of_deliveries(
+        &self,
+        company_id: Uuid,
+        delivery_ids: &[Uuid],
+    ) -> Result<Vec<Commission>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &CommissionFilter,
+        page: &PageRequest,
+    ) -> Result<CommissionPage, RepositoryError>;
+}

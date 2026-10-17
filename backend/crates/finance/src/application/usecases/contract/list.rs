@@ -1,7 +1,7 @@
 use shared_kernel::{Actor, DomainError, PageMeta, UseCaseError};
 use uuid::Uuid;
 
-use super::figures::{ContractView, views};
+use super::figures::{ContractView, owe, views};
 use super::label_ids;
 use crate::application::repositories::traits::contract_repository::ContractFilter;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
@@ -16,6 +16,7 @@ pub struct ListContractsRequest {
     pub payment_modality: Option<String>,
     pub status: Option<String>,
     pub number: Option<String>,
+    pub broker_id: Option<Uuid>,
 }
 
 pub struct ListContractsResponse {
@@ -69,6 +70,7 @@ impl ListContractsUseCase {
                 .map(str::trim)
                 .filter(|number| !number.is_empty())
                 .map(str::to_string),
+            broker_id: request.broker_id,
         };
 
         let contracts = self
@@ -76,12 +78,13 @@ impl ListContractsUseCase {
             .contracts
             .list(actor.company_id(), &filter, &page)
             .await?;
-        let views = views(&self.repositories, actor.company_id(), contracts.items).await?;
+        let mut views = views(&self.repositories, actor.company_id(), contracts.items).await?;
+        owe(&self.repositories, actor, &mut views).await?;
         let labels = load_labels(
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(views.iter().map(|view| &view.contract)),
+            label_ids(views.iter()),
         )
         .await?;
 
@@ -112,6 +115,7 @@ mod tests {
             payment_modality: None,
             status: None,
             number: None,
+            broker_id: None,
         }
     }
 
@@ -324,5 +328,60 @@ mod tests {
             usecase.handle(&kit.member(&[]), request()).await,
             Err(UseCaseError::Forbidden("contract:read"))
         ));
+    }
+
+    #[tokio::test]
+    async fn filters_by_the_broker_of_the_current_brokerage() {
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+
+        let kit = Kit::new();
+        let brokered = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let ended = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        kit.brokerage(&brokered, CommissionRate::PerSack(10), None);
+        let mut old = kit.brokerage(&ended, CommissionRate::PerSack(10), None);
+        old.end();
+        kit.store.seed(|state| {
+            state.brokerages.retain(|stored| stored.id() != old.id());
+            state.brokerages.push(old);
+        });
+
+        let listed = ListContractsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(&["contract:read"]),
+                ListContractsRequest {
+                    broker_id: Some(kit.broker),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        let ids: Vec<Uuid> = listed.data.iter().map(|view| view.contract.id()).collect();
+        assert_eq!(ids, [brokered.id()]);
+        assert_ne!(ids[0], ended.id());
+        assert_eq!(listed.labels.partner(kit.broker), Some("Vinicius Corretor"));
+        assert!(listed.data[0].owed.is_none());
     }
 }

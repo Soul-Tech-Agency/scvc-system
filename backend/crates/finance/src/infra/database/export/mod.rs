@@ -17,6 +17,9 @@ use crate::enterprise::value_objects::calendar::format_month;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::commission_origin::CommissionOriginKind;
+use crate::enterprise::value_objects::commission_rate::CommissionRateKind;
+use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::freight_method::FreightMethod;
 use crate::enterprise::value_objects::freight_terms::FreightTerms;
@@ -52,6 +55,8 @@ const WITHHOLDING_TAXES: &str = "financeiro/impostos_retidos.csv";
 const PRODUCER_WITHHOLDINGS: &str = "financeiro/retencoes_dos_produtores.csv";
 const PURCHASE_WITHHOLDINGS: &str = "financeiro/retencoes_das_compras.csv";
 const MONTHLY_WITHHOLDINGS: &str = "financeiro/retencoes_mensais.csv";
+const BROKERAGES: &str = "financeiro/corretagens.csv";
+const COMMISSIONS: &str = "financeiro/comissoes.csv";
 
 const PAGE_ROWS: i64 = 1_000;
 const FIRST_LINE: (Uuid, i16) = (Uuid::nil(), 0);
@@ -88,6 +93,8 @@ pub async fn export_company(
         producer_withholdings(&mut tx, company_id).await?,
         purchase_withholdings(&mut tx, company_id).await?,
         monthly_withholdings(&mut tx, company_id).await?,
+        brokerages(&mut tx, company_id).await?,
+        commissions(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -1488,6 +1495,134 @@ async fn monthly_withholdings(
     )
     .await?;
     csv.finish(MONTHLY_WITHHOLDINGS).map_err(corrupt)
+}
+
+fn rate(
+    kind: &str,
+    value: i64,
+) -> Result<(CommissionRateKind, CsvField<'static>), RepositoryError> {
+    let kind: CommissionRateKind = kind.parse().map_err(corrupt)?;
+    let field = match kind {
+        CommissionRateKind::Percentage => CsvField::quantity(value, 2),
+        CommissionRateKind::PerSack | CommissionRateKind::Fixed => CsvField::money(value),
+    };
+    Ok((kind, field))
+}
+
+#[derive(FromRow)]
+struct BrokerageRow {
+    id: Uuid,
+    contract_id: Uuid,
+    broker_id: Uuid,
+    rate_kind: String,
+    rate_value: i64,
+    due_on: Option<NaiveDate>,
+    ended_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+}
+
+async fn brokerages(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do contrato",
+        "Id do corretor",
+        "Tipo de comissão",
+        "Comissão",
+        "Data de pagamento",
+        "Encerrada em",
+        "Criada em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, contract_id, broker_id, rate_kind, rate_value, due_on, ended_at, created_at
+         FROM finance.brokerages
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &BrokerageRow| row.id,
+        |row: BrokerageRow| {
+            let (kind, value) = rate(&row.rate_kind, row.rate_value)?;
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.contract_id),
+                CsvField::uuid(row.broker_id),
+                CsvField::text(labels::commission_rate_kind(kind)),
+                value,
+                row.due_on.map(CsvField::date).unwrap_or_default(),
+                row.ended_at.map(CsvField::date_time).unwrap_or_default(),
+                CsvField::date_time(row.created_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(BROKERAGES).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct CommissionRow {
+    id: Uuid,
+    brokerage_id: Uuid,
+    origin: String,
+    origin_id: Option<Uuid>,
+    earned_on: NaiveDate,
+    rate_kind: String,
+    rate_value: i64,
+    value: Option<i64>,
+    status: String,
+}
+
+async fn commissions(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id da corretagem",
+        "Origem",
+        "Id da origem",
+        "Ganha em",
+        "Tipo de comissão",
+        "Comissão",
+        "Valor",
+        "Situação",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, brokerage_id, origin, origin_id, earned_on, rate_kind, rate_value, value,
+                status
+         FROM finance.commissions
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &CommissionRow| row.id,
+        |row: CommissionRow| {
+            let origin: CommissionOriginKind = row.origin.parse().map_err(corrupt)?;
+            let status: CommissionStatus = row.status.parse().map_err(corrupt)?;
+            let (kind, rate_value) = rate(&row.rate_kind, row.rate_value)?;
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.brokerage_id),
+                CsvField::text(labels::commission_origin(origin)),
+                row.origin_id.map(CsvField::uuid).unwrap_or_default(),
+                CsvField::date(row.earned_on),
+                CsvField::text(labels::commission_rate_kind(kind)),
+                rate_value,
+                row.value.map(CsvField::money).unwrap_or_default(),
+                CsvField::text(labels::commission_status(status)),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(COMMISSIONS).map_err(corrupt)
 }
 
 #[cfg(test)]

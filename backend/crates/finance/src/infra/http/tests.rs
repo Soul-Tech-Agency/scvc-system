@@ -1676,7 +1676,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 77);
+    assert_eq!(total, 79);
 }
 
 impl Api {
@@ -2068,6 +2068,13 @@ fn routes() -> Vec<Route> {
             None,
             Some("purchase:read"),
         ),
+        route(Method::GET, "/commissions", None, Some("commission:read")),
+        route(
+            Method::GET,
+            "/commissions/{a}",
+            None,
+            Some("commission:read"),
+        ),
     ]
 }
 
@@ -2077,7 +2084,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 75);
+    assert_eq!(routes.len(), 77);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);
@@ -3899,4 +3906,216 @@ async fn every_typed_text_of_the_audit_trail_is_marked_and_each_record_about_a_p
         .unwrap();
     assert!(anonymized(invoice).iter().any(|leaf| leaf == "4521"));
     assert!(invoice.personal_fields.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_brokered_purchase_contract_earns_the_commission_and_shows_it_by_permission(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let broker = Uuid::now_v7();
+    api.partners.set(api.company_id, broker, "Vinicius");
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        800 * SACK,
+    );
+    let contract = api
+        .created(
+            "/contracts",
+            json!({
+                "kind": "purchase", "partner_id": api.producer, "product_id": api.soybean,
+                "harvest_id": api.harvest, "quantity": 1_000 * SACK, "pricing": "fixed",
+                "price_per_sack": 6_000, "payment_modality": "on_delivery",
+                "delivery_from": "2026-01-01", "delivery_until": "2026-06-30",
+                "brokerage": {
+                    "broker_id": broker, "rate": { "kind": "per_sack", "value": 10 },
+                    "due_on": "2026-06-30"
+                }
+            }),
+        )
+        .await;
+    let contract_uri = format!("/contracts/{}", id(&contract));
+    let purchase = api
+        .created(
+            "/purchases",
+            json!({
+                "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+                "quantity": 500 * SACK, "purchased_on": "2026-03-10", "withholding_tax_ids": [],
+                "contract": { "contract_id": contract["id"] }
+            }),
+        )
+        .await;
+    let purchase_uri = format!("/purchases/{}", id(&purchase));
+
+    let (_, without) = api
+        .call(Some(&["purchase:read"]), Method::GET, &purchase_uri, None)
+        .await;
+    let (_, with) = api
+        .call(
+            Some(&["purchase:read", "commission:read"]),
+            Method::GET,
+            &purchase_uri,
+            None,
+        )
+        .await;
+    let (_, terms) = api
+        .call(Some(&["contract:read"]), Method::GET, &contract_uri, None)
+        .await;
+    let owed = api.ok(Method::GET, &contract_uri, None).await;
+    let (status, listed) = api
+        .call(
+            Some(&["commission:read"]),
+            Method::GET,
+            "/commissions",
+            None,
+        )
+        .await;
+
+    assert_eq!(contract["brokerage"]["broker_name"], "Vinicius");
+    assert_eq!(
+        contract["brokerage"]["rate"],
+        json!({ "kind": "per_sack", "value": 10 })
+    );
+    assert_eq!(contract["commission_per_sack"], 10);
+    assert_eq!(purchase["commission"]["value"], 5_000);
+    assert_eq!(purchase["commission"]["status"], "earned");
+    assert!(without["data"]["commission"].is_null());
+    assert_eq!(with["data"]["commission"]["value"], 5_000);
+    assert_eq!(terms["data"]["brokerage"]["broker_id"], broker.to_string());
+    assert_eq!(terms["data"]["brokerage"]["due_on"], "2026-06-30");
+    for field in [
+        "commissions_total",
+        "title_id",
+        "title_status",
+        "title_amount",
+        "title_has_settlements",
+    ] {
+        assert!(terms["data"]["brokerage"][field].is_null(), "{field}");
+    }
+    assert_eq!(owed["data"]["brokerage"]["commissions_total"], 5_000);
+    assert_eq!(owed["data"]["brokerage"]["title_amount"], 5_000);
+    assert_eq!(owed["data"]["brokerage"]["title_status"], "open");
+    assert_eq!(owed["data"]["brokerage"]["title_has_settlements"], false);
+    assert_eq!(status, StatusCode::OK);
+    let commission = &listed["data"][0];
+    assert_eq!(commission["contract_id"], contract["id"]);
+    assert_eq!(commission["contract_number"], contract["number"]);
+    assert_eq!(commission["contract_kind"], "purchase");
+    assert_eq!(commission["contract_partner_name"], "João da Silva");
+    assert_eq!(commission["product_name"], "Soja");
+    assert_eq!(commission["harvest_name"], "Soja 2025/26");
+    assert_eq!(commission["broker_name"], "Vinicius");
+    assert_eq!(commission["origin"], "purchase");
+    assert_eq!(commission["origin_id"], purchase["id"]);
+    assert_eq!(commission["earned_on"], "2026-03-10");
+    assert_eq!(commission["value"], 5_000);
+    assert_eq!(commission["status"], "earned");
+    assert_eq!(commission["due_on"], "2026-06-30");
+    assert_eq!(
+        commission["title_id"],
+        owed["data"]["brokerage"]["title_id"]
+    );
+    assert_eq!(commission["title_status"], "open");
+    assert_eq!(
+        listed["meta"]["totals"],
+        json!({ "earned": 5_000, "without_due_date": 0, "open": 5_000, "settled": 0 })
+    );
+    let one = api
+        .ok(
+            Method::GET,
+            &format!("/commissions/{}", id(commission)),
+            None,
+        )
+        .await;
+    assert_eq!(one["data"]["value"], 5_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_contract_patch_changes_its_broker_rate_and_date_and_null_removes_him(pool: PgPool) {
+    let api = api(&pool).await;
+    let broker = Uuid::now_v7();
+    api.partners.set(api.company_id, broker, "Vinicius");
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        800 * SACK,
+    );
+    let contract = api
+        .created(
+            "/contracts",
+            json!({
+                "kind": "purchase", "partner_id": api.producer, "product_id": api.soybean,
+                "harvest_id": api.harvest, "quantity": 1_000 * SACK, "pricing": "fixed",
+                "price_per_sack": 6_000, "payment_modality": "on_delivery",
+                "delivery_from": "2026-01-01", "delivery_until": "2026-06-30",
+                "brokerage": { "broker_id": broker, "rate": { "kind": "per_sack", "value": 10 } }
+            }),
+        )
+        .await;
+    let uri = format!("/contracts/{}", id(&contract));
+    api.created(
+        "/purchases",
+        json!({
+            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+            "quantity": 500 * SACK, "purchased_on": "2026-03-10", "withholding_tax_ids": [],
+            "contract": { "contract_id": contract["id"] }
+        }),
+    )
+    .await;
+
+    let waiting = api.ok(Method::GET, "/commissions", None).await;
+    let percentage = api
+        .ok(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "brokerage": { "rate": { "kind": "percentage", "value": "0.5" }, "due_on": "2026-07-31" } })),
+        )
+        .await;
+    let revalued = api.ok(Method::GET, "/commissions", None).await;
+    let (bad_status, bad_code) = api
+        .error(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "brokerage": { "rate": { "kind": "percentage", "value": "100.5" } } })),
+        )
+        .await;
+    let (unknown_status, _) = api
+        .error(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "brokerage": { "commission": 10 } })),
+        )
+        .await;
+    let removed = api
+        .ok(Method::PATCH, &uri, Some(json!({ "brokerage": null })))
+        .await;
+    let after = api.ok(Method::GET, "/commissions", None).await;
+
+    assert!(waiting["data"][0]["due_on"].is_null());
+    assert!(waiting["data"][0]["title_id"].is_null());
+    assert_eq!(
+        waiting["meta"]["totals"],
+        json!({ "earned": 5_000, "without_due_date": 5_000, "open": 0, "settled": 0 })
+    );
+    assert_eq!(
+        percentage["data"]["brokerage"]["rate"],
+        json!({ "kind": "percentage", "value": "0.50" })
+    );
+    assert_eq!(percentage["data"]["brokerage"]["title_amount"], 15_000);
+    assert_eq!(percentage["data"]["commission_per_sack"], 30);
+    assert_eq!(revalued["data"][0]["value"], 15_000);
+    assert_eq!(revalued["data"][0]["due_on"], "2026-07-31");
+    assert_eq!(
+        (bad_status, bad_code.as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid")
+    );
+    assert_eq!(unknown_status, StatusCode::BAD_REQUEST);
+    assert!(removed["data"]["brokerage"].is_null());
+    assert!(removed["data"]["commission_per_sack"].is_null());
+    assert_eq!(after["meta"]["total"], 0);
 }

@@ -6,9 +6,11 @@ use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::application::usecases::brokerage::{RateInput, RateValueInput};
 use crate::application::usecases::{Labels, Ports, Repositories};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::commission_rate::CommissionRate;
 
 pub struct Finance {
     pub repositories: Repositories,
@@ -106,5 +108,72 @@ impl ContractSummaryData {
             contract_payment_modality: contract
                 .map(|contract| contract.payment().modality().as_str().to_string()),
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum RateValueData {
+    #[schema(example = 10)]
+    Cents(i64),
+    #[schema(example = "0.50")]
+    Text(String),
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RateBody {
+    #[schema(example = "per_sack")]
+    kind: String,
+    value: Option<RateValueData>,
+}
+
+impl RateBody {
+    pub fn input(self) -> RateInput {
+        RateInput {
+            kind: self.kind,
+            value: self.value.map(|value| match value {
+                RateValueData::Cents(cents) => RateValueInput::Cents(cents),
+                RateValueData::Text(text) => RateValueInput::Text(text),
+            }),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct RateData {
+    #[schema(example = "per_sack")]
+    kind: String,
+    value: RateValueData,
+}
+
+impl RateData {
+    pub fn of(rate: CommissionRate) -> Self {
+        Self {
+            kind: rate.kind().as_str().to_string(),
+            value: match rate.as_decimal() {
+                Some(decimal) => RateValueData::Text(decimal),
+                None => RateValueData::Cents(rate.stored_value()),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DeliveryCommissionData {
+    id: Uuid,
+    #[schema(required = true, example = 5_000)]
+    value: Option<i64>,
+    #[schema(example = "earned")]
+    status: String,
+}
+
+impl DeliveryCommissionData {
+    pub fn of(labels: &Labels, delivery_id: Uuid) -> Option<Self> {
+        labels.commission_of(delivery_id).map(|commission| Self {
+            id: commission.id(),
+            value: commission.value(),
+            status: commission.status().as_str().to_string(),
+        })
     }
 }

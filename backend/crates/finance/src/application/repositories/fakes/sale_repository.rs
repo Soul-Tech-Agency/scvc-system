@@ -65,6 +65,24 @@ impl SaleRepository for FakeFinance {
         Ok(paginate(sales, page))
     }
 
+    async fn of_contract(
+        &self,
+        company_id: Uuid,
+        contract_id: Uuid,
+    ) -> Result<Vec<Sale>, RepositoryError> {
+        let mut sales: Vec<Sale> = self
+            .state()
+            .sales
+            .iter()
+            .filter(|sale| {
+                sale.company_id() == company_id && sale.contract_id() == Some(contract_id)
+            })
+            .cloned()
+            .collect();
+        sales.sort_by_key(|sale| (sale.sold_on(), sale.created_at(), sale.id()));
+        Ok(sales)
+    }
+
     async fn awaiting_fixation(
         &self,
         company_id: Uuid,

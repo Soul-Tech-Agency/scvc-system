@@ -36,6 +36,12 @@ pub trait SaleRepository: Send + Sync {
         page: &PageRequest,
     ) -> Result<Page<Sale>, RepositoryError>;
 
+    async fn of_contract(
+        &self,
+        company_id: Uuid,
+        contract_id: Uuid,
+    ) -> Result<Vec<Sale>, RepositoryError>;
+
     async fn awaiting_fixation(
         &self,
         company_id: Uuid,

@@ -1,0 +1,175 @@
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use shared_kernel::{PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use super::{FakeFinance, State, paginate};
+use crate::application::repositories::traits::commission_repository::{
+    CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
+};
+use crate::enterprise::entities::brokerage::Brokerage;
+use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+fn settled_shares(state: &State, company_id: Uuid) -> HashMap<Uuid, i64> {
+    let mut counted: Vec<&Commission> = state
+        .commissions
+        .iter()
+        .filter(|commission| commission.company_id() == company_id && commission.status().counts())
+        .collect();
+    counted.sort_by_key(|commission| {
+        (
+            commission.earned_on(),
+            commission.created_at(),
+            commission.id(),
+        )
+    });
+    let mut paid: HashMap<Uuid, i64> = HashMap::new();
+    for title in state.titles.iter().filter(|title| !title.is_removed()) {
+        if let TitleOrigin::Brokerage(id) = title.origin() {
+            paid.insert(id, title.settled());
+        }
+    }
+    let mut shares = HashMap::new();
+    for commission in counted {
+        let left = paid.entry(commission.brokerage_id()).or_insert(0);
+        let share = commission.counted().min((*left).max(0));
+        *left -= share;
+        shares.insert(commission.id(), share);
+    }
+    shares
+}
+
+fn totals(state: &State, company_id: Uuid, listed: &[Commission]) -> CommissionTotals {
+    let shares = settled_shares(state, company_id);
+    let dated = |commission: &Commission| {
+        state
+            .brokerages
+            .iter()
+            .find(|brokerage| brokerage.id() == commission.brokerage_id())
+            .and_then(Brokerage::due_on)
+            .is_some()
+    };
+    let mut totals = CommissionTotals::default();
+    for commission in listed
+        .iter()
+        .filter(|commission| commission.status().counts())
+    {
+        let value = commission.counted();
+        totals.earned += value;
+        if dated(commission) {
+            let share = shares.get(&commission.id()).copied().unwrap_or(0);
+            totals.settled += share;
+            totals.open += value - share;
+        } else {
+            totals.without_due_date += value;
+        }
+    }
+    totals
+}
+
+#[async_trait]
+impl CommissionRepository for FakeFinance {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Commission>, RepositoryError> {
+        Ok(self
+            .state()
+            .commissions
+            .iter()
+            .find(|commission| commission.company_id() == company_id && commission.id() == id)
+            .cloned())
+    }
+
+    async fn of_brokerages(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<Vec<Commission>, RepositoryError> {
+        Ok(self
+            .state()
+            .commissions
+            .iter()
+            .filter(|commission| {
+                commission.company_id() == company_id
+                    && brokerage_ids.contains(&commission.brokerage_id())
+            })
+            .cloned()
+            .collect())
+    }
+
+    async fn of_deliveries(
+        &self,
+        company_id: Uuid,
+        delivery_ids: &[Uuid],
+    ) -> Result<Vec<Commission>, RepositoryError> {
+        Ok(self
+            .state()
+            .commissions
+            .iter()
+            .filter(|commission| {
+                commission.company_id() == company_id
+                    && commission
+                        .origin()
+                        .id()
+                        .is_some_and(|id| delivery_ids.contains(&id))
+            })
+            .cloned()
+            .collect())
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &CommissionFilter,
+        page: &PageRequest,
+    ) -> Result<CommissionPage, RepositoryError> {
+        let state = self.state();
+        let brokerage_of = |commission: &Commission| {
+            state
+                .brokerages
+                .iter()
+                .find(|brokerage| brokerage.id() == commission.brokerage_id())
+        };
+        let mut listed: Vec<Commission> = state
+            .commissions
+            .iter()
+            .filter(|commission| commission.company_id() == company_id)
+            .filter(|commission| {
+                let brokerage = brokerage_of(commission);
+                filter
+                    .broker_id
+                    .is_none_or(|id| brokerage.is_some_and(|b| b.broker_id() == id))
+                    && filter
+                        .contract_id
+                        .is_none_or(|id| brokerage.is_some_and(|b| b.contract_id() == id))
+                    && filter
+                        .brokerage_id
+                        .is_none_or(|id| commission.brokerage_id() == id)
+                    && filter
+                        .status
+                        .is_none_or(|status| commission.status() == status)
+                    && filter.period.contains(commission.earned_on())
+            })
+            .cloned()
+            .collect();
+        listed.sort_by_key(|commission| {
+            std::cmp::Reverse((
+                commission.earned_on(),
+                commission.created_at(),
+                commission.id(),
+            ))
+        });
+        let totals = totals(&state, company_id, &listed);
+        drop(state);
+        let page = paginate(listed, page);
+        Ok(CommissionPage {
+            items: page.items,
+            total: page.total,
+            totals,
+        })
+    }
+}

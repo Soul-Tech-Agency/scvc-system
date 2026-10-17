@@ -44,7 +44,7 @@ impl GetPurchaseUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&purchase)),
+            label_ids(actor, std::iter::once(&purchase)),
         )
         .await?;
 
@@ -103,5 +103,71 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("purchase:read"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_commission_of_a_purchase_shows_only_to_a_caller_with_commission_read() {
+        use crate::enterprise::entities::commission::{Commission, Delivery};
+        use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::contract_kind::ContractKind;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+        use crate::enterprise::value_objects::pricing::Pricing;
+
+        let kit = Kit::new();
+        let purchase = Purchase::new(PurchaseDraft {
+            company_id: kit.company_id,
+            producer_id: kit.producer,
+            product_id: kit.soybean.id,
+            quantity: sacks(500),
+            purchased_on: date("2026-03-10"),
+            harvest_id: Some(kit.harvest.id),
+        })
+        .unwrap();
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            1_000,
+            Pricing::Fixed(6_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let brokerage = kit.brokerage(&contract, CommissionRate::PerSack(10), None);
+        let commission = Commission::on_delivery(
+            &brokerage,
+            &Delivery {
+                origin: CommissionOrigin::Purchase(purchase.id()),
+                date: purchase.purchased_on(),
+                quantity: purchase.quantity(),
+                gross: None,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        kit.store.seed(|state| {
+            state.purchases.push(purchase.clone());
+            state.commissions.push(commission.clone());
+        });
+        let usecase = GetPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let id = purchase.id();
+        let read = |actor: Actor| {
+            let usecase = &usecase;
+            async move {
+                usecase
+                    .handle(&actor, GetPurchaseRequest { id })
+                    .await
+                    .unwrap()
+                    .labels
+                    .commission_of(id)
+                    .map(|found| found.id())
+            }
+        };
+
+        assert_eq!(read(kit.member(&["purchase:read"])).await, None);
+        assert_eq!(
+            read(kit.member(&["purchase:read", "commission:read"])).await,
+            Some(commission.id())
+        );
+        assert_eq!(read(kit.owner()).await, Some(commission.id()));
     }
 }

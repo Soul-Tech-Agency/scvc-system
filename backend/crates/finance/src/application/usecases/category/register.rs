@@ -89,7 +89,7 @@ mod tests {
             .data;
 
         assert_eq!(category.kind(), CategoryKind::Expense);
-        assert_eq!(kit.store.state().categories.len(), 13);
+        assert_eq!(kit.store.state().categories.len(), 14);
         assert_eq!(
             kit.store.action_names(),
             [

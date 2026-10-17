@@ -7,6 +7,9 @@ use uuid::Uuid;
 use super::{ContractInput, SpotPriceInput, label_ids, purchase_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::board_price::register::PRODUCT_NOT_GRAIN;
+use crate::application::usecases::brokerage::{
+    books_json, brokers, earn, purchase_delivery, settle_books, write_books,
+};
 use crate::application::usecases::commercial::{price_purchase, purchase_title};
 use crate::application::usecases::contract::register::check_harvest;
 use crate::application::usecases::title::{InstallmentInput, drafts};
@@ -141,6 +144,11 @@ impl RegisterPurchaseUseCase {
             &added(&purchase),
         )
         .await?;
+        let mut books = Vec::new();
+        if let Some(contract) = &contract {
+            books.extend(earn(&self.repositories, contract, &purchase_delivery(&purchase)).await?);
+        }
+        settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
 
         let action = ActionPerformed::new(
             actor,
@@ -152,9 +160,14 @@ impl RegisterPurchaseUseCase {
             "purchase": purchase_json(&purchase),
             "title_id": title.as_ref().map(|title| title.id()),
             "withholding_months": months_json(&months),
+            "commissions": books_json(&books),
         }))
         .personal_fields(name_paths(&purchase, "/purchase"))
-        .subject_ids(std::iter::once(purchase.producer_id()).chain(payees(&months)));
+        .subject_ids(
+            std::iter::once(purchase.producer_id())
+                .chain(payees(&months))
+                .chain(brokers(&books)),
+        );
         let mut changes = Changes::audited(action);
         changes.monthly_withholdings = months;
         changes.events.push(EventEnvelope::new(
@@ -176,13 +189,14 @@ impl RegisterPurchaseUseCase {
         if let Some(contract) = contract {
             changes.touched_contracts.push(contract);
         }
+        write_books(&books, &mut changes);
         self.repositories.unit_of_work.commit(changes).await?;
 
         let labels = load_labels(
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&purchase)),
+            label_ids(actor, std::iter::once(&purchase)),
         )
         .await?;
         Ok(RegisterPurchaseResponse {
@@ -1505,5 +1519,99 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("purchase:create"))
         ));
+    }
+
+    mod brokerage {
+        use super::*;
+        use crate::application::usecases::purchase::ContractInput;
+        use crate::enterprise::entities::contract::Contract;
+        use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::commission_status::CommissionStatus;
+
+        fn purchase_contract(kit: &Kit) -> Contract {
+            kit.contract(
+                ContractKind::Purchase,
+                1_000,
+                Pricing::Fixed(6_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            )
+        }
+
+        async fn register(kit: &Kit, contract: &Contract) -> Purchase {
+            with_stock(kit, 1_000);
+            RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RegisterPurchaseRequest {
+                        contract: Some(ContractInput {
+                            contract_id: contract.id(),
+                            board_price_id: None,
+                        }),
+                        withholding_tax_ids: Some(Vec::new()),
+                        ..request(kit, 500, "2026-03-10")
+                    },
+                )
+                .await
+                .unwrap()
+                .data
+        }
+
+        #[tokio::test]
+        async fn a_purchase_under_a_brokered_contract_earns_the_commission_the_company_pays() {
+            let kit = Kit::new();
+            let contract = purchase_contract(&kit);
+            let brokerage =
+                kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+
+            let purchase = register(&kit, &contract).await;
+
+            let commission = &kit.commissions()[0];
+            assert_eq!(
+                commission.origin(),
+                CommissionOrigin::Purchase(purchase.id())
+            );
+            assert_eq!(commission.value(), Some(5_000));
+            assert_eq!(commission.status(), CommissionStatus::Earned);
+            let payable = kit.broker_payable(brokerage.id()).unwrap();
+            assert_eq!(payable.kind(), TitleKind::Payable);
+            assert_eq!(payable.partner_id(), kit.broker);
+            assert_eq!(payable.amount(), 5_000);
+            assert_eq!(
+                payable.description(),
+                "Comissão de corretagem: contrato de compra de Soja (Soja 2025/26)"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_purchase_under_a_contract_without_a_broker_earns_nothing() {
+            let kit = Kit::new();
+            let contract = purchase_contract(&kit);
+
+            register(&kit, &contract).await;
+
+            assert!(kit.commissions().is_empty());
+            assert_eq!(kit.store.live_titles().len(), 1);
+        }
+
+        #[tokio::test]
+        async fn the_record_of_the_purchase_names_the_broker_it_earns_for() {
+            let kit = Kit::new();
+            let contract = purchase_contract(&kit);
+            kit.brokerage(&contract, CommissionRate::PerSack(10), None);
+
+            register(&kit, &contract).await;
+
+            let action = kit
+                .store
+                .actions()
+                .into_iter()
+                .find(|action| action.action == "finance.purchase.register")
+                .unwrap();
+            assert!(action.subject_ids.contains(&kit.broker));
+            assert!(action.subject_ids.contains(&kit.producer));
+        }
     }
 }

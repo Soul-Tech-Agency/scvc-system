@@ -1,7 +1,7 @@
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::figures::{ContractView, view};
+use super::figures::{ContractView, owe, view};
 use super::label_ids;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 
@@ -40,12 +40,13 @@ impl GetContractUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("contract"))?;
-        let view = view(&self.repositories, actor.company_id(), contract).await?;
+        let mut view = view(&self.repositories, actor.company_id(), contract).await?;
+        owe(&self.repositories, actor, std::slice::from_mut(&mut view)).await?;
         let labels = load_labels(
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&view.contract)),
+            label_ids(std::iter::once(&view)),
         )
         .await?;
 
@@ -131,5 +132,168 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("contract:read"))
         ));
+    }
+
+    mod brokerage {
+        use super::*;
+        use crate::application::usecases::fixtures::date;
+        use crate::enterprise::entities::commission::{Commission, Delivery};
+        use crate::enterprise::entities::contract::Contract;
+        use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+        use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::title_kind::TitleKind;
+        use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+        fn brokered(kit: &Kit) -> Contract {
+            let contract = kit.contract(
+                ContractKind::Sale,
+                500,
+                Pricing::Fixed(6_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            let brokerage =
+                kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+            let commission = Commission::on_delivery(
+                &brokerage,
+                &Delivery {
+                    origin: CommissionOrigin::Sale(Uuid::now_v7()),
+                    date: date("2026-03-10"),
+                    quantity: sacks(500),
+                    gross: None,
+                },
+            )
+            .unwrap()
+            .unwrap();
+            let payable = Title::new(TitleDraft {
+                company_id: kit.company_id,
+                kind: TitleKind::Payable,
+                partner_id: kit.broker,
+                description: "Comissão de corretagem: contrato de venda de Soja (Soja 2025/26)",
+                category_id: kit.expense().id(),
+                origin: TitleOrigin::Brokerage(brokerage.id()),
+                installments: vec![InstallmentDraft {
+                    due_on: date("2026-06-30"),
+                    amount: 5_000,
+                }],
+            })
+            .unwrap();
+            kit.store.seed(|state| {
+                state.commissions.push(commission);
+                state.titles.push(payable);
+            });
+            contract
+        }
+
+        async fn get(kit: &Kit, actor: &Actor, contract: &Contract) -> GetContractResponse {
+            GetContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(actor, GetContractRequest { id: contract.id() })
+                .await
+                .unwrap()
+        }
+
+        #[tokio::test]
+        async fn a_member_without_commission_read_sees_the_brokers_terms_but_not_what_he_is_owed() {
+            let kit = Kit::new();
+            let contract = brokered(&kit);
+
+            let response = get(&kit, &kit.member(&["contract:read"]), &contract).await;
+
+            let brokerage = response.data.brokerage.unwrap();
+            assert_eq!(brokerage.broker_id(), kit.broker);
+            assert_eq!(brokerage.rate(), CommissionRate::PerSack(10));
+            assert_eq!(brokerage.due_on(), Some(date("2026-06-30")));
+            assert_eq!(response.data.figures.commission_per_sack, Some(10));
+            assert!(response.data.owed.is_none());
+            assert_eq!(
+                response.labels.partner(kit.broker),
+                Some("Vinicius Corretor")
+            );
+        }
+
+        #[tokio::test]
+        async fn a_caller_with_commission_read_sees_the_commissions_total_and_the_payable() {
+            let kit = Kit::new();
+            let contract = brokered(&kit);
+
+            for actor in [
+                kit.owner(),
+                kit.member(&["contract:read", "commission:read"]),
+            ] {
+                let owed = get(&kit, &actor, &contract).await.data.owed.unwrap();
+                assert_eq!(owed.commissions_total, 5_000);
+                assert_eq!(owed.payable.unwrap().amount(), 5_000);
+            }
+        }
+
+        #[tokio::test]
+        async fn the_sale_contract_shows_the_margin_after_the_commission_beside_the_gross_one() {
+            let kit = Kit::new();
+            let purchase = kit.contract(
+                ContractKind::Purchase,
+                500,
+                Pricing::Fixed(6_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            let sale = kit.contract(
+                ContractKind::Sale,
+                500,
+                Pricing::Fixed(6_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            kit.brokerage(&sale, CommissionRate::PerSack(10), None);
+            let link =
+                ContractLink::new(kit.company_id, sale.id(), purchase.id(), sacks(500)).unwrap();
+            kit.store.seed(|state| state.links.push(link));
+
+            let figures = get(&kit, &kit.owner(), &sale).await.data.figures;
+            let other_side = get(&kit, &kit.owner(), &purchase).await.data.figures;
+
+            assert_eq!(figures.margin_per_sack, Some(500));
+            assert_eq!(figures.margin_total, Some(250_000));
+            assert_eq!(figures.commission_per_sack, Some(10));
+            assert_eq!(figures.margin_after_commission_per_sack, Some(490));
+            assert_eq!(figures.margin_after_commission_total, Some(245_000));
+            assert_eq!(other_side.commission_per_sack, None);
+            assert_eq!(other_side.margin_after_commission_total, Some(245_000));
+        }
+
+        #[tokio::test]
+        async fn a_contract_without_a_broker_has_no_brokerage_and_its_margin_after_is_the_margin() {
+            let kit = Kit::new();
+            let purchase = kit.contract(
+                ContractKind::Purchase,
+                500,
+                Pricing::Fixed(6_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            let sale = kit.contract(
+                ContractKind::Sale,
+                500,
+                Pricing::Fixed(6_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            let link =
+                ContractLink::new(kit.company_id, sale.id(), purchase.id(), sacks(500)).unwrap();
+            kit.store.seed(|state| state.links.push(link));
+
+            let data = get(&kit, &kit.owner(), &sale).await.data;
+
+            assert!(data.brokerage.is_none());
+            assert!(data.owed.is_none());
+            assert_eq!(data.figures.commission_per_sack, None);
+            assert_eq!(data.figures.margin_after_commission_total, Some(250_000));
+            assert_eq!(data.figures.margin_after_commission_per_sack, Some(500));
+        }
     }
 }

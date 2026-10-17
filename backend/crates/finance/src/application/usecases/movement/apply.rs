@@ -6,6 +6,9 @@ use uuid::Uuid;
 
 use crate::application::ports::product_catalog::GRAIN;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::brokerage::{
+    self, Book, books_json, brokers, settle_books, write_books,
+};
 use crate::application::usecases::commercial::{
     sale_title, title_of, undo_sale, undo_title, withdrawal_title,
 };
@@ -18,6 +21,8 @@ use crate::application::usecases::{
 };
 use crate::enterprise::entities::sale::{Sale, SaleDraft};
 use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -354,6 +359,13 @@ impl ApplyMovementUseCase {
             } else {
                 withholding::cancel(&self.repositories, actor, &mut purchase).await?
             };
+            let books = self
+                .undo_commission(
+                    actor,
+                    purchase.status(),
+                    CommissionOrigin::Purchase(purchase.id()),
+                )
+                .await?;
             let mut personal = withholding::name_paths(&stored, "");
             personal.extend(withholding::name_paths(&purchase, "/purchase"));
             changes.actions.push(
@@ -363,14 +375,18 @@ impl ApplyMovementUseCase {
                         "purchase": purchase_json(&purchase),
                         "title_kept": kept,
                         "withholding_months": withholding::months_json(&months),
+                        "commissions": books_json(&books),
                     }))
                     .personal_fields(personal)
                     .subject_ids(
-                        std::iter::once(purchase.producer_id()).chain(withholding::payees(&months)),
+                        std::iter::once(purchase.producer_id())
+                            .chain(withholding::payees(&months))
+                            .chain(brokers(&books)),
                     ),
             );
             changes.monthly_withholdings.extend(months);
             changes.purchases.push(Stored::Changed(purchase));
+            write_books(&books, changes);
             return Ok(MovementOutcome::PurchaseUndone(purchase_id));
         }
         let Some(reversed_id) = movement.reverses_id else {
@@ -392,12 +408,22 @@ impl ApplyMovementUseCase {
                 changes,
             )
             .await?;
+            let books = self
+                .undo_commission(actor, sale.status(), CommissionOrigin::Sale(sale.id()))
+                .await?;
+            let mut after = sale_json(&sale);
+            if let Some(object) = after.as_object_mut()
+                && !books.is_empty()
+            {
+                object.insert("commissions".to_string(), books_json(&books));
+            }
             changes.actions.push(
                 ActionPerformed::new(actor, ACTION_SALE, "sale", sale.id())
                     .before(sale_json(&stored))
-                    .after(sale_json(&sale))
-                    .subject_ids(sale.buyer_id()),
+                    .after(after)
+                    .subject_ids(sale.buyer_id().into_iter().chain(brokers(&books))),
             );
+            write_books(&books, changes);
             return Ok(MovementOutcome::SaleUndone(sale.id()));
         }
         if let Some(stored) = self
@@ -435,6 +461,23 @@ impl ApplyMovementUseCase {
             return Err(UseCaseError::NotFound("sale"));
         }
         Ok(MovementOutcome::Ignored)
+    }
+
+    async fn undo_commission(
+        &self,
+        actor: &Actor,
+        status: CommercialStatus,
+        origin: CommissionOrigin,
+    ) -> Result<Vec<Book>, UseCaseError> {
+        if status != CommercialStatus::Canceled {
+            return Ok(Vec::new());
+        }
+        let mut books: Vec<Book> = brokerage::undo(&self.repositories, actor.company_id(), origin)
+            .await?
+            .into_iter()
+            .collect();
+        settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
+        Ok(books)
     }
 
     async fn undo_input_purchase(
@@ -1512,5 +1555,121 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("system"))
         ));
+    }
+
+    mod brokerage {
+        use super::*;
+        use crate::enterprise::entities::brokerage::Brokerage;
+        use crate::enterprise::entities::commission::Commission;
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::commission_status::CommissionStatus;
+        use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+        async fn brokered_sales(kit: &Kit) -> (Brokerage, Vec<MovementRegistered>) {
+            let contract = kit.contract(
+                ContractKind::Sale,
+                2_000,
+                Pricing::Fixed(13_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            let brokerage =
+                kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+            let mut exits = Vec::new();
+            for _ in 0..2 {
+                let exit = MovementRegistered {
+                    counterparty_id: Some(kit.buyer),
+                    ..movement(
+                        kit,
+                        MovementKind::Exit,
+                        None,
+                        vec![change(kit, None, -sacks(500))],
+                    )
+                };
+                apply(kit, exit.clone()).await.unwrap();
+                let sale_id = kit.store.state().sales.last().unwrap().id();
+                UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(
+                        &kit.owner(),
+                        UpdateSaleRequest {
+                            id: sale_id,
+                            buyer_id: None,
+                            price_per_sack: None,
+                            contract_id: Some(contract.id()),
+                        },
+                    )
+                    .await
+                    .unwrap();
+                exits.push(exit);
+            }
+            (brokerage, exits)
+        }
+
+        fn statuses(kit: &Kit) -> Vec<CommissionStatus> {
+            kit.commissions().iter().map(Commission::status).collect()
+        }
+
+        #[tokio::test]
+        async fn reversing_a_sale_cancels_its_commission_and_takes_it_off_the_payable() {
+            let kit = Kit::new();
+            let (brokerage, exits) = brokered_sales(&kit).await;
+            assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 10_000);
+
+            apply(&kit, reversal_of(&exits[1])).await.unwrap();
+
+            assert_eq!(
+                statuses(&kit),
+                [CommissionStatus::Earned, CommissionStatus::Canceled]
+            );
+            assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 5_000);
+            let action = kit.store.actions().last().unwrap().clone();
+            assert!(action.subject_ids.contains(&kit.broker));
+        }
+
+        #[tokio::test]
+        async fn a_commission_the_brokers_payable_already_paid_stays_reverted() {
+            let kit = Kit::new();
+            let (brokerage, exits) = brokered_sales(&kit).await;
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 10_000);
+
+            apply(&kit, reversal_of(&exits[1])).await.unwrap();
+
+            assert_eq!(
+                kit.store.state().sales[1].status(),
+                CommercialStatus::Canceled
+            );
+            assert_eq!(
+                statuses(&kit),
+                [CommissionStatus::Earned, CommissionStatus::Reverted]
+            );
+            assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 10_000);
+        }
+
+        #[tokio::test]
+        async fn a_sale_that_ends_reverted_keeps_its_commission() {
+            let kit = Kit::new();
+            let (brokerage, exits) = brokered_sales(&kit).await;
+            let sale_id = kit.store.state().sales[1].id();
+            let receivable = kit
+                .store
+                .live_titles()
+                .into_iter()
+                .find(|title| title.origin() == TitleOrigin::Sale(sale_id))
+                .unwrap();
+            kit.pay(&receivable, 100_000);
+
+            apply(&kit, reversal_of(&exits[1])).await.unwrap();
+
+            assert_eq!(
+                kit.store.state().sales[1].status(),
+                CommercialStatus::Reverted
+            );
+            assert_eq!(
+                statuses(&kit),
+                [CommissionStatus::Earned, CommissionStatus::Earned]
+            );
+            assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 10_000);
+        }
     }
 }

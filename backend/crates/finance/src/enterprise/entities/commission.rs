@@ -1,0 +1,376 @@
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::DomainError;
+use uuid::Uuid;
+
+use crate::enterprise::entities::brokerage::Brokerage;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+use crate::enterprise::value_objects::commission_rate::CommissionRate;
+use crate::enterprise::value_objects::commission_status::CommissionStatus;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Delivery {
+    pub origin: CommissionOrigin,
+    pub date: NaiveDate,
+    pub quantity: i64,
+    pub gross: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Commission {
+    id: Uuid,
+    company_id: Uuid,
+    brokerage_id: Uuid,
+    origin: CommissionOrigin,
+    earned_on: NaiveDate,
+    rate: CommissionRate,
+    value: Option<i64>,
+    status: CommissionStatus,
+    created_at: DateTime<Utc>,
+}
+
+pub struct CommissionRecord {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub brokerage_id: Uuid,
+    pub origin: CommissionOrigin,
+    pub earned_on: NaiveDate,
+    pub rate: CommissionRate,
+    pub value: Option<i64>,
+    pub status: CommissionStatus,
+    pub created_at: DateTime<Utc>,
+}
+
+fn corrupt(message: &str) -> DomainError {
+    DomainError::Invalid {
+        field: "commission",
+        message: message.to_string(),
+    }
+}
+
+fn status_of(value: Option<i64>) -> CommissionStatus {
+    match value {
+        Some(_) => CommissionStatus::Earned,
+        None => CommissionStatus::Pending,
+    }
+}
+
+impl Commission {
+    pub fn on_delivery(
+        brokerage: &Brokerage,
+        delivery: &Delivery,
+    ) -> Result<Option<Self>, DomainError> {
+        let rate = brokerage.rate();
+        if rate.is_fixed() || delivery.origin == CommissionOrigin::Fixed {
+            return Ok(None);
+        }
+        let value = rate.delivery_value(delivery.quantity, delivery.gross)?;
+        Ok(Some(Self {
+            id: Uuid::now_v7(),
+            company_id: brokerage.company_id(),
+            brokerage_id: brokerage.id(),
+            origin: delivery.origin,
+            earned_on: delivery.date,
+            rate,
+            value,
+            status: status_of(value),
+            created_at: Utc::now(),
+        }))
+    }
+
+    pub fn fixed(brokerage: &Brokerage) -> Option<Self> {
+        let CommissionRate::Fixed(amount) = brokerage.rate() else {
+            return None;
+        };
+        Some(Self {
+            id: Uuid::now_v7(),
+            company_id: brokerage.company_id(),
+            brokerage_id: brokerage.id(),
+            origin: CommissionOrigin::Fixed,
+            earned_on: brokerage.started_on(),
+            rate: brokerage.rate(),
+            value: Some(amount),
+            status: CommissionStatus::Earned,
+            created_at: Utc::now(),
+        })
+    }
+
+    pub fn restore(record: CommissionRecord) -> Result<Self, DomainError> {
+        if record.value.is_some_and(|value| value < 0) {
+            return Err(corrupt("O valor da comissão não pode ser negativo."));
+        }
+        let valued = match record.status {
+            CommissionStatus::Pending => record.value.is_none(),
+            CommissionStatus::Earned | CommissionStatus::Reverted => record.value.is_some(),
+            CommissionStatus::Canceled => true,
+        };
+        if !valued || (record.origin == CommissionOrigin::Fixed) != record.rate.is_fixed() {
+            return Err(corrupt("Comissão inconsistente."));
+        }
+        Ok(Self {
+            id: record.id,
+            company_id: record.company_id,
+            brokerage_id: record.brokerage_id,
+            origin: record.origin,
+            earned_on: record.earned_on,
+            rate: record.rate,
+            value: record.value,
+            status: record.status,
+            created_at: record.created_at,
+        })
+    }
+
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub fn company_id(&self) -> Uuid {
+        self.company_id
+    }
+
+    pub fn brokerage_id(&self) -> Uuid {
+        self.brokerage_id
+    }
+
+    pub fn origin(&self) -> CommissionOrigin {
+        self.origin
+    }
+
+    pub fn earned_on(&self) -> NaiveDate {
+        self.earned_on
+    }
+
+    pub fn rate(&self) -> CommissionRate {
+        self.rate
+    }
+
+    pub fn value(&self) -> Option<i64> {
+        self.value
+    }
+
+    pub fn status(&self) -> CommissionStatus {
+        self.status
+    }
+
+    pub fn created_at(&self) -> DateTime<Utc> {
+        self.created_at
+    }
+
+    pub fn counted(&self) -> i64 {
+        if self.status.counts() {
+            self.value.unwrap_or(0)
+        } else {
+            0
+        }
+    }
+
+    pub fn is_pending(&self) -> bool {
+        self.status == CommissionStatus::Pending
+    }
+
+    pub fn price(&mut self, gross: i64) -> Result<(), DomainError> {
+        if !self.is_pending() {
+            return Ok(());
+        }
+        let value = self.rate.delivery_value(0, Some(gross))?;
+        self.value = value;
+        self.status = status_of(value);
+        Ok(())
+    }
+
+    pub fn revalue(
+        &mut self,
+        rate: CommissionRate,
+        delivery: &Delivery,
+    ) -> Result<(), DomainError> {
+        if self.status == CommissionStatus::Canceled || rate.is_fixed() != self.rate.is_fixed() {
+            return Ok(());
+        }
+        let value = match rate {
+            CommissionRate::Fixed(amount) => Some(amount),
+            rate => rate.delivery_value(delivery.quantity, delivery.gross)?,
+        };
+        self.rate = rate;
+        self.value = value;
+        if self.status != CommissionStatus::Reverted || value.is_none() {
+            self.status = status_of(value);
+        }
+        Ok(())
+    }
+
+    pub fn cancel(&mut self) {
+        self.status = CommissionStatus::Canceled;
+    }
+
+    pub fn revert(&mut self) {
+        if self.status.counts() {
+            self.status = CommissionStatus::Reverted;
+        } else {
+            self.status = CommissionStatus::Canceled;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::enterprise::entities::brokerage::BrokerageTerms;
+
+    fn date(text: &str) -> NaiveDate {
+        text.parse().unwrap()
+    }
+
+    fn brokerage(rate: CommissionRate) -> Brokerage {
+        Brokerage::new(
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            BrokerageTerms {
+                broker_id: Uuid::now_v7(),
+                rate,
+                due_on: None,
+            },
+        )
+    }
+
+    fn sale(quantity: i64, gross: Option<i64>) -> Delivery {
+        Delivery {
+            origin: CommissionOrigin::Sale(Uuid::now_v7()),
+            date: date("2026-03-10"),
+            quantity,
+            gross,
+        }
+    }
+
+    #[test]
+    fn a_delivery_earns_its_commission_per_sack_at_once() {
+        let commission = Commission::on_delivery(
+            &brokerage(CommissionRate::PerSack(10)),
+            &sale(30_000_000, None),
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(commission.value(), Some(5_000));
+        assert_eq!(commission.status(), CommissionStatus::Earned);
+        assert_eq!(commission.earned_on(), date("2026-03-10"));
+        assert_eq!(commission.counted(), 5_000);
+    }
+
+    #[test]
+    fn a_percentage_waits_for_the_price_of_its_delivery() {
+        let mut commission = Commission::on_delivery(
+            &brokerage(CommissionRate::Percentage(50)),
+            &sale(30_000_000, None),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(commission.status(), CommissionStatus::Pending);
+        assert_eq!(commission.counted(), 0);
+
+        commission.price(3_250_000).unwrap();
+
+        assert_eq!(commission.value(), Some(16_250));
+        assert_eq!(commission.status(), CommissionStatus::Earned);
+    }
+
+    #[test]
+    fn a_fixed_amount_is_one_commission_for_the_brokerage_and_none_per_delivery() {
+        let fixed = brokerage(CommissionRate::Fixed(50_000));
+
+        let commission = Commission::fixed(&fixed).unwrap();
+
+        assert_eq!(commission.origin(), CommissionOrigin::Fixed);
+        assert_eq!(commission.value(), Some(50_000));
+        assert_eq!(commission.earned_on(), fixed.started_on());
+        assert!(
+            Commission::on_delivery(&fixed, &sale(30_000_000, None))
+                .unwrap()
+                .is_none()
+        );
+        assert!(Commission::fixed(&brokerage(CommissionRate::PerSack(10))).is_none());
+    }
+
+    #[test]
+    fn a_new_rate_values_the_commission_again_but_never_a_canceled_one() {
+        let delivery = sale(30_000_000, Some(3_250_000));
+        let mut earned =
+            Commission::on_delivery(&brokerage(CommissionRate::PerSack(10)), &delivery)
+                .unwrap()
+                .unwrap();
+        let mut canceled = earned.clone();
+        canceled.cancel();
+
+        earned
+            .revalue(CommissionRate::PerSack(12), &delivery)
+            .unwrap();
+        canceled
+            .revalue(CommissionRate::PerSack(12), &delivery)
+            .unwrap();
+
+        assert_eq!(earned.value(), Some(6_000));
+        assert_eq!(earned.rate(), CommissionRate::PerSack(12));
+        assert_eq!(canceled.value(), Some(5_000));
+        assert_eq!(canceled.status(), CommissionStatus::Canceled);
+    }
+
+    #[test]
+    fn a_reverted_commission_stays_reverted_and_still_counts() {
+        let mut commission = Commission::on_delivery(
+            &brokerage(CommissionRate::PerSack(10)),
+            &sale(30_000_000, None),
+        )
+        .unwrap()
+        .unwrap();
+
+        commission.revert();
+
+        assert_eq!(commission.status(), CommissionStatus::Reverted);
+        assert_eq!(commission.counted(), 5_000);
+    }
+
+    #[test]
+    fn a_stored_commission_is_consistent() {
+        let record = |status, value, origin, rate| CommissionRecord {
+            id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            brokerage_id: Uuid::now_v7(),
+            origin,
+            earned_on: date("2026-03-10"),
+            rate,
+            value,
+            status,
+            created_at: Utc::now(),
+        };
+        let sale = CommissionOrigin::Sale(Uuid::now_v7());
+        let per_sack = CommissionRate::PerSack(10);
+
+        assert!(
+            Commission::restore(record(
+                CommissionStatus::Earned,
+                Some(5_000),
+                sale,
+                per_sack
+            ))
+            .is_ok()
+        );
+        assert!(
+            Commission::restore(record(CommissionStatus::Earned, None, sale, per_sack)).is_err()
+        );
+        assert!(
+            Commission::restore(record(CommissionStatus::Pending, Some(1), sale, per_sack))
+                .is_err()
+        );
+        assert!(
+            Commission::restore(record(CommissionStatus::Earned, Some(-1), sale, per_sack))
+                .is_err()
+        );
+        assert!(
+            Commission::restore(record(
+                CommissionStatus::Earned,
+                Some(1),
+                CommissionOrigin::Fixed,
+                per_sack
+            ))
+            .is_err()
+        );
+    }
+}

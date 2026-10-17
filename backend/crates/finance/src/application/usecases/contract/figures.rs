@@ -1,15 +1,19 @@
 use std::collections::HashMap;
 
-use shared_kernel::UseCaseError;
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::contract_repository::ContractTotals;
 use crate::application::usecases::Repositories;
+use crate::enterprise::entities::brokerage::Brokerage;
+use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_link::ContractLink;
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, round_div};
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ContractFigures {
@@ -23,12 +27,34 @@ pub struct ContractFigures {
     pub margin_per_sack: Option<i64>,
     pub margin_total: Option<i64>,
     pub margin_partial: bool,
+    pub commission_per_sack: Option<i64>,
+    pub margin_after_commission_per_sack: Option<i64>,
+    pub margin_after_commission_total: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrokerageOwed {
+    pub commissions_total: i64,
+    pub payable: Option<Title>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContractView {
     pub contract: Contract,
     pub figures: ContractFigures,
+    pub brokerage: Option<Brokerage>,
+    pub owed: Option<BrokerageOwed>,
+}
+
+impl ContractView {
+    pub fn plain(contract: Contract, figures: ContractFigures) -> Self {
+        Self {
+            contract,
+            figures,
+            brokerage: None,
+            owed: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -144,7 +170,60 @@ pub fn compute(
             .and(margin_total)
             .and_then(|total| i64::try_from(total).ok()),
         margin_partial: partial,
+        ..ContractFigures::default()
     }
+}
+
+pub fn with_commission(
+    mut figures: ContractFigures,
+    contract: &Contract,
+    totals: &ContractTotals,
+    links: &[ContractLink],
+    others: &HashMap<Uuid, (Contract, ContractTotals)>,
+    brokerages: &HashMap<Uuid, Brokerage>,
+) -> ContractFigures {
+    let own = Side::of(contract, totals);
+    let own_rate = brokerages.get(&contract.id()).map(Brokerage::rate);
+    figures.commission_per_sack =
+        own_rate.and_then(|rate| rate.per_sack(own.price, contract.quantity()));
+    let (Some(margin_total), Some(own_price)) = (figures.margin_total, own.price) else {
+        return figures;
+    };
+    let mut linked: i128 = 0;
+    let mut shares: Option<i128> = Some(0);
+    for link in links.iter().filter(|link| link.touches(contract.id())) {
+        let Some((other_contract, other_totals)) = others.get(&link.other_side(contract.id()))
+        else {
+            continue;
+        };
+        let other = Side::of(other_contract, other_totals);
+        if other.price.is_none() {
+            continue;
+        }
+        linked += i128::from(link.quantity());
+        let own_share = own_rate.map_or(Some(0), |rate| {
+            rate.share(link.quantity(), Some(own_price), contract.quantity())
+        });
+        let other_share = brokerages
+            .get(&other_contract.id())
+            .map_or(Some(0), |brokerage| {
+                brokerage
+                    .rate()
+                    .share(link.quantity(), other.price, other_contract.quantity())
+            });
+        shares = shares.and_then(|total| total.checked_add(own_share?)?.checked_add(other_share?));
+    }
+    let Some(after) = shares
+        .and_then(|shares| i128::from(margin_total).checked_sub(shares))
+        .and_then(|after| i64::try_from(after).ok())
+    else {
+        return figures;
+    };
+    figures.margin_after_commission_total = Some(after);
+    figures.margin_after_commission_per_sack = (linked > 0)
+        .then(|| round_div(i128::from(after) * GRAMS_PER_SACK, linked))
+        .and_then(|per_sack| i64::try_from(per_sack).ok());
+    figures
 }
 
 pub async fn views(
@@ -186,14 +265,78 @@ pub async fn views(
             })
             .collect()
     };
+    let mut brokerage_ids = ids.clone();
+    brokerage_ids.extend(other_ids.iter().copied());
+    let brokerages: HashMap<Uuid, Brokerage> = repositories
+        .brokerages
+        .current_of(company_id, &brokerage_ids)
+        .await?
+        .into_iter()
+        .map(|brokerage| (brokerage.contract_id(), brokerage))
+        .collect();
     Ok(contracts
         .into_iter()
         .map(|contract| {
             let own_totals = totals.get(&contract.id()).copied().unwrap_or_default();
-            let figures = compute(&contract, &own_totals, &links, &others);
-            ContractView { contract, figures }
+            let figures = with_commission(
+                compute(&contract, &own_totals, &links, &others),
+                &contract,
+                &own_totals,
+                &links,
+                &others,
+                &brokerages,
+            );
+            ContractView {
+                brokerage: brokerages.get(&contract.id()).cloned(),
+                owed: None,
+                contract,
+                figures,
+            }
         })
         .collect())
+}
+
+pub async fn owe(
+    repositories: &Repositories,
+    actor: &Actor,
+    views: &mut [ContractView],
+) -> Result<(), UseCaseError> {
+    if !actor.has("commission:read") {
+        return Ok(());
+    }
+    let ids: Vec<Uuid> = views
+        .iter()
+        .filter_map(|view| view.brokerage.as_ref().map(Brokerage::id))
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let commissions = repositories
+        .commissions
+        .of_brokerages(actor.company_id(), &ids)
+        .await?;
+    let origins: Vec<TitleOrigin> = ids.iter().copied().map(TitleOrigin::Brokerage).collect();
+    let payables = repositories
+        .titles
+        .by_origins(actor.company_id(), &origins)
+        .await?;
+    for view in views.iter_mut() {
+        let Some(brokerage) = &view.brokerage else {
+            continue;
+        };
+        view.owed = Some(BrokerageOwed {
+            commissions_total: commissions
+                .iter()
+                .filter(|commission| commission.brokerage_id() == brokerage.id())
+                .map(Commission::counted)
+                .sum(),
+            payable: payables
+                .iter()
+                .find(|title| title.origin() == TitleOrigin::Brokerage(brokerage.id()))
+                .cloned(),
+        });
+    }
+    Ok(())
 }
 
 pub async fn view(
@@ -627,5 +770,117 @@ mod tests {
         assert!(!figures.margin_partial);
         assert_eq!(figures.unpriced_delivered, None);
         assert_eq!(figures.effective_price, Some(6_500));
+    }
+
+    fn broker_of(
+        kit: &Kit,
+        contract: &Contract,
+        rate: crate::enterprise::value_objects::commission_rate::CommissionRate,
+    ) -> (Uuid, Brokerage) {
+        use crate::enterprise::entities::brokerage::BrokerageTerms;
+
+        (
+            contract.id(),
+            Brokerage::new(
+                kit.company_id,
+                contract.id(),
+                BrokerageTerms {
+                    broker_id: kit.broker,
+                    rate,
+                    due_on: None,
+                },
+            ),
+        )
+    }
+
+    #[test]
+    fn the_margin_after_the_commission_takes_off_both_sides_shares() {
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+
+        let kit = Kit::new();
+        let sale = fixed_contract(&kit, ContractKind::Sale, 1_000, 6_500);
+        let purchase = fixed_contract(&kit, ContractKind::Purchase, 500, 6_000);
+        let link = ContractLink::new(kit.company_id, sale.id(), purchase.id(), sacks(500)).unwrap();
+        let others = others_of(&[(&purchase, totals(sacks(500)))]);
+        let brokerages = HashMap::from([
+            broker_of(&kit, &sale, CommissionRate::Percentage(50)),
+            broker_of(&kit, &purchase, CommissionRate::Fixed(50_000)),
+        ]);
+        let own = totals(sacks(500));
+
+        let figures = with_commission(
+            compute(&sale, &own, std::slice::from_ref(&link), &others),
+            &sale,
+            &own,
+            &[link],
+            &others,
+            &brokerages,
+        );
+
+        assert_eq!(figures.margin_total, Some(250_000));
+        assert_eq!(figures.commission_per_sack, Some(33));
+        assert_eq!(figures.margin_after_commission_total, Some(183_750));
+        assert_eq!(figures.margin_after_commission_per_sack, Some(368));
+    }
+
+    #[test]
+    fn a_fixed_amount_is_shared_by_the_linked_part_of_the_contract() {
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+
+        let kit = Kit::new();
+        let sale = fixed_contract(&kit, ContractKind::Sale, 1_000, 6_500);
+        let purchase = fixed_contract(&kit, ContractKind::Purchase, 1_000, 6_000);
+        let link = ContractLink::new(kit.company_id, sale.id(), purchase.id(), sacks(250)).unwrap();
+        let others = others_of(&[(&purchase, totals(sacks(250)))]);
+        let brokerages = HashMap::from([broker_of(&kit, &sale, CommissionRate::Fixed(60_000))]);
+        let own = totals(sacks(250));
+
+        let figures = with_commission(
+            compute(&sale, &own, std::slice::from_ref(&link), &others),
+            &sale,
+            &own,
+            &[link],
+            &others,
+            &brokerages,
+        );
+
+        assert_eq!(figures.commission_per_sack, Some(60));
+        assert_eq!(figures.margin_total, Some(125_000));
+        assert_eq!(figures.margin_after_commission_total, Some(110_000));
+        assert_eq!(figures.margin_after_commission_per_sack, Some(440));
+    }
+
+    #[test]
+    fn without_a_margin_there_is_no_margin_after_the_commission() {
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+
+        let kit = Kit::new();
+        let sale = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        let purchase = fixed_contract(&kit, ContractKind::Purchase, 500, 6_000);
+        let link = ContractLink::new(kit.company_id, sale.id(), purchase.id(), sacks(500)).unwrap();
+        let others = others_of(&[(&purchase, totals(sacks(500)))]);
+        let brokerages = HashMap::from([broker_of(&kit, &sale, CommissionRate::Percentage(50))]);
+        let own = totals(sacks(500));
+
+        let figures = with_commission(
+            compute(&sale, &own, std::slice::from_ref(&link), &others),
+            &sale,
+            &own,
+            &[link],
+            &others,
+            &brokerages,
+        );
+
+        assert_eq!(figures.margin_total, None);
+        assert_eq!(figures.commission_per_sack, None);
+        assert_eq!(figures.margin_after_commission_total, None);
+        assert_eq!(figures.margin_after_commission_per_sack, None);
     }
 }

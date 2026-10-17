@@ -5,6 +5,9 @@ use uuid::Uuid;
 
 use super::{label_ids, sale_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::brokerage::{
+    books_json, brokers, earn, release, sale_delivery, settle_books, write_books,
+};
 use crate::application::usecases::commercial::{
     FixationPool, check_sale_contract, fixation_titles, release_fixation_items, sale_title,
 };
@@ -14,6 +17,7 @@ use crate::application::usecases::{
 };
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::title_has_settlements;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
@@ -79,6 +83,17 @@ impl UpdateSaleUseCase {
                 release_fixation_items(&stored, &titles).ok_or_else(title_has_settlements)?;
             changes.titles.extend(released);
         }
+        let mut books = Vec::new();
+        if repricing && stored.contract_id().is_some() {
+            books.extend(
+                release(
+                    &self.repositories,
+                    actor.company_id(),
+                    CommissionOrigin::Sale(stored.id()),
+                )
+                .await?,
+            );
+        }
         if repricing && let Some(old) = stored.contract_id() {
             let old = self
                 .repositories
@@ -139,6 +154,10 @@ impl UpdateSaleUseCase {
             return self.respond(actor, sale).await;
         }
 
+        if repricing && let Some(contract) = &contract {
+            books.extend(earn(&self.repositories, contract, &sale_delivery(&sale)).await?);
+        }
+        settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
         let title = sale_title(&sale, contract.as_ref(), name.as_deref(), category.id())?;
         if let Some(pool) = pool {
             pool.write(&mut changes);
@@ -147,6 +166,7 @@ impl UpdateSaleUseCase {
             .buyer_id()
             .into_iter()
             .chain(sale.buyer_id())
+            .chain(brokers(&books))
             .collect();
         subjects.dedup();
         changes.actions.push(
@@ -155,6 +175,7 @@ impl UpdateSaleUseCase {
                 .after(json!({
                     "sale": sale_json(&sale),
                     "title_id": title.as_ref().map(|title| title.id()),
+                    "commissions": books_json(&books),
                 }))
                 .subject_ids(subjects),
         );
@@ -162,6 +183,7 @@ impl UpdateSaleUseCase {
             changes.titles.push(Stored::New(title));
         }
         changes.sales.push(Stored::Changed(sale.clone()));
+        write_books(&books, &mut changes);
         self.repositories.unit_of_work.commit(changes).await?;
 
         self.respond(actor, sale).await
@@ -172,7 +194,7 @@ impl UpdateSaleUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&sale)),
+            label_ids(actor, std::iter::once(&sale)),
         )
         .await?;
         Ok(UpdateSaleResponse { data: sale, labels })
@@ -427,5 +449,240 @@ mod tests {
             .unwrap();
         assert!(action.before.as_ref().unwrap()["buyer_id"].is_null());
         assert_eq!(action.subject_ids, [kit.buyer]);
+    }
+
+    mod brokerage {
+        use super::*;
+        use crate::application::usecases::fixtures::moment;
+        use crate::enterprise::entities::commission::Commission;
+        use crate::enterprise::entities::contract::Contract;
+        use crate::enterprise::entities::sale::SaleDraft;
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::commission_status::CommissionStatus;
+        use crate::enterprise::value_objects::title_kind::TitleKind;
+        use shared_kernel::value_objects::MovementKind;
+
+        fn sale_of_grams(kit: &Kit, grams: i64, occurred_at: &str) -> Sale {
+            let sale = Sale::new(SaleDraft {
+                company_id: kit.company_id,
+                movement_id: Uuid::now_v7(),
+                movement_kind: MovementKind::Exit,
+                ticket_id: None,
+                buyer_id: Some(kit.buyer),
+                product_id: kit.soybean.id,
+                quantity: grams,
+                occurred_at: moment(occurred_at),
+                harvest_id: Some(kit.harvest.id),
+            })
+            .unwrap();
+            kit.store_sale(&sale);
+            sale
+        }
+
+        fn sale_contract(kit: &Kit, pricing: Pricing) -> Contract {
+            let modality = if pricing.is_to_be_fixed() {
+                PaymentModality::OnFixation
+            } else {
+                PaymentModality::OnDelivery
+            };
+            kit.contract(ContractKind::Sale, 1_000, pricing, modality, None, None)
+        }
+
+        async fn update(kit: &Kit, request: UpdateSaleRequest) -> Result<Sale, UseCaseError> {
+            UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), request)
+                .await
+                .map(|response| response.data)
+        }
+
+        async fn allocate(kit: &Kit, sale: &Sale, contract: &Contract) -> Sale {
+            update(
+                kit,
+                UpdateSaleRequest {
+                    contract_id: Some(contract.id()),
+                    ..request(sale.id())
+                },
+            )
+            .await
+            .unwrap()
+        }
+
+        #[tokio::test]
+        async fn each_sale_allocated_to_a_brokered_contract_grows_the_brokers_payable() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit, Pricing::Fixed(13_000));
+            let brokerage =
+                kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+            let first = sale_of_grams(&kit, 30_000_000, "2026-03-10T15:00:00Z");
+            let second = sale_of_grams(&kit, 27_450_000, "2026-03-12T15:00:00Z");
+
+            allocate(&kit, &first, &contract).await;
+            let payable = kit.broker_payable(brokerage.id()).unwrap();
+            assert_eq!(payable.amount(), 5_000);
+            allocate(&kit, &second, &contract).await;
+
+            let payable = kit.broker_payable(brokerage.id()).unwrap();
+            assert_eq!(payable.amount(), 9_575);
+            assert_eq!(payable.kind(), TitleKind::Payable);
+            assert_eq!(payable.partner_id(), kit.broker);
+            assert_eq!(
+                payable.description(),
+                "Comissão de corretagem: contrato de venda de Soja (Soja 2025/26)"
+            );
+            assert_eq!(payable.installments().len(), 1);
+            assert_eq!(payable.installments()[0].due_on(), date("2026-06-30"));
+            let category = kit
+                .store
+                .state()
+                .categories
+                .clone()
+                .into_iter()
+                .find(|category| category.id() == payable.category_id())
+                .unwrap();
+            assert_eq!(category.name(), "Comissão de corretagem");
+            let values: Vec<Option<i64>> =
+                kit.commissions().iter().map(Commission::value).collect();
+            assert_eq!(values, [Some(5_000), Some(4_575)]);
+            assert_eq!(kit.commissions()[0].earned_on(), date("2026-03-10"));
+        }
+
+        #[tokio::test]
+        async fn a_broker_who_waits_for_the_harvest_earns_with_no_payable() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit, Pricing::Fixed(13_000));
+            let brokerage = kit.brokerage(&contract, CommissionRate::PerSack(10), None);
+            let sale = sale_of_grams(&kit, 30_000_000, "2026-03-10T15:00:00Z");
+
+            allocate(&kit, &sale, &contract).await;
+
+            let commissions = kit.commissions();
+            assert_eq!(commissions.len(), 1);
+            assert_eq!(commissions[0].status(), CommissionStatus::Earned);
+            assert_eq!(commissions[0].value(), Some(5_000));
+            assert!(kit.broker_payable(brokerage.id()).is_none());
+        }
+
+        #[tokio::test]
+        async fn a_sale_of_a_contract_without_a_broker_earns_nothing() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit, Pricing::Fixed(13_000));
+            let sale = sale_of_grams(&kit, 30_000_000, "2026-03-10T15:00:00Z");
+
+            allocate(&kit, &sale, &contract).await;
+
+            assert!(kit.commissions().is_empty());
+            assert!(kit.brokerages().is_empty());
+        }
+
+        #[tokio::test]
+        async fn a_percentage_is_valued_on_the_value_of_the_priced_sale() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit, Pricing::Fixed(6_500));
+            let brokerage = kit.brokerage(
+                &contract,
+                CommissionRate::Percentage(50),
+                Some("2026-06-30"),
+            );
+            let sale = sale_of_grams(&kit, 30_000_000, "2026-03-10T15:00:00Z");
+
+            allocate(&kit, &sale, &contract).await;
+
+            let commission = &kit.commissions()[0];
+            assert_eq!(commission.value(), Some(16_250));
+            assert_eq!(commission.status(), CommissionStatus::Earned);
+            assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 16_250);
+        }
+
+        #[tokio::test]
+        async fn a_percentage_waits_while_the_sale_waits_for_its_fixations() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit, Pricing::ToBeFixed);
+            kit.brokerage(
+                &contract,
+                CommissionRate::Percentage(50),
+                Some("2026-06-30"),
+            );
+            let sale = sale_of_grams(&kit, 30_000_000, "2026-03-10T15:00:00Z");
+
+            allocate(&kit, &sale, &contract).await;
+
+            let commission = &kit.commissions()[0];
+            assert_eq!(commission.status(), CommissionStatus::Pending);
+            assert_eq!(commission.value(), None);
+        }
+
+        #[tokio::test]
+        async fn a_pending_sale_leaving_a_brokered_contract_cancels_its_commission() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit, Pricing::ToBeFixed);
+            let brokerage =
+                kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+            let sale = sale_of_grams(&kit, 30_000_000, "2026-03-10T15:00:00Z");
+            allocate(&kit, &sale, &contract).await;
+
+            update(
+                &kit,
+                UpdateSaleRequest {
+                    price_per_sack: Some(13_000),
+                    ..request(sale.id())
+                },
+            )
+            .await
+            .unwrap();
+
+            assert_eq!(kit.commissions()[0].status(), CommissionStatus::Canceled);
+            assert!(kit.broker_payable(brokerage.id()).is_none());
+        }
+
+        #[tokio::test]
+        async fn a_pending_sale_whose_commission_was_paid_keeps_its_contract() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit, Pricing::ToBeFixed);
+            let brokerage =
+                kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+            let sale = sale_of_grams(&kit, 30_000_000, "2026-03-10T15:00:00Z");
+            allocate(&kit, &sale, &contract).await;
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 5_000);
+
+            let result = update(
+                &kit,
+                UpdateSaleRequest {
+                    price_per_sack: Some(13_000),
+                    ..request(sale.id())
+                },
+            )
+            .await;
+
+            assert!(matches!(
+                result,
+                Err(UseCaseError::Domain(DomainError::Rule {
+                    code: "title_has_settlements",
+                    ..
+                }))
+            ));
+            assert_eq!(kit.commissions()[0].status(), CommissionStatus::Earned);
+        }
+
+        #[tokio::test]
+        async fn the_record_of_an_allocation_that_earns_names_the_broker() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit, Pricing::Fixed(13_000));
+            kit.brokerage(&contract, CommissionRate::PerSack(10), None);
+            let sale = sale_of_grams(&kit, 30_000_000, "2026-03-10T15:00:00Z");
+
+            allocate(&kit, &sale, &contract).await;
+
+            let action = kit
+                .store
+                .actions()
+                .into_iter()
+                .find(|action| action.action == "finance.sale.update")
+                .unwrap();
+            assert!(action.subject_ids.contains(&kit.broker));
+            assert_eq!(
+                action.after.as_ref().unwrap()["commissions"][0]["commissions"][0]["value"],
+                5_000
+            );
+        }
     }
 }

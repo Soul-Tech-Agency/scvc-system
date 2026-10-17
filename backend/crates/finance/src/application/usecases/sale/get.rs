@@ -44,7 +44,7 @@ impl GetSaleUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&sale)),
+            label_ids(actor, std::iter::once(&sale)),
         )
         .await?;
 

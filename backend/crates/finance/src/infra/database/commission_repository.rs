@@ -1,0 +1,222 @@
+use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::{PageRequest, RepositoryError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::brokerage_repository::rate_of;
+use super::corrupt;
+use crate::application::repositories::traits::commission_repository::{
+    CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
+};
+use crate::enterprise::entities::commission::{Commission, CommissionRecord};
+use crate::enterprise::value_objects::commission_origin::{CommissionOrigin, CommissionOriginKind};
+use crate::enterprise::value_objects::commission_status::CommissionStatus;
+
+macro_rules! select_commissions {
+    () => {
+        "SELECT c.id, c.company_id, c.brokerage_id, c.origin, c.origin_id, c.earned_on,
+                c.rate_kind, c.rate_value, c.value, c.status, c.created_at
+         FROM finance.commissions c"
+    };
+}
+
+macro_rules! filter_commissions {
+    () => {
+        " JOIN finance.brokerages b ON b.id = c.brokerage_id
+          WHERE c.company_id = $1
+            AND ($2::uuid IS NULL OR b.broker_id = $2)
+            AND ($3::uuid IS NULL OR b.contract_id = $3)
+            AND ($4::uuid IS NULL OR c.brokerage_id = $4)
+            AND ($5::text IS NULL OR c.status = $5)
+            AND ($6::date IS NULL OR c.earned_on >= $6)
+            AND ($7::date IS NULL OR c.earned_on <= $7)"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct CommissionRow {
+    id: Uuid,
+    company_id: Uuid,
+    brokerage_id: Uuid,
+    origin: String,
+    origin_id: Option<Uuid>,
+    earned_on: NaiveDate,
+    rate_kind: String,
+    rate_value: i64,
+    value: Option<i64>,
+    status: String,
+    created_at: DateTime<Utc>,
+}
+
+impl CommissionRow {
+    fn into_commission(self) -> Result<Commission, RepositoryError> {
+        Commission::restore(CommissionRecord {
+            id: self.id,
+            company_id: self.company_id,
+            brokerage_id: self.brokerage_id,
+            origin: CommissionOrigin::new(
+                self.origin
+                    .parse::<CommissionOriginKind>()
+                    .map_err(corrupt)?,
+                self.origin_id,
+            )
+            .map_err(corrupt)?,
+            earned_on: self.earned_on,
+            rate: rate_of(&self.rate_kind, self.rate_value)?,
+            value: self.value,
+            status: self.status.parse::<CommissionStatus>().map_err(corrupt)?,
+            created_at: self.created_at,
+        })
+        .map_err(corrupt)
+    }
+}
+
+fn commissions(rows: Vec<CommissionRow>) -> Result<Vec<Commission>, RepositoryError> {
+    rows.into_iter()
+        .map(CommissionRow::into_commission)
+        .collect()
+}
+
+pub struct PgCommissionRepository {
+    pool: PgPool,
+}
+
+impl PgCommissionRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl CommissionRepository for PgCommissionRepository {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Commission>, RepositoryError> {
+        sqlx::query_as::<_, CommissionRow>(concat!(
+            select_commissions!(),
+            " WHERE c.company_id = $1 AND c.id = $2"
+        ))
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(CommissionRow::into_commission)
+        .transpose()
+    }
+
+    async fn of_brokerages(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<Vec<Commission>, RepositoryError> {
+        commissions(
+            sqlx::query_as::<_, CommissionRow>(concat!(
+                select_commissions!(),
+                " WHERE c.company_id = $1 AND c.brokerage_id = ANY($2)
+                  ORDER BY c.earned_on, c.created_at, c.id"
+            ))
+            .bind(company_id)
+            .bind(brokerage_ids)
+            .fetch_all(&self.pool)
+            .await?,
+        )
+    }
+
+    async fn of_deliveries(
+        &self,
+        company_id: Uuid,
+        delivery_ids: &[Uuid],
+    ) -> Result<Vec<Commission>, RepositoryError> {
+        commissions(
+            sqlx::query_as::<_, CommissionRow>(concat!(
+                select_commissions!(),
+                " WHERE c.company_id = $1 AND c.origin_id = ANY($2)
+                  ORDER BY c.created_at, c.id"
+            ))
+            .bind(company_id)
+            .bind(delivery_ids)
+            .fetch_all(&self.pool)
+            .await?,
+        )
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &CommissionFilter,
+        page: &PageRequest,
+    ) -> Result<CommissionPage, RepositoryError> {
+        let status = filter.status.map(|status| status.as_str());
+        let items = commissions(
+            sqlx::query_as::<_, CommissionRow>(concat!(
+                select_commissions!(),
+                filter_commissions!(),
+                " ORDER BY c.earned_on DESC, c.created_at DESC, c.id DESC LIMIT $8 OFFSET $9"
+            ))
+            .bind(company_id)
+            .bind(filter.broker_id)
+            .bind(filter.contract_id)
+            .bind(filter.brokerage_id)
+            .bind(status)
+            .bind(filter.period.from())
+            .bind(filter.period.to())
+            .bind(page.limit())
+            .bind(page.offset())
+            .fetch_all(&self.pool)
+            .await?,
+        )?;
+        let (total, earned, without_due_date, open, settled): (i64, i64, i64, i64, i64) =
+            sqlx::query_as(concat!(
+                "WITH counted AS (
+                   SELECT k.id, k.brokerage_id, k.value,
+                          COALESCE(SUM(k.value) OVER (
+                            PARTITION BY k.brokerage_id
+                            ORDER BY k.earned_on, k.created_at, k.id
+                            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS before
+                   FROM finance.commissions k
+                   WHERE k.company_id = $1 AND k.status IN ('earned', 'reverted')
+                 ), paid AS (
+                   SELECT t.origin_id AS brokerage_id, SUM(i.settled) AS settled
+                   FROM finance.titles t
+                   JOIN finance.installments i ON i.title_id = t.id
+                   WHERE t.company_id = $1 AND t.origin = 'brokerage' AND t.deleted_at IS NULL
+                   GROUP BY t.origin_id
+                 ), shares AS (
+                   SELECT k.id, k.value,
+                          LEAST(k.value, GREATEST(COALESCE(p.settled, 0) - k.before, 0)) AS share
+                   FROM counted k
+                   LEFT JOIN paid p ON p.brokerage_id = k.brokerage_id
+                 )
+                 SELECT count(*)::bigint,
+                        COALESCE(SUM(s.value), 0)::bigint,
+                        COALESCE(SUM(s.value) FILTER (WHERE b.due_on IS NULL), 0)::bigint,
+                        COALESCE(SUM(s.value - s.share) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint,
+                        COALESCE(SUM(s.share) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint
+                 FROM finance.commissions c
+                 LEFT JOIN shares s ON s.id = c.id",
+                filter_commissions!()
+            ))
+            .bind(company_id)
+            .bind(filter.broker_id)
+            .bind(filter.contract_id)
+            .bind(filter.brokerage_id)
+            .bind(status)
+            .bind(filter.period.from())
+            .bind(filter.period.to())
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(CommissionPage {
+            items,
+            total,
+            totals: CommissionTotals {
+                earned,
+                without_due_date,
+                open,
+                settled,
+            },
+        })
+    }
+}

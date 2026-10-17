@@ -4,6 +4,7 @@ pub mod list;
 pub mod update;
 
 use serde_json::json;
+use shared_kernel::Actor;
 
 use crate::application::usecases::LabelIds;
 use crate::enterprise::entities::sale::Sale;
@@ -40,9 +41,13 @@ pub fn sale_json(sale: &Sale) -> serde_json::Value {
     })
 }
 
-pub fn label_ids<'a>(sales: impl Iterator<Item = &'a Sale>) -> LabelIds {
+pub fn label_ids<'a>(actor: &Actor, sales: impl Iterator<Item = &'a Sale>) -> LabelIds {
     let mut ids = LabelIds::default();
+    let commissions = actor.has("commission:read");
     for sale in sales {
+        if commissions {
+            ids.commissions.push(sale.id());
+        }
         ids.partners.extend(sale.buyer_id());
         ids.products.push(sale.product_id());
         ids.harvests.extend(sale.harvest_id());

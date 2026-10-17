@@ -74,6 +74,8 @@ impl PurgeCompanyFinanceUseCase {
             "withholding_taxes": counts.withholding_taxes,
             "producer_withholdings": counts.producer_withholdings,
             "monthly_withholdings": counts.monthly_withholdings,
+            "brokerages": counts.brokerages,
+            "commissions": counts.commissions,
         }));
         let purged = self
             .company_data
@@ -119,7 +121,7 @@ mod tests {
 
         assert_eq!(counts.accounts, 1);
         assert_eq!(counts.titles, 1);
-        assert_eq!(counts.categories, 12);
+        assert_eq!(counts.categories, 13);
         let state = kit.store.state();
         assert!(state.accounts.is_empty() && state.titles.is_empty());
         assert_eq!(state.actions[0].action, "finance.company_purged");

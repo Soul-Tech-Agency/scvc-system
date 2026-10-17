@@ -2,7 +2,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::figures::{ContractView, view};
+use super::figures::{ContractView, owe, view};
 use super::{contract_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
@@ -45,23 +45,32 @@ impl CloseContractUseCase {
         let mut contract = stored.clone();
         contract.close();
         if contract != stored {
+            let broker_ids: Vec<Uuid> = self
+                .repositories
+                .brokerages
+                .current_of(actor.company_id(), &[contract.id()])
+                .await?
+                .iter()
+                .map(|brokerage| brokerage.broker_id())
+                .collect();
             let action =
                 ActionPerformed::new(actor, "finance.contract.close", "contract", contract.id())
                     .before(contract_json(&stored))
                     .after(contract_json(&contract))
                     .personal_fields(["/notes"])
-                    .subject_ids([contract.partner_id()]);
+                    .subject_ids(std::iter::once(contract.partner_id()).chain(broker_ids));
             let mut changes = Changes::audited(action);
             changes.contracts.push(Stored::Changed(contract.clone()));
             self.repositories.unit_of_work.commit(changes).await?;
         }
 
-        let data = view(&self.repositories, actor.company_id(), contract).await?;
+        let mut data = view(&self.repositories, actor.company_id(), contract).await?;
+        owe(&self.repositories, actor, std::slice::from_mut(&mut data)).await?;
         let labels = load_labels(
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&data.contract)),
+            label_ids(std::iter::once(&data)),
         )
         .await?;
         Ok(CloseContractResponse { data, labels })

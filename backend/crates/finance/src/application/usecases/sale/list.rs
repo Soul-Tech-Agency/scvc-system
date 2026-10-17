@@ -68,7 +68,7 @@ impl ListSalesUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(sales.items.iter()),
+            label_ids(actor, sales.items.iter()),
         )
         .await?;
 

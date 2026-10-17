@@ -7,6 +7,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored, Un
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -268,6 +269,38 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
             return Err(conflict("withholding_taxes_name_key"));
         }
     }
+    for change in &changes.brokerages {
+        let brokerage = change.entity();
+        if brokerage.is_current()
+            && state.brokerages.iter().any(|stored| {
+                stored.id() != brokerage.id()
+                    && stored.contract_id() == brokerage.contract_id()
+                    && stored.is_current()
+                    && !changes.brokerages.iter().any(|other| {
+                        other.entity().id() == stored.id() && !other.entity().is_current()
+                    })
+            })
+        {
+            return Err(conflict("brokerages_current_key"));
+        }
+    }
+    for change in &changes.commissions {
+        let commission = change.entity();
+        if commission.origin().id().is_some()
+            && commission.status() != CommissionStatus::Canceled
+            && state.commissions.iter().any(|stored| {
+                stored.id() != commission.id()
+                    && stored.origin() == commission.origin()
+                    && stored.status() != CommissionStatus::Canceled
+                    && !changes.commissions.iter().any(|other| {
+                        other.entity().id() == stored.id()
+                            && other.entity().status() == CommissionStatus::Canceled
+                    })
+            })
+        {
+            return Err(conflict("commissions_origin_key"));
+        }
+    }
     for board_price in &changes.board_prices {
         if state.board_prices.iter().any(|stored| {
             stored.company_id() == board_price.company_id()
@@ -317,6 +350,10 @@ impl UnitOfWork for FakeFinance {
             || !changes.withdrawals.is_empty()
             || !changes.input_purchases.is_empty()
             || !changes.freights.is_empty()
+            || !changes.brokerages.is_empty()
+            || !changes.deleted_brokerages.is_empty()
+            || !changes.commissions.is_empty()
+            || !changes.deleted_commissions.is_empty()
             || !changes.events.is_empty();
         assert!(
             !writes || !changes.actions.is_empty(),
@@ -350,6 +387,10 @@ impl UnitOfWork for FakeFinance {
             producer_withholdings,
             cleared_producer_withholdings,
             monthly_withholdings: _,
+            brokerages,
+            deleted_brokerages,
+            commissions,
+            deleted_commissions,
             actions,
             events,
             inbox,
@@ -455,6 +496,18 @@ impl UnitOfWork for FakeFinance {
         apply_versioned!(state.withdrawals, withdrawals);
         apply_versioned!(state.input_purchases, input_purchases);
         apply_versioned!(state.freights, freights);
+        apply_plain!(state.brokerages, brokerages);
+        state.brokerages.retain(|stored| {
+            !deleted_brokerages
+                .iter()
+                .any(|deleted| deleted.id() == stored.id())
+        });
+        apply_plain!(state.commissions, commissions);
+        state.commissions.retain(|stored| {
+            !deleted_commissions
+                .iter()
+                .any(|deleted| deleted.id() == stored.id())
+        });
         state.actions.extend(actions);
         state.events.extend(events);
         if let Some(inbox) = inbox {

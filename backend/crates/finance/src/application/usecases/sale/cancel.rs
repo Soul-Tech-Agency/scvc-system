@@ -5,9 +5,11 @@ use uuid::Uuid;
 use super::sale_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
+use crate::application::usecases::brokerage::{self, books_json, brokers, write_books};
 use crate::application::usecases::commercial::{fixation_titles, release_fixation_items};
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::title_has_settlements;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 
 pub struct CancelSaleRequest {
     pub id: Uuid,
@@ -41,12 +43,29 @@ impl CancelSaleUseCase {
             .ok_or(UseCaseError::NotFound("sale"))?;
         let mut sale = stored.clone();
         sale.cancel()?;
+        let mut books: Vec<_> = brokerage::undo(
+            &self.repositories,
+            actor.company_id(),
+            CommissionOrigin::Sale(sale.id()),
+        )
+        .await?
+        .into_iter()
+        .collect();
+        for book in &mut books {
+            book.reconcile()?;
+        }
+        let mut after = sale_json(&sale);
+        if let Some(object) = after.as_object_mut()
+            && !books.is_empty()
+        {
+            object.insert("commissions".to_string(), books_json(&books));
+        }
 
         let mut changes = Changes::audited(
             ActionPerformed::new(actor, "finance.sale.cancel", "sale", sale.id())
                 .before(sale_json(&stored))
-                .after(sale_json(&sale))
-                .subject_ids(sale.buyer_id()),
+                .after(after)
+                .subject_ids(sale.buyer_id().into_iter().chain(brokers(&books))),
         );
         if stored.is_priced_by_fixations() {
             let titles = fixation_titles(&self.repositories, actor.company_id(), &stored).await?;
@@ -63,6 +82,7 @@ impl CancelSaleUseCase {
             );
         }
         changes.sales.push(Stored::Changed(sale.clone()));
+        write_books(&books, &mut changes);
         self.repositories.unit_of_work.commit(changes).await?;
 
         Ok(CancelSaleResponse { data: sale })
@@ -154,5 +174,51 @@ mod tests {
             .unwrap();
 
         assert!(kit.store.actions()[0].subject_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn canceling_a_sale_cancels_its_commission_and_takes_it_off_the_payable() {
+        use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::commission_status::CommissionStatus;
+        use crate::enterprise::value_objects::contract_kind::ContractKind;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+        use crate::enterprise::value_objects::pricing::Pricing;
+
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        let brokerage = kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+        let sale = kit.sale(kit.buyer, 500, "2026-03-10T15:00:00Z");
+        UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    id: sale.id(),
+                    buyer_id: None,
+                    price_per_sack: None,
+                    contract_id: Some(contract.id()),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 5_000);
+
+        CancelSaleUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), CancelSaleRequest { id: sale.id() })
+            .await
+            .unwrap();
+
+        assert_eq!(kit.commissions()[0].status(), CommissionStatus::Canceled);
+        assert!(kit.broker_payable(brokerage.id()).is_none());
+        let action = kit.store.actions().last().unwrap().clone();
+        assert_eq!(action.action, "finance.sale.cancel");
+        assert!(action.subject_ids.contains(&kit.broker));
     }
 }
