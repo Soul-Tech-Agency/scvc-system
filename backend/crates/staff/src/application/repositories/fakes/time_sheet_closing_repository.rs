@@ -1,0 +1,79 @@
+use async_trait::async_trait;
+use shared_kernel::RepositoryError;
+use shared_kernel::events::ActionPerformed;
+use uuid::Uuid;
+
+use super::store::{FakeStore, conflict};
+use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
+use crate::enterprise::entities::time_sheet_closing::TimeSheetClosing;
+use crate::enterprise::value_objects::month::Month;
+
+#[async_trait]
+impl TimeSheetClosingRepository for FakeStore {
+    async fn open_of(
+        &self,
+        company_id: Uuid,
+        employee_ids: &[Uuid],
+    ) -> Result<Vec<TimeSheetClosing>, RepositoryError> {
+        Ok(self
+            .closings()
+            .into_iter()
+            .filter(|closing| {
+                closing.company_id() == company_id
+                    && employee_ids.contains(&closing.employee_id())
+                    && !closing.is_reopened()
+            })
+            .collect())
+    }
+
+    async fn find_open(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+        month: Month,
+    ) -> Result<Option<TimeSheetClosing>, RepositoryError> {
+        Ok(self
+            .open_of(company_id, &[employee_id])
+            .await?
+            .into_iter()
+            .find(|closing| closing.month() == month))
+    }
+
+    async fn register(
+        &self,
+        closing: &TimeSheetClosing,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        if !self.employee_is_live(closing.company_id(), closing.employee_id()) {
+            return Err(conflict("staff.employees"));
+        }
+        if self
+            .open_months(closing.employee_id())
+            .contains(&closing.month())
+        {
+            return Err(conflict("time_sheet_closings_month_key"));
+        }
+        self.add_closing(closing.clone());
+        self.record(action);
+        Ok(())
+    }
+
+    async fn save(
+        &self,
+        closing: &TimeSheetClosing,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut closings = self.closings.lock().unwrap();
+        let Some(index) = closings.iter().position(|stored| {
+            stored.id() == closing.id()
+                && stored.company_id() == closing.company_id()
+                && !stored.is_reopened()
+        }) else {
+            return Err(conflict("staff.time_sheet_closings"));
+        };
+        closings[index] = closing.clone();
+        drop(closings);
+        self.record(action);
+        Ok(())
+    }
+}

@@ -1,0 +1,293 @@
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
+use chrono_tz::America::Sao_Paulo;
+use shared_kernel::events::InboxEntry;
+use shared_kernel::value_objects::PartnerType;
+use shared_kernel::{Actor, DomainError, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
+use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+use crate::application::repositories::fakes::store::FakeStore;
+use crate::application::usecases::time_sheet::SheetSources;
+use crate::enterprise::entities::employee::{Employee, NewEmployee};
+use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
+use crate::enterprise::value_objects::calendar::date_of;
+use crate::enterprise::value_objects::punch_origin::PunchOrigin;
+
+pub fn owner(company_id: Uuid) -> Actor {
+    Actor::user(
+        Some(Uuid::now_v7()),
+        Uuid::now_v7(),
+        company_id,
+        true,
+        BTreeSet::new(),
+    )
+}
+
+pub fn member(company_id: Uuid, granted: &[&str]) -> Actor {
+    user(company_id, Uuid::now_v7(), granted)
+}
+
+pub fn user(company_id: Uuid, user_id: Uuid, granted: &[&str]) -> Actor {
+    Actor::user(
+        Some(Uuid::now_v7()),
+        user_id,
+        company_id,
+        false,
+        granted.iter().map(|value| value.to_string()).collect(),
+    )
+}
+
+pub fn integration(company_id: Uuid, granted: &[&str]) -> Actor {
+    Actor::integration(
+        Some(Uuid::now_v7()),
+        Uuid::now_v7(),
+        company_id,
+        granted.iter().map(|value| value.to_string()).collect(),
+    )
+}
+
+pub fn system(company_id: Uuid) -> Actor {
+    Actor::system(Some(Uuid::now_v7()), company_id)
+}
+
+pub fn inbox(subscriber: &'static str) -> InboxEntry {
+    InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber,
+    }
+}
+
+pub fn today() -> NaiveDate {
+    date_of(Utc::now())
+}
+
+pub fn days_ago(days: i64) -> NaiveDate {
+    today() - Duration::days(days)
+}
+
+pub fn date(text: &str) -> NaiveDate {
+    text.parse().unwrap()
+}
+
+pub fn at(day: NaiveDate, time: &str) -> DateTime<Utc> {
+    let time = NaiveTime::parse_from_str(time, "%H:%M").unwrap();
+    Sao_Paulo
+        .from_local_datetime(&day.and_time(time))
+        .earliest()
+        .unwrap()
+        .with_timezone(&Utc)
+}
+
+fn error_of<T>(result: Result<T, UseCaseError>) -> UseCaseError {
+    match result {
+        Err(error) => error,
+        Ok(_) => panic!("expected an error, got a success"),
+    }
+}
+
+pub fn rule_code<T>(result: Result<T, UseCaseError>) -> &'static str {
+    match error_of(result) {
+        UseCaseError::Domain(DomainError::Rule { code, .. }) => code,
+        other => panic!("expected a rule, got {other:?}"),
+    }
+}
+
+pub fn invalid_field<T>(result: Result<T, UseCaseError>) -> &'static str {
+    match error_of(result) {
+        UseCaseError::Domain(DomainError::Invalid { field, .. }) => field,
+        other => panic!("expected an invalid field, got {other:?}"),
+    }
+}
+
+pub fn conflict_code<T>(result: Result<T, UseCaseError>) -> &'static str {
+    match error_of(result) {
+        UseCaseError::Conflict { code, .. } => code,
+        other => panic!("expected a conflict, got {other:?}"),
+    }
+}
+
+pub struct World {
+    pub company_id: Uuid,
+    pub store: Arc<FakeStore>,
+    pub jose: Employee,
+    pub maria: Employee,
+    pub antonio: Employee,
+    pub jose_user: Uuid,
+    pub antonio_user: Uuid,
+    pub manager_user: Uuid,
+    pub outsider_user: Uuid,
+    pub carlos_partner: Uuid,
+    pub pedro_partner: Uuid,
+}
+
+fn hire(
+    company_id: Uuid,
+    kind: &str,
+    user_id: Option<Uuid>,
+    job_title: &str,
+    admitted_on: NaiveDate,
+) -> Employee {
+    Employee::new(NewEmployee {
+        company_id,
+        partner_id: Uuid::now_v7(),
+        kind: Some(kind),
+        user_id,
+        job_title: Some(job_title),
+        admitted_on: Some(admitted_on),
+        notes: None,
+    })
+    .unwrap()
+}
+
+impl World {
+    pub fn new() -> Self {
+        let company_id = Uuid::now_v7();
+        let jose_user = Uuid::now_v7();
+        let antonio_user = Uuid::now_v7();
+        let jose = hire(
+            company_id,
+            "registered",
+            Some(jose_user),
+            "Operador de secador",
+            date("2024-03-01"),
+        );
+        let maria = hire(
+            company_id,
+            "registered",
+            None,
+            "Serviços gerais",
+            date("2024-05-01"),
+        );
+        let antonio = hire(
+            company_id,
+            "day_laborer",
+            Some(antonio_user),
+            "Colheita",
+            date("2024-06-01"),
+        );
+        let store = FakeStore::default()
+            .with_employee(jose.clone())
+            .with_employee(maria.clone())
+            .with_employee(antonio.clone());
+        Self {
+            company_id,
+            store: Arc::new(store),
+            jose,
+            maria,
+            antonio,
+            jose_user,
+            antonio_user,
+            manager_user: Uuid::now_v7(),
+            outsider_user: Uuid::now_v7(),
+            carlos_partner: Uuid::now_v7(),
+            pedro_partner: Uuid::now_v7(),
+        }
+    }
+
+    pub fn partners(&self) -> FakePartnerDirectory {
+        let employee = [PartnerType::Employee];
+        FakePartnerDirectory::default()
+            .with(
+                self.company_id,
+                self.jose.partner_id(),
+                "José da Silva",
+                "52998224725",
+                &employee,
+            )
+            .with(
+                self.company_id,
+                self.maria.partner_id(),
+                "Maria Souza",
+                "11144477735",
+                &employee,
+            )
+            .with(
+                self.company_id,
+                self.antonio.partner_id(),
+                "Antônio Lima",
+                "39053344705",
+                &employee,
+            )
+            .with(
+                self.company_id,
+                self.carlos_partner,
+                "Carlos Pereira",
+                "28625587887",
+                &[PartnerType::Employee, PartnerType::Producer],
+            )
+            .with(
+                self.company_id,
+                self.pedro_partner,
+                "Pedro Alves",
+                "71428793860",
+                &[PartnerType::Producer],
+            )
+    }
+
+    pub fn memberships(&self) -> FakeMembershipDirectory {
+        FakeMembershipDirectory::default()
+            .member(self.company_id, self.jose_user, "José", "14999999999")
+            .member(self.company_id, self.antonio_user, "Antônio", "14988888888")
+            .member(
+                self.company_id,
+                self.manager_user,
+                "Ana Gestora",
+                "14977777777",
+            )
+            .user(self.outsider_user, "Fulano")
+    }
+
+    pub fn companies(&self) -> FakeCompanyDirectory {
+        FakeCompanyDirectory::default().with(self.company_id, "Cerealista Marco", "12345678000195")
+    }
+
+    pub fn sources(&self) -> SheetSources {
+        SheetSources {
+            punches: self.store.clone(),
+            closings: self.store.clone(),
+            partners: Arc::new(self.partners()),
+            memberships: Arc::new(self.memberships()),
+            companies: Arc::new(self.companies()),
+        }
+    }
+
+    pub fn jose_actor(&self) -> Actor {
+        user(self.company_id, self.jose_user, &[])
+    }
+
+    pub fn antonio_actor(&self) -> Actor {
+        user(self.company_id, self.antonio_user, &[])
+    }
+
+    pub fn manager(&self, granted: &[&str]) -> Actor {
+        user(self.company_id, self.manager_user, granted)
+    }
+
+    pub fn punch(&self, employee: &Employee, moment: DateTime<Utc>) -> TimePunch {
+        let punch = TimePunch::restore(TimePunchRecord {
+            id: Uuid::now_v7(),
+            company_id: employee.company_id(),
+            employee_id: employee.id(),
+            punched_at: moment,
+            origin: PunchOrigin::Employee,
+            disregarded: false,
+            version: 1,
+            created_at: moment,
+        })
+        .unwrap();
+        self.store.add_punch(punch.clone());
+        punch
+    }
+
+    pub fn punches(&self, employee: &Employee, day: NaiveDate, times: &[&str]) -> Vec<TimePunch> {
+        times
+            .iter()
+            .map(|time| self.punch(employee, at(day, time)))
+            .collect()
+    }
+}

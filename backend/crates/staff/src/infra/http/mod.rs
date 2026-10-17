@@ -1,0 +1,306 @@
+mod employee;
+mod time_punch;
+mod time_sheet;
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::routing::{get, post};
+use serde::{Deserialize, Deserializer};
+use sqlx::PgPool;
+use utoipa::openapi::{Ref, RefOr};
+use utoipa::{Modify, OpenApi};
+
+use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::membership_directory::MembershipDirectory;
+use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::repositories::traits::employee_repository::EmployeeRepository;
+use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
+use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
+use crate::application::usecases::employee::get::GetEmployeeUseCase;
+use crate::application::usecases::employee::get_own::GetOwnEmployeeUseCase;
+use crate::application::usecases::employee::list::ListEmployeesUseCase;
+use crate::application::usecases::employee::purge::PurgeEmployeeUseCase;
+use crate::application::usecases::employee::register::RegisterEmployeeUseCase;
+use crate::application::usecases::employee::remove::RemoveEmployeeUseCase;
+use crate::application::usecases::employee::terminate::TerminateEmployeeUseCase;
+use crate::application::usecases::employee::update::UpdateEmployeeUseCase;
+use crate::application::usecases::time_punch::add::AddPunchUseCase;
+use crate::application::usecases::time_punch::change::ChangePunchUseCase;
+use crate::application::usecases::time_punch::disregard::DisregardPunchUseCase;
+use crate::application::usecases::time_punch::list::ListTimePunchesUseCase;
+use crate::application::usecases::time_punch::list_own::ListOwnTimePunchesUseCase;
+use crate::application::usecases::time_punch::register_own::RegisterOwnPunchUseCase;
+use crate::application::usecases::time_sheet::SheetSources;
+use crate::application::usecases::time_sheet::close::CloseTimeSheetUseCase;
+use crate::application::usecases::time_sheet::day::GetTimeSheetDayUseCase;
+use crate::application::usecases::time_sheet::get::GetTimeSheetUseCase;
+use crate::application::usecases::time_sheet::get_own::GetOwnTimeSheetUseCase;
+use crate::application::usecases::time_sheet::reopen::ReopenTimeSheetUseCase;
+use crate::infra::database::employee_repository::PgEmployeeRepository;
+use crate::infra::database::time_punch_repository::PgTimePunchRepository;
+use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
+
+struct UseCases {
+    register_employee: RegisterEmployeeUseCase,
+    list_employees: ListEmployeesUseCase,
+    get_employee: GetEmployeeUseCase,
+    get_own_employee: GetOwnEmployeeUseCase,
+    update_employee: UpdateEmployeeUseCase,
+    terminate_employee: TerminateEmployeeUseCase,
+    remove_employee: RemoveEmployeeUseCase,
+    purge_employee: PurgeEmployeeUseCase,
+    register_own_punch: RegisterOwnPunchUseCase,
+    add_punch: AddPunchUseCase,
+    change_punch: ChangePunchUseCase,
+    disregard_punch: DisregardPunchUseCase,
+    list_time_punches: ListTimePunchesUseCase,
+    list_own_time_punches: ListOwnTimePunchesUseCase,
+    get_time_sheet: GetTimeSheetUseCase,
+    get_own_time_sheet: GetOwnTimeSheetUseCase,
+    get_time_sheet_day: GetTimeSheetDayUseCase,
+    close_time_sheet: CloseTimeSheetUseCase,
+    reopen_time_sheet: ReopenTimeSheetUseCase,
+}
+
+type StaffState = axum::extract::State<Arc<UseCases>>;
+
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+pub fn router(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    memberships: Arc<dyn MembershipDirectory>,
+    companies: Arc<dyn CompanyDirectory>,
+) -> Router {
+    let employees: Arc<dyn EmployeeRepository> = Arc::new(PgEmployeeRepository::new(pool.clone()));
+    let punches: Arc<dyn TimePunchRepository> = Arc::new(PgTimePunchRepository::new(pool.clone()));
+    let closings: Arc<dyn TimeSheetClosingRepository> =
+        Arc::new(PgTimeSheetClosingRepository::new(pool));
+    let sources = SheetSources {
+        punches: punches.clone(),
+        closings: closings.clone(),
+        partners: partners.clone(),
+        memberships: memberships.clone(),
+        companies,
+    };
+
+    let usecases = UseCases {
+        register_employee: RegisterEmployeeUseCase::new(
+            employees.clone(),
+            partners.clone(),
+            memberships.clone(),
+        ),
+        list_employees: ListEmployeesUseCase::new(
+            employees.clone(),
+            partners.clone(),
+            memberships.clone(),
+        ),
+        get_employee: GetEmployeeUseCase::new(
+            employees.clone(),
+            partners.clone(),
+            memberships.clone(),
+        ),
+        get_own_employee: GetOwnEmployeeUseCase::new(
+            employees.clone(),
+            partners.clone(),
+            memberships.clone(),
+        ),
+        update_employee: UpdateEmployeeUseCase::new(
+            employees.clone(),
+            punches.clone(),
+            partners.clone(),
+            memberships.clone(),
+        ),
+        terminate_employee: TerminateEmployeeUseCase::new(
+            employees.clone(),
+            punches.clone(),
+            partners.clone(),
+            memberships.clone(),
+        ),
+        remove_employee: RemoveEmployeeUseCase::new(
+            employees.clone(),
+            punches.clone(),
+            partners.clone(),
+            memberships.clone(),
+        ),
+        purge_employee: PurgeEmployeeUseCase::new(
+            employees.clone(),
+            punches.clone(),
+            partners,
+            memberships.clone(),
+        ),
+        register_own_punch: RegisterOwnPunchUseCase::new(employees.clone(), punches.clone()),
+        add_punch: AddPunchUseCase::new(
+            employees.clone(),
+            punches.clone(),
+            closings.clone(),
+            memberships.clone(),
+        ),
+        change_punch: ChangePunchUseCase::new(
+            employees.clone(),
+            punches.clone(),
+            closings.clone(),
+            memberships.clone(),
+        ),
+        disregard_punch: DisregardPunchUseCase::new(
+            employees.clone(),
+            punches.clone(),
+            closings.clone(),
+            memberships.clone(),
+        ),
+        list_time_punches: ListTimePunchesUseCase::new(punches.clone(), memberships.clone()),
+        list_own_time_punches: ListOwnTimePunchesUseCase::new(
+            employees.clone(),
+            punches,
+            memberships.clone(),
+        ),
+        get_time_sheet: GetTimeSheetUseCase::new(employees.clone(), sources.clone()),
+        get_own_time_sheet: GetOwnTimeSheetUseCase::new(employees.clone(), sources.clone()),
+        get_time_sheet_day: GetTimeSheetDayUseCase::new(employees.clone(), sources),
+        close_time_sheet: CloseTimeSheetUseCase::new(
+            employees.clone(),
+            closings.clone(),
+            memberships.clone(),
+        ),
+        reopen_time_sheet: ReopenTimeSheetUseCase::new(employees, closings, memberships),
+    };
+
+    Router::new()
+        .route("/employees", post(employee::register).get(employee::list))
+        .route("/employees/me", get(employee::get_own))
+        .route("/employees/me/time-punches", get(time_punch::list_own))
+        .route(
+            "/employees/me/time-sheets/{month}",
+            get(time_sheet::get_own),
+        )
+        .route(
+            "/employees/{id}",
+            get(employee::get)
+                .patch(employee::update)
+                .delete(employee::remove),
+        )
+        .route("/employees/{id}/purge", post(employee::purge))
+        .route("/employees/{id}/terminate", post(employee::terminate))
+        .route("/employees/{id}/time-punches", post(time_punch::add))
+        .route("/employees/{id}/time-sheets/{month}", get(time_sheet::get))
+        .route(
+            "/employees/{id}/time-sheets/{month}/close",
+            post(time_sheet::close),
+        )
+        .route(
+            "/employees/{id}/time-sheets/{month}/reopen",
+            post(time_sheet::reopen),
+        )
+        .route(
+            "/time-punches",
+            post(time_punch::register_own).get(time_punch::list),
+        )
+        .route(
+            "/time-punches/{id}",
+            axum::routing::patch(time_punch::change),
+        )
+        .route("/time-punches/{id}/disregard", post(time_punch::disregard))
+        .route("/time-sheets/day", get(time_sheet::day))
+        .with_state(Arc::new(usecases))
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(
+        employee::register,
+        employee::list,
+        employee::get_own,
+        employee::get,
+        employee::update,
+        employee::terminate,
+        employee::remove,
+        employee::purge,
+        time_punch::register_own,
+        time_punch::list,
+        time_punch::list_own,
+        time_punch::add,
+        time_punch::change,
+        time_punch::disregard,
+        time_sheet::get,
+        time_sheet::get_own,
+        time_sheet::day,
+        time_sheet::close,
+        time_sheet::reopen,
+    ),
+    components(schemas(
+        employee::EmploymentKindData,
+        employee::EmploymentStatusData,
+        employee::RegisterEmployeeBody,
+        employee::UpdateEmployeeBody,
+        employee::TerminateEmployeeBody,
+        employee::EmployeeData,
+        employee::EmployeeBody,
+        employee::EmployeeListBody,
+        time_punch::PunchRoleData,
+        time_punch::PunchOriginData,
+        time_punch::AdjustmentKindData,
+        time_punch::RegisteredPunchData,
+        time_punch::RegisteredPunchBody,
+        time_punch::AddPunchBody,
+        time_punch::ChangePunchBody,
+        time_punch::DisregardPunchBody,
+        time_punch::AdjustmentData,
+        time_punch::TimePunchData,
+        time_punch::TimePunchBody,
+        time_punch::PunchPageMeta,
+        time_punch::TimePunchListBody,
+        time_sheet::PunchMarkData,
+        time_sheet::PairData,
+        time_sheet::DisregardedPunchData,
+        time_sheet::SheetDayData,
+        time_sheet::ClosingData,
+        time_sheet::ClosingBody,
+        time_sheet::ServerMeta,
+        time_sheet::TimeSheetData,
+        time_sheet::TimeSheetBody,
+        time_sheet::CheckReasonData,
+        time_sheet::DayEmployeeData,
+        time_sheet::DayToCheckData,
+        time_sheet::TimeSheetDayData,
+        time_sheet::TimeSheetDayBody,
+        time_sheet::CloseTimeSheetBody,
+        time_sheet::ReopenTimeSheetBody,
+    )),
+    modifiers(&ActiveCompanyHeader),
+    tags((name = "staff", description = "Employees, their time punches, the monthly time sheet, and closed months"))
+)]
+pub struct ApiDoc;
+
+const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
+
+struct ActiveCompanyHeader;
+
+impl Modify for ActiveCompanyHeader {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        for item in openapi.paths.paths.values_mut() {
+            let operations = [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.patch,
+                &mut item.delete,
+            ];
+            for operation in operations.into_iter().flatten() {
+                operation
+                    .parameters
+                    .get_or_insert_with(Vec::new)
+                    .insert(0, RefOr::Ref(Ref::new(COMPANY_HEADER)));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

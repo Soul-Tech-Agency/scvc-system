@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["staff"]
+table-name = "staff._sqlx_migrations"

@@ -1,0 +1,610 @@
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use super::{check_closed_months, conflict, corrupt, lock_employee};
+use crate::application::repositories::traits::time_punch_repository::{
+    PunchFilter, TimePunchRepository, ValidSpan,
+};
+use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
+use crate::enterprise::entities::time_punch_adjustment::{
+    TimePunchAdjustment, TimePunchAdjustmentRecord,
+};
+use crate::enterprise::value_objects::adjustment_kind::AdjustmentKind;
+use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::punch_origin::PunchOrigin;
+
+macro_rules! punch_columns {
+    () => {
+        "p.id, p.company_id, p.employee_id, p.punched_at, p.origin, p.disregarded, p.version,
+         p.created_at"
+    };
+}
+
+macro_rules! list_filter {
+    () => {
+        " WHERE p.company_id = $1
+            AND ($2::uuid IS NULL OR p.employee_id = $2)
+            AND ($3::timestamptz IS NULL OR p.punched_at >= $3)
+            AND ($4::timestamptz IS NULL OR p.punched_at < $4)
+            AND ($5::boolean IS NULL OR EXISTS (
+                  SELECT 1 FROM staff.time_punch_adjustments a
+                  WHERE a.punch_id = p.id AND a.kind IN ('add', 'change')) = $5)"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct PunchRow {
+    id: Uuid,
+    company_id: Uuid,
+    employee_id: Uuid,
+    punched_at: DateTime<Utc>,
+    origin: String,
+    disregarded: bool,
+    version: i64,
+    created_at: DateTime<Utc>,
+}
+
+impl PunchRow {
+    fn into_punch(self) -> Result<TimePunch, RepositoryError> {
+        TimePunch::restore(TimePunchRecord {
+            id: self.id,
+            company_id: self.company_id,
+            employee_id: self.employee_id,
+            punched_at: self.punched_at,
+            origin: PunchOrigin::parse(&self.origin).map_err(corrupt)?,
+            disregarded: self.disregarded,
+            version: self.version,
+            created_at: self.created_at,
+        })
+        .map_err(corrupt)
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct AdjustmentRow {
+    id: Uuid,
+    company_id: Uuid,
+    punch_id: Uuid,
+    kind: String,
+    before: Option<DateTime<Utc>>,
+    after: Option<DateTime<Utc>>,
+    reason: String,
+    adjusted_by: Uuid,
+    created_at: DateTime<Utc>,
+}
+
+impl AdjustmentRow {
+    fn into_adjustment(self) -> Result<TimePunchAdjustment, RepositoryError> {
+        TimePunchAdjustment::restore(TimePunchAdjustmentRecord {
+            id: self.id,
+            company_id: self.company_id,
+            punch_id: self.punch_id,
+            kind: AdjustmentKind::parse(&self.kind).map_err(corrupt)?,
+            before: self.before,
+            after: self.after,
+            reason: self.reason,
+            adjusted_by: self.adjusted_by,
+            created_at: self.created_at,
+        })
+        .map_err(corrupt)
+    }
+}
+
+fn punches(rows: Vec<PunchRow>) -> Result<Vec<TimePunch>, RepositoryError> {
+    rows.into_iter().map(PunchRow::into_punch).collect()
+}
+
+async fn insert_adjustment(
+    conn: &mut PgConnection,
+    adjustment: &TimePunchAdjustment,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO staff.time_punch_adjustments
+           (id, company_id, punch_id, kind, before, after, reason, adjusted_by, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(adjustment.id())
+    .bind(adjustment.company_id())
+    .bind(adjustment.punch_id())
+    .bind(adjustment.kind().as_str())
+    .bind(adjustment.before())
+    .bind(adjustment.after())
+    .bind(adjustment.reason())
+    .bind(adjustment.adjusted_by())
+    .bind(adjustment.created_at())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+pub struct PgTimePunchRepository {
+    pool: PgPool,
+}
+
+impl PgTimePunchRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl TimePunchRepository for PgTimePunchRepository {
+    async fn find_by_id(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TimePunch>, RepositoryError> {
+        sqlx::query_as::<_, PunchRow>(concat!(
+            "SELECT ",
+            punch_columns!(),
+            " FROM staff.time_punches p WHERE p.company_id = $1 AND p.id = $2"
+        ))
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(PunchRow::into_punch)
+        .transpose()
+    }
+
+    async fn has_punches(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM staff.time_punches WHERE company_id = $1 AND employee_id = $2)",
+        )
+        .bind(company_id)
+        .bind(employee_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    async fn valid_span(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<Option<ValidSpan>, RepositoryError> {
+        let (first, last): (Option<DateTime<Utc>>, Option<DateTime<Utc>>) = sqlx::query_as(
+            "SELECT min(punched_at), max(punched_at) FROM staff.time_punches
+             WHERE company_id = $1 AND employee_id = $2 AND NOT disregarded",
+        )
+        .bind(company_id)
+        .bind(employee_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(first
+            .zip(last)
+            .map(|(first, last)| ValidSpan { first, last }))
+    }
+
+    async fn for_pairing(
+        &self,
+        company_id: Uuid,
+        employee_ids: &[Uuid],
+        from: DateTime<Utc>,
+        to: Option<DateTime<Utc>>,
+    ) -> Result<Vec<TimePunch>, RepositoryError> {
+        punches(
+            sqlx::query_as::<_, PunchRow>(concat!(
+                "WITH starts AS (
+                   SELECT employee_id, max(punched_at) AS start
+                   FROM (
+                     SELECT employee_id, punched_at,
+                            lag(punched_at) OVER (
+                              PARTITION BY employee_id ORDER BY punched_at, id) AS previous
+                     FROM staff.time_punches
+                     WHERE company_id = $1 AND employee_id = ANY($2) AND NOT disregarded
+                       AND punched_at < $3
+                   ) chain
+                   WHERE previous IS NULL OR punched_at - previous > interval '24 hours'
+                   GROUP BY employee_id
+                 )
+                 SELECT ",
+                punch_columns!(),
+                " FROM staff.time_punches p
+                  LEFT JOIN starts s ON s.employee_id = p.employee_id
+                  WHERE p.company_id = $1 AND p.employee_id = ANY($2)
+                    AND p.punched_at >= COALESCE(s.start, $3)
+                    AND ($4::timestamptz IS NULL OR p.punched_at < $4)
+                  ORDER BY p.employee_id, p.punched_at, p.id"
+            ))
+            .bind(company_id)
+            .bind(employee_ids)
+            .bind(from)
+            .bind(to)
+            .fetch_all(&self.pool)
+            .await?,
+        )
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &PunchFilter,
+        page: &PageRequest,
+    ) -> Result<Page<TimePunch>, RepositoryError> {
+        let rows = sqlx::query_as::<_, PunchRow>(concat!(
+            "SELECT ",
+            punch_columns!(),
+            " FROM staff.time_punches p",
+            list_filter!(),
+            " ORDER BY p.punched_at, p.id LIMIT $6 OFFSET $7"
+        ))
+        .bind(company_id)
+        .bind(filter.employee_id)
+        .bind(filter.from)
+        .bind(filter.to)
+        .bind(filter.adjusted)
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?;
+        let total: i64 = sqlx::query_scalar(concat!(
+            "SELECT count(*) FROM staff.time_punches p",
+            list_filter!()
+        ))
+        .bind(company_id)
+        .bind(filter.employee_id)
+        .bind(filter.from)
+        .bind(filter.to)
+        .bind(filter.adjusted)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Page {
+            items: punches(rows)?,
+            total,
+        })
+    }
+
+    async fn adjustments(
+        &self,
+        company_id: Uuid,
+        punch_ids: &[Uuid],
+    ) -> Result<Vec<TimePunchAdjustment>, RepositoryError> {
+        sqlx::query_as::<_, AdjustmentRow>(
+            "SELECT id, company_id, punch_id, kind, before, after, reason, adjusted_by, created_at
+             FROM staff.time_punch_adjustments
+             WHERE company_id = $1 AND punch_id = ANY($2)
+             ORDER BY created_at, id",
+        )
+        .bind(company_id)
+        .bind(punch_ids)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(AdjustmentRow::into_adjustment)
+        .collect()
+    }
+
+    async fn register(
+        &self,
+        punch: &TimePunch,
+        adjustment: Option<&TimePunchAdjustment>,
+        closed_months: Option<&[Month]>,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        lock_employee(&mut tx, punch.company_id(), punch.employee_id()).await?;
+        if let Some(months) = closed_months {
+            check_closed_months(&mut tx, punch.employee_id(), months).await?;
+        }
+        sqlx::query(
+            "INSERT INTO staff.time_punches
+               (id, company_id, employee_id, punched_at, origin, disregarded, version, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(punch.id())
+        .bind(punch.company_id())
+        .bind(punch.employee_id())
+        .bind(punch.punched_at())
+        .bind(punch.origin().as_str())
+        .bind(punch.disregarded())
+        .bind(punch.version())
+        .bind(punch.created_at())
+        .execute(&mut *tx)
+        .await?;
+        if let Some(adjustment) = adjustment {
+            insert_adjustment(&mut tx, adjustment).await?;
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn save(
+        &self,
+        punch: &TimePunch,
+        adjustment: &TimePunchAdjustment,
+        closed_months: &[Month],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        lock_employee(&mut tx, punch.company_id(), punch.employee_id()).await?;
+        check_closed_months(&mut tx, punch.employee_id(), closed_months).await?;
+        let updated = sqlx::query(
+            "UPDATE staff.time_punches
+             SET punched_at = $3, disregarded = $4, version = version + 1
+             WHERE id = $1 AND company_id = $2 AND version = $5",
+        )
+        .bind(punch.id())
+        .bind(punch.company_id())
+        .bind(punch.punched_at())
+        .bind(punch.disregarded())
+        .bind(punch.version())
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(conflict("staff.time_punches"));
+        }
+        insert_adjustment(&mut tx, adjustment).await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Duration;
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::application::repositories::traits::employee_repository::EmployeeRepository;
+    use crate::application::usecases::fixtures::{World, at, date};
+    use crate::enterprise::entities::time_punch_adjustment::Adjustment;
+    use crate::infra::database::employee_repository::PgEmployeeRepository;
+    use crate::infra::database::testing::{action, migrate};
+
+    struct Pg {
+        punches: PgTimePunchRepository,
+        world: World,
+    }
+
+    async fn stored(pool: &PgPool) -> Pg {
+        migrate(pool).await;
+        let world = World::new();
+        let employees = PgEmployeeRepository::new(pool.clone());
+        for employee in [&world.jose, &world.maria, &world.antonio] {
+            employees
+                .register(employee, &action(employee.id()))
+                .await
+                .unwrap();
+        }
+        Pg {
+            punches: PgTimePunchRepository::new(pool.clone()),
+            world,
+        }
+    }
+
+    impl Pg {
+        async fn punch(&self, moment: DateTime<Utc>) -> TimePunch {
+            let punch = TimePunch::restore(TimePunchRecord {
+                id: Uuid::now_v7(),
+                company_id: self.world.company_id,
+                employee_id: self.world.jose.id(),
+                punched_at: moment,
+                origin: PunchOrigin::Employee,
+                disregarded: false,
+                version: 1,
+                created_at: moment,
+            })
+            .unwrap();
+            self.punches
+                .register(&punch, None, None, &action(punch.id()))
+                .await
+                .unwrap();
+            punch
+        }
+    }
+
+    fn ids(punches: &[TimePunch]) -> Vec<Uuid> {
+        punches.iter().map(TimePunch::id).collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn pairing_starts_at_the_last_gap_of_more_than_a_day_before_the_window(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let old = pg.punch(at(date("2026-10-01"), "07:00")).await;
+        let chain_start = pg.punch(at(date("2026-10-05"), "07:00")).await;
+        let saida = pg.punch(at(date("2026-10-05"), "17:00")).await;
+        let night = pg.punch(at(date("2026-10-06"), "07:00")).await;
+        let window = pg.punch(at(date("2026-10-07"), "06:00")).await;
+        let after = pg.punch(at(date("2026-10-09"), "07:00")).await;
+
+        let loaded = pg
+            .punches
+            .for_pairing(
+                pg.world.company_id,
+                &[pg.world.jose.id()],
+                at(date("2026-10-07"), "00:00"),
+                Some(at(date("2026-10-08"), "00:00")),
+            )
+            .await
+            .unwrap();
+        let fresh = pg
+            .punches
+            .for_pairing(
+                pg.world.company_id,
+                &[pg.world.maria.id()],
+                at(date("2026-10-07"), "00:00"),
+                None,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            ids(&loaded),
+            [chain_start.id(), saida.id(), night.id(), window.id()]
+        );
+        assert!(!ids(&loaded).contains(&old.id()));
+        assert!(!ids(&loaded).contains(&after.id()));
+        assert!(fresh.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn lists_filters_and_reads_adjustments_back(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let first = pg.punch(at(date("2026-10-16"), "07:58")).await;
+        let mut changed = pg.punch(at(date("2026-10-16"), "11:30")).await;
+        let other_day = pg.punch(at(date("2026-10-17"), "07:58")).await;
+        let before = changed.punched_at();
+        changed
+            .change(
+                &pg.world.jose,
+                Some(at(date("2026-10-16"), "11:35")),
+                at(date("2026-10-18"), "00:00"),
+            )
+            .unwrap();
+        let adjustment = TimePunchAdjustment::new(
+            &changed,
+            Adjustment::Change { before },
+            Some("Ajuste"),
+            pg.world.manager_user,
+        )
+        .unwrap();
+        pg.punches
+            .save(&changed, &adjustment, &[], &action(changed.id()))
+            .await
+            .unwrap();
+        let page = PageRequest::new(None, None).unwrap();
+
+        let day = pg
+            .punches
+            .list(
+                pg.world.company_id,
+                &PunchFilter {
+                    employee_id: Some(pg.world.jose.id()),
+                    from: Some(at(date("2026-10-16"), "00:00")),
+                    to: Some(at(date("2026-10-17"), "00:00")),
+                    adjusted: None,
+                },
+                &page,
+            )
+            .await
+            .unwrap();
+        let adjusted = pg
+            .punches
+            .list(
+                pg.world.company_id,
+                &PunchFilter {
+                    adjusted: Some(true),
+                    ..PunchFilter::default()
+                },
+                &page,
+            )
+            .await
+            .unwrap();
+        let not_adjusted = pg
+            .punches
+            .list(
+                pg.world.company_id,
+                &PunchFilter {
+                    adjusted: Some(false),
+                    ..PunchFilter::default()
+                },
+                &page,
+            )
+            .await
+            .unwrap();
+        let read_back = pg
+            .punches
+            .adjustments(pg.world.company_id, &[changed.id()])
+            .await
+            .unwrap();
+        let stored = pg
+            .punches
+            .find_by_id(pg.world.company_id, changed.id())
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(ids(&day.items), [first.id(), changed.id()]);
+        assert_eq!(ids(&adjusted.items), [changed.id()]);
+        assert_eq!(ids(&not_adjusted.items), [first.id(), other_day.id()]);
+        assert_eq!(read_back.len(), 1);
+        assert_eq!(read_back[0].id(), adjustment.id());
+        assert_eq!(read_back[0].kind(), AdjustmentKind::Change);
+        assert_eq!(read_back[0].before(), Some(before));
+        assert_eq!(read_back[0].after(), Some(at(date("2026-10-16"), "11:35")));
+        assert_eq!(read_back[0].reason(), "Ajuste");
+        assert_eq!(stored.version(), 2);
+        assert_eq!(stored.punched_at(), at(date("2026-10-16"), "11:35"));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_stale_version_or_a_closing_seen_differently_writes_nothing(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let mut punch = pg.punch(at(date("2026-10-16"), "07:58")).await;
+        punch.disregard().unwrap();
+        let adjustment = TimePunchAdjustment::new(
+            &punch,
+            Adjustment::Disregard,
+            Some("Duplicada"),
+            pg.world.manager_user,
+        )
+        .unwrap();
+        let september = Month::parse("2026-09").unwrap();
+
+        let unseen = pg
+            .punches
+            .save(&punch, &adjustment, &[september], &action(punch.id()))
+            .await;
+        pg.punches
+            .save(&punch, &adjustment, &[], &action(punch.id()))
+            .await
+            .unwrap();
+        let stale = pg
+            .punches
+            .save(&punch, &adjustment, &[], &action(punch.id()))
+            .await;
+
+        assert!(matches!(unseen, Err(RepositoryError::Conflict(_))));
+        assert!(matches!(stale, Err(RepositoryError::Conflict(_))));
+        let span = pg
+            .punches
+            .valid_span(pg.world.company_id, pg.world.jose.id())
+            .await
+            .unwrap();
+        assert_eq!(span, None);
+        assert!(
+            pg.punches
+                .has_punches(pg.world.company_id, pg.world.jose.id())
+                .await
+                .unwrap()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removed_employee_takes_no_punch(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let employees = PgEmployeeRepository::new(pool.clone());
+        let mut maria = pg.world.maria.clone();
+        maria.remove();
+        employees.save(&maria, &action(maria.id())).await.unwrap();
+        let punch = TimePunch::restore(TimePunchRecord {
+            id: Uuid::now_v7(),
+            company_id: pg.world.company_id,
+            employee_id: maria.id(),
+            punched_at: Utc::now() - Duration::hours(1),
+            origin: PunchOrigin::Manager,
+            disregarded: false,
+            version: 1,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+
+        assert!(matches!(
+            pg.punches
+                .register(&punch, None, None, &action(punch.id()))
+                .await,
+            Err(RepositoryError::Conflict(_))
+        ));
+    }
+}

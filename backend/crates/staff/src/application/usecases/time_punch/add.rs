@@ -1,0 +1,291 @@
+use std::sync::Arc;
+
+use chrono::{DateTime, Utc};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{PunchLabels, closed_months_untouched, punch_json};
+use crate::application::ports::membership_directory::MembershipDirectory;
+use crate::application::repositories::traits::employee_repository::EmployeeRepository;
+use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
+use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
+use crate::application::usecases::subjects;
+use crate::enterprise::entities::time_punch::TimePunch;
+use crate::enterprise::entities::time_punch_adjustment::{Adjustment, TimePunchAdjustment};
+use crate::enterprise::value_objects::punch_origin::PunchOrigin;
+
+pub struct AddPunchRequest {
+    pub employee_id: Uuid,
+    pub punched_at: Option<DateTime<Utc>>,
+    pub reason: Option<String>,
+}
+
+pub struct AddPunchResponse {
+    pub data: TimePunch,
+    pub labels: PunchLabels,
+}
+
+pub struct AddPunchUseCase {
+    employee_repository: Arc<dyn EmployeeRepository>,
+    time_punch_repository: Arc<dyn TimePunchRepository>,
+    time_sheet_closing_repository: Arc<dyn TimeSheetClosingRepository>,
+    membership_directory: Arc<dyn MembershipDirectory>,
+}
+
+impl AddPunchUseCase {
+    pub fn new(
+        employee_repository: Arc<dyn EmployeeRepository>,
+        time_punch_repository: Arc<dyn TimePunchRepository>,
+        time_sheet_closing_repository: Arc<dyn TimeSheetClosingRepository>,
+        membership_directory: Arc<dyn MembershipDirectory>,
+    ) -> Self {
+        Self {
+            employee_repository,
+            time_punch_repository,
+            time_sheet_closing_repository,
+            membership_directory,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: AddPunchRequest,
+    ) -> Result<AddPunchResponse, UseCaseError> {
+        actor.require("time_punch:update")?;
+        let user_id = actor.caller().require_user()?;
+
+        let now = Utc::now();
+        let employee = self
+            .employee_repository
+            .find_by_id(actor.company_id(), request.employee_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("employee"))?;
+        let punch = TimePunch::new(&employee, PunchOrigin::Manager, request.punched_at, now)?;
+        let adjustment =
+            TimePunchAdjustment::new(&punch, Adjustment::Add, request.reason.as_deref(), user_id)?;
+        let months = closed_months_untouched(
+            self.time_punch_repository.as_ref(),
+            self.time_sheet_closing_repository.as_ref(),
+            &employee,
+            None,
+            &punch,
+            now,
+        )
+        .await?;
+
+        let action =
+            ActionPerformed::new(actor, "staff.time_punch.register", "time_punch", punch.id())
+                .after(punch_json(&punch, Some(adjustment.reason())))
+                .personal_fields(["/reason"])
+                .subject_ids(subjects(&employee));
+        self.time_punch_repository
+            .register(&punch, Some(&adjustment), Some(&months), &action)
+            .await?;
+
+        let labels = PunchLabels::load(
+            self.time_punch_repository.as_ref(),
+            self.membership_directory.as_ref(),
+            actor.company_id(),
+            &[punch.id()],
+        )
+        .await?;
+        Ok(AddPunchResponse {
+            data: punch,
+            labels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::{
+        World, at, date, days_ago, integration, invalid_field, owner, rule_code,
+    };
+    use crate::enterprise::entities::time_sheet_closing::{NewClosing, TimeSheetClosing};
+    use crate::enterprise::value_objects::adjustment_kind::AdjustmentKind;
+    use crate::enterprise::value_objects::month::Month;
+
+    fn usecase(world: &World) -> AddPunchUseCase {
+        AddPunchUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(world.memberships()),
+        )
+    }
+
+    fn request(world: &World, punched_at: DateTime<Utc>) -> AddPunchRequest {
+        AddPunchRequest {
+            employee_id: world.jose.id(),
+            punched_at: Some(punched_at),
+            reason: Some("Esqueceu de bater a saída".to_string()),
+        }
+    }
+
+    fn close(world: &World, month: &str) {
+        let month = Month::parse(month).unwrap();
+        world.store.add_closing(
+            TimeSheetClosing::new(
+                NewClosing {
+                    company_id: world.company_id,
+                    employee_id: world.jose.id(),
+                    month,
+                    signed_on: Some(month.next().first_day()),
+                    closed_by: world.manager_user,
+                },
+                month.next().first_day(),
+            )
+            .unwrap(),
+        );
+    }
+
+    #[tokio::test]
+    async fn a_manager_adds_a_forgotten_punch_with_a_reason() {
+        let world = World::new();
+        let day = days_ago(2);
+        world.punches(&world.jose, day, &["07:58", "11:30", "13:00"]);
+
+        let response = usecase(&world)
+            .handle(
+                &world.manager(&["time_punch:update"]),
+                request(&world, at(day, "17:30")),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.origin(), PunchOrigin::Manager);
+        assert_eq!(response.data.punched_at(), at(day, "17:30"));
+        assert!(response.labels.adjusted(response.data.id()));
+        let adjustment = &response.labels.adjustments_of(response.data.id())[0];
+        assert_eq!(adjustment.kind(), AdjustmentKind::Add);
+        assert_eq!(adjustment.reason(), "Esqueceu de bater a saída");
+        assert_eq!(
+            response.labels.user_name(adjustment.adjusted_by()),
+            Some("Ana Gestora")
+        );
+        let action = &world.store.actions()[0];
+        assert_eq!(action.action, "staff.time_punch.register");
+        assert_eq!(action.personal_fields, ["/reason"]);
+    }
+
+    #[tokio::test]
+    async fn a_time_in_the_future_or_outside_the_employment_is_invalid() {
+        let world = World::new();
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        for punched_at in [
+            Utc::now() + chrono::Duration::minutes(5),
+            at(date("2024-02-29"), "08:00"),
+        ] {
+            assert_eq!(
+                invalid_field(usecase.handle(&actor, request(&world, punched_at)).await),
+                "punched_at"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reason_under_three_characters_is_invalid() {
+        let world = World::new();
+
+        assert_eq!(
+            invalid_field(
+                usecase(&world)
+                    .handle(
+                        &owner(world.company_id),
+                        AddPunchRequest {
+                            reason: Some("ok".to_string()),
+                            ..request(&world, at(days_ago(1), "08:00"))
+                        }
+                    )
+                    .await
+            ),
+            "reason"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_punch_in_a_closed_month_is_refused() {
+        let world = World::new();
+        close(&world, "2025-10");
+
+        assert_eq!(
+            rule_code(
+                usecase(&world)
+                    .handle(
+                        &owner(world.company_id),
+                        request(&world, at(date("2025-10-16"), "17:30"))
+                    )
+                    .await
+            ),
+            "month_closed"
+        );
+        assert!(world.store.punches().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_saida_early_in_the_next_month_of_a_pair_begun_in_a_closed_one_is_refused() {
+        let world = World::new();
+        world.punch(&world.jose, at(date("2025-10-31"), "22:00"));
+        close(&world, "2025-10");
+
+        let refused = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                request(&world, at(date("2025-11-01"), "06:00")),
+            )
+            .await;
+        let later = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                request(&world, at(date("2025-11-03"), "07:00")),
+            )
+            .await;
+
+        assert_eq!(rule_code(refused), "month_closed");
+        assert!(later.is_ok());
+    }
+
+    #[tokio::test]
+    async fn an_employee_or_a_key_cannot_add_punches() {
+        let world = World::new();
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &world.jose_actor(),
+                    request(&world, at(days_ago(1), "08:00"))
+                )
+                .await,
+            Err(UseCaseError::Forbidden("time_punch:update"))
+        ));
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &integration(world.company_id, &["time_punch:update"]),
+                    request(&world, at(days_ago(1), "08:00"))
+                )
+                .await,
+            Err(UseCaseError::Forbidden("user"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_employee_of_another_company_is_not_found() {
+        let world = World::new();
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &owner(Uuid::now_v7()),
+                    request(&world, at(days_ago(1), "08:00"))
+                )
+                .await,
+            Err(UseCaseError::NotFound("employee"))
+        ));
+    }
+}
