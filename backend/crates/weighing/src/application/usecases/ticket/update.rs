@@ -18,6 +18,7 @@ use crate::enterprise::entities::ticket::{
     Discount, Participant, ParticipantChange, Ticket, TicketChanges, TicketProduct,
 };
 use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::discount_values::{DiscountWeight, weight_field};
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::reason::Reason;
 
@@ -30,7 +31,7 @@ pub struct DiscountChoice {
     pub alias_id: Uuid,
     pub measured_value: Option<Decimal>,
     pub discount_percentage: Option<Decimal>,
-    pub weight_kg: i32,
+    pub weight_kg: Decimal,
 }
 
 pub struct UpdateTicketRequest {
@@ -248,10 +249,12 @@ impl UpdateTicketUseCase {
         };
         choices
             .into_iter()
-            .map(|choice| {
+            .enumerate()
+            .map(|(index, choice)| {
                 let alias = aliases
                     .get(&choice.alias_id)
                     .ok_or(UseCaseError::NotFound("discount_alias"))?;
+                let weight = DiscountWeight::from_kg(choice.weight_kg, weight_field(index))?;
                 let name = ticket
                     .discounts()
                     .iter()
@@ -262,7 +265,7 @@ impl UpdateTicketUseCase {
                     alias.id(),
                     choice.measured_value,
                     choice.discount_percentage,
-                    choice.weight_kg,
+                    weight,
                 )?)
             })
             .collect()
@@ -532,7 +535,7 @@ mod tests {
                         alias_id: Uuid::now_v7(),
                         measured_value: None,
                         discount_percentage: None,
-                        weight_kg: 10,
+                        weight_kg: decimal("10"),
                     }]),
                     ..UpdateTicketRequest::new(ticket.id(), "Desconto errado")
                 },
@@ -569,7 +572,7 @@ mod tests {
                         alias_id: umidade,
                         measured_value: Some(decimal("30")),
                         discount_percentage: None,
-                        weight_kg: 18_001,
+                        weight_kg: decimal("18000.001"),
                     }]),
                     ..UpdateTicketRequest::new(ticket.id(), "Desconto errado")
                 },
@@ -855,7 +858,7 @@ mod tests {
     #[tokio::test]
     async fn a_new_discount_takes_the_alias_name_and_a_kept_one_its_own_name() {
         let world = World::new().linked();
-        let ticket = world.ticket_in(StockStatus::Posted).await;
+        let ticket = world.ticket_in(StockStatus::Reverted).await;
         let impureza =
             DiscountAlias::new(world.company_id, world.scale.id(), "2", Some("Impureza")).unwrap();
         world.store.add_discount_alias(impureza.clone());
@@ -869,13 +872,13 @@ mod tests {
                         alias_id: umidade,
                         measured_value: Some(decimal("18")),
                         discount_percentage: Some(decimal("3")),
-                        weight_kg: 540,
+                        weight_kg: decimal("540"),
                     },
                     DiscountChoice {
                         alias_id: impureza.id(),
                         measured_value: None,
                         discount_percentage: Some(decimal("1.5")),
-                        weight_kg: 270,
+                        weight_kg: decimal("270"),
                     },
                 ]),
                 ..UpdateTicketRequest::new(ticket.id(), "Faltou a impureza")
@@ -887,8 +890,8 @@ mod tests {
 
         let names: Vec<Option<&str>> = corrected.discounts().iter().map(Discount::name).collect();
         assert_eq!(names, [Some("Umidade"), Some("Impureza")]);
-        assert_eq!(corrected.final_weight_kg(), 17_190);
-        assert_eq!(corrected.stock().status(), StockStatus::Posted);
+        assert_eq!(corrected.final_weight_kg().to_string(), "17190");
+        assert_eq!(corrected.stock().status(), StockStatus::Reverted);
         assert!(
             !world
                 .store
@@ -923,7 +926,145 @@ mod tests {
         let requested = world.store.published::<TicketStockRequested>();
         assert_eq!(requested.len(), 1);
         assert_eq!(requested[0].product_id, world.soybean);
-        assert_eq!(requested[0].quantity_grams, 18_000_000);
+        assert_eq!(requested[0].quantity_grams, 17_460_000);
+    }
+
+    fn discounts_of(ticket: &Ticket, weight_kg: &str) -> UpdateTicketRequest {
+        UpdateTicketRequest {
+            discounts: Some(vec![DiscountChoice {
+                alias_id: ticket.discounts()[0].alias_id(),
+                measured_value: Some(decimal("18")),
+                discount_percentage: Some(decimal("2.5")),
+                weight_kg: decimal(weight_kg),
+            }]),
+            ..UpdateTicketRequest::new(ticket.id(), "Desconto digitado errado")
+        }
+    }
+
+    #[tokio::test]
+    async fn the_discounts_of_a_ticket_in_the_stock_are_refused_until_it_is_reverted() {
+        for status in [
+            StockStatus::Requested,
+            StockStatus::Posted,
+            StockStatus::ReversalRequested,
+        ] {
+            let world = World::new().linked();
+            let ticket = world.ticket_in(status).await;
+
+            let result = correct(&world, discounts_of(&ticket, "450")).await;
+
+            match result {
+                Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                    assert_eq!(code, "ticket_in_stock", "{status:?}");
+                    assert_eq!(
+                        message,
+                        "Desfaça o lançamento do ticket no estoque antes de corrigir este campo.",
+                        "{status:?}"
+                    );
+                }
+                other => panic!("expected ticket_in_stock, got {:?}", other.err()),
+            }
+            assert_unchanged(&world, &ticket);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reverted_ticket_takes_discounts_with_grams_and_keeps_its_status() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Reverted).await;
+
+        let corrected = correct(&world, discounts_of(&ticket, "450.125"))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(corrected.discounts()[0].weight_grams(), 450_125);
+        assert_eq!(corrected.final_weight_grams(), 17_549_875);
+        assert_eq!(corrected.corrections()[0].fields(), ["discounts"]);
+        assert_eq!(corrected.stock().status(), StockStatus::Reverted);
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
+        let action = &world.store.actions()[0];
+        assert_eq!(
+            action.before.as_ref().unwrap()["discounts"][0]["weight_kg"],
+            "540"
+        );
+        assert_eq!(
+            action.after.as_ref().unwrap()["discounts"][0]["weight_kg"],
+            "450.125"
+        );
+        assert_eq!(
+            action.after.as_ref().unwrap()["final_weight_kg"],
+            "17549.875"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_corrected_discount_weight_with_more_than_three_decimals_is_invalid_on_its_entry() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Reverted).await;
+
+        for text in ["450.0001", "-1"] {
+            match correct(&world, discounts_of(&ticket, text)).await {
+                Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => {
+                    assert_eq!(field, "discounts.0.weight_kg", "{text}")
+                }
+                other => panic!("expected invalid weight, got {:?}", other.err()),
+            }
+        }
+        assert_unchanged(&world, &ticket);
+    }
+
+    #[tokio::test]
+    async fn new_discounts_send_a_ticket_waiting_for_links_through_the_stock_check_again() {
+        let world = World::new();
+        let ticket = world.import(&owner(world.company_id)).await;
+        assert_eq!(ticket.stock().status(), StockStatus::AwaitingLinks);
+        world
+            .store
+            .update_product_alias(world.product_alias_of("3").id(), |alias| {
+                alias.relink(Some(world.soybean))
+            });
+        world
+            .store
+            .update_participant_alias(world.alias_of(PartnerType::Producer, "15").id(), |alias| {
+                alias.relink(ParticipantLink::Partner(world.marco)).unwrap()
+            });
+        world.store.forget_writes();
+
+        let corrected = correct(&world, discounts_of(&ticket, "450.5"))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(corrected.stock().status(), StockStatus::Requested);
+        let requested = world.store.published::<TicketStockRequested>();
+        assert_eq!(requested.len(), 1);
+        assert_eq!(requested[0].quantity_grams, 17_549_500);
+        assert_eq!(corrected.stock().weight_grams(), Some(17_549_500));
+    }
+
+    #[tokio::test]
+    async fn discounts_equal_to_the_net_weight_skip_a_ticket_out_of_the_stock() {
+        let world = World::new();
+        let waiting = world.import(&owner(world.company_id)).await;
+        let mut request = world.request();
+        request.external_id = "9002".to_string();
+        request.product = None;
+        let skipped = world.import_request(request).await;
+        assert_eq!(waiting.stock().status(), StockStatus::AwaitingLinks);
+        assert_eq!(skipped.stock().status(), StockStatus::Skipped);
+        world.store.forget_writes();
+
+        for ticket in [waiting, skipped] {
+            let corrected = correct(&world, discounts_of(&ticket, "18000.000"))
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(corrected.final_weight_grams(), 0);
+            assert_eq!(corrected.stock().status(), StockStatus::Skipped);
+        }
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
     }
 
     #[tokio::test]
@@ -1043,7 +1184,7 @@ mod tests {
                             alias_id: alias.id(),
                             measured_value: None,
                             discount_percentage: None,
-                            weight_kg: 10,
+                            weight_kg: decimal("10"),
                         }]),
                         ..UpdateTicketRequest::new(ticket.id(), "Desconto de fora")
                     },

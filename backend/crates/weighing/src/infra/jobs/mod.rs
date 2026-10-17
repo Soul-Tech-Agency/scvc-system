@@ -73,7 +73,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [older.id(), later.id()]
         );
-        assert_eq!(requested[0].quantity_grams, 18_000_000);
+        assert_eq!(requested[0].quantity_grams, 17_460_000);
         assert_eq!(requested[0].owner_id, Some(pg.world.marco));
         assert_eq!(
             actions(&pool, "weighing.ticket.request_stock").await.len(),

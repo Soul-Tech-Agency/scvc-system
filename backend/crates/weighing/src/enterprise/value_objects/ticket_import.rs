@@ -8,15 +8,17 @@ use shared_kernel::value_objects::PartnerType;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::direction::Direction;
-use crate::enterprise::value_objects::discount_values::{DiscountPercentage, MeasuredValue};
+use crate::enterprise::value_objects::discount_values::{
+    DiscountPercentage, DiscountWeight, MeasuredValue, weight_field,
+};
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::text::{
     DISCOUNT_CODE, DISCOUNT_NAME, EXTERNAL_ID, PARTICIPANT_CODE, PARTICIPANT_NAME, PRODUCT_CODE,
     PRODUCT_NAME, SCALE_CODE, TextRules,
 };
 use crate::enterprise::value_objects::weights::{
-    check_discount_total, check_discount_weight, check_weighings, check_weights, moment,
-    repeated_discount, repeated_participant,
+    check_discount_total, check_weighings, check_weights, moment, repeated_discount,
+    repeated_participant,
 };
 
 pub struct ImportDraft {
@@ -52,7 +54,7 @@ pub struct DiscountDraft {
     pub name: String,
     pub measured_value: Option<Decimal>,
     pub discount_percentage: Option<Decimal>,
-    pub weight_kg: i32,
+    pub weight_kg: Decimal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,7 +100,7 @@ pub struct ImportedDiscount {
     name: Option<String>,
     measured_value: Option<MeasuredValue>,
     discount_percentage: Option<DiscountPercentage>,
-    weight_kg: i32,
+    weight: DiscountWeight,
 }
 
 impl ImportedDiscount {
@@ -118,8 +120,8 @@ impl ImportedDiscount {
         self.discount_percentage
     }
 
-    pub fn weight_kg(&self) -> i32 {
-        self.weight_kg
+    pub fn weight(&self) -> DiscountWeight {
+        self.weight
     }
 }
 
@@ -210,7 +212,7 @@ impl TicketImport {
 
         let mut discounts = Vec::new();
         let mut codes = HashSet::new();
-        for discount in &draft.discounts {
+        for (index, discount) in draft.discounts.iter().enumerate() {
             let Some((external_id, name)) = coded(
                 &DISCOUNT_CODE,
                 &DISCOUNT_NAME,
@@ -223,7 +225,7 @@ impl TicketImport {
             if !codes.insert(external_id.clone()) {
                 return Err(repeated_discount());
             }
-            check_discount_weight(discount.weight_kg)?;
+            let weight = DiscountWeight::from_kg(discount.weight_kg, weight_field(index))?;
             discounts.push(ImportedDiscount {
                 external_id,
                 name,
@@ -235,15 +237,14 @@ impl TicketImport {
                     .discount_percentage
                     .map(DiscountPercentage::new)
                     .transpose()?,
-                weight_kg: discount.weight_kg,
+                weight,
             });
         }
         check_discount_total(
             draft.gross_weight_kg - draft.tare_weight_kg,
-            discounts
-                .iter()
-                .map(|discount| i64::from(discount.weight_kg))
-                .sum(),
+            discounts.iter().fold(0, |total: i64, discount| {
+                total.saturating_add(discount.weight.grams())
+            }),
         )?;
 
         Ok(Self {
@@ -367,7 +368,7 @@ impl TicketImport {
                     .discount_percentage
                     .map_or_else(String::new, |value| value.value().to_string()),
             );
-            canon.put(&discount.weight_kg.to_string());
+            canon.put(&discount.weight.kg().to_string());
         }
         canon.put(if self.third_party { "true" } else { "false" });
 
@@ -431,14 +432,14 @@ mod tests {
                     name: "Umidade".to_string(),
                     measured_value: Some(Decimal::from_str("18.000").unwrap()),
                     discount_percentage: Some(Decimal::from_str("3").unwrap()),
-                    weight_kg: 540,
+                    weight_kg: Decimal::from(540),
                 },
                 DiscountDraft {
                     external_id: "2".to_string(),
                     name: "Impureza".to_string(),
                     measured_value: None,
                     discount_percentage: None,
-                    weight_kg: 0,
+                    weight_kg: Decimal::ZERO,
                 },
             ],
             third_party: false,
@@ -515,7 +516,7 @@ mod tests {
         assert_eq!(import.participants()[0].external_id(), "15");
         assert_eq!(import.participants()[0].name(), None);
         assert_eq!(import.discounts()[0].name(), None);
-        assert_eq!(import.discounts()[0].weight_kg(), 540);
+        assert_eq!(import.discounts()[0].weight().grams(), 540_000);
     }
 
     #[test]
@@ -603,7 +604,7 @@ mod tests {
             name: "Umidade".to_string(),
             measured_value: None,
             discount_percentage: None,
-            weight_kg: 0,
+            weight_kg: Decimal::ZERO,
         });
 
         assert!(matches!(
@@ -662,6 +663,60 @@ mod tests {
             TicketImport::new(reordered).unwrap().fingerprint(),
             fingerprint
         );
+    }
+
+    #[test]
+    fn a_whole_discount_weight_keeps_the_fingerprint_of_a_ticket_sent_before_decimals() {
+        let sent_before = "c3f625cf52f0c7a7037c5cc46115d47e4928404b922afe244b4f294220dd6965";
+        let mut written_with_zeros = draft();
+        written_with_zeros.discounts[0].weight_kg = Decimal::from_str("540.000").unwrap();
+
+        assert_eq!(
+            TicketImport::new(draft()).unwrap().fingerprint(),
+            sent_before
+        );
+        assert_eq!(
+            TicketImport::new(written_with_zeros).unwrap().fingerprint(),
+            sent_before
+        );
+    }
+
+    #[test]
+    fn a_fraction_of_a_kilogram_is_part_of_the_fingerprint_without_trailing_zeros() {
+        let with_fraction = |text: &str| {
+            let mut draft = draft();
+            draft.discounts[0].weight_kg = Decimal::from_str(text).unwrap();
+            TicketImport::new(draft).unwrap()
+        };
+
+        assert_eq!(
+            with_fraction("540.5").discounts()[0].weight().grams(),
+            540_500
+        );
+        assert_eq!(
+            with_fraction("540.5").fingerprint(),
+            with_fraction("540.500").fingerprint()
+        );
+        assert_ne!(
+            with_fraction("540.5").fingerprint(),
+            TicketImport::new(draft()).unwrap().fingerprint()
+        );
+    }
+
+    #[test]
+    fn a_discount_weight_with_more_than_three_decimals_or_negative_is_invalid_on_its_entry() {
+        for (index, text, field) in [
+            (0, "540.55555", "discounts.0.weight_kg"),
+            (1, "-1", "discounts.1.weight_kg"),
+        ] {
+            let mut draft = draft();
+            draft.discounts[index].weight_kg = Decimal::from_str(text).unwrap();
+
+            match TicketImport::new(draft) {
+                Err(DomainError::Invalid { field: actual, .. }) => assert_eq!(actual, field),
+                other => panic!("expected invalid {field}, got {other:?}"),
+            }
+        }
     }
 
     #[test]

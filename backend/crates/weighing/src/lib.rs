@@ -115,14 +115,14 @@ mod tests {
         direction: &'q str,
         tare: i32,
         gross: i32,
-        discount: i32,
+        discount_grams: i64,
         first: &'q str,
         second: &'q str,
     ) -> sqlx::query::Query<'q, Postgres, sqlx::postgres::PgArguments> {
         sqlx::query(
             "INSERT INTO weighing.tickets
                (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
-                gross_weight_kg, discount_weight_kg, first_weighing_at, second_weighing_at,
+                gross_weight_kg, discount_weight_grams, first_weighing_at, second_weighing_at,
                 sent_fingerprint, created_at)
              VALUES ($1, $2, $3, $4, '1', $5, $6, $7, $8, $9::timestamptz, $10::timestamptz,
                      'f', now())",
@@ -134,7 +134,7 @@ mod tests {
         .bind(direction)
         .bind(tare)
         .bind(gross)
-        .bind(discount)
+        .bind(discount_grams)
         .bind(first)
         .bind(second)
     }
@@ -162,7 +162,7 @@ mod tests {
         let refused = [
             ticket(scale, "1", "inbound", 0, 10, 0, first, second),
             ticket(scale, "2", "inbound", 100, 99, 0, first, second),
-            ticket(scale, "3", "inbound", 100, 200, 101, first, second),
+            ticket(scale, "3", "inbound", 100, 200, 100_001, first, second),
             ticket(scale, "4", "inbound", 100, 200, 0, second, first),
             ticket(scale, "5", "entrada", 100, 200, 0, first, second),
             ticket(scale, "6", "inbound", 100, 200, -1, first, second),
@@ -175,16 +175,16 @@ mod tests {
             constraints,
             [
                 "tickets_tare_weight_kg_check",
-                "tickets_discounts_check",
-                "tickets_discounts_check",
+                "tickets_discount_weight_grams_net_check",
+                "tickets_discount_weight_grams_net_check",
                 "tickets_weighings_check",
                 "tickets_direction_check",
-                "tickets_discount_weight_kg_check",
+                "tickets_discount_weight_grams_check",
             ]
         );
         assert_eq!(
             refused_by(
-                ticket(scale, "7", "inbound", 100, 200, 100, first, first),
+                ticket(scale, "7", "inbound", 100, 200, 100_000, first, first),
                 &pool
             )
             .await,
@@ -206,15 +206,15 @@ mod tests {
             .await,
             "accepted"
         );
-        let net: (i32, i32) = sqlx::query_as(
-            "SELECT net_weight_kg, final_weight_kg FROM weighing.tickets
+        let net: (i32, i64, Option<i32>) = sqlx::query_as(
+            "SELECT net_weight_kg, final_weight_grams, discount_weight_kg FROM weighing.tickets
              WHERE scale_id = $1 AND external_id = '7'",
         )
         .bind(scale)
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(net, (100, 0));
+        assert_eq!(net, (100, 0, None));
     }
 
     #[sqlx::test(migrations = false)]
@@ -233,7 +233,7 @@ mod tests {
         .unwrap();
         let (first, second) = ("2026-10-13T14:20:00-03:00", "2026-10-13T14:55:00-03:00");
         let mut ids = Vec::new();
-        for index in 0..9 {
+        for index in 0..10 {
             let code = format!("T{index}");
             ticket(scale, &code, "inbound", 100, 200, 0, first, second)
                 .execute(&pool)
@@ -300,6 +300,19 @@ mod tests {
         for (statement, expected) in cases {
             assert_eq!(refused_by(statement, &pool).await, expected);
         }
+        let weighed = |weight_grams: i64| {
+            sqlx::query(
+                "INSERT INTO weighing.ticket_stock (ticket_id, stock_status, stock_weight_grams)
+                 VALUES ($1, 'requested', $2)",
+            )
+            .bind(ids[9])
+            .bind(weight_grams)
+        };
+        assert_eq!(
+            refused_by(weighed(0), &pool).await,
+            "ticket_stock_stock_weight_grams_check"
+        );
+        assert_eq!(refused_by(weighed(33_442_500), &pool).await, "accepted");
     }
 
     #[sqlx::test(migrations = false)]
@@ -384,11 +397,13 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let discount =
-            |position: i16, weight: i32, percentage: &'static str, measured: &'static str| {
-                sqlx::query(
+        let discount = |position: i16,
+                        weight: i64,
+                        percentage: &'static str,
+                        measured: &'static str| {
+            sqlx::query(
                     "INSERT INTO weighing.ticket_discounts
-                   (ticket_id, alias_id, position, measured_value, discount_percentage, weight_kg)
+                   (ticket_id, alias_id, position, measured_value, discount_percentage, weight_grams)
                  VALUES ($1, $2, $3, $4::numeric, $5::numeric, $6)",
                 )
                 .bind(ticket_id)
@@ -397,11 +412,11 @@ mod tests {
                 .bind(measured)
                 .bind(percentage)
                 .bind(weight)
-            };
+        };
         let cases = [
             (
                 discount(0, -1, "3", "18"),
-                "ticket_discounts_weight_kg_check",
+                "ticket_discounts_weight_grams_check",
             ),
             (
                 discount(0, 10, "101", "18"),

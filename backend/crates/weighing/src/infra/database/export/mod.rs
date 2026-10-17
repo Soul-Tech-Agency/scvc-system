@@ -19,6 +19,7 @@ const DISCOUNTS: &str = "balanca/descontos_dos_tickets.csv";
 const CORRECTIONS: &str = "balanca/correcoes_dos_tickets.csv";
 const CODES: &str = "balanca/codigos_da_balanca.csv";
 const LIST_SEPARATOR: &str = ", ";
+const GRAMS: u8 = 3;
 
 pub async fn export_company(
     pool: &PgPool,
@@ -104,8 +105,9 @@ struct TicketRow {
     gross_weight_kg: i32,
     tare_weight_kg: i32,
     net_weight_kg: i32,
-    discount_weight_kg: i32,
-    final_weight_kg: i32,
+    discount_weight_grams: i64,
+    final_weight_grams: i64,
+    stock_weight_grams: Option<i64>,
     tractor_plate: Option<String>,
     trailer_plates: Vec<String>,
     product_alias_id: Option<Uuid>,
@@ -128,7 +130,8 @@ async fn tickets(
     let rows: Vec<TicketRow> = sqlx::query_as(
         "SELECT t.id, t.scale_id, t.external_id, t.scale_code, t.direction, t.first_weighing_at,
                 t.second_weighing_at, t.gross_weight_kg, t.tare_weight_kg, t.net_weight_kg,
-                t.discount_weight_kg, t.final_weight_kg, t.tractor_plate, t.trailer_plates,
+                t.discount_weight_grams, t.final_weight_grams, k.stock_weight_grams,
+                t.tractor_plate, t.trailer_plates,
                 p.alias_id AS product_alias_id, p.name AS product_name, t.third_party,
                 k.stock_status, k.stock_movement_id, k.stock_rejection, k.harvest_id, k.alerted_at,
                 EXISTS (
@@ -158,6 +161,7 @@ async fn tickets(
         "Peso líquido (kg)",
         "Descontos (kg)",
         "Peso final (kg)",
+        "Peso lançado no estoque (kg)",
         "Placa do cavalo",
         "Placas da carreta",
         "Id do código do produto",
@@ -186,8 +190,11 @@ async fn tickets(
             CsvField::integer(i64::from(row.gross_weight_kg)),
             CsvField::integer(i64::from(row.tare_weight_kg)),
             CsvField::integer(i64::from(row.net_weight_kg)),
-            CsvField::integer(i64::from(row.discount_weight_kg)),
-            CsvField::integer(i64::from(row.final_weight_kg)),
+            CsvField::quantity(row.discount_weight_grams, GRAMS),
+            CsvField::quantity(row.final_weight_grams, GRAMS),
+            row.stock_weight_grams
+                .map(|grams| CsvField::quantity(grams, GRAMS))
+                .unwrap_or_default(),
             row.tractor_plate.map(CsvField::text).unwrap_or_default(),
             CsvField::text(row.trailer_plates.join(LIST_SEPARATOR)),
             row.product_alias_id.map(CsvField::uuid).unwrap_or_default(),
@@ -262,7 +269,7 @@ struct DiscountRow {
     name: Option<String>,
     measured_value: Option<Decimal>,
     discount_percentage: Option<Decimal>,
-    weight_kg: i32,
+    weight_grams: i64,
 }
 
 async fn discounts(
@@ -271,7 +278,7 @@ async fn discounts(
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<DiscountRow> = sqlx::query_as(
         "SELECT d.ticket_id, d.alias_id, d.name, d.measured_value, d.discount_percentage,
-                d.weight_kg
+                d.weight_grams
          FROM weighing.tickets t
          JOIN weighing.ticket_discounts d ON d.ticket_id = t.id
          WHERE t.company_id = $1
@@ -300,7 +307,7 @@ async fn discounts(
             row.discount_percentage
                 .map(CsvField::decimal)
                 .unwrap_or_default(),
-            CsvField::integer(i64::from(row.weight_kg)),
+            CsvField::quantity(row.weight_grams, GRAMS),
         ]);
     }
     csv.finish(DISCOUNTS).map_err(corrupt)
@@ -502,7 +509,7 @@ mod tests {
         external_id: &'a str,
         scale_code: &'a str,
         direction: &'a str,
-        weights: (i32, i32, i32),
+        weights: (i32, i32, i64),
         weighings: (&'a str, &'a str),
         tractor_plate: Option<&'a str>,
         trailer_plates: Vec<&'a str>,
@@ -512,6 +519,7 @@ mod tests {
         stock_movement_id: Option<Uuid>,
         stock_rejection: Option<&'a str>,
         harvest_id: Option<Uuid>,
+        stock_weight_grams: Option<i64>,
         alerted_at: Option<&'a str>,
         created_at: &'a str,
         deleted_at: Option<&'a str>,
@@ -633,7 +641,7 @@ mod tests {
             sqlx::query(
                 "INSERT INTO weighing.tickets
                    (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
-                    gross_weight_kg, discount_weight_kg, first_weighing_at, second_weighing_at,
+                    gross_weight_kg, discount_weight_grams, first_weighing_at, second_weighing_at,
                     tractor_plate, trailer_plates, third_party, sent_fingerprint, created_at,
                     deleted_at)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'f', $15,
@@ -661,14 +669,15 @@ mod tests {
             sqlx::query(
                 "INSERT INTO weighing.ticket_stock
                    (ticket_id, stock_status, stock_movement_id, stock_rejection, harvest_id,
-                    alerted_at)
-                 VALUES ($1, $2, $3, $4, $5, $6)",
+                    stock_weight_grams, alerted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
             )
             .bind(id)
             .bind(seed.stock_status)
             .bind(seed.stock_movement_id)
             .bind(seed.stock_rejection)
             .bind(seed.harvest_id)
+            .bind(seed.stock_weight_grams)
             .bind(seed.alerted_at.map(at))
             .execute(self.pool)
             .await
@@ -713,12 +722,12 @@ mod tests {
             (ticket_id, alias_id, position): (Uuid, Uuid, i16),
             name: Option<&str>,
             (measured_value, discount_percentage): (Option<&str>, Option<&str>),
-            weight_kg: i32,
+            weight_grams: i64,
         ) {
             sqlx::query(
                 "INSERT INTO weighing.ticket_discounts
                    (ticket_id, alias_id, position, name, measured_value, discount_percentage,
-                    weight_kg)
+                    weight_grams)
                  VALUES ($1, $2, $3, $4, $5, $6, $7)",
             )
             .bind(ticket_id)
@@ -727,7 +736,7 @@ mod tests {
             .bind(name)
             .bind(measured_value.map(|value| value.parse::<Decimal>().unwrap()))
             .bind(discount_percentage.map(|value| value.parse::<Decimal>().unwrap()))
-            .bind(weight_kg)
+            .bind(weight_grams)
             .execute(self.pool)
             .await
             .unwrap();
@@ -936,7 +945,7 @@ mod tests {
                 external_id: "1001",
                 scale_code: "48213",
                 direction: "inbound",
-                weights: (14_500, 32_500, 100),
+                weights: (14_500, 32_500, 100_000),
                 weighings: ("2026-03-03T10:00:00Z", "2026-03-03T10:30:00Z"),
                 product: Some((Some("SOJA"), other_product)),
                 stock_status: "awaiting_links",
@@ -950,7 +959,7 @@ mod tests {
             (foreign, other_discount, 0),
             Some("Umidade"),
             (Some("14"), Some("1")),
-            100,
+            100_000,
         )
         .await;
         seed.correction(
@@ -969,7 +978,7 @@ mod tests {
                 external_id: "1001",
                 scale_code: "48213",
                 direction: "inbound",
-                weights: (14_500, 32_500, 540),
+                weights: (14_500, 32_500, 540_500),
                 weighings: ("2026-03-03T11:41:00Z", "2026-03-03T12:12:00Z"),
                 tractor_plate: Some("ABC1D23"),
                 trailer_plates: vec!["DEF2G34", "HIJ3K45"],
@@ -977,6 +986,7 @@ mod tests {
                 stock_status: "posted",
                 stock_movement_id: Some(movement),
                 harvest_id: Some(harvest),
+                stock_weight_grams: Some(17_459_500),
                 created_at: "2026-03-03T12:13:00Z",
                 ..TicketSeed::default()
             })
@@ -990,7 +1000,7 @@ mod tests {
             (posted, moisture, 0),
             Some("Umidade"),
             (Some("18.000"), Some("3.125")),
-            540,
+            540_500,
         )
         .await;
         seed.correction(
@@ -1039,6 +1049,7 @@ mod tests {
                 product: Some((Some("SOJA"), soy)),
                 stock_status: "rejected",
                 stock_rejection: Some("insufficient_stock"),
+                stock_weight_grams: Some(30_000_000),
                 created_at: "2026-03-06T12:31:00Z",
                 ..TicketSeed::default()
             })
@@ -1190,36 +1201,37 @@ mod tests {
             csv(&[
                 "Id;Id da balança;ID na balança;Código do ticket;Sentido;Data da 1ª pesagem;\
                  Data da 2ª pesagem;Peso bruto (kg);Tara (kg);Peso líquido (kg);Descontos (kg);\
-                 Peso final (kg);Placa do cavalo;Placas da carreta;Id do código do produto;\
-                 Produto;Pesagem avulsa;Situação no estoque;Id do movimento do estoque;\
-                 Recusa do estoque;Id da safra;Último aviso em;Corrigido;Recebido em;Removido em"
+                 Peso final (kg);Peso lançado no estoque (kg);Placa do cavalo;Placas da carreta;\
+                 Id do código do produto;Produto;Pesagem avulsa;Situação no estoque;\
+                 Id do movimento do estoque;Recusa do estoque;Id da safra;Último aviso em;\
+                 Corrigido;Recebido em;Removido em"
                     .to_string(),
                 format!(
                     "{};{m};1001;48213;Entrada;03/03/2026 08:41;03/03/2026 09:12;32500;14500;\
-                     18000;540;17460;ABC1D23;DEF2G34, HIJ3K45;{};SOJA;Não;No estoque;{};;{};;Sim;\
-                     03/03/2026 09:13;",
+                     18000;540,5;17459,5;17459,5;ABC1D23;DEF2G34, HIJ3K45;{};SOJA;Não;No estoque;\
+                     {};;{};;Sim;03/03/2026 09:13;",
                     s.posted, s.soy, s.movement, s.harvest
                 ),
                 format!(
                     "{};{m};1002;48214;Saída;04/03/2026 23:10;04/03/2026 23:30;22000;10000;\
-                     12000;0;12000;;;;;Sim;Fora do estoque;;;;;Sim;04/03/2026 23:31;",
+                     12000;0;12000;;;;;;Sim;Fora do estoque;;;;;Sim;04/03/2026 23:31;",
                     s.third
                 ),
                 format!(
                     "{};{m};1003;48215;Saída;06/03/2026 09:00;06/03/2026 09:30;45000;15000;\
-                     30000;0;30000;GHI3H45;;{};SOJA;Não;Recusado pelo estoque;;\
+                     30000;0;30000;30000;GHI3H45;;{};SOJA;Não;Recusado pelo estoque;;\
                      Saldo insuficiente;;;Não;06/03/2026 09:31;",
                     s.rejected, s.soy
                 ),
                 format!(
                     "{};{m};1004;48216;Entrada;07/03/2026 09:00;07/03/2026 09:20;30000;14000;\
-                     16000;0;16000;;;{};SOJA;Não;Lançamento desfeito;;;;;Não;07/03/2026 09:21;\
+                     16000;0;16000;;;;{};SOJA;Não;Lançamento desfeito;;;;;Não;07/03/2026 09:21;\
                      08/03/2026 09:00",
                     s.reverted, s.soy
                 ),
                 format!(
                     "{};{m};1005;48217;Entrada;09/03/2026 09:00;09/03/2026 09:40;40000;12000;\
-                     28000;0;28000;;;{};;Não;Aguardando vínculo;;;;10/03/2026 10:00;Sim;\
+                     28000;0;28000;;;;{};;Não;Aguardando vínculo;;;;10/03/2026 10:00;Sim;\
                      09/03/2026 09:41;",
                     s.awaiting, s.nameless_product
                 ),
@@ -1258,7 +1270,7 @@ mod tests {
                 "Id do ticket;Id do código do desconto;Desconto;Medido;Percentual;\
                  Peso descontado (kg)"
                     .to_string(),
-                format!("{};{};Umidade;18;3,125;540", s.posted, s.moisture),
+                format!("{};{};Umidade;18;3,125;540,5", s.posted, s.moisture),
                 format!("{};{};;;;0", s.posted, s.nameless_discount),
             ])
         );
@@ -1470,7 +1482,7 @@ mod tests {
             .skip(1)
             .map(|line| {
                 let columns: Vec<&str> = line.split(';').collect();
-                (columns[17].to_string(), columns[19].to_string())
+                (columns[18].to_string(), columns[20].to_string())
             })
             .collect();
         let expected: Vec<(String, String)> = cases
@@ -1528,7 +1540,7 @@ mod tests {
                 external_id: "-1001",
                 scale_code: "+48213",
                 direction: "inbound",
-                weights: (14_500, 32_500, 540),
+                weights: (14_500, 32_500, 540_000),
                 weighings: ("2026-03-03T11:41:00Z", "2026-03-03T12:12:00Z"),
                 tractor_plate: Some("@ABC1D23"),
                 trailer_plates: vec!["=DEF2G34", "HIJ3K45"],
@@ -1544,7 +1556,7 @@ mod tests {
             (ticket, moisture, 0),
             Some("-Umidade"),
             (Some("18"), Some("3.125")),
-            540,
+            540_000,
         )
         .await;
         seed.correction(
@@ -1577,7 +1589,7 @@ mod tests {
             lines(&file(&files, "balanca/tickets.csv"))[1],
             format!(
                 "{ticket};{scale};'-1001;'+48213;Entrada;03/03/2026 08:41;03/03/2026 09:12;\
-                 32500;14500;18000;540;17460;'@ABC1D23;'=DEF2G34, HIJ3K45;{soy};'=SOJA;Não;\
+                 32500;14500;18000;540;17460;;'@ABC1D23;'=DEF2G34, HIJ3K45;{soy};'=SOJA;Não;\
                  Aguardando vínculo;;;;;Sim;03/03/2026 09:13;"
             )
         );
@@ -1643,7 +1655,7 @@ mod tests {
         let impurity = seed
             .discount_code(here, ("3", Some("Impureza")), "2026-03-02T11:02:00Z")
             .await;
-        let net = i32::MAX - 1;
+        let net = i64::from(i32::MAX - 1) * 1000 - 1;
         let ticket = seed
             .ticket(TicketSeed {
                 company_id: company,
@@ -1652,6 +1664,7 @@ mod tests {
                 scale_code: "1",
                 direction: "inbound",
                 weights: (1, i32::MAX, net),
+                stock_weight_grams: Some(i64::from(i32::MAX - 1) * 1000),
                 weighings: ("2026-03-03T11:41:00Z", "2026-03-03T12:12:00Z"),
                 stock_status: "skipped",
                 created_at: "2026-03-03T12:13:00Z",
@@ -1686,7 +1699,8 @@ mod tests {
             lines(&file(&files, "balanca/tickets.csv"))[1],
             format!(
                 "{ticket};{scale};1;1;Entrada;03/03/2026 08:41;03/03/2026 09:12;2147483647;1;\
-                 2147483646;2147483646;0;;;;;Não;Fora do estoque;;;;;Não;03/03/2026 09:13;"
+                 2147483646;2147483645,999;0,001;2147483646;;;;;Não;Fora do estoque;;;;;Não;\
+                 03/03/2026 09:13;"
             )
         );
         assert_eq!(
@@ -1695,7 +1709,7 @@ mod tests {
                 "Id do ticket;Id do código do desconto;Desconto;Medido;Percentual;\
                  Peso descontado (kg)"
                     .to_string(),
-                format!("{ticket};{moisture};Umidade;999999,999;100;2147483646"),
+                format!("{ticket};{moisture};Umidade;999999,999;100;2147483645,999"),
                 format!("{ticket};{shrinkage};Quebra;0,001;0,001;0"),
                 format!("{ticket};{impurity};Impureza;0;0;0"),
             ])
@@ -1767,12 +1781,13 @@ mod tests {
             "2026-04-02T12:00:00Z",
         )
         .await;
-        sqlx::query("UPDATE weighing.ticket_discounts SET weight_kg = weight_kg + 1")
+        sqlx::query("UPDATE weighing.ticket_discounts SET weight_grams = weight_grams + 1")
             .execute(&mut *writer)
             .await
             .unwrap();
         sqlx::query(
-            "INSERT INTO weighing.ticket_discounts (ticket_id, alias_id, position, weight_kg)
+            "INSERT INTO weighing.ticket_discounts (ticket_id, alias_id, position, weight_grams)
+
              VALUES ($1, $2, 0, 0)",
         )
         .bind(late)

@@ -46,7 +46,7 @@ pub struct ImportedDiscountRequest {
     pub name: String,
     pub measured_value: Option<Decimal>,
     pub discount_percentage: Option<Decimal>,
-    pub weight_kg: i32,
+    pub weight_kg: Decimal,
 }
 
 pub struct RegisterTicketRequest {
@@ -195,7 +195,7 @@ fn admit(
                 alias.id(),
                 discount.measured_value().map(|value| value.value()),
                 discount.discount_percentage().map(|value| value.value()),
-                discount.weight_kg(),
+                discount.weight(),
             )
         })
         .collect::<Result<_, _>>()?;
@@ -414,7 +414,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_linked_ticket_is_requested_in_the_stock_with_its_net_weight() {
+    async fn a_linked_ticket_is_requested_in_the_stock_with_its_final_weight() {
         let world = World::new().linked();
 
         let response = usecase(&world)
@@ -432,8 +432,9 @@ mod tests {
         assert_eq!(requested[0].product_id, world.soybean);
         assert_eq!(requested[0].owner_id, Some(world.marco));
         assert_eq!(requested[0].harvest_id, None);
-        assert_eq!(requested[0].quantity_grams, 18_000_000);
+        assert_eq!(requested[0].quantity_grams, 17_460_000);
         assert_eq!(requested[0].occurred_at, ticket.second_weighing_at());
+        assert_eq!(ticket.stock().weight_grams(), Some(17_460_000));
         let action = &world.store.actions()[0];
         assert_eq!(action.action, "weighing.ticket.register");
         assert_eq!(action.subject_ids, [world.marco]);
@@ -540,7 +541,7 @@ mod tests {
         assert_eq!(producer.name(), None);
         assert!(ticket.participant(PartnerType::Driver).is_none());
         assert_eq!(ticket.discounts()[0].name(), None);
-        assert_eq!(ticket.discounts()[0].weight_kg(), 540);
+        assert_eq!(ticket.discounts()[0].weight_grams(), 540_000);
         assert_eq!(ticket.tractor_plate().unwrap().as_str(), "ABC1234");
         assert!(ticket.trailer_plates().is_empty());
     }
@@ -611,6 +612,114 @@ mod tests {
             assert_eq!(ticket.stock().status(), StockStatus::Skipped);
         }
         assert!(world.store.published::<TicketStockRequested>().is_empty());
+    }
+
+    fn ticket_250(world: &World) -> RegisterTicketRequest {
+        let mut request = world.request();
+        request.external_id = "250".to_string();
+        request.scale_code = "250".to_string();
+        request.tare_weight_kg = 15_000;
+        request.gross_weight_kg = 49_300;
+        request.discounts[0].discount_percentage = Some(decimal("2.5"));
+        request.discounts[0].weight_kg = decimal("857.5");
+        request
+    }
+
+    #[tokio::test]
+    async fn the_stock_takes_the_final_weight_after_the_discounts_exact_to_the_gram() {
+        let world = World::new().linked();
+
+        let ticket = usecase(&world)
+            .handle(&scale_key(&world), ticket_250(&world))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(ticket.net_weight_kg(), 34_300);
+        assert_eq!(ticket.discount_weight_kg().to_string(), "857.5");
+        assert_eq!(ticket.final_weight_kg().to_string(), "33442.5");
+        let requested = world.store.published::<TicketStockRequested>();
+        assert_eq!(requested.len(), 1);
+        assert_eq!(requested[0].quantity_grams, 33_442_500);
+        assert_eq!(ticket.stock().weight_grams(), Some(33_442_500));
+        assert_eq!(
+            world
+                .store
+                .ticket(ticket.id())
+                .unwrap()
+                .stock()
+                .weight_grams(),
+            Some(33_442_500)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_discount_weight_is_kept_exactly_with_up_to_three_decimals() {
+        let world = World::new().linked();
+        let mut grams = world.request();
+        grams.discounts[0].weight_kg = decimal("728.875");
+        let mut whole = world.request();
+        whole.external_id = "9002".to_string();
+        whole.discounts[0].weight_kg = decimal("857");
+
+        let grams = world.import_request(grams).await;
+        let whole = world.import_request(whole).await;
+
+        assert_eq!(grams.discounts()[0].weight_grams(), 728_875);
+        assert_eq!(grams.discounts()[0].weight_kg().to_string(), "728.875");
+        assert_eq!(grams.final_weight_grams(), 17_271_125);
+        assert_eq!(whole.discounts()[0].weight_grams(), 857_000);
+        assert_eq!(whole.discounts()[0].weight_kg().to_string(), "857");
+    }
+
+    #[tokio::test]
+    async fn a_discount_weight_with_more_than_three_decimals_or_negative_is_refused() {
+        let world = World::new().linked();
+
+        for text in ["857.55555", "-1"] {
+            let mut request = world.request();
+            request.discounts[0].weight_kg = decimal(text);
+
+            match usecase(&world).handle(&scale_key(&world), request).await {
+                Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => {
+                    assert_eq!(field, "discounts.0.weight_kg", "{text}")
+                }
+                other => panic!("expected invalid weight, got {:?}", other.err()),
+            }
+        }
+        assert!(world.store.tickets().is_empty());
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_resend_of_a_whole_discount_is_identical_but_a_new_fraction_is_a_conflict() {
+        let world = World::new().linked();
+        let ticket = world.import(&scale_key(&world)).await;
+        world.store.forget_writes();
+        let mut with_zeros = world.request();
+        with_zeros.discounts[0].weight_kg = decimal("540.000");
+        let mut with_fraction = world.request();
+        with_fraction.discounts[0].weight_kg = decimal("540.5");
+
+        let resent = usecase(&world)
+            .handle(&scale_key(&world), with_zeros)
+            .await
+            .unwrap();
+        let conflict = usecase(&world)
+            .handle(&scale_key(&world), with_fraction)
+            .await;
+
+        assert!(!resent.created);
+        assert_eq!(resent.data, ticket);
+        assert!(matches!(
+            conflict,
+            Err(UseCaseError::Conflict {
+                code: "ticket_conflict",
+                ..
+            })
+        ));
+        assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
+        assert!(world.store.actions().is_empty());
     }
 
     #[tokio::test]
@@ -865,7 +974,7 @@ mod tests {
             name: "Impureza".to_string(),
             measured_value: None,
             discount_percentage: Some(decimal("1.5")),
-            weight_kg: 270,
+            weight_kg: decimal("270"),
         });
         request
     }
@@ -955,7 +1064,7 @@ mod tests {
             ),
             (
                 "discount weight",
-                Box::new(|r| r.discounts[0].weight_kg = 541),
+                Box::new(|r| r.discounts[0].weight_kg = decimal("541")),
             ),
             (
                 "discount measured",
@@ -1055,7 +1164,7 @@ mod tests {
                         name: "Sem código".into(),
                         measured_value: None,
                         discount_percentage: None,
-                        weight_kg: 900,
+                        weight_kg: decimal("900"),
                     });
                 }),
             ),

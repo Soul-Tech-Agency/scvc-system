@@ -110,8 +110,8 @@ pub struct ImportedDiscountBody {
     #[serde(default)]
     #[schema(value_type = Option<String>, example = "3.0")]
     discount_percentage: Option<Decimal>,
-    #[schema(example = 540)]
-    weight_kg: i32,
+    #[schema(value_type = String, example = "540.5")]
+    weight_kg: Decimal,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -196,8 +196,8 @@ pub struct DiscountChoiceBody {
     #[serde(default)]
     #[schema(value_type = Option<String>, example = "3.0")]
     discount_percentage: Option<Decimal>,
-    #[schema(example = 540)]
-    weight_kg: i32,
+    #[schema(value_type = String, example = "540.5")]
+    weight_kg: Decimal,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -278,8 +278,8 @@ pub struct TicketDiscountData {
     measured_value: Option<String>,
     #[schema(required = true, example = "3")]
     discount_percentage: Option<String>,
-    #[schema(example = 540)]
-    weight_kg: i32,
+    #[schema(example = "540.5")]
+    weight_kg: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -315,10 +315,12 @@ pub struct TicketData {
     gross_weight_kg: i32,
     #[schema(example = 18_000)]
     net_weight_kg: i32,
-    #[schema(example = 540)]
-    discount_weight_kg: i32,
-    #[schema(example = 17_460)]
-    final_weight_kg: i32,
+    #[schema(example = "540.5")]
+    discount_weight_kg: String,
+    #[schema(example = "17459.5")]
+    final_weight_kg: String,
+    #[schema(required = true, example = "17459.5")]
+    stock_weight_kg: Option<String>,
     first_weighing_at: DateTime<Utc>,
     second_weighing_at: DateTime<Utc>,
     #[schema(required = true, example = "ABC1D23")]
@@ -366,8 +368,9 @@ impl TicketData {
             tare_weight_kg: ticket.tare_weight_kg(),
             gross_weight_kg: ticket.gross_weight_kg(),
             net_weight_kg: ticket.net_weight_kg(),
-            discount_weight_kg: ticket.discount_weight_kg(),
-            final_weight_kg: ticket.final_weight_kg(),
+            discount_weight_kg: ticket.discount_weight_kg().to_string(),
+            final_weight_kg: ticket.final_weight_kg().to_string(),
+            stock_weight_kg: stock.weight_kg().map(|kg| kg.to_string()),
             first_weighing_at: ticket.first_weighing_at(),
             second_weighing_at: ticket.second_weighing_at(),
             tractor_plate: ticket
@@ -427,7 +430,7 @@ impl TicketData {
                     discount_percentage: discount
                         .discount_percentage()
                         .map(|value| value.to_string()),
-                    weight_kg: discount.weight_kg(),
+                    weight_kg: discount.weight_kg().to_string(),
                 })
                 .collect(),
             third_party: ticket.third_party(),
@@ -515,7 +518,7 @@ pub struct TicketListQuery {
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = RegisterTicketBody,
-        description = "A finished ticket, as the scale automation sends it. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. Decimals (`measured_value`, `discount_percentage`) may be numbers or strings"
+        description = "A finished ticket, as the scale automation sends it. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it"
     ),
     responses(
         (status = 201, description = "The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`)", body = TicketBody),
@@ -525,7 +528,7 @@ pub struct TicketListQuery {
         (status = 403, description = "Missing `ticket:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such scale in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The scale already sent this `external_id` with other data, or the ticket was removed (`ticket_conflict`); or a write at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -682,7 +685,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The ticket's id")),
     request_body(
         content = UpdateTicketBody,
-        description = "A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. Any other field answers 400"
+        description = "A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. Any other field answers 400"
     ),
     responses(
         (status = 200, description = "The corrected ticket, with the new correction. After a change to a field that moves the stock, a ticket marked `third_party` is `skipped`; a `skipped` or `awaiting_links` one goes through the stock check again (it may become `requested`); a `rejected` or `reverted` one keeps its status", body = TicketBody),
@@ -691,7 +694,8 @@ pub async fn get(
         (status = 403, description = "Missing `ticket:update`, or not a user: an integration key never corrects a ticket (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`); nothing changes (`ticket_unchanged`); a field that moves the stock on a ticket in the stock (`ticket_in_stock`)", body = ErrorBody),
+        (status = 422, description = "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`)", body = ErrorBody),
+
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

@@ -20110,7 +20110,7 @@
           }
         ],
         "requestBody": {
-          "description": "A finished ticket, as the scale automation sends it. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. Decimals (`measured_value`, `discount_percentage`) may be numbers or strings",
+          "description": "A finished ticket, as the scale automation sends it. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it",
           "content": {
             "application/json": {
               "schema": {
@@ -20192,7 +20192,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`)",
+            "description": "Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20455,7 +20455,7 @@
           }
         ],
         "requestBody": {
-          "description": "A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. Any other field answers 400",
+          "description": "A correction: `reason` (3 to 500 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. Any other field answers 400",
           "content": {
             "application/json": {
               "schema": {
@@ -20527,7 +20527,7 @@
             }
           },
           "422": {
-            "description": "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`); nothing changes (`ticket_unchanged`); a field that moves the stock on a ticket in the stock (`ticket_in_stock`)",
+            "description": "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -25008,9 +25008,8 @@
             "example": "18.0"
           },
           "weight_kg": {
-            "type": "integer",
-            "format": "int32",
-            "example": 540
+            "type": "string",
+            "example": "540.5"
           }
         },
         "additionalProperties": false
@@ -25587,9 +25586,8 @@
             "example": "Umidade"
           },
           "weight_kg": {
-            "type": "integer",
-            "format": "int32",
-            "example": 540
+            "type": "string",
+            "example": "540.5"
           }
         }
       },
@@ -30702,6 +30700,7 @@
           "net_weight_kg",
           "discount_weight_kg",
           "final_weight_kg",
+          "stock_weight_kg",
           "first_weighing_at",
           "second_weighing_at",
           "tractor_plate",
@@ -30753,9 +30752,8 @@
             "$ref": "#/components/schemas/DirectionData"
           },
           "discount_weight_kg": {
-            "type": "integer",
-            "format": "int32",
-            "example": 540
+            "type": "string",
+            "example": "540.5"
           },
           "discounts": {
             "type": "array",
@@ -30768,9 +30766,8 @@
             "example": "9001"
           },
           "final_weight_kg": {
-            "type": "integer",
-            "format": "int32",
-            "example": 17460
+            "type": "string",
+            "example": "17459.5"
           },
           "first_weighing_at": {
             "type": "string",
@@ -30870,6 +30867,13 @@
           "stock_status": {
             "$ref": "#/components/schemas/StockStatusData"
           },
+          "stock_weight_kg": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "17459.5"
+          },
           "tare_weight_kg": {
             "type": "integer",
             "format": "int32",
@@ -30937,9 +30941,8 @@
             "example": "Umidade"
           },
           "weight_kg": {
-            "type": "integer",
-            "format": "int32",
-            "example": 540
+            "type": "string",
+            "example": "540.5"
           }
         }
       },

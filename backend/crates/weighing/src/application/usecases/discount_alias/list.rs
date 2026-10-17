@@ -75,6 +75,8 @@ impl ListDiscountAliasesUseCase {
 
 #[cfg(test)]
 mod tests {
+    use rust_decimal::Decimal;
+
     use super::*;
     use crate::application::usecases::fixtures::{World, member, owner};
     use crate::application::usecases::ticket::register::ImportedDiscountRequest;
@@ -92,7 +94,7 @@ mod tests {
             name: "Grãos ardidos".to_string(),
             measured_value: None,
             discount_percentage: None,
-            weight_kg: 100,
+            weight_kg: Decimal::from(100),
         });
         world.import_request(request).await;
 
@@ -139,7 +141,7 @@ mod tests {
             name: String::new(),
             measured_value: None,
             discount_percentage: None,
-            weight_kg: 100,
+            weight_kg: Decimal::from(100),
         });
         world.import_request(request).await;
 
@@ -168,7 +170,7 @@ mod tests {
             name: "Ardidos 1".to_string(),
             measured_value: None,
             discount_percentage: None,
-            weight_kg: 100,
+            weight_kg: Decimal::from(100),
         });
         world.import_request(request).await;
         let search = |text: &str, scale_id: Option<Uuid>| ListDiscountAliasesRequest {
@@ -233,7 +235,7 @@ mod tests {
                 name: format!("Desconto {code}"),
                 measured_value: None,
                 discount_percentage: None,
-                weight_kg: 10,
+                weight_kg: Decimal::from(10),
             })
             .collect();
         world.import_request(request).await;
