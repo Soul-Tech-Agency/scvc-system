@@ -37,7 +37,9 @@ impl EventSubscriber for UserRegisteredSubscriber {
             .decode()
             .map_err(|_| "could not decode the UserRegistered payload")?;
         let destination = match payload.confirmation_channel {
-            Channel::Email => payload.email,
+            Channel::Email => payload
+                .email
+                .ok_or("the UserRegistered payload has no e-mail for the e-mail channel")?,
             Channel::WhatsApp => payload.phone,
         };
 
@@ -95,7 +97,7 @@ mod tests {
             &Caller::system(Some(Uuid::now_v7())),
             &UserRegistered {
                 user_id: Uuid::now_v7(),
-                email: "ana@example.com".to_string(),
+                email: Some("ana@example.com".to_string()),
                 phone: "+5514999999999".to_string(),
                 confirmation_channel: channel,
             },
@@ -131,6 +133,29 @@ mod tests {
             event_id: envelope.id,
             subscriber: "auth.UserRegistered",
         }));
+    }
+
+    #[tokio::test]
+    async fn an_email_confirmation_without_an_email_is_an_error_to_retry() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let mut envelope = registered(Channel::Email);
+        envelope.payload["email"] = serde_json::Value::Null;
+
+        assert!(subscriber(&repository).handle(&envelope).await.is_err());
+        assert!(repository.all().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_whatsapp_confirmation_without_an_email_sends_the_code_to_the_phone() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let mut envelope = registered(Channel::WhatsApp);
+        envelope.payload["email"] = serde_json::Value::Null;
+
+        subscriber(&repository).handle(&envelope).await.unwrap();
+
+        let event: LoginCodeRequested = repository.events()[0].decode().unwrap();
+        assert_eq!(event.channel, Channel::WhatsApp);
+        assert_eq!(event.destination, "+5514999999999");
     }
 
     #[tokio::test]

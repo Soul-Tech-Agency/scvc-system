@@ -42,10 +42,21 @@ pub struct WithholdingTaxPaymentChanged {
     pub changed_by: Option<Uuid>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PurchaseRequestExpenseChanged {
+    pub company_id: Uuid,
+    pub purchase_request_id: Uuid,
+    pub origin: String,
+    pub origin_id: Uuid,
+    pub amount: i64,
+    pub recorded: bool,
+}
+
 impl_event!(
     PurchaseRegistered,
     InputPurchaseRegistered,
-    WithholdingTaxPaymentChanged
+    WithholdingTaxPaymentChanged,
+    PurchaseRequestExpenseChanged
 );
 
 #[cfg(test)]
@@ -85,6 +96,22 @@ mod tests {
             previous_due_day: 20,
             due_day: 31,
             changed_by: Some(Uuid::now_v7()),
+        });
+        assert_round_trip(PurchaseRequestExpenseChanged {
+            company_id: Uuid::now_v7(),
+            purchase_request_id: Uuid::now_v7(),
+            origin: "input_purchase".to_string(),
+            origin_id: Uuid::now_v7(),
+            amount: 41_000,
+            recorded: true,
+        });
+        assert_round_trip(PurchaseRequestExpenseChanged {
+            company_id: Uuid::now_v7(),
+            purchase_request_id: Uuid::now_v7(),
+            origin: "title".to_string(),
+            origin_id: Uuid::now_v7(),
+            amount: i64::MAX,
+            recorded: false,
         });
     }
 }

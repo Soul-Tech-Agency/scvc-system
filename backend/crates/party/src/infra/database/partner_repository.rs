@@ -630,6 +630,75 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn stores_an_employee_and_a_supplier_alone_or_with_another_type_and_lists_them_by_type(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool);
+        let mut employee = partner(company.id(), "Funcionário José", "52998224725");
+        employee.change_types(vec![PartnerType::Employee]).unwrap();
+        let mut supplier = partner(company.id(), "Loja B", "11144477735");
+        supplier.change_types(vec![PartnerType::Supplier]).unwrap();
+        let mut both = partner(company.id(), "Produtor e Fornecedor", "12345678909");
+        both.change_types(vec![
+            PartnerType::Producer,
+            PartnerType::Employee,
+            PartnerType::Supplier,
+        ])
+        .unwrap();
+        for partner in [&employee, &supplier, &both] {
+            repository
+                .register(partner, &action(partner.id()))
+                .await
+                .unwrap();
+        }
+
+        for (stored, types) in [
+            (&employee, vec![PartnerType::Employee]),
+            (&supplier, vec![PartnerType::Supplier]),
+            (
+                &both,
+                vec![
+                    PartnerType::Producer,
+                    PartnerType::Employee,
+                    PartnerType::Supplier,
+                ],
+            ),
+        ] {
+            assert_eq!(
+                repository
+                    .find_by_id(company.id(), stored.id())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .types(),
+                types.as_slice()
+            );
+        }
+        for (partner_type, expected) in [
+            (
+                PartnerType::Employee,
+                ["Produtor e Fornecedor", "Funcionário José"],
+            ),
+            (PartnerType::Supplier, ["Produtor e Fornecedor", "Loja B"]),
+        ] {
+            assert_eq!(
+                names(
+                    &repository,
+                    company.id(),
+                    PartnerFilter {
+                        partner_type: Some(partner_type),
+                        search: None
+                    }
+                )
+                .await,
+                expected
+            );
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_document_is_unique_among_the_companys_active_partners(pool: PgPool) {
         migrate(&pool).await;
         let company = company(&pool).await;

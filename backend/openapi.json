@@ -27710,7 +27710,9 @@
           "carrier",
           "grain_merchant",
           "driver",
-          "broker"
+          "broker",
+          "employee",
+          "supplier"
         ]
       },
       "PaymentAccountBody": {

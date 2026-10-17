@@ -7,7 +7,8 @@ use crate::value_objects::Channel;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UserRegistered {
     pub user_id: Uuid,
-    pub email: String,
+    #[serde(default)]
+    pub email: Option<String>,
     pub phone: String,
     pub confirmation_channel: Channel,
 }
@@ -117,7 +118,8 @@ impl_event!(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::events::assert_round_trip;
+    use crate::actor::Caller;
+    use crate::events::{EventEnvelope, assert_round_trip};
 
     #[test]
     fn every_party_event_round_trips_through_an_envelope() {
@@ -125,8 +127,14 @@ mod tests {
 
         assert_round_trip(UserRegistered {
             user_id: id(),
-            email: "maria@example.com".to_string(),
+            email: Some("maria@example.com".to_string()),
             phone: "+5514999999999".to_string(),
+            confirmation_channel: Channel::WhatsApp,
+        });
+        assert_round_trip(UserRegistered {
+            user_id: id(),
+            email: None,
+            phone: "+5514988888888".to_string(),
             confirmation_channel: Channel::WhatsApp,
         });
         assert_round_trip(UserRemoved { user_id: id() });
@@ -201,6 +209,88 @@ mod tests {
         let event: PartnerPaymentAccountChanged = serde_json::from_value(payload).unwrap();
 
         assert_eq!(event.changed_by, None);
+    }
+
+    #[test]
+    fn a_user_registered_stored_with_the_email_as_a_string_still_decodes() {
+        let user_id = Uuid::now_v7();
+        let stored = serde_json::json!({
+            "id": "0192f1a0-0000-7000-8000-000000000001",
+            "event_type": "UserRegistered",
+            "occurred_at": "2026-10-14T19:00:00Z",
+            "request_id": null,
+            "actor": { "kind": "anonymous" },
+            "sensitive": false,
+            "payload": {
+                "user_id": user_id,
+                "email": "maria@example.com",
+                "phone": "+5514999999999",
+                "confirmation_channel": "email",
+            },
+        });
+
+        let envelope: EventEnvelope = serde_json::from_value(stored).unwrap();
+        let event = envelope.decode::<UserRegistered>().unwrap();
+
+        assert_eq!(
+            event,
+            UserRegistered {
+                user_id,
+                email: Some("maria@example.com".to_string()),
+                phone: "+5514999999999".to_string(),
+                confirmation_channel: Channel::Email,
+            }
+        );
+    }
+
+    #[test]
+    fn a_user_registered_without_an_email_decodes_as_none() {
+        let user_id = Uuid::now_v7();
+
+        for payload in [
+            serde_json::json!({
+                "user_id": user_id,
+                "email": null,
+                "phone": "+5514999999999",
+                "confirmation_channel": "whatsapp",
+            }),
+            serde_json::json!({
+                "user_id": user_id,
+                "phone": "+5514999999999",
+                "confirmation_channel": "whatsapp",
+            }),
+        ] {
+            let event: UserRegistered = serde_json::from_value(payload).unwrap();
+
+            assert_eq!(event.email, None);
+            assert_eq!(event.confirmation_channel, Channel::WhatsApp);
+        }
+    }
+
+    #[test]
+    fn a_user_registered_keeps_the_email_key_in_its_payload() {
+        let with = EventEnvelope::new(
+            &Caller::system(None),
+            &UserRegistered {
+                user_id: Uuid::now_v7(),
+                email: Some("maria@example.com".to_string()),
+                phone: "+5514999999999".to_string(),
+                confirmation_channel: Channel::Email,
+            },
+        );
+        let without = EventEnvelope::new(
+            &Caller::system(None),
+            &UserRegistered {
+                user_id: Uuid::now_v7(),
+                email: None,
+                phone: "+5514999999999".to_string(),
+                confirmation_channel: Channel::WhatsApp,
+            },
+        );
+
+        assert_eq!(with.payload["email"], "maria@example.com");
+        assert!(without.payload["email"].is_null());
+        assert!(without.payload.as_object().unwrap().contains_key("email"));
     }
 
     #[test]

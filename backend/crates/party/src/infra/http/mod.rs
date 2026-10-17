@@ -4052,6 +4052,45 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn an_employee_and_a_supplier_are_registered_and_listed_by_type(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let who = || As::Owner(owner.id(), company.id());
+        send(
+            &pool,
+            who(),
+            Method::POST,
+            "/partners",
+            Some(partner_request("123.456.789-09")),
+        )
+        .await;
+
+        for (partner_type, document) in [
+            ("employee", "111.444.777-35"),
+            ("supplier", "529.982.247-25"),
+        ] {
+            let mut request = partner_request(document);
+            request["types"] = json!([partner_type]);
+            let (created, partner) =
+                send(&pool, who(), Method::POST, "/partners", Some(request)).await;
+            let (listed, partners) = send(
+                &pool,
+                who(),
+                Method::GET,
+                &format!("/partners?type={partner_type}"),
+                None,
+            )
+            .await;
+
+            assert_eq!(created, StatusCode::CREATED, "{partner_type}: {partner}");
+            assert_eq!(partner["data"]["types"], json!([partner_type]));
+            assert_eq!(listed, StatusCode::OK, "{partner_type}: {partners}");
+            assert_eq!(partners["meta"]["total"], 1, "{partner_type}: {partners}");
+            assert_eq!(partners["data"][0]["id"], partner["data"]["id"]);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn another_methods_object_and_a_page_size_out_of_bounds_are_422(pool: PgPool) {
         migrate(&pool).await;
         let (owner, _, company) = seed(&pool).await;

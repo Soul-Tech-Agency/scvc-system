@@ -290,11 +290,13 @@ mod tests {
                 PartnerType::GrainMerchant,
                 PartnerType::Driver,
                 PartnerType::Broker,
+                PartnerType::Employee,
+                PartnerType::Supplier,
             ],
         )
         .unwrap();
 
-        assert_eq!(partner.types().len(), 6);
+        assert_eq!(partner.types().len(), 8);
     }
 
     #[test]

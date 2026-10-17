@@ -1870,6 +1870,60 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_import_rejects_an_employee_or_a_supplier_like_an_unknown_role(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+
+        for role in ["employee", "supplier"] {
+            let mut ticket = api.ticket();
+            ticket["participants"][0]["partner_type"] = json!(role);
+
+            let (status, body) = api.send(&scale["id"], ticket).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{role}: {body}");
+            assert_eq!(body["error"]["code"], "invalid", "{role}: {body}");
+            assert_eq!(body["error"]["field"], "partner_type", "{role}: {body}");
+            assert_eq!(
+                body["error"]["message"], "Tipo de parceiro inválido.",
+                "{role}: {body}"
+            );
+        }
+
+        let stored: (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM weighing.tickets),
+                    (SELECT count(*) FROM weighing.participant_aliases),
+                    (SELECT count(*) FROM weighing.ticket_participants)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, (0, 0, 0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_participant_codes_filter_accepts_an_employee_or_a_supplier_and_finds_nothing(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        api.send(&scale["id"], api.ticket()).await;
+
+        for role in ["employee", "supplier"] {
+            let (status, body) = api
+                .owner(
+                    Method::GET,
+                    &format!("/participant-aliases?partner_type={role}"),
+                    None,
+                )
+                .await;
+
+            assert_eq!(status, StatusCode::OK, "{role}: {body}");
+            assert_eq!(body["data"], json!([]), "{role}: {body}");
+            assert_eq!(body["meta"]["total"], 0, "{role}: {body}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn decimals_come_back_as_strings_without_trailing_zeros(pool: PgPool) {
         let api = api(&pool).await;
         let scale = api.scale().await;

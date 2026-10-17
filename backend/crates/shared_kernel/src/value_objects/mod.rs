@@ -143,7 +143,9 @@ mod tests {
                 "carrier",
                 "grain_merchant",
                 "driver",
-                "broker"
+                "broker",
+                "employee",
+                "supplier"
             ]
         );
     }
@@ -225,7 +227,68 @@ mod tests {
             assert_eq!(variant.as_str(), text);
             assert_eq!(text.parse::<PartnerType>().unwrap(), variant);
         }
-        assert_eq!(PartnerType::ALL.len(), before.len() + 1);
+        assert_eq!(PartnerType::ALL.len(), before.len() + 3);
+    }
+
+    #[test]
+    fn an_employee_and_a_supplier_are_stored_serialized_and_displayed_as_their_texts() {
+        for (variant, text) in [
+            (PartnerType::Employee, "employee"),
+            (PartnerType::Supplier, "supplier"),
+        ] {
+            assert_eq!(variant.as_str(), text);
+            assert_eq!(variant.to_string(), text);
+            assert_eq!(text.parse::<PartnerType>().unwrap(), variant);
+            assert_eq!(
+                serde_json::to_value(variant).unwrap(),
+                serde_json::json!(text)
+            );
+            assert_eq!(
+                serde_json::from_value::<PartnerType>(serde_json::json!(text)).unwrap(),
+                variant
+            );
+        }
+    }
+
+    #[test]
+    fn an_employee_and_a_supplier_are_not_accepted_under_their_pt_br_terms_or_another_case() {
+        for text in [
+            "funcionário",
+            "funcionario",
+            "Funcionário",
+            "Employee",
+            "EMPLOYEE",
+            "employee ",
+            "fornecedor",
+            "Fornecedor",
+            "Supplier",
+            "SUPPLIER",
+            " supplier",
+        ] {
+            assert!(text.parse::<PartnerType>().is_err(), "{text}");
+            assert!(
+                serde_json::from_value::<PartnerType>(serde_json::json!(text)).is_err(),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_types_that_were_stored_before_the_employee_and_the_supplier_keep_their_texts() {
+        let before = [
+            (PartnerType::Customer, "customer"),
+            (PartnerType::Producer, "producer"),
+            (PartnerType::Carrier, "carrier"),
+            (PartnerType::GrainMerchant, "grain_merchant"),
+            (PartnerType::Driver, "driver"),
+            (PartnerType::Broker, "broker"),
+        ];
+
+        for (variant, text) in before {
+            assert_eq!(variant.as_str(), text);
+            assert_eq!(text.parse::<PartnerType>().unwrap(), variant);
+        }
+        assert_eq!(PartnerType::ALL.len(), before.len() + 2);
     }
 
     #[test]

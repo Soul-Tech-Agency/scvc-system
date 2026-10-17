@@ -25,13 +25,15 @@ mod finance;
 mod fiscal;
 mod inventory;
 mod party;
+mod procurement;
 mod weighing;
 
 pub use audit::{ActionPerformed, RequestHandled};
 pub use auth::{CompanyPurgeConfirmed, ContactChangeConfirmed, LoginCodeRequested, UserConfirmed};
 pub use data_export::CompanyExportReady;
 pub use finance::{
-    InputPurchaseItem, InputPurchaseRegistered, PurchaseRegistered, WithholdingTaxPaymentChanged,
+    InputPurchaseItem, InputPurchaseRegistered, PurchaseRegistered, PurchaseRequestExpenseChanged,
+    WithholdingTaxPaymentChanged,
 };
 pub use fiscal::CertificateExpiryDetected;
 pub use inventory::{
@@ -43,6 +45,7 @@ pub use party::{
     CompanyPurged, CompanyRemoved, ContactChangeRequested, MemberAdded,
     PartnerPaymentAccountChanged, PartnerPurged, UserPurged, UserRegistered, UserRemoved,
 };
+pub use procurement::{PurchaseApprovalDecided, PurchaseApprovalRequested};
 pub use weighing::{
     TicketStockRequested, TicketStockReversalRequested, TicketsAwaitingStockDetected,
 };
@@ -285,7 +288,7 @@ mod tests {
         assert_event(
             &UserRegistered {
                 user_id: id(),
-                email: text(),
+                email: Some(text()),
                 phone: text(),
                 confirmation_channel: Channel::Email,
             },
@@ -700,6 +703,88 @@ mod tests {
                 "previous_due_day",
                 "due_day",
                 "changed_by",
+            ],
+        );
+        assert_event(
+            &PurchaseRequestExpenseChanged {
+                company_id: id(),
+                purchase_request_id: id(),
+                origin: "input_purchase".to_string(),
+                origin_id: id(),
+                amount: 1,
+                recorded: true,
+            },
+            "PurchaseRequestExpenseChanged",
+            false,
+            &[
+                "company_id",
+                "purchase_request_id",
+                "origin",
+                "origin_id",
+                "amount",
+                "recorded",
+            ],
+        );
+        assert_event(
+            &PurchaseApprovalRequested {
+                company_id: id(),
+                company_name: text(),
+                purchase_request_id: id(),
+                number: "012/2026".to_string(),
+                item: text(),
+                store_name: text(),
+                amount: 1,
+                quote_count: 0,
+                lowest: None,
+                reason: None,
+                chosen_by: None,
+                recipient_ids: vec![id()],
+            },
+            "PurchaseApprovalRequested",
+            false,
+            &[
+                "company_id",
+                "company_name",
+                "purchase_request_id",
+                "number",
+                "item",
+                "store_name",
+                "amount",
+                "quote_count",
+                "lowest",
+                "reason",
+                "chosen_by",
+                "recipient_ids",
+            ],
+        );
+        assert_event(
+            &PurchaseApprovalDecided {
+                company_id: id(),
+                company_name: text(),
+                purchase_request_id: id(),
+                number: "012/2026".to_string(),
+                item: text(),
+                store_name: text(),
+                amount: 1,
+                decision: "approved".to_string(),
+                note: None,
+                decided_by: id(),
+                recipient_id: id(),
+            },
+            "PurchaseApprovalDecided",
+            false,
+            &[
+                "company_id",
+                "company_name",
+                "purchase_request_id",
+                "number",
+                "item",
+                "store_name",
+                "amount",
+                "decision",
+                "note",
+                "decided_by",
+                "recipient_id",
             ],
         );
         assert_event(
