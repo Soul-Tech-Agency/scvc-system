@@ -354,4 +354,90 @@ mod tests {
         );
         assert_eq!(CommissionRate::PerSack(10).as_decimal(), None);
     }
+
+    #[test]
+    fn the_smallest_and_the_largest_percentage_are_valid() {
+        assert_eq!(
+            CommissionRate::parse("percentage", Some(RateValue::Text("0.01"))).unwrap(),
+            CommissionRate::Percentage(1)
+        );
+        assert_eq!(
+            CommissionRate::parse("percentage", Some(RateValue::Text("100.00"))).unwrap(),
+            CommissionRate::Percentage(10_000)
+        );
+        assert_eq!(
+            field_of(CommissionRate::parse(
+                "percentage",
+                Some(RateValue::Text("0.00"))
+            )),
+            "rate"
+        );
+        assert_eq!(
+            field_of(CommissionRate::new(CommissionRateKind::Percentage, 10_001)),
+            "rate"
+        );
+        assert_eq!(
+            field_of(CommissionRate::new(
+                CommissionRateKind::Percentage,
+                i64::MAX
+            )),
+            "rate"
+        );
+    }
+
+    #[test]
+    fn a_percentage_is_answered_with_two_places_at_both_ends() {
+        assert_eq!(
+            CommissionRate::Percentage(1).as_decimal().as_deref(),
+            Some("0.01")
+        );
+        assert_eq!(
+            CommissionRate::Percentage(10_000).as_decimal().as_deref(),
+            Some("100.00")
+        );
+        assert_eq!(
+            CommissionRate::Percentage(1_050).as_decimal().as_deref(),
+            Some("10.50")
+        );
+    }
+
+    #[test]
+    fn a_half_cent_per_sack_rounds_up() {
+        assert_eq!(
+            CommissionRate::PerSack(1)
+                .delivery_value(30_000, None)
+                .unwrap(),
+            Some(1)
+        );
+        assert_eq!(
+            CommissionRate::PerSack(1)
+                .delivery_value(29_999, None)
+                .unwrap(),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn a_fixed_amount_over_a_contract_without_quantity_has_no_figure() {
+        assert_eq!(CommissionRate::Fixed(50_000).per_sack(None, 0), None);
+        assert_eq!(CommissionRate::Fixed(50_000).share(1_000, None, 0), None);
+    }
+
+    #[test]
+    fn a_percentage_without_a_price_has_no_figure_per_sack_nor_share() {
+        assert_eq!(
+            CommissionRate::Percentage(50).per_sack(None, 30_000_000),
+            None
+        );
+        assert_eq!(
+            CommissionRate::Percentage(50).share(30_000_000, None, 30_000_000),
+            None
+        );
+    }
+
+    #[test]
+    fn the_share_of_a_link_rounds_half_up_to_the_cent() {
+        assert_eq!(CommissionRate::Fixed(1).share(1, None, 2), Some(1));
+        assert_eq!(CommissionRate::Fixed(1).share(1, None, 3), Some(0));
+    }
 }

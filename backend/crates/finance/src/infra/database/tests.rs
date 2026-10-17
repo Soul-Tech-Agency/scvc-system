@@ -4268,6 +4268,7 @@ mod contract_numbers {
 
 mod brokerages {
     use chrono::{DateTime, Utc};
+    use shared_kernel::DomainError;
 
     use super::*;
     use crate::application::repositories::traits::commission_repository::{
@@ -4687,5 +4688,128 @@ mod brokerages {
             commission_result,
             Err(RepositoryError::Conflict(_))
         ));
+    }
+
+    async fn fixed_contract(pg: &Pg) -> Contract {
+        RegisterContractUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(
+                &pg.owner(),
+                RegisterContractRequest {
+                    kind: "sale".to_string(),
+                    number: None,
+                    partner_id: pg.kit.buyer,
+                    product_id: pg.kit.soybean.id,
+                    harvest_id: Some(pg.kit.harvest.id),
+                    quantity: sacks(500),
+                    pricing: "fixed".to_string(),
+                    price_per_sack: Some(6_500),
+                    premium: None,
+                    payment_modality: "on_delivery".to_string(),
+                    payment_term_days: None,
+                    payment_due_on: None,
+                    delivery_from: date("2026-01-01"),
+                    delivery_until: date("2026-06-30"),
+                    notes: None,
+                    brokerage: Some(BrokerageInput {
+                        broker_id: Some(pg.kit.broker),
+                        rate: fixed(50_000),
+                        due_on: Some(Some(date("2026-06-30"))),
+                    }),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+            .contract
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn after_a_payment_a_new_broker_ends_the_brokerage_and_starts_another(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let contract = fixed_contract(&pg).await;
+        let first = pg
+            .repositories
+            .brokerages
+            .current_of(pg.company_id(), &[contract.id()])
+            .await
+            .unwrap()
+            .remove(0);
+        let payable_before = payable(&pg, first.id()).await.unwrap();
+        sqlx::query("UPDATE finance.installments SET settled = 30000 WHERE title_id = $1")
+            .bind(payable_before.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let other = Uuid::now_v7();
+        pg.kit
+            .partners
+            .set(pg.company_id(), other, "Outro Corretor");
+        let below = UpdateContractUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(
+                &pg.owner(),
+                UpdateContractRequest {
+                    id: contract.id(),
+                    number: None,
+                    notes: None,
+                    delivery_from: None,
+                    delivery_until: None,
+                    payment_term_days: None,
+                    payment_due_on: None,
+                    quantity: None,
+                    pricing: None,
+                    price_per_sack: None,
+                    premium: None,
+                    payment_modality: None,
+                    harvest_id: None,
+                    brokerage: Some(BrokeragePatch::Set(BrokerageInput {
+                        rate: fixed(20_000),
+                        ..BrokerageInput::default()
+                    })),
+                },
+            )
+            .await;
+
+        change(
+            &pg,
+            contract.id(),
+            BrokeragePatch::Set(BrokerageInput {
+                broker_id: Some(other),
+                rate: fixed(20_000),
+                ..BrokerageInput::default()
+            }),
+        )
+        .await;
+
+        assert!(matches!(
+            below,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "commission_below_paid",
+                ..
+            }))
+        ));
+        let brokerages = pg
+            .repositories
+            .brokerages
+            .of_contract(pg.company_id(), contract.id())
+            .await
+            .unwrap();
+        assert_eq!(brokerages.len(), 2);
+        assert_eq!(brokerages[0].id(), first.id());
+        assert!(brokerages[0].ended_at().is_some());
+        assert_eq!(brokerages[0].broker_id(), pg.kit.broker);
+        assert!(brokerages[1].is_current());
+        assert_eq!(brokerages[1].broker_id(), other);
+        let old = payable(&pg, first.id()).await.unwrap();
+        assert_eq!((old.amount(), old.settled()), (50_000, 30_000));
+        assert_eq!(old.partner_id(), pg.kit.broker);
+        let new = payable(&pg, brokerages[1].id()).await.unwrap();
+        assert_eq!((new.amount(), new.settled()), (20_000, 0));
+        assert_eq!(new.partner_id(), other);
+        let commissions: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM finance.commissions WHERE status = 'earned'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(commissions, 2);
     }
 }

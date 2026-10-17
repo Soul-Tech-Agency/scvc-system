@@ -547,6 +547,25 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn a_payable_already_paid_grows_with_the_next_delivery() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit, Pricing::Fixed(13_000));
+            let brokerage =
+                kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+            let first = sale_of_grams(&kit, 30_000_000, "2026-03-10T15:00:00Z");
+            let second = sale_of_grams(&kit, 27_450_000, "2026-03-12T15:00:00Z");
+            allocate(&kit, &first, &contract).await;
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 5_000);
+
+            allocate(&kit, &second, &contract).await;
+
+            let payable = kit.broker_payable(brokerage.id()).unwrap();
+            assert_eq!(payable.amount(), 9_575);
+            assert_eq!(payable.settled(), 5_000);
+            assert_eq!(payable.installments().len(), 1);
+        }
+
+        #[tokio::test]
         async fn a_broker_who_waits_for_the_harvest_earns_with_no_payable() {
             let kit = Kit::new();
             let contract = sale_contract(&kit, Pricing::Fixed(13_000));
@@ -609,6 +628,51 @@ mod tests {
             let commission = &kit.commissions()[0];
             assert_eq!(commission.status(), CommissionStatus::Pending);
             assert_eq!(commission.value(), None);
+        }
+
+        #[tokio::test]
+        async fn a_percentage_is_valued_at_once_when_fixations_already_price_all_of_the_sale() {
+            let kit = Kit::new();
+            let contract = sale_contract(&kit, Pricing::ToBeFixed);
+            let brokerage = kit.brokerage(
+                &contract,
+                CommissionRate::Percentage(50),
+                Some("2026-06-30"),
+            );
+            kit.fixation(&contract, 600, 6_500, "2026-03-05");
+            let sale = sale_of_grams(&kit, 30_000_000, "2026-03-10T15:00:00Z");
+
+            allocate(&kit, &sale, &contract).await;
+
+            let commission = &kit.commissions()[0];
+            assert_eq!(commission.status(), CommissionStatus::Earned);
+            assert_eq!(commission.value(), Some(16_250));
+            assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 16_250);
+        }
+
+        #[tokio::test]
+        async fn a_pending_sale_moved_to_another_brokered_contract_earns_there_and_leaves_the_old_one()
+         {
+            let kit = Kit::new();
+            let first = sale_contract(&kit, Pricing::ToBeFixed);
+            let second = sale_contract(&kit, Pricing::ToBeFixed);
+            let old = kit.brokerage(&first, CommissionRate::PerSack(10), Some("2026-06-30"));
+            let new = kit.brokerage(&second, CommissionRate::PerSack(20), Some("2026-07-31"));
+            let sale = sale_of_grams(&kit, 30_000_000, "2026-03-10T15:00:00Z");
+            allocate(&kit, &sale, &first).await;
+            assert_eq!(kit.broker_payable(old.id()).unwrap().amount(), 5_000);
+
+            allocate(&kit, &sale, &second).await;
+
+            let commissions = kit.commissions();
+            assert_eq!(commissions.len(), 2);
+            assert_eq!(commissions[0].brokerage_id(), old.id());
+            assert_eq!(commissions[0].status(), CommissionStatus::Canceled);
+            assert_eq!(commissions[1].brokerage_id(), new.id());
+            assert_eq!(commissions[1].status(), CommissionStatus::Earned);
+            assert_eq!(commissions[1].value(), Some(10_000));
+            assert!(kit.broker_payable(old.id()).is_none());
+            assert_eq!(kit.broker_payable(new.id()).unwrap().amount(), 10_000);
         }
 
         #[tokio::test]

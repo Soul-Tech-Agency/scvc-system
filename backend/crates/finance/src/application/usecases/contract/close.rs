@@ -155,4 +155,45 @@ mod tests {
         assert_typed_text_is_personal(action, &["Entrega na balsa"]);
         assert_eq!(action.subject_ids, [kit.producer]);
     }
+
+    #[tokio::test]
+    async fn closing_a_brokered_contract_keeps_its_brokerage_and_names_the_broker() {
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let brokerage = kit.brokerage(&contract, CommissionRate::Fixed(50_000), None);
+        let usecase = CloseContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let without = usecase
+            .handle(
+                &kit.member(&["contract:update"]),
+                CloseContractRequest { id: contract.id() },
+            )
+            .await
+            .unwrap();
+        let with = usecase
+            .handle(
+                &kit.member(&["contract:update", "commission:read"]),
+                CloseContractRequest { id: contract.id() },
+            )
+            .await
+            .unwrap();
+
+        assert!(without.data.contract.closed_at().is_some());
+        assert_eq!(without.data.brokerage.unwrap().id(), brokerage.id());
+        assert!(without.data.owed.is_none());
+        assert_eq!(with.data.owed.unwrap().commissions_total, 50_000);
+        assert!(kit.brokerages()[0].is_current());
+        let action = &kit.store.actions()[0];
+        assert!(action.subject_ids.contains(&kit.broker));
+        assert!(action.subject_ids.contains(&kit.buyer));
+    }
 }

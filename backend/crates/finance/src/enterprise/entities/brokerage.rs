@@ -184,4 +184,32 @@ mod tests {
             "Comissão de corretagem: contrato de compra de Milho"
         );
     }
+
+    #[test]
+    fn a_missing_product_is_called_grao_in_the_description() {
+        assert_eq!(
+            describe(ContractKind::Sale, None, Some("Soja 2025/26")),
+            "Comissão de corretagem: contrato de venda de grão (Soja 2025/26)"
+        );
+    }
+
+    #[test]
+    fn a_brokerage_started_after_nine_at_night_in_brasilia_starts_on_that_day() {
+        let record = |created_at: &str| BrokerageRecord {
+            id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            contract_id: Uuid::now_v7(),
+            broker_id: Uuid::now_v7(),
+            rate: CommissionRate::Fixed(50_000),
+            due_on: None,
+            ended_at: None,
+            created_at: created_at.parse().unwrap(),
+        };
+
+        let late = Brokerage::restore(record("2026-03-11T01:30:00Z"));
+        let early = Brokerage::restore(record("2026-03-11T04:00:00Z"));
+
+        assert_eq!(late.started_on(), "2026-03-10".parse().unwrap());
+        assert_eq!(early.started_on(), "2026-03-11".parse().unwrap());
+    }
 }

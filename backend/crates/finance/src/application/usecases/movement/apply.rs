@@ -1671,5 +1671,170 @@ mod tests {
             );
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 10_000);
         }
+
+        #[tokio::test]
+        async fn reversing_a_purchase_cancels_its_commission_and_takes_it_off_the_payable() {
+            use crate::application::usecases::purchase::ContractInput;
+            use crate::application::usecases::purchase::register::{
+                RegisterPurchaseRequest, RegisterPurchaseUseCase,
+            };
+
+            let kit = Kit::new();
+            let contract = kit.contract(
+                ContractKind::Purchase,
+                1_000,
+                Pricing::Fixed(6_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            let brokerage =
+                kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+            kit.stock.set(
+                kit.company_id,
+                kit.soybean.id,
+                Some(kit.producer),
+                Some(kit.harvest.id),
+                sacks(1_000),
+            );
+            let register = |day: &str| {
+                let day = day.to_string();
+                let kit = &kit;
+                let contract_id = contract.id();
+                async move {
+                    RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                        .handle(
+                            &kit.owner(),
+                            RegisterPurchaseRequest {
+                                producer_id: kit.producer,
+                                product_id: kit.soybean.id,
+                                harvest_id: Some(kit.harvest.id),
+                                quantity: sacks(500),
+                                purchased_on: date(&day),
+                                spot_price: None,
+                                contract: Some(ContractInput {
+                                    contract_id,
+                                    board_price_id: None,
+                                }),
+                                withholding_tax_ids: Some(Vec::new()),
+                                installments: None,
+                            },
+                        )
+                        .await
+                        .unwrap()
+                        .data
+                }
+            };
+            register("2026-03-10").await;
+            let second = register("2026-03-12").await;
+            assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 10_000);
+            let transfer = MovementRegistered {
+                purchase_id: Some(second.id()),
+                ..movement(
+                    &kit,
+                    MovementKind::Transfer,
+                    Some(TransferPurpose::Purchase),
+                    vec![
+                        change(&kit, Some(kit.producer), -sacks(500)),
+                        change(&kit, None, sacks(500)),
+                    ],
+                )
+            };
+
+            let outcome = apply(&kit, reversal_of(&transfer)).await.unwrap();
+
+            assert!(matches!(outcome, MovementOutcome::PurchaseUndone(_)));
+            assert_eq!(
+                statuses(&kit),
+                [CommissionStatus::Earned, CommissionStatus::Canceled]
+            );
+            assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 5_000);
+            let action = kit
+                .store
+                .actions()
+                .into_iter()
+                .rfind(|action| action.action == "finance.purchase.apply_movement")
+                .unwrap();
+            assert!(action.subject_ids.contains(&kit.broker));
+        }
+
+        #[tokio::test]
+        async fn the_reversal_of_a_sale_delivered_twice_takes_its_commission_off_the_payable_once()
+        {
+            let kit = Kit::new();
+            let (brokerage, exits) = brokered_sales(&kit).await;
+            let reversal = reversal_of(&exits[1]);
+            let entry = inbox(SUBSCRIBER);
+            let usecase = ApplyMovementUseCase::new(kit.repositories.clone(), kit.ports.clone());
+            let handle = |movement: MovementRegistered, inbox: InboxEntry| {
+                let usecase = &usecase;
+                let kit = &kit;
+                async move {
+                    usecase
+                        .handle(&kit.system(), ApplyMovementRequest { movement, inbox })
+                        .await
+                        .unwrap()
+                        .data
+                }
+            };
+
+            assert!(matches!(
+                handle(reversal.clone(), entry).await,
+                MovementOutcome::SaleUndone(_)
+            ));
+            assert_eq!(
+                handle(reversal.clone(), entry).await,
+                MovementOutcome::Duplicate
+            );
+            handle(reversal, inbox(SUBSCRIBER)).await;
+
+            assert_eq!(
+                statuses(&kit),
+                [CommissionStatus::Earned, CommissionStatus::Canceled]
+            );
+            assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 5_000);
+            assert_eq!(
+                kit.store
+                    .action_names()
+                    .iter()
+                    .filter(|name| name.as_str() == "finance.sale.apply_movement")
+                    .count(),
+                3
+            );
+        }
+
+        #[tokio::test]
+        async fn a_commission_is_canceled_while_the_payable_keeps_at_least_what_was_paid() {
+            let kit = Kit::new();
+            let (brokerage, exits) = brokered_sales(&kit).await;
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 5_000);
+
+            apply(&kit, reversal_of(&exits[1])).await.unwrap();
+
+            assert_eq!(
+                statuses(&kit),
+                [CommissionStatus::Earned, CommissionStatus::Canceled]
+            );
+            let payable = kit.broker_payable(brokerage.id()).unwrap();
+            assert_eq!(payable.amount(), 5_000);
+            assert_eq!(payable.settled(), 5_000);
+        }
+
+        #[tokio::test]
+        async fn a_commission_stays_reverted_when_one_cent_more_than_what_is_left_was_paid() {
+            let kit = Kit::new();
+            let (brokerage, exits) = brokered_sales(&kit).await;
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 5_001);
+
+            apply(&kit, reversal_of(&exits[1])).await.unwrap();
+
+            assert_eq!(
+                statuses(&kit),
+                [CommissionStatus::Earned, CommissionStatus::Reverted]
+            );
+            let payable = kit.broker_payable(brokerage.id()).unwrap();
+            assert_eq!(payable.amount(), 10_000);
+            assert_eq!(payable.settled(), 5_001);
+        }
     }
 }

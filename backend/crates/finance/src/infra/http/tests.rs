@@ -4119,3 +4119,74 @@ async fn a_contract_patch_changes_its_broker_rate_and_date_and_null_removes_him(
     assert!(removed["data"]["commission_per_sack"].is_null());
     assert_eq!(after["meta"]["total"], 0);
 }
+
+#[sqlx::test(migrations = false)]
+async fn commissions_are_only_read_and_their_errors_are_the_kernels(pool: PgPool) {
+    let api = api(&pool).await;
+    let unknown = format!("/commissions/{}", Uuid::now_v7());
+    let mut writes = Vec::new();
+    for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+        for uri in ["/commissions", unknown.as_str()] {
+            let (status, _) = api
+                .owner(method.clone(), uri, Some(json!({ "value": 1 })))
+                .await;
+            writes.push((method.to_string(), uri.to_string(), status));
+        }
+    }
+
+    let (missing, missing_code) = api.error(Method::GET, &unknown, None).await;
+    let (malformed, malformed_code) = api
+        .error(Method::GET, "/commissions/not-a-uuid", None)
+        .await;
+    let (page, page_code) = api
+        .error(Method::GET, "/commissions?per_page=101", None)
+        .await;
+    let (status, status_code) = api
+        .error(Method::GET, "/commissions?status=paid", None)
+        .await;
+    let (period, period_code) = api
+        .error(
+            Method::GET,
+            "/commissions?from=2026-04-01&to=2026-03-01",
+            None,
+        )
+        .await;
+    let (denied, _) = api
+        .call(Some(&["contract:read"]), Method::GET, "/commissions", None)
+        .await;
+    let empty = api.ok(Method::GET, "/commissions", None).await;
+
+    for (method, uri, status) in writes {
+        assert_eq!(
+            status,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "{method} {uri} must not exist"
+        );
+    }
+    assert_eq!(
+        (missing, missing_code.as_str()),
+        (StatusCode::NOT_FOUND, "not_found")
+    );
+    assert_eq!(
+        (malformed, malformed_code.as_str()),
+        (StatusCode::BAD_REQUEST, "bad_request")
+    );
+    assert_eq!(
+        (page, page_code.as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid")
+    );
+    assert_eq!(
+        (status, status_code.as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid")
+    );
+    assert_eq!(
+        (period, period_code.as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid")
+    );
+    assert_eq!(denied, StatusCode::FORBIDDEN);
+    assert_eq!(empty["data"], json!([]));
+    assert_eq!(
+        empty["meta"]["totals"],
+        json!({ "earned": 0, "without_due_date": 0, "open": 0, "settled": 0 })
+    );
+}

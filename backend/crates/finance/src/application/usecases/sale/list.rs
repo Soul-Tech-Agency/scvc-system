@@ -144,4 +144,55 @@ mod tests {
             Err(UseCaseError::Forbidden("sale:read"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_commissions_of_the_sales_show_only_to_a_caller_with_commission_read() {
+        use crate::enterprise::entities::commission::{Commission, Delivery};
+        use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::contract_kind::ContractKind;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+        use crate::enterprise::value_objects::pricing::Pricing;
+
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 500, "2026-03-10T15:00:00Z");
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let brokerage = kit.brokerage(&contract, CommissionRate::PerSack(10), None);
+        let commission = Commission::on_delivery(
+            &brokerage,
+            &Delivery {
+                origin: CommissionOrigin::Sale(sale.id()),
+                date: sale.sold_on(),
+                quantity: sale.quantity(),
+                gross: None,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        kit.store
+            .seed(|state| state.commissions.push(commission.clone()));
+        let usecase = ListSalesUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let without = usecase
+            .handle(&kit.member(&["sale:read"]), request())
+            .await
+            .unwrap();
+        let with = usecase
+            .handle(&kit.member(&["sale:read", "commission:read"]), request())
+            .await
+            .unwrap();
+
+        assert!(without.labels.commission_of(sale.id()).is_none());
+        assert_eq!(
+            with.labels.commission_of(sale.id()).map(Commission::id),
+            Some(commission.id())
+        );
+    }
 }

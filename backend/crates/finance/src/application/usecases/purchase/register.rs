@@ -1586,6 +1586,43 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn a_percentage_on_a_purchase_is_valued_at_once_on_its_gross_value() {
+            let kit = Kit::new();
+            let contract = purchase_contract(&kit);
+            let brokerage = kit.brokerage(
+                &contract,
+                CommissionRate::Percentage(50),
+                Some("2026-06-30"),
+            );
+            let tax = kit.withholding_tax("Funrural", 150, true);
+            with_stock(&kit, 1_000);
+
+            let purchase =
+                RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(
+                        &kit.owner(),
+                        RegisterPurchaseRequest {
+                            contract: Some(ContractInput {
+                                contract_id: contract.id(),
+                                board_price_id: None,
+                            }),
+                            withholding_tax_ids: Some(vec![tax.id()]),
+                            ..request(&kit, 500, "2026-03-10")
+                        },
+                    )
+                    .await
+                    .unwrap()
+                    .data;
+
+            assert_eq!(purchase.value(), Some(3_000_000));
+            assert_eq!(purchase.withheld_value(), Some(45_000));
+            let commission = &kit.commissions()[0];
+            assert_eq!(commission.status(), CommissionStatus::Earned);
+            assert_eq!(commission.value(), Some(15_000));
+            assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 15_000);
+        }
+
+        #[tokio::test]
         async fn a_purchase_under_a_contract_without_a_broker_earns_nothing() {
             let kit = Kit::new();
             let contract = purchase_contract(&kit);

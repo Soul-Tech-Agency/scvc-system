@@ -323,4 +323,69 @@ mod tests {
             Err(UseCaseError::Forbidden("commission:read"))
         ));
     }
+
+    #[tokio::test]
+    async fn pages_the_list_while_the_totals_cover_the_whole_filtered_set() {
+        let kit = Kit::new();
+        let scenario = build(&kit).await;
+
+        let first = list(
+            &kit,
+            ListCommissionsRequest {
+                per_page: Some(2),
+                ..request()
+            },
+        )
+        .await;
+        let second = list(
+            &kit,
+            ListCommissionsRequest {
+                page: Some(2),
+                per_page: Some(2),
+                ..request()
+            },
+        )
+        .await;
+
+        assert_eq!(first.data.len(), 2);
+        assert_eq!(second.data.len(), 1);
+        assert_eq!((first.meta.page, first.meta.per_page), (1, 2));
+        assert_eq!((second.meta.page, second.meta.total), (2, 3));
+        assert_eq!(first.totals, second.totals);
+        assert_eq!(first.totals.earned, 15_000);
+        assert_eq!(
+            second.data[0].commission.origin(),
+            CommissionOrigin::Sale(scenario.sales[0])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_page_out_of_bounds_is_invalid() {
+        let kit = Kit::new();
+        let usecase = ListCommissionsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for (page, per_page, wanted) in [
+            (Some(0), None, "page"),
+            (None, Some(0), "per_page"),
+            (None, Some(101), "per_page"),
+        ] {
+            let result = usecase
+                .handle(
+                    &kit.owner(),
+                    ListCommissionsRequest {
+                        page,
+                        per_page,
+                        ..request()
+                    },
+                )
+                .await;
+
+            match result {
+                Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => {
+                    assert_eq!(field, wanted)
+                }
+                other => panic!("expected invalid, got {:?}", other.err()),
+            }
+        }
+    }
 }

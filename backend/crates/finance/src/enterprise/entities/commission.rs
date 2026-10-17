@@ -373,4 +373,120 @@ mod tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn a_reverted_commission_keeps_its_status_when_valued_again() {
+        let delivery = sale(30_000_000, Some(3_250_000));
+        let mut commission =
+            Commission::on_delivery(&brokerage(CommissionRate::PerSack(10)), &delivery)
+                .unwrap()
+                .unwrap();
+        commission.revert();
+
+        commission
+            .revalue(CommissionRate::PerSack(12), &delivery)
+            .unwrap();
+
+        assert_eq!(commission.status(), CommissionStatus::Reverted);
+        assert_eq!(commission.value(), Some(6_000));
+        assert_eq!(commission.counted(), 6_000);
+    }
+
+    #[test]
+    fn a_pending_percentage_becomes_earned_when_the_rate_turns_per_sack() {
+        let delivery = sale(30_000_000, None);
+        let mut commission =
+            Commission::on_delivery(&brokerage(CommissionRate::Percentage(50)), &delivery)
+                .unwrap()
+                .unwrap();
+
+        commission
+            .revalue(CommissionRate::PerSack(10), &delivery)
+            .unwrap();
+
+        assert_eq!(commission.status(), CommissionStatus::Earned);
+        assert_eq!(commission.value(), Some(5_000));
+    }
+
+    #[test]
+    fn an_earned_commission_waits_again_when_the_rate_turns_a_percentage_of_an_unpriced_delivery() {
+        let delivery = sale(30_000_000, None);
+        let mut commission =
+            Commission::on_delivery(&brokerage(CommissionRate::PerSack(10)), &delivery)
+                .unwrap()
+                .unwrap();
+
+        commission
+            .revalue(CommissionRate::Percentage(50), &delivery)
+            .unwrap();
+
+        assert_eq!(commission.status(), CommissionStatus::Pending);
+        assert_eq!(commission.value(), None);
+        assert_eq!(commission.counted(), 0);
+    }
+
+    #[test]
+    fn a_rate_of_another_family_never_values_a_commission_again() {
+        let delivery = sale(30_000_000, None);
+        let mut commission =
+            Commission::on_delivery(&brokerage(CommissionRate::PerSack(10)), &delivery)
+                .unwrap()
+                .unwrap();
+
+        commission
+            .revalue(CommissionRate::Fixed(50_000), &delivery)
+            .unwrap();
+
+        assert_eq!(commission.rate(), CommissionRate::PerSack(10));
+        assert_eq!(commission.value(), Some(5_000));
+    }
+
+    #[test]
+    fn a_pending_commission_that_is_undone_is_canceled_and_never_reverted() {
+        let mut commission = Commission::on_delivery(
+            &brokerage(CommissionRate::Percentage(50)),
+            &sale(30_000_000, None),
+        )
+        .unwrap()
+        .unwrap();
+
+        commission.revert();
+
+        assert_eq!(commission.status(), CommissionStatus::Canceled);
+        assert_eq!(commission.counted(), 0);
+    }
+
+    #[test]
+    fn pricing_only_values_a_pending_commission() {
+        let mut earned = Commission::on_delivery(
+            &brokerage(CommissionRate::PerSack(10)),
+            &sale(30_000_000, None),
+        )
+        .unwrap()
+        .unwrap();
+        let mut canceled = earned.clone();
+        canceled.cancel();
+
+        earned.price(9_999_999).unwrap();
+        canceled.price(9_999_999).unwrap();
+
+        assert_eq!(earned.value(), Some(5_000));
+        assert_eq!(canceled.value(), Some(5_000));
+        assert_eq!(canceled.status(), CommissionStatus::Canceled);
+        assert_eq!(canceled.counted(), 0);
+    }
+
+    #[test]
+    fn a_delivery_with_the_fixed_origin_never_earns_a_commission() {
+        let delivery = Delivery {
+            origin: CommissionOrigin::Fixed,
+            ..sale(30_000_000, None)
+        };
+
+        assert!(
+            Commission::on_delivery(&brokerage(CommissionRate::PerSack(10)), &delivery)
+                .unwrap()
+                .is_none()
+        );
+    }
 }

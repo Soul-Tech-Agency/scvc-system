@@ -529,4 +529,114 @@ mod tests {
         assert_eq!(kit.commissions()[0].status(), CommissionStatus::Canceled);
         assert!(kit.broker_payable(brokerage.id()).is_none());
     }
+
+    mod brokerage {
+        use super::*;
+        use crate::application::usecases::purchase::ContractInput;
+        use crate::application::usecases::purchase::register::{
+            RegisterPurchaseRequest, RegisterPurchaseUseCase,
+        };
+        use crate::enterprise::entities::brokerage::Brokerage;
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::commission_status::CommissionStatus;
+        use crate::enterprise::value_objects::contract_kind::ContractKind;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+        use crate::enterprise::value_objects::pricing::Pricing;
+
+        async fn brokered_purchase(kit: &Kit) -> (Purchase, Brokerage) {
+            let contract = kit.contract(
+                ContractKind::Purchase,
+                1_000,
+                Pricing::Fixed(6_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            let brokerage =
+                kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+            kit.stock.set(
+                kit.company_id,
+                kit.soybean.id,
+                Some(kit.producer),
+                Some(kit.harvest.id),
+                sacks(500),
+            );
+            let purchase =
+                RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(
+                        &kit.owner(),
+                        RegisterPurchaseRequest {
+                            producer_id: kit.producer,
+                            product_id: kit.soybean.id,
+                            harvest_id: Some(kit.harvest.id),
+                            quantity: sacks(500),
+                            purchased_on: date("2026-03-10"),
+                            spot_price: None,
+                            contract: Some(ContractInput {
+                                contract_id: contract.id(),
+                                board_price_id: None,
+                            }),
+                            withholding_tax_ids: Some(Vec::new()),
+                            installments: None,
+                        },
+                    )
+                    .await
+                    .unwrap()
+                    .data;
+            (purchase, brokerage)
+        }
+
+        async fn reject(kit: &Kit, purchase: &Purchase) {
+            RejectPurchaseUseCase::new(kit.repositories.clone())
+                .handle(
+                    &kit.system(),
+                    RejectPurchaseRequest {
+                        purchase_id: purchase.id(),
+                        code: "insufficient_stock".to_string(),
+                        inbox: inbox("finance.PurchaseRejected"),
+                    },
+                )
+                .await
+                .unwrap();
+        }
+
+        #[tokio::test]
+        async fn a_purchase_that_ends_reverted_keeps_its_commission() {
+            let kit = Kit::new();
+            let (purchase, brokerage) = brokered_purchase(&kit).await;
+            let payable = kit.payable_of(purchase.id());
+            kit.pay(&payable, 1_000);
+
+            reject(&kit, &purchase).await;
+
+            assert_eq!(
+                kit.store.state().purchases[0].status(),
+                CommercialStatus::Reverted
+            );
+            let commission = &kit.commissions()[0];
+            assert_eq!(commission.status(), CommissionStatus::Earned);
+            assert_eq!(commission.value(), Some(5_000));
+            assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 5_000);
+        }
+
+        #[tokio::test]
+        async fn a_commission_already_paid_to_the_broker_stays_reverted_when_the_purchase_is_rejected()
+         {
+            let kit = Kit::new();
+            let (purchase, brokerage) = brokered_purchase(&kit).await;
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 5_000);
+
+            reject(&kit, &purchase).await;
+
+            assert_eq!(
+                kit.store.state().purchases[0].status(),
+                CommercialStatus::Canceled
+            );
+            let commission = &kit.commissions()[0];
+            assert_eq!(commission.status(), CommissionStatus::Reverted);
+            assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 5_000);
+            let action = kit.store.actions().last().unwrap().clone();
+            assert!(action.subject_ids.contains(&kit.broker));
+        }
+    }
 }

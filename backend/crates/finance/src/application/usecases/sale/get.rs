@@ -89,4 +89,60 @@ mod tests {
             Err(UseCaseError::Forbidden("sale:read"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_commission_of_a_sale_shows_only_to_a_caller_with_commission_read() {
+        use crate::enterprise::entities::commission::{Commission, Delivery};
+        use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::contract_kind::ContractKind;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+        use crate::enterprise::value_objects::pricing::Pricing;
+
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 500, "2026-03-10T15:00:00Z");
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let brokerage = kit.brokerage(&contract, CommissionRate::PerSack(10), None);
+        let commission = Commission::on_delivery(
+            &brokerage,
+            &Delivery {
+                origin: CommissionOrigin::Sale(sale.id()),
+                date: sale.sold_on(),
+                quantity: sale.quantity(),
+                gross: None,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        kit.store
+            .seed(|state| state.commissions.push(commission.clone()));
+        let usecase = GetSaleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let id = sale.id();
+        let read = |actor: shared_kernel::Actor| {
+            let usecase = &usecase;
+            async move {
+                usecase
+                    .handle(&actor, GetSaleRequest { id })
+                    .await
+                    .unwrap()
+                    .labels
+                    .commission_of(id)
+                    .map(|found| found.id())
+            }
+        };
+
+        assert_eq!(read(kit.member(&["sale:read"])).await, None);
+        assert_eq!(
+            read(kit.member(&["sale:read", "commission:read"])).await,
+            Some(commission.id())
+        );
+        assert_eq!(read(kit.owner()).await, Some(commission.id()));
+    }
 }

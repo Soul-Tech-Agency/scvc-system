@@ -313,6 +313,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn allocating_a_pending_purchase_to_a_brokered_contract_earns_the_commission_and_names_the_broker()
+     {
+        use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::commission_status::CommissionStatus;
+
+        let kit = Kit::new();
+        let purchase = pending(&kit, Some(kit.harvest.id));
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            500,
+            Pricing::Fixed(6_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let brokerage = kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+
+        UpdatePurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(&["purchase:update"]),
+                UpdatePurchaseRequest {
+                    id: purchase.id(),
+                    spot_price: None,
+                    contract: Some(ContractInput {
+                        contract_id: contract.id(),
+                        board_price_id: None,
+                    }),
+                    ..UpdatePurchaseRequest::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        let commission = &kit.commissions()[0];
+        assert_eq!(
+            commission.origin(),
+            CommissionOrigin::Purchase(purchase.id())
+        );
+        assert_eq!(commission.status(), CommissionStatus::Earned);
+        assert_eq!(commission.value(), Some(1_000));
+        assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 1_000);
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == "finance.purchase.update")
+            .unwrap();
+        assert!(action.subject_ids.contains(&kit.broker));
+        assert!(action.subject_ids.contains(&kit.producer));
+    }
+
+    #[tokio::test]
     async fn a_purchase_of_another_harvest_is_not_allocated_to_the_contract() {
         let kit = Kit::new();
         let purchase = pending(&kit, Some(kit.old_harvest.id));

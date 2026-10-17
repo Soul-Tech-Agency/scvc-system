@@ -689,4 +689,66 @@ mod tests {
             .unwrap();
         assert!(action.subject_ids.contains(&kit.broker));
     }
+
+    #[tokio::test]
+    async fn a_percentage_commission_waits_until_the_fixations_price_the_whole_sale() {
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::commission_status::CommissionStatus;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+        use crate::enterprise::value_objects::pricing::Pricing;
+
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        let brokerage = kit.brokerage(
+            &contract,
+            CommissionRate::Percentage(50),
+            Some("2026-06-30"),
+        );
+        let sale = kit.sale(kit.buyer, 500, "2026-03-10T15:00:00Z");
+        UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    id: sale.id(),
+                    buyer_id: None,
+                    price_per_sack: None,
+                    contract_id: Some(contract.id()),
+                },
+            )
+            .await
+            .unwrap();
+        let usecase = RegisterFixationUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let fix = |quantity: i64, price: i64, fixed_on: &str| RegisterFixationRequest {
+            contract_id: contract.id(),
+            quantity: sacks(quantity),
+            price_per_sack: price,
+            fixed_on: date(fixed_on),
+        };
+
+        usecase
+            .handle(&kit.owner(), fix(300, 6_500, "2026-03-12"))
+            .await
+            .unwrap();
+        let waiting = kit.commissions()[0].clone();
+        let payable_while_waiting = kit.broker_payable(brokerage.id());
+        usecase
+            .handle(&kit.owner(), fix(200, 6_000, "2026-03-13"))
+            .await
+            .unwrap();
+
+        assert_eq!(waiting.status(), CommissionStatus::Pending);
+        assert_eq!(waiting.value(), None);
+        assert!(payable_while_waiting.is_none());
+        let commission = &kit.commissions()[0];
+        assert_eq!(commission.status(), CommissionStatus::Earned);
+        assert_eq!(commission.value(), Some(15_750));
+        assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 15_750);
+    }
 }
