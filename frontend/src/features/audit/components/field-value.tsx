@@ -3,8 +3,9 @@ import { Fragment } from "react";
 import { DateTime, Document, EmptyValue, Money, Phone } from "@/components/shared/formatted-values";
 import { formatCalendarDate } from "@/lib/formatters";
 
-import { fieldDisplay, fieldLabelParts, type FieldPath } from "../lib/audit-fields";
+import { fieldDisplay, fieldLabelParts, type FieldPath, type RecordName } from "../lib/audit-fields";
 import { AnonymizedData } from "./anonymized";
+import { RestrictedData } from "./restricted";
 
 export function FieldName({ path }: { path: FieldPath }) {
   return (
@@ -26,6 +27,8 @@ export function FieldValue({ path, value }: { path: FieldPath; value: unknown })
       return <EmptyValue />;
     case "anonymized":
       return <AnonymizedData />;
+    case "restricted":
+      return <RestrictedData />;
     case "phone":
       return <Phone value={display.value} />;
     case "document":
@@ -38,5 +41,16 @@ export function FieldValue({ path, value }: { path: FieldPath; value: unknown })
       return <span className="tabular-nums">{formatCalendarDate(display.value)}</span>;
     case "text":
       return <span className="break-words whitespace-pre-wrap">{display.text}</span>;
+  }
+}
+
+export function RecordNameValue({ name }: { name: RecordName }) {
+  switch (name.type) {
+    case "anonymized":
+      return <AnonymizedData />;
+    case "restricted":
+      return <RestrictedData />;
+    case "name":
+      return <>{name.text}</>;
   }
 }

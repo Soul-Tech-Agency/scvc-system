@@ -112,6 +112,23 @@ describe("ChangeRecordsPage", () => {
     expect(table).not.toHaveTextContent("cr1");
   });
 
+  it("shows a restricted name as such in the record column", async () => {
+    serveChangeRecords(() => [
+      aChangeRecord({ before: { name: "[restricted]" }, after: { name: "[restricted]", pix_key: "[restricted]" } }),
+    ]);
+    renderPage(<ChangeRecordsPage />);
+
+    const table = await screen.findByRole("table", { name: "Registros de alterações" });
+    const row = within(table).getAllByRole("row")[1];
+    const record = within(row).getAllByRole("cell")[2];
+    expect(record).toHaveTextContent("ParceiroDado restrito");
+    expect(within(record).getByText("Dado restrito")).toHaveAttribute(
+      "title",
+      "Você não tem permissão para ver este dado.",
+    );
+    expect(row).not.toHaveTextContent("[restricted]");
+  });
+
   it("asks for the last 7 days by default, in Brasília time", async () => {
     const served = serveChangeRecords(() => [partnerUpdate]);
     renderPage(<ChangeRecordsPage />);

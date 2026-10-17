@@ -7,6 +7,7 @@ import { PARTNER_TYPE_LABELS } from "@/lib/records/partners";
 import { isCalendarDate } from "@/lib/validators";
 
 export const ANONYMIZED_VALUE = "[anonymized]";
+export const RESTRICTED_VALUE = "[restricted]";
 
 export const FIELD_LABELS: Readonly<Record<string, string>> = {
   name: "Nome",
@@ -84,6 +85,7 @@ export type DiffRow = {
 export type FieldDisplay =
   | { type: "empty" }
   | { type: "anonymized" }
+  | { type: "restricted" }
   | { type: "text"; text: string }
   | { type: "phone"; value: string }
   | { type: "document"; value: string }
@@ -91,7 +93,10 @@ export type FieldDisplay =
   | { type: "datetime"; value: string }
   | { type: "date"; value: string };
 
-export type RecordName = { type: "name"; text: string } | { type: "anonymized" };
+export type RecordName =
+  | { type: "name"; text: string }
+  | { type: "anonymized" }
+  | { type: "restricted" };
 
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -99,6 +104,7 @@ const CEP = /^\d{8}$/;
 const YES = "Sim";
 const NO = "Não";
 const ANONYMIZED_TEXT = "Dado anonimizado";
+const RESTRICTED_TEXT = "Dado restrito";
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -187,6 +193,17 @@ export function sameValue(left: unknown, right: unknown): boolean {
   return canonical(left) === canonical(right);
 }
 
+function hasRestricted(value: unknown): boolean {
+  if (value === RESTRICTED_VALUE) return true;
+  if (Array.isArray(value)) return value.some(hasRestricted);
+  if (isPlainObject(value)) return Object.values(value).some(hasRestricted);
+  return false;
+}
+
+function changedValue(left: unknown, right: unknown): boolean {
+  return hasRestricted(left) || hasRestricted(right) || !sameValue(left, right);
+}
+
 export function diffRows(before: unknown, after: unknown): DiffRow[] {
   const left = flattenState(before);
   const right = flattenState(after);
@@ -199,7 +216,7 @@ export function diffRows(before: unknown, after: unknown): DiffRow[] {
       path: entry.path,
       before: entry.value,
       after: other,
-      changed: !sameValue(entry.value, other),
+      changed: changedValue(entry.value, other),
     };
   });
   for (const entry of right) {
@@ -209,7 +226,7 @@ export function diffRows(before: unknown, after: unknown): DiffRow[] {
       path: entry.path,
       before: undefined,
       after: entry.value,
-      changed: !sameValue(undefined, entry.value),
+      changed: changedValue(undefined, entry.value),
     });
   }
   return rows;
@@ -245,6 +262,7 @@ function isDateTime(value: string): boolean {
 
 function itemText(path: FieldPath, value: unknown): string {
   if (value === ANONYMIZED_VALUE) return ANONYMIZED_TEXT;
+  if (value === RESTRICTED_VALUE) return RESTRICTED_TEXT;
   if (typeof value === "boolean") return value ? YES : NO;
   if (typeof value === "string") return valueLabel(path, value);
   return JSON.stringify(value) ?? "";
@@ -253,6 +271,7 @@ function itemText(path: FieldPath, value: unknown): string {
 export function fieldDisplay(path: FieldPath, value: unknown): FieldDisplay {
   if (value === null || value === undefined || value === "") return { type: "empty" };
   if (value === ANONYMIZED_VALUE) return { type: "anonymized" };
+  if (value === RESTRICTED_VALUE) return { type: "restricted" };
   if (Array.isArray(value)) {
     return value.length === 0 ? { type: "empty" } : { type: "text", text: value.map((item) => itemText(path, item)).join(", ") };
   }
@@ -280,7 +299,9 @@ export function recordName(before: unknown, after: unknown): RecordName | null {
     if (!isPlainObject(state)) continue;
     const name = state.name;
     if (typeof name !== "string" || name === "") continue;
-    return name === ANONYMIZED_VALUE ? { type: "anonymized" } : { type: "name", text: name };
+    if (name === ANONYMIZED_VALUE) return { type: "anonymized" };
+    if (name === RESTRICTED_VALUE) return { type: "restricted" };
+    return { type: "name", text: name };
   }
   return null;
 }

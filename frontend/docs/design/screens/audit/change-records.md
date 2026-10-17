@@ -251,6 +251,7 @@ None in a menu: the first column is the link, and the detail has the related lin
 - Table `caption` "Registros de alterações"; the first column is the link; the last column header "Quando" is a real `th`. The result count changes with the filters and is announced politely ("21 registros encontrados").
 - The comboboxes are labelled by their visible name ("Quem fez", "Registro", "Ação"), have a listbox and arrow keys; the chips have a button named "Remover o filtro: só este registro".
 - The anonymized values are text ("Dado anonimizado"), not a blank, and have the icon `EyeOff` as a second signal.
+- The restricted values are text ("Dado restrito"), not a blank, and have the icon `Lock` as a second signal.
 
 ## Acceptance criteria covered
 
