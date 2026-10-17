@@ -10,11 +10,11 @@ One item or service someone needs. Aggregate: loaded and saved with its quotes, 
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
-| number | `RequestNumber` | given on `register`: the company's next `sequence` in the year of the registration in Brasília time (`year`), starting at 1 each year; never changes, never reused (see RequestNumber) |
+| number | `RequestNumber` | given on `register`: the company's next `sequence` in the year of the registration in Brasília time (`year`), starting at 1 each year, assigned in the transaction that saves the request, after taking the lock per company and year (never before it, see Concurrency in `docs/integration.md`); never changes, never reused (see RequestNumber) |
 | requested_on | `NaiveDate` | defaults to today (Brasília); not in the future (`invalid`: "A data do pedido não pode ser futura.") |
 | item | `String` | required ("Informe o item ou o serviço."): what is needed, a product or a service ("Cimento CP-II 50 kg", "Solda do eixo da carreta") |
 | product_id | `Option<Uuid>` | the stock product the item is, when it is one: a product of the company outside the `Grain` category, checked with `ProductCatalog` (`DomainError::Rule` with code `product_is_grain`); its expense is suggested as an input purchase, but may be a plain payable (see `crates/finance/docs/purchase-request-expenses.md`). The screen fills `item` with the product's name, which the user may change |
-| quantity | `Decimal` | greater than 0 ("Informe uma quantidade maior que zero."), up to 3 decimal places ("Use no máximo 3 casas decimais.") |
+| quantity | `Decimal` | greater than 0 ("Informe uma quantidade maior que zero."), up to 3 decimal places ("Use no máximo 3 casas decimais."), and below 1 trillion ("A quantidade deve ser menor que 1 trilhão."), a technical guard that fits `NUMERIC(15,3)`; the implementation may lower it (the final limit is to be confirmed); an update that would make a quote's total invalid is refused (see Quote) |
 | unit | `PurchaseUnit` | required |
 | requested_by | `String` | required ("Informe quem pediu."): who asked, typed; the screen fills it with the logged member's name |
 | notes | `Option<String>` | |
@@ -38,19 +38,21 @@ One store's prices for the request. Exists only inside a `PurchaseRequest`.
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | store_name | `String` | required ("Informe a loja."); typed, suggested from the company's earlier quotes; two quotes may name the same store |
-| product_unit_price | `i64` | cents per unit of the request; greater than or equal to 0 ("O preço não pode ser negativo.") |
-| service_unit_price | `i64` | the labor, cents per unit of the request; greater than or equal to 0 |
+| product_unit_price | `i64` | cents per unit of the request; greater than or equal to 0 ("O preço não pode ser negativo."), and at most a technical bound ("O preço é grande demais."), whose final value comes from the implementation |
+| service_unit_price | `i64` | the labor, cents per unit of the request; the same rules as `product_unit_price` |
 | created_at | `DateTime<Utc>` | set in `new` |
 
 **Invariant:** the two prices aren't both 0 (`invalid` on `product_unit_price`: "Informe o preço do produto ou do serviço.").
 
 `total()` is `quantity × (product_unit_price + service_unit_price)` of its request, rounded half up to the cent, computed in `Decimal`; a change of the request's quantity moves it. A quote whose total equals `lowest_total()` is `lowest` ("Menor preço"); a tie marks each one.
 
+**A total must fit and be above 0:** a total that doesn't fit in `i64` cents, or that rounds to 0 (0,001 Unidade at R$ 0,01), is refused with 422 `invalid`: at a quote's `register` or `update`, on `product_unit_price` ("O total da cotação fica zero ou grande demais. Confira a quantidade e os preços."); at a request's `update` that would do it to any of its quotes, on `quantity` ("Com essa quantidade, o total de uma cotação fica zero ou grande demais.").
+
 Example: 10 Saco; Loja A R$ 38,00 + R$ 5,00 = R$ 430,00; Loja B R$ 41,00 + R$ 0,00 = R$ 410,00 (Menor preço); Loja C R$ 36,50 + R$ 8,00 = R$ 445,00. With quantity `2.5` and R$ 33,33 + R$ 0,00, the total is R$ 83,33 (83,325 rounded half up).
 
 ### Value objects
 
-- `RequestNumber`: `year` (`i32`) and `sequence` (`i32`, from 1). Shown as `NNN/AAAA`, the sequence with at least 3 digits (`012/2026`, `1000/2026`), as contract numbers in `finance`. Given under a lock per company and year (see Concurrency in `docs/integration.md`).
+- `RequestNumber`: `year` (`i32`) and `sequence` (`i32`, from 1). Shown as `NNN/AAAA`, the sequence with at least 3 digits (`012/2026`, `1000/2026`), as contract numbers in `finance`. Assigned only under the lock per company and year, in the transaction that saves the request (see Concurrency in `docs/integration.md`).
 - `PurchaseUnit`: a fixed list, the user's own; a unit is only ever added.
 
 | Variant | Stored as | pt-BR |
@@ -107,9 +109,9 @@ A quote change in another status answers `purchase_request_choice_made` (`Awaiti
 ## Routes
 
 - `POST /purchase-requests` takes `requested_on` (optional), `item`, `product_id` (optional), `quantity` (a decimal string), `unit`, `requested_by`, and `notes` (optional), and answers 201 with the request. `PATCH /purchase-requests/{id}` takes the fields of `update`.
-- `POST /purchase-requests/{id}/quotes` takes `store_name`, `product_unit_price`, and `service_unit_price`; `PATCH` and `DELETE /purchase-requests/{id}/quotes/{quote_id}` change or remove one. All three answer the request.
+- `POST /purchase-requests/{id}/quotes` takes `store_name`, `product_unit_price`, and `service_unit_price`; `PATCH` and `DELETE /purchase-requests/{id}/quotes/{quote_id}` change or remove one. All three answer the request: the `POST` with 201, the other two with 200.
 - A request carries `id`, `number` (the text `012/2026`), `requested_on`, `item`, `product_id`, `product_name`, `quantity` (a decimal string), `unit`, `requested_by`, `notes`, `status`, `pending_expense`, `quotes` (each with `id`, `store_name`, `product_unit_price`, `service_unit_price`, `total`, and `lowest`, in the order they were registered), `lowest_total`, `choice`, `approval`, `bought`, `cancellation`, and `expense` (their fields in Routes in `docs/choosing-and-buying.md`), `version`, and `created_at`. The list's items carry the same without `quotes`, with `quotes_count`.
-- `GET /purchase-requests` is ordered by `year DESC, sequence DESC`. Filters: `status` (one or more), `pending_expense=true` ("Falta lançar"), `from` and `to` (dates on `requested_on`), `requested_by` (the exact name), `product_id`, and `search`, which finds the requests whose item contains the term (compared without case or accents) or whose number is the term (`12/2026` or `012/2026`).
+- `GET /purchase-requests` is ordered by `year DESC, sequence DESC`. Filters: `status` (one or more, as a comma-separated list: `status=quoting,awaiting_approval`), `pending_expense` (`true` keeps the requests in "Falta lançar"; `false` keeps every other request, bought or not), `from` and `to` (dates on `requested_on`), `requested_by` (the exact name), `product_id`, and `search`, which finds the requests whose item contains the term (compared without case or accents) or whose number is the term (`12/2026` or `012/2026`).
 
 ## Errors
 
@@ -118,8 +120,8 @@ A quote change in another status answers `purchase_request_choice_made` (`Awaiti
 | `product_is_grain` | 422 | Um pedido de compra não leva grão: a compra de grão do produtor é registrada em Compras. | request `register` or `update` naming a `Grain` product |
 | `purchase_request_choice_made` | 422 | A loja já foi escolhida. Desfaça a escolha antes. | changing the item, quantity, unit, product, or a quote of a request in `AwaitingApproval` or `Approved`, or choosing again |
 | `purchase_request_bought` | 422 | O pedido já foi comprado. Desfaça a compra antes. | changing the item, quantity, unit, product, or a quote, choosing, or canceling a bought request |
-| `purchase_request_canceled` | 422 | O pedido está cancelado. | any change of a canceled request |
-| `purchase_request_not_bought` | 422 | O pedido ainda não foi comprado. | `bought_on` or `bought_by` in an update, or `undo-buy`, of a request not bought |
+| `purchase_request_canceled` | 422 | O pedido está cancelado. | any change or action on a canceled request (update, quotes, choose, undo-choice, approve, reject, buy, undo-buy, cancel), checked before any other status error |
+| `purchase_request_not_bought` | 422 | O pedido ainda não foi comprado. | `bought_on` or `bought_by` in an update, or `undo-buy`, of a request not bought, in a status but `Canceled` |
 
 ## Tables
 

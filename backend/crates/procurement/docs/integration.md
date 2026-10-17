@@ -3,7 +3,7 @@
 ## Concurrency
 
 - A `PurchaseRequest` has a `version`: a change writes only if the version is the one read, otherwise `RepositoryError::Conflict` and nothing is written (see Concurrency in `backend/docs/database.md`). Quotes, the choice, the approval, the purchase, the cancellation, and the expense are saved with their request, under its version.
-- `register` takes a transaction-level advisory lock per company and year (`pg_advisory_xact_lock(hashtextextended('procurement.purchase_requests:<company_id>:<year>', 0))`) before reading the year's last sequence, so two requests registered at once get consecutive numbers; the unique `(company_id, year, sequence)` is the safety net.
+- `register` takes a transaction-level advisory lock per company and year (`pg_advisory_xact_lock(hashtextextended('procurement.purchase_requests:<company_id>:<year>', 0))`) before reading the year's last sequence, and assigns the number inside that lock, in the transaction that saves the request (never in `new`, before the lock), so two requests registered at once get consecutive numbers; the unique `(company_id, year, sequence)` is the safety net.
 - The subscriber of `PurchaseRequestExpenseChanged` writes with the version it read; a conflict returns an error, so the event is delivered again.
 - `Settings` `update` writes only `approval_required`, with `INSERT ... ON CONFLICT`.
 

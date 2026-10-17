@@ -14,11 +14,13 @@ A quote is never required: a request without quotes is chosen, approved, and bou
 | `Bought` (Comprado) | `buy` | `undo-buy` while it has no expense recorded; update of `requested_on`, `requested_by`, `notes`, `bought_on`, `bought_by` |
 | `Canceled` (Cancelado) | `cancel` | nothing: final |
 
+Every action on a `Canceled` request (update, quotes, `choose`, `undo-choice`, `approve`, `reject`, `buy`, `undo-buy`, `cancel`) answers `purchase_request_canceled`, checked before any other status error.
+
 `pending_expense` ("Falta lançar") is true for a `Bought` request without an expense, or whose expense was undone (see The expense).
 
 ## Settings
 
-One per company. Until the owner first changes it, `get` answers the defaults without writing a row; the first `update` writes it.
+One per company. Until the owner first changes it, `get` answers the defaults without writing a row. The first `update` that changes the value writes the row; an update equal to the value in effect (the default, while there is no row) writes nothing, as any update that changes nothing.
 
 | Field | Type | Rules |
 |---|---|---|
@@ -31,6 +33,7 @@ The setting is read when a store is chosen or bought. A request already in `Awai
 
 - **With quotes**, the store chosen is one of them: the body carries `quote_id` (another answers 404 `not_found`); a store typed instead answers `invalid` on `quote_id` ("Escolha uma das cotações do pedido."). To buy from a store that wasn't quoted, its quote is registered first.
 - **Without quotes**, the body carries `store_name` ("Informe a loja.") and `amount`, the value in cents, greater than 0 ("Informe o valor da compra."); a `quote_id` answers 404 `not_found`.
+- **`quote_id` wins:** when the body carries `quote_id`, its `store_name` and `amount` are ignored, and the store and value are the quote's.
 - `Choice`: `quote_id` (`Option<Uuid>`, `None` without quotes), `store_name` and `amount` (copied from the quote, its total, when there is one; typed otherwise), `reason` (`Option<String>`), `chosen_by` (`Option<Uuid>`: the user who chose or bought, `None` for a caller without a user), and `chosen_at`. A chosen quote can't change while it is chosen, so its copy never differs from it.
 - **Reason:** required only when the chosen quote's total is above `lowest_total()` (`invalid` on `reason`: "Informe por que não escolheu o menor preço."). With a single quote, or without quotes, there is nothing to compare: nothing is marked "Menor preço" without quotes, and the reason is never asked (it may still be typed).
 - **`choose`**, only while the company requires approval (`approval_not_required` otherwise), from `Waiting`, `Quoting`, or `Rejected`: records the choice, clears a previous rejection, and moves to `AwaitingApproval`.
@@ -48,14 +51,14 @@ The approval's notices go by WhatsApp, and also by e-mail to whoever has one (`n
 
 - **Waiting for approval:** `choose` publishes `PurchaseApprovalRequested` to the company's owners and the members holding `purchase_approval:create` (`MemberDirectory.approvers`), except whoever chose; with nobody left, it publishes nothing. The message names who chose, the request's number and item, the store and the value, and how it compares: the cheapest of the quotes, the only quote, not the cheapest (with the reason), or a purchase without a quote.
 - **Approved or not approved:** `approve` and `reject` publish `PurchaseApprovalDecided` to whoever chose (`Choice.chosen_by`), with the decision and the note; nothing when the choice has no user or when he is the one who decided.
-- The recipients are taken when the event is published; `notification` sends only to those still members of the company. The company's name comes from `CompanyDirectory`.
+- The recipients are taken when the event is published; `notification` sends only to those still members of the company. The company's name comes from `CompanyDirectory`; when it doesn't find the name, neither event is published (the change is saved, without a notice).
 
 ## Buying
 
 - **`buy`** takes the store as in Choosing the store (`quote_id`, or `store_name` and `amount`) and `reason`, plus `bought_on` (defaults to today in Brasília; not in the future: "A data da compra não pode ser futura.") and `bought_by` (required: "Informe quem comprou."; typed, the screen fills it with the logged member's name).
-  - From `Waiting`, `Quoting`, or `Rejected`, while the company doesn't require approval: records the choice and the purchase in one step.
+  - From `Waiting`, `Quoting`, or `Rejected`, while the company doesn't require approval: records the choice and the purchase in one step; from `Rejected`, it also clears the rejection, as a new choice does.
   - From those, while it does: `approval_required`.
-  - From `Approved`: buys the approved choice; the body carries no store, and a `quote_id`, `store_name`, or `amount` different from the approved choice answers `choice_not_approved`.
+  - From `Approved`: buys the approved choice; the body need carry no store. A `quote_id` different from the approved one, or, without `quote_id`, a `store_name` or `amount` different from the approved choice, answers `choice_not_approved`.
   - From `AwaitingApproval`: `purchase_request_awaiting_approval`. From `Bought` or `Canceled`: `purchase_request_bought` or `purchase_request_canceled`.
 - `Bought`: `bought_on` and `bought_by`. What was bought is the choice: the quote used (its store and total) or the store and value typed without a quote; what was paid comes from the expense ("Pago", see The expense).
 - **`undo-buy`**, from `Bought` while it has no expense recorded (`purchase_request_has_expense`): moves to `Approved` when the request has an approval; otherwise it clears the choice and moves to `Quoting`, or to `Waiting` without quotes.
@@ -84,7 +87,7 @@ The expense is recorded in `finance`, as an input purchase or a manual payable t
 | buy / undo buy | owner or `quote:update` | see Buying |
 | cancel | owner or `purchase_request:delete` | see Canceling |
 | record expense | `System` | `RecordExpenseUseCase`, by the subscriber of `PurchaseRequestExpenseChanged`; see The expense; a request not found in the event's company is ignored |
-| settings get | any member of the company | see Settings |
+| settings get | any member of the company | see Settings; the usecase checks no permission, so its only 403 comes from `app`'s middleware (a caller who isn't a member of the active company) |
 | settings update | owner only | see Settings |
 
 ## Routes
@@ -100,8 +103,8 @@ The expense is recorded in `finance`, as an input purchase or a manual payable t
 | `approval_required` | 422 | A companhia exige aprovação antes da compra. Escolha a loja e envie para aprovação. | `buy` from `Waiting`, `Quoting`, or `Rejected` while approval is required |
 | `approval_not_required` | 422 | A companhia não exige aprovação. Marque a compra direto. | `choose` while approval isn't required |
 | `purchase_request_awaiting_approval` | 422 | O pedido aguarda aprovação. | `buy` from `AwaitingApproval` |
-| `purchase_request_not_awaiting_approval` | 422 | O pedido não está aguardando aprovação. | `approve` or `reject` in another status |
-| `purchase_request_no_choice` | 422 | O pedido não tem loja escolhida. | `undo-choice` without a choice |
+| `purchase_request_not_awaiting_approval` | 422 | O pedido não está aguardando aprovação. | `approve` or `reject` in another status but `Canceled` |
+| `purchase_request_no_choice` | 422 | O pedido não tem loja escolhida. | `undo-choice` without a choice, in a status but `Canceled` |
 | `choice_not_approved` | 422 | Compre na loja aprovada, ou desfaça a escolha antes. | `buy` of an approved request with another quote, store, or value |
 | `purchase_request_has_expense` | 422 | O pedido já tem despesa lançada. Desfaça a despesa antes. | `undo-buy` of a request with an expense recorded |
 
