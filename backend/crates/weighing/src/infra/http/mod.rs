@@ -1973,6 +1973,66 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_discount_weight_sent_as_a_json_number_is_kept_to_the_gram(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let cases = [
+            (json!(857.001), "857.001"),
+            (json!(0.001), "0.001"),
+            (json!(1234.567), "1234.567"),
+            (json!(857.50), "857.5"),
+            (json!(0), "0"),
+        ];
+
+        for (index, (weight, kept)) in cases.into_iter().enumerate() {
+            let mut ticket = api.ticket();
+            ticket["external_id"] = json!(format!("n{index}"));
+            ticket["discounts"][0]["weight_kg"] = weight.clone();
+
+            let (status, body) = api.send(&scale["id"], ticket).await;
+
+            assert_eq!(status, StatusCode::CREATED, "{weight}: {body}");
+            assert_eq!(body["data"]["discounts"][0]["weight_kg"], kept, "{weight}");
+            assert_eq!(body["data"]["discount_weight_kg"], kept, "{weight}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_discount_weight_beyond_the_grams_is_refused_whatever_its_json_type(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+
+        for (index, weight) in [json!(857.0001), json!("857.0001"), json!("-0.001")]
+            .into_iter()
+            .enumerate()
+        {
+            let mut ticket = api.ticket();
+            ticket["external_id"] = json!(format!("r{index}"));
+            ticket["discounts"][0]["weight_kg"] = weight.clone();
+
+            let (status, body) = api.send(&scale["id"], ticket).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{weight}: {body}");
+            assert_eq!(body["error"]["code"], "invalid", "{weight}");
+            assert_eq!(body["error"]["field"], "discounts.0.weight_kg", "{weight}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_discount_above_the_net_weight_by_one_gram_is_refused_at_the_import(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut ticket = api.ticket();
+        ticket["discounts"][0]["weight_kg"] = json!("18000.001");
+
+        let (status, body) = api.send(&scale["id"], ticket).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(body["error"]["field"], "discounts");
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_correction_takes_discount_weights_with_decimals_as_the_import_does(pool: PgPool) {
         let api = api(&pool).await;
         let scale = api.scale().await;

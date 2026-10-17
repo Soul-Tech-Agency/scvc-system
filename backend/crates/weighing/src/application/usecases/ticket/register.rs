@@ -654,6 +654,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_register_record_carries_the_exact_weights_and_the_weight_sent_to_the_stock() {
+        let world = World::new().linked();
+
+        usecase(&world)
+            .handle(&scale_key(&world), ticket_250(&world))
+            .await
+            .unwrap();
+
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].action, "weighing.ticket.register");
+        let after = actions[0].after.as_ref().unwrap();
+        assert_eq!(after["net_weight_kg"], 34_300);
+        assert_eq!(after["discounts"][0]["weight_kg"], "857.5");
+        assert_eq!(after["final_weight_kg"], "33442.5");
+        assert_eq!(after["stock_weight_kg"], "33442.5");
+        assert_eq!(after["stock_status"], "requested");
+    }
+
+    #[tokio::test]
+    async fn a_ticket_waiting_for_links_registers_with_no_stock_weight() {
+        let world = World::new();
+
+        let ticket = usecase(&world)
+            .handle(&scale_key(&world), ticket_250(&world))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(ticket.stock().status(), StockStatus::AwaitingLinks);
+        assert_eq!(ticket.stock().weight_grams(), None);
+        let after = world.store.actions()[0].after.clone().unwrap();
+        assert!(after["stock_weight_kg"].is_null());
+        assert_eq!(after["final_weight_kg"], "33442.5");
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_discount_weight_is_kept_exactly_with_up_to_three_decimals() {
         let world = World::new().linked();
         let mut grams = world.request();

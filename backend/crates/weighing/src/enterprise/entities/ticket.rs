@@ -1636,6 +1636,50 @@ mod tests {
     }
 
     #[test]
+    fn an_exit_with_discounts_takes_its_final_weight_as_the_rule_holds_in_both_directions() {
+        let mut ticket = Ticket::new(TicketDraft {
+            direction: Direction::Outbound,
+            ..ticket_250_draft()
+        })
+        .unwrap();
+
+        let request = ticket.admit(&linked()).unwrap();
+
+        assert_eq!(request.kind, TicketStockKind::Exit);
+        assert_eq!(request.quantity_grams, 33_442_500);
+        assert_eq!(ticket.stock().weight_grams(), Some(33_442_500));
+    }
+
+    #[test]
+    fn a_ticket_keeps_the_weight_it_sent_through_a_posting_and_its_reversal() {
+        let mut ticket = ticket_250();
+        ticket.admit(&linked()).unwrap();
+
+        assert!(ticket.record_posted(Uuid::now_v7()));
+        assert_eq!(ticket.stock().weight_grams(), Some(33_442_500));
+        ticket.revert().unwrap();
+        assert!(ticket.record_reversed());
+
+        assert_eq!(ticket.stock().status(), StockStatus::Reverted);
+        assert_eq!(ticket.stock().weight_grams(), Some(33_442_500));
+        assert_eq!(
+            ticket.stock().weight_kg().map(|kg| kg.to_string()),
+            Some("33442.5".to_string())
+        );
+    }
+
+    #[test]
+    fn a_ticket_not_yet_sent_has_no_stock_weight_while_it_waits_for_links() {
+        let mut ticket = ticket_250();
+
+        assert!(ticket.admit(&TicketLinks::default()).is_none());
+
+        assert_eq!(ticket.stock().status(), StockStatus::AwaitingLinks);
+        assert_eq!(ticket.stock().weight_grams(), None);
+        assert_eq!(ticket.final_weight_grams(), 33_442_500);
+    }
+
+    #[test]
     fn a_correction_of_the_discounts_with_grams_is_reposted_at_the_new_final_weight() {
         let mut ticket = ticket_in(StockStatus::Reverted);
 

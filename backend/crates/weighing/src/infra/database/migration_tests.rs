@@ -1,8 +1,12 @@
+use std::str::FromStr;
+
+use rust_decimal::Decimal;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
-use crate::enterprise::entities::ticket::TicketChanges;
+use crate::enterprise::entities::ticket::{Discount, TicketChanges};
+use crate::enterprise::value_objects::discount_values::DiscountWeight;
 use crate::enterprise::value_objects::reason::Reason;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::infra::database::testing::action;
@@ -374,4 +378,250 @@ async fn an_old_ticket_is_corrected_below_its_old_discounts_without_the_old_colu
     .await
     .unwrap();
     assert_eq!(stored, (0, 500_000, 0));
+}
+
+async fn old_world(pool: &PgPool) -> (Uuid, Uuid, [Uuid; 2]) {
+    migrate_before_grams(pool).await;
+    let company_id = Uuid::now_v7();
+    let scale_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO weighing.scales (id, company_id, name, responsible_user_id, created_at)
+         VALUES ($1, $2, 'Matriz', $3, now())",
+    )
+    .bind(scale_id)
+    .bind(company_id)
+    .bind(Uuid::now_v7())
+    .execute(pool)
+    .await
+    .unwrap();
+    let mut aliases = [Uuid::now_v7(), Uuid::now_v7()];
+    for (code, alias_id) in ["1", "2"].into_iter().zip(aliases.iter_mut()) {
+        sqlx::query(
+            "INSERT INTO weighing.discount_aliases
+               (id, company_id, scale_id, external_id, name, normalized_name, created_at)
+             VALUES ($1, $2, $3, $4, 'Umidade', 'umidade', now())",
+        )
+        .bind(*alias_id)
+        .bind(company_id)
+        .bind(scale_id)
+        .bind(code)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    (company_id, scale_id, aliases)
+}
+
+async fn old_posted_ticket_250(
+    pool: &PgPool,
+    company_id: Uuid,
+    scale_id: Uuid,
+    aliases: [Uuid; 2],
+) -> Uuid {
+    let ticket = old_ticket(
+        pool,
+        company_id,
+        scale_id,
+        OldTicket {
+            external_id: "250",
+            tare: 15_000,
+            gross: 49_300,
+            discount_kg: 957,
+            status: "posted",
+            movement: true,
+            removed: false,
+        },
+    )
+    .await;
+    old_discount(pool, ticket, aliases[0], 0, 857).await;
+    old_discount(pool, ticket, aliases[1], 1, 100).await;
+    ticket
+}
+
+async fn grams_of(pool: &PgPool, ticket: Uuid) -> (Vec<i64>, i64, i64, Option<i64>) {
+    let discounts: Vec<i64> = sqlx::query_scalar(
+        "SELECT weight_grams FROM weighing.ticket_discounts WHERE ticket_id = $1
+         ORDER BY position",
+    )
+    .bind(ticket)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let (discount, final_weight): (i64, i64) = sqlx::query_as(
+        "SELECT discount_weight_grams, final_weight_grams FROM weighing.tickets WHERE id = $1",
+    )
+    .bind(ticket)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let stock: Option<i64> = sqlx::query_scalar(
+        "SELECT stock_weight_grams FROM weighing.ticket_stock WHERE ticket_id = $1",
+    )
+    .bind(ticket)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    (discounts, discount, final_weight, stock)
+}
+
+async fn kilograms_of(pool: &PgPool, ticket: Uuid) -> (Vec<i32>, i32, i32) {
+    let discounts: Vec<i32> = sqlx::query_scalar(
+        "SELECT weight_kg FROM weighing.ticket_discounts WHERE ticket_id = $1 ORDER BY position",
+    )
+    .bind(ticket)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let (discount, final_weight): (i32, i32) = sqlx::query_as(
+        "SELECT discount_weight_kg, final_weight_kg FROM weighing.tickets WHERE id = $1",
+    )
+    .bind(ticket)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    (discounts, discount, final_weight)
+}
+
+async fn grams_columns(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns
+         WHERE table_schema = 'weighing'
+           AND column_name IN ('weight_grams', 'discount_weight_grams', 'final_weight_grams',
+                               'stock_weight_grams')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_saved_after_the_migration_keeps_every_discount_weight_in_grams(pool: PgPool) {
+    let (company_id, scale_id, aliases) = old_world(&pool).await;
+    let posted = old_posted_ticket_250(&pool, company_id, scale_id, aliases).await;
+    crate::migrate(&pool).await.unwrap();
+    let before = grams_of(&pool, posted).await;
+    let repository = PgTicketRepository::new(pool.clone());
+
+    for _ in 0..2 {
+        let ticket = repository
+            .find_by_id(company_id, posted)
+            .await
+            .unwrap()
+            .unwrap();
+        repository
+            .save(&ticket, &action(ticket.id()), &[])
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(before, (vec![857_000, 100_000], 957_000, 33_343_000, None));
+    assert_eq!(grams_of(&pool, posted).await, before);
+    let ticket = repository
+        .find_by_id(company_id, posted)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(ticket.discount_weight_kg().to_string(), "957");
+    assert_eq!(ticket.final_weight_kg().to_string(), "33343");
+    assert_eq!(ticket.stock().status(), StockStatus::Posted);
+    assert_eq!(ticket.stock().weight_grams(), None);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_down_file_gives_back_the_whole_kilograms_of_a_ticket_saved_after_the_migration(
+    pool: PgPool,
+) {
+    let (company_id, scale_id, aliases) = old_world(&pool).await;
+    let posted = old_posted_ticket_250(&pool, company_id, scale_id, aliases).await;
+    let before = kilograms_of(&pool, posted).await;
+    crate::migrate(&pool).await.unwrap();
+    let repository = PgTicketRepository::new(pool.clone());
+    let ticket = repository
+        .find_by_id(company_id, posted)
+        .await
+        .unwrap()
+        .unwrap();
+    repository
+        .save(&ticket, &action(ticket.id()), &[])
+        .await
+        .unwrap();
+
+    sqlx::migrate!()
+        .undo(&pool, DISCOUNT_GRAMS_VERSION - 1)
+        .await
+        .unwrap();
+
+    assert_eq!(before, (vec![857, 100], 957, 33_343));
+    assert_eq!(kilograms_of(&pool, posted).await, before);
+    assert_eq!(grams_columns(&pool).await, 0);
+    crate::migrate(&pool).await.unwrap();
+    assert_eq!(
+        grams_of(&pool, posted).await,
+        (vec![857_000, 100_000], 957_000, 33_343_000, None)
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_down_file_refuses_a_discount_with_a_fraction_and_changes_nothing(pool: PgPool) {
+    let (company_id, scale_id, aliases) = old_world(&pool).await;
+    let reverted = old_ticket(
+        &pool,
+        company_id,
+        scale_id,
+        OldTicket {
+            external_id: "254",
+            tare: 15_000,
+            gross: 33_000,
+            discount_kg: 540,
+            status: "reverted",
+            movement: false,
+            removed: false,
+        },
+    )
+    .await;
+    old_discount(&pool, reverted, aliases[0], 0, 540).await;
+    crate::migrate(&pool).await.unwrap();
+    let repository = PgTicketRepository::new(pool.clone());
+    let mut ticket = repository
+        .find_by_id(company_id, reverted)
+        .await
+        .unwrap()
+        .unwrap();
+    let weight =
+        DiscountWeight::from_kg(Decimal::from_str("540.5").unwrap(), "discounts.0.weight_kg")
+            .unwrap();
+    ticket
+        .correct(
+            Uuid::now_v7(),
+            Reason::new("Desconto com casas decimais").unwrap(),
+            TicketChanges {
+                discounts: Some(vec![
+                    Discount::new(Some("Umidade"), aliases[0], None, None, weight).unwrap(),
+                ]),
+                ..TicketChanges::default()
+            },
+        )
+        .unwrap();
+    repository
+        .save(&ticket, &action(ticket.id()), &[])
+        .await
+        .unwrap();
+    let before = grams_of(&pool, reverted).await;
+
+    let refused = sqlx::migrate!()
+        .undo(&pool, DISCOUNT_GRAMS_VERSION - 1)
+        .await;
+
+    assert_eq!(before, (vec![540_500], 540_500, 17_459_500, None));
+    assert!(refused.is_err());
+    assert_eq!(grams_columns(&pool).await, 4);
+    assert_eq!(grams_of(&pool, reverted).await, before);
+    let applied: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM weighing._sqlx_migrations WHERE version = $1 AND success",
+    )
+    .bind(DISCOUNT_GRAMS_VERSION)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(applied, 1);
 }

@@ -720,6 +720,37 @@ mod tests {
     }
 
     #[test]
+    fn the_discounts_together_may_reach_the_net_weight_but_not_pass_it_by_a_gram() {
+        let with_total = |first: &str, second: &str| {
+            let mut draft = draft();
+            draft.discounts[0].weight_kg = Decimal::from_str(first).unwrap();
+            draft.discounts[1].weight_kg = Decimal::from_str(second).unwrap();
+            TicketImport::new(draft)
+        };
+
+        assert!(with_total("17999.5", "0.5").is_ok());
+        assert!(matches!(
+            with_total("17999.5", "0.501"),
+            Err(DomainError::Invalid {
+                field: "discounts",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_discount_weight_is_kept_in_grams_whatever_zeros_the_scale_wrote() {
+        for (text, grams) in [("0.001", 1), ("857.500000", 857_500), ("857.050", 857_050)] {
+            let mut draft = draft();
+            draft.discounts[0].weight_kg = Decimal::from_str(text).unwrap();
+
+            let import = TicketImport::new(draft).unwrap();
+
+            assert_eq!(import.discounts()[0].weight().grams(), grams, "{text}");
+        }
+    }
+
+    #[test]
     fn the_fingerprint_changes_with_any_field() {
         let base = TicketImport::new(draft()).unwrap().fingerprint();
         let changed = [
