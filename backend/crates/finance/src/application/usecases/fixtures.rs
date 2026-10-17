@@ -24,6 +24,7 @@ use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxDraft};
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::ticket_direction::TicketDirection;
@@ -416,6 +417,17 @@ impl Kit {
 
     pub fn noted(&self, mut contract: Contract, notes: &str) -> Contract {
         contract.set_notes(Some(notes)).unwrap();
+        self.store.seed(|state| {
+            state
+                .contracts
+                .retain(|stored| stored.id() != contract.id());
+            state.contracts.push(contract.clone());
+        });
+        contract
+    }
+
+    pub fn numbered(&self, mut contract: Contract, number: &str) -> Contract {
+        contract.set_number(ContractNumber::new(number).unwrap());
         self.store.seed(|state| {
             state
                 .contracts

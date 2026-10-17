@@ -1,11 +1,13 @@
 use async_trait::async_trait;
 use shared_kernel::RepositoryError;
 
+use super::contract_repository::highest_sequence;
 use super::{FakeFinance, State};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -178,6 +180,37 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
             return Err(conflict("categories_name_key"));
         }
     }
+    for change in &changes.contracts {
+        let contract = change.entity();
+        let Some(number) = contract.number() else {
+            continue;
+        };
+        if !contract.is_removed()
+            && state.contracts.iter().any(|stored| {
+                stored.id() != contract.id()
+                    && stored.company_id() == contract.company_id()
+                    && stored.kind() == contract.kind()
+                    && !stored.is_removed()
+                    && stored
+                        .number()
+                        .is_some_and(|stored| stored.same_as(number.as_str()))
+            })
+        {
+            return Err(conflict("contracts_number_key"));
+        }
+        if changes.suggested_numbers.contains(&contract.id()) {
+            let year = contract.registered_year();
+            let highest = highest_sequence(
+                &state.contracts,
+                contract.company_id(),
+                contract.kind(),
+                year,
+            );
+            if ContractNumber::following(highest, year) != *number {
+                return Err(conflict("contracts_number_sequence"));
+            }
+        }
+    }
     for change in &changes.links {
         let link = change.entity();
         if state.links.iter().any(|stored| {
@@ -302,6 +335,7 @@ impl UnitOfWork for FakeFinance {
             deleted_board_prices,
             settings,
             contracts,
+            suggested_numbers: _,
             touched_contracts,
             fixations,
             deleted_fixations,

@@ -11,6 +11,7 @@ use crate::application::repositories::traits::contract_repository::{
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::contract_number::ContractNumber;
 
 #[async_trait]
 impl ContractRepository for FakeFinance {
@@ -65,6 +66,11 @@ impl ContractRepository for FakeFinance {
                         .payment_modality
                         .is_none_or(|modality| contract.payment().modality() == modality)
                     && filter.open.is_none_or(|open| contract.is_open() == open)
+                    && filter.number.as_deref().is_none_or(|number| {
+                        contract
+                            .number()
+                            .is_some_and(|stored| stored.same_as(number))
+                    })
             })
             .cloned()
             .collect();
@@ -174,4 +180,49 @@ impl ContractRepository for FakeFinance {
             .iter()
             .any(|fixation| fixation.company_id() == company_id && fixation.contract_id() == id))
     }
+
+    async fn highest_sequence(
+        &self,
+        company_id: Uuid,
+        kind: ContractKind,
+        year: i32,
+    ) -> Result<Option<i64>, RepositoryError> {
+        Ok(highest_sequence(
+            &self.state().contracts,
+            company_id,
+            kind,
+            year,
+        ))
+    }
+
+    async fn number_taken(
+        &self,
+        company_id: Uuid,
+        kind: ContractKind,
+        number: &ContractNumber,
+        except: Option<Uuid>,
+    ) -> Result<bool, RepositoryError> {
+        Ok(self.state().contracts.iter().any(|contract| {
+            contract.company_id() == company_id
+                && contract.kind() == kind
+                && !contract.is_removed()
+                && Some(contract.id()) != except
+                && contract
+                    .number()
+                    .is_some_and(|stored| stored.same_as(number.as_str()))
+        }))
+    }
+}
+
+pub fn highest_sequence(
+    contracts: &[Contract],
+    company_id: Uuid,
+    kind: ContractKind,
+    year: i32,
+) -> Option<i64> {
+    contracts
+        .iter()
+        .filter(|contract| contract.company_id() == company_id && contract.kind() == kind)
+        .filter_map(|contract| contract.number()?.sequence_in(year))
+        .max()
 }

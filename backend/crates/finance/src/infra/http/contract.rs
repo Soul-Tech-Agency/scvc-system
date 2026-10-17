@@ -14,6 +14,9 @@ use crate::application::usecases::contract::close::{CloseContractRequest, CloseC
 use crate::application::usecases::contract::figures::ContractView;
 use crate::application::usecases::contract::get::{GetContractRequest, GetContractUseCase};
 use crate::application::usecases::contract::list::{ListContractsRequest, ListContractsUseCase};
+use crate::application::usecases::contract::next_number::{
+    NextContractNumberRequest, NextContractNumberUseCase,
+};
 use crate::application::usecases::contract::register::{
     RegisterContractRequest, RegisterContractUseCase,
 };
@@ -28,6 +31,8 @@ use crate::application::usecases::contract::update::{
 pub struct RegisterContractBody {
     #[schema(example = "purchase")]
     kind: String,
+    #[schema(example = "004/2026")]
+    number: Option<String>,
     partner_id: Uuid,
     product_id: Uuid,
     harvest_id: Option<Uuid>,
@@ -54,6 +59,9 @@ pub struct RegisterContractBody {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateContractBody {
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>, example = "CT-7781")]
+    number: Option<Option<String>>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     notes: Option<Option<String>>,
@@ -82,6 +90,8 @@ pub struct ContractData {
     id: Uuid,
     #[schema(example = "purchase")]
     kind: String,
+    #[schema(required = true, example = "004/2026")]
+    number: Option<String>,
     partner_id: Uuid,
     #[schema(required = true, example = "João da Silva")]
     partner_name: Option<String>,
@@ -139,6 +149,7 @@ impl ContractData {
         Self {
             id: contract.id(),
             kind: contract.kind().as_str().to_string(),
+            number: contract.number().map(|number| number.as_str().to_string()),
             partner_id: contract.partner_id(),
             partner_name: labels.partner(contract.partner_id()).map(str::to_string),
             product_id: contract.product_id(),
@@ -206,6 +217,26 @@ pub struct ContractListQuery {
     payment_modality: Option<String>,
     #[param(example = "open")]
     status: Option<String>,
+    #[param(example = "004/2026")]
+    number: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ContractNextNumberQuery {
+    #[param(example = "sale")]
+    kind: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContractNumberData {
+    #[schema(example = "005/2026")]
+    number: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContractNumberBody {
+    data: ContractNumberData,
 }
 
 const FIGURES: &str = "with its figures: `delivered` (the purchases or sales not canceled allocated to it), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity)";
@@ -216,14 +247,18 @@ const FIGURES: &str = "with its figures: `delivered` (the purchases or sales not
     operation_id = "finance_contract_register",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
-    request_body = RegisterContractBody,
+    request_body(
+        content = RegisterContractBody,
+        description = "Without `number`, the contract gets the next number of its kind and year (`NNN/AAAA`, the year of the registration in Brasília time) when it is saved, so it may be a later one than `finance_contract_next_number` answered; with `number`, it keeps the typed one, trimmed"
+    ),
     responses(
-        (status = 201, description = "The contract, open", body = ContractBody),
+        (status = 201, description = "The contract, open, with its `number`", body = ContractBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The partner, the product, or the harvest doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 422, description = "A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on`", body = ErrorBody),
+        (status = 409, description = "Another contract of the same kind, not removed, has the typed number, compared trimmed and without case (`contract_number_in_use`), or the next number was taken at the same time too often (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on`, a `number` empty, past 30 characters, or with a control character", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -238,6 +273,7 @@ pub async fn register(
                 &actor,
                 RegisterContractRequest {
                     kind: body.kind,
+                    number: body.number,
                     partner_id: body.partner_id,
                     product_id: body.product_id,
                     harvest_id: body.harvest_id,
@@ -270,7 +306,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(ContractListQuery),
     responses(
-        (status = 200, description = "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`. Each one comes with its figures (see `finance_contract_get`)", body = ContractListBody),
+        (status = 200, description = "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case. Each one comes with its figures (see `finance_contract_get`)", body = ContractListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:read` (`forbidden`)", body = ErrorBody),
@@ -295,6 +331,7 @@ pub async fn list(
                 harvest_id: query.harvest_id,
                 payment_modality: query.payment_modality,
                 status: query.status,
+                number: query.number,
             },
         )
         .await?;
@@ -305,6 +342,37 @@ pub async fn list(
             .map(|view| ContractData::new(view, &response.labels))
             .collect(),
         meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/contracts/next-number",
+    operation_id = "finance_contract_next_number",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(ContractNextNumberQuery),
+    responses(
+        (status = 200, description = "The number a new contract of that kind would get now: the highest `NNN/AAAA` of the kind and the current year in Brasília time among the company's contracts, removed ones included, plus 1 (`001/AAAA` when there is none). The number saved may be a later one if another contract takes it first", body = ContractNumberBody),
+        (status = 400, description = "Malformed query or no `kind` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `contract:create` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "A kind other than `purchase` or `sale` (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn next_number(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<ContractNextNumberQuery>,
+) -> Result<Json<ContractNumberBody>, UseCaseError> {
+    let response = NextContractNumberUseCase::new(finance.repositories.clone())
+        .handle(&actor, NextContractNumberRequest { kind: query.kind })
+        .await?;
+    Ok(Json(ContractNumberBody {
+        data: ContractNumberData {
+            number: response.data.as_str().to_string(),
+        },
     }))
 }
 
@@ -346,7 +414,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The contract's id")),
     request_body(
         content = UpdateContractBody,
-        description = "Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the pricing, the premium, the modality, and the harvest, only before any purchase, sale, or fixation (the harvest also only without links)"
+        description = "Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The number changes any time, also on a closed contract, trimmed, and never back to `null` once the contract has one (`null` on a contract without a number changes nothing); a typed `NNN/AAAA` moves the sequence of its kind and year. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the pricing, the premium, the modality, and the harvest, only before any purchase, sale, or fixation (the harvest also only without links)"
     ),
     responses(
         (status = 200, description = "The contract with the changes", body = ContractBody),
@@ -354,8 +422,8 @@ pub async fn get(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such contract or harvest in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "It was changed, or got an allocation, at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 409, description = "Another contract of the same kind, not removed, has the number, compared trimmed and without case (`contract_number_in_use`), or it was changed, or got an allocation, at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The terms after an allocation or fixation (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -370,6 +438,7 @@ pub async fn update(
             &actor,
             UpdateContractRequest {
                 id,
+                number: body.number,
                 notes: body.notes,
                 delivery_from: body.delivery_from,
                 delivery_until: body.delivery_until,

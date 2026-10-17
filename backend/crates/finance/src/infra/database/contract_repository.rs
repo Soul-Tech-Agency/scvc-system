@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
@@ -12,14 +12,16 @@ use crate::application::repositories::traits::contract_repository::{
 };
 use crate::enterprise::entities::contract::{Contract, ContractRecord};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 
 macro_rules! select_contracts {
     () => {
-        "SELECT id, company_id, kind, partner_id, product_id, harvest_id, quantity, pricing,
-                price_per_sack, premium, payment_modality, payment_term_days, payment_due_on,
-                delivery_from, delivery_until, notes, closed_at, version, created_at, deleted_at
+        "SELECT id, company_id, kind, number, partner_id, product_id, harvest_id, quantity,
+                pricing, price_per_sack, premium, payment_modality, payment_term_days,
+                payment_due_on, delivery_from, delivery_until, notes, closed_at, version,
+                created_at, deleted_at
          FROM finance.contracts"
     };
 }
@@ -32,8 +34,30 @@ macro_rules! filter_contracts {
             AND ($4::uuid IS NULL OR product_id = $4)
             AND ($5::uuid IS NULL OR harvest_id = $5)
             AND ($6::text IS NULL OR payment_modality = $6)
-            AND ($7::boolean IS NULL OR (closed_at IS NULL) = $7)"
+            AND ($7::boolean IS NULL OR (closed_at IS NULL) = $7)
+            AND ($8::text IS NULL OR lower(number) = lower($8))"
     };
+}
+
+pub async fn highest_sequence(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    kind: ContractKind,
+    year: i32,
+) -> Result<Option<i64>, RepositoryError> {
+    let numbers: Vec<String> = sqlx::query_scalar(
+        "SELECT number FROM finance.contracts
+         WHERE company_id = $1 AND kind = $2 AND number LIKE $3",
+    )
+    .bind(company_id)
+    .bind(kind.as_str())
+    .bind(format!("%/{year}"))
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(numbers
+        .iter()
+        .filter_map(|number| ContractNumber::new(number).ok()?.sequence_in(year))
+        .max())
 }
 
 #[derive(sqlx::FromRow)]
@@ -41,6 +65,7 @@ struct ContractRow {
     id: Uuid,
     company_id: Uuid,
     kind: String,
+    number: Option<String>,
     partner_id: Uuid,
     product_id: Uuid,
     harvest_id: Uuid,
@@ -66,6 +91,7 @@ impl ContractRow {
             id: self.id,
             company_id: self.company_id,
             kind: self.kind.parse::<ContractKind>().map_err(corrupt)?,
+            number: self.number,
             partner_id: self.partner_id,
             product_id: self.product_id,
             harvest_id: self.harvest_id,
@@ -146,7 +172,7 @@ impl ContractRepository for PgContractRepository {
         let items = sqlx::query_as::<_, ContractRow>(concat!(
             select_contracts!(),
             filter_contracts!(),
-            " ORDER BY created_at DESC, id DESC LIMIT $8 OFFSET $9"
+            " ORDER BY created_at DESC, id DESC LIMIT $9 OFFSET $10"
         ))
         .bind(company_id)
         .bind(kind)
@@ -155,6 +181,7 @@ impl ContractRepository for PgContractRepository {
         .bind(filter.harvest_id)
         .bind(modality)
         .bind(filter.open)
+        .bind(filter.number.as_deref())
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -173,6 +200,7 @@ impl ContractRepository for PgContractRepository {
         .bind(filter.harvest_id)
         .bind(modality)
         .bind(filter.open)
+        .bind(filter.number.as_deref())
         .fetch_one(&self.pool)
         .await?;
         Ok(Page { items, total })
@@ -302,6 +330,37 @@ impl ContractRepository for PgContractRepository {
         )
         .bind(company_id)
         .bind(id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    async fn highest_sequence(
+        &self,
+        company_id: Uuid,
+        kind: ContractKind,
+        year: i32,
+    ) -> Result<Option<i64>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        highest_sequence(&mut conn, company_id, kind, year).await
+    }
+
+    async fn number_taken(
+        &self,
+        company_id: Uuid,
+        kind: ContractKind,
+        number: &ContractNumber,
+        except: Option<Uuid>,
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM finance.contracts
+               WHERE company_id = $1 AND kind = $2 AND lower(number) = lower($3)
+                 AND deleted_at IS NULL AND ($4::uuid IS NULL OR id <> $4))",
+        )
+        .bind(company_id)
+        .bind(kind.as_str())
+        .bind(number.as_str())
+        .bind(except)
         .fetch_one(&self.pool)
         .await?)
     }

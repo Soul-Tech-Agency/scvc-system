@@ -67,6 +67,7 @@ pub struct Changes {
     pub deleted_board_prices: Vec<BoardPrice>,
     pub settings: Option<SettingsChange>,
     pub contracts: Vec<Stored<Contract>>,
+    pub suggested_numbers: Vec<uuid::Uuid>,
     pub touched_contracts: Vec<Contract>,
     pub fixations: Vec<Fixation>,
     pub deleted_fixations: Vec<Fixation>,

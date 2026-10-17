@@ -3672,3 +3672,288 @@ mod withholdings {
         }
     }
 }
+
+mod contract_numbers {
+    use chrono::Datelike;
+
+    use super::*;
+    use crate::application::repositories::traits::contract_repository::ContractFilter;
+    use crate::application::usecases::contract::next_number::{
+        NextContractNumberRequest, NextContractNumberUseCase,
+    };
+    use crate::application::usecases::contract::register::{
+        RegisterContractRequest, RegisterContractUseCase,
+    };
+    use crate::application::usecases::contract::update::{
+        UpdateContractRequest, UpdateContractUseCase,
+    };
+    use crate::enterprise::value_objects::calendar::today;
+    use crate::enterprise::value_objects::contract_number::ContractNumber;
+
+    fn numbered(sequence: u32) -> String {
+        format!("{sequence:03}/{}", today().year())
+    }
+
+    fn sale(pg: &Pg) -> RegisterContractRequest {
+        RegisterContractRequest {
+            kind: "sale".to_string(),
+            number: None,
+            partner_id: pg.kit.buyer,
+            product_id: pg.kit.soybean.id,
+            harvest_id: Some(pg.kit.harvest.id),
+            quantity: sacks(100),
+            pricing: "fixed".to_string(),
+            price_per_sack: Some(13_000),
+            premium: None,
+            payment_modality: "on_delivery".to_string(),
+            payment_term_days: None,
+            payment_due_on: None,
+            delivery_from: date("2026-01-01"),
+            delivery_until: date("2026-06-30"),
+            notes: None,
+        }
+    }
+
+    fn with_number(pg: &Pg, kind: ContractKind, number: &str) -> Contract {
+        let mut contract = pg.sale_contract(100);
+        if kind == ContractKind::Purchase {
+            contract = Contract::new(
+                pg.company_id(),
+                ContractTerms {
+                    kind,
+                    partner_id: pg.kit.producer,
+                    product_id: pg.kit.soybean.id,
+                    harvest_id: pg.kit.harvest.id,
+                    quantity: sacks(100),
+                    pricing: Pricing::Fixed(12_000),
+                    premium: None,
+                    payment_modality: PaymentModality::OnDelivery,
+                    payment_term_days: None,
+                    payment_due_on: None,
+                    delivery_from: date("2026-01-01"),
+                    delivery_until: date("2026-06-30"),
+                    notes: None,
+                },
+            )
+            .unwrap();
+        }
+        contract.set_number(ContractNumber::new(number).unwrap());
+        contract
+    }
+
+    async fn commit(pg: &Pg, contract: &Contract) -> Result<bool, RepositoryError> {
+        let mut changes = pg.audited(contract.id());
+        changes.contracts.push(Stored::New(contract.clone()));
+        pg.repositories.unit_of_work.commit(changes).await
+    }
+
+    async fn suggestion(pg: &Pg, kind: &str) -> String {
+        NextContractNumberUseCase::new(pg.repositories.clone())
+            .handle(
+                &pg.owner(),
+                NextContractNumberRequest {
+                    kind: kind.to_string(),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+            .as_str()
+            .to_string()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn contracts_registered_at_once_get_consecutive_numbers(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let usecase = RegisterContractUseCase::new(pg.repositories.clone(), pg.ports());
+        let owner = pg.owner();
+
+        for _ in 0..ROUNDS {
+            let (first, second, third) = tokio::join!(
+                usecase.handle(&owner, sale(&pg)),
+                usecase.handle(&owner, sale(&pg)),
+                usecase.handle(&owner, sale(&pg)),
+            );
+            for result in [&first, &second, &third] {
+                assert!(result.is_ok(), "{:?}", result.as_ref().err());
+            }
+        }
+
+        let mut numbers: Vec<String> = sqlx::query_scalar(
+            "SELECT number FROM finance.contracts WHERE company_id = $1 AND kind = 'sale'",
+        )
+        .bind(pg.company_id())
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        numbers.sort();
+        let expected: Vec<String> = (1..=(3 * ROUNDS as u32)).map(numbered).collect();
+        assert_eq!(numbers, expected);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_suggested_number_another_contract_took_is_refused_under_the_lock(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        commit(&pg, &with_number(&pg, ContractKind::Sale, &numbered(1)))
+            .await
+            .unwrap();
+        let stale = with_number(&pg, ContractKind::Sale, &numbered(1));
+        let mut changes = pg.audited(stale.id());
+        changes.contracts.push(Stored::New(stale.clone()));
+        changes.suggested_numbers.push(stale.id());
+
+        let result = pg.repositories.unit_of_work.commit(changes).await;
+
+        assert!(matches!(result, Err(RepositoryError::Conflict(_))));
+        assert_eq!(
+            pg.count(
+                "SELECT count(*) FROM finance.contracts WHERE id = $1",
+                stale.id()
+            )
+            .await,
+            0
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_number_is_unique_per_company_and_kind_without_case_among_contracts_not_removed(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let other = Pg {
+            pool: pool.clone(),
+            kit: Kit::new(),
+            repositories: pg_repositories(&pool),
+        };
+        let mut first = with_number(&pg, ContractKind::Sale, "CT-7781");
+        commit(&pg, &first).await.unwrap();
+
+        let same_kind = commit(&pg, &with_number(&pg, ContractKind::Sale, "ct-7781")).await;
+        let other_kind = commit(&pg, &with_number(&pg, ContractKind::Purchase, "CT-7781")).await;
+        let other_company =
+            commit(&other, &with_number(&other, ContractKind::Sale, "CT-7781")).await;
+        first.remove();
+        let mut changes = pg.audited(first.id());
+        changes.contracts.push(Stored::Changed(first.clone()));
+        pg.save(changes).await;
+        let after_removal = commit(&pg, &with_number(&pg, ContractKind::Sale, "ct-7781")).await;
+
+        assert!(matches!(same_kind, Err(RepositoryError::Conflict(_))));
+        assert!(other_kind.is_ok());
+        assert!(other_company.is_ok());
+        assert!(after_removal.is_ok());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_contract_from_before_numbers_has_none_and_its_typed_number_moves_the_sequence(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let legacy = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.contracts
+               (id, company_id, kind, partner_id, product_id, harvest_id, quantity, pricing,
+                price_per_sack, payment_modality, delivery_from, delivery_until, created_at)
+             VALUES ($1, $2, 'sale', $3, $4, $5, 6000000, 'fixed', 13000, 'on_delivery',
+                     '2026-01-01', '2026-06-30', now())",
+        )
+        .bind(legacy)
+        .bind(pg.company_id())
+        .bind(pg.kit.buyer)
+        .bind(pg.kit.soybean.id)
+        .bind(pg.kit.harvest.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let stored = pg
+            .repositories
+            .contracts
+            .find(pg.company_id(), legacy)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.number(), None);
+        assert_eq!(suggestion(&pg, "sale").await, numbered(1));
+
+        UpdateContractUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(
+                &pg.owner(),
+                UpdateContractRequest {
+                    id: legacy,
+                    number: Some(Some(numbered(3))),
+                    notes: None,
+                    delivery_from: None,
+                    delivery_until: None,
+                    payment_term_days: None,
+                    payment_due_on: None,
+                    quantity: None,
+                    pricing: None,
+                    price_per_sack: None,
+                    premium: None,
+                    payment_modality: None,
+                    harvest_id: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(suggestion(&pg, "sale").await, numbered(4));
+        assert_eq!(suggestion(&pg, "purchase").await, numbered(1));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_suggestion_counts_removed_contracts_and_skips_other_formats(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let mut removed = with_number(&pg, ContractKind::Sale, &numbered(7));
+        commit(&pg, &removed).await.unwrap();
+        removed.remove();
+        let mut changes = pg.audited(removed.id());
+        changes.contracts.push(Stored::Changed(removed.clone()));
+        pg.save(changes).await;
+        for number in [
+            "CT-7781",
+            "12/2026",
+            "9999/2001",
+            "0000000000000000009999/2026",
+        ] {
+            commit(&pg, &with_number(&pg, ContractKind::Sale, number))
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(suggestion(&pg, "sale").await, numbered(8));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_list_finds_a_contract_by_its_number_without_case(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let wanted = with_number(&pg, ContractKind::Sale, "CT-7781");
+        commit(&pg, &wanted).await.unwrap();
+        commit(&pg, &with_number(&pg, ContractKind::Sale, "CT-77810"))
+            .await
+            .unwrap();
+        commit(&pg, &pg.sale_contract(100)).await.unwrap();
+
+        let page = pg
+            .repositories
+            .contracts
+            .list(
+                pg.company_id(),
+                &ContractFilter {
+                    number: Some("ct-7781".to_string()),
+                    ..ContractFilter::default()
+                },
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id(), wanted.id());
+        assert_eq!(
+            page.items[0].number().map(ContractNumber::as_str),
+            Some("CT-7781")
+        );
+    }
+}

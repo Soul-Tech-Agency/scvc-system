@@ -46,6 +46,8 @@ pub struct UpdateContractLinkBody {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct LinkedContractData {
     id: Uuid,
+    #[schema(required = true, example = "004/2026")]
+    number: Option<String>,
     partner_id: Uuid,
     #[schema(required = true)]
     partner_name: Option<String>,
@@ -67,6 +69,7 @@ impl LinkedContractData {
         let contract = &view.contract;
         Self {
             id: contract.id(),
+            number: contract.number().map(|number| number.as_str().to_string()),
             partner_id: contract.partner_id(),
             partner_name: labels.partner(contract.partner_id()).map(str::to_string),
             quantity: contract.quantity(),

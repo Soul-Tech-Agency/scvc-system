@@ -2,22 +2,59 @@ pub mod close;
 pub mod figures;
 pub mod get;
 pub mod list;
+pub mod next_number;
 pub mod register;
 pub mod remove;
 pub mod update;
 
 use serde_json::json;
+use shared_kernel::UseCaseError;
+use uuid::Uuid;
 
-use crate::application::usecases::LabelIds;
+use crate::application::usecases::{LabelIds, Repositories, conflict};
 use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::contract_number::ContractNumber;
 
 pub const IN_USE: &str = "O contrato já tem compras, vendas ou fixações: o preço, o adicional, a modalidade de pagamento e a safra não mudam mais.";
+
+pub fn number_in_use(kind: ContractKind, number: &ContractNumber) -> UseCaseError {
+    let kind = match kind {
+        ContractKind::Purchase => "compra",
+        ContractKind::Sale => "venda",
+    };
+    conflict(
+        "contract_number_in_use",
+        &format!(
+            "Já existe um contrato de {kind} com o número {}.",
+            number.as_str()
+        ),
+    )
+}
+
+pub async fn ensure_number_free(
+    repositories: &Repositories,
+    company_id: Uuid,
+    kind: ContractKind,
+    number: &ContractNumber,
+    except: Option<Uuid>,
+) -> Result<(), UseCaseError> {
+    if repositories
+        .contracts
+        .number_taken(company_id, kind, number, except)
+        .await?
+    {
+        return Err(number_in_use(kind, number));
+    }
+    Ok(())
+}
 
 pub fn contract_json(contract: &Contract) -> serde_json::Value {
     json!({
         "id": contract.id(),
         "company_id": contract.company_id(),
         "kind": contract.kind().as_str(),
+        "number": contract.number().map(ContractNumber::as_str),
         "partner_id": contract.partner_id(),
         "product_id": contract.product_id(),
         "harvest_id": contract.harvest_id(),

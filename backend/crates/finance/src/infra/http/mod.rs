@@ -105,6 +105,7 @@ pub fn router(
             get(settings::get).patch(settings::update),
         )
         .route("/contracts", post(contract::register).get(contract::list))
+        .route("/contracts/next-number", get(contract::next_number))
         .route(
             "/contracts/{id}",
             get(contract::get)
@@ -209,6 +210,7 @@ pub fn router(
         settings::update,
         contract::register,
         contract::list,
+        contract::next_number,
         contract::get,
         contract::update,
         contract::close,
@@ -302,6 +304,8 @@ pub fn router(
         contract::ContractData,
         contract::ContractBody,
         contract::ContractListBody,
+        contract::ContractNumberData,
+        contract::ContractNumberBody,
         fixation::RegisterFixationBody,
         fixation::FixationData,
         fixation::FixationBody,

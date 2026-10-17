@@ -579,6 +579,7 @@ async fn transactions(pool: &PgPool, s: &Ids) {
 struct ContractSeed {
     id: Uuid,
     kind: &'static str,
+    number: Option<&'static str>,
     partner_id: Uuid,
     quantity: i64,
     pricing: (&'static str, Option<i64>, Option<i64>),
@@ -595,6 +596,7 @@ async fn contracts(pool: &PgPool, s: &Ids) {
         ContractSeed {
             id: s.sale_contract,
             kind: "sale",
+            number: Some("004/2026"),
             partner_id: s.buyer,
             quantity: 60_000_000,
             pricing: ("to_be_fixed", None, None),
@@ -608,6 +610,7 @@ async fn contracts(pool: &PgPool, s: &Ids) {
         ContractSeed {
             id: s.purchase_contract,
             kind: "purchase",
+            number: None,
             partner_id: s.producer,
             quantity: 30_000_000,
             pricing: ("fixed", Some(12_500), None),
@@ -621,6 +624,7 @@ async fn contracts(pool: &PgPool, s: &Ids) {
         ContractSeed {
             id: s.removed_contract,
             kind: "purchase",
+            number: Some("CT-7781"),
             partner_id: s.producer,
             quantity: 6_000_500,
             pricing: ("to_be_fixed", None, Some(150)),
@@ -638,9 +642,9 @@ async fn contracts(pool: &PgPool, s: &Ids) {
                 "INSERT INTO finance.contracts
                    (id, company_id, kind, partner_id, product_id, harvest_id, quantity, pricing,
                     price_per_sack, premium, payment_modality, payment_term_days, payment_due_on,
-                    delivery_from, delivery_until, notes, closed_at, created_at, deleted_at)
+                    delivery_from, delivery_until, notes, closed_at, created_at, deleted_at, number)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                         $17, $18, $19)",
+                         $17, $18, $19, $20)",
             )
             .bind(contract.id)
             .bind(s.company)
@@ -660,7 +664,8 @@ async fn contracts(pool: &PgPool, s: &Ids) {
             .bind(contract.notes)
             .bind(contract.closed_at.map(at))
             .bind(at(contract.created_at))
-            .bind(contract.deleted_at.map(at)),
+            .bind(contract.deleted_at.map(at))
+            .bind(contract.number),
         )
         .await;
     }
@@ -1287,7 +1292,7 @@ const TITLES_HEADER: &str = "Id;Tipo;Id do parceiro;Descrição;Id da categoria;
 const INSTALLMENTS_HEADER: &str = "Id do título;Número;Vencimento;Valor;Valor baixado";
 const SETTLEMENTS_HEADER: &str = "Id;Id do título;Número da parcela;Id da conta;Valor;\
                                   Juros e multa;Desconto;Data da baixa;Criada em;Estornada em";
-const CONTRACTS_HEADER: &str = "Id;Tipo;Id do parceiro;Id do produto;Id da safra;\
+const CONTRACTS_HEADER: &str = "Id;Tipo;Número;Id do parceiro;Id do produto;Id da safra;\
                                 Quantidade (kg);Tipo de preço;Preço por saca;Adicional por saca;\
                                 Modalidade de pagamento;Prazo (dias);Data de pagamento;\
                                 Entrega de;Entrega até;Observações;Encerrado em;Criado em;\
@@ -1473,17 +1478,17 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};Venda;{};{};{};60000;A fixar;;;Por fixação;0;;01/03/2026;30/06/2026;\
-                 '- entregar em Paranaguá;;06/03/2026 09:00;",
+                "{};Venda;004/2026;{};{};{};60000;A fixar;;;Por fixação;0;;01/03/2026;\
+                 30/06/2026;'- entregar em Paranaguá;;06/03/2026 09:00;",
                 s.sale_contract, s.buyer, s.soy, s.harvest
             ),
             format!(
-                "{};Compra;{};{};{};30000;Preço fixo;125,00;;A prazo;30;;01/03/2026;30/04/2026;;\
+                "{};Compra;;{};{};{};30000;Preço fixo;125,00;;A prazo;30;;01/03/2026;30/04/2026;;\
                  01/04/2026 09:00;06/03/2026 09:01;",
                 s.purchase_contract, s.producer, s.soy, s.harvest
             ),
             format!(
-                "{};Compra;{};{};{};6000,5;A fixar;;1,50;A prazo;;15/07/2026;01/05/2026;\
+                "{};Compra;CT-7781;{};{};{};6000,5;A fixar;;1,50;A prazo;;15/07/2026;01/05/2026;\
                  31/05/2026;;;06/03/2026 09:02;07/03/2026 09:00",
                 s.removed_contract, s.producer, s.soy, s.harvest
             ),

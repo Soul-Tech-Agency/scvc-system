@@ -15,6 +15,7 @@ pub struct ListContractsRequest {
     pub harvest_id: Option<Uuid>,
     pub payment_modality: Option<String>,
     pub status: Option<String>,
+    pub number: Option<String>,
 }
 
 pub struct ListContractsResponse {
@@ -62,6 +63,12 @@ impl ListContractsUseCase {
             harvest_id: request.harvest_id,
             payment_modality: parse(request.payment_modality.as_deref())?,
             open: open_filter(request.status.as_deref())?,
+            number: request
+                .number
+                .as_deref()
+                .map(str::trim)
+                .filter(|number| !number.is_empty())
+                .map(str::to_string),
         };
 
         let contracts = self
@@ -104,7 +111,58 @@ mod tests {
             harvest_id: None,
             payment_modality: None,
             status: None,
+            number: None,
         }
+    }
+
+    #[tokio::test]
+    async fn finds_a_contract_by_its_whole_number_trimmed_and_without_case() {
+        let kit = Kit::new();
+        let fixed = |kind| {
+            kit.contract(
+                kind,
+                500,
+                Pricing::Fixed(6_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            )
+        };
+        let sale = kit.numbered(fixed(ContractKind::Sale), "CT-7781");
+        kit.numbered(fixed(ContractKind::Sale), "CT-77810");
+        let purchase = kit.numbered(fixed(ContractKind::Purchase), "004/2026");
+        let mut removed = kit.numbered(fixed(ContractKind::Purchase), "005/2026");
+        removed.remove();
+        kit.store.seed(|state| {
+            state.contracts.retain(|stored| stored.id() != removed.id());
+            state.contracts.push(removed.clone());
+        });
+        let usecase = ListContractsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let find = |number: &str| ListContractsRequest {
+            number: Some(number.to_string()),
+            ..request()
+        };
+
+        let by_buyers = usecase
+            .handle(&kit.owner(), find(" ct-7781 "))
+            .await
+            .unwrap();
+        let by_ours = usecase
+            .handle(&kit.owner(), find("004/2026"))
+            .await
+            .unwrap();
+        let by_removed = usecase
+            .handle(&kit.owner(), find("005/2026"))
+            .await
+            .unwrap();
+        let blank = usecase.handle(&kit.owner(), find("  ")).await.unwrap();
+
+        assert_eq!(by_buyers.data.len(), 1);
+        assert_eq!(by_buyers.data[0].contract.id(), sale.id());
+        assert_eq!(by_ours.data.len(), 1);
+        assert_eq!(by_ours.data[0].contract.id(), purchase.id());
+        assert!(by_removed.data.is_empty());
+        assert_eq!(blank.meta.total, 3);
     }
 
     #[tokio::test]

@@ -64,6 +64,7 @@ pub mod cash_direction;
 pub mod category_kind;
 pub mod commercial_status;
 pub mod contract_kind;
+pub mod contract_number;
 pub mod freight_method;
 pub mod freight_terms;
 pub mod input_purchase_status;

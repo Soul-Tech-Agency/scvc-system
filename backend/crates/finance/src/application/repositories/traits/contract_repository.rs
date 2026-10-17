@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -16,6 +17,7 @@ pub struct ContractFilter {
     pub harvest_id: Option<Uuid>,
     pub payment_modality: Option<PaymentModality>,
     pub open: Option<bool>,
+    pub number: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -53,4 +55,19 @@ pub trait ContractRepository: Send + Sync {
     ) -> Result<HashMap<Uuid, ContractTotals>, RepositoryError>;
 
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError>;
+
+    async fn highest_sequence(
+        &self,
+        company_id: Uuid,
+        kind: ContractKind,
+        year: i32,
+    ) -> Result<Option<i64>, RepositoryError>;
+
+    async fn number_taken(
+        &self,
+        company_id: Uuid,
+        kind: ContractKind,
+        number: &ContractNumber,
+        except: Option<Uuid>,
+    ) -> Result<bool, RepositoryError>;
 }

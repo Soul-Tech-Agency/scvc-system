@@ -552,6 +552,8 @@ async fn linked_contracts_show_coverage_and_margin_and_change_nothing_else(pool:
         link["sale_contract"]["partner_name"],
         "Cerealista Boa Safra"
     );
+    assert_eq!(link["sale_contract"]["number"], sale["number"]);
+    assert_eq!(link["purchase_contract"]["number"], purchase["number"]);
     assert_eq!(link["product_name"], "Soja");
     assert_eq!(sale_view["data"]["covered"], 500 * SACK);
     assert_eq!(sale_view["data"]["uncovered"], 9_500 * SACK);
@@ -629,6 +631,108 @@ async fn linked_contracts_show_coverage_and_margin_and_change_nothing_else(pool:
         )
         .await;
     assert_eq!(removed["data"]["quantity"], 500 * SACK);
+}
+
+#[sqlx::test(migrations = false)]
+async fn contracts_are_numbered_per_kind_and_renumbered_by_hand(pool: PgPool) {
+    let api = api(&pool).await;
+    let year = chrono::Datelike::year(&crate::enterprise::value_objects::calendar::today());
+    let number = |sequence: u32| format!("{sequence:03}/{year}");
+    let fixed =
+        json!({ "pricing": "fixed", "price_per_sack": 6_500, "payment_modality": "on_delivery" });
+    let typed = |number: &str| {
+        let mut body = fixed.clone();
+        body["number"] = json!(number);
+        body
+    };
+
+    let first = api.contract("sale", 100, fixed.clone()).await;
+    let second = api.contract("sale", 100, fixed.clone()).await;
+    let buyers = api.contract("sale", 100, typed(" CT-7781 ")).await;
+    let sale_next = api
+        .ok(Method::GET, "/contracts/next-number?kind=sale", None)
+        .await;
+    let purchase_next = api
+        .ok(Method::GET, "/contracts/next-number?kind=purchase", None)
+        .await;
+    let (forbidden, _) = api
+        .call(
+            Some(&["contract:read"]),
+            Method::GET,
+            "/contracts/next-number?kind=sale",
+            None,
+        )
+        .await;
+    let (no_kind, no_kind_code) = api.error(Method::GET, "/contracts/next-number", None).await;
+    let mut repeated = typed(" ct-7781 ");
+    repeated["kind"] = json!("sale");
+    repeated["partner_id"] = json!(api.buyer);
+    repeated["product_id"] = json!(api.soybean);
+    repeated["harvest_id"] = json!(api.harvest);
+    repeated["quantity"] = json!(SACK);
+    repeated["delivery_from"] = json!("2026-01-01");
+    repeated["delivery_until"] = json!("2026-06-30");
+    let (in_use, in_use_body) = api.owner(Method::POST, "/contracts", Some(repeated)).await;
+    let found = api
+        .ok(Method::GET, "/contracts?number=%20ct-7781%20", None)
+        .await;
+
+    assert_eq!(first["number"], number(1));
+    assert_eq!(second["number"], number(2));
+    assert_eq!(buyers["number"], "CT-7781");
+    assert_eq!(sale_next["data"]["number"], number(3));
+    assert_eq!(purchase_next["data"]["number"], number(1));
+    assert_eq!(forbidden, StatusCode::FORBIDDEN);
+    assert_eq!(
+        (no_kind, no_kind_code.as_str()),
+        (StatusCode::BAD_REQUEST, "bad_request")
+    );
+    assert_eq!(in_use, StatusCode::CONFLICT);
+    assert_eq!(in_use_body["error"]["code"], "contract_number_in_use");
+    assert_eq!(
+        in_use_body["error"]["message"],
+        "Já existe um contrato de venda com o número ct-7781."
+    );
+    assert_eq!(found["meta"]["total"], 1);
+    assert_eq!(found["data"][0]["id"], buyers["id"]);
+
+    api.ok(
+        Method::POST,
+        &format!("/contracts/{}/close", id(&second)),
+        None,
+    )
+    .await;
+    let renumbered = api
+        .ok(
+            Method::PATCH,
+            &format!("/contracts/{}", id(&second)),
+            Some(json!({ "number": "CT-9" })),
+        )
+        .await;
+    let (cleared, cleared_body) = api
+        .owner(
+            Method::PATCH,
+            &format!("/contracts/{}", id(&second)),
+            Some(json!({ "number": null })),
+        )
+        .await;
+    let (taken, taken_code) = api
+        .error(
+            Method::PATCH,
+            &format!("/contracts/{}", id(&first)),
+            Some(json!({ "number": "ct-9" })),
+        )
+        .await;
+
+    assert_eq!(renumbered["data"]["number"], "CT-9");
+    assert_eq!(renumbered["data"]["status"], "closed");
+    assert_eq!(cleared, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(cleared_body["error"]["code"], "invalid");
+    assert_eq!(cleared_body["error"]["field"], "number");
+    assert_eq!(
+        (taken, taken_code.as_str()),
+        (StatusCode::CONFLICT, "contract_number_in_use")
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -732,6 +836,7 @@ async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: Pg
     assert_eq!(kept["data"]["items"][0]["board_price_id"], morning["id"]);
     assert_eq!(kept["data"]["value"], 2_420_000);
     assert_eq!(kept["data"]["contract_partner_name"], "João da Silva");
+    assert_eq!(kept["data"]["contract_number"], contract["number"]);
     assert_eq!(kept["data"]["title_amount"], 2_420_000);
     assert!(kept["data"]["stock_movement_id"].is_null());
     assert_eq!(delivered["data"]["delivered"], 200 * SACK);
@@ -891,6 +996,7 @@ async fn a_fixation_prices_the_delivered_sales_and_a_later_delivery_raises_its_r
     assert_eq!(fixation["receivable_amount"], 7_800_000);
     assert_eq!(priced["data"]["status"], "priced");
     assert_eq!(priced["data"]["ticket_scale_code"], "000123");
+    assert_eq!(priced["data"]["contract_number"], contract["number"]);
     assert_eq!(
         priced["data"]["items"][0]["fixation_fixed_on"],
         "2026-03-12"
@@ -1420,7 +1526,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 76);
+    assert_eq!(total, 77);
 }
 
 impl Api {

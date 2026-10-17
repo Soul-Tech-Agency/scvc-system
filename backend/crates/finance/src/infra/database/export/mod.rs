@@ -522,6 +522,7 @@ async fn settlements(
 struct ContractRow {
     id: Uuid,
     kind: String,
+    number: Option<String>,
     partner_id: Uuid,
     product_id: Uuid,
     harvest_id: Uuid,
@@ -547,6 +548,7 @@ async fn contracts(
     let mut csv = CsvWriter::new([
         "Id",
         "Tipo",
+        "Número",
         "Id do parceiro",
         "Id do produto",
         "Id da safra",
@@ -566,9 +568,9 @@ async fn contracts(
     ]);
     each_row(
         conn,
-        "SELECT id, kind, partner_id, product_id, harvest_id, quantity, pricing, price_per_sack,
-                premium, payment_modality, payment_term_days, payment_due_on, delivery_from,
-                delivery_until, notes, closed_at, created_at, deleted_at
+        "SELECT id, kind, number, partner_id, product_id, harvest_id, quantity, pricing,
+                price_per_sack, premium, payment_modality, payment_term_days, payment_due_on,
+                delivery_from, delivery_until, notes, closed_at, created_at, deleted_at
          FROM finance.contracts
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -583,6 +585,7 @@ async fn contracts(
             csv.row([
                 CsvField::uuid(row.id),
                 CsvField::text(labels::contract_kind(kind)),
+                row.number.map(CsvField::text).unwrap_or_default(),
                 CsvField::uuid(row.partner_id),
                 CsvField::uuid(row.product_id),
                 CsvField::uuid(row.harvest_id),

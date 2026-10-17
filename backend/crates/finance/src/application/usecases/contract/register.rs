@@ -1,10 +1,10 @@
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::figures::{ContractFigures, ContractView};
-use super::{contract_json, label_ids};
+use super::{contract_json, ensure_number_free, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::board_price::register::PRODUCT_NOT_GRAIN;
 use crate::application::usecases::{
@@ -12,11 +12,15 @@ use crate::application::usecases::{
 };
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 
+const NUMBER_ATTEMPTS: usize = 5;
+
 pub struct RegisterContractRequest {
     pub kind: String,
+    pub number: Option<String>,
     pub partner_id: Uuid,
     pub product_id: Uuid,
     pub harvest_id: Option<Uuid>,
@@ -64,11 +68,52 @@ pub async fn check_harvest(
     Ok(())
 }
 
+fn registration(actor: &Actor, contract: &Contract) -> Changes {
+    let action = ActionPerformed::new(
+        actor,
+        "finance.contract.register",
+        "contract",
+        contract.id(),
+    )
+    .after(contract_json(contract))
+    .personal_fields(["/notes"])
+    .subject_ids([contract.partner_id()]);
+    let mut changes = Changes::audited(action);
+    changes.contracts.push(Stored::New(contract.clone()));
+    changes
+}
+
 impl RegisterContractUseCase {
     pub fn new(repositories: Repositories, ports: Ports) -> Self {
         Self {
             repositories,
             ports,
+        }
+    }
+
+    async fn save_with_suggestion(
+        &self,
+        actor: &Actor,
+        contract: &mut Contract,
+    ) -> Result<(), UseCaseError> {
+        let year = contract.registered_year();
+        let mut attempt = 1;
+        loop {
+            let highest = self
+                .repositories
+                .contracts
+                .highest_sequence(actor.company_id(), contract.kind(), year)
+                .await?;
+            contract.set_number(ContractNumber::following(highest, year));
+            let mut changes = registration(actor, contract);
+            changes.suggested_numbers.push(contract.id());
+            match self.repositories.unit_of_work.commit(changes).await {
+                Err(RepositoryError::Conflict(_)) if attempt < NUMBER_ATTEMPTS => attempt += 1,
+                result => {
+                    result?;
+                    return Ok(());
+                }
+            }
         }
     }
 
@@ -82,7 +127,7 @@ impl RegisterContractUseCase {
         let harvest_id = request
             .harvest_id
             .ok_or_else(|| invalid("harvest_id", "Informe a safra do contrato."))?;
-        let contract = Contract::new(
+        let mut contract = Contract::new(
             actor.company_id(),
             ContractTerms {
                 kind: request.kind.parse::<ContractKind>()?,
@@ -100,6 +145,11 @@ impl RegisterContractUseCase {
                 notes: request.notes.as_deref(),
             },
         )?;
+        let number = request
+            .number
+            .as_deref()
+            .map(ContractNumber::new)
+            .transpose()?;
         require_partner(&self.ports, actor.company_id(), contract.partner_id()).await?;
         let product = find_product(&self.ports, actor.company_id(), contract.product_id()).await?;
         if !product.is_grain() {
@@ -113,18 +163,24 @@ impl RegisterContractUseCase {
         )
         .await?;
 
-        let action = ActionPerformed::new(
-            actor,
-            "finance.contract.register",
-            "contract",
-            contract.id(),
-        )
-        .after(contract_json(&contract))
-        .personal_fields(["/notes"])
-        .subject_ids([contract.partner_id()]);
-        let mut changes = Changes::audited(action);
-        changes.contracts.push(Stored::New(contract.clone()));
-        self.repositories.unit_of_work.commit(changes).await?;
+        match number {
+            Some(number) => {
+                ensure_number_free(
+                    &self.repositories,
+                    actor.company_id(),
+                    contract.kind(),
+                    &number,
+                    None,
+                )
+                .await?;
+                contract.set_number(number);
+                self.repositories
+                    .unit_of_work
+                    .commit(registration(actor, &contract))
+                    .await?;
+            }
+            None => self.save_with_suggestion(actor, &mut contract).await?,
+        }
 
         let labels = load_labels(
             &self.repositories,
@@ -152,14 +208,22 @@ impl RegisterContractUseCase {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use async_trait::async_trait;
+    use chrono::Datelike;
     use shared_kernel::DomainError;
 
     use super::*;
+    use crate::application::repositories::fakes::FakeFinance;
+    use crate::application::repositories::traits::unit_of_work::UnitOfWork;
     use crate::application::usecases::fixtures::{Kit, date, personal_values, sacks};
+    use crate::enterprise::value_objects::calendar::today;
 
     fn request(kit: &Kit) -> RegisterContractRequest {
         RegisterContractRequest {
             kind: "purchase".to_string(),
+            number: None,
             partner_id: kit.producer,
             product_id: kit.soybean.id,
             harvest_id: Some(kit.harvest.id),
@@ -342,5 +406,235 @@ mod tests {
         assert_eq!(action.personal_fields, ["/notes"]);
         assert_eq!(personal_values(action), ["Contrato do Produtor A"]);
         assert_eq!(action.subject_ids, [kit.producer]);
+    }
+
+    fn year() -> i32 {
+        today().year()
+    }
+
+    fn numbered(year: i32, sequence: u32) -> String {
+        format!("{sequence:03}/{year}")
+    }
+
+    fn sale(kit: &Kit, number: Option<&str>) -> RegisterContractRequest {
+        RegisterContractRequest {
+            kind: "sale".to_string(),
+            number: number.map(str::to_string),
+            partner_id: kit.buyer,
+            ..request(kit)
+        }
+    }
+
+    fn purchase(kit: &Kit, number: Option<&str>) -> RegisterContractRequest {
+        RegisterContractRequest {
+            number: number.map(str::to_string),
+            ..request(kit)
+        }
+    }
+
+    async fn number_of(
+        usecase: &RegisterContractUseCase,
+        kit: &Kit,
+        request: RegisterContractRequest,
+    ) -> String {
+        usecase
+            .handle(&kit.owner(), request)
+            .await
+            .unwrap()
+            .data
+            .contract
+            .number()
+            .unwrap()
+            .as_str()
+            .to_string()
+    }
+
+    fn seeded(kit: &Kit, kind: ContractKind, number: &str) -> Contract {
+        kit.numbered(
+            kit.contract(
+                kind,
+                500,
+                Pricing::Fixed(6_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            ),
+            number,
+        )
+    }
+
+    #[tokio::test]
+    async fn a_contract_without_a_number_takes_the_next_of_its_kind_and_year() {
+        let kit = Kit::new();
+        let usecase = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let year = year();
+
+        let first_sale = number_of(&usecase, &kit, sale(&kit, None)).await;
+        let second_sale = number_of(&usecase, &kit, sale(&kit, None)).await;
+        let first_purchase = number_of(&usecase, &kit, purchase(&kit, None)).await;
+
+        assert_eq!(first_sale, numbered(year, 1));
+        assert_eq!(second_sale, numbered(year, 2));
+        assert_eq!(first_purchase, numbered(year, 1));
+    }
+
+    #[tokio::test]
+    async fn a_typed_number_is_kept_and_moves_the_sequence_only_in_the_system_format() {
+        let kit = Kit::new();
+        let usecase = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let year = year();
+
+        let buyers = number_of(&usecase, &kit, sale(&kit, Some("CT-7781"))).await;
+        let after_buyers = number_of(&usecase, &kit, sale(&kit, None)).await;
+        let typed = numbered(year, 10);
+        number_of(&usecase, &kit, sale(&kit, Some(&typed))).await;
+        let after_typed = number_of(&usecase, &kit, sale(&kit, None)).await;
+
+        assert_eq!(buyers, "CT-7781");
+        assert_eq!(after_buyers, numbered(year, 1));
+        assert_eq!(after_typed, numbered(year, 11));
+    }
+
+    #[tokio::test]
+    async fn a_number_another_contract_of_the_kind_has_is_in_use() {
+        let kit = Kit::new();
+        let usecase = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let taken = numbered(year(), 4);
+        seeded(&kit, ContractKind::Sale, &taken);
+        seeded(&kit, ContractKind::Sale, "CT-7781");
+
+        for typed in [taken.clone(), format!(" {taken} "), "ct-7781".to_string()] {
+            match usecase.handle(&kit.owner(), sale(&kit, Some(&typed))).await {
+                Err(UseCaseError::Conflict { code, message }) => {
+                    assert_eq!(code, "contract_number_in_use");
+                    assert_eq!(
+                        message,
+                        format!(
+                            "Já existe um contrato de venda com o número {}.",
+                            typed.trim()
+                        )
+                    );
+                }
+                other => panic!("expected contract_number_in_use, got {:?}", other.err()),
+            }
+        }
+        let purchase_number = number_of(&usecase, &kit, purchase(&kit, Some(&taken))).await;
+
+        assert_eq!(purchase_number, taken);
+        assert_eq!(kit.store.action_names(), ["finance.contract.register"]);
+    }
+
+    #[tokio::test]
+    async fn a_purchase_number_in_use_names_the_purchase_kind() {
+        let kit = Kit::new();
+        seeded(&kit, ContractKind::Purchase, "P-1");
+
+        let result = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), purchase(&kit, Some("P-1")))
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Conflict { code: "contract_number_in_use", message })
+                if message == "Já existe um contrato de compra com o número P-1."
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_removed_contracts_number_may_be_typed_again_but_is_never_suggested() {
+        let kit = Kit::new();
+        let usecase = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let year = year();
+        let mut removed = seeded(&kit, ContractKind::Sale, &numbered(year, 4));
+        removed.remove();
+        kit.store.seed(|state| {
+            state.contracts.retain(|stored| stored.id() != removed.id());
+            state.contracts.push(removed.clone());
+        });
+
+        let retyped = number_of(&usecase, &kit, sale(&kit, Some(&numbered(year, 4)))).await;
+        let suggested = number_of(&usecase, &kit, sale(&kit, None)).await;
+
+        assert_eq!(retyped, numbered(year, 4));
+        assert_eq!(suggested, numbered(year, 5));
+    }
+
+    #[tokio::test]
+    async fn an_empty_long_or_broken_typed_number_is_invalid() {
+        let kit = Kit::new();
+        let usecase = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for typed in [" ".to_string(), "1".repeat(31), "004\t2026".to_string()] {
+            assert!(matches!(
+                usecase.handle(&kit.owner(), sale(&kit, Some(&typed))).await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "number",
+                    ..
+                }))
+            ));
+        }
+        assert_eq!(kit.store.commits(), 0);
+    }
+
+    #[tokio::test]
+    async fn the_number_is_audited_and_not_marked_as_personal() {
+        let kit = Kit::new();
+
+        RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), sale(&kit, None))
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_eq!(
+            action.after.as_ref().unwrap()["number"],
+            numbered(year(), 1)
+        );
+        assert_eq!(action.personal_fields, ["/notes"]);
+    }
+
+    struct RacingUnitOfWork {
+        store: Arc<FakeFinance>,
+        rival: Mutex<Option<Contract>>,
+    }
+
+    #[async_trait]
+    impl UnitOfWork for RacingUnitOfWork {
+        async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError> {
+            let rival = self.rival.lock().unwrap().take();
+            if let Some(rival) = rival {
+                self.store.seed(|state| state.contracts.push(rival));
+            }
+            UnitOfWork::commit(self.store.as_ref(), changes).await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_suggestion_another_contract_took_meanwhile_gives_way_to_the_next() {
+        let kit = Kit::new();
+        let year = year();
+        let mut rival = kit.contract(
+            ContractKind::Sale,
+            100,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        kit.store.seed(|state| state.contracts.clear());
+        rival.set_number(ContractNumber::new(&numbered(year, 1)).unwrap());
+        let repositories = Repositories {
+            unit_of_work: Arc::new(RacingUnitOfWork {
+                store: kit.store.clone(),
+                rival: Mutex::new(Some(rival)),
+            }),
+            ..kit.repositories.clone()
+        };
+        let usecase = RegisterContractUseCase::new(repositories, kit.ports.clone());
+
+        let number = number_of(&usecase, &kit, sale(&kit, None)).await;
+
+        assert_eq!(number, numbered(year, 2));
+        assert_eq!(kit.store.action_names(), ["finance.contract.register"]);
     }
 }

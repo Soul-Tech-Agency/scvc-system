@@ -5,14 +5,16 @@ use uuid::Uuid;
 
 use super::figures::{ContractView, view};
 use super::register::check_harvest;
-use super::{IN_USE, contract_json, label_ids};
+use super::{IN_USE, contract_json, ensure_number_free, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Labels, Ports, Repositories, find_product, load_labels, rule};
+use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 
 pub struct UpdateContractRequest {
     pub id: Uuid,
+    pub number: Option<Option<String>>,
     pub notes: Option<Option<String>>,
     pub delivery_from: Option<NaiveDate>,
     pub delivery_until: Option<NaiveDate>,
@@ -60,6 +62,13 @@ impl UpdateContractUseCase {
         let current = view(&self.repositories, actor.company_id(), stored.clone()).await?;
         let mut contract = stored.clone();
 
+        let number = match &request.number {
+            Some(Some(text)) => Some(ContractNumber::new(text)?),
+            Some(None) if contract.number().is_some() => {
+                return Err(ContractNumber::missing().into());
+            }
+            _ => None,
+        };
         if let Some(notes) = &request.notes {
             contract.set_notes(notes.as_deref())?;
         }
@@ -137,6 +146,19 @@ impl UpdateContractUseCase {
         {
             return Err(rule("contract_in_use", IN_USE));
         }
+        if let Some(number) = number
+            && contract.number() != Some(&number)
+        {
+            ensure_number_free(
+                &self.repositories,
+                actor.company_id(),
+                contract.kind(),
+                &number,
+                Some(contract.id()),
+            )
+            .await?;
+            contract.set_number(number);
+        }
 
         let data = if contract == stored {
             current
@@ -182,6 +204,7 @@ mod tests {
     fn request(id: Uuid) -> UpdateContractRequest {
         UpdateContractRequest {
             id,
+            number: None,
             notes: None,
             delivery_from: None,
             delivery_until: None,
@@ -593,5 +616,155 @@ mod tests {
         assert!(action.after.as_ref().unwrap()["notes"].is_null());
         assert_typed_text_is_personal(action, &["Entrega na balsa"]);
         assert_eq!(action.subject_ids, [kit.producer]);
+    }
+
+    fn sale(kit: &Kit) -> crate::enterprise::entities::contract::Contract {
+        kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        )
+    }
+
+    fn renumber(id: Uuid, number: Option<&str>) -> UpdateContractRequest {
+        UpdateContractRequest {
+            number: Some(number.map(str::to_string)),
+            ..request(id)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_closed_contract_takes_a_new_number() {
+        let kit = Kit::new();
+        let mut closed = kit.numbered(sale(&kit), "004/2026");
+        closed.close();
+        kit.store.seed(|state| {
+            state.contracts.retain(|stored| stored.id() != closed.id());
+            state.contracts.push(closed.clone());
+        });
+
+        let updated = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(&["contract:update"]),
+                renumber(closed.id(), Some(" CT-7781 ")),
+            )
+            .await
+            .unwrap()
+            .data
+            .contract;
+
+        assert_eq!(
+            updated.number().map(ContractNumber::as_str),
+            Some("CT-7781")
+        );
+        assert!(updated.closed_at().is_some());
+        let action = &kit.store.actions()[0];
+        assert_eq!(action.before.as_ref().unwrap()["number"], "004/2026");
+        assert_eq!(action.after.as_ref().unwrap()["number"], "CT-7781");
+        assert!(action.personal_fields.iter().all(|path| path != "/number"));
+    }
+
+    #[tokio::test]
+    async fn a_number_cannot_be_cleared_nor_empty_long_or_broken() {
+        let kit = Kit::new();
+        let contract = kit.numbered(sale(&kit), "004/2026");
+        let usecase = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let long = "1".repeat(31);
+        for number in [None, Some(""), Some(long.as_str()), Some("004\u{7}2026")] {
+            assert!(
+                matches!(
+                    usecase
+                        .handle(&kit.owner(), renumber(contract.id(), number))
+                        .await,
+                    Err(UseCaseError::Domain(DomainError::Invalid {
+                        field: "number",
+                        ..
+                    }))
+                ),
+                "{number:?}"
+            );
+        }
+        assert_eq!(kit.store.commits(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_contract_without_a_number_stays_without_one_on_null() {
+        let kit = Kit::new();
+        let legacy = sale(&kit);
+
+        let unchanged = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), renumber(legacy.id(), None))
+            .await
+            .unwrap();
+
+        assert_eq!(unchanged.data.contract.number(), None);
+        assert_eq!(kit.store.commits(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_number_another_contract_of_the_kind_has_is_in_use() {
+        let kit = Kit::new();
+        kit.numbered(sale(&kit), "004/2026");
+        let other = kit.numbered(sale(&kit), "005/2026");
+        let purchase = kit.contract(
+            ContractKind::Purchase,
+            500,
+            Pricing::Fixed(6_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let usecase = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let taken = usecase
+            .handle(&kit.owner(), renumber(other.id(), Some(" 004/2026 ")))
+            .await;
+        let unchanged = usecase
+            .handle(&kit.owner(), renumber(other.id(), Some("005/2026")))
+            .await
+            .unwrap();
+        let other_kind = usecase
+            .handle(&kit.owner(), renumber(purchase.id(), Some("004/2026")))
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            taken,
+            Err(UseCaseError::Conflict { code: "contract_number_in_use", message })
+                if message == "Já existe um contrato de venda com o número 004/2026."
+        ));
+        assert_eq!(
+            unchanged.data.contract.number().map(ContractNumber::as_str),
+            Some("005/2026")
+        );
+        assert_eq!(
+            other_kind
+                .data
+                .contract
+                .number()
+                .map(ContractNumber::as_str),
+            Some("004/2026")
+        );
+        assert_eq!(kit.store.action_names(), ["finance.contract.update"]);
+    }
+
+    #[tokio::test]
+    async fn a_contract_may_change_the_case_of_its_own_number() {
+        let kit = Kit::new();
+        let contract = kit.numbered(sale(&kit), "ct-7781");
+
+        let updated = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), renumber(contract.id(), Some("CT-7781")))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            updated.data.contract.number().map(ContractNumber::as_str),
+            Some("CT-7781")
+        );
     }
 }

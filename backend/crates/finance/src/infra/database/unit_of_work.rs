@@ -5,6 +5,7 @@ use shared_kernel::{RepositoryError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::contract_repository::highest_sequence;
 use super::monthly_withholding_repository::MonthRow;
 use super::title_repository::{TitleRow, assemble};
 use super::{INBOX, conflict, write_error};
@@ -28,6 +29,7 @@ use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
+use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -549,9 +551,10 @@ async fn write_contract(
                 "INSERT INTO finance.contracts
                    (id, company_id, kind, partner_id, product_id, harvest_id, quantity, pricing,
                     price_per_sack, premium, payment_modality, payment_term_days, payment_due_on,
-                    delivery_from, delivery_until, notes, closed_at, version, created_at, deleted_at)
+                    delivery_from, delivery_until, notes, closed_at, version, created_at, deleted_at,
+                    number)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                         $17, $18, $19, $20)",
+                         $17, $18, $19, $20, $21)",
             )
             .bind(contract.id())
             .bind(contract.company_id())
@@ -573,6 +576,7 @@ async fn write_contract(
             .bind(contract.version())
             .bind(contract.created_at())
             .bind(contract.deleted_at())
+            .bind(contract.number().map(ContractNumber::as_str))
             .execute(&mut *conn)
             .await?;
         }
@@ -582,7 +586,7 @@ async fn write_contract(
                  SET harvest_id = $4, quantity = $5, pricing = $6, price_per_sack = $7,
                      premium = $8, payment_modality = $9, payment_term_days = $10,
                      payment_due_on = $11, delivery_from = $12, delivery_until = $13, notes = $14,
-                     closed_at = $15, deleted_at = $16, version = version + 1
+                     closed_at = $15, deleted_at = $16, number = $17, version = version + 1
                  WHERE id = $1 AND company_id = $2 AND version = $3",
             )
             .bind(contract.id())
@@ -601,10 +605,31 @@ async fn write_contract(
             .bind(contract.notes())
             .bind(contract.closed_at())
             .bind(contract.deleted_at())
+            .bind(contract.number().map(ContractNumber::as_str))
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "contracts")?;
         }
+    }
+    Ok(())
+}
+
+async fn claim_suggested_number(
+    conn: &mut PgConnection,
+    contract: &Contract,
+) -> Result<(), RepositoryError> {
+    let year = contract.registered_year();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!(
+            "finance.contract_number:{}:{}:{year}",
+            contract.company_id(),
+            contract.kind().as_str()
+        ))
+        .execute(&mut *conn)
+        .await?;
+    let highest = highest_sequence(conn, contract.company_id(), contract.kind(), year).await?;
+    if contract.number() != Some(&ContractNumber::following(highest, year)) {
+        return Err(conflict("contracts_number_sequence"));
     }
     Ok(())
 }
@@ -1388,6 +1413,9 @@ impl UnitOfWork for PgUnitOfWork {
             write_settings(&mut tx, settings).await?;
         }
         for change in &changes.contracts {
+            if changes.suggested_numbers.contains(&change.entity().id()) {
+                claim_suggested_number(&mut tx, change.entity()).await?;
+            }
             write_contract(&mut tx, change).await?;
         }
         for fixation in &changes.fixations {

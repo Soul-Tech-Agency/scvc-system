@@ -1,8 +1,10 @@
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::text::NOTES;
@@ -122,6 +124,7 @@ pub struct Contract {
     id: Uuid,
     company_id: Uuid,
     kind: ContractKind,
+    number: Option<ContractNumber>,
     partner_id: Uuid,
     product_id: Uuid,
     harvest_id: Uuid,
@@ -158,6 +161,7 @@ pub struct ContractRecord {
     pub id: Uuid,
     pub company_id: Uuid,
     pub kind: ContractKind,
+    pub number: Option<String>,
     pub partner_id: Uuid,
     pub product_id: Uuid,
     pub harvest_id: Uuid,
@@ -229,6 +233,7 @@ impl Contract {
             id: Uuid::now_v7(),
             company_id,
             kind: terms.kind,
+            number: None,
             partner_id: terms.partner_id,
             product_id: terms.product_id,
             harvest_id: terms.harvest_id,
@@ -260,6 +265,11 @@ impl Contract {
             id: record.id,
             company_id: record.company_id,
             kind: record.kind,
+            number: record
+                .number
+                .as_deref()
+                .map(ContractNumber::new)
+                .transpose()?,
             partner_id: record.partner_id,
             product_id: record.product_id,
             harvest_id: record.harvest_id,
@@ -287,6 +297,10 @@ impl Contract {
 
     pub fn kind(&self) -> ContractKind {
         self.kind
+    }
+
+    pub fn number(&self) -> Option<&ContractNumber> {
+        self.number.as_ref()
     }
 
     pub fn partner_id(&self) -> Uuid {
@@ -347,6 +361,10 @@ impl Contract {
         self.created_at
     }
 
+    pub fn registered_year(&self) -> i32 {
+        date_of(self.created_at).year()
+    }
+
     pub fn deleted_at(&self) -> Option<DateTime<Utc>> {
         self.deleted_at
     }
@@ -373,6 +391,10 @@ impl Contract {
 
     pub fn due_date(&self, date: NaiveDate) -> NaiveDate {
         self.payment.due_date(date)
+    }
+
+    pub fn set_number(&mut self, number: ContractNumber) {
+        self.number = Some(number);
     }
 
     pub fn set_notes(&mut self, notes: Option<&str>) -> Result<(), DomainError> {
@@ -627,6 +649,76 @@ mod tests {
         );
         empty.quantity = 0;
         assert_eq!(field_of(Contract::new(Uuid::now_v7(), empty)), "quantity");
+    }
+
+    fn registered_at(moment: &str, number: Option<&str>) -> Result<Contract, DomainError> {
+        Contract::restore(ContractRecord {
+            id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            kind: ContractKind::Sale,
+            number: number.map(str::to_string),
+            partner_id: Uuid::now_v7(),
+            product_id: Uuid::now_v7(),
+            harvest_id: Uuid::now_v7(),
+            quantity: 30_000_000,
+            pricing: Pricing::Fixed(6_500),
+            premium: None,
+            payment_modality: PaymentModality::OnDelivery,
+            payment_term_days: None,
+            payment_due_on: None,
+            delivery_from: date("2026-02-01"),
+            delivery_until: date("2026-04-30"),
+            notes: None,
+            closed_at: None,
+            version: 0,
+            created_at: moment.parse().unwrap(),
+            deleted_at: None,
+        })
+    }
+
+    #[test]
+    fn the_registration_year_is_the_year_in_brasilia() {
+        let after_midnight = registered_at("2027-01-01T03:30:00Z", None).unwrap();
+        let before_midnight = registered_at("2027-01-01T02:30:00Z", None).unwrap();
+
+        assert_eq!(after_midnight.registered_year(), 2027);
+        assert_eq!(before_midnight.registered_year(), 2026);
+    }
+
+    #[test]
+    fn a_new_contract_has_no_number_until_one_is_set() {
+        let mut contract = Contract::new(
+            Uuid::now_v7(),
+            terms(
+                ContractKind::Sale,
+                Pricing::Fixed(6_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            ),
+        )
+        .unwrap();
+        assert_eq!(contract.number(), None);
+
+        contract.set_number(ContractNumber::new("CT-7781").unwrap());
+
+        assert_eq!(
+            contract.number().map(ContractNumber::as_str),
+            Some("CT-7781")
+        );
+    }
+
+    #[test]
+    fn a_stored_contract_keeps_its_number_or_none() {
+        let numbered = registered_at("2026-03-10T12:00:00Z", Some("004/2026")).unwrap();
+        let legacy = registered_at("2026-03-10T12:00:00Z", None).unwrap();
+
+        assert_eq!(
+            numbered.number().map(ContractNumber::as_str),
+            Some("004/2026")
+        );
+        assert_eq!(legacy.number(), None);
+        assert!(registered_at("2026-03-10T12:00:00Z", Some("")).is_err());
     }
 
     #[test]

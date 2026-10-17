@@ -68,6 +68,8 @@ impl TitleSummaryData {
 pub struct ContractSummaryData {
     #[schema(required = true)]
     pub contract_id: Option<Uuid>,
+    #[schema(required = true, example = "004/2026")]
+    pub contract_number: Option<String>,
     #[schema(required = true, example = "purchase")]
     pub contract_kind: Option<String>,
     #[schema(required = true)]
@@ -89,6 +91,9 @@ impl ContractSummaryData {
         let contract = contract_id.and_then(|id| labels.contract(id));
         Self {
             contract_id,
+            contract_number: contract
+                .and_then(|contract| contract.number())
+                .map(|number| number.as_str().to_string()),
             contract_kind: contract.map(|contract| contract.kind().as_str().to_string()),
             contract_partner_name: contract
                 .and_then(|contract| labels.partner(contract.partner_id()))
