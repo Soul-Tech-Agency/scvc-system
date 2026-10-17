@@ -85,6 +85,7 @@ export type HarnessProps = {
   withReview?: boolean;
   apiErrors?: StepFormProps<HarnessValues, unknown, HarnessValues>["apiErrors"];
   defaults?: Partial<HarnessValues>;
+  errorSummary?: boolean;
 };
 
 function textField(
@@ -113,6 +114,7 @@ export function StepFormHarness({
   withReview = true,
   apiErrors,
   defaults,
+  errorSummary,
 }: HarnessProps) {
   const form = useForm<HarnessValues>({
     resolver: zodResolver(schema),
@@ -208,6 +210,7 @@ export function StepFormHarness({
       }
       hasPreset={hasPreset}
       apiErrors={apiErrors}
+      errorSummary={errorSummary}
       another={
         withAnother
           ? {

@@ -231,4 +231,46 @@ describe("SearchInput, edge cases", () => {
 
     expect(onSearch).not.toHaveBeenCalled();
   });
+
+  it("searches only on Enter in the Enter mode, with no wait while typing", async () => {
+    const onSearch = vi.fn();
+    render(
+      <SearchInput
+        value=""
+        onSearch={onSearch}
+        searchOn="enter"
+        label="Buscar contratos"
+        placeholder="Número do contrato"
+      />,
+    );
+    const field = screen.getByRole("textbox", { name: "Buscar contratos" });
+
+    await user().type(field, "004/2026");
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(onSearch).not.toHaveBeenCalled();
+
+    await user().keyboard("{Enter}");
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    expect(onSearch).toHaveBeenCalledWith("004/2026");
+  });
+
+  it("clears at once in the Enter mode", async () => {
+    const onSearch = vi.fn();
+    render(
+      <SearchInput
+        value="004/2026"
+        onSearch={onSearch}
+        searchOn="enter"
+        label="Buscar contratos"
+        placeholder="Número do contrato"
+      />,
+    );
+
+    await user().click(screen.getByRole("button", { name: "Limpar busca" }));
+
+    expect(onSearch).toHaveBeenCalledWith("");
+    expect(screen.getByRole("textbox", { name: "Buscar contratos" })).toHaveFocus();
+  });
 });

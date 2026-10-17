@@ -21,6 +21,7 @@ export type SearchInputProps = {
   onSearch: (value: string) => void;
   label: string;
   placeholder: string;
+  searchOn?: "typing" | "enter";
   className?: string;
 };
 
@@ -29,6 +30,7 @@ export function SearchInput({
   onSearch,
   label,
   placeholder,
+  searchOn = "typing",
   className,
 }: SearchInputProps) {
   const input = useRef<HTMLInputElement>(null);
@@ -77,7 +79,7 @@ export function SearchInput({
           value={text}
           onChange={(event) => {
             setText(event.target.value);
-            debounced.run(event.target.value);
+            if (searchOn === "typing") debounced.run(event.target.value);
           }}
           onKeyDown={(event) => {
             if (event.key !== "Enter") return;
