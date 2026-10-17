@@ -16,7 +16,7 @@ The user's contracts have numbers ("004/2026"), and their sales sheet has a colu
 | Format | `NNN/AAAA`, at least 3 digits (`004/2026`) | the user (their format) | |
 | Sequences | one per kind (purchase, sale) and year | proposed | purchase and sale contracts are two books, and sale contracts often take the buyer's number; a shared sequence would make those collide more |
 | Year | the year of the registration, in Brasília time | proposed | contracts have no signing date |
-| The next number | the highest in the system's format of that kind and year, removed contracts included, plus 1; a typed number in that format counts | proposed | a removed contract's number is never suggested again; typing `010/2026` moves the sequence |
+| The next number | the highest in the system's format of that kind and year, removed contracts included, plus 1; a typed number in that format counts for the year it carries; only sequences of 3 to 18 digits count | proposed | a removed contract's number is never suggested again; typing `010/2026` moves the sequence. Renumbering a live contract away from the format (`010/2026` to `CT-9`) frees `010/2026`, which may be suggested again: no contract holds it (decided after the build) |
 | Uniqueness | per company and kind, among contracts not removed, without case | proposed | |
 | A typed number that collides | 409 `contract_number_in_use`; nothing is renumbered by itself | proposed | the user knows which number is right |
 | Two contracts registered at once | the server assigns the suggestion when saving, under a lock per company, kind, and year | proposed | consecutive numbers, never a collision on the suggestion |
