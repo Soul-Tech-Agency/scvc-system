@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/compras-de-insumos/nova` · **Layout:** App · **Users:** the office clerk, typing the supplier's nota fiscal; the owner · **Permission to open:** owner or `input_purchase:create`; the pickers need `partner:read`, `product:read`, `category:read`, and, for a purchase already paid, `account:read` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/docs/input-purchases.md` (Input purchases, InputPurchase, InputPurchase usecases: register), `backend/crates/finance/docs/categories-and-report.md` (Category), `backend/crates/inventory/docs/tickets-and-purchases.md` (Input purchases), `backend/crates/inventory/docs/stock-balances.md` (Average cost). Contract: `src/infra/http/input_purchase.rs` (`finance_input_purchase_register`). Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 6.14, 7.1, 7.2, 7.5, 8, 9.
+Rules: `backend/crates/finance/docs/input-purchases.md` (Input purchases, InputPurchase, InputPurchase usecases: register), `backend/crates/finance/docs/categories-and-report.md` (Category), `backend/crates/inventory/docs/tickets-and-purchases.md` (Input purchases), `backend/crates/inventory/docs/stock-balances.md` (Average cost). Contract: `src/infra/http/input_purchase.rs` (`finance_input_purchase_register`). Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 6.14, 7.1, 7.2, 7.5, 8, 9. The expense of a purchase request (slice 2 of `docs/product/features/purchase-requests-and-quotes.md`): `screens/procurement/expense-from-request.md`.
 
 ## Purpose
 
@@ -81,6 +81,20 @@ A clerk types many notas a day, so the form is a short header and a table of ite
 - **The items table:** a row is added with "Adicionar item" and focus moves to its product; "Remover" (a `ghost` `sm` button, "Remover o item 2") exists while there is more than one row. Tab crosses product, quantity, and cost, then the next row; Enter inside a field still submits the form (6.3).
 - **Already paid:** with "Já foi pago" the purchase has one parcela, due and settled on the date of the payment, and the payment leaves the chosen account in the same step. The payment's date can not be before the account's opening (the API says so).
 - **The total of the parcelas** must equal the items' total: while the items change, the `InstallmentsField` keeps its single parcela in step with the total (automatic mode).
+
+## From a purchase request (procurement, slice 2)
+
+The route `/financeiro/compras-de-insumos/nova?pedido={id}` registers the expense of a bought purchase request as an input purchase (the items enter the stock). Either kind of expense is valid for any request; the input purchase is the one **suggested** when the request names a stock product, and when it names none the form opens with an info `Alert` that says when it fits and a button to the plain payable (`expense-from-request.md`, "Entry points"). What the form reads, checks, fills, shows, and does afterwards is specified once in `screens/procurement/expense-from-request.md`. This form keeps all of its own rules and changes only this:
+
+- **Filled from the request:** "Data da compra" = the purchase date; the first item's "Produto" = the request's product (empty when the request names none), its "Custo total" = the value bought, the chosen quote's total or the value typed without a quote (editable), and its "Quantidade" empty in the product's unit, with the line under it "O pedido foi de 2 Galão. Digite a quantidade na unidade do estoque: litros." (AC-21; when the request's unit is the product's own, the quantity is prefilled and editable); "Como foi pago" = "A pagar" with one parcela due on the purchase date. "Fornecedor", "Nota", and "Categoria" stay empty (the category is required).
+- **"Fornecedor"** is the `PartnerCombobox` with `typeFirst="supplier"` and `initialSearch` set to the store's name, with the line under it "Na compra, a loja foi «Loja B». Procure o fornecedor com esse nome ou cadastre um novo."
+- **Coming back from the partner form.** The form reads `parceiro={id}` (as the payable form does) and, when it comes with `pedido`, chooses that supplier in "Fornecedor": the clerk who registered the supplier (`/parceiros/novo?tipo=supplier&nome=…&retorno=…`) returns with him chosen.
+- **The notice** "Despesa do pedido 012/2026" (an `Alert` info) is under the page header on every step. The review (`Conferir`) adds the line "Pedido de compra: 012/2026" to "A compra" and ends its consequence sentence with " O pedido 012/2026 passa a mostrar esta despesa."
+- **The body** of `POST /input-purchases` carries `purchase_request_id`, besides the fields above.
+- **Not offered:** "Registrar e adicionar outra" (one expense per request). `Cancelar` goes to the request.
+- **Errors:** 422 `purchase_request_not_bought` and `purchase_request_has_expense` show as an `Alert` destructive at the top of the last step with the API's message and the button "Ver o pedido".
+- **After 201:** the usual toast "Compra de insumos registrada.", then the request's page with `despesa=lancada` (not the purchase's page, whose wait for the stock keeps working when the clerk opens it from the request's "Ver a compra de insumos").
+- **In steps (6.20):** `formId` `compra-de-insumos:pedido:{id}`; the form opens on the first step with a required question empty ("A compra").
 
 ## Actions
 

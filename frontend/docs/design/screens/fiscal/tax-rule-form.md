@@ -131,6 +131,23 @@ From `docs/product/features/tax-rules.md`:
 | AC-8 (a second rule for the same scope is a conflict) | "One rule per scope" |
 | AC-1, AC-2, AC-3, AC-4, AC-9, AC-10 | `tax-profiles.md`, `partner-tax-profiles.md`, `profile.md`, and the module |
 
+## When the form is converted to steps (6.20)
+
+A new rule has 8 questions and, when Pending 1 closes, a big block of 4 (the taxes), so it is a **step form** with `StepForm` (`components/shared/step-form.tsx`). **Do not convert it before Pending 1 is resolved**: today a rule cannot be saved at all (the button is disabled with the notice), and `StepForm` has no `submitDisabled`. Either the integration task adds that prop to the component, or this form waits and is converted together with the fields of "Tributos". The table is ready for that day. The form values are those of `tax-rule-schema.ts` (`operation`, `profile_id`, `destination`, `ncm`, `name`, `nature`, `cfop`, `additional_info`; the taxes are not in the form yet).
+
+| # | `id` | `title` | `fields` | `appliesWhen` | `optional` | `sensitive` | What the step shows |
+|---|---|---|---|---|---|---|---|
+| 1 | `escopo` | A que se aplica | `operation`, `profile_id`, `destination`, `ncm` | always | no | none | "Operação", "Tipo de cliente", "Destino", "NCM (opcional)" with its helper. A scope that came from a cell of the grid shows as text with the link "Trocar" |
+| 2 | `nota` | O que sai na nota | `name`, `nature`, `cfop`, `additional_info` | always | no | none | "Nome da regra" (filled from the scope of step 1 until the person types in it), "Natureza da operação", "CFOP", "Texto legal da nota (opcional)" |
+| 3 | `tributos` | Tributos | none (`fields: []`) | always | no | none | `TaxRuleTaxesFields`: today its helper "Preencha com os dados do seu contador." and the names of the four groups; the fields of the accountant when Pending 1 is resolved (then its `fields` list the taxes' paths) |
+
+- **Props.** `mode="steps"`, `formId="regra-fiscal"`, `draftVersion=1`, `submitLabel="Cadastrar regra"`, `pendingLabel="Cadastrando…"`, no `review`, no `another`. `hasPreset` is true when the URL carries `operacao`, `perfil`, or `destino` (a click on a cell of the grid).
+- **Opening.** The first step that fails validation. A rule started from a cell has a valid scope (operation, profile, and destination are set; the NCM is optional), so the form **opens on step 2**, "O que sai na nota", as the spec says; without a preset it opens on step 1.
+- **Sensitive:** none (a rule holds the accountant's codes and names, not personal data).
+- **`apiErrors`.** `tax_rule_name_in_use` goes to `name` (step 2); `not_found` goes to `profile_id` (step 1, the profile was removed meanwhile); `tax_rule_scope_in_use` and `conflict` go to `"alert"`, and the screen's own `Alert` ("Já existe uma regra para {tipo de cliente}, {destino}…: {nome da regra}." with the link "Abrir a regra", or the API's message with "Atualizar") is rendered at the top of the last step, where the save happens; the sentence names the scope, so the person knows to go back to step 1.
+- **The top notice of Pending 1** ("Os campos dos tributos ainda estão sendo definidos com o contador…") stays at the top of every step while the taxes are not defined.
+- **Edit (`/fiscal/regras/{id}`)**: `mode="page"` with the three definitions as sections ("A que se aplica", "O que sai na nota", "Tributos"), the `Alert` (info) "Mudar esta regra vale para as próximas notas. As notas já emitidas não mudam." at the top, "Remover regra" in the header, and the buttons "Cancelar" and "Salvar", sending only what changed. Editing already works while Pending 1 is open (the update never sends `taxes`), so this part can be converted first. No draft in page mode; the read-only view does not change.
+
 ## Open points
 
 - The shape of `taxes` and the fields of "Tributos" (Pending 1, Q51); until then a rule cannot be created and the form says so (Q96 asks where the notice goes). The module's route is in `backend/openapi.json`, where `taxes` is an open object.

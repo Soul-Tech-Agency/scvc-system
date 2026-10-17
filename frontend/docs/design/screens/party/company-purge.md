@@ -138,10 +138,12 @@ Phone (360 px): one column, the buttons stacked and full width at 44 px (the pri
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Onde você quer receber o código? | `RadioGroup` with two options: "WhatsApp" with the owner's celular masked, and "E-mail" with the owner's e-mail masked (from `GET /me`) | yes | "WhatsApp" (as in the sign-up, Q13; the person changes it in one tap) | none (one is always selected) | `channel` (`whatsapp` or `email`) |
+| Onde você quer receber o código? | `RadioGroup` with two options: "WhatsApp" with the owner's celular masked, and "E-mail" with the owner's e-mail masked (from `GET /me`). **Without an e-mail on the account it is not drawn**: a line says the code goes by WhatsApp (below) | yes | "WhatsApp" (as in the sign-up, Q13; the person changes it in one tap) | none (one is always selected) | `channel` (`whatsapp` or `email`; always `whatsapp` for an owner without e-mail) |
 | Código de 6 dígitos | `CodeInput` (joined slots, 7.9) inside `CodeConfirmation` | yes | empty; focus when step 2 opens | as in 6.11 | `code` (a string of 6 digits, leading zeros kept), sent with `purge_request_id` |
 
-Masking: the e-mail keeps its first letter and the domain ("l•••@fazenda.com.br"); the celular keeps the area code and the last four digits ("(14) •••••-1111"). The code goes only to the owner's own contact; the screen never offers another destination. A person who has no celular on the account sees only the e-mail option.
+Masking: the e-mail keeps its first letter and the domain ("l•••@fazenda.com.br"); the celular keeps the area code and the last four digits ("(14) •••••-1111"). The code goes only to the owner's own contact; the screen never offers another destination.
+
+**An owner without e-mail** (`GET /me` answers `email: null`, `accounts-without-email.md`, AC-7) has one place to receive the code, the WhatsApp of his celular, which every account has. There is nothing to choose, so the radio group is not drawn: step 1 shows a line instead, "O código vai por WhatsApp para (14) •••••-1111. Você não tem e-mail cadastrado." and the button sends `channel: "whatsapp"`. In step 2 the link "Receber em outro lugar" is not drawn (there is no other place), and the description reads as the WhatsApp one. If the request is made anyway with the channel `email`, the API answers 422 `invalid` on `channel` with "Você não tem e-mail cadastrado. Receba o código pelo WhatsApp." (see the states table).
 
 ## Actions
 
@@ -181,6 +183,7 @@ The code is accepted at once (200), but the request is scheduled a moment later,
 | 422 `purge_not_cancelable` on the cancel of a removed company ("A exportação da companhia já começou e o pedido não pode mais ser cancelado.") | `Alert` destructive inside the dialog with the API's message; the page reads the list again and the row says "Preparando o arquivo" |
 | 403 | `ForbiddenState` for a page; for an action, a toast with the API's message (the API also answers 403 for an `Origin` it does not allow) |
 | 404 `not_found` (the removed company is gone, or the request) | `Not found` state (6.7): "Voltar para companhias removidas" (or "Voltar para a companhia") |
+| 422 `invalid` on `channel` (the owner has no e-mail and the request asked for it; the screen does not offer it, so it covers an out-of-date profile) | `Alert` destructive in step 1 with the API's message, "Você não tem e-mail cadastrado. Receba o código pelo WhatsApp."; the page reads `GET /me` again and shows the WhatsApp line |
 | 429 `too_many_requests` | `Alert` destructive: "Muitas tentativas. Aguarde um minuto." |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo."; the typed code stays |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
@@ -215,6 +218,8 @@ From `docs/product/features/company-data-export.md`:
 | AC-9 (after 24 hours nobody opens the company, and it cannot be canceled anymore) | the sentence under the scheduled view; the dialog of `purge-banner.md` |
 | #22 (a removed company is purged by its owners, from their list of removed companies) | the route `/companhias/removidas/{id}/apagar` |
 | AC-8, AC-10, AC-11, AC-12 to AC-16 | the system and `screens/data_export/company-exports.md` |
+
+From `docs/product/features/accounts-without-email.md`: **AC-7** (an owner without e-mail who asks for the code by e-mail gets 422 `invalid` on `channel`, "Você não tem e-mail cadastrado. Receba o código pelo WhatsApp."; by WhatsApp it works): step 1 offers only WhatsApp to such an owner, and the API's message is handled in the states table. **AC-8** (the notices to the owners go by WhatsApp only to an owner without e-mail) is the system's, not a screen's.
 
 ## Open points
 

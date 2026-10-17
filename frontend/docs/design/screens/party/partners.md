@@ -6,7 +6,7 @@ Rules: `backend/crates/party/docs/partners.md` (Partner entity, Partner usecases
 
 ## Purpose
 
-Find a partner fast, and open, remove, or register one. Partners are the people and companies the company does business with: customers, producers, carriers, grain merchants, drivers, and brokers (the ones who earn a commission on a contract). The list is the home of the area; the clerk searches many times a day, so search is the first control and it works with a name, without accents, or a document with or without punctuation.
+Find a partner fast, and open, remove, or register one. Partners are the people and companies the company does business with: customers, producers, carriers, grain merchants, drivers, brokers (the ones who earn a commission on a contract), suppliers (the stores and companies the company buys from), and employees (whose work data is in `screens/staff/`). The list is the home of the area; the clerk searches many times a day, so search is the first control and it works with a name, without accents, or a document with or without punctuation.
 
 ## Layout
 
@@ -37,7 +37,7 @@ Phone (360 px): search full width, the type `Select` below, then list rows: name
 | Control | Label / placeholder | Options | URL | API parameter |
 |---|---|---|---|---|
 | Search | placeholder "Buscar por nome ou documento"; hidden label "Buscar parceiros" | free text, 300 ms debounce | `busca` | `search` |
-| Type | trigger shows "Tipo: Todos" | Todos os tipos; Cliente (`customer`), Produtor (`producer`), Transportadora (`carrier`), Cerealista (`grain_merchant`), Motorista (`driver`), Corretor (`broker`) | `tipo` | `type` |
+| Type | trigger shows "Tipo: Todos" | Todos os tipos; Cliente (`customer`), Produtor (`producer`), Transportadora (`carrier`), Cerealista (`grain_merchant`), Motorista (`driver`), Corretor (`broker`), Fornecedor (`supplier`), Funcionário (`employee`) | `tipo` | `type` |
 
 The default view is every partner, newest first (the API's order), 20 per page. `pagina` and `por_pagina` complete the URL. A change of search or type goes back to page 1.
 
@@ -78,7 +78,7 @@ The search finds names containing the term ("joao" finds "JOÃO") and documents 
 |---|---|
 | Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone) |
 | Loading, again | rows at `opacity-60`, `aria-busy` |
-| Empty, no partner yet | `Empty` with icon `Handshake`, title "Nenhum parceiro cadastrado", text "Cadastre quem negocia com a companhia: clientes, produtores, transportadoras, corretores e motoristas.", button "Cadastrar parceiro" (only with `partner:create`) |
+| Empty, no partner yet | `Empty` with icon `Handshake`, title "Nenhum parceiro cadastrado", text "Cadastre quem negocia com a companhia: clientes, produtores, transportadoras, corretores, fornecedores, motoristas e funcionários.", button "Cadastrar parceiro" (only with `partner:create`) |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum parceiro corresponde à busca ou ao tipo escolhido. Confira o que você digitou ou limpe os filtros.", button "Limpar filtros" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
@@ -100,7 +100,7 @@ The search finds names containing the term ("joao" finds "JOÃO") and documents 
 
 None (no feature spec of its own). Derived: `list` filters `type` and `search`; the search matches the normalized name and the start of the document; removed partners are not listed.
 
-From `docs/product/features/contract-broker.md`: **AC-17** (a partner can be registered as `Corretor` and the list filters by it) is the filter option "Corretor" and the checkbox of `partner-form.md`.
+From `docs/product/features/contract-broker.md`: **AC-17** (a partner can be registered as `Corretor` and the list filters by it) is the filter option "Corretor" and the checkbox of `partner-form.md`. From the employees feature (`docs/product/features/employees.md`): **AC-1** (a partner can have the type `Funcionário` and the list filters by it) is the option "Funcionário" and its checkbox; a funcionário is registered in one step from `screens/staff/employee-form.md`. The type Fornecedor (the procurement feature) is the option "Fornecedor" and its checkbox, with the same badge as the others.
 
 ## Open points
 

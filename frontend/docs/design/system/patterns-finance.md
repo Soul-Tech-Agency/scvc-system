@@ -1,4 +1,4 @@
-# Patterns: parcelas, operations that follow the stock, the attention strip, and quality items (sections 6.14 to 6.16 and 6.21)
+# Patterns: parcelas, operations that follow the stock, the attention strip, quality items, harvest figures, and the stop sign (sections 6.14 to 6.16, 6.21, 6.24, and 6.25)
 
 ### 6.14 Parcelas (`InstallmentsField`)
 
@@ -61,6 +61,7 @@ An `Alert` (`warning`, `role="status"`) between the page header and the filters,
 - A line shows only when its count is above 0 and the list is not already filtered to that situation. With every count at 0 the strip is not drawn. The table waits for the counts before leaving its skeleton, so the page does not move under the finger.
 - A failed count draws no strip; the list works.
 - The strip never says a message was delivered, and never decides anything: it only says where to look.
+- Also used by the list of purchase requests (`screens/procurement/purchase-requests.md`), where each line is drawn only for the member who can act on it (approve, buy, launch the expense).
 
 ### 6.21 Quality items (`QualityItemsField` and `QualityItemsList`)
 
@@ -119,3 +120,29 @@ Messages (the API's rules, nothing stricter): "Informe o nome do item." · "Use 
 **Phones (< 768 px):** each row is a block headed "Item {n}", its fields stacked at 44 px, and its three buttons in a row below at 44 px; "Adicionar item" is full width. **Accessibility:** a `fieldset` with the legend; every input of a row has a hidden label that names the row ("Nome do item 2", "Tipo de limite do item 2", "Limite do item 2", "Unidade do item 2", "Permitido no item 2", "Texto do item 2"); the order statuses are polite; the errors are tied to their fields.
 
 **On a sale contract** the field also takes the standard of the product, to start from and to go back to; its rules (when it starts from the standard, what is sent, what a permission changes) are in `screens/finance/contract-form.md`.
+
+### 6.24 Harvest figures (`HarvestProductFigures`, `OwnersBalances`)
+
+One product's figures of a harvest, in three groups and in this order: **the result**, **the coverage**, and (optional) **the owners**. Used by the position (`screens/finance/harvest-position.md`, mode `live`), the closing form (`harvest-closing-form.md`, `preview`), and the closing page (`harvest-closing.md`, `kept`): the same words and layout in the three places, so the owner learns to read it once. Local to `features/finance`. In `kept` the links to lists are absent (they would show today's data next to a past picture).
+
+- **The result** is a table: rows Comprado and Vendido with Quantidade (sacas first, kilos under, 7.2) and Preço médio ("R$ 115,50 / sc"), then Ganho por saca and Resultado bruto (the largest figure of the block). A purchase or sale without a price counts in its quantity and is named under it with an icon (`AlertCircle`, `text-warning`): "{x} sc sem preço, fora da média", with a link to the list filtered to that situation in `live` and `preview`. Under the result: "Calculado sobre {x} sc: o grão que a companhia comprou e vendeu." (the smaller of the two priced quantities).
+- **A missing figure says its cause, never "—":** "sem compras com preço", "sem vendas com preço" (for the average, the gain, and the result), "sem preço de compra e de venda" for both; "Valor muito grande" (7.12) for a result that does not fit. A loss is written with the minus sign in `text-destructive` and the badge **Prejuízo** (6.9).
+- **The coverage** is a table with A entregar em contratos de venda, Estoque da companhia na safra, and A receber em contratos de compra, then a status line: the badge (6.9), the sentence ("Faltam 500,00 sc para cobrir as vendas", "500,00 sc sem destino", "Coberto"), and the sum written as text ("2.000,00 − (1.000,00 + 500,00) = 500,00 sc"), never recomputed.
+- **The owners** (`OwnersBalances`) is a table grouped by Da casa (the company and the sócios) and Terceiros, with one row per owner (name, quantity), the totals of each group, and Total no silo. "Estoque da companhia" is the company's own; "Parceiro removido" when the name is gone. Under it: "Da casa: a companhia e os sócios." and, for an owner of the company, the link "Mudar os sócios" (`/financeiro/configuracoes#socios`; absent in `kept`, where the group is the sócios' of the closing's day). Without `stock_balance:read` the group is replaced by the line "Quem tem grão no silo aparece para quem pode ver os saldos do estoque."
+- **A note on rounding** closes the page that shows it: "Os preços são brutos: antes do Funrural e sem frete, secagem nem comissões. O resultado usa as médias exatas, por isso pode diferir em centavos da conta feita com as médias mostradas."
+- **Accessibility:** real tables with hidden captions and `th scope`; row-group headers for Da casa and Terceiros; every quantity with its unit and every price with "R$" and "/ sc"; the coverage state is a badge with an icon and a word.
+
+### 6.25 The stop sign and the risk (`screens/finance/receiving-capacity.md`)
+
+Two blocks for a state the person must not miss, drawn from a live figure. Local to the receiving-capacity page, written here because the pattern (a solid alarm) may be used again.
+
+| Block | Component | When | Text |
+|---|---|---|---|
+| **The stop sign** | `Alert` with `bg-destructive text-destructive-foreground border-destructive` (a solid fill, the strong color with its foreground, 2.1), icon `OctagonX` 24 px, `role="alert"`, title as `h2` in `text-2xl` and 700 (`text-xl` below 640 px) | the live figure is below its limit | "SEM CAIXA — NÃO RECEBA", then a sentence with the shortfall |
+| **The risk** | `Alert` `warning`, icon `TriangleAlert`, `role="status"`, title as `h2` in `text-lg` and 600 | the terms make the company pay before it receives | "RISCO — você paga antes de receber", then a sentence with the folga |
+
+- **At most one stop sign per page**; the risk goes under it when both show. They are page content, not toasts, and cannot be dismissed: they go away when their cause does.
+- **Written in capitals as the owners asked** (the exception of 2.2 and 11, Q149): typed in capitals, not made capital by CSS. These two strings are the only ones in the system.
+- **Contrast:** `destructive-foreground` on `destructive` is about 6:1 (light) and 7:1 (dark), 2.1.
+- **A live figure** shows the time of its last read ("Atualizado às 14:32"), reads again by itself every 60 seconds while the tab is visible and on window focus, and when a read fails keeps the old figures with their time under an `Alert` `warning` "Não foi possível atualizar", never half-hidden. A change of state is announced once, politely ("Atenção: agora a capacidade está abaixo de zero. SEM CAIXA — NÃO RECEBA." / "A capacidade voltou a ser positiva."); the time itself is not a live region.
+- **A page of blocks:** a page that will grow in figures is a stack of independent `section`s, each with an `h2`, its own empty and `null` text, and no dependence on its neighbors; a new figure is a new block (`receiving-capacity.md`, "The blocks").

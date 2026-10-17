@@ -10,6 +10,23 @@ Change the e-mail or the celular. There is no password: the contact is the way i
 
 One job, two short steps, in a dialog: type the new contact, then type the code that arrived. The primary action of each step is named for what it does: "Receber código", then "Confirmar e-mail" (or "Confirmar celular").
 
+**Adding an e-mail.** An account without e-mail (`accounts-without-email.md`) uses the same dialog, opened by "Adicionar e-mail" on the profile, to **add** one: there is no current e-mail, so the dialog has nothing to show or compare, and the contact is set once the code is confirmed, exactly as a change is. The e-mail can only be added or changed, never removed. The "add" mode is the e-mail version with these differences (everything not listed is the same):
+
+| Part | Add mode (no current e-mail) |
+|---|---|
+| Step 1 title and description | "Adicionar e-mail" · "Enviaremos um código de 6 dígitos para o e-mail. Ele só vale depois que você digitar o código." |
+| Current contact row | not drawn |
+| Field | "E-mail" (label), helper "O código será enviado por e-mail." |
+| `contact_unchanged` | cannot happen: no comparison with a current e-mail |
+| Step 2 title | "Confirme o e-mail" (description as in the change, with the typed address); the link is "Corrigir o e-mail" |
+| Step 2 button | "Confirmar e-mail" |
+| The note about other devices | the same: "Ao confirmar, você sai dos outros aparelhos em que está conectado. Neste você continua." |
+| After the confirmation (profile) | "Código confirmado. Estamos adicionando seu e-mail."; toast "E-mail adicionado."; the hidden status "E-mail adicionado: {e-mail}" |
+| Not applied after 15 seconds | the title "Seu e-mail ainda não foi adicionado"; the text "Confirmamos o código, mas a conta continua sem e-mail. Pode ser só uma demora. Se não mudar, outra conta pode ter ficado com o e-mail no meio do caminho, ou você pediu outra troca depois desta: peça de novo."; buttons "Atualizar" and "Adicionar e-mail" |
+| Calls | `POST /me/contact-changes` `{ email }` → 202 and `POST /auth/contact-changes` `{ email, code }` → 200, unchanged |
+
+The dialog's prop `current` is `null` in this mode (the profile passes the e-mail it read, `null` here).
+
 Why a dialog and not a page: it is one short task with one field per step (6.4: at most 4 fields), and it belongs to the profile it changes. Closing it loses nothing that cannot be typed again (see "Closing and coming back").
 
 ## Flow
@@ -196,6 +213,7 @@ From `docs/product/features/contact-change.md`:
 | AC-8 (two requests, only the last code works) | "Corrigir…" and "Pedir novo código" replace the pending change; the line "O código enviado antes deixa de valer." |
 | AC-9 (the contact was taken meanwhile; the user keeps the old one) | the profile warning after the 15 seconds |
 | AC-12 (1 per minute, 5 per hour) | the 60-second wait and the hourly helper; the screen never claims delivery |
+| accounts-without-email AC-5 (the profile of an account without e-mail shows "Sem e-mail" with "Adicionar e-mail"; adding one sends the code to it and, once confirmed, sets it, as a contact change does) | "Adding an e-mail" above, and `profile.md` |
 | AC-7, AC-10, AC-11 | no interface: the code cannot open a session, a login code reaches the new contact afterwards, and the audit of the contact change has no company, so no audit screen shows it (see `screens/audit/change-records.md`) |
 
 ## Open points

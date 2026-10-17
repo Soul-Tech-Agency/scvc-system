@@ -10,6 +10,8 @@ Show what a harvest spent on supplies: for each product that is not grain (fuel,
 
 It is a reading page. The way to feed it is `movement-form.md` (an exit or a loss with "Usado na safra"), which this page links to.
 
+**On a farm** the exits of the applications in the talhões (`screens/farming/application-form.md`) are counted here too, at the cost they left with, and an application that is canceled returns its products and leaves the total. The page does not tell which talhão used what: that is `screens/farming/harvest-comparison.md`, reached by the link "Ver o custo por talhão" (farm, owner or `field_cost:read`).
+
 ## Layout
 
 ```
@@ -32,8 +34,12 @@ It is a reading page. The way to feed it is `movement-form.md` (an exit or a los
 | +--------------------------------------------------------------------------+ |
 | Saídas e perdas marcadas como usadas nesta safra, menos os estornos. O custo |
 | de cada uma é o custo médio do produto na hora em que saiu do estoque.       |
+|                                                                              |
+| Ver o custo por talhão      (only on a farm, with field_cost:read)           |
 +------------------------------------------------------------------------------+
 ```
+
+On a farm the note under the table adds "As aplicações nos talhões entram aqui; as canceladas não." The link "Ver o custo por talhão" is a `link` `Button` under the note; on a phone it is full width at 44 px.
 
 `max-w-3xl`. The total is shown twice on purpose: large above the table (what the manager asks) and as the table's last row (what the sums are). Both come from the API's total, not from adding the rows on the screen.
 
@@ -61,6 +67,7 @@ The order is the API's. A cost shown as zero is "R$ 0,00" (a product entered wit
 | Open the page | loads the harvest (for the title and the period) and its costs | `GET /harvests/{id}` (`inventory_harvest_get`) and `GET /harvests/{id}/costs` (`inventory_harvest_costs`) → `{ data: { harvest_id, items: [{ product_id, product_name, category, subcategory, unit, quantity, cost }], total } }`, items ordered by product name; both need `harvest:read`, and a 404 `not_found` on either is the "Not found" state |
 | Registrar uso (`movement:create`) | goes to `/estoque/movimentos/novo?tipo=exit&usada_na_safra={id}`, with the kind "Saída" and the harvest already chosen | none |
 | A product's name | opens the movements that used that product in this harvest | none |
+| Ver o custo por talhão (farm, owner or `field_cost:read`) | goes to `/lavoura/comparacao?safra={id}` | none |
 
 ## States and texts
 
@@ -84,7 +91,7 @@ The order is the API's. A cost shown as zero is "R$ 0,00" (a product entered wit
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived from `HarvestCostsUseCase`: for each product outside grain, the quantity and cost used in the harvest (exits and losses with that `used_in_harvest_id`, minus their reversals), and the total; owner or `harvest:read`.
+`docs/product/features/fields.md`: **AC-18** (`GET /harvests/{id}/costs` includes the exits of the applications, so a farm sees them here). Derived from `HarvestCostsUseCase`: for each product outside grain, the quantity and cost used in the harvest (exits and losses with that `used_in_harvest_id`, minus their reversals), and the total; owner or `harvest:read`.
 
 ## Open points
 

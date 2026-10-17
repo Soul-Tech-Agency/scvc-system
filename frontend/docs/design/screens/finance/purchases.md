@@ -8,6 +8,8 @@ Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Purchase, P
 
 The company buys grain that a producer already has in the warehouse. The purchase is registered in one step, with its price and, if the buyer wants, the parcelas of the conta a pagar; the grain then passes from the producer's balance to the company's own stock. The list shows every purchase with the producer, the product and harvest, the quantity, the price and where it came from (the lousa of the day or a contract), the value, and where it stands.
 
+This list is the **first tab of "Compras"** (the second is "Pedidos de compra", `screens/procurement/purchase-requests.md`): both are drawn with a `SectionNav` under the page header, and this one is the highlighted tab, the main business (see "The tabs of Compras" in that spec). The nav is drawn only when the member may read both lists.
+
 A purchase is never edited after it is priced and is never removed. A mistake is undone in the stock (`purchase.md`, "Como corrigir"). A purchase without a price waits (**Sem preço**) until someone defines it.
 
 ## Layout
@@ -20,6 +22,9 @@ Desktop:
 | 23 compras                                                                                           |
 | O grão que a companhia compra do produtor passa do saldo dele para o estoque da companhia, com o     |
 | preço e a conta a pagar.                                                                             |
+|                                                                                                      |
+| (wheat) Grão (produtores)    (list) Pedidos de compra                                                |
+| ========================                                                                             |
 |                                                                                                      |
 | (!) Compras que precisam de você                                                                     |
 |     2 compras estão sem preço e ainda não geraram conta a pagar.               [ Ver compras ]       |
@@ -57,7 +62,7 @@ Phone (360 px): the period and the situation inline; the other three filters ins
 
 ## Components
 
-`PageHeader`, `FilterBar` (`PeriodFilter` with "Todo o período", `PartnerCombobox`, `ProductCombobox` for grain, `HarvestSelect`, `Select`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (the attention strip, 6.16), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Quantity`, `Money`, `DateTime`, `DropdownMenu`, `ReverseMovementDialog` (`components/shared`), `Dialog` (the price, `purchase.md`), `Empty`, `Skeleton`, `Button`, `RequirePermission`.
+`PageHeader`, `SectionNav` (the tabs of Compras), `FilterBar` (`PeriodFilter` with "Todo o período", `PartnerCombobox`, `ProductCombobox` for grain, `HarvestSelect`, `Select`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (the attention strip, 6.16), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Quantity`, `Money`, `DateTime`, `DropdownMenu`, `ReverseMovementDialog` (`components/shared`), `Dialog` (the price, `purchase.md`), `Empty`, `Skeleton`, `Button`, `RequirePermission`.
 
 ## The attention strip
 

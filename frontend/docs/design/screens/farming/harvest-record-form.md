@@ -1,0 +1,141 @@
+# Registrar ou editar colheita
+
+**Routes:** `/lavoura/colheitas/nova` (register; optional `?plantio={id}`) and `/lavoura/colheitas/{id}` (edit; also the read-only view) · **Layout:** App · **Users:** the office clerk or the farm manager typing the loads from the cerealista's tickets, many in a row during the harvest; the owner · **Permission to open:** owner or `field_harvest:create` (new), `field_harvest:read` (view), `field_harvest:update` (edit); removing needs `field_harvest:delete`; the pickers need `harvest:read`, `field:read`, and `partner:read` · **Company kind:** farm only
+
+Rules: `backend/crates/farming/docs/harvest-records.md` (HarvestRecord, Usecases, Routes, Errors), `backend/crates/farming/docs/costs-and-yield.md` (the figures). Feature: `docs/product/features/fields.md` (F9, F10, F12; slice 4: AC-24, AC-26, AC-27). Contract: `POST /harvest-records`, `GET /harvest-records/{id}`, `PATCH /harvest-records/{id}` (`farming_harvest_record_register`, `_get`, `_update`); confirmed against the API when the backend is built. Patterns: `design-system.md` 6.3, 6.12, 6.20 (steps), 7.2, 7.5, 8, 9.
+
+## Purpose
+
+Type one load of a talhão's harvest from the cerealista's ticket: which talhão, which day, where it went, the ticket's code, and the two weights. A total for a whole talhão is just one record. The record does not touch the stock.
+
+During the harvest the same person types many tickets in a row, for the same talhão, the same day, and the same destination. So the form is built for that: the first step holds what repeats, the second holds what changes with each ticket, and "Registrar e adicionar outra carga" keeps the first and returns to the second.
+
+**The two weights are the ticket's**: the *peso líquido* (before the discounts) and the *peso final* (after the moisture and impurity discounts). The productivity and the cost per saca use the peso final; the peso líquido is kept beside it.
+
+## Layout: the steps
+
+The new record has 8 questions (safra, talhão, data, destino, código do ticket, peso líquido, peso final, and the notes), so it is a step form (6.20) with **two steps and no review**: the second step already shows what the form works out (the discount and the sacas), and a form with two data steps has no `Conferir`.
+
+| # | Step | Questions (labels) | Shows when | API fields it holds |
+|---|---|---|---|---|
+| 1 | De onde e para onde | Safra · Talhão · Data da colheita · Destino (opcional) | always | `planting_id`, `harvested_on`, `destination_id` |
+| 2 | A carga | Código do ticket (opcional) · Peso líquido · Peso final · Observações (opcional) | always | `ticket_code`, `net_grams`, `final_grams`, `notes` |
+
+- **`formId`** `colheita`, **`draftVersion`** 1. No field is `sensitive`.
+- **`hasPreset`** is true when the URL has `plantio` (the plantio's page, `planting.md`, "Registrar colheita"). The preset answers the safra and the talhão; the date is today and the destination is optional, so step 1 is valid and the form **opens on step 2, "A carga"**.
+- **"Registrar e adicionar outra carga"** (`another`): registers, shows the toast "Colheita registrada.", **keeps step 1** (safra, talhão, data, destino), clears step 2, and reopens on step 2 with focus on "Código do ticket". The `announcement` is "Colheita registrada. Formulário limpo para a próxima carga." For a different talhão or day, the person goes back to step 1 with `Voltar`; nothing else is lost.
+- **Edit page:** one page with the two sections, `mode="page"` (6.20): "De onde e para onde" (the safra and the talhão as `LabeledValue`s with the line "O talhão e a safra não podem ser trocados. Para isso, remova a colheita e registre outra.", then "Data da colheita" and "Destino" as fields) and "A carga". "Remover colheita" is in the `PageHeader` (owner or `field_harvest:delete`).
+
+Step 2, desktop:
+
+```
++------------------------------------------------------------------+
+| Colheitas / Registrar colheita                                   |
+|                                                                  |
+| Registrar colheita                                               |
+|                                                                  |
+| Etapa 2 de 2                                      [ X Cancelar ] |
+| A carga                                                          |
+| Talhão A · Soja 2025/26 · 02/04/2026 · Cerealista Boa Safra      |
+|                                                                  |
+| Código do ticket (opcional)                                      |
+| [ 48213 ]                                                        |
+| O número que está no ticket da cerealista.                       |
+| Peso líquido                       Peso final                    |
+| [ 18.000 ] [ kg v ]                [ 17.460 ] [ kg v ]           |
+| Antes dos descontos.               Depois dos descontos. É por   |
+|                                    ele que contamos as sacas.    |
+| Descontos: 540 kg · Peso final: 291,00 sc                        |
+| Observações (opcional)                                           |
+| [____________________________________________]                  |
+|                                                                  |
+| [ Voltar ]    [ Registrar e adicionar outra carga ] [ Registrar colheita ] |
++------------------------------------------------------------------+
+```
+
+The context line at the top of step 2 repeats the answers of step 1 as text ("Talhão A · Soja 2025/26 · 02/04/2026 · Cerealista Boa Safra"), so the person types the weights knowing for what.
+
+Phone (360 px): one column; the two weights stacked, each with its unit, 44 px; the sticky bar has "Voltar" and "Registrar colheita"; "Registrar e adicionar outra carga" is an `outline` button, full width, as the last element of the content above the bar (6.20). The numeric fields use `inputMode="decimal"`.
+
+## Components
+
+`StepForm` (6.20), `PageHeader` with `Breadcrumb`, `FieldGroup`, `Field`, `PlantingPicker` (the safra and the talhão, as in `application-form.md`), `DateInput`, `PartnerCombobox` (the cerealistas first), `Input`, `QuantityInput`, `Textarea`, `Button`, `ConfirmDialog` (`simple`), `LabeledValue`, `Alert`, `Spinner`, `Skeleton`.
+
+## Fields
+
+| Label | Type and mask | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|
+| Safra | `HarvestSelect` (any crop) | yes | the safra in progress that started last, else the latest; the plantio's safra with `?plantio=` | "Escolha a safra." | (filters the talhões; not sent) |
+| Talhão | `PlantingCombobox` of the chosen safra (`application-form.md`); changing the safra clears it | yes | empty; the plantio with `?plantio=` | "Escolha o talhão." · from the API: `field_removed` | `planting_id` |
+| Data da colheita | `DateInput` | yes | today | "Informe a data da colheita." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser no futuro." | `harvested_on` |
+| Destino (opcional) | `PartnerCombobox` with the cerealistas first (`typeFirst`, 6.12): where the grain went | no | empty | none | `destination_id` |
+| Código do ticket (opcional) | `Input`, text, max 200 characters, `autocomplete="off"`, `inputMode="text"`; helper "O número que está no ticket da cerealista." | no | empty | "Use no máximo 200 caracteres." | `ticket_code` |
+| Peso líquido | `QuantityInput` with the unit `Select` "kg" (default) or "sc"; up to 3 decimals in kg, 2 in sc (7.2); helper "Antes dos descontos." | yes | empty | "Informe o peso." · "O peso deve ser maior que zero." · "Use até 3 casas decimais." (2 for sc) · "Quantidade grande demais. Confira o número." | `net_grams` (grams) |
+| Peso final | `QuantityInput` as above; helper "Depois dos descontos. É por ele que contamos as sacas." | yes | empty | "Informe o peso." · "O peso deve ser maior que zero." · "O peso final não pode passar do peso líquido." (also the API's message) | `final_grams` (grams) |
+| Observações (opcional) | `Textarea`, 2 rows, up to 200 characters | no | empty | "Use no máximo 200 caracteres." | `notes` |
+
+- **The conversion is exact:** kg × 1.000 = g; sc × 60.000 = g (2 decimals keep it whole).
+- **The line under the weights** is text: "Descontos: 540 kg · Peso final: 291,00 sc" (peso líquido minus peso final, and the final weight in sacas). It appears once both weights are valid and updates politely, at most once per second. It makes a swapped or mistyped weight visible before saving (the final higher than the net shows the refusal instead). With the final above the net the line is replaced by the error of "Peso final".
+- The unit choice ("kg" or "sc") of each weight is kept for "adicionar outra carga" (the clerk who types in sacas keeps typing in sacas).
+- Before sending, the notes follow the cleaning rule of `application-form.md` (line breaks become one space).
+- A talhão whose plantio is in a safra whose period does not contain the date is **not** refused: the module has no such rule.
+
+## Actions
+
+| Action | What it does | Call |
+|---|---|---|
+| Continuar | checks step 1 and goes to step 2 | none |
+| Registrar colheita (submit; Enter, not in the notes) | on 201: toast "Colheita registrada.", back to `/lavoura/colheitas` (or to the plantio's page when the form came from `?plantio=`) | `POST /harvest-records` `{ planting_id, harvested_on, net_grams, final_grams, destination_id?, ticket_code?, notes? }` (`farming_harvest_record_register`) → 201 with the record |
+| Registrar e adicionar outra carga | registers, shows the toast, keeps step 1, clears step 2, and reopens on step 2 | `POST /harvest-records` |
+| Salvar (edit) | sends only the fields that changed; toast "Alterações salvas."; back to the list | `PATCH /harvest-records/{id}` (`farming_harvest_record_update`); `planting_id` cannot change (400 `bad_request`) |
+| Remover colheita (edit, `field_harvest:delete`) | the confirmation of `harvest-records.md`; toast "Colheita removida." and back to the list | `DELETE /harvest-records/{id}` (`farming_harvest_record_remove`) |
+| Cancelar | `ConfirmDialog` "Descartar as alterações?" when the form is dirty (6.20 / 6.3) | none |
+
+**Errors and where they go** (the `apiErrors` map of 6.20):
+
+| Answer | Where it shows |
+|---|---|
+| 422 `invalid` with `field` `planting_id`, `harvested_on`, `destination_id` | step 1, under that field ("A data não pode ser no futuro." under "Data da colheita") |
+| 422 `invalid` with `field` `net_grams`, `final_grams`, `ticket_code`, `notes` | step 2, under that field ("Informe o peso."; "O peso final não pode passar do peso líquido." under "Peso final") |
+| 422 `field_removed` | step 1, under "Talhão": the API's message, "Este talhão foi removido." |
+| 404 `not_found` with no `field` (the plantio or the destination was removed) | `"none"`: an `Alert` destructive at the top of step 2 with the API's message and "Atualizar listas" |
+| 403 `forbidden` | `"alert"`: destructive `Alert` at the top of step 2 |
+| 409 `conflict` | toast; in edit, `Alert` with "Atualizar" |
+| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; everything typed stays |
+
+## States and texts
+
+| State | What the user sees |
+|---|---|
+| Opening | step 1, or step 2 with a plantio in the URL |
+| Loading (edit) | the real title area, then skeleton blocks |
+| A picker without permission | "Você não tem permissão para ver as safras." / "…os talhões." / "…os parceiros." (the destination is optional: the field is simply replaced by the text) |
+| No talhão in the safra | "Nenhum talhão nesta safra." with the button "Adicionar plantio" (owner or `field:create`) |
+| Submitting | "Registrando…" or "Salvando…" on the button; the step disabled |
+| Not found (edit) | the not-found state (6.7), "Voltar para colheitas" |
+| Read-only (edit without `field_harvest:update`) | `LabeledValue`s, `Alert` info "Você pode ver estes dados, mas não pode alterá-los.", only "Voltar" (and "Remover colheita" for a member with `field_harvest:delete`) |
+| Restored draft | the notice of 6.20 |
+| No permission | `ForbiddenState` |
+| Not available (grain merchant) | `NotAvailableState` |
+| Success | the toasts above |
+
+## Responsive
+
+As described under Layout. 360 px: one column, 44 px fields, the sticky bar; the pickers open as bottom sheets (6.12).
+
+## Accessibility
+
+- Every field has a visible label and its helper tied by `aria-describedby`; the unit `Select`s have the hidden labels "Unidade do peso líquido" and "Unidade do peso final".
+- The line "Descontos… Peso final…" is polite live text. The step change announces "Etapa 2 de 2: A carga" (6.20).
+- After "Registrar e adicionar outra carga" focus lands on "Código do ticket" and a polite status says "Colheita registrada. Formulário limpo para a próxima carga. Etapa 2 de 2."
+- The context line of step 2 is text before the first field, so a screen reader reads it with the step's `h2`.
+
+## Acceptance criteria covered
+
+`docs/product/features/fields.md`: **AC-24** (loads typed with date, the cerealista's ticket code, peso líquido and peso final, and the destination; the sum of 871.200 kg of peso final shows 14.520,00 sacas on the plantio), **AC-26** (a peso final above the peso líquido, a weight of zero or below, a date in the future: the messages under the fields), **AC-27** (step 1 has, under its title, the line "Aqui é só o registro: a colheita não muda o estoque."), **AC-29** (`field_harvest:create`, `:update`, `:delete`).
+
+## Open points
+
+- Whether the destination should be required once the farm sells only to a few cerealistas is left as the module has it: optional.
+- The unit kept between "adicionar outra carga" is the screen's choice, not a rule.
+- A ticket code typed twice for the same destination is not refused by the module (no unique rule); the screen does not warn. If the clerk types the same ticket twice, the loads count twice; a warning "Já há uma carga com este código" would need a read of the list on blur, which is not designed (decided for now, Q138, 14.1).

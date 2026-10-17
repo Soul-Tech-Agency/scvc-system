@@ -23,7 +23,7 @@ Desktop, a partner with two accounts:
 | Parceiros / Pedro                                                |
 |                                                                  |
 | Contas para pagamento de Pedro      [ + Nova conta para pagamento ] |
-| Como a companhia paga o Pedro. A principal é a que vale para os  |
+| Como a companhia paga Pedro. A principal é a que vale para os    |
 | próximos pagamentos.                                             |
 |                                                                  |
 | Dados   Contas para pagamento   Impostos retidos                 |
@@ -59,7 +59,7 @@ Phone (360 px): the primary button goes under the title, full width; each block 
 
 ## Row actions
 
-The menu button is named "Ações da conta para pagamento {resumo}" ("…PIX (celular)", "…Conta bancária 001").
+The menu button is named "Ações da conta para pagamento {resumo}" ("…PIX (celular) de Maria Souza", "…Conta bancária 001, agência 0101"). `{resumo}` is unique within the list (below).
 
 | Item | Visible when | What it does |
 |---|---|---|
@@ -71,7 +71,14 @@ The menu button is named "Ações da conta para pagamento {resumo}" ("…PIX (ce
 
 **Remover (`simple`):** title "Remover a conta para pagamento {resumo}?"; text "Ela sai da lista de contas de {nome}. Esta ação não pode ser desfeita." (the only account: "Ela sai da lista, e {nome} fica sem conta para pagamento. Esta ação não pode ser desfeita."); buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Conta para pagamento removida." If the API refuses with `primary_payment_account` ("Esta é a conta principal. Escolha outra conta principal antes de removê-la."), its message shows in an `Alert` inside the dialog (it should not happen, since the menu item is disabled; it covers a page that was out of date). Removing sends no notice to the owners.
 
-`{resumo}` is a short name of the account: "PIX (celular)", "PIX (e-mail)", "Conta bancária 001, agência 0101", "Boleto", "Cheque", "Dinheiro".
+**`{resumo}` names one account and is unique in the partner's list**, so two menus, two dialogs, and two titles never read the same. One function builds it from the account and from the whole list of the partner's accounts (the list is complete: it has no pager). It never contains the key or the account number.
+
+1. **The way:** "PIX (CPF ou CNPJ)", "PIX (celular)", "PIX (e-mail)", "PIX (chave aleatória)"; "Conta bancária 001, agência 0101" (the bank's code and the agency, which are shown on the screen anyway); "Boleto"; "Cheque"; "Dinheiro".
+2. **The holder**, when someone else receives: " de {nome do titular}" ("PIX (celular) de Maria Souza"). Nothing when the partner himself receives.
+3. **If another account of the list has the same text so far**, add ", cadastrada em {dd/MM/yyyy às HH:mm}" (from `created_at`, in Brasília time): "PIX (celular), cadastrada em 12/10/2026 às 14:32" and "PIX (celular), cadastrada em 15/10/2026 às 09:10".
+4. **If two still have the same text** (registered in the same minute, which "Cadastrar e adicionar outra" can do), add " ({n} de {total})", where n is its position among the equal ones in the list's order (the principal first, then `created_at`, `id`): "PIX (celular), cadastrada em 12/10/2026 às 14:32 (2 de 2)".
+
+The text only gets longer for an account that needs it, so the usual name stays short ("PIX (celular)"). It is used in the menu button's name, in the title of "Remover", in the title of the edit page (`payment-account-form.md`, which reads the same list), and as the `aria-label` of the block of the account (a `div role="group"` inside the `li`, so that its "Copiar" buttons are read inside their account).
 
 ## Actions
 
@@ -106,7 +113,8 @@ The menu button is named "Ações da conta para pagamento {resumo}" ("…PIX (ce
 - `h1` "Contas para pagamento de Pedro" (`<title>` "Contas para pagamento de Pedro · {APP_NAME}"); each account is a list item whose heading-less text starts with its method; the pairs are `dl`.
 - **Principal** is a word with a star icon, never color alone. The copy buttons follow 6.3: "Copiar chave PIX", "Copiar agência", "Copiar número da conta" as their accessible names, a hidden polite status "Chave PIX copiada." (never the value), and "Copiado" for 3 seconds with the `Check` icon. The key is real selectable text.
 - The sentence about the notice to the owners is plain text under the `SectionNav`, read before the list.
-- The disabled "Remover" keeps its reason as visible text. Focus after a removal goes to the page heading; after "Tornar principal", to the heading of the list.
+- Each account is a `div role="group"` named by its `{resumo}` (unique in the list), so two accounts of the same way are told apart by name and the buttons inside keep their short names ("Copiar chave PIX").
+- The disabled "Remover" keeps its reason as visible text. Focus after a removal goes to the page heading; after "Tornar principal", to the list itself (the `ul` of the accounts, with `tabIndex={-1}`), which is named by the page title through `aria-labelledby` pointing to the `h1` ("Contas para pagamento de Pedro"), because the page has no heading of its own above the list.
 
 ## Acceptance criteria covered
 

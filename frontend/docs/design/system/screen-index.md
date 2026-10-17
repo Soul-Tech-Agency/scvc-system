@@ -67,7 +67,7 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Registrar fixação (a dialog opened from a sale contract) | none | `screens/finance/fixation-dialog.md` |
 | Ligar contratos (a dialog opened from a contract) | none | `screens/finance/contract-link-dialog.md` |
 | Lousa (with the dialog to post a price) | `/comercial/lousa` | `screens/finance/board-prices.md` |
-| Compras de grão | `/comercial/compras` | `screens/finance/purchases.md` |
+| Compras de grão (the first tab of Compras, with the tab "Pedidos de compra") | `/comercial/compras` | `screens/finance/purchases.md` |
 | Registrar compra (also a fixação of a purchase contract) | `/comercial/compras/nova` | `screens/finance/purchase-form.md` |
 | Uma compra (with "Definir preço") | `/comercial/compras/{id}` | `screens/finance/purchase.md` |
 | Vendas | `/comercial/vendas` | `screens/finance/sales.md` |
@@ -94,7 +94,7 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Registrar ou editar frete | `/financeiro/fretes/novo`, `/financeiro/fretes/{id}` | `screens/finance/freight-form.md` |
 | Categorias (with the dialog to create and rename) | `/financeiro/categorias` | `screens/finance/categories.md` |
 | Resumo por categoria | `/financeiro/resumo-por-categoria` | `screens/finance/category-report.md` |
-| Configurações do financeiro | `/financeiro/configuracoes` | `screens/finance/settings.md` |
+| Configurações do financeiro (with the sections Sócios and Prazos de pagamento, reached by `#socios` and `#prazos`) | `/financeiro/configuracoes` | `screens/finance/settings.md` |
 
 There is no list of baixas of its own: a baixa is read in its conta (`title.md`) and in the account's extrato (`transactions.md`), which are the two places people look for it.
 
@@ -146,11 +146,124 @@ Batch 1 (backlog #26 to #29): taxes withheld from grain purchases, a broker on c
 
 Existing screens changed by batch 1: `screens/finance/purchase-form.md` (the taxes block and the net value; the contract's number in the picker), `purchase.md` and `purchases.md` (gross, withheld, and net; the commission; the contract's number), `sale.md` and `sales.md` (the commission; the contract's number), `contract-form.md` (the number, the broker, and the standard), `contract.md` and `contracts.md` (the number and its search, the broker, the standard, the margin after the commission, "How a contract is named"), `contract-link-dialog.md` and `fixation-dialog.md` (the contract's number), `commissions.md` (the contract's number), `title.md` and `titles.md` (the new origins, the principal payment account), `categories.md` (two system categories), `screens/party/partner-form.md` and `partners.md` (the type Corretor, the partner's pages), and `category-report.md` (the preset "Mês passado"). Their step plans for 6.20 are in the "When the form is converted to steps" part of each form and in the table of 6.20.
 
+Harvest position, receiving capacity, and harvest closing (backlog #21, #31, #32), both company kinds except the panel. The routes and bodies are the module's docs (`backend/crates/finance/docs/harvest-position.md`, `receiving-capacity.md`, `board-price-and-settings.md`); the operation names follow the module's pattern (`finance_harvest_position_get`, `finance_receiving_capacity_get`, `finance_harvest_closing_preview`, `_close`, `_get`, `_list`, `_reopen`) and are confirmed when the module is in `openapi.json`:
+
+| Screen | Route | Spec |
+|---|---|---|
+| Posição da safra | `/comercial/posicao-da-safra` | `screens/finance/harvest-position.md` |
+| Capacidade de recebimento (cerealista only) | `/comercial/capacidade-de-recebimento` | `screens/finance/receiving-capacity.md` |
+| Fechar safra (the preview and the confirmation) | `/comercial/fechamentos-de-safra/novo` | `screens/finance/harvest-closing-form.md` |
+| Fechamento da safra (with the reopening, the history of the harvest's closings) | `/comercial/fechamentos-de-safra/{id}` | `screens/finance/harvest-closing.md` |
+
+Existing screens changed by the harvest specs: `screens/weighing/ticket.md`, `tickets.md`, `ticket-correction.md`, and `third-party-dialog.md` (the stock takes the final weight; discounts with decimals and corrected only out of the stock; the link to the receiving capacity in the header of the tickets list), `screens/finance/settings.md` (the sócios and the payment terms), and `screens/inventory/movements.md` and `movement.md` (the origin Fechamento de safra).
+
+Purchase requests and quotes (backlog #40), both company kinds. They are the second tab of Comercial's "Compras". The routes and bodies are the module's docs (`backend/crates/procurement/docs/`); the module is not in `openapi.json` yet, so each spec's operation names follow the module's pattern (`procurement_<entity>_<usecase>`) and are confirmed when the backend is built. Slice 2 (the expense) is marked.
+
+| Screen | Route | Spec |
+|---|---|---|
+| Pedidos de compra | `/comercial/compras/pedidos` | `screens/procurement/purchase-requests.md` |
+| Novo pedido, editar pedido | `/comercial/compras/pedidos/novo`, `/comercial/compras/pedidos/{id}/editar` | `screens/procurement/purchase-request-form.md` |
+| Um pedido de compra (with the quotes, the status block, and the expense) | `/comercial/compras/pedidos/{id}` | `screens/procurement/purchase-request.md` |
+| Adicionar, corrigir e remover cotação (a dialog opened from the pedido and from the list) | none | `screens/procurement/quote-dialog.md` |
+| Escolher a loja e marcar a compra, with or without a quote (a dialog, five faces) | none | `screens/procurement/choose-buy-dialog.md` |
+| Aprovar ou não aprovar a compra (a dialog) | none | `screens/procurement/approval-dialog.md` |
+| Cancelar o pedido, desfazer a escolha, desfazer a compra (dialogs) | none | `screens/procurement/cancel-and-undo-dialogs.md` |
+| Configurações dos pedidos de compra | `/comercial/compras/pedidos/configuracoes` | `screens/procurement/settings.md` |
+| Lançar a despesa de um pedido, slice 2 (the finance forms opened with the request) | `/financeiro/compras-de-insumos/nova?pedido={id}`, `/financeiro/contas-a-pagar/nova?pedido={id}` | `screens/procurement/expense-from-request.md` |
+
+Existing screens changed by the procurement specs: `screens/finance/purchases.md` (the tabs of Compras), `title-form.md` and `input-purchase-form.md` (the section "From a purchase request"), `title.md`, `titles.md`, `input-purchase.md`, and `input-purchases.md` (the request's number, "Ver pedido", and the consequence of removing or reversing the expense), and `screens/party/partner-form.md` and `partners.md` (the type Fornecedor and the parameters `tipo`, `nome`, and `retorno`).
+
+Employees, the time clock, and employee pay (backlog #34, #36, #37), both company kinds. The employee's own screens (Início and Meu ponto) are **phone-first** (6.22); the others are desktop first. The routes and bodies are the modules' docs (`backend/crates/staff/docs/`, `backend/crates/finance/docs/employee-payments.md`); the modules are not in `openapi.json` yet, so each spec's operation names follow the module's pattern (`staff_<entity>_<usecase>`, `finance_employee_payment_<usecase>`) and are confirmed when the backend is built.
+
+| Screen | Route | Spec |
+|---|---|---|
+| Início (the employee's home and the punch) | `/inicio` | `screens/staff/employee-home.md` |
+| Meu ponto | `/meu-ponto` | `screens/staff/my-time.md` |
+| Funcionários | `/funcionarios` | `screens/staff/employees.md` |
+| Um funcionário | `/funcionarios/{id}` | `screens/staff/employee.md` |
+| Cadastrar (in steps) ou editar funcionário | `/funcionarios/novo`, `/funcionarios/{id}/editar` | `screens/staff/employee-form.md` |
+| Dar acesso (a dialog opened from the list and the page) | none | `screens/staff/employee-access-dialog.md` |
+| Desligar (a dialog with the question about the access) | none | `screens/staff/employee-terminate-dialog.md` |
+| Ponto (the day of everyone) | `/ponto` | `screens/staff/time-clock-day.md` |
+| Ponto de um funcionário (the month, with the cycle print, sign, close) | `/funcionarios/{id}/ponto` | `screens/staff/employee-time-sheet.md` |
+| Marcações de um dia e ajustes (a sheet and three dialogs) | none | `screens/staff/punch-adjustments.md` |
+| Fechar e reabrir o mês (dialogs) | none | `screens/staff/time-sheet-closing-dialogs.md` |
+| Folha de ponto (the A4 page to print, 6.23) | `/funcionarios/{id}/ponto/{yyyy-MM}/folha` | `screens/staff/time-sheet-print.md` |
+| Pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios` | `screens/finance/employee-payments.md` |
+| Resumo dos pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios/resumo` | `screens/finance/employee-payments-summary.md` |
+| Registrar (in steps) pagamento a funcionário | `/financeiro/pagamentos-a-funcionarios/novo` | `screens/finance/employee-payment-form.md` |
+| Um pagamento a funcionário (with the cancel) | `/financeiro/pagamentos-a-funcionarios/{id}` | `screens/finance/employee-payment.md` |
+
+Existing screens changed by accounts without e-mail (backlog #34's shared change): `screens/party/sign-up.md` (the e-mail is optional, the channel appears only with an e-mail), `profile.md` and `contact-change.md` ("Sem e-mail" and "Adicionar e-mail"), `members.md` and `member-form.md` ("Sem e-mail"), `company-purge.md` (an owner without e-mail receives the code only by WhatsApp), `screens/auth/sign-in.md` and `confirm.md` (the hint for a person with only a celular). Changed by employee pay: `screens/finance/titles.md` and `title.md` (the origin "Pagamento a funcionário"). Changed by the type Funcionário: `screens/party/partner-form.md` and `partners.md`.
+
+Tasks, routines, and daily inspections (backlog #35), both company kinds. The routes and bodies are the module's docs (`backend/crates/tasks/docs/`); the module is not in `openapi.json` yet, so each spec's operation names follow the module's pattern (`tasks_<entity>_<usecase>`) and are confirmed when the backend is built. The employees' screens are **phone-first** (6.22).
+
+| Screen | Route | Spec |
+|---|---|---|
+| Hoje | `/tarefas/hoje` | `screens/tasks/today.md` |
+| Minhas tarefas | `/tarefas/minhas` | `screens/tasks/my-tasks.md` |
+| Uma tarefa | `/tarefas/{id}` | `screens/tasks/task.md` |
+| Mudar o status de uma tarefa (dialogs opened from the pages above and from the list) | none | `screens/tasks/task-status-dialogs.md` |
+| Tarefas | `/tarefas` | `screens/tasks/tasks.md` |
+| Registrar (in steps) ou editar tarefa | `/tarefas/nova`, `/tarefas/{id}/editar` | `screens/tasks/task-form.md` |
+| Resumo do mês | `/tarefas/resumo` | `screens/tasks/month-summary.md` |
+| Áreas e setores (with the dialog of an área and the first use) | `/tarefas/areas` | `screens/tasks/areas-and-sectors.md` |
+| Cadastrar ou editar setor | `/tarefas/setores/novo`, `/tarefas/setores/{id}` | `screens/tasks/sector-form.md` |
+| Vistoria de hoje | `/tarefas/vistoria` | `screens/tasks/inspection-round.md` |
+| Registrar (in steps) ou editar observação | `/tarefas/observacoes/nova`, `/tarefas/observacoes/{id}/editar` | `screens/tasks/observation-form.md` |
+| Uma observação | `/tarefas/observacoes/{id}` | `screens/tasks/observation.md` |
+| Observações | `/tarefas/observacoes` | `screens/tasks/observations.md` |
+| Fotos e vídeos (components: choose, send, gallery, viewer) | none | `screens/tasks/attachments.md` |
+| Relatório do dia | `/tarefas/relatorio` | `screens/tasks/daily-report.md` |
+| Quem recebe o relatório | `/tarefas/relatorio/destinatarios` | `screens/tasks/recipients.md` |
+| Rotinas | `/tarefas/rotinas` | `screens/tasks/routines.md` |
+| Cadastrar (in steps) ou editar rotina | `/tarefas/rotinas/nova`, `/tarefas/rotinas/{id}` | `screens/tasks/routine-form.md` |
+| Execuções das rotinas | `/tarefas/execucoes` | `screens/tasks/routine-runs.md` |
+| Uma execução da rotina | `/tarefas/execucoes/{id}` | `screens/tasks/routine-run.md` |
+
+Farming (backlog #39), **farms only**, and drying (backlog #38), **grain merchants only**. The routes and bodies are the modules' docs (`backend/crates/farming/docs/`, `backend/crates/drying/docs/`); the modules are not in `openapi.json` yet, so each spec's operation names follow the pattern `farming_<entity>_<usecase>` and `drying_<entity>_<usecase>` and are confirmed when the backends are built. The drying log's screens are used on a phone by the dryer's operator (6.22).
+
+| Screen | Route | Spec |
+|---|---|---|
+| Talhões | `/lavoura/talhoes` | `screens/farming/fields.md` |
+| Cadastrar ou editar talhão (with the talhão's plantios) | `/lavoura/talhoes/novo`, `/lavoura/talhoes/{id}` | `screens/farming/field-form.md` |
+| Propriedades (with the dialog to create and rename) | `/lavoura/propriedades` | `screens/farming/properties.md` |
+| Adicionar, editar e remover plantio (dialogs opened from the talhão, the comparison, and the plantio) | none | `screens/farming/planting-dialog.md` |
+| Um plantio (costs, applications with their dates, expenses, colheitas) | `/lavoura/plantios/{id}` | `screens/farming/planting.md` |
+| Aplicações | `/lavoura/aplicacoes` | `screens/farming/applications.md` |
+| Registrar aplicação (in steps) | `/lavoura/aplicacoes/nova` | `screens/farming/application-form.md` |
+| Uma aplicação (with the stock's answer, "Lançar de novo", and the cancelation) | `/lavoura/aplicacoes/{id}` | `screens/farming/application.md` |
+| Colheitas | `/lavoura/colheitas` | `screens/farming/harvest-records.md` |
+| Registrar (in steps) ou editar colheita | `/lavoura/colheitas/nova`, `/lavoura/colheitas/{id}` | `screens/farming/harvest-record-form.md` |
+| Comparação da safra | `/lavoura/comparacao` | `screens/farming/harvest-comparison.md` |
+| Custo da secagem e limpeza | `/secagem/custo` | `screens/drying/cost.md` |
+| O que entra no custo da secagem | `/secagem/custo/o-que-entra` | `screens/drying/cost-items-form.md` |
+| Secadores (with the dialog to create and edit) | `/secagem/secadores` | `screens/drying/dryers.md` |
+| Silos (with the dialog to create and rename) | `/secagem/silos` | `screens/drying/silos.md` |
+| Turnos de secagem (with the shift in progress) | `/secagem/turnos` | `screens/drying/shifts.md` |
+| Abrir turno | `/secagem/turnos/novo` | `screens/drying/shift-form.md` |
+| Uma ficha de turno (the 25 rows, the averages, and the dialog of the shift's data) | `/secagem/turnos/{id}` | `screens/drying/shift.md` |
+| Registrar ou editar leitura | `/secagem/turnos/{id}/leituras/nova`, `/secagem/turnos/{id}/leituras/{leitura_id}` | `screens/drying/reading-form.md` |
+
+Existing screens changed by the farming and drying specs: `screens/inventory/harvests.md` (the column "Tipo", "Ver talhões da safra"), `harvest-form.md` (the type, the name suggestion, the overlap message), `harvest-costs.md` (the link "Ver o custo por talhão"), `movements.md` and `movement.md` (the origin "Aplicação no talhão"), `screens/weighing/discount-aliases.md` (the switch "É umidade" and the `umidade` filter), and `ticket.md` and `ticket-correction.md` (the safra's type in the picker and its help).
+
 Not specified yet: the platform admin (#23), account recovery, and the document dispute. Fiscal Pending items (the exact fields of a rule's taxes, the note of a sale a fixar, CC-e, inutilização, contingency) are not designed.
 
 **URLs:** paths and query parameter names are in pt-BR; values that come from the API are kept as the API sends them. Parameters used so far: `busca`, `tipo`, `pagina`, `por_pagina` (lists; `tipo` means the filter named "Tipo" on that screen), `periodo` (with `mes-passado`, Q115), `de`, `ate` (6.2), `retorno` (the relative path to return to after signing in; any value that is not a relative path starting with a single `/` is ignored), `motivo` (`sessao` after a 401, `conta-removida` after the person removed their account). The stock, audit, and weighing parameters (`produto`, `dono`, `safra`, `categoria`, `cultura`, `entidade`, `registro`, `requisicao`, `quem`, `balanca`, `sentido`, `situacao`, `avulsa`, `corrigido`, `parceiro`, `papel`, `participante`, `produto_balanca`, `vinculado`, and so on) are in each list's spec; a yes-or-no filter keeps the API's `true` or `false`. In the stock lists one control can mean three things, so the URL keeps the screen's words and the call sends the API's booleans: `dono=companhia` is `company_stock=true`, `safra=sem-safra` is `without_harvest=true`, and `zerados=true` is `include_zero=true` (balances only). The finance parameters (each list's spec has its own table; the finance lists send `from` and `to` as dates, 6.2): `conta` (an account's id), `contrato`, `produtor`, `comprador`, `fornecedor`, `transportadora`, `parceiro`, `categoria` (in finance, a category's id), `produto`, `safra`, `situacao`, `tipo` (a contract's kind, `purchase` or `sale`; a category's, `expense` or `income`), `pagamento` (a modality: `term`, `on_fixation`, `on_delivery`), `sentido` (`in` or `out`), `origem` and `origem_id` (where a conta came from), `ticket` (a ticket's id), and `periodo`, `de`, `ate` with the due-date presets of 6.2. Batch 1 adds: `imposto` (a withheld tax's id, `withholdings.md`), `corretor` (a broker's partner id, in the commissions and the contracts), `corretagem` (a brokerage's id, a chip in the commissions), `ativo` (`true` or `false`, in the registry of taxes), `numero` (a contract's whole number, in the contracts list), and `etapa` (6.20); `contrato` also filters the commissions, and `tipo` (an API value of a partner type, `broker`) is read by the partner form to check that type when it opens.
 
 The fiscal parameters (each list's spec has its own table): `sentido` (`issued` or `received`), `especie` (`nfe`, `cte`, `other`), `situacao` (`processing`, `authorized`, `rejected`, `denied`, `canceled`), `documento` (a CPF or CNPJ without punctuation), `operacao` and `operacao_id` (the operation a note belongs to; in the tax rules, `operacao` is the operation of the rule), `perfil` (a tax profile's id) and `destino` (`in_state` or `out_of_state`) in the rules, `origem` (`derived` or `set`) and `perfil` in the partners' profiles, `fiscal` (`true` or `false`) in the products' fiscal data, `retorno` also in the attach form, and `certificado=enviar` on `/fiscal/perfil` (opens the certificate dialog). The purge pages use `pedido` (the id of the purge request awaiting its code) on `/companhia/apagar`.
+
+The harvest parameters: `safra` (the harvest's id, required on the position and on the closing form; the position writes the default into the URL). The settings' anchors are `#socios` and `#prazos`.
+
+The tasks parameters: `status` (`open`, the default and omitted, `to_do`, `in_progress`, `done`, `canceled`, `all`; the call sends the API's values and `open` sends two), `situacao` (a task's `on_schedule`, `due_today`, `overdue`, `on_time`, `late`; an observation's `problem`, `ok`, `done`, `minor`, `moderate`, `severe`; a run's `pending`, `not_done`, `done`; each screen's spec says which), `area`, `setor` (ids; also the `setor` that opens the observation form), `responsavel` (a `user_id`, or `ex` for the members who left), `pediu`, `autor` (a `user_id`), `prioridade` (`high`, `medium`, `low`), `mes` (`yyyy-MM`), `dia` (`yyyy-MM-dd`, the day of the report), `tipo` (`inspection`, `task`, `routine_run`: where an observation was recorded), `rotina`, `tarefa`, `execucao` (ids: filters, and the context that opens the observation form), `ver` (`faltam` or `todos`: the two views of the round), and `etapa` (6.20).
+
+The staff and employee-pay parameters: `situacao` in `/funcionarios` (`active`, the default and omitted, `terminated`, `all`; in the payments `registered`, the default and omitted, `canceled`, `todas`), `tipo` (in `/funcionarios` the kind, `registered` or `day_laborer`; in the payments the type, `salary`, `daily_wage`, `advance`, `overtime`, `vacation`, `thirteenth_salary`, `termination`, `bonus`, `other`), `parceiro` (a partner's id: the chip "Só este funcionário" of `/funcionarios`), `funcionario` (a partner's id: the filter of the payments), `dia` (`yyyy-MM-dd`, the day of `/ponto`), `mes` (`yyyy-MM`, the month of Meu ponto and of the employee's month), and, in the payments, `periodo` with the month presets (`mes`, `mes-passado`, `3m`, `6m`, `ano`, `todos`, `personalizado`) and `mes_de`, `mes_ate` (`yyyy-MM`; 6.2).
+
+The procurement parameters: `situacao` (`em-andamento`, the default and omitted; `todas`; `falta-lancar`; or an API status: `waiting`, `quoting`, `awaiting_approval`, `approved`, `rejected`, `bought`, `canceled`), `solicitante` (the exact name of who asked, a typed name), `produto` (a product's id), `pedido` (a purchase request's id, on the two finance forms: it fills them from the request; not the `pedido` of the purge pages above), and `despesa=lancada` (on the request's page, after an expense was registered: the page waits for the finance module's answer); `busca`, `periodo`, `de`, `ate`, `pagina`, and `por_pagina` are those of 6.1 and 6.2. `tipo=supplier`, `nome`, and `retorno` are read by the partner form (`screens/party/partner-form.md`).
+
+The farming and drying parameters: `propriedade` (a propriedade's id, or `sem` for none), `talhao` (a talhão's id), `safra` (a safra's id; **`todas`** where a list enables "Todas as safras"), `plantio` (a plantio's id: it presets a form), `unidade` (the comparison's area unit: `alq-paulista`, the default and omitted, `ha`, `alq-mineiro`), `situacao` (an application's `requested`, `posted`, `rejected`, `reversal_requested`, `canceled`), `produto`, `destino` (a partner's id; not the fiscal `destino`), `busca` (in the colheitas it is the ticket's whole code, and runs on Enter), `umidade` (`true` or `false`, in the scale's discount codes), `secador` (a dryer's id), `turno` (`day` or `night`), `operador` (a `user_id`), `grao` (a grain product's id), `hora` (`HH:mm`, the slot that opens the reading form), and `periodo`, `de`, `ate` with the presets of 6.2 (the cost of drying has no "Todo o período": both dates are required).
+
+A word that means different things in different modules (`situacao`, `tipo`, `mes`, `pedido`, `destino`, `safra`) is read by the screen that names it, and that screen's spec says which values it takes.
 
 ---
 

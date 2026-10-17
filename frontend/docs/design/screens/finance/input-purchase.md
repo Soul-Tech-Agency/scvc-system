@@ -90,6 +90,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Data | `purchased_on` | `purchased_on` |
 | Nota | the number; "—" when none | `invoice_number` |
 | Categoria | the category's name | `category_id`, `category_name` |
+| Pedido de compra | only when the purchase is the expense of a purchase request (slice 2 of `purchase-requests-and-quotes.md`): "Pedido 012/2026" as a link to `/comercial/compras/pedidos/{purchase_request_id}` (with `purchase_request:read`; plain text otherwise); "Pedido não encontrado" when `purchase_request_number` is `null` and the id is not | `purchase_request_id`, `purchase_request_number` |
 
 ### Itens
 
@@ -116,7 +117,7 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 
 ## Estornar compra
 
-Opens the `ReverseMovementDialog` (kind "input_purchase") of `screens/inventory/movement.md`, on any one of the purchase's entries (the page finds them with `GET /movements?origin=input_purchase&origin_id={id}`; the stock reverses all of them together). The dialog says that all the entries are reversed together and what the financeiro does. If the stock no longer has what entered (the diesel was already used), it refuses with `insufficient_stock`, and the dialog shows the line "O estoque já não tem tudo o que entrou nesta compra. Por exemplo, parte do insumo já foi usada." On success the page reloads: the badge becomes Cancelada (or Desfeita), and focus goes to the status block's heading. Call: `POST /movements/{id}/reverse` (inventory, reverse movement).
+Opens the `ReverseMovementDialog` (kind "input_purchase") of `screens/inventory/movement.md`, on any one of the purchase's entries (the page finds them with `GET /movements?origin=input_purchase&origin_id={id}`; the stock reverses all of them together). The dialog says that all the entries are reversed together and what the financeiro does. If the stock no longer has what entered (the diesel was already used), it refuses with `insufficient_stock`, and the dialog shows the line "O estoque já não tem tudo o que entrou nesta compra. Por exemplo, parte do insumo já foi usada." When the purchase is the expense of a purchase request, the page adds one line to the dialog (the shared dialog takes an optional `extra` notice, 5.2): "O pedido 012/2026 volta para «Falta lançar»." (AC-24); and, in a purchase whose conta already has a baixa, which stays "Desfeita", "A compra fica «Desfeita» e continua sendo a despesa do pedido 012/2026, porque a conta a pagar dela fica." (an input purchase reverted keeps being the request's expense, as its payable stays). On success the page reloads: the badge becomes Cancelada (or Desfeita), and focus goes to the status block's heading. Call: `POST /movements/{id}/reverse` (inventory, reverse movement).
 
 ## Actions
 
@@ -134,7 +135,7 @@ As built (flat names; Q34 answered):
 
 | Part | Fields |
 |---|---|
-| Purchase | `id`, `supplier_id`, `supplier_name`, `invoice_number`, `purchased_on`, `category_id`, `category_name`, `status` (`registered`, `canceled`, `reverted`), `total`, `items[]` (`product_id`, `product_name`, `product_category`, `product_subcategory`, `product_unit`, `quantity`, `cost`), `created_at` |
+| Purchase | `id`, `supplier_id`, `supplier_name`, `invoice_number`, `purchase_request_id`, `purchase_request_number`, `purchased_on`, `category_id`, `category_name`, `status` (`registered`, `canceled`, `reverted`), `total`, `items[]` (`product_id`, `product_name`, `product_category`, `product_subcategory`, `product_unit`, `quantity`, `cost`), `created_at` |
 | Conta | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` |
 
 ## States and texts

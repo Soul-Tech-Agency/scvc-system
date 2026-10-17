@@ -200,7 +200,7 @@ Color roles:
 | `secondary` | quiet buttons and neutral badges |
 | `muted` / `muted-foreground` | table header background, skeletons, helper text, secondary lines |
 | `accent` | hover and keyboard-highlight background of menu items, rows, and options |
-| `destructive` / `destructive-soft` | removal and revoke actions, error text, error alerts (soft = background) |
+| `destructive` / `destructive-soft` | removal and revoke actions, error text, error alerts (soft = background). As a solid fill with `destructive-foreground`: only the stop sign of 6.25 |
 | `success`, `warning`, `info` (+ `-soft`) | status badges and alerts; the strong color is for text, icon, and border on the soft background, or as a fill with its `-foreground` |
 | `grain` | brand only: the brand mark. Never a button, link, or status. The sidebar's active marker uses `sidebar-primary`, which in light mode is a darker amber than `grain` so that it reaches 3:1 on the sidebar |
 | `border` | dividers and card edges |

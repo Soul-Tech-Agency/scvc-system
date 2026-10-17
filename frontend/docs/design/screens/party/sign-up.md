@@ -1,12 +1,14 @@
 # Criar conta
 
-**Route:** `/cadastro` · **Layout:** Public · **Users:** a person without an account · **Permission:** none
+**Route:** `/cadastro` · **Layout:** Public · **Users:** a person without an account (an owner, a clerk, or an employee on his phone, with or without e-mail) · **Permission:** none
 
-Rules: `backend/crates/party/docs/users.md` (User, register; Unconfirmed users), `backend/crates/auth/docs/login-and-sessions.md` (Sign-up). Patterns: `design-system.md` 3.6, 6.3, 7.6 to 7.8, 9.
+Rules: `backend/crates/party/docs/users.md` (User, register; Unconfirmed users), `backend/crates/auth/docs/login-and-sessions.md` (Sign-up). Feature: `docs/product/features/accounts-without-email.md` (AC-1 to AC-3). Patterns: `design-system.md` 3.6, 6.3, 7.6 to 7.8, 9.
 
 ## Purpose
 
 Create an account and ask for the confirmation code. The account is born unconfirmed: it cannot log in, be a member, or create a company until the code is confirmed in `/confirmar`. An account not confirmed within 24 hours is erased, which frees its e-mail, phone, and document.
+
+**The e-mail is optional** ("Not everyone has e-mail, but everyone has WhatsApp"). The celular is what every account has and the way in for a person without e-mail: with no e-mail, the code goes by WhatsApp to the celular. With an e-mail, the person chooses where the code goes.
 
 One primary action: "Criar conta".
 
@@ -25,12 +27,15 @@ One primary action: "Criar conta".
 |  | [______________________] |  |
 |  | CPF ou CNPJ              |  |
 |  | [______________________] |  |
-|  | E-mail                   |  |
-|  | [______________________] |  |
 |  | Celular                  |  |
 |  | [______________________] |  |
-|  | Receber o código por     |  |
-|  | (o) WhatsApp  ( ) E-mail |  |
+|  | É por ele que você entra.|  |
+|  | Confira os números.      |  |
+|  | E-mail (opcional)        |  |
+|  | [______________________] |  |
+|  | Sem e-mail? Deixe em     |  |
+|  | branco. Enviaremos o     |  |
+|  | código pelo WhatsApp.    |  |
 |  |                          |  |
 |  | [      Criar conta     ] |  |
 |  +--------------------------+  |
@@ -38,9 +43,22 @@ One primary action: "Criar conta".
 +--------------------------------+
 ```
 
+When an e-mail is typed, the choice of the channel appears under it (and goes away if the e-mail is cleared):
+
+```
+|  | E-mail (opcional)        |  |
+|  | [ ana@fazenda.com.br   ] |  |
+|  | Receber o código por     |  |
+|  | (o) WhatsApp  ( ) E-mail |  |
+|  |   Enviar para            |  |
+|  |   (14) 99999-9999        |  |
+```
+
+The order is the person's: who he is (name, document), the number he has in hand (celular), and then the optional e-mail, so a person without e-mail passes straight from the celular to the button.
+
 ## Components
 
-`Card`, `FieldGroup`, `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `Input`, `DocumentInput`, `Input` (e-mail), `PhoneInput`, `FieldSet` with `RadioGroup` (two options), `Button` (`lg`, full width), `Alert`, `Spinner`.
+`Card`, `FieldGroup`, `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `Input`, `DocumentInput`, `PhoneInput`, `Input` (e-mail), `FieldSet` with `RadioGroup` (two options, only with an e-mail), `Button` (`lg`, full width), `Alert`, `Spinner`.
 
 ## Fields
 
@@ -48,19 +66,20 @@ One primary action: "Criar conta".
 |---|---|---|---|---|---|---|
 | Nome completo | text, `autocomplete="name"` | none | yes | empty; autofocus | "Informe seu nome." | `name` |
 | CPF ou CNPJ | `DocumentInput` (7.6) | CPF `000.000.000-00` or CNPJ `AA.AAA.AAA/AAAA-00` | yes | empty | "Informe um CPF ou CNPJ." · "CPF inválido. Confira os números." · "CNPJ inválido. Confira os caracteres." · "Documento incompleto. Um CPF tem 11 caracteres e um CNPJ tem 14." | `document` (no punctuation, uppercase) |
-| E-mail | `type="email"`, `autocomplete="email"` | none | yes | empty | "Informe seu e-mail." · "Confira o e-mail. Exemplo: nome@empresa.com.br." | `email` (lowercase) |
 | Celular | `PhoneInput` (7.7) | `(00) 00000-0000` | yes | empty | "Informe o celular com DDD." · "Confira o telefone. Exemplo: (14) 99999-9999." | `phone` (`+55…`) |
-| Receber o código por | `RadioGroup`: "WhatsApp" (the celular above) or "E-mail" (the e-mail above) | none | yes | "WhatsApp" | none (always one selected) | `confirmation_channel` (`whatsapp` or `email`) |
+| E-mail (opcional) | `type="email"`, `autocomplete="email"` | none | **no** | empty | "Confira o e-mail. Exemplo: nome@empresa.com.br." (only when something is typed) | `email` (lowercase; **omitted** when empty, never sent as an empty text) |
+| Receber o código por | `RadioGroup`: "WhatsApp" (the celular above) or "E-mail" (the e-mail above). **Shown only while the e-mail field has text**; hidden otherwise | none | yes, when shown | "WhatsApp" | none (always one selected) | `confirmation_channel` (`whatsapp` or `email`); **always sent**, as `whatsapp` when the e-mail is empty |
 
-- Under the document: "Pessoa física usa CPF; pessoa jurídica usa CNPJ." Under the celular: "Também é onde o código chega, se você escolher WhatsApp." Under each radio option, the contact typed above appears once it is valid (for example, "Enviar para (14) 99999-9999"), so the choice is concrete.
-- The labels of the radio options are the channel names; the group's legend is "Receber o código por".
+- **Helper texts.** Under the celular: "É por ele que você entra e recebe o código. Confira os números." Under the e-mail (label "E-mail (opcional)"): "Sem e-mail? Deixe em branco. Enviaremos o código pelo WhatsApp." It stays while the field is empty; once there is text, the line is replaced by the radio group. Under the document: "Pessoa física usa CPF; pessoa jurídica usa CNPJ." Under each radio option, the contact typed above appears once it is valid ("Enviar para (14) 99999-9999").
+- **The choice appears and goes away** with the e-mail field. A polite status announces it: "Campos do canal do código mostrados" and "Campos do canal do código ocultos" (6.3). When the e-mail is cleared, the channel goes back to "WhatsApp".
+- **A valid e-mail must be typed to choose "E-mail".** While the text is not a valid e-mail, submitting shows the e-mail's message; the person is never sent a code to an address that does not exist.
 - Why WhatsApp is the default: the people who use the system in the field have WhatsApp at hand; the choice is one tap to change.
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
-| Criar conta (submit; Enter) | validates; on 201 goes to `/confirmar` with the contact of the chosen channel in the flow state, `purpose: sign_up`, and the other contact as `alternate` | `POST /users` `{ name, email, phone, document, confirmation_channel }` (`party_user_register`; `RegisterUserBody`) → 201 with the user, still unconfirmed (`confirmed_at` is `null`). The route needs no session and no `X-Company-Id` |
+| Criar conta (submit; Enter) | validates; on 201 goes to `/confirmar` with the contact of the chosen channel in the flow state (the celular for WhatsApp, the e-mail for e-mail), `purpose: sign_up`, and the other contact as `alternate` **only when an e-mail was given** | `POST /users` `{ name, phone, document, email?, confirmation_channel }` (`party_user_register`; `RegisterUserBody`) → 201 with the user, still unconfirmed (`confirmed_at` is `null`, `email` may be `null`). The route needs no session and no `X-Company-Id` |
 | Entrar (link) | goes to `/entrar`, keeping `retorno` | none |
 
 ## States and texts
@@ -69,8 +88,8 @@ One primary action: "Criar conta".
 |---|---|
 | Default | as in the layout |
 | Submitting | "Criando conta…" with `Spinner`; the fields are disabled |
-| 422 `invalid` | the API's message under the field named in `field` (`name`, `email`, `phone`, `document`); focus goes to it |
-| 409 `email_in_use` | under "E-mail", with the focus on it: the API's message, "Este e-mail já está em uso por outra conta." |
+| 422 `invalid` | the API's message under the field named in `field` (`name`, `email`, `phone`, `document`); focus goes to it. The one the screen cannot produce but handles: `invalid` on `email` with the channel `email` and no e-mail ("Informe o e-mail para receber o código por e-mail.") goes under "E-mail" |
+| 409 `email_in_use` | under "E-mail (opcional)", with the focus on it: the API's message, "Este e-mail já está em uso por outra conta." Only an e-mail that was typed can be in use: two sign-ups without e-mail never collide (AC-3) |
 | 409 `phone_in_use` | under "Celular", with the focus on it: the API's message, "Este telefone já está em uso por outra conta." |
 | 409 `document_in_use` | under "CPF ou CNPJ", with the focus on it: the API's message, "Este CPF ou CNPJ já está em uso por outra conta." |
 | 429 | `Alert` destructive: "Muitas tentativas. Aguarde um minuto." |
@@ -79,22 +98,29 @@ One primary action: "Criar conta".
 
 ## Responsive
 
-360 px: one column, `lg` fields and button (44 px), the radio options are stacked, each a 44 px row. 768 px and up: the card is `max-w-sm`; the form stays one column.
+360 px: one column, `lg` fields and button (44 px), the radio options are stacked, each a 44 px row. 768 px and up: the card is `max-w-sm`; the form stays one column. The celular field opens the numeric keypad (`inputMode="tel"`); the e-mail field opens the e-mail keyboard.
 
 ## Accessibility
 
 - `h1` "Criar conta"; every field has a visible label; the radio group is a `fieldset` with a legend.
-- Masked fields accept paste with or without punctuation; the password manager's autofill fills name, e-mail, and phone through `autocomplete`.
+- Masked fields accept paste with or without punctuation; the password manager's autofill fills name, celular, and e-mail through `autocomplete`.
 - Errors are tied with `aria-describedby`; after a failed submit focus goes to the first invalid field.
 - The 409 errors are field errors (`aria-describedby`, `aria-invalid`), read with the field. Under each one, a second line with the link "Entrar" says: "Se a conta é sua e ainda não foi confirmada, use Entrar para receber um novo código." (an unconfirmed account holds its e-mail, celular, and document for 24 hours).
+- The group that appears and disappears is announced politely; focus does not move to it.
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived from party and auth: unique e-mail, phone, and document; `confirmation_channel` chooses where the sign-up code goes; the account is unconfirmed until the code is confirmed; an unconfirmed account is erased after 24 hours.
+From `docs/product/features/accounts-without-email.md`:
+
+| AC | Where |
+|---|---|
+| AC-1 (name, CPF, and celular without e-mail: the account is created unconfirmed and the code goes by WhatsApp) | the optional e-mail; `confirmation_channel` always `whatsapp` without it; `/confirmar` |
+| AC-2 (without e-mail asking for the code by e-mail: 422 `invalid` on `email`, "Informe o e-mail para receber o código por e-mail.") | the channel is not offered without e-mail; the API's message is handled under "E-mail" |
+| AC-3 (two sign-ups without e-mail both work; only a present e-mail must be unique) | `email` is omitted, so no `email_in_use` for empty; the 409 stays for a typed e-mail |
 
 ## Open points
 
-- Q5 is answered by the API and confirmed in `openapi.json`: the 409 carries a specific code (`email_in_use`, `phone_in_use`, `document_in_use`) and no `field`, so the screen maps each code to its field. A 409 answers one code at a time, so a person with two taken values may learn the second after fixing the first (the order the API checks them in is not in the docs). A 429 (`too_many_requests`) shares the budget of `/auth/*`.
-- Saying which value is taken tells anyone who tries a sign-up that an e-mail, a celular, or a document has an account, on a public screen (see "Voice and tone", 11, which otherwise never reveals who has an account). It is the contract the API chose (Q5); worth a look from `security-qa`, with the sign-up's rate limit as the only brake.
+- Q5 is answered by the API and confirmed in `openapi.json`: the 409 carries a specific code (`email_in_use`, `phone_in_use`, `document_in_use`) and no `field`, so the screen maps each code to its field. A 409 answers one code at a time, so a person with two taken values may learn the second after fixing the first. A 429 (`too_many_requests`) shares the budget of `/auth/*`.
+- Saying which value is taken tells anyone who tries a sign-up that an e-mail, a celular, or a document has an account, on a public screen (see "Voice and tone", 11). It is the contract the API chose (Q5); worth a look from `security-qa`, with the sign-up's rate limit as the only brake.
 - Terms of use and privacy policy: no text exists, so the screen has no consent line (Q10).
-- Someone who mistypes the e-mail and picks "E-mail" as the channel never gets the code and cannot sign up again for 24 hours; the "Receber por WhatsApp" link in `/confirmar` is the way out.
+- **A mistyped celular without e-mail** (the code never arrives) holds the document and the number for 24 hours, and there is no other contact to receive the code (for an e-mail, "Receber por WhatsApp" in `/confirmar` is the way out). The screen reduces the chance with the helper under the celular and by showing the number in `/confirmar`; letting a new sign-up with the same document replace the unconfirmed account would remove the trap, and is a backend decision, sent to the product-owner.

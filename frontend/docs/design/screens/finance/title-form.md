@@ -2,7 +2,7 @@
 
 **Routes:** `/financeiro/contas-a-pagar/nova`, `/financeiro/contas-a-receber/nova` (register) and `/financeiro/contas-a-pagar/{id}/editar`, `/financeiro/contas-a-receber/{id}/editar` (edit) · **Layout:** App · **Users:** the financial clerk (bills that come without an operation: energy, salaries, taxes, a sale outside the system), the owner · **Permission to open:** owner or `title:create` (new), `title:update` (edit) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/docs/titles-and-settlements.md` (Title, Installment, Title usecases: register, update, Routes), `backend/crates/finance/docs/categories-and-report.md` (Category). Contract: `src/infra/http/title.rs`. Patterns: `design-system.md` 6.3, 6.14 (parcelas), 6.12 (finance pickers), 7.1, 7.5, 8, 9.
+Rules: `backend/crates/finance/docs/titles-and-settlements.md` (Title, Installment, Title usecases: register, update, Routes), `backend/crates/finance/docs/categories-and-report.md` (Category). Contract: `src/infra/http/title.rs`. Patterns: `design-system.md` 6.3, 6.14 (parcelas), 6.12 (finance pickers), 7.1, 7.5, 8, 9. The expense of a purchase request (slice 2 of `docs/product/features/purchase-requests-and-quotes.md`): `screens/procurement/expense-from-request.md`.
 
 ## Purpose
 
@@ -63,6 +63,20 @@ The total is a helper of the form: the module has no "total" field, only parcela
 - **A conta with a baixa:** the "Valor total" and the parcelas are shown read-only (a plain table) with an `Alert` (info): "Esta conta já tem baixa, então as parcelas não podem mudar. Para mudá-las, estorne as baixas na página da conta." and a link "Ver a conta". Only the description and the category are editable.
 - **A generated conta** (from a purchase, a sale, a fixação, a withdrawal, a freight, or a purchase of supplies): an `Alert` (info) at the top: "Esta conta vem de {uma compra}. O valor total é o da operação e não muda. Você pode mudar a descrição, a categoria e a divisão em parcelas." The "Valor total" is read-only and fixed to the current total; the parcelas stay editable (while there is no baixa), with the sum line holding them to that total.
 - A manual conta without baixa edits everything above, the total included.
+- **A conta that is the expense of a purchase request** (`purchase_request_number` is not `null`): an `Alert` (info) at the top, "Esta conta é a despesa do pedido 012/2026. Se você mudar o valor total, o pedido passa a mostrar o novo valor.", and, for a member with `purchase_request:read`, the link "Ver o pedido" (`/comercial/compras/pedidos/{purchase_request_id}`). The request is not editable here: the API's `PATCH` does not take `purchase_request_id` (a 400 `bad_request`), and the form never sends it.
+
+## From a purchase request (procurement, slice 2)
+
+The route `/financeiro/contas-a-pagar/nova?pedido={id}` registers the expense of a bought purchase request as a plain payable (nothing enters the stock). Either kind of expense is valid for any request; the payable is the one **suggested** when the request names no stock product, and when it names one the form opens with an info `Alert` that says when the input purchase fits and a button to it (`expense-from-request.md`, "Entry points"). A conta a receber never takes `pedido`, and the parameter is ignored there. What the form reads, checks, fills, shows, and does afterwards is specified once in `screens/procurement/expense-from-request.md`. This form keeps all of its own rules and changes only this:
+
+- **Filled from the request:** "Descrição" = "Pedido 012/2026: 10 Saco Cimento CP-II 50 kg" (editable, 200 characters at most); "Valor total" = the value bought, the chosen quote's total or the value typed without a quote (editable); the single parcela, and the generator's "A partir de", due on the purchase date. "Pagar a" and "Categoria" stay empty and required.
+- **"Pagar a"** is the `PartnerCombobox` with `typeFirst="supplier"` and `initialSearch` set to the store's name, and the line under it "Na compra, a loja foi «Loja B». Procure o fornecedor com esse nome ou cadastre um novo."
+- **The notice** "Despesa do pedido 012/2026" (an `Alert` info) is under the page header on every step.
+- **The body** of `POST /titles` carries `purchase_request_id`, besides the fields above.
+- **Not offered:** "Registrar e cadastrar outra". `Cancelar` goes to the request.
+- **Errors:** 422 `purchase_request_not_bought` and `purchase_request_has_expense` show as an `Alert` destructive at the top of the last step with the API's message and the button "Ver o pedido"; 422 `invalid` on `purchase_request_id` cannot happen from this form (a pagar only).
+- **After 201:** the usual toast "Conta a pagar registrada.", then the request's page with `despesa=lancada` (not the conta's page).
+- **In steps (6.20):** `formId` `conta-a-pagar:pedido:{id}`; the form opens on the first step with a required question empty ("A conta").
 
 ## Actions
 
