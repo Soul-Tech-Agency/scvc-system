@@ -1640,7 +1640,9 @@ fn every_operation_documents_the_responses_it_can_give() {
             for status in [success, "400", "401", "403", "500"] {
                 assert!(statuses.contains(&status), "{context} lacks {status}");
             }
-            let by_id = path.contains("{id}") || path.contains("{producer_id}");
+            let by_id = path.contains("{id}")
+                || path.contains("{producer_id}")
+                || path.contains("{product_id}");
             if by_id {
                 assert!(statuses.contains(&"404"), "{context} lacks 404");
             }
@@ -1676,7 +1678,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 77);
+    assert_eq!(total, 80);
 }
 
 impl Api {
@@ -3899,4 +3901,332 @@ async fn every_typed_text_of_the_audit_trail_is_marked_and_each_record_about_a_p
         .unwrap();
     assert!(anonymized(invoice).iter().any(|leaf| leaf == "4521"));
     assert!(invoice.personal_fields.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_sale_contract_starts_with_the_product_standard_and_changes_its_own_copy(pool: PgPool) {
+    let api = api(&pool).await;
+    let standard_uri = format!("/quality-standards/{}", api.soybean);
+    let standard = api
+        .ok(
+            Method::PATCH,
+            &standard_uri,
+            Some(json!({ "items": [
+                { "name": "Umidade", "limit": { "kind": "maximum", "value": 14.00, "unit": "percent" } },
+                { "name": "Matérias estranhas e impurezas", "limit": { "kind": "maximum", "value": "0.00", "unit": "percent" } },
+                { "name": "Ardidos e avariados (total)", "limit": { "kind": "maximum", "value": "8.00", "unit": "percent" } },
+                { "name": "Insetos vivos", "limit": { "kind": "yes_no", "allowed": false } },
+                { "name": "Tipo de produto", "limit": { "kind": "text", "text": "Declarado Intacta" } }
+            ] })),
+        )
+        .await;
+    let fixed =
+        json!({ "pricing": "fixed", "price_per_sack": 6_500, "payment_modality": "on_delivery" });
+
+    let contract = api.contract("sale", 100, fixed.clone()).await;
+    let changed = api
+        .ok(
+            Method::PATCH,
+            &format!("/contracts/{}", id(&contract)),
+            Some(json!({ "quality_items": [
+                { "name": "Umidade", "limit": { "kind": "maximum", "value": "13", "unit": "percent", "allowed": null, "text": null } }
+            ] })),
+        )
+        .await;
+    let read = api.ok(Method::GET, &standard_uri, None).await;
+    let listed = api.ok(Method::GET, "/quality-standards", None).await;
+    let purchase = api.contract("purchase", 100, fixed).await;
+
+    assert_eq!(standard["data"]["product_name"], "Soja");
+    assert_eq!(
+        standard["data"]["items"][0],
+        json!({ "position": 1, "name": "Umidade", "limit": { "kind": "maximum", "value": "14", "unit": "percent", "allowed": null, "text": null } })
+    );
+    assert_eq!(
+        standard["data"]["items"][3]["limit"],
+        json!({ "kind": "yes_no", "value": null, "unit": null, "allowed": false, "text": null })
+    );
+    assert_eq!(
+        contract["quality_items"], standard["data"]["items"],
+        "a new sale contract copies the standard"
+    );
+    assert_eq!(
+        changed["data"]["quality_items"],
+        json!([{ "position": 1, "name": "Umidade", "limit": { "kind": "maximum", "value": "13", "unit": "percent", "allowed": null, "text": null } }])
+    );
+    assert_eq!(read["data"]["items"], standard["data"]["items"]);
+    assert_eq!(listed["meta"]["total"], 1);
+    assert_eq!(listed["data"][0]["product_id"], json!(api.soybean));
+    assert_eq!(purchase["quality_items"], json!([]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn quality_items_are_refused_where_the_rules_say(pool: PgPool) {
+    let api = api(&pool).await;
+    let standard_uri = format!("/quality-standards/{}", api.soybean);
+    let item = |value: Value| json!({ "items": [{ "name": "Umidade", "limit": { "kind": "maximum", "value": value, "unit": "percent" } }] });
+    let fixed =
+        json!({ "pricing": "fixed", "price_per_sack": 6_500, "payment_modality": "on_delivery" });
+    let mut purchase_body = json!({
+        "kind": "purchase",
+        "partner_id": api.producer,
+        "product_id": api.soybean,
+        "harvest_id": api.harvest,
+        "quantity": 100 * SACK,
+        "delivery_from": "2026-01-01",
+        "delivery_until": "2026-06-30",
+        "quality_items": [],
+    });
+    for (key, value) in fixed.as_object().unwrap() {
+        purchase_body[key] = value.clone();
+    }
+    let closed = api.contract("sale", 100, fixed).await;
+    api.ok(
+        Method::POST,
+        &format!("/contracts/{}/close", id(&closed)),
+        None,
+    )
+    .await;
+
+    let (status, body) = api
+        .owner(Method::PATCH, &standard_uri, Some(item(json!("100.5"))))
+        .await;
+    let (duplicate, duplicate_body) = api
+        .owner(
+            Method::PATCH,
+            &standard_uri,
+            Some(json!({ "items": [
+                { "name": "Umidade", "limit": { "kind": "maximum", "value": 14, "unit": "percent" } },
+                { "name": "UMIDADE", "limit": { "kind": "yes_no", "allowed": false } }
+            ] })),
+        )
+        .await;
+    let (purchase, purchase_error) = api
+        .owner(Method::POST, "/contracts", Some(purchase_body))
+        .await;
+    let not_grain = api
+        .error(
+            Method::PATCH,
+            &format!("/quality-standards/{}", api.diesel),
+            Some(item(json!(14))),
+        )
+        .await;
+    let missing = api
+        .error(
+            Method::GET,
+            &format!("/quality-standards/{}", api.soybean),
+            None,
+        )
+        .await;
+    let closed_change = api
+        .error(
+            Method::PATCH,
+            &format!("/contracts/{}", id(&closed)),
+            Some(json!({ "quality_items": [] })),
+        )
+        .await;
+    let unknown_field = api
+        .error(
+            Method::PATCH,
+            &standard_uri,
+            Some(json!({ "items": [{ "name": "Umidade", "limit": { "kind": "maximum", "value": 14, "unit": "percent", "minimum": 1 } }] })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "invalid");
+    assert_eq!(body["error"]["field"], "items");
+    assert_eq!(duplicate, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        duplicate_body["error"]["message"],
+        "Este item já está no padrão."
+    );
+    assert_eq!(purchase, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(purchase_error["error"]["field"], "quality_items");
+    assert_eq!(
+        purchase_error["error"]["message"],
+        "Só contratos de venda têm padrão de classificação."
+    );
+    assert_eq!(
+        not_grain,
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "product_not_grain".to_string()
+        )
+    );
+    assert_eq!(missing, (StatusCode::NOT_FOUND, "not_found".to_string()));
+    assert_eq!(
+        closed_change,
+        (StatusCode::OK, String::new()),
+        "the same empty list on a closed contract changes nothing"
+    );
+    assert_eq!(
+        unknown_field,
+        (StatusCode::BAD_REQUEST, "bad_request".to_string())
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_closed_sale_contract_refuses_new_quality_items(pool: PgPool) {
+    let api = api(&pool).await;
+    let contract = api
+        .contract(
+            "sale",
+            100,
+            json!({ "pricing": "fixed", "price_per_sack": 6_500, "payment_modality": "on_delivery" }),
+        )
+        .await;
+    api.ok(
+        Method::POST,
+        &format!("/contracts/{}/close", id(&contract)),
+        None,
+    )
+    .await;
+
+    let refused = api
+        .error(
+            Method::PATCH,
+            &format!("/contracts/{}", id(&contract)),
+            Some(json!({ "quality_items": [{ "name": "Umidade", "limit": { "kind": "maximum", "value": 13, "unit": "percent" } }] })),
+        )
+        .await;
+
+    assert_eq!(
+        refused,
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "contract_closed".to_string()
+        )
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_standards_need_their_permissions_and_belong_to_the_company(pool: PgPool) {
+    let api = api(&pool).await;
+    let uri = format!("/quality-standards/{}", api.soybean);
+    let body = json!({ "items": [{ "name": "Umidade", "limit": { "kind": "maximum", "value": 14, "unit": "percent" } }] });
+    api.ok(Method::PATCH, &uri, Some(body.clone())).await;
+
+    let (read_denied, _) = api
+        .call(
+            Some(&["contract:read"]),
+            Method::GET,
+            "/quality-standards",
+            None,
+        )
+        .await;
+    let (update_denied, _) = api
+        .call(
+            Some(&["quality_standard:read", "contract:update"]),
+            Method::PATCH,
+            &uri,
+            Some(body.clone()),
+        )
+        .await;
+    let (granted, _) = api
+        .call(
+            Some(&["quality_standard:update"]),
+            Method::PATCH,
+            &uri,
+            Some(body),
+        )
+        .await;
+    let other = api.another_company();
+    let foreign = other.ok(Method::GET, "/quality-standards", None).await;
+    let (foreign_get, _) = other.owner(Method::GET, &uri, None).await;
+
+    assert_eq!(read_denied, StatusCode::FORBIDDEN);
+    assert_eq!(update_denied, StatusCode::FORBIDDEN);
+    assert_eq!(granted, StatusCode::OK);
+    assert_eq!(foreign["data"], json!([]));
+    assert_eq!(foreign_get, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_contracts_items_follow_the_contract_permissions_not_the_standards(pool: PgPool) {
+    let api = api(&pool).await;
+    let umidade = |value: i64| json!([{ "name": "Umidade", "limit": { "kind": "maximum", "value": value, "unit": "percent" } }]);
+    let body = json!({
+        "kind": "sale",
+        "partner_id": api.buyer,
+        "product_id": api.soybean,
+        "harvest_id": api.harvest,
+        "quantity": 100 * SACK,
+        "delivery_from": "2026-01-01",
+        "delivery_until": "2026-06-30",
+        "pricing": "fixed",
+        "price_per_sack": 6_500,
+        "payment_modality": "on_delivery",
+        "quality_items": umidade(13),
+    });
+
+    let (standard_register, _) = api
+        .call(
+            Some(&["quality_standard:update", "quality_standard:read"]),
+            Method::POST,
+            "/contracts",
+            Some(body.clone()),
+        )
+        .await;
+    let (registered, created) = api
+        .call(
+            Some(&["contract:create"]),
+            Method::POST,
+            "/contracts",
+            Some(body),
+        )
+        .await;
+    let uri = format!("/contracts/{}", id(&created["data"]));
+    let (standard_update, _) = api
+        .call(
+            Some(&["quality_standard:update", "contract:read"]),
+            Method::PATCH,
+            &uri,
+            Some(json!({ "quality_items": umidade(12) })),
+        )
+        .await;
+    let (updated, changed) = api
+        .call(
+            Some(&["contract:update"]),
+            Method::PATCH,
+            &uri,
+            Some(json!({ "quality_items": umidade(12) })),
+        )
+        .await;
+    let (read, read_body) = api
+        .call(Some(&["contract:read"]), Method::GET, &uri, None)
+        .await;
+    let (listed, list_body) = api
+        .call(Some(&["contract:read"]), Method::GET, "/contracts", None)
+        .await;
+    let (standard_read, _) = api
+        .call(Some(&["quality_standard:read"]), Method::GET, &uri, None)
+        .await;
+    let (standards_listing, _) = api
+        .call(
+            Some(&["contract:read", "contract:update"]),
+            Method::GET,
+            "/quality-standards",
+            None,
+        )
+        .await;
+
+    assert_eq!(standard_register, StatusCode::FORBIDDEN);
+    assert_eq!(registered, StatusCode::CREATED);
+    assert_eq!(created["data"]["quality_items"][0]["limit"]["value"], "13");
+    assert_eq!(standard_update, StatusCode::FORBIDDEN);
+    assert_eq!(updated, StatusCode::OK);
+    assert_eq!(changed["data"]["quality_items"][0]["limit"]["value"], "12");
+    assert_eq!(read, StatusCode::OK);
+    assert_eq!(
+        read_body["data"]["quality_items"][0]["limit"]["value"],
+        "12"
+    );
+    assert_eq!(listed, StatusCode::OK);
+    assert_eq!(
+        list_body["data"][0]["quality_items"][0]["limit"]["value"],
+        "12"
+    );
+    assert_eq!(standard_read, StatusCode::FORBIDDEN);
+    assert_eq!(standards_listing, StatusCode::FORBIDDEN);
 }

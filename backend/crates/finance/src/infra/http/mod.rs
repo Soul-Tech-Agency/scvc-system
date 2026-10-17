@@ -8,6 +8,7 @@ mod fixation;
 mod freight;
 mod input_purchase;
 mod purchase;
+mod quality_standard;
 mod sale;
 mod settings;
 mod settlement;
@@ -169,6 +170,11 @@ pub fn router(
             get(withholding::producer_get).patch(withholding::producer_update),
         )
         .route("/purchase-withholdings", get(withholding::purchase_list))
+        .route("/quality-standards", get(quality_standard::list))
+        .route(
+            "/quality-standards/{product_id}",
+            get(quality_standard::get).patch(quality_standard::update),
+        )
         .with_state(Arc::new(finance))
 }
 
@@ -252,6 +258,9 @@ pub fn router(
         withholding::producer_get,
         withholding::producer_update,
         withholding::purchase_list,
+        quality_standard::list,
+        quality_standard::get,
+        quality_standard::update,
     ),
     components(schemas(
         common::TitleSummaryData,
@@ -372,6 +381,14 @@ pub fn router(
         withholding::WithheldTotalData,
         withholding::WithheldAmountListMeta,
         withholding::WithheldAmountListBody,
+        quality_standard::QualityLimitBody,
+        quality_standard::QualityItemBody,
+        quality_standard::UpdateQualityStandardBody,
+        quality_standard::QualityLimitData,
+        quality_standard::QualityItemData,
+        quality_standard::QualityStandardData,
+        quality_standard::QualityStandardBody,
+        quality_standard::QualityStandardListBody,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "finance", description = "Accounts, payables and receivables, contracts, the lousa, purchases, sales, withdrawals, input purchases, freight, and the taxes withheld on purchases"))

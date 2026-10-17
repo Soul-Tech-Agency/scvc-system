@@ -1490,7 +1490,7 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 28] = [
+    const TABLES: [&str; 30] = [
         "withholding_taxes",
         "producer_withholdings",
         "purchase_withholdings",
@@ -1518,6 +1518,8 @@ mod purge_and_defaults {
         "input_purchase_items",
         "freights",
         "freight_payments",
+        "quality_standard_items",
+        "contract_quality_items",
         "inbox",
     ];
 
@@ -1668,6 +1670,22 @@ mod purge_and_defaults {
         let selling = contract(ContractKind::Sale, buyer);
         changes.contracts.push(Stored::New(buying.clone()));
         changes.contracts.push(Stored::New(selling.clone()));
+        let quality = crate::application::usecases::quality_standard::quality_items(
+            "items",
+            &crate::application::usecases::quality_standard::testing::soybean_standard(),
+        )
+        .unwrap();
+        changes.quality_standards.push(
+            crate::enterprise::entities::quality_standard::QualityStandard::new(
+                company_id,
+                soybean,
+                quality.clone(),
+            ),
+        );
+        changes.contract_qualities.push(
+            crate::enterprise::entities::quality_standard::ContractQuality::new(&selling, quality)
+                .unwrap(),
+        );
         let fixation = Fixation::new(
             company_id,
             selling.id(),
@@ -3711,6 +3729,7 @@ mod contract_numbers {
             delivery_from: date("2026-01-01"),
             delivery_until: date("2026-06-30"),
             notes: None,
+            quality_items: None,
         }
     }
 
@@ -3893,6 +3912,7 @@ mod contract_numbers {
                     premium: None,
                     payment_modality: None,
                     harvest_id: None,
+                    quality_items: None,
                 },
             )
             .await
@@ -4102,6 +4122,7 @@ mod contract_numbers {
             premium: None,
             payment_modality: None,
             harvest_id: None,
+            quality_items: None,
         };
 
         let taken = usecase
@@ -4243,5 +4264,431 @@ mod contract_numbers {
                 .iter()
                 .all(|contract| contract.number().is_none())
         );
+    }
+}
+
+mod quality_standards {
+    use super::*;
+    use crate::application::usecases::contract::get::{GetContractRequest, GetContractUseCase};
+    use crate::application::usecases::contract::register::{
+        RegisterContractRequest, RegisterContractUseCase,
+    };
+    use crate::application::usecases::contract::update::{
+        UpdateContractRequest, UpdateContractUseCase,
+    };
+    use crate::application::usecases::quality_standard::list::{
+        ListQualityStandardsRequest, ListQualityStandardsUseCase,
+    };
+    use crate::application::usecases::quality_standard::testing::{
+        maximum, soybean_standard, text,
+    };
+    use crate::application::usecases::quality_standard::update::{
+        UpdateQualityStandardRequest, UpdateQualityStandardUseCase,
+    };
+    use crate::application::usecases::quality_standard::{QualityItemInput, quality_items};
+    use crate::enterprise::entities::quality_standard::{
+        ContractQuality, QualityItems, QualityStandard,
+    };
+
+    fn sale(pg: &Pg, items: Option<Vec<QualityItemInput>>) -> RegisterContractRequest {
+        RegisterContractRequest {
+            kind: "sale".to_string(),
+            number: None,
+            partner_id: pg.kit.buyer,
+            product_id: pg.kit.soybean.id,
+            harvest_id: Some(pg.kit.harvest.id),
+            quantity: sacks(100),
+            pricing: "fixed".to_string(),
+            price_per_sack: Some(13_000),
+            premium: None,
+            payment_modality: "on_delivery".to_string(),
+            payment_term_days: None,
+            payment_due_on: None,
+            delivery_from: date("2026-01-01"),
+            delivery_until: date("2026-06-30"),
+            notes: None,
+            quality_items: items,
+        }
+    }
+
+    fn items_update(id: Uuid, items: Vec<QualityItemInput>) -> UpdateContractRequest {
+        UpdateContractRequest {
+            id,
+            number: None,
+            notes: None,
+            delivery_from: None,
+            delivery_until: None,
+            payment_term_days: None,
+            payment_due_on: None,
+            quantity: None,
+            pricing: None,
+            price_per_sack: None,
+            premium: None,
+            payment_modality: None,
+            harvest_id: None,
+            quality_items: Some(items),
+        }
+    }
+
+    async fn set_standard(pg: &Pg, product_id: Uuid, items: Vec<QualityItemInput>) {
+        UpdateQualityStandardUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(
+                &pg.owner(),
+                UpdateQualityStandardRequest { product_id, items },
+            )
+            .await
+            .unwrap();
+    }
+
+    async fn contract_items(pg: &Pg, id: Uuid) -> QualityItems {
+        GetContractUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), GetContractRequest { id })
+            .await
+            .unwrap()
+            .data
+            .quality_items
+    }
+
+    fn summary(items: &QualityItems) -> Vec<String> {
+        items
+            .items()
+            .iter()
+            .map(|item| {
+                let limit = item.limit();
+                format!(
+                    "{} {} {:?} {:?} {:?} {:?}",
+                    item.position(),
+                    item.name(),
+                    limit.max_value().map(|value| value.to_string()),
+                    limit.unit().map(|unit| unit.as_str()),
+                    limit.allowed(),
+                    limit.text(),
+                )
+            })
+            .collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_standard_is_read_back_in_order_replaced_and_removed(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let soybean = pg.kit.soybean.id;
+
+        set_standard(&pg, soybean, soybean_standard()).await;
+        let saved = pg
+            .repositories
+            .quality_standards
+            .find(pg.company_id(), soybean)
+            .await
+            .unwrap()
+            .unwrap();
+        set_standard(&pg, soybean, vec![maximum("Umidade", "13.5", "percent")]).await;
+        let replaced = pg
+            .repositories
+            .quality_standards
+            .find(pg.company_id(), soybean)
+            .await
+            .unwrap()
+            .unwrap();
+        set_standard(&pg, soybean, vec![]).await;
+
+        assert_eq!(
+            summary(saved.items()),
+            [
+                "1 Umidade Some(\"14\") Some(\"percent\") None None",
+                "2 Matérias estranhas e impurezas Some(\"0\") Some(\"percent\") None None",
+                "3 Ardidos e avariados (total) Some(\"8\") Some(\"percent\") None None",
+                "4 Insetos vivos None None Some(false) None",
+                "5 Tipo de produto None None None Some(\"Declarado Intacta\")",
+            ]
+        );
+        assert_eq!(
+            summary(replaced.items()),
+            ["1 Umidade Some(\"13.5\") Some(\"percent\") None None"]
+        );
+        assert_eq!(
+            pg.repositories
+                .quality_standards
+                .find(pg.company_id(), soybean)
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            pg.count(
+                "SELECT count(*) FROM finance.quality_standard_items WHERE company_id = $1",
+                pg.company_id(),
+            )
+            .await,
+            0
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_list_is_by_product_name_and_holds_only_the_company_standards(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let other = Pg {
+            pool: pool.clone(),
+            kit: Kit::new(),
+            repositories: pg_repositories(&pool),
+        };
+        set_standard(&pg, pg.kit.soybean.id, soybean_standard()).await;
+        set_standard(
+            &pg,
+            pg.kit.corn.id,
+            vec![maximum("Umidade", "14.5", "percent")],
+        )
+        .await;
+        set_standard(&other, other.kit.soybean.id, soybean_standard()).await;
+
+        let listed = ListQualityStandardsUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(
+                &pg.owner(),
+                ListQualityStandardsRequest {
+                    page: None,
+                    per_page: None,
+                    product_id: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        let products: Vec<Uuid> = listed
+            .data
+            .iter()
+            .map(QualityStandard::product_id)
+            .collect();
+        assert_eq!(products, [pg.kit.corn.id, pg.kit.soybean.id]);
+        assert_eq!(listed.meta.total, 2);
+        assert_eq!(
+            pg.repositories
+                .quality_standards
+                .find(pg.company_id(), other.kit.soybean.id)
+                .await
+                .unwrap(),
+            None
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_sale_contract_keeps_its_copy_when_the_standard_changes(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let register = RegisterContractUseCase::new(pg.repositories.clone(), pg.ports());
+        set_standard(&pg, pg.kit.soybean.id, soybean_standard()).await;
+        let before = register
+            .handle(&pg.owner(), sale(&pg, None))
+            .await
+            .unwrap()
+            .data
+            .contract;
+
+        set_standard(
+            &pg,
+            pg.kit.soybean.id,
+            vec![maximum("Umidade", "13", "percent")],
+        )
+        .await;
+        let after = register
+            .handle(&pg.owner(), sale(&pg, None))
+            .await
+            .unwrap()
+            .data
+            .contract;
+        let typed = register
+            .handle(
+                &pg.owner(),
+                sale(
+                    &pg,
+                    Some(vec![text("Tipo de produto", "Declarado Intacta")]),
+                ),
+            )
+            .await
+            .unwrap()
+            .data
+            .contract;
+
+        assert_eq!(contract_items(&pg, before.id()).await.items().len(), 5);
+        assert_eq!(
+            summary(&contract_items(&pg, after.id()).await),
+            ["1 Umidade Some(\"13\") Some(\"percent\") None None"]
+        );
+        assert_eq!(
+            summary(&contract_items(&pg, typed.id()).await),
+            ["1 Tipo de produto None None None Some(\"Declarado Intacta\")"]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_contract_from_before_the_release_has_no_items_until_an_update_gives_it_some(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let legacy = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.contracts
+               (id, company_id, kind, partner_id, product_id, harvest_id, quantity, pricing,
+                price_per_sack, payment_modality, delivery_from, delivery_until, notes,
+                created_at)
+             VALUES ($1, $2, 'sale', $3, $4, $5, 6000000, 'fixed', 13000, 'on_delivery',
+                     '2026-01-01', '2026-06-30', 'Umidade até 14%', now())",
+        )
+        .bind(legacy)
+        .bind(pg.company_id())
+        .bind(pg.kit.buyer)
+        .bind(pg.kit.soybean.id)
+        .bind(pg.kit.harvest.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        set_standard(&pg, pg.kit.soybean.id, soybean_standard()).await;
+        let stored = pg
+            .repositories
+            .contracts
+            .find(pg.company_id(), legacy)
+            .await
+            .unwrap()
+            .unwrap();
+
+        let untouched = contract_items(&pg, legacy).await;
+        UpdateContractUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), items_update(legacy, soybean_standard()))
+            .await
+            .unwrap();
+        let updated = pg
+            .repositories
+            .contracts
+            .find(pg.company_id(), legacy)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert!(untouched.is_empty());
+        assert_eq!(contract_items(&pg, legacy).await.items().len(), 5);
+        assert_eq!(updated.version(), stored.version() + 1);
+        assert_eq!(updated.notes(), Some("Umidade até 14%"));
+        assert_eq!(updated.quantity(), stored.quantity());
+        assert_eq!(updated.pricing(), stored.pricing());
+        assert_eq!(updated.number(), None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_item_changes_on_one_contract_at_once_never_mix_their_lists(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let contract = pg.sale_contract(100);
+        pg.save_contract(&contract).await;
+        let usecase = UpdateContractUseCase::new(pg.repositories.clone(), pg.ports());
+        let owner = pg.owner();
+        let first = vec![
+            maximum("Umidade", "14", "percent"),
+            maximum("Impurezas", "1", "percent"),
+        ];
+        let second = vec![maximum("Ardidos", "8", "percent")];
+
+        for _ in 0..ROUNDS {
+            let (one, two) = tokio::join!(
+                usecase.handle(&owner, items_update(contract.id(), first.clone())),
+                usecase.handle(&owner, items_update(contract.id(), second.clone())),
+            );
+            assert!(one.is_ok() || two.is_ok());
+            for result in [&one, &two] {
+                assert!(result.is_ok() || is_conflict(result));
+            }
+            let names: Vec<String> = contract_items(&pg, contract.id())
+                .await
+                .items()
+                .iter()
+                .map(|item| item.name().to_string())
+                .collect();
+            assert!(
+                names == ["Umidade", "Impurezas"] || names == ["Ardidos"],
+                "{names:?}"
+            );
+            usecase
+                .handle(&owner, items_update(contract.id(), vec![]))
+                .await
+                .unwrap();
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_standard_updates_at_once_never_mix_their_lists(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let usecase = UpdateQualityStandardUseCase::new(pg.repositories.clone(), pg.ports());
+        let owner = pg.owner();
+        let product_id = pg.kit.soybean.id;
+        let first = vec![
+            maximum("Umidade", "14", "percent"),
+            maximum("Impurezas", "1", "percent"),
+            maximum("Temperatura", "30", "celsius"),
+        ];
+        let second = vec![maximum("Ardidos", "8", "percent")];
+
+        for _ in 0..ROUNDS {
+            let (one, two) = tokio::join!(
+                usecase.handle(
+                    &owner,
+                    UpdateQualityStandardRequest {
+                        product_id,
+                        items: first.clone()
+                    }
+                ),
+                usecase.handle(
+                    &owner,
+                    UpdateQualityStandardRequest {
+                        product_id,
+                        items: second.clone()
+                    }
+                ),
+            );
+            for result in [&one, &two] {
+                assert!(result.is_ok() || is_conflict(result));
+            }
+            let stored = pg
+                .repositories
+                .quality_standards
+                .find(pg.company_id(), product_id)
+                .await
+                .unwrap()
+                .unwrap();
+            let names: Vec<&str> = stored
+                .items()
+                .items()
+                .iter()
+                .map(|item| item.name())
+                .collect();
+            assert!(
+                names == ["Umidade", "Impurezas", "Temperatura"] || names == ["Ardidos"],
+                "{names:?}"
+            );
+            set_standard(&pg, product_id, vec![]).await;
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_items_of_another_company_are_never_read_or_replaced(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let contract = pg.sale_contract(100);
+        pg.save_contract(&contract).await;
+        let items = quality_items("quality_items", &soybean_standard()).unwrap();
+        let mut changes = pg.audited(contract.id());
+        changes
+            .contract_qualities
+            .push(ContractQuality::new(&contract, items).unwrap());
+        pg.save(changes).await;
+
+        let foreign = pg
+            .repositories
+            .quality_standards
+            .of_contracts(Uuid::now_v7(), &[contract.id()])
+            .await
+            .unwrap();
+        let own = pg
+            .repositories
+            .quality_standards
+            .of_contracts(pg.company_id(), &[contract.id()])
+            .await
+            .unwrap();
+
+        assert!(foreign.is_empty());
+        assert_eq!(own[&contract.id()].items().len(), 5);
     }
 }

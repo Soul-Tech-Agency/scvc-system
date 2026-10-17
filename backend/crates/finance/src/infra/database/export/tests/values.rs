@@ -602,10 +602,53 @@ async fn seed_every_stored_value(pool: &PgPool, company: Uuid) -> Vec<Expected> 
         ));
     }
 
+    let product = id();
+    for (position, kind, value, unit, allowed, text) in [
+        (
+            1_i16,
+            "maximum",
+            Some(Decimal::ONE),
+            Some("percent"),
+            None,
+            None,
+        ),
+        (
+            2,
+            "maximum",
+            Some(Decimal::ONE),
+            Some("celsius"),
+            None,
+            None,
+        ),
+        (3, "maximum", Some(Decimal::ONE), Some("units"), None, None),
+        (4, "yes_no", None, None, Some(true), None),
+        (5, "text", None, None, None, Some("Declarado Intacta")),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.quality_standard_items
+                   (company_id, product_id, position, name, limit_kind, max_value, unit, allowed,
+                    text)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            )
+            .bind(company)
+            .bind(product)
+            .bind(position)
+            .bind(format!("Item {position}"))
+            .bind(kind)
+            .bind(value)
+            .bind(unit)
+            .bind(allowed)
+            .bind(text),
+        )
+        .await;
+    }
+
     expected
 }
 
-const RAW_CODES: [&str; 41] = [
+const RAW_CODES: [&str; 47] = [
     "bank",
     "cash",
     "in",
@@ -647,6 +690,12 @@ const RAW_CODES: [&str; 41] = [
     "product_not_found",
     "harvest_not_found",
     "invalid",
+    "maximum",
+    "yes_no",
+    "text",
+    "percent",
+    "celsius",
+    "units",
 ];
 
 #[sqlx::test(migrations = false)]

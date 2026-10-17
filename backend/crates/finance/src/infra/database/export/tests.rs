@@ -1248,6 +1248,70 @@ async fn withholdings(pool: &PgPool, s: &Ids) {
     .await;
 }
 
+async fn quality(pool: &PgPool, s: &Ids) {
+    for (position, name, kind, value, unit, allowed, text) in [
+        (
+            1_i16,
+            "Umidade",
+            "maximum",
+            Some(Decimal::new(1_400, 2)),
+            Some("percent"),
+            None,
+            None,
+        ),
+        (2, "Insetos vivos", "yes_no", None, None, Some(false), None),
+        (
+            3,
+            "Tipo de produto",
+            "text",
+            None,
+            None,
+            None,
+            Some("=Declarado Intacta"),
+        ),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.quality_standard_items
+                   (company_id, product_id, position, name, limit_kind, max_value, unit, allowed,
+                    text)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            )
+            .bind(s.company)
+            .bind(s.soy)
+            .bind(position)
+            .bind(name)
+            .bind(kind)
+            .bind(value)
+            .bind(unit)
+            .bind(allowed)
+            .bind(text),
+        )
+        .await;
+    }
+    for (position, name, value, unit) in [
+        (1_i16, "Temperatura", Decimal::new(305, 1), "celsius"),
+        (2, "Sementes tóxicas", Decimal::ONE, "units"),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.contract_quality_items
+                   (contract_id, company_id, position, name, limit_kind, max_value, unit)
+                 VALUES ($1, $2, $3, $4, 'maximum', $5, $6)",
+            )
+            .bind(s.sale_contract)
+            .bind(s.company)
+            .bind(position)
+            .bind(name)
+            .bind(value)
+            .bind(unit),
+        )
+        .await;
+    }
+}
+
 async fn seed(pool: &PgPool) -> Ids {
     let s = Ids::new();
     categories(pool, &s).await;
@@ -1262,6 +1326,7 @@ async fn seed(pool: &PgPool) -> Ids {
     input_purchases(pool, &s).await;
     freights(pool, &s).await;
     withholdings(pool, &s).await;
+    quality(pool, &s).await;
     exec(
         pool,
         sqlx::query(
@@ -1332,8 +1397,12 @@ const PRODUCER_WITHHOLDINGS_HEADER: &str = "Id do produtor;Id do imposto;Retido"
 const PURCHASE_WITHHOLDINGS_HEADER: &str =
     "Id da compra;Id do imposto;Nome do imposto;Percentual;Valor retido;Situação";
 const MONTHLY_WITHHOLDINGS_HEADER: &str = "Id;Id do imposto;Mês;Id do favorecido;Vencimento";
+const QUALITY_STANDARDS_HEADER: &str =
+    "Id do produto;Posição;Item;Tipo;Valor máximo;Unidade;Permitido;Texto";
+const CONTRACT_QUALITY_ITEMS_HEADER: &str =
+    "Id do contrato;Posição;Item;Tipo;Valor máximo;Unidade;Permitido;Texto";
 
-fn headers() -> [(&'static str, &'static str); 23] {
+fn headers() -> [(&'static str, &'static str); 25] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/lancamentos.csv", TRANSACTIONS_HEADER),
@@ -1370,6 +1439,14 @@ fn headers() -> [(&'static str, &'static str); 23] {
             "financeiro/retencoes_mensais.csv",
             MONTHLY_WITHHOLDINGS_HEADER,
         ),
+        (
+            "financeiro/padroes_de_classificacao.csv",
+            QUALITY_STANDARDS_HEADER,
+        ),
+        (
+            "financeiro/classificacao_dos_contratos.csv",
+            CONTRACT_QUALITY_ITEMS_HEADER,
+        ),
     ]
 }
 
@@ -1380,7 +1457,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 23] = [
+    let rows: [Vec<String>; 25] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -1632,6 +1709,15 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             "{};{};03/2026;{};20/04/2026",
             s.march, s.funrural, s.government
         )],
+        vec![
+            format!("{};1;Umidade;Máximo;14;%;;", s.soy),
+            format!("{};2;Insetos vivos;Sim/não;;;Não;", s.soy),
+            format!("{};3;Tipo de produto;Texto;;;;'=Declarado Intacta", s.soy),
+        ],
+        vec![
+            format!("{};1;Temperatura;Máximo;30,5;°C;;", s.sale_contract),
+            format!("{};2;Sementes tóxicas;Máximo;1;unidades;;", s.sale_contract),
+        ],
     ];
     headers()
         .into_iter()
@@ -1770,6 +1856,21 @@ async fn exports_the_withheld_taxes_the_producer_settings_the_purchase_copies_an
             "financeiro/retencoes_dos_produtores.csv",
             "financeiro/retencoes_das_compras.csv",
             "financeiro/retencoes_mensais.csv",
+        ],
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_quality_standards_and_the_sale_contracts_items(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(
+        &pool,
+        &company,
+        &[
+            "financeiro/padroes_de_classificacao.csv",
+            "financeiro/classificacao_dos_contratos.csv",
         ],
     )
     .await;

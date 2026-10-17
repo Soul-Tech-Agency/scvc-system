@@ -297,6 +297,8 @@ impl UnitOfWork for FakeFinance {
             || !changes.producer_withholdings.is_empty()
             || !changes.cleared_producer_withholdings.is_empty()
             || !changes.monthly_withholdings.is_empty()
+            || !changes.quality_standards.is_empty()
+            || !changes.contract_qualities.is_empty()
             || !changes.accounts.is_empty()
             || !changes.purged_accounts.is_empty()
             || !changes.transactions.is_empty()
@@ -350,6 +352,8 @@ impl UnitOfWork for FakeFinance {
             producer_withholdings,
             cleared_producer_withholdings,
             monthly_withholdings: _,
+            quality_standards,
+            contract_qualities,
             actions,
             events,
             inbox,
@@ -436,6 +440,23 @@ impl UnitOfWork for FakeFinance {
                 .find(|stored| stored.id() == touched.id())
             {
                 *slot = slot.clone().next_version();
+            }
+        }
+        for standard in quality_standards {
+            state.quality_standards.retain(|stored| {
+                (stored.company_id(), stored.product_id())
+                    != (standard.company_id(), standard.product_id())
+            });
+            if !standard.is_removed() {
+                state.quality_standards.push(standard);
+            }
+        }
+        for quality in contract_qualities {
+            state
+                .contract_qualities
+                .retain(|stored| stored.contract_id() != quality.contract_id());
+            if !quality.items().is_empty() {
+                state.contract_qualities.push(quality);
             }
         }
         state.fixations.extend(fixations);
