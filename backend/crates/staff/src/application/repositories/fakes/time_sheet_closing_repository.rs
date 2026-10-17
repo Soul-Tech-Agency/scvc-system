@@ -47,6 +47,12 @@ impl TimeSheetClosingRepository for FakeStore {
         if !self.employee_is_live(closing.company_id(), closing.employee_id()) {
             return Err(conflict("staff.employees"));
         }
+        if self.punches().iter().any(|punch| {
+            punch.employee_id() == closing.employee_id()
+                && punch.created_at() >= closing.created_at()
+        }) {
+            return Err(conflict("staff.time_punches"));
+        }
         if self
             .open_months(closing.employee_id())
             .contains(&closing.month())

@@ -430,7 +430,7 @@ pub async fn day(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The month is already closed (`month_already_closed`), or was closed at the same time (`conflict`)", body = ErrorBody),
+        (status = 409, description = "The month is already closed (`month_already_closed`), or was closed or punched at the same time (`conflict`); close again", body = ErrorBody),
         (status = 422, description = "The month hasn't ended (`month_not_ended`), or invalid data (`invalid`, with `field`: `month`, `signed_on`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

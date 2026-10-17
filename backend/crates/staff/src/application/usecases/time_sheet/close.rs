@@ -169,6 +169,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_punch_recorded_after_the_closing_took_its_time_makes_the_closing_retry() {
+        let world = World::new();
+        world.punch(&world.jose, chrono::Utc::now() + Duration::minutes(1));
+
+        let result = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                request(&world, last_month(), days_ago(0)),
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Conflict(_)
+            ))
+        ));
+        assert!(world.store.closings().is_empty());
+    }
+
+    #[tokio::test]
     async fn closing_twice_is_a_conflict() {
         let world = World::new();
         let usecase = usecase(&world);

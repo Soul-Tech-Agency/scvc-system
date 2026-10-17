@@ -107,6 +107,17 @@ impl TimeSheetClosingRepository for PgTimeSheetClosingRepository {
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         lock_employee(&mut tx, closing.company_id(), closing.employee_id()).await?;
+        let punched_since: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM staff.time_punches WHERE employee_id = $1 AND created_at >= $2)",
+        )
+        .bind(closing.employee_id())
+        .bind(closing.created_at())
+        .fetch_one(&mut *tx)
+        .await?;
+        if punched_since {
+            return Err(conflict("staff.time_punches"));
+        }
         sqlx::query(
             "INSERT INTO staff.time_sheet_closings
                (id, company_id, employee_id, month, signed_on, closed_by, created_at)
@@ -163,6 +174,7 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::traits::employee_repository::EmployeeRepository;
+    use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
     use crate::application::usecases::fixtures::{World, date};
     use crate::enterprise::entities::time_sheet_closing::NewClosing;
     use crate::infra::database::employee_repository::PgEmployeeRepository;
@@ -180,6 +192,42 @@ mod tests {
             date("2026-11-03"),
         )
         .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closing_is_refused_when_a_punch_was_recorded_after_its_time(pool: PgPool) {
+        migrate(&pool).await;
+        let world = World::new();
+        PgEmployeeRepository::new(pool.clone())
+            .register(&world.jose, &action(world.jose.id()))
+            .await
+            .unwrap();
+        let closing = october(&world);
+        let punch = crate::enterprise::entities::time_punch::TimePunch::restore(
+            crate::enterprise::entities::time_punch::TimePunchRecord {
+                id: Uuid::now_v7(),
+                company_id: world.company_id,
+                employee_id: world.jose.id(),
+                punched_at: closing.created_at(),
+                origin: crate::enterprise::value_objects::punch_origin::PunchOrigin::Employee,
+                disregarded: false,
+                version: 1,
+                created_at: closing.created_at(),
+            },
+        )
+        .unwrap();
+        crate::infra::database::time_punch_repository::PgTimePunchRepository::new(pool.clone())
+            .register(&punch, None, Some(&[][..]), &action(punch.id()))
+            .await
+            .unwrap();
+        let repository = PgTimeSheetClosingRepository::new(pool.clone());
+
+        let refused = repository.register(&closing, &action(closing.id())).await;
+        let later = october(&world);
+        let accepted = repository.register(&later, &action(later.id())).await;
+
+        assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
+        assert!(accepted.is_ok());
     }
 
     #[sqlx::test(migrations = false)]

@@ -48,11 +48,10 @@ impl RegisterOwnPunchUseCase {
         actor: &Actor,
         _request: RegisterOwnPunchRequest,
     ) -> Result<RegisterOwnPunchResponse, UseCaseError> {
-        let now = self.clock.now();
-        let employee = own_employee(actor, self.employee_repository.as_ref(), date_of(now))
+        let today = date_of(self.clock.now());
+        let employee = own_employee(actor, self.employee_repository.as_ref(), today)
             .await?
             .ok_or_else(not_an_employee)?;
-        let punch = TimePunch::new(&employee, PunchOrigin::Employee, None, now)?;
         let closed = closed_months_of(
             self.time_sheet_closing_repository.as_ref(),
             actor.company_id(),
@@ -61,6 +60,8 @@ impl RegisterOwnPunchUseCase {
         .await?
         .remove(&employee.id())
         .unwrap_or_default();
+        let now = self.clock.now();
+        let punch = TimePunch::new(&employee, PunchOrigin::Employee, None, now)?;
 
         let action =
             ActionPerformed::new(actor, "staff.time_punch.register", "time_punch", punch.id())
@@ -199,6 +200,30 @@ mod tests {
             .unwrap();
 
         assert_eq!(own.role, PunchRole::Saida);
+    }
+
+    #[tokio::test]
+    async fn the_punch_takes_its_time_after_reading_the_closings_so_a_closing_seen_is_first() {
+        let world = World::new();
+        world.punch(&world.jose, at(date("2025-10-31"), "22:00"));
+        let opened = at(date("2025-11-01"), "06:00");
+        world.close_month_at(&world.jose, "2025-10", opened + Duration::milliseconds(500));
+        let usecase = RegisterOwnPunchUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(crate::application::ports::fakes::clock::SteppingClock::new(
+                &[opened, opened + Duration::seconds(1)],
+            )),
+        );
+
+        let own = usecase
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .await
+            .unwrap();
+
+        assert_eq!(own.data.created_at(), opened + Duration::seconds(1));
+        assert_eq!(own.role, PunchRole::Entrada);
     }
 
     #[tokio::test]

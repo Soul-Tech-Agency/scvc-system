@@ -224,12 +224,24 @@ impl Employee {
             && other.admitted_on <= self.terminated_on.unwrap_or(NaiveDate::MAX)
     }
 
-    pub fn check_overlap(&self, same_person: &[Employee]) -> Result<(), DomainError> {
-        let overlapping: Vec<&Employee> = same_person
+    fn overlapping<'a>(&self, same_person: &'a [Employee]) -> Vec<&'a Employee> {
+        same_person
             .iter()
             .filter(|other| other.id != self.id && other.partner_id == self.partner_id)
             .filter(|other| !other.is_removed() && self.overlaps(other))
-            .collect();
+            .collect()
+    }
+
+    pub fn check_hire_overlap(&self, same_person: &[Employee]) -> Result<(), DomainError> {
+        if self.overlapping(same_person).is_empty() {
+            Ok(())
+        } else {
+            Err(invalid("admitted_on", REHIRE_MESSAGE))
+        }
+    }
+
+    pub fn check_overlap(&self, same_person: &[Employee]) -> Result<(), DomainError> {
+        let overlapping = self.overlapping(same_person);
         if overlapping
             .iter()
             .any(|other| other.admitted_on <= self.admitted_on)
@@ -476,6 +488,32 @@ mod tests {
             earlier.check_overlap(&others),
             Err(DomainError::Invalid { message, .. }) if message == OVERLAP_MESSAGE
         ));
+    }
+
+    #[test]
+    fn a_hire_overlapping_any_record_of_the_person_is_invalid_on_admitted_on() {
+        let mut existing = Employee::new(input()).unwrap();
+        existing.terminate(Some(date("2025-01-31")), None).unwrap();
+        let hire = |admitted_on: &str| {
+            Employee::new(NewEmployee {
+                company_id: existing.company_id(),
+                partner_id: existing.partner_id(),
+                admitted_on: Some(date(admitted_on)),
+                ..input()
+            })
+            .unwrap()
+        };
+        let others = std::slice::from_ref(&existing);
+
+        assert_eq!(
+            field_of(hire("2020-01-01").check_hire_overlap(others)),
+            "admitted_on"
+        );
+        assert_eq!(
+            field_of(hire("2024-06-01").check_hire_overlap(others)),
+            "admitted_on"
+        );
+        assert!(hire("2025-02-01").check_hire_overlap(others).is_ok());
     }
 
     #[test]

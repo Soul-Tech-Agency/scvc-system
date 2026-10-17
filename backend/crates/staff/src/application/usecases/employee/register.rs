@@ -82,7 +82,7 @@ impl RegisterEmployeeUseCase {
         if same_person.iter().any(Employee::holds_uniqueness) {
             return Err(employee_exists());
         }
-        employee.check_overlap(&same_person)?;
+        employee.check_hire_overlap(&same_person)?;
         if let Some(user_id) = employee.user_id() {
             check_account(
                 self.membership_directory.as_ref(),
@@ -461,7 +461,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "defect: a hire dated before the person's later record answers on terminated_on, a field the register request lacks"]
     async fn a_hire_dated_before_the_persons_later_record_is_invalid_on_admitted_on() {
         let world = World::new();
         world.store.update_employee(world.jose.id(), |jose| {

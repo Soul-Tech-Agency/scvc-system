@@ -264,7 +264,7 @@ pub struct OwnTimePunchListQuery {
         (status = 201, description = "The punch, at the server's time, and its place in the pairs right after it was saved (`entrada` or `saida`); no permission needed", body = RegisteredPunchBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 409, description = "The employee was removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 409, description = "The employee was removed, or one of his months was closed, at the same time (`conflict`); punch again", body = ErrorBody),
         (status = 422, description = "The caller isn't a current employee of the company (`not_an_employee`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
