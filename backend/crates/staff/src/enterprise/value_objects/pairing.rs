@@ -348,4 +348,128 @@ mod tests {
         assert_eq!(pairs[0].minutes(), 212);
         assert_eq!(role_of(&pairs, punches[1].id()), None);
     }
+
+    #[test]
+    fn a_punch_one_second_past_the_window_starts_a_new_pair_and_the_same_second_closes() {
+        let now = brasilia("2026-10-18T12:00:00");
+        let closing = [punch("2026-10-16T07:00:30"), punch("2026-10-17T07:00:30")];
+        let past = [punch("2026-10-16T07:00:30"), punch("2026-10-17T07:00:31")];
+
+        let closed = pairs(&closing, now);
+        let split = pairs(&past, now);
+
+        assert_eq!(closed.len(), 1);
+        assert_eq!(closed[0].minutes(), 24 * 60);
+        assert_eq!(split.len(), 2);
+        assert!(split[0].incomplete());
+        assert_eq!(split[0].minutes(), 0);
+        assert_eq!(role_of(&split, past[1].id()), Some(PunchRole::Entrada));
+    }
+
+    #[test]
+    fn twelve_hours_and_one_minute_is_long_and_counts_in_full() {
+        let punches = [punch("2026-10-16T06:00:00"), punch("2026-10-16T18:01:00")];
+
+        let pairs = pairs(&punches, brasilia("2026-10-17T09:00:00"));
+
+        assert_eq!(pairs[0].minutes(), 12 * 60 + 1);
+        assert!(pairs[0].long());
+    }
+
+    #[test]
+    fn a_punch_after_a_saida_is_an_entrada_even_inside_the_window_of_the_previous_entrada() {
+        let punches = [
+            punch("2026-10-16T08:00:00"),
+            punch("2026-10-16T12:00:00"),
+            punch("2026-10-16T20:00:00"),
+            punch("2026-10-17T04:00:00"),
+        ];
+
+        let pairs = pairs(&punches, brasilia("2026-10-17T09:00:00"));
+
+        assert_eq!(pairs.len(), 2);
+        assert_eq!((pairs[0].minutes(), pairs[1].minutes()), (240, 480));
+        assert_eq!(pairs[1].day().to_string(), "2026-10-16");
+        assert_eq!(role_of(&pairs, punches[2].id()), Some(PunchRole::Entrada));
+        assert_eq!(role_of(&pairs, punches[3].id()), Some(PunchRole::Saida));
+    }
+
+    #[test]
+    fn brasilias_midnight_not_utcs_splits_the_days() {
+        let punches = [
+            punch("2026-10-16T23:59:59"),
+            punch("2026-10-17T00:00:00"),
+            punch("2026-10-17T00:00:01"),
+        ];
+
+        let pairs = pairs(&punches, brasilia("2026-10-17T00:10:00"));
+
+        assert_eq!(pairs.len(), 2);
+        assert_eq!(pairs[0].day().to_string(), "2026-10-16");
+        assert_eq!(pairs[0].minutes(), 1);
+        assert_eq!(pairs[1].day().to_string(), "2026-10-17");
+        assert!(pairs[1].in_progress());
+    }
+
+    #[test]
+    fn the_order_of_the_input_does_not_matter() {
+        let punches = [
+            punch("2026-10-16T07:58:00"),
+            punch("2026-10-16T11:30:00"),
+            punch("2026-10-16T13:00:00"),
+            punch("2026-10-16T17:32:00"),
+        ];
+        let mut shuffled = vec![
+            punches[2].clone(),
+            punches[0].clone(),
+            punches[3].clone(),
+            punches[1].clone(),
+        ];
+        let now = brasilia("2026-10-17T08:00:00");
+
+        let sorted = pairs(&punches, now);
+        let unsorted = pairs(&shuffled, now);
+        shuffled.reverse();
+        let reversed = pairs(&shuffled, now);
+
+        assert_eq!(sorted, unsorted);
+        assert_eq!(sorted, reversed);
+    }
+
+    #[test]
+    fn an_employee_without_punches_has_no_pair() {
+        let none: [TimePunch; 0] = [];
+
+        assert!(pairs(&none, brasilia("2026-10-17T08:00:00")).is_empty());
+    }
+
+    #[test]
+    fn only_disregarded_punches_leave_nothing_to_pair() {
+        let mut punches = vec![punch("2026-10-16T07:58:00"), punch("2026-10-16T11:30:00")];
+        for punch in &mut punches {
+            punch.disregard().unwrap();
+        }
+
+        assert!(pairs(&punches, brasilia("2026-10-17T08:00:00")).is_empty());
+    }
+
+    #[test]
+    fn a_long_run_of_punches_alternates_entrada_and_saida_across_days() {
+        let punches = [
+            punch("2026-10-12T07:00:00"),
+            punch("2026-10-12T16:00:00"),
+            punch("2026-10-13T07:00:00"),
+            punch("2026-10-13T16:00:00"),
+            punch("2026-10-14T07:00:00"),
+            punch("2026-10-14T16:00:00"),
+            punch("2026-10-15T07:00:00"),
+        ];
+
+        let pairs = pairs(&punches, brasilia("2026-10-15T09:00:00"));
+
+        assert_eq!(pairs.len(), 4);
+        assert_eq!(pairs.iter().map(Pair::minutes).sum::<i64>(), 3 * 9 * 60);
+        assert!(pairs[3].in_progress());
+        assert_eq!(pairs[3].saida(), None);
+    }
 }

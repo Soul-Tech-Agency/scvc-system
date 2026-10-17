@@ -92,7 +92,10 @@ mod tests {
     use chrono::Duration;
 
     use super::*;
-    use crate::application::usecases::fixtures::{World, days_ago, invalid_field, owner};
+    use crate::application::usecases::fixtures::{
+        World, at, days_ago, integration, invalid_field, member, owner,
+    };
+    use crate::application::usecases::time_punch::add::{AddPunchRequest, AddPunchUseCase};
     use crate::application::usecases::time_sheet::close::{
         CloseTimeSheetRequest, CloseTimeSheetUseCase,
     };
@@ -206,5 +209,116 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("time_punch:update"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_keeps_the_closing_before_and_after_with_the_reason_as_personal() {
+        let world = World::new();
+        closed(&world).await;
+
+        usecase(&world)
+            .handle(
+                &world.manager(&["time_punch:update"]),
+                request(&world, Some("Faltou a saída do dia 16")),
+            )
+            .await
+            .unwrap();
+
+        let action = &world.store.actions()[1];
+        assert_eq!(action.entity, "time_sheet_closing");
+        let before = action.before.as_ref().unwrap();
+        let after = action.after.as_ref().unwrap();
+        assert!(before["reopened_at"].is_null());
+        assert!(before["reopen_reason"].is_null());
+        assert!(!after["reopened_at"].is_null());
+        assert_eq!(after["reopen_reason"], "Faltou a saída do dia 16");
+        assert_eq!(after["reopened_by"], serde_json::json!(world.manager_user));
+        assert!(action.subject_ids.contains(&world.jose_user));
+        assert!(action.subject_ids.contains(&world.jose.partner_id()));
+    }
+
+    #[tokio::test]
+    async fn a_reopened_month_takes_adjustments_again() {
+        let world = World::new();
+        let day = last_month().first_day() + Duration::days(10);
+        closed(&world).await;
+        let add = AddPunchUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(world.memberships()),
+        );
+        let adding = || AddPunchRequest {
+            employee_id: world.jose.id(),
+            punched_at: Some(at(day, "17:30")),
+            reason: Some("Esqueceu de bater a saída".to_string()),
+        };
+        let refused = add.handle(&owner(world.company_id), adding()).await;
+
+        usecase(&world)
+            .handle(&owner(world.company_id), request(&world, Some("Ajuste")))
+            .await
+            .unwrap();
+        let accepted = add.handle(&owner(world.company_id), adding()).await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "month_closed",
+                ..
+            }))
+        ));
+        assert!(accepted.is_ok());
+    }
+
+    #[tokio::test]
+    async fn reopening_twice_finds_no_closed_month() {
+        let world = World::new();
+        closed(&world).await;
+        let usecase = usecase(&world);
+
+        usecase
+            .handle(&owner(world.company_id), request(&world, Some("Ajuste")))
+            .await
+            .unwrap();
+        let again = usecase
+            .handle(&owner(world.company_id), request(&world, Some("Outra vez")))
+            .await;
+
+        assert!(matches!(
+            again,
+            Err(UseCaseError::NotFound("time_sheet_closing"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn another_company_a_key_or_a_reader_cannot_reopen() {
+        let world = World::new();
+        closed(&world).await;
+        let usecase = usecase(&world);
+
+        let elsewhere = usecase
+            .handle(&owner(Uuid::now_v7()), request(&world, Some("Ajuste")))
+            .await;
+        let key = usecase
+            .handle(
+                &integration(world.company_id, &["time_punch:update"]),
+                request(&world, Some("Ajuste")),
+            )
+            .await;
+        let reader = usecase
+            .handle(
+                &member(world.company_id, &["time_punch:read"]),
+                request(&world, Some("Ajuste")),
+            )
+            .await;
+
+        assert!(matches!(elsewhere, Err(UseCaseError::NotFound("employee"))));
+        assert!(matches!(key, Err(UseCaseError::Forbidden("user"))));
+        assert!(matches!(
+            reader,
+            Err(UseCaseError::Forbidden("time_punch:update"))
+        ));
+        assert!(!world.store.closings()[0].is_reopened());
     }
 }

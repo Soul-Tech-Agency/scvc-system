@@ -64,10 +64,18 @@ impl GetTimeSheetUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::{World, at, date, invalid_field, member, owner};
+    use crate::application::usecases::fixtures::{
+        World, at, date, integration, invalid_field, member, owner,
+    };
     use crate::application::usecases::time_punch::add::{AddPunchRequest, AddPunchUseCase};
     use crate::application::usecases::time_punch::disregard::{
         DisregardPunchRequest, DisregardPunchUseCase,
+    };
+    use crate::application::usecases::time_sheet::close::{
+        CloseTimeSheetRequest, CloseTimeSheetUseCase,
+    };
+    use crate::application::usecases::time_sheet::reopen::{
+        ReopenTimeSheetRequest, ReopenTimeSheetUseCase,
     };
 
     fn usecase(world: &World) -> GetTimeSheetUseCase {
@@ -293,6 +301,162 @@ mod tests {
                 .handle(&owner(Uuid::now_v7()), request(&world, "2025-10"))
                 .await,
             Err(UseCaseError::NotFound("employee"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_first_punch_of_a_month_closing_a_pair_of_the_last_one_is_not_an_entrada() {
+        let world = World::new();
+        world.punch(&world.jose, at(date("2025-10-31"), "22:00"));
+        world.punch(&world.jose, at(date("2025-11-01"), "06:00"));
+        world.punch(&world.jose, at(date("2025-11-01"), "13:00"));
+        world.punch(&world.jose, at(date("2025-11-01"), "17:00"));
+
+        let october = usecase(&world)
+            .handle(&owner(world.company_id), request(&world, "2025-10"))
+            .await
+            .unwrap()
+            .data;
+        let november = usecase(&world)
+            .handle(&owner(world.company_id), request(&world, "2025-11"))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(line(&october, "2025-10-31").minutes(), 8 * 60);
+        assert_eq!(october.sheet.days_worked(), 1);
+        assert_eq!(line(&november, "2025-11-01").pairs().len(), 1);
+        assert_eq!(line(&november, "2025-11-01").minutes(), 4 * 60);
+        assert_eq!(november.sheet.days_worked(), 1);
+    }
+
+    #[tokio::test]
+    async fn brasilias_midnight_not_utcs_decides_the_day_and_the_month_of_a_pair() {
+        let world = World::new();
+        world.punch(&world.jose, at(date("2025-10-31"), "23:30"));
+        world.punch(&world.jose, at(date("2025-11-01"), "00:30"));
+        world.punch(&world.jose, at(date("2025-11-01"), "00:31"));
+        world.punch(&world.jose, at(date("2025-11-01"), "01:31"));
+
+        let october = usecase(&world)
+            .handle(&owner(world.company_id), request(&world, "2025-10"))
+            .await
+            .unwrap()
+            .data;
+        let november = usecase(&world)
+            .handle(&owner(world.company_id), request(&world, "2025-11"))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(line(&october, "2025-10-31").minutes(), 60);
+        assert_eq!(october.sheet.total_minutes(), 60);
+        assert_eq!(line(&november, "2025-11-01").minutes(), 60);
+        assert_eq!(november.sheet.total_minutes(), 60);
+    }
+
+    #[tokio::test]
+    async fn the_sheet_shows_the_closing_with_who_closed_it_until_it_is_reopened() {
+        let world = World::new();
+        world.punches(&world.jose, date("2025-10-16"), &["07:58", "17:32"]);
+        CloseTimeSheetUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(world.memberships()),
+        )
+        .handle(
+            &world.manager(&["time_punch:update"]),
+            CloseTimeSheetRequest {
+                employee_id: world.jose.id(),
+                month: "2025-10".to_string(),
+                signed_on: Some(date("2025-11-03")),
+            },
+        )
+        .await
+        .unwrap();
+
+        let closed = usecase(&world)
+            .handle(&owner(world.company_id), request(&world, "2025-10"))
+            .await
+            .unwrap()
+            .data;
+        ReopenTimeSheetUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(world.memberships()),
+        )
+        .handle(
+            &owner(world.company_id),
+            ReopenTimeSheetRequest {
+                employee_id: world.jose.id(),
+                month: "2025-10".to_string(),
+                reason: Some("Faltou conferir".to_string()),
+            },
+        )
+        .await
+        .unwrap();
+        let reopened = usecase(&world)
+            .handle(&owner(world.company_id), request(&world, "2025-10"))
+            .await
+            .unwrap()
+            .data;
+
+        let closing = closed.closing.unwrap();
+        assert_eq!(closing.signed_on(), date("2025-11-03"));
+        assert_eq!(
+            closed.names.get(&closing.closed_by()).map(String::as_str),
+            Some("Ana Gestora")
+        );
+        assert!(reopened.closing.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_terminated_employees_sheet_and_a_month_without_punches_are_still_answered() {
+        let world = World::new();
+        world.punches(&world.jose, date("2025-10-16"), &["07:58", "17:32"]);
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.terminate(Some(date("2025-10-31")), None).unwrap()
+        });
+
+        let terminated = usecase(&world)
+            .handle(&owner(world.company_id), request(&world, "2025-10"))
+            .await
+            .unwrap()
+            .data;
+        let empty = usecase(&world)
+            .handle(&owner(world.company_id), request(&world, "2028-02"))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(terminated.sheet.total_minutes(), 9 * 60 + 34);
+        assert_eq!(empty.sheet.days().len(), 29);
+        assert_eq!(empty.sheet.total_minutes(), 0);
+        assert_eq!(empty.sheet.days_worked(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_key_with_the_read_permission_reads_the_sheet_and_the_update_permission_alone_does_not()
+     {
+        let world = World::new();
+
+        let key = usecase(&world)
+            .handle(
+                &integration(world.company_id, &["time_punch:read"]),
+                request(&world, "2025-10"),
+            )
+            .await;
+        let writer = usecase(&world)
+            .handle(
+                &member(world.company_id, &["time_punch:update"]),
+                request(&world, "2025-10"),
+            )
+            .await;
+
+        assert!(key.is_ok());
+        assert!(matches!(
+            writer,
+            Err(UseCaseError::Forbidden("time_punch:read"))
         ));
     }
 }

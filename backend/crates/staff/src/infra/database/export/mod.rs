@@ -409,4 +409,122 @@ mod tests {
         )));
         assert!(elsewhere.is_empty());
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn exports_only_the_companys_rows_with_the_marks_the_user_reads(pool: PgPool) {
+        migrate(&pool).await;
+        let world = World::new();
+        let other = World::new();
+        let employees = PgEmployeeRepository::new(pool.clone());
+        let punches = PgTimePunchRepository::new(pool.clone());
+        let closings = PgTimeSheetClosingRepository::new(pool.clone());
+        let mut jose = world.jose.clone();
+        jose.terminate(Some(date("2026-09-30")), None).unwrap();
+        for employee in [&jose, &world.antonio, &other.jose] {
+            employees
+                .register(employee, &action(employee.id()))
+                .await
+                .unwrap();
+        }
+        let manager_punch = |employee: &crate::enterprise::entities::employee::Employee,
+                             time: &str| {
+            TimePunch::new(
+                employee,
+                PunchOrigin::Manager,
+                Some(at(date("2026-09-16"), time)),
+                at(date("2026-10-17"), "08:00"),
+            )
+            .unwrap()
+        };
+        let mut formula = manager_punch(&jose, "07:58");
+        let mine = manager_punch(&world.antonio, "07:00");
+        let foreign = manager_punch(&other.jose, "07:00");
+        for (punch, reason) in [
+            (&formula, "=SOMA(A1)"),
+            (&mine, "Esqueceu a entrada"),
+            (&foreign, "Segredo da outra companhia"),
+        ] {
+            let adjustment =
+                TimePunchAdjustment::new(punch, Adjustment::Add, Some(reason), world.manager_user)
+                    .unwrap();
+            punches
+                .register(punch, Some(&adjustment), Some(&[][..]), &action(punch.id()))
+                .await
+                .unwrap();
+        }
+        formula.disregard().unwrap();
+        let disregard = TimePunchAdjustment::new(
+            &formula,
+            Adjustment::Disregard,
+            Some("Duplicada"),
+            world.manager_user,
+        )
+        .unwrap();
+        punches
+            .save(&formula, &disregard, &[], &action(formula.id()))
+            .await
+            .unwrap();
+        let mut closing = TimeSheetClosing::new(
+            NewClosing {
+                company_id: world.company_id,
+                employee_id: jose.id(),
+                month: Month::parse("2026-09").unwrap(),
+                signed_on: Some(date("2026-10-03")),
+                closed_by: world.manager_user,
+            },
+            date("2026-10-03"),
+        )
+        .unwrap();
+        closings
+            .register(&closing, &action(closing.id()))
+            .await
+            .unwrap();
+        closing
+            .reopen(world.manager_user, Some("Faltou conferir"))
+            .unwrap();
+        closings
+            .save(&closing, &action(closing.id()))
+            .await
+            .unwrap();
+
+        let files = export_company(&pool, world.company_id).await.unwrap();
+
+        let employees_csv = text(&files[0]);
+        assert_eq!(employees_csv.lines().count(), 3);
+        assert!(employees_csv.contains(&format!(
+            "{};{};Registrado;Operador de secador;01/03/2024;30/09/2026;{};",
+            jose.id(),
+            jose.partner_id(),
+            world.jose_user
+        )));
+        assert!(employees_csv.contains(";Diarista;Colheita;01/06/2024;;"));
+        assert!(!employees_csv.contains(&other.jose.id().to_string()));
+        let punches_csv = text(&files[1]);
+        assert_eq!(punches_csv.lines().count(), 3);
+        assert!(punches_csv.contains(&format!(
+            "{};{};16/09/2026 07:58:00;Gestor;Sim;",
+            formula.id(),
+            jose.id()
+        )));
+        assert!(punches_csv.contains(";16/09/2026 07:00:00;Gestor;Não;"));
+        assert!(!punches_csv.contains(&foreign.id().to_string()));
+        let adjustments_csv = text(&files[2]);
+        assert_eq!(adjustments_csv.lines().count(), 4);
+        assert!(adjustments_csv.contains(";Desconsiderada;;;Duplicada;"));
+        assert!(adjustments_csv.contains(";Inclusão;;16/09/2026 07:58:00;'=SOMA(A1);"));
+        assert!(!adjustments_csv.contains("Segredo da outra companhia"));
+        let closings_csv = text(&files[3]);
+        assert_eq!(closings_csv.lines().count(), 2);
+        assert!(closings_csv.contains(&format!(
+            "{};{};09/2026;03/10/2026;{};",
+            closing.id(),
+            jose.id(),
+            world.manager_user
+        )));
+        assert!(
+            closings_csv
+                .trim_end()
+                .ends_with(&format!(";{};Faltou conferir", world.manager_user))
+        );
+    }
 }

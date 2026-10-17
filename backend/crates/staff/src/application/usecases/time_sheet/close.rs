@@ -103,7 +103,7 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{
-        World, conflict_code, days_ago, integration, invalid_field, owner, rule_code,
+        World, conflict_code, days_ago, integration, invalid_field, member, owner, rule_code,
     };
 
     fn usecase(world: &World) -> CloseTimeSheetUseCase {
@@ -228,6 +228,137 @@ mod tests {
                 )
                 .await,
             Err(UseCaseError::Forbidden("user"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_has_no_before_and_keeps_the_month_and_the_signature() {
+        let world = World::new();
+
+        let response = usecase(&world)
+            .handle(
+                &world.manager(&["time_punch:update"]),
+                request(&world, last_month(), days_ago(0)),
+            )
+            .await
+            .unwrap();
+
+        let action = &world.store.actions()[0];
+        assert_eq!(action.entity, "time_sheet_closing");
+        assert_eq!(action.entity_id, response.data.id());
+        assert!(action.before.is_none());
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["month"], serde_json::json!(last_month().first_day()));
+        assert_eq!(after["signed_on"], serde_json::json!(days_ago(0)));
+        assert_eq!(after["closed_by"], serde_json::json!(world.manager_user));
+        assert!(after["reopened_at"].is_null());
+        assert!(action.subject_ids.contains(&world.jose_user));
+        assert!(action.subject_ids.contains(&world.jose.partner_id()));
+    }
+
+    #[tokio::test]
+    async fn the_last_day_of_the_month_is_a_valid_signature_date() {
+        let world = World::new();
+
+        let response = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                request(&world, last_month(), last_month().last_day()),
+            )
+            .await;
+
+        assert!(response.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_missing_signature_or_a_bad_month_is_invalid_on_its_field() {
+        let world = World::new();
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        let without_signature = usecase
+            .handle(
+                &actor,
+                CloseTimeSheetRequest {
+                    signed_on: None,
+                    ..request(&world, last_month(), days_ago(0))
+                },
+            )
+            .await;
+        let bad_month = usecase
+            .handle(
+                &actor,
+                CloseTimeSheetRequest {
+                    month: "10/2025".to_string(),
+                    ..request(&world, last_month(), days_ago(0))
+                },
+            )
+            .await;
+
+        assert_eq!(invalid_field(without_signature), "signed_on");
+        assert_eq!(invalid_field(bad_month), "month");
+        assert!(world.store.closings().is_empty());
+    }
+
+    #[tokio::test]
+    async fn another_companys_or_a_removed_employee_is_not_found() {
+        let world = World::new();
+        world
+            .store
+            .update_employee(world.maria.id(), |maria| maria.remove());
+        let usecase = usecase(&world);
+
+        let elsewhere = usecase
+            .handle(
+                &owner(Uuid::now_v7()),
+                request(&world, last_month(), days_ago(0)),
+            )
+            .await;
+        let removed = usecase
+            .handle(
+                &owner(world.company_id),
+                CloseTimeSheetRequest {
+                    employee_id: world.maria.id(),
+                    ..request(&world, last_month(), days_ago(0))
+                },
+            )
+            .await;
+
+        assert!(matches!(elsewhere, Err(UseCaseError::NotFound("employee"))));
+        assert!(matches!(removed, Err(UseCaseError::NotFound("employee"))));
+    }
+
+    #[tokio::test]
+    async fn a_month_far_in_the_future_has_not_ended_either() {
+        let world = World::new();
+
+        let result = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                CloseTimeSheetRequest {
+                    month: "2999-01".to_string(),
+                    ..request(&world, last_month(), days_ago(0))
+                },
+            )
+            .await;
+
+        assert_eq!(rule_code(result), "month_not_ended");
+    }
+
+    #[tokio::test]
+    async fn a_member_with_only_the_read_permission_cannot_close() {
+        let world = World::new();
+
+        let result = usecase(&world)
+            .handle(
+                &member(world.company_id, &["time_punch:read"]),
+                request(&world, last_month(), days_ago(0)),
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Forbidden("time_punch:update"))
         ));
     }
 }

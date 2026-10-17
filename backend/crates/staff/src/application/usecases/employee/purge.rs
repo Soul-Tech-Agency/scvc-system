@@ -166,4 +166,48 @@ mod tests {
             ));
         }
     }
+
+    #[tokio::test]
+    async fn the_audit_keeps_only_the_employee_before_with_the_personal_texts() {
+        let world = World::new();
+
+        usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                PurgeEmployeeRequest {
+                    id: world.jose.id(),
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &world.store.actions()[0];
+        assert_eq!(action.action, "staff.employee.purge");
+        assert_eq!(action.entity_id, world.jose.id());
+        assert_eq!(
+            action.before.as_ref().unwrap()["job_title"],
+            "Operador de secador"
+        );
+        assert!(action.after.is_none());
+        assert_eq!(action.personal_fields, ["/job_title", "/notes"]);
+        assert!(action.subject_ids.contains(&world.jose.partner_id()));
+        assert!(action.subject_ids.contains(&world.jose_user));
+    }
+
+    #[tokio::test]
+    async fn another_companys_employee_is_not_found() {
+        let world = World::new();
+
+        let result = usecase(&world)
+            .handle(
+                &owner(Uuid::now_v7()),
+                PurgeEmployeeRequest {
+                    id: world.jose.id(),
+                },
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("employee"))));
+        assert!(world.store.employee(world.jose.id()).is_some());
+    }
 }

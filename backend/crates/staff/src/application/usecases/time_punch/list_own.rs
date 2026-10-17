@@ -84,7 +84,10 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{
-        World, at, days_ago, integration, member, rule_code,
+        World, at, days_ago, integration, invalid_field, member, rule_code,
+    };
+    use crate::application::usecases::time_punch::disregard::{
+        DisregardPunchRequest, DisregardPunchUseCase,
     };
 
     fn usecase(world: &World) -> ListOwnTimePunchesUseCase {
@@ -138,5 +141,137 @@ mod tests {
                 "not_an_employee"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_period_pages_and_the_servers_time_cover_only_his_own_punches() {
+        let world = World::new();
+        for time in ["07:00", "11:00", "13:00", "17:00"] {
+            world.punch(&world.jose, at(days_ago(3), time));
+        }
+        world.punch(&world.jose, at(days_ago(8), "07:00"));
+        world.punch(&world.antonio, at(days_ago(3), "07:30"));
+        let before = Utc::now();
+
+        let first = usecase(&world)
+            .handle(
+                &world.jose_actor(),
+                ListOwnTimePunchesRequest {
+                    from: Some(days_ago(3)),
+                    to: Some(days_ago(3)),
+                    page: Some(1),
+                    per_page: Some(3),
+                },
+            )
+            .await
+            .unwrap();
+        let second = usecase(&world)
+            .handle(
+                &world.jose_actor(),
+                ListOwnTimePunchesRequest {
+                    from: Some(days_ago(3)),
+                    to: Some(days_ago(3)),
+                    page: Some(2),
+                    per_page: Some(3),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(first.data.len(), 3);
+        assert_eq!(second.data.len(), 1);
+        assert_eq!(first.meta.total, 4);
+        assert_eq!(second.data[0].punched_at(), at(days_ago(3), "17:00"));
+        assert!(first.server_time >= before);
+    }
+
+    #[tokio::test]
+    async fn the_page_and_the_period_are_checked() {
+        let world = World::new();
+        let actor = world.jose_actor();
+
+        for (page, per_page, field) in [
+            (Some(0), None, "page"),
+            (None, Some(0), "per_page"),
+            (None, Some(101), "per_page"),
+        ] {
+            assert_eq!(
+                invalid_field(
+                    usecase(&world)
+                        .handle(
+                            &actor,
+                            ListOwnTimePunchesRequest {
+                                page,
+                                per_page,
+                                ..request()
+                            }
+                        )
+                        .await
+                ),
+                field
+            );
+        }
+        assert_eq!(
+            invalid_field(
+                usecase(&world)
+                    .handle(
+                        &actor,
+                        ListOwnTimePunchesRequest {
+                            from: Some(days_ago(1)),
+                            to: Some(days_ago(2)),
+                            ..request()
+                        }
+                    )
+                    .await
+            ),
+            "to"
+        );
+        assert!(
+            usecase(&world)
+                .handle(
+                    &actor,
+                    ListOwnTimePunchesRequest {
+                        per_page: Some(100),
+                        ..request()
+                    }
+                )
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn he_sees_the_mark_the_reason_and_who_adjusted_and_the_disregarded_stay_listed() {
+        let world = World::new();
+        let punch = world.punch(&world.jose, at(days_ago(2), "07:58"));
+        DisregardPunchUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(world.memberships()),
+        )
+        .handle(
+            &world.manager(&["time_punch:update"]),
+            DisregardPunchRequest {
+                id: punch.id(),
+                reason: Some("Marcação em duplicidade".to_string()),
+            },
+        )
+        .await
+        .unwrap();
+
+        let response = usecase(&world)
+            .handle(&world.jose_actor(), request())
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.len(), 1);
+        assert!(response.data[0].disregarded());
+        let adjustment = &response.labels.adjustments_of(punch.id())[0];
+        assert_eq!(adjustment.reason(), "Marcação em duplicidade");
+        assert_eq!(
+            response.labels.user_name(adjustment.adjusted_by()),
+            Some("Ana Gestora")
+        );
     }
 }

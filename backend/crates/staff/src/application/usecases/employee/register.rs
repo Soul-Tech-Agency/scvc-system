@@ -362,4 +362,101 @@ mod tests {
             Err(UseCaseError::Forbidden("employee:create"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_audit_has_no_before_and_keeps_the_kind_the_dates_and_the_personal_texts() {
+        let world = World::new();
+
+        let response = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                RegisterEmployeeRequest {
+                    kind: Some("day_laborer".to_string()),
+                    notes: Some("Safra".to_string()),
+                    ..request(world.carlos_partner)
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &world.store.actions()[0];
+        assert_eq!(action.entity, "employee");
+        assert_eq!(action.entity_id, response.data.id());
+        assert!(action.before.is_none());
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["kind"], "day_laborer");
+        assert_eq!(after["partner_id"], serde_json::json!(world.carlos_partner));
+        assert_eq!(after["admitted_on"], "2024-03-01");
+        assert_eq!(after["notes"], "Safra");
+        assert_eq!(action.personal_fields, ["/job_title", "/notes"]);
+    }
+
+    #[tokio::test]
+    async fn the_audit_of_a_linked_account_has_both_the_partner_and_the_user() {
+        let world = World::new();
+
+        usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                RegisterEmployeeRequest {
+                    user_id: Some(world.manager_user),
+                    ..request(world.carlos_partner)
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &world.store.actions()[0];
+        assert!(action.subject_ids.contains(&world.carlos_partner));
+        assert!(action.subject_ids.contains(&world.manager_user));
+    }
+
+    #[tokio::test]
+    async fn an_unknown_kind_or_notes_above_the_limit_are_invalid_on_their_field() {
+        let world = World::new();
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        let kind = usecase
+            .handle(
+                &actor,
+                RegisterEmployeeRequest {
+                    kind: Some("intern".to_string()),
+                    ..request(world.carlos_partner)
+                },
+            )
+            .await;
+        let notes = usecase
+            .handle(
+                &actor,
+                RegisterEmployeeRequest {
+                    notes: Some("x".repeat(201)),
+                    ..request(world.carlos_partner)
+                },
+            )
+            .await;
+
+        assert_eq!(invalid_field(kind), "kind");
+        assert_eq!(invalid_field(notes), "notes");
+        assert!(world.store.employees().len() == 3);
+    }
+
+    #[tokio::test]
+    async fn the_answer_embeds_the_partner_name_and_document() {
+        let world = World::new();
+
+        let response = usecase(&world)
+            .handle(&owner(world.company_id), request(world.carlos_partner))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response.labels.partner_name(world.carlos_partner),
+            Some("Carlos Pereira")
+        );
+        assert_eq!(
+            response.labels.partner_document(world.carlos_partner),
+            Some("28625587887")
+        );
+    }
 }

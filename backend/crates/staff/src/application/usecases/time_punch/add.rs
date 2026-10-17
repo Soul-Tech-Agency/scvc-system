@@ -102,7 +102,7 @@ impl AddPunchUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{
-        World, at, date, days_ago, integration, invalid_field, owner, rule_code,
+        World, at, date, days_ago, integration, invalid_field, member, owner, rule_code,
     };
     use crate::enterprise::entities::time_sheet_closing::{NewClosing, TimeSheetClosing};
     use crate::enterprise::value_objects::adjustment_kind::AdjustmentKind;
@@ -287,5 +287,144 @@ mod tests {
                 .await,
             Err(UseCaseError::NotFound("employee"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_has_no_before_and_keeps_the_time_the_reason_and_the_people() {
+        let world = World::new();
+        let day = days_ago(2);
+
+        usecase(&world)
+            .handle(
+                &world.manager(&["time_punch:update"]),
+                request(&world, at(day, "17:30")),
+            )
+            .await
+            .unwrap();
+
+        let action = &world.store.actions()[0];
+        assert_eq!(action.entity, "time_punch");
+        assert!(action.before.is_none());
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["employee_id"], serde_json::json!(world.jose.id()));
+        assert_eq!(after["punched_at"], serde_json::json!(at(day, "17:30")));
+        assert_eq!(after["origin"], "manager");
+        assert_eq!(after["reason"], "Esqueceu de bater a saída");
+        assert!(action.subject_ids.contains(&world.jose.partner_id()));
+        assert!(action.subject_ids.contains(&world.jose_user));
+    }
+
+    #[tokio::test]
+    async fn the_typed_time_is_cut_to_the_minute() {
+        let world = World::new();
+        let typed = at(days_ago(2), "17:30") + chrono::Duration::seconds(45);
+
+        let response = usecase(&world)
+            .handle(&owner(world.company_id), request(&world, typed))
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.punched_at(), at(days_ago(2), "17:30"));
+    }
+
+    #[tokio::test]
+    async fn a_missing_time_is_invalid_on_punched_at() {
+        let world = World::new();
+
+        let result = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                AddPunchRequest {
+                    punched_at: None,
+                    ..request(&world, at(days_ago(2), "17:30"))
+                },
+            )
+            .await;
+
+        assert_eq!(invalid_field(result), "punched_at");
+    }
+
+    #[tokio::test]
+    async fn the_first_and_the_last_day_of_the_employment_take_punches() {
+        let world = World::new();
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.change_admission(days_ago(10));
+            jose.change_termination(Some(days_ago(5)));
+        });
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        let first = usecase
+            .handle(&actor, request(&world, at(days_ago(10), "00:00")))
+            .await;
+        let last = usecase
+            .handle(&actor, request(&world, at(days_ago(5), "23:59")))
+            .await;
+        let before = usecase
+            .handle(&actor, request(&world, at(days_ago(11), "23:59")))
+            .await;
+        let after = usecase
+            .handle(&actor, request(&world, at(days_ago(4), "00:00")))
+            .await;
+
+        assert!(first.is_ok());
+        assert!(last.is_ok());
+        assert_eq!(invalid_field(before), "punched_at");
+        assert_eq!(invalid_field(after), "punched_at");
+    }
+
+    #[tokio::test]
+    async fn a_removed_employee_is_not_found() {
+        let world = World::new();
+        world
+            .store
+            .update_employee(world.maria.id(), |maria| maria.remove());
+
+        let result = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                AddPunchRequest {
+                    employee_id: world.maria.id(),
+                    ..request(&world, at(days_ago(1), "08:00"))
+                },
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("employee"))));
+    }
+
+    #[tokio::test]
+    async fn a_member_with_only_the_read_permission_cannot_add() {
+        let world = World::new();
+
+        let result = usecase(&world)
+            .handle(
+                &member(world.company_id, &["time_punch:read", "employee:update"]),
+                request(&world, at(days_ago(1), "08:00")),
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Forbidden("time_punch:update"))
+        ));
+        assert!(world.store.punches().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_added_punch_in_a_month_after_a_closed_one_is_accepted_and_audited_once() {
+        let world = World::new();
+        close(&world, "2025-10");
+
+        let response = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                request(&world, at(date("2025-11-10"), "08:00")),
+            )
+            .await;
+
+        assert!(response.is_ok());
+        assert_eq!(world.store.actions().len(), 1);
+        assert_eq!(world.store.adjustments().len(), 1);
     }
 }

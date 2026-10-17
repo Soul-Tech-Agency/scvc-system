@@ -116,7 +116,7 @@ impl DisregardPunchUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{
-        World, at, date, days_ago, invalid_field, member, owner, rule_code,
+        World, at, date, days_ago, integration, invalid_field, member, owner, rule_code,
     };
     use crate::enterprise::entities::time_sheet_closing::{NewClosing, TimeSheetClosing};
     use crate::enterprise::value_objects::adjustment_kind::AdjustmentKind;
@@ -223,6 +223,127 @@ mod tests {
                     &member(world.company_id, &["time_punch:read"]),
                     request(punch.id())
                 )
+                .await,
+            Err(UseCaseError::Forbidden("time_punch:update"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_keeps_the_punch_before_and_after_with_the_reason_as_personal() {
+        let world = World::new();
+        let day = days_ago(2);
+        let punch = world.punch(&world.jose, at(day, "07:58"));
+
+        usecase(&world)
+            .handle(&world.manager(&["time_punch:update"]), request(punch.id()))
+            .await
+            .unwrap();
+
+        let action = &world.store.actions()[0];
+        assert_eq!(action.entity, "time_punch");
+        assert_eq!(action.entity_id, punch.id());
+        let before = action.before.as_ref().unwrap();
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(before["disregarded"], false);
+        assert_eq!(after["disregarded"], true);
+        assert_eq!(after["reason"], "Marcação em duplicidade");
+        assert_eq!(before["punched_at"], after["punched_at"]);
+        assert_eq!(action.personal_fields, ["/reason"]);
+        assert!(action.subject_ids.contains(&world.jose.partner_id()));
+        assert!(action.subject_ids.contains(&world.jose_user));
+    }
+
+    #[tokio::test]
+    async fn a_disregarded_punch_leaves_the_pairs_and_the_next_one_pairs_again() {
+        let world = World::new();
+        let day = days_ago(2);
+        let punches = world.punches(&world.jose, day, &["07:58", "08:00", "11:30"]);
+
+        usecase(&world)
+            .handle(&owner(world.company_id), request(punches[1].id()))
+            .await
+            .unwrap();
+
+        let stored = world.store.punches();
+        let pairs = crate::enterprise::value_objects::pairing::pairs(&stored, Utc::now());
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].minutes(), 212);
+    }
+
+    #[tokio::test]
+    async fn the_saida_of_a_pair_begun_in_a_closed_month_is_not_disregarded() {
+        let world = World::new();
+        world.punch(&world.jose, at(date("2025-10-31"), "22:00"));
+        let saida = world.punch(&world.jose, at(date("2025-11-01"), "06:00"));
+        world.close_month(&world.jose, "2025-10");
+
+        let result = usecase(&world)
+            .handle(&owner(world.company_id), request(saida.id()))
+            .await;
+
+        assert_eq!(rule_code(result), "month_closed");
+        assert!(!world.store.punch(saida.id()).unwrap().disregarded());
+    }
+
+    #[tokio::test]
+    async fn disregarding_in_an_open_month_that_shifts_the_pairs_of_a_closed_one_is_refused() {
+        let world = World::new();
+        world.punch(&world.jose, at(date("2025-09-30"), "20:00"));
+        let second = world.punch(&world.jose, at(date("2025-09-30"), "21:00"));
+        world.punch(&world.jose, at(date("2025-10-01"), "08:00"));
+        world.close_month(&world.jose, "2025-10");
+
+        let result = usecase(&world)
+            .handle(&owner(world.company_id), request(second.id()))
+            .await;
+
+        assert_eq!(rule_code(result), "month_closed");
+    }
+
+    #[tokio::test]
+    async fn a_punch_of_an_open_month_is_disregarded_beside_a_closed_one() {
+        let world = World::new();
+        let november = world.punch(&world.jose, at(date("2025-11-10"), "08:00"));
+        world.close_month(&world.jose, "2025-10");
+
+        let result = usecase(&world)
+            .handle(&owner(world.company_id), request(november.id()))
+            .await;
+
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn another_companys_punch_is_not_found_and_a_key_is_forbidden() {
+        let world = World::new();
+        let punch = world.punch(&world.jose, at(days_ago(2), "07:58"));
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(&owner(Uuid::now_v7()), request(punch.id()))
+                .await,
+            Err(UseCaseError::NotFound("time_punch"))
+        ));
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &integration(world.company_id, &["time_punch:update"]),
+                    request(punch.id())
+                )
+                .await,
+            Err(UseCaseError::Forbidden("user"))
+        ));
+        assert!(!world.store.punch(punch.id()).unwrap().disregarded());
+    }
+
+    #[tokio::test]
+    async fn the_employee_never_disregards_his_own_punch() {
+        let world = World::new();
+        let punch = world.punch(&world.jose, at(days_ago(2), "07:58"));
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(&world.jose_actor(), request(punch.id()))
                 .await,
             Err(UseCaseError::Forbidden("time_punch:update"))
         ));

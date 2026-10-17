@@ -357,8 +357,14 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::traits::employee_repository::EmployeeRepository;
+    use std::sync::Arc;
+
     use crate::application::usecases::fixtures::{World, at, date};
+    use crate::application::usecases::time_punch::register_own::{
+        RegisterOwnPunchRequest, RegisterOwnPunchUseCase,
+    };
     use crate::enterprise::entities::time_punch_adjustment::Adjustment;
+    use crate::enterprise::value_objects::pairing::{PunchRole, pairs};
     use crate::infra::database::employee_repository::PgEmployeeRepository;
     use crate::infra::database::testing::{action, migrate};
 
@@ -385,10 +391,14 @@ mod tests {
 
     impl Pg {
         async fn punch(&self, moment: DateTime<Utc>) -> TimePunch {
+            self.punch_of(self.world.jose.id(), moment).await
+        }
+
+        async fn punch_of(&self, employee_id: Uuid, moment: DateTime<Utc>) -> TimePunch {
             let punch = TimePunch::restore(TimePunchRecord {
                 id: Uuid::now_v7(),
                 company_id: self.world.company_id,
-                employee_id: self.world.jose.id(),
+                employee_id,
                 punched_at: moment,
                 origin: PunchOrigin::Employee,
                 disregarded: false,
@@ -606,5 +616,207 @@ mod tests {
                 .await,
             Err(RepositoryError::Conflict(_))
         ));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn each_employee_has_his_own_chain_start(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let jose = pg.world.jose.id();
+        let antonio = pg.world.antonio.id();
+        let old = pg.punch_of(jose, at(date("2026-10-01"), "07:00")).await;
+        let chain = pg.punch_of(jose, at(date("2026-10-05"), "07:00")).await;
+        let chain_end = pg.punch_of(jose, at(date("2026-10-05"), "17:00")).await;
+        let own_start = pg.punch_of(antonio, at(date("2026-10-06"), "07:00")).await;
+        let own_end = pg.punch_of(antonio, at(date("2026-10-06"), "16:00")).await;
+
+        let loaded = pg
+            .punches
+            .for_pairing(
+                pg.world.company_id,
+                &[jose, antonio],
+                at(date("2026-10-07"), "00:00"),
+                None,
+            )
+            .await
+            .unwrap();
+
+        let of = |employee_id: Uuid| -> Vec<Uuid> {
+            loaded
+                .iter()
+                .filter(|punch| punch.employee_id() == employee_id)
+                .map(TimePunch::id)
+                .collect()
+        };
+        assert_eq!(of(jose), [chain.id(), chain_end.id()]);
+        assert_eq!(of(antonio), [own_start.id(), own_end.id()]);
+        assert!(!ids(&loaded).contains(&old.id()));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_disregarded_punch_does_not_hold_a_chain_together(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let first = pg.punch(at(date("2026-10-01"), "07:00")).await;
+        let mut bridge = pg.punch(at(date("2026-10-02"), "06:00")).await;
+        let last = pg.punch(at(date("2026-10-02"), "20:00")).await;
+        let from = at(date("2026-10-03"), "00:00");
+        let employee = [pg.world.jose.id()];
+        let load = || {
+            pg.punches
+                .for_pairing(pg.world.company_id, &employee, from, None)
+        };
+
+        let held = load().await.unwrap();
+        bridge.disregard().unwrap();
+        let adjustment = TimePunchAdjustment::new(
+            &bridge,
+            Adjustment::Disregard,
+            Some("Duplicada"),
+            pg.world.manager_user,
+        )
+        .unwrap();
+        pg.punches
+            .save(&bridge, &adjustment, &[], &action(bridge.id()))
+            .await
+            .unwrap();
+        let split = load().await.unwrap();
+
+        assert_eq!(ids(&held), [first.id(), bridge.id(), last.id()]);
+        assert_eq!(ids(&split), [last.id()]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_gap_of_exactly_one_day_keeps_the_chain_and_one_minute_more_breaks_it(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let entrada = pg.punch(at(date("2026-10-01"), "07:00")).await;
+        let saida = pg.punch(at(date("2026-10-02"), "07:00")).await;
+        let beyond = pg.punch(at(date("2026-10-03"), "07:01")).await;
+
+        let loaded = pg
+            .punches
+            .for_pairing(
+                pg.world.company_id,
+                &[pg.world.jose.id()],
+                at(date("2026-10-04"), "00:00"),
+                None,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(ids(&loaded), [beyond.id()]);
+        let all = pg
+            .punches
+            .for_pairing(
+                pg.world.company_id,
+                &[pg.world.jose.id()],
+                at(date("2026-10-02"), "12:00"),
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(ids(&all), [entrada.id(), saida.id(), beyond.id()]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn another_companys_punches_are_never_read(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let punch = pg.punch(at(date("2026-10-16"), "07:58")).await;
+        let elsewhere = Uuid::now_v7();
+
+        let list = pg
+            .punches
+            .list(
+                elsewhere,
+                &PunchFilter::default(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        let found = pg.punches.find_by_id(elsewhere, punch.id()).await.unwrap();
+        let loaded = pg
+            .punches
+            .for_pairing(
+                elsewhere,
+                &[pg.world.jose.id()],
+                at(date("2026-10-01"), "00:00"),
+                None,
+            )
+            .await
+            .unwrap();
+        let adjustments = pg
+            .punches
+            .adjustments(elsewhere, &[punch.id()])
+            .await
+            .unwrap();
+
+        assert_eq!(list.total, 0);
+        assert!(found.is_none());
+        assert!(loaded.is_empty());
+        assert!(adjustments.is_empty());
+        assert!(
+            !pg.punches
+                .has_punches(elsewhere, pg.world.jose.id())
+                .await
+                .unwrap()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_list_is_ordered_by_time_then_id_across_pages(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let moment = at(date("2026-10-16"), "07:58");
+        let mut expected = Vec::new();
+        for _ in 0..5 {
+            expected.push(pg.punch(moment).await.id());
+        }
+        expected.sort();
+        let mut seen = Vec::new();
+
+        for page in 1..=3 {
+            let found = pg
+                .punches
+                .list(
+                    pg.world.company_id,
+                    &PunchFilter::default(),
+                    &PageRequest::new(Some(page), Some(2)).unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(found.total, 5);
+            seen.extend(ids(&found.items));
+        }
+
+        assert_eq!(seen, expected);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_taps_at_once_are_both_written_and_form_one_pair(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let usecase = RegisterOwnPunchUseCase::new(
+            Arc::new(PgEmployeeRepository::new(pool.clone())),
+            Arc::new(PgTimePunchRepository::new(pool.clone())),
+        );
+        let actor = pg.world.jose_actor();
+
+        let (first, second) = tokio::join!(
+            usecase.handle(&actor, RegisterOwnPunchRequest),
+            usecase.handle(&actor, RegisterOwnPunchRequest)
+        );
+
+        let (first, second) = (first.unwrap(), second.unwrap());
+        assert_ne!(first.data.id(), second.data.id());
+        let stored = pg
+            .punches
+            .list(
+                pg.world.company_id,
+                &PunchFilter::default(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(stored.total, 2);
+        let pairs = pairs(&stored.items, Utc::now());
+        assert_eq!(pairs.len(), 1);
+        assert!(pairs[0].saida().is_some());
+        assert!(matches!(first.role, PunchRole::Entrada | PunchRole::Saida));
     }
 }

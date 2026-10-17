@@ -243,4 +243,131 @@ mod tests {
             Err(UseCaseError::Forbidden("employee:read"))
         ));
     }
+
+    #[tokio::test]
+    async fn pages_keep_the_order_without_repeating_or_losing_an_employee() {
+        let world = World::new();
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+        let mut seen = Vec::new();
+
+        for page in 1..=3 {
+            let response = usecase
+                .handle(
+                    &actor,
+                    ListEmployeesRequest {
+                        page: Some(page),
+                        per_page: Some(1),
+                        ..request()
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.meta.total, 3);
+            assert_eq!(response.meta.per_page, 1);
+            seen.extend(ids(&response));
+        }
+
+        assert_eq!(
+            seen,
+            [world.antonio.id(), world.maria.id(), world.jose.id()]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_page_and_the_per_page_have_bounds() {
+        let world = World::new();
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        for (page, per_page, field) in [
+            (Some(0), None, "page"),
+            (None, Some(0), "per_page"),
+            (None, Some(101), "per_page"),
+        ] {
+            assert_eq!(
+                invalid_field(
+                    usecase
+                        .handle(
+                            &actor,
+                            ListEmployeesRequest {
+                                page,
+                                per_page,
+                                ..request()
+                            },
+                        )
+                        .await
+                ),
+                field
+            );
+        }
+        for per_page in [1, 100] {
+            assert!(
+                usecase
+                    .handle(
+                        &actor,
+                        ListEmployeesRequest {
+                            per_page: Some(per_page),
+                            ..request()
+                        },
+                    )
+                    .await
+                    .is_ok()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn removed_employees_never_appear_and_a_termination_in_the_future_is_still_active() {
+        let world = World::new();
+        world
+            .store
+            .update_employee(world.maria.id(), |maria| maria.remove());
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.terminate(
+                Some(crate::application::usecases::fixtures::days_ago(-3)),
+                None,
+            )
+            .unwrap()
+        });
+
+        let active = usecase(&world)
+            .handle(&owner(world.company_id), request())
+            .await
+            .unwrap();
+        let all = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                ListEmployeesRequest {
+                    status: Some("all".to_string()),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(ids(&active), [world.antonio.id(), world.jose.id()]);
+        assert_eq!(all.meta.total, 2);
+    }
+
+    #[tokio::test]
+    async fn the_answer_carries_the_phone_and_the_membership_of_the_linked_account() {
+        let world = World::new();
+
+        let response = usecase(&world)
+            .handle(&owner(world.company_id), request())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response.labels.user_phone(world.jose_user),
+            Some("14999999999")
+        );
+        assert!(response.labels.user_is_member(world.jose_user));
+        assert_eq!(
+            response.labels.partner_document(world.jose.partner_id()),
+            Some("52998224725")
+        );
+        assert_eq!(response.labels.partner_name(Uuid::now_v7()), None);
+    }
 }

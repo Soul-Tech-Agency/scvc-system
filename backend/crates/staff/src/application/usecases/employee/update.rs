@@ -410,4 +410,100 @@ mod tests {
             Err(UseCaseError::NotFound("employee"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_audit_keeps_both_states_and_clears_notes_with_null() {
+        let world = World::new();
+        usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                UpdateEmployeeRequest {
+                    notes: Some(Some("Turno da noite".to_string())),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let cleared = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                UpdateEmployeeRequest {
+                    notes: Some(None),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(cleared.data.notes(), None);
+        let action = &world.store.actions()[1];
+        assert_eq!(action.before.as_ref().unwrap()["notes"], "Turno da noite");
+        assert!(action.after.as_ref().unwrap()["notes"].is_null());
+        assert_eq!(action.personal_fields, ["/job_title", "/notes"]);
+    }
+
+    #[tokio::test]
+    async fn an_empty_job_title_or_a_long_note_is_invalid_on_its_field() {
+        let world = World::new();
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        let job_title = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    job_title: Some("  ".to_string()),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await;
+        let notes = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    notes: Some(Some("x".repeat(201))),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await;
+
+        assert_eq!(invalid_field(job_title), "job_title");
+        assert_eq!(invalid_field(notes), "notes");
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_removed_employee_is_not_found() {
+        let world = World::new();
+        world
+            .store
+            .update_employee(world.maria.id(), |maria| maria.remove());
+
+        let result = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                UpdateEmployeeRequest::new(world.maria.id()),
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("employee"))));
+    }
+
+    #[tokio::test]
+    async fn a_member_with_only_the_read_permission_cannot_update() {
+        let world = World::new();
+
+        let result = usecase(&world)
+            .handle(
+                &member(world.company_id, &["employee:read", "employee:create"]),
+                UpdateEmployeeRequest::new(world.jose.id()),
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Forbidden("employee:update"))
+        ));
+    }
 }

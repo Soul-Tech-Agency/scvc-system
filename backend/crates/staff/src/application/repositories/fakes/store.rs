@@ -66,6 +66,11 @@ impl FakeStore {
         change(employee);
     }
 
+    pub fn update_closing(&self, index: usize, change: impl FnOnce(&mut TimeSheetClosing)) {
+        let mut closings = self.closings.lock().unwrap();
+        change(&mut closings[index]);
+    }
+
     pub fn update_punch(&self, id: Uuid, change: impl FnOnce(&mut TimePunch)) {
         let mut punches = self.punches.lock().unwrap();
         let punch = punches.iter_mut().find(|punch| punch.id() == id).unwrap();

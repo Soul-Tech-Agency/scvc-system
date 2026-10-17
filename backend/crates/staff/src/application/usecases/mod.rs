@@ -123,4 +123,196 @@ mod tests {
             ));
         }
     }
+
+    #[tokio::test]
+    async fn no_audit_record_carries_a_name_a_document_a_phone_or_a_company() {
+        use std::sync::Arc;
+
+        use chrono::Duration;
+
+        use crate::application::usecases::employee::clear_purged_partner::{
+            ClearPurgedPartnerRequest, ClearPurgedPartnerUseCase,
+        };
+        use crate::application::usecases::employee::purge::{
+            PurgeEmployeeRequest, PurgeEmployeeUseCase,
+        };
+        use crate::application::usecases::employee::register::{
+            RegisterEmployeeRequest, RegisterEmployeeUseCase,
+        };
+        use crate::application::usecases::employee::remove::{
+            RemoveEmployeeRequest, RemoveEmployeeUseCase,
+        };
+        use crate::application::usecases::employee::terminate::{
+            TerminateEmployeeRequest, TerminateEmployeeUseCase,
+        };
+        use crate::application::usecases::employee::update::{
+            UpdateEmployeeRequest, UpdateEmployeeUseCase,
+        };
+        use crate::application::usecases::fixtures::{at, date, days_ago, inbox, owner, system};
+        use crate::application::usecases::time_punch::add::{AddPunchRequest, AddPunchUseCase};
+        use crate::application::usecases::time_punch::change::{
+            ChangePunchRequest, ChangePunchUseCase,
+        };
+        use crate::application::usecases::time_punch::disregard::{
+            DisregardPunchRequest, DisregardPunchUseCase,
+        };
+        use crate::application::usecases::time_punch::register_own::{
+            RegisterOwnPunchRequest, RegisterOwnPunchUseCase,
+        };
+        use crate::application::usecases::time_sheet::close::{
+            CloseTimeSheetRequest, CloseTimeSheetUseCase,
+        };
+        use crate::application::usecases::time_sheet::reopen::{
+            ReopenTimeSheetRequest, ReopenTimeSheetUseCase,
+        };
+        use crate::enterprise::value_objects::month::Month;
+
+        let world = World::new();
+        let store = world.store.clone();
+        let partners = || Arc::new(world.partners());
+        let memberships = || Arc::new(world.memberships());
+        let boss = owner(world.company_id);
+        let manager = world.manager(&["time_punch:update"]);
+
+        let carlos = RegisterEmployeeUseCase::new(store.clone(), partners(), memberships())
+            .handle(
+                &boss,
+                RegisterEmployeeRequest {
+                    partner_id: world.carlos_partner,
+                    kind: Some("day_laborer".to_string()),
+                    user_id: Some(world.manager_user),
+                    job_title: Some("Colheita".to_string()),
+                    admitted_on: Some(date("2024-03-01")),
+                    notes: Some("Anotação".to_string()),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        UpdateEmployeeUseCase::new(store.clone(), store.clone(), partners(), memberships())
+            .handle(
+                &boss,
+                UpdateEmployeeRequest {
+                    job_title: Some("Colheita de soja".to_string()),
+                    ..UpdateEmployeeRequest::new(carlos.id())
+                },
+            )
+            .await
+            .unwrap();
+        TerminateEmployeeUseCase::new(store.clone(), store.clone(), partners(), memberships())
+            .handle(
+                &boss,
+                TerminateEmployeeRequest {
+                    id: carlos.id(),
+                    terminated_on: Some(date("2025-02-28")),
+                },
+            )
+            .await
+            .unwrap();
+        RemoveEmployeeUseCase::new(store.clone(), store.clone(), partners(), memberships())
+            .handle(&boss, RemoveEmployeeRequest { id: carlos.id() })
+            .await
+            .unwrap();
+        PurgeEmployeeUseCase::new(store.clone(), store.clone(), partners(), memberships())
+            .handle(&boss, PurgeEmployeeRequest { id: carlos.id() })
+            .await
+            .unwrap();
+
+        let own = RegisterOwnPunchUseCase::new(store.clone(), store.clone())
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .await
+            .unwrap()
+            .data;
+        let added =
+            AddPunchUseCase::new(store.clone(), store.clone(), store.clone(), memberships())
+                .handle(
+                    &manager,
+                    AddPunchRequest {
+                        employee_id: world.jose.id(),
+                        punched_at: Some(at(days_ago(2), "08:00")),
+                        reason: Some("Esqueceu de bater a entrada".to_string()),
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+        ChangePunchUseCase::new(store.clone(), store.clone(), store.clone(), memberships())
+            .handle(
+                &manager,
+                ChangePunchRequest {
+                    id: added.id(),
+                    punched_at: Some(at(days_ago(2), "08:10")),
+                    reason: Some("Chegou mais tarde".to_string()),
+                    version: None,
+                },
+            )
+            .await
+            .unwrap();
+        DisregardPunchUseCase::new(store.clone(), store.clone(), store.clone(), memberships())
+            .handle(
+                &manager,
+                DisregardPunchRequest {
+                    id: own.id(),
+                    reason: Some("Marcação em duplicidade".to_string()),
+                },
+            )
+            .await
+            .unwrap();
+        let last_month = Month::of(Month::of(days_ago(0)).first_day() - Duration::days(1));
+        CloseTimeSheetUseCase::new(store.clone(), store.clone(), memberships())
+            .handle(
+                &manager,
+                CloseTimeSheetRequest {
+                    employee_id: world.maria.id(),
+                    month: last_month.label(),
+                    signed_on: Some(days_ago(0)),
+                },
+            )
+            .await
+            .unwrap();
+        ReopenTimeSheetUseCase::new(store.clone(), store.clone(), memberships())
+            .handle(
+                &manager,
+                ReopenTimeSheetRequest {
+                    employee_id: world.maria.id(),
+                    month: last_month.label(),
+                    reason: Some("Faltou conferir".to_string()),
+                },
+            )
+            .await
+            .unwrap();
+        ClearPurgedPartnerUseCase::new(store.clone())
+            .handle(
+                &system(world.company_id),
+                ClearPurgedPartnerRequest {
+                    partner_id: world.jose.partner_id(),
+                    inbox: inbox("staff.PartnerPurged"),
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = world.store.actions();
+        let text = serde_json::to_string(&actions).unwrap();
+        assert_eq!(actions.len(), 12);
+        for forbidden in [
+            "José da Silva",
+            "Maria Souza",
+            "Antônio Lima",
+            "Carlos Pereira",
+            "Ana Gestora",
+            "Cerealista",
+            "52998224725",
+            "11144477735",
+            "28625587887",
+            "14999999999",
+            "14977777777",
+            "12345678000195",
+        ] {
+            assert!(!text.contains(forbidden), "{forbidden}");
+        }
+        for action in &actions {
+            assert!(!action.subject_ids.is_empty() || action.action == "staff.partner_purged");
+        }
+    }
 }

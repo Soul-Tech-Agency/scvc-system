@@ -78,6 +78,7 @@ mod tests {
     use crate::application::usecases::fixtures::{
         World, date, integration, member, owner, rule_code, user,
     };
+    use crate::enterprise::value_objects::pairing::PunchRole;
 
     fn usecase(world: &World) -> RegisterOwnPunchUseCase {
         RegisterOwnPunchUseCase::new(world.store.clone(), world.store.clone())
@@ -160,5 +161,86 @@ mod tests {
                 "not_an_employee"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_punch_after_an_entrada_open_for_more_than_a_day_is_a_new_entrada() {
+        let world = World::new();
+        world.punch(&world.jose, Utc::now() - Duration::hours(25));
+
+        let response = usecase(&world)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .await
+            .unwrap();
+
+        assert_eq!(response.role, PunchRole::Entrada);
+    }
+
+    #[tokio::test]
+    async fn a_punch_within_a_day_of_an_entrada_closes_it() {
+        let world = World::new();
+        world.punch(&world.jose, Utc::now() - Duration::hours(23));
+
+        let response = usecase(&world)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .await
+            .unwrap();
+
+        assert_eq!(response.role, PunchRole::Saida);
+    }
+
+    #[tokio::test]
+    async fn the_role_follows_the_order_not_the_day() {
+        let world = World::new();
+        let now = Utc::now();
+        world.punch(&world.jose, now - Duration::hours(20));
+        world.punch(&world.jose, now - Duration::hours(10));
+        let usecase = usecase(&world);
+
+        let third = usecase
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .await
+            .unwrap();
+        let fourth = usecase
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .await
+            .unwrap();
+
+        assert_eq!(third.role, PunchRole::Entrada);
+        assert_eq!(fourth.role, PunchRole::Saida);
+    }
+
+    #[tokio::test]
+    async fn the_audit_has_the_punch_after_and_no_reason() {
+        let world = World::new();
+
+        let response = usecase(&world)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .await
+            .unwrap();
+
+        let action = &world.store.actions()[0];
+        assert_eq!(action.entity, "time_punch");
+        assert_eq!(action.entity_id, response.data.id());
+        assert!(action.before.is_none());
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["origin"], "employee");
+        assert_eq!(after["disregarded"], false);
+        assert!(after.get("reason").is_none());
+        assert!(action.personal_fields.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_removed_employee_cannot_punch() {
+        let world = World::new();
+        world
+            .store
+            .update_employee(world.jose.id(), |jose| jose.remove());
+
+        let result = usecase(&world)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .await;
+
+        assert_eq!(rule_code(result), "not_an_employee");
     }
 }

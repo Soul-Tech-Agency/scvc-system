@@ -217,4 +217,105 @@ mod tests {
             Err(UseCaseError::Forbidden("employee:update"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_audit_keeps_the_employee_before_and_after_with_the_personal_texts() {
+        let world = World::new();
+
+        usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                TerminateEmployeeRequest {
+                    id: world.jose.id(),
+                    terminated_on: Some(date("2025-01-31")),
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &world.store.actions()[0];
+        assert_eq!(action.entity, "employee");
+        assert_eq!(action.entity_id, world.jose.id());
+        let before = action.before.as_ref().unwrap();
+        let after = action.after.as_ref().unwrap();
+        assert!(before["terminated_on"].is_null());
+        assert_eq!(after["terminated_on"], "2025-01-31");
+        assert_eq!(after["job_title"], "Operador de secador");
+        assert_eq!(action.personal_fields, ["/job_title", "/notes"]);
+        assert!(action.subject_ids.contains(&world.jose.partner_id()));
+        assert!(action.subject_ids.contains(&world.jose_user));
+    }
+
+    #[tokio::test]
+    async fn the_admission_day_and_the_last_punch_day_are_valid_last_days() {
+        let world = World::new();
+        world.punch(&world.jose, at(date("2026-09-30"), "23:59"));
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        let on_the_last_punch = usecase
+            .handle(
+                &actor,
+                TerminateEmployeeRequest {
+                    id: world.jose.id(),
+                    terminated_on: Some(date("2026-09-30")),
+                },
+            )
+            .await;
+        let on_the_admission = usecase
+            .handle(
+                &actor,
+                TerminateEmployeeRequest {
+                    id: world.maria.id(),
+                    terminated_on: Some(world.maria.admitted_on()),
+                },
+            )
+            .await;
+
+        assert!(on_the_last_punch.is_ok());
+        assert!(on_the_admission.is_ok());
+    }
+
+    #[tokio::test]
+    async fn another_companys_or_a_removed_employee_is_not_found() {
+        let world = World::new();
+        world
+            .store
+            .update_employee(world.maria.id(), |maria| maria.remove());
+        let request = |id| TerminateEmployeeRequest {
+            id,
+            terminated_on: Some(date("2025-01-31")),
+        };
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(&owner(Uuid::now_v7()), request(world.jose.id()))
+                .await,
+            Err(UseCaseError::NotFound("employee"))
+        ));
+        assert!(matches!(
+            usecase(&world)
+                .handle(&owner(world.company_id), request(world.maria.id()))
+                .await,
+            Err(UseCaseError::NotFound("employee"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_terminated_employee_can_be_terminated_again_on_another_date() {
+        let world = World::new();
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+        let on = |terminated_on| TerminateEmployeeRequest {
+            id: world.jose.id(),
+            terminated_on: Some(date(terminated_on)),
+        };
+
+        usecase.handle(&actor, on("2025-01-31")).await.unwrap();
+        let changed = usecase.handle(&actor, on("2025-02-28")).await.unwrap();
+
+        assert_eq!(changed.data.terminated_on(), Some(date("2025-02-28")));
+        assert_eq!(changed.data.version(), 3);
+        assert_eq!(world.store.actions().len(), 2);
+    }
 }

@@ -192,7 +192,9 @@ impl GetTimeSheetDayUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{World, days_ago, member, owner};
-    use crate::enterprise::entities::time_sheet_closing::{NewClosing, TimeSheetClosing};
+    use crate::enterprise::entities::time_sheet_closing::{
+        TimeSheetClosing, TimeSheetClosingRecord,
+    };
 
     fn usecase(world: &World) -> GetTimeSheetDayUseCase {
         GetTimeSheetDayUseCase::new(world.store.clone(), world.sources())
@@ -307,29 +309,38 @@ mod tests {
         );
     }
 
+    fn closed_on(world: &World, employee: &Employee, month: Month) {
+        world.store.add_closing(
+            TimeSheetClosing::restore(TimeSheetClosingRecord {
+                id: Uuid::now_v7(),
+                company_id: world.company_id,
+                employee_id: employee.id(),
+                month: month.first_day(),
+                signed_on: days_ago(0),
+                closed_by: world.manager_user,
+                created_at: Utc::now(),
+                reopened_at: None,
+                reopened_by: None,
+                reopen_reason: None,
+            })
+            .unwrap(),
+        );
+    }
+
+    fn checked(view: &TimeSheetDay) -> Vec<Uuid> {
+        view.to_check
+            .iter()
+            .map(|check| check.employee_id)
+            .collect()
+    }
+
     #[tokio::test]
     async fn a_day_in_a_closed_month_is_not_to_check() {
         let world = World::new();
-        let month = Month::of(days_ago(0));
-        let day = month.first_day() - Duration::days(1);
-        if day < days_ago(DAYS_TO_CHECK - 1) {
-            return;
-        }
+        let day = days_ago(2);
         world.punches(&world.jose, day, &["07:58"]);
         world.punches(&world.antonio, day, &["07:00"]);
-        world.store.add_closing(
-            TimeSheetClosing::new(
-                NewClosing {
-                    company_id: world.company_id,
-                    employee_id: world.jose.id(),
-                    month: Month::of(day),
-                    signed_on: Some(days_ago(0)),
-                    closed_by: world.manager_user,
-                },
-                days_ago(0),
-            )
-            .unwrap(),
-        );
+        closed_on(&world, &world.jose, Month::of(day));
 
         let view = usecase(&world)
             .handle(
@@ -340,13 +351,215 @@ mod tests {
             .unwrap()
             .data;
 
-        assert_eq!(
-            view.to_check
-                .iter()
-                .map(|check| check.employee_id)
-                .collect::<Vec<_>>(),
-            [world.antonio.id()]
-        );
+        assert_eq!(checked(&view), [world.antonio.id()]);
+    }
+
+    #[tokio::test]
+    async fn the_closing_of_one_employee_does_not_hide_the_days_of_another() {
+        let world = World::new();
+        let day = days_ago(2);
+        world.punches(&world.jose, day, &["07:58"]);
+        world.punches(&world.antonio, day, &["07:00"]);
+        closed_on(&world, &world.antonio, Month::of(day));
+
+        let view = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                GetTimeSheetDayRequest { date: None },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(checked(&view), [world.jose.id()]);
+    }
+
+    #[tokio::test]
+    async fn a_reopened_month_brings_its_days_back_to_check() {
+        let world = World::new();
+        let day = days_ago(2);
+        world.punches(&world.jose, day, &["07:58"]);
+        closed_on(&world, &world.jose, Month::of(day));
+        world.store.update_closing(0, |closing| {
+            closing
+                .reopen(world.manager_user, Some("Faltou conferir"))
+                .unwrap()
+        });
+
+        let view = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                GetTimeSheetDayRequest { date: None },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(checked(&view), [world.jose.id()]);
+    }
+
+    #[tokio::test]
+    async fn the_last_thirty_days_start_twenty_nine_days_before_today() {
+        let world = World::new();
+        world.punches(&world.jose, days_ago(29), &["07:00"]);
+        world.punches(&world.antonio, days_ago(30), &["07:00"]);
+        world.punches(&world.maria, days_ago(0), &["07:00"]);
+
+        let view = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                GetTimeSheetDayRequest { date: None },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(checked(&view), [world.jose.id()]);
+        assert_eq!(view.to_check[0].date, days_ago(29));
+    }
+
+    #[tokio::test]
+    async fn an_entrada_open_for_less_than_a_day_is_not_to_check_yet() {
+        let world = World::new();
+        world.punch(&world.jose, Utc::now() - Duration::hours(2));
+
+        let view = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                GetTimeSheetDayRequest { date: None },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(view.to_check.is_empty());
+        let listed = view
+            .employees
+            .iter()
+            .find(|listed| listed.employee.id() == world.jose.id())
+            .unwrap();
+        assert!(listed.day.pairs().iter().all(|pair| pair.in_progress()));
+    }
+
+    #[tokio::test]
+    async fn a_pair_over_twelve_hours_and_an_incomplete_one_on_the_same_day_list_both_reasons() {
+        let world = World::new();
+        let day = days_ago(4);
+        world.punches(&world.jose, day, &["06:00", "19:00", "20:00"]);
+
+        let view = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                GetTimeSheetDayRequest { date: None },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(view.to_check.len(), 1);
+        assert!(view.to_check[0].long_pair);
+        assert!(view.to_check[0].incomplete);
+    }
+
+    #[tokio::test]
+    async fn a_diarista_who_only_has_a_disregarded_punch_that_day_is_listed_without_hours() {
+        let world = World::new();
+        let day = days_ago(3);
+        let punches = world.punches(&world.antonio, day, &["07:00"]);
+        world
+            .store
+            .update_punch(punches[0].id(), |punch| punch.disregard().unwrap());
+
+        let view = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                GetTimeSheetDayRequest { date: Some(day) },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let antonio = view
+            .employees
+            .iter()
+            .find(|listed| listed.employee.id() == world.antonio.id())
+            .unwrap();
+        assert_eq!(antonio.day.minutes(), 0);
+        assert_eq!(antonio.day.disregarded().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_first_and_last_day_of_the_employment_show_him_and_the_days_around_do_not() {
+        let world = World::new();
+        world.store.update_employee(world.maria.id(), |maria| {
+            maria.change_admission(days_ago(10));
+            maria.change_termination(Some(days_ago(5)));
+        });
+        let usecase = usecase(&world);
+        let on = |date| GetTimeSheetDayRequest { date: Some(date) };
+        let actor = owner(world.company_id);
+        let mut shown = Vec::new();
+
+        for date in [days_ago(11), days_ago(10), days_ago(5), days_ago(4)] {
+            let view = usecase.handle(&actor, on(date)).await.unwrap().data;
+            shown.push(
+                view.employees
+                    .iter()
+                    .any(|listed| listed.employee.id() == world.maria.id()),
+            );
+        }
+
+        assert_eq!(shown, [false, true, true, false]);
+    }
+
+    #[tokio::test]
+    #[ignore = "defect: names are compared by bytes, so lower case and accents sort last"]
+    async fn employees_are_ordered_by_the_pt_br_alphabet() {
+        use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+        use shared_kernel::value_objects::PartnerType;
+
+        let world = World::new();
+        let employee = [PartnerType::Employee];
+        let partners = FakePartnerDirectory::default()
+            .with(
+                world.company_id,
+                world.jose.partner_id(),
+                "Zélia Souza",
+                "52998224725",
+                &employee,
+            )
+            .with(
+                world.company_id,
+                world.maria.partner_id(),
+                "ana Lima",
+                "11144477735",
+                &employee,
+            )
+            .with(
+                world.company_id,
+                world.antonio.partner_id(),
+                "Ísis Alves",
+                "39053344705",
+                &employee,
+            );
+        world.punches(&world.antonio, days_ago(3), &["07:00"]);
+        let sources = SheetSources {
+            partners: Arc::new(partners),
+            ..world.sources()
+        };
+
+        let view = GetTimeSheetDayUseCase::new(world.store.clone(), sources)
+            .handle(
+                &owner(world.company_id),
+                GetTimeSheetDayRequest {
+                    date: Some(days_ago(3)),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(names(&view), ["ana Lima", "Ísis Alves", "Zélia Souza"]);
     }
 
     #[tokio::test]

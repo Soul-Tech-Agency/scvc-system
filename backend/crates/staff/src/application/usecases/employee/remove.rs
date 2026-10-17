@@ -174,4 +174,78 @@ mod tests {
             Err(UseCaseError::NotFound("employee"))
         ));
     }
+
+    #[tokio::test]
+    async fn the_audit_keeps_the_employee_before_and_after_the_removal() {
+        let world = World::new();
+
+        usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                RemoveEmployeeRequest {
+                    id: world.maria.id(),
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &world.store.actions()[0];
+        assert_eq!(action.entity, "employee");
+        assert!(action.before.as_ref().unwrap()["deleted_at"].is_null());
+        assert!(!action.after.as_ref().unwrap()["deleted_at"].is_null());
+        assert_eq!(action.personal_fields, ["/job_title", "/notes"]);
+        assert!(action.subject_ids.contains(&world.maria.partner_id()));
+    }
+
+    #[tokio::test]
+    async fn a_removed_employee_leaves_the_lists_and_is_removed_only_once() {
+        let world = World::new();
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+        let request = || RemoveEmployeeRequest {
+            id: world.maria.id(),
+        };
+
+        usecase.handle(&actor, request()).await.unwrap();
+        let again = usecase.handle(&actor, request()).await;
+
+        assert!(matches!(again, Err(UseCaseError::NotFound("employee"))));
+    }
+
+    #[tokio::test]
+    async fn the_partner_of_a_removed_employee_can_be_registered_again() {
+        use crate::application::usecases::employee::register::{
+            RegisterEmployeeRequest, RegisterEmployeeUseCase,
+        };
+        let world = World::new();
+        usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                RemoveEmployeeRequest {
+                    id: world.maria.id(),
+                },
+            )
+            .await
+            .unwrap();
+
+        let again = RegisterEmployeeUseCase::new(
+            world.store.clone(),
+            Arc::new(world.partners()),
+            Arc::new(world.memberships()),
+        )
+        .handle(
+            &owner(world.company_id),
+            RegisterEmployeeRequest {
+                partner_id: world.maria.partner_id(),
+                kind: Some("registered".to_string()),
+                user_id: None,
+                job_title: Some("Serviços gerais".to_string()),
+                admitted_on: Some(world.maria.admitted_on()),
+                notes: None,
+            },
+        )
+        .await;
+
+        assert!(again.is_ok());
+    }
 }

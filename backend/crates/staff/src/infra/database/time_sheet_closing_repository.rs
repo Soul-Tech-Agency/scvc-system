@@ -230,4 +230,89 @@ mod tests {
         assert_eq!(open.len(), 1);
         assert_eq!(open[0].id(), reclosed.id());
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn closings_are_read_by_company_and_employee_in_month_order(pool: PgPool) {
+        migrate(&pool).await;
+        let world = World::new();
+        let employees = PgEmployeeRepository::new(pool.clone());
+        for employee in [&world.jose, &world.maria] {
+            employees
+                .register(employee, &action(employee.id()))
+                .await
+                .unwrap();
+        }
+        let repository = PgTimeSheetClosingRepository::new(pool.clone());
+        let closing = |employee_id: Uuid, month: &str| {
+            TimeSheetClosing::new(
+                NewClosing {
+                    company_id: world.company_id,
+                    employee_id,
+                    month: Month::parse(month).unwrap(),
+                    signed_on: Some(date("2026-11-03")),
+                    closed_by: world.manager_user,
+                },
+                date("2026-11-03"),
+            )
+            .unwrap()
+        };
+        let september = closing(world.jose.id(), "2026-09");
+        let october = closing(world.jose.id(), "2026-10");
+        let others = closing(world.maria.id(), "2026-10");
+        for closing in [&october, &september, &others] {
+            repository
+                .register(closing, &action(closing.id()))
+                .await
+                .unwrap();
+        }
+
+        let jose_closings = repository
+            .open_of(world.company_id, &[world.jose.id()])
+            .await
+            .unwrap();
+        let both = repository
+            .open_of(world.company_id, &[world.jose.id(), world.maria.id()])
+            .await
+            .unwrap();
+        let elsewhere = repository
+            .open_of(Uuid::now_v7(), &[world.jose.id()])
+            .await
+            .unwrap();
+        let hidden = repository
+            .find_open(
+                Uuid::now_v7(),
+                world.jose.id(),
+                Month::parse("2026-10").unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            jose_closings
+                .iter()
+                .map(TimeSheetClosing::id)
+                .collect::<Vec<_>>(),
+            [september.id(), october.id()]
+        );
+        assert_eq!(both.len(), 3);
+        assert!(elsewhere.is_empty());
+        assert!(hidden.is_none());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closing_of_a_removed_employee_is_refused(pool: PgPool) {
+        migrate(&pool).await;
+        let world = World::new();
+        let employees = PgEmployeeRepository::new(pool.clone());
+        let mut jose = world.jose.clone();
+        employees.register(&jose, &action(jose.id())).await.unwrap();
+        jose.remove();
+        employees.save(&jose, &action(jose.id())).await.unwrap();
+
+        let result = PgTimeSheetClosingRepository::new(pool.clone())
+            .register(&october(&world), &action(Uuid::now_v7()))
+            .await;
+
+        assert!(matches!(result, Err(RepositoryError::Conflict(_))));
+    }
 }

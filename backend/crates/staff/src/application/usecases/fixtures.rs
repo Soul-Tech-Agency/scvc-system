@@ -15,7 +15,9 @@ use crate::application::repositories::fakes::store::FakeStore;
 use crate::application::usecases::time_sheet::SheetSources;
 use crate::enterprise::entities::employee::{Employee, NewEmployee};
 use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
+use crate::enterprise::entities::time_sheet_closing::{NewClosing, TimeSheetClosing};
 use crate::enterprise::value_objects::calendar::date_of;
+use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
 
 pub fn owner(company_id: Uuid) -> Actor {
@@ -289,5 +291,23 @@ impl World {
             .iter()
             .map(|time| self.punch(employee, at(day, time)))
             .collect()
+    }
+
+    pub fn close_month(&self, employee: &Employee, month: &str) {
+        let month = Month::parse(month).unwrap();
+        let signed_on = month.next().first_day();
+        self.store.add_closing(
+            TimeSheetClosing::new(
+                NewClosing {
+                    company_id: self.company_id,
+                    employee_id: employee.id(),
+                    month,
+                    signed_on: Some(signed_on),
+                    closed_by: self.manager_user,
+                },
+                signed_on,
+            )
+            .unwrap(),
+        );
     }
 }

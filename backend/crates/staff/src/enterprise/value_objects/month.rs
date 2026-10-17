@@ -137,4 +137,24 @@ mod tests {
         assert!(Month::restore(date(2026, 10, 1)).is_ok());
         assert!(Month::restore(date(2026, 10, 2)).is_err());
     }
+
+    #[test]
+    #[ignore = "defect: a sign in the year or the month is accepted"]
+    fn rejects_a_sign_in_the_year_or_the_month() {
+        for text in ["2026-+1", "+026-10", "-001-10"] {
+            assert!(Month::parse(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn counts_the_days_of_each_month_and_knows_a_month_ends_after_its_last_day() {
+        assert_eq!(Month::parse("2027-02").unwrap().days().count(), 28);
+        assert_eq!(Month::parse("2028-02").unwrap().days().count(), 29);
+        assert_eq!(Month::parse("2026-04").unwrap().days().count(), 30);
+        assert_eq!(
+            Month::parse("2026-12").unwrap().last_day(),
+            date(2026, 12, 31)
+        );
+        assert!(Month::parse("2026-12").unwrap().has_ended(date(2027, 1, 1)));
+    }
 }

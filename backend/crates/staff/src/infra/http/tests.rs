@@ -689,6 +689,242 @@ async fn every_route_asks_for_its_own_permission(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_employee_never_adjusts_closes_or_reopens_not_even_his_own(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    let punch = api.store_punch(jose, at(days_ago(2), "07:58")).await;
+    let month = last_month().label();
+    let routes: Vec<(Method, String, Value)> = vec![
+        (
+            Method::POST,
+            format!("/employees/{jose}/time-punches"),
+            json!({ "punched_at": at(days_ago(2), "17:30"), "reason": "Esqueceu" }),
+        ),
+        (
+            Method::PATCH,
+            format!("/time-punches/{punch}"),
+            json!({ "punched_at": at(days_ago(2), "07:50"), "reason": "Ajuste" }),
+        ),
+        (
+            Method::POST,
+            format!("/time-punches/{punch}/disregard"),
+            json!({ "reason": "Duplicada" }),
+        ),
+        (
+            Method::POST,
+            format!("/employees/{jose}/time-sheets/{month}/close"),
+            json!({ "signed_on": days_ago(0) }),
+        ),
+        (
+            Method::POST,
+            format!("/employees/{jose}/time-sheets/{month}/reopen"),
+            json!({ "reason": "Ajuste" }),
+        ),
+    ];
+
+    for (method, uri, body) in routes {
+        let (employee, _) = api
+            .call(
+                As::User(api.world.jose_user),
+                method.clone(),
+                &uri,
+                Some(body.clone()),
+            )
+            .await;
+        let (key, key_body) = api
+            .call(
+                As::Key(&["time_punch:update"]),
+                method.clone(),
+                &uri,
+                Some(body),
+            )
+            .await;
+
+        assert_eq!(employee, StatusCode::FORBIDDEN, "{method} {uri}");
+        assert_eq!(key, StatusCode::FORBIDDEN, "{method} {uri}: {key_body}");
+    }
+    let (_, own) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::GET,
+            "/employees/me/time-punches",
+            None,
+        )
+        .await;
+    assert_eq!(own["meta"]["total"], 1);
+    assert_eq!(own["data"][0]["adjusted"], false);
+}
+
+#[sqlx::test(migrations = false)]
+async fn bad_months_dates_periods_and_pages_are_refused_with_their_field(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+
+    let cases = [
+        (
+            format!("/employees/{jose}/time-sheets/2026-13"),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid",
+        ),
+        (
+            "/employees/me/time-sheets/10-2026".to_string(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid",
+        ),
+        (
+            "/time-punches?from=2026-10-10&to=2026-10-01".to_string(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid",
+        ),
+        (
+            "/time-punches?per_page=101".to_string(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid",
+        ),
+        (
+            "/time-punches?page=0".to_string(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid",
+        ),
+        (
+            "/employees?per_page=0".to_string(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid",
+        ),
+        (
+            "/time-sheets/day?date=16-10-2026".to_string(),
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+        ),
+        (
+            "/time-punches?adjusted=maybe".to_string(),
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+        ),
+    ];
+
+    for (uri, status, code) in cases {
+        let who = if uri.contains("/me/") {
+            As::User(api.world.jose_user)
+        } else {
+            As::Owner
+        };
+        let (got, body) = api.call(who, Method::GET, &uri, None).await;
+
+        assert_eq!(got, status, "{uri}: {body}");
+        assert_eq!(body["error"]["code"], code, "{uri}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_punch_change_with_an_unknown_field_or_a_missing_reason_is_refused(pool: PgPool) {
+    let api = api(&pool).await;
+    let punch = api
+        .store_punch(api.world.jose.id(), at(days_ago(2), "07:58"))
+        .await;
+    let uri = format!("/time-punches/{punch}");
+
+    let (unknown, unknown_body) = api
+        .owner(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "punched_at": at(days_ago(2), "07:50"), "reason": "Ajuste", "origin": "manager" })),
+        )
+        .await;
+    let (no_reason, no_reason_body) = api
+        .owner(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "punched_at": at(days_ago(2), "07:50") })),
+        )
+        .await;
+    let (short, short_body) = api
+        .owner(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "punched_at": at(days_ago(2), "07:50"), "reason": "ok" })),
+        )
+        .await;
+    let (future, future_body) = api
+        .owner(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "punched_at": Utc::now() + Duration::hours(2), "reason": "Ajuste" })),
+        )
+        .await;
+
+    assert_eq!(unknown, StatusCode::BAD_REQUEST, "{unknown_body}");
+    assert_eq!(no_reason, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(no_reason_body["error"]["field"], "reason");
+    assert_eq!(short, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        short_body["error"]["message"],
+        "Informe o motivo do ajuste."
+    );
+    assert_eq!(future, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(future_body["error"]["field"], "punched_at");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_employee_sees_the_adjustment_mark_and_who_made_it_in_his_own_list(pool: PgPool) {
+    let api = api(&pool).await;
+    let punch = api
+        .store_punch(api.world.jose.id(), at(days_ago(2), "07:58"))
+        .await;
+    let (status, _) = api
+        .call(
+            As::Member(&["time_punch:update"]),
+            Method::PATCH,
+            &format!("/time-punches/{punch}"),
+            Some(json!({ "punched_at": at(days_ago(2), "07:50"), "reason": "Chegou antes" })),
+        )
+        .await;
+
+    let (_, own) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::GET,
+            "/employees/me/time-punches",
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(own["data"][0]["adjusted"], true);
+    assert_eq!(own["data"][0]["adjustments"][0]["reason"], "Chegou antes");
+    assert_eq!(
+        own["data"][0]["adjustments"][0]["adjusted_by_name"],
+        "Ana Gestora"
+    );
+    assert_eq!(own["data"][0]["adjustments"][0]["kind"], "change");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_punch_ignores_any_time_the_phone_sends(pool: PgPool) {
+    let api = api(&pool).await;
+    let before = Utc::now() - Duration::seconds(1);
+
+    let (status, punch) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::POST,
+            "/time-punches",
+            Some(json!({ "punched_at": "2020-01-01T07:30:00-03:00", "role": "saida" })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::CREATED, "{punch}");
+    let punched_at: chrono::DateTime<Utc> = punch["data"]["punched_at"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(punched_at >= before && punched_at <= Utc::now());
+    assert_eq!(punch["data"]["role"], "entrada");
+    assert_eq!(punch["data"].as_object().unwrap().len(), 3);
+}
+
+#[sqlx::test(migrations = false)]
 async fn only_owners_purge_and_never_an_employee_with_punches(pool: PgPool) {
     let api = api(&pool).await;
     let jose = api.world.jose.id();

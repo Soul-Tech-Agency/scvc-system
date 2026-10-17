@@ -44,6 +44,20 @@ fn sorted(mut punches: Vec<TimePunch>) -> Vec<TimePunch> {
     punches
 }
 
+fn chain_start(sorted_punches: &[TimePunch], from: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let valid: Vec<DateTime<Utc>> = sorted_punches
+        .iter()
+        .filter(|punch| !punch.disregarded() && punch.punched_at() < from)
+        .map(TimePunch::punched_at)
+        .collect();
+    valid
+        .iter()
+        .enumerate()
+        .filter(|(index, at)| *index == 0 || **at - valid[*index - 1] > chrono::Duration::hours(24))
+        .map(|(_, at)| *at)
+        .max()
+}
+
 #[async_trait]
 impl TimePunchRepository for FakeStore {
     async fn find_by_id(
@@ -96,19 +110,31 @@ impl TimePunchRepository for FakeStore {
         &self,
         company_id: Uuid,
         employee_ids: &[Uuid],
-        _from: DateTime<Utc>,
+        from: DateTime<Utc>,
         to: Option<DateTime<Utc>>,
     ) -> Result<Vec<TimePunch>, RepositoryError> {
-        Ok(sorted(
-            self.punches()
-                .into_iter()
-                .filter(|punch| {
-                    punch.company_id() == company_id
-                        && employee_ids.contains(&punch.employee_id())
-                        && to.is_none_or(|to| punch.punched_at() < to)
-                })
-                .collect(),
-        ))
+        let of_company: Vec<TimePunch> = self
+            .punches()
+            .into_iter()
+            .filter(|punch| {
+                punch.company_id() == company_id && employee_ids.contains(&punch.employee_id())
+            })
+            .collect();
+        let mut loaded = Vec::new();
+        for employee_id in employee_ids {
+            let own = sorted(
+                of_company
+                    .iter()
+                    .filter(|punch| punch.employee_id() == *employee_id)
+                    .cloned()
+                    .collect(),
+            );
+            let start = chain_start(&own, from).unwrap_or(from);
+            loaded.extend(own.into_iter().filter(|punch| {
+                punch.punched_at() >= start && to.is_none_or(|to| punch.punched_at() < to)
+            }));
+        }
+        Ok(sorted(loaded))
     }
 
     async fn list(

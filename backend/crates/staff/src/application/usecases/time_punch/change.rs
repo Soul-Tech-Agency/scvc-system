@@ -122,9 +122,18 @@ impl ChangePunchUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{
-        World, at, days_ago, invalid_field, owner, rule_code,
+        World, at, date, days_ago, integration, invalid_field, member, owner, rule_code,
     };
     use crate::enterprise::value_objects::adjustment_kind::AdjustmentKind;
+
+    fn change_to(id: Uuid, punched_at: DateTime<Utc>) -> ChangePunchRequest {
+        ChangePunchRequest {
+            id,
+            punched_at: Some(punched_at),
+            reason: Some("Ajuste do gestor".to_string()),
+            version: None,
+        }
+    }
 
     fn usecase(world: &World) -> ChangePunchUseCase {
         ChangePunchUseCase::new(
@@ -281,5 +290,173 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("time_punch:update"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_keeps_the_time_before_and_after_the_reason_and_the_people() {
+        let world = World::new();
+        let day = days_ago(2);
+        let punch = world.punch(&world.jose, at(day, "07:58"));
+
+        usecase(&world)
+            .handle(
+                &world.manager(&["time_punch:update"]),
+                change_to(punch.id(), at(day, "07:50")),
+            )
+            .await
+            .unwrap();
+
+        let action = &world.store.actions()[0];
+        assert_eq!(action.entity, "time_punch");
+        assert_eq!(action.entity_id, punch.id());
+        let before = action.before.as_ref().unwrap();
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(before["punched_at"], serde_json::json!(at(day, "07:58")));
+        assert!(before.get("reason").is_none());
+        assert_eq!(after["punched_at"], serde_json::json!(at(day, "07:50")));
+        assert_eq!(after["reason"], "Ajuste do gestor");
+        assert_eq!(action.personal_fields, ["/reason"]);
+        assert!(action.subject_ids.contains(&world.jose.partner_id()));
+        assert!(action.subject_ids.contains(&world.jose_user));
+    }
+
+    #[tokio::test]
+    async fn a_punch_of_a_closed_month_does_not_change() {
+        let world = World::new();
+        let punch = world.punch(&world.jose, at(date("2025-10-16"), "07:58"));
+        world.close_month(&world.jose, "2025-10");
+
+        let result = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                change_to(punch.id(), at(date("2025-10-16"), "07:50")),
+            )
+            .await;
+
+        assert_eq!(rule_code(result), "month_closed");
+        assert_eq!(
+            world.store.punch(punch.id()).unwrap().punched_at(),
+            at(date("2025-10-16"), "07:58")
+        );
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_punch_does_not_move_into_a_closed_month_nor_out_of_one() {
+        let world = World::new();
+        let november = world.punch(&world.jose, at(date("2025-11-10"), "08:00"));
+        let october = world.punch(&world.jose, at(date("2025-10-16"), "08:00"));
+        world.close_month(&world.jose, "2025-10");
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        let into = usecase
+            .handle(
+                &actor,
+                change_to(november.id(), at(date("2025-10-20"), "08:00")),
+            )
+            .await;
+        let out = usecase
+            .handle(
+                &actor,
+                change_to(october.id(), at(date("2025-11-12"), "08:00")),
+            )
+            .await;
+
+        assert_eq!(rule_code(into), "month_closed");
+        assert_eq!(rule_code(out), "month_closed");
+    }
+
+    #[tokio::test]
+    async fn the_saida_of_a_pair_begun_in_a_closed_month_does_not_change() {
+        let world = World::new();
+        world.punch(&world.jose, at(date("2025-10-31"), "22:00"));
+        let saida = world.punch(&world.jose, at(date("2025-11-01"), "06:00"));
+        world.close_month(&world.jose, "2025-10");
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        let shorter = usecase
+            .handle(
+                &actor,
+                change_to(saida.id(), at(date("2025-11-01"), "05:00")),
+            )
+            .await;
+        let leaving_the_window = usecase
+            .handle(
+                &actor,
+                change_to(saida.id(), at(date("2025-11-03"), "08:00")),
+            )
+            .await;
+
+        assert_eq!(rule_code(shorter), "month_closed");
+        assert_eq!(rule_code(leaving_the_window), "month_closed");
+    }
+
+    #[tokio::test]
+    async fn a_change_in_an_open_month_leaves_a_closed_one_alone() {
+        let world = World::new();
+        let september = world.punch(&world.jose, at(date("2025-09-10"), "08:00"));
+        let november = world.punch(&world.jose, at(date("2025-11-10"), "08:00"));
+        world.close_month(&world.jose, "2025-10");
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        let earlier = usecase
+            .handle(
+                &actor,
+                change_to(september.id(), at(date("2025-09-10"), "09:00")),
+            )
+            .await;
+        let later = usecase
+            .handle(
+                &actor,
+                change_to(november.id(), at(date("2025-11-10"), "09:00")),
+            )
+            .await;
+
+        assert!(earlier.is_ok());
+        assert!(later.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_key_or_a_member_without_the_permission_cannot_change() {
+        let world = World::new();
+        let punch = world.punch(&world.jose, at(days_ago(2), "07:58"));
+        let request = || change_to(punch.id(), at(days_ago(2), "07:50"));
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &integration(world.company_id, &["time_punch:update"]),
+                    request()
+                )
+                .await,
+            Err(UseCaseError::Forbidden("user"))
+        ));
+        assert!(matches!(
+            usecase(&world)
+                .handle(&member(world.company_id, &["time_punch:read"]), request())
+                .await,
+            Err(UseCaseError::Forbidden("time_punch:update"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_punch_without_a_time_is_invalid_on_punched_at() {
+        let world = World::new();
+        let punch = world.punch(&world.jose, at(days_ago(2), "07:58"));
+
+        let result = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                ChangePunchRequest {
+                    punched_at: None,
+                    ..change_to(punch.id(), at(days_ago(2), "07:50"))
+                },
+            )
+            .await;
+
+        assert_eq!(invalid_field(result), "punched_at");
     }
 }
