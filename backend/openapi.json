@@ -6572,6 +6572,591 @@
         ]
       }
     },
+    "/employee-payments": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_employee_payment_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "employee_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "salary"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "registered"
+          },
+          {
+            "name": "from_month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-09"
+          },
+          {
+            "name": "to_month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-10"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeePaymentListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee_payment:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page, kind, status, or months (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_employee_payment_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "A payment to an employee (a partner of type `employee`): its `kind` (`salary`, `daily_wage`, `advance`, `overtime`, `vacation`, `thirteenth_salary`, `termination`, `bonus`, or `other`), the `reference_month` it pays (`yyyy-mm`), the `amount` paid, the `days` it pays (only and always for `daily_wage`, in halves: `4.5`), an expense `category_id`, and either the payable's `due_on` or `paid_from`, for one already paid (the payable is then settled on that date from that account)",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterEmployeePaymentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The payment and its payable to the employee, described `{tipo} {mm/aaaa}` (`Salário 09/2026`, `Diárias 09/2026 (4,5 dias)`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeePaymentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee_payment:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The employee, the category, or the account doesn't exist in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The category or the account was removed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employee-payments/summary": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_employee_payment_summary",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "from_month",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-09"
+          },
+          {
+            "name": "to_month",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-10"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "For the months from `from_month` to `to_month` (`yyyy-mm`, both required), each employee and month with payments not canceled: the `total`, the total per kind (`by_kind`), and the `days` of the month's daily wages (`0` when none), ordered by month, then name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeePaymentSummaryBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee_payment:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A missing or invalid month (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employee-payments/{id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_employee_payment_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The payment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The payment, with its payable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeePaymentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee_payment:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such payment in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employee-payments/{id}/cancel": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_employee_payment_cancel",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The payment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The payment, canceled, and its payable removed; names and the payable's fields null",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeePaymentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee_payment:delete` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such payment in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Its payable has a settlement (`title_has_settlements`), or it was already canceled (`invalid`, with `field` `status`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/employees": {
       "get": {
         "tags": [
@@ -8246,6 +8831,111 @@
           },
           "422": {
             "description": "The period ends before it starts (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/finance/reports/harvest-position": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_harvest_position",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "harvest_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The harvest's trading position, computed now: one block per grain product with a purchase, a sale, or an open contract of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners`, the three owner totals, and `closing` are always `null` for now (slice 2 and the closing)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarvestPositionBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `finance_report:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such harvest in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No `harvest_id` (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -31390,6 +32080,239 @@
           }
         }
       },
+      "EmployeeMonthData": {
+        "type": "object",
+        "required": [
+          "employee_id",
+          "employee_name",
+          "month",
+          "total",
+          "by_kind",
+          "days"
+        ],
+        "properties": {
+          "by_kind": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "example": {
+              "advance": 50000,
+              "salary": 250000
+            }
+          },
+          "days": {
+            "type": "number",
+            "format": "double",
+            "example": 4.5
+          },
+          "employee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employee_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "José Pereira"
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-09"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "EmployeePaymentBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EmployeePaymentData"
+          }
+        }
+      },
+      "EmployeePaymentData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TitleSummaryData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "employee_id",
+              "employee_name",
+              "kind",
+              "reference_month",
+              "amount",
+              "days",
+              "due_on",
+              "category_id",
+              "category_name",
+              "notes",
+              "status",
+              "open_amount",
+              "created_at"
+            ],
+            "properties": {
+              "amount": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "category_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "category_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Salários"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "days": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double",
+                "example": 4.5
+              },
+              "due_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "employee_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "employee_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "José Pereira"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "example": "salary"
+              },
+              "notes": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "open_amount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "reference_month": {
+                "type": "string",
+                "example": "2026-09"
+              },
+              "status": {
+                "type": "string",
+                "example": "registered"
+              }
+            }
+          }
+        ]
+      },
+      "EmployeePaymentListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployeePaymentData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EmployeePaymentListMeta"
+          }
+        }
+      },
+      "EmployeePaymentListMeta": {
+        "type": "object",
+        "required": [
+          "page",
+          "per_page",
+          "total",
+          "totals"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "per_page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/EmployeePaymentTotals"
+          }
+        }
+      },
+      "EmployeePaymentSummaryBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployeeMonthData"
+            }
+          }
+        }
+      },
+      "EmployeePaymentTotals": {
+        "type": "object",
+        "required": [
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "EmploymentKindData": {
         "type": "string",
         "enum": [
@@ -31937,6 +32860,77 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "HarvestPositionBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HarvestPositionData"
+          }
+        }
+      },
+      "HarvestPositionData": {
+        "type": "object",
+        "required": [
+          "harvest_id",
+          "harvest_name",
+          "closing",
+          "products",
+          "totals"
+        ],
+        "properties": {
+          "closing": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "harvest_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": "string",
+            "example": "Soja 2025/26"
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductPositionData"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/HarvestPositionTotals"
+          }
+        }
+      },
+      "HarvestPositionTotals": {
+        "type": "object",
+        "required": [
+          "bought",
+          "sold",
+          "silo_total"
+        ],
+        "properties": {
+          "bought": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "silo_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "sold": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -34523,6 +35517,139 @@
           }
         }
       },
+      "ProductPositionData": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "product_name",
+          "bought",
+          "bought_unpriced",
+          "average_purchase_price",
+          "sold",
+          "sold_unpriced",
+          "average_sale_price",
+          "gain_per_sack",
+          "gross_result",
+          "to_deliver",
+          "to_receive",
+          "company_stock",
+          "uncovered",
+          "owners",
+          "house_total",
+          "third_party_total",
+          "silo_total"
+        ],
+        "properties": {
+          "average_purchase_price": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 11550
+          },
+          "average_sale_price": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 12000
+          },
+          "bought": {
+            "type": "integer",
+            "format": "int64",
+            "example": 240000000
+          },
+          "bought_unpriced": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "company_stock": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "gain_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 450
+          },
+          "gross_result": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 1350000
+          },
+          "house_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "owners": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object"
+            }
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "silo_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "sold": {
+            "type": "integer",
+            "format": "int64",
+            "example": 180000000
+          },
+          "sold_unpriced": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "third_party_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "to_deliver": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "to_receive": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uncovered": {
+            "type": "integer",
+            "format": "int64",
+            "example": 30000000
+          }
+        }
+      },
       "ProductTaxBody": {
         "type": "object",
         "required": [
@@ -35611,6 +36738,71 @@
               "null"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "RegisterEmployeePaymentBody": {
+        "type": "object",
+        "required": [
+          "employee_id",
+          "kind",
+          "reference_month",
+          "amount",
+          "category_id"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 250000
+          },
+          "category_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "days": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "example": 4.5
+          },
+          "due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-10-05"
+          },
+          "employee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "example": "salary"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paid_from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaidFromBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reference_month": {
+            "type": "string",
+            "example": "2026-09"
           }
         }
       },
