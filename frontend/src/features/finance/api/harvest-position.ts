@@ -6,6 +6,7 @@ import type { components } from "@/lib/api/schema";
 import { harvestPositionKeys } from "./keys";
 
 export type HarvestPosition = components["schemas"]["HarvestPositionData"];
+export type OwnerBalance = components["schemas"]["OwnerBalanceData"];
 export type ProductPosition = components["schemas"]["ProductPositionData"];
 
 export async function fetchHarvestPosition(harvestId: string, signal?: AbortSignal): Promise<HarvestPosition> {

@@ -54,7 +54,7 @@ describe("FinanceSettingsPage", () => {
     ).toBeInTheDocument();
 
     await userEvent.type(markup, "0");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
     expect(bodies).toEqual([{ withdrawal_markup_per_sack: 10_000 }]);
     await waitFor(() => expect(screen.getByRole("textbox", { name: MARKUP })).toHaveValue("12,00"));
@@ -66,7 +66,7 @@ describe("FinanceSettingsPage", () => {
     renderPage(<FinanceSettingsPage />);
     await userEvent.clear(await screen.findByRole("textbox", { name: FEE }));
     await userEvent.clear(screen.getByRole("textbox", { name: MARKUP }));
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
     expect(await screen.findByText("Informe um valor de R$ 0,00 em diante.")).toBeInTheDocument();
     expect(screen.getByText("Informe o acréscimo. Use R$ 0,00 se não houver.")).toBeInTheDocument();
     expect(bodies).toEqual([]);
@@ -92,7 +92,7 @@ describe("FinanceSettingsPage", () => {
     expect(lastQuery(served).get("status")).toBe("pending");
 
     await userEvent.type(fee, "300");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
     const dialog = await screen.findByRole("alertdialog", { name: /^Definir a taxa de R\$\s3,00 por saca\?$/ });
     expect(
       within(dialog).getByText(
@@ -114,7 +114,7 @@ describe("FinanceSettingsPage", () => {
     renderPage(<FinanceSettingsPage />);
     const fee = await screen.findByRole("textbox", { name: /Taxa de secagem e limpeza por saca \(opcional\)/ });
     await userEvent.type(fee, "300");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
     expect(bodies).toEqual([{ drying_cleaning_fee_per_sack: 300 }]);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -138,7 +138,7 @@ describe("FinanceSettingsPage", () => {
     expect(screen.getByText("Não definida")).toBeInTheDocument();
     expect(screen.getByText("R$ 10,00 por saca")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Salvar retirada" })).not.toBeInTheDocument();
   });
 
   it("reads the settings again after a conflict", async () => {
@@ -157,7 +157,7 @@ describe("FinanceSettingsPage", () => {
     const error = vi.spyOn(notify, "error");
     renderPage(<FinanceSettingsPage />);
     await userEvent.type(await screen.findByRole("textbox", { name: MARKUP }), "0");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
     await waitFor(() =>
       expect(error).toHaveBeenCalledWith("Os dados mudaram enquanto você editava. Tente de novo."),
     );

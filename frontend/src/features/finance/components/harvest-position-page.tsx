@@ -25,7 +25,7 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { TOO_LARGE_VALUE_TEXT, formatTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -33,7 +33,7 @@ import { harvestListQueryOptions } from "@/lib/records/harvests";
 import { formatQuantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
-import { useHarvestPosition, type ProductPosition } from "../api/harvest-position";
+import { useHarvestPosition, type OwnerBalance, type ProductPosition } from "../api/harvest-position";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { COMMERCIAL_PATHS } from "../lib/paths";
 import { TextLink } from "./text-link";
@@ -64,6 +64,8 @@ const MINUS = "−";
 
 const STACKED = "max-sm:block max-sm:[&_tbody]:block max-sm:[&_thead]:sr-only";
 const ROW = "max-sm:flex max-sm:flex-col";
+const OWNER_ROW = "max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:gap-3";
+const SHAREHOLDERS_HREF = "/financeiro/configuracoes#socios";
 const PAIR =
   "max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:gap-3 max-sm:py-1 max-sm:text-right before:max-sm:content-[attr(data-label)] before:max-sm:text-left before:max-sm:text-muted-foreground";
 
@@ -96,6 +98,117 @@ function contractsPath(kind: "sale" | "purchase", harvestId: string, productId: 
 
 function balancePath(harvestId: string, productId: string): string {
   return `/estoque/saldos?produto=${productId}&dono=companhia&safra=${harvestId}`;
+}
+
+function ownerBalancePath(harvestId: string, productId: string, ownerId: string | null): string {
+  return `/estoque/saldos?produto=${productId}&dono=${ownerId ?? "companhia"}&safra=${harvestId}`;
+}
+
+function OwnerGroup({
+  title,
+  owners,
+  total,
+  totalLabel,
+  ownerHref,
+}: {
+  title: string;
+  owners: OwnerBalance[];
+  total: number | null;
+  totalLabel: string;
+  ownerHref: (ownerId: string | null) => string | null;
+}) {
+  if (owners.length === 0) return null;
+  return (
+    <TableBody className="max-sm:block">
+      <TableRow className={cn("bg-muted hover:bg-muted", ROW)}>
+        <TableHead scope="rowgroup" colSpan={2} className="px-3 font-semibold max-sm:block max-sm:h-auto max-sm:py-2">
+          {title}
+        </TableHead>
+      </TableRow>
+      {owners.map((owner) => (
+        <TableRow key={owner.owner_id ?? "companhia"} className={cn("hover:bg-transparent", OWNER_ROW)}>
+          <TableHead scope="row" className="px-3 pl-6 font-normal whitespace-normal max-sm:h-auto max-sm:py-2">
+            {owner.owner_id === null ? (
+              <MaybeLink href={ownerHref(null)}>Estoque da companhia</MaybeLink>
+            ) : owner.owner_name === null ? (
+              <span className="text-muted-foreground">Parceiro removido</span>
+            ) : (
+              <MaybeLink href={ownerHref(owner.owner_id)}>{owner.owner_name}</MaybeLink>
+            )}
+          </TableHead>
+          <TableCell className="px-3 text-right max-sm:py-2">
+            <Quantity value={owner.quantity} unit="sc" also="kg" layout="inline" />
+          </TableCell>
+        </TableRow>
+      ))}
+      <TableRow className={cn("hover:bg-transparent", OWNER_ROW)}>
+        <TableHead scope="row" className="px-3 pl-6 font-medium max-sm:h-auto max-sm:py-2">
+          {totalLabel}
+        </TableHead>
+        <TableCell className="px-3 text-right font-medium max-sm:py-2">
+          <Quantity value={total} unit="sc" also="kg" layout="inline" />
+        </TableCell>
+      </TableRow>
+    </TableBody>
+  );
+}
+
+function OwnersBalances({
+  product,
+  owners,
+  name,
+  ownerHref,
+}: {
+  product: ProductPosition;
+  owners: OwnerBalance[];
+  name: string;
+  ownerHref: (ownerId: string | null) => string | null;
+}) {
+  const isOwner = useIsOwner();
+  const house = owners.filter((owner) => owner.group === "house");
+  const thirdParty = owners.filter((owner) => owner.group !== "house");
+  const noShareholder = house.every((owner) => owner.owner_id === null);
+  return (
+    <>
+      <div className="rounded-lg border">
+        <Table className="max-sm:block">
+          <caption className="sr-only">{`De quem é o grão de ${name} no silo`}</caption>
+          <OwnerGroup
+            title="Da casa"
+            owners={house}
+            total={product.house_total}
+            totalLabel="Total da casa"
+            ownerHref={ownerHref}
+          />
+          <OwnerGroup
+            title="Terceiros"
+            owners={thirdParty}
+            total={product.third_party_total}
+            totalLabel="Total de terceiros"
+            ownerHref={ownerHref}
+          />
+          <TableBody className="max-sm:block">
+            <TableRow className={cn("border-t-2 hover:bg-transparent", OWNER_ROW)}>
+              <TableHead scope="row" className="px-3 font-semibold max-sm:h-auto max-sm:py-2">
+                Total no silo
+              </TableHead>
+              <TableCell className="px-3 text-right font-semibold max-sm:py-2">
+                <Quantity value={product.silo_total} unit="sc" also="kg" layout="inline" />
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </div>
+      <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
+        {isOwner && noShareholder ? "Da casa: a companhia e os sócios. Nenhum sócio informado." : "Da casa: a companhia e os sócios."}
+        {isOwner ? (
+          <TextLink href={SHAREHOLDERS_HREF} className="max-md:min-h-11 max-md:content-center">
+            Mudar os sócios
+          </TextLink>
+        ) : null}
+      </p>
+    </>
+  );
 }
 
 function UnpricedNote({ grams, label, href }: { grams: number; label: string; href: string | null }) {
@@ -302,12 +415,19 @@ function ProductFigures({ product, harvestId, harvestName }: { product: ProductP
           <CoverageStatus product={product} />
         </div>
       </div>
-      {!canReadBalances ? (
-        <div className="flex flex-col gap-2">
-          <h3 className="font-semibold">{HARVEST_POSITION_TEXTS.owners}</h3>
+      <div className="flex flex-col gap-2">
+        <h3 className="font-semibold">{HARVEST_POSITION_TEXTS.owners}</h3>
+        {product.owners === null ? (
           <p className="text-sm text-muted-foreground">{HARVEST_POSITION_TEXTS.ownersHidden}</p>
-        </div>
-      ) : null}
+        ) : (
+          <OwnersBalances
+            product={product}
+            owners={product.owners}
+            name={name}
+            ownerHref={(ownerId) => (canReadBalances ? ownerBalancePath(harvestId, id, ownerId) : null)}
+          />
+        )}
+      </div>
     </section>
   );
 }

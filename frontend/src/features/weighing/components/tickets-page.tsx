@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ReceiptText, Scale as ScaleIcon, X } from "lucide-react";
+import { Gauge, ReceiptText, Scale as ScaleIcon, X } from "lucide-react";
 import Link from "next/link";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useRef, useState } from "react";
@@ -199,6 +199,7 @@ function chipText(label: string, name: string | null): string {
 function TicketsList() {
   const canReadScales = useCan("scale:read");
   const canCreateScale = useCan("scale:create");
+  const canSeeCapacity = useCan("receiving_capacity:read");
   const canSeeCodes = useCanAny(["participant_alias:read", "product_alias:read"]);
   const canSeeParticipants = useCan("participant_alias:read");
   const filtersRef = useRef<HTMLDivElement>(null);
@@ -442,6 +443,16 @@ function TicketsList() {
         title="Tickets"
         count={total === undefined ? undefined : ticketCountText(total)}
         description={TICKETS_DESCRIPTION}
+        actions={
+          canSeeCapacity ? (
+            <Button asChild variant="outline" className="max-md:h-11 max-md:w-full">
+              <Link href="/comercial/capacidade-de-recebimento">
+                <Gauge aria-hidden="true" />
+                Ver capacidade de recebimento
+              </Link>
+            </Button>
+          ) : null
+        }
       />
       <FoundAnnouncement text={isFiltered && total !== undefined && !tickets.isFetching ? ticketsFoundText(total) : ""} />
       {countsSettled ? (

@@ -1,0 +1,161 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import { notify } from "@/lib/notify";
+import { seriousAxeViolations } from "@/test/axe";
+import { aCompany, aPartner, errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { renderInCompany, restrictedTo } from "@/test/render";
+
+import { someSettings } from "../test/factories";
+import { renderPage, servePartners, serveSettings } from "../test/helpers";
+import { FinanceSettingsPage } from "./settings-page";
+import { shareholdersConfirmText } from "./settings-sections";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+const MARCO = { partner_id: "01960000-0000-7000-8000-0000000004a1", partner_name: "Marco Antonio Martins Ramos" };
+const CARLITO = { partner_id: "01960000-0000-7000-8000-0000000004a2", partner_name: "Carlos Ribeiro da Silva Neto" };
+
+function capturePatch(reply: (body: Record<string, unknown>) => Response | ReturnType<typeof someSettings>) {
+  const bodies: Record<string, unknown>[] = [];
+  server.use(
+    http.patch("/finance/settings", async ({ request, response }) => {
+      const body = (await request.json()) as Record<string, unknown>;
+      bodies.push(body);
+      const answer = reply(body);
+      return answer instanceof Response ? answer : response(200).json({ data: answer });
+    }),
+  );
+  return bodies;
+}
+
+describe("FinanceSettingsPage: sócios and prazos", () => {
+  it("adds a sócio, confirms, and sends the whole list", async () => {
+    serveSettings(someSettings({ shareholders: [MARCO] }));
+    servePartners([aPartner({ id: CARLITO.partner_id, name: CARLITO.partner_name })]);
+    const bodies = capturePatch(() => someSettings({ shareholders: [CARLITO, MARCO] }));
+    const success = vi.spyOn(notify, "success");
+    renderPage(<FinanceSettingsPage />);
+
+    expect(await screen.findByRole("heading", { level: 2, name: "Sócios" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Salvar sócios" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("combobox", { name: /^Adicionar sócio/ }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Carlos Ribeiro/ }));
+    expect(screen.getByRole("button", { name: "Remover o sócio Carlos Ribeiro da Silva Neto" })).toBeInTheDocument();
+    expect(screen.getByText("Mudanças ainda não salvas.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Salvar sócios" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Mudar os sócios?" });
+    expect(within(dialog).getByText("Entra: Carlos Ribeiro da Silva Neto.")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Mudar sócios" }));
+
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
+    expect(bodies).toEqual([{ shareholder_ids: [MARCO.partner_id, CARLITO.partner_id] }]);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Salvar sócios" })).toBeDisabled());
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("removes a sócio, moves the focus, and names who leaves", async () => {
+    serveSettings(someSettings({ shareholders: [CARLITO, MARCO] }));
+    renderPage(<FinanceSettingsPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Remover o sócio Carlos Ribeiro da Silva Neto" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Remover o sócio Marco Antonio Martins Ramos" })).toHaveFocus(),
+    );
+    expect(screen.getByText("Carlos Ribeiro da Silva Neto saiu da lista. Falta salvar.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Salvar sócios" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Mudar os sócios?" });
+    expect(within(dialog).getByText("Sai: Carlos Ribeiro da Silva Neto.")).toBeInTheDocument();
+    expect(within(dialog).getByText(/na capacidade de recebimento/)).toBeInTheDocument();
+  });
+
+  it("shows a removed partner and the 404 with its hint", async () => {
+    serveSettings(someSettings({ shareholders: [{ partner_id: MARCO.partner_id, partner_name: null }, CARLITO] }));
+    capturePatch(() =>
+      Response.json(errorBody("not_found", "Parceiro não encontrado."), { status: 404 }),
+    );
+    renderPage(<FinanceSettingsPage />);
+
+    expect(await screen.findByText("Parceiro removido")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remover o sócio Carlos Ribeiro da Silva Neto" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar sócios" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Mudar sócios" }));
+    expect(await screen.findByText("Parceiro não encontrado.")).toBeInTheDocument();
+    expect(screen.getByText("Tire da lista quem não está mais no cadastro e salve de novo.")).toBeInTheDocument();
+  });
+
+  it("puts the API's limit of sócios under the field", async () => {
+    serveSettings(someSettings({ shareholders: [MARCO, CARLITO] }));
+    capturePatch(() =>
+      Response.json(errorBody("invalid", "Informe no máximo 50 sócios.", "shareholder_ids"), { status: 422 }),
+    );
+    renderPage(<FinanceSettingsPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Remover o sócio Marco Antonio Martins Ramos" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar sócios" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Mudar sócios" }));
+    expect(await screen.findByText("Informe no máximo 50 sócios.")).toBeInTheDocument();
+  });
+
+  it("saves only the term that changed and clears an emptied one", async () => {
+    serveSettings(someSettings({ buyer_payment_business_days: 2, producer_payment_business_days: 3 }));
+    const bodies = capturePatch(() => someSettings({ buyer_payment_business_days: null, producer_payment_business_days: 3 }));
+    const success = vi.spyOn(notify, "success");
+    renderPage(<FinanceSettingsPage />);
+
+    const buyer = await screen.findByRole("textbox", { name: /^Prazo do comprador em dias úteis/ });
+    expect(buyer).toHaveValue("2");
+    expect(buyer).toHaveAccessibleDescription(
+      "Quantos dias úteis o comprador leva para pagar a companhia. Deixe em branco para limpar.",
+    );
+    await userEvent.clear(buyer);
+    await userEvent.click(screen.getByRole("button", { name: "Salvar prazos" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
+    expect(bodies).toEqual([{ buyer_payment_business_days: null }]);
+  });
+
+  it("refuses a term above 365", async () => {
+    serveSettings(someSettings());
+    const bodies = capturePatch(() => someSettings());
+    renderPage(<FinanceSettingsPage />);
+
+    await userEvent.type(await screen.findByRole("textbox", { name: /^Prazo do produtor em dias úteis/ }), "400");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar prazos" }));
+    expect(await screen.findByText("Informe um número inteiro de 0 a 365.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+  });
+
+  it("shows the sócios and the terms as text to a member who is not an owner", async () => {
+    serveSettings(someSettings({ shareholders: [MARCO], buyer_payment_business_days: 2 }));
+    renderPage(<FinanceSettingsPage />, { membership: restrictedTo("sale:read") });
+
+    expect(await screen.findByText("Marco Antonio Martins Ramos")).toBeInTheDocument();
+    expect(screen.getByText("Prazo do comprador: 2 dias úteis")).toBeInTheDocument();
+    expect(screen.getByText("Prazo do produtor: Não informado")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Salvar/ })).not.toBeInTheDocument();
+  });
+
+  it("leaves the terms out on a farm", async () => {
+    serveSettings(someSettings());
+    renderInCompany(<FinanceSettingsPage />, { company: aCompany({ kind: "farm" }) });
+
+    expect(await screen.findByRole("heading", { level: 2, name: "Sócios" })).toBeInTheDocument();
+    expect(screen.getByText(/Nenhum sócio informado: todo o grão/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Prazos de pagamento" })).not.toBeInTheDocument();
+  });
+
+  it("writes the confirmation for a farm without the panel", () => {
+    expect(shareholdersConfirmText([MARCO], [CARLITO], { grainMerchant: false })).toEqual([
+      "Entra: Carlos Ribeiro da Silva Neto.",
+      "Sai: Marco Antonio Martins Ramos.",
+      "O grão de quem entra passa a contar como da casa. O grão de quem sai passa a contar como de terceiros: entra na linha Terceiros da posição da safra. Os fechamentos de safra que já foram feitos não mudam.",
+    ]);
+  });
+});

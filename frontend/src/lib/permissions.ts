@@ -53,6 +53,7 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   input_purchase: "Compras de insumos",
   category: "Categorias",
   finance_report: "Relatórios financeiros",
+  receiving_capacity: "Capacidade de recebimento",
   withholding_tax: "Impostos retidos",
   commission: "Comissões dos corretores",
   quality_standard: "Padrões de classificação",
@@ -90,7 +91,11 @@ const ACTION_LABEL_OVERRIDES: Readonly<
   employee_payment: { delete: "Cancelar" },
 };
 
-export const RESOURCE_HINTS: Readonly<Record<string, string>> = {};
+export const RESOURCE_HINTS: Readonly<Record<string, string>> = {
+  purchase_request: "Pedir e acompanhar. Remover cancela o pedido. Não mostra preços.",
+  quote: "Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto.",
+  purchase_approval: "Criar aprova ou não aprova a compra.",
+};
 
 export function resourceHint(
   resource: string,
@@ -202,6 +207,7 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   input_purchase: "finance",
   category: "finance",
   finance_report: "finance",
+  receiving_capacity: "finance",
   withholding_tax: "finance",
   commission: "finance",
   quality_standard: "finance",
@@ -225,7 +231,9 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   drying_shift: "drying",
 };
 
-export const RESOURCE_KINDS: Readonly<Record<string, readonly CompanyKind[]>> = {};
+export const RESOURCE_KINDS: Readonly<Record<string, readonly CompanyKind[]>> = {
+  receiving_capacity: ["grain_merchant"],
+};
 
 export function servesKind(
   resource: string,

@@ -29,6 +29,19 @@ describe("visibleNavigation", () => {
     "Comercial",
     ["Contratos", "Lousa", "Compras", "Vendas", "Retiradas", "Posição da safra", "Padrões de classificação"],
   ];
+  const MERCHANT_COMMERCIAL = [
+    "Comercial",
+    [
+      "Contratos",
+      "Lousa",
+      "Capacidade de recebimento",
+      "Compras",
+      "Vendas",
+      "Retiradas",
+      "Posição da safra",
+      "Padrões de classificação",
+    ],
+  ];
   const FINANCE = [
     "Financeiro",
     [
@@ -70,7 +83,7 @@ describe("visibleNavigation", () => {
       ["Balança", ["Tickets", "Códigos da balança", "Balanças"]],
       ["Secagem", ["Turnos", "Custo da secagem", "Secadores e silos"]],
       STOCK,
-      COMMERCIAL,
+      MERCHANT_COMMERCIAL,
       FINANCE,
       FISCAL,
       ...REST,
@@ -95,6 +108,7 @@ describe("visibleNavigation", () => {
       ["/estoque/safras", "harvest:read"],
       ["/comercial/contratos", "contract:read"],
       ["/comercial/lousa", "board_price:read"],
+      ["/comercial/capacidade-de-recebimento", "receiving_capacity:read"],
       ["/comercial/compras", ["purchase:read", "purchase_request:read"]],
       ["/comercial/vendas", "sale:read"],
       ["/comercial/retiradas", "withdrawal:read"],
@@ -130,6 +144,16 @@ describe("visibleNavigation", () => {
       ["/auditoria/alteracoes", "change_record:read"],
       ["/auditoria/requisicoes", "request_record:read"],
     ]);
+  });
+
+  it("shows the receiving capacity alone to the person at the scale, and never to a farm", () => {
+    expect(labels(visibleNavigation("grain_merchant", restricted("receiving_capacity:read")))).toContainEqual([
+      "Comercial",
+      ["Capacidade de recebimento"],
+    ]);
+    expect(
+      visibleNavigation("farm", restricted("receiving_capacity:read")).find((section) => section.label === "Comercial"),
+    ).toBeUndefined();
   });
 
   it("never shows the fiscal profile to a restricted member, whatever they hold", () => {

@@ -181,6 +181,9 @@ export function someSettings(overrides: Partial<SettingsData> = {}): SettingsDat
   return {
     drying_cleaning_fee_per_sack: 300,
     withdrawal_markup_per_sack: 1_000,
+    shareholders: [],
+    buyer_payment_business_days: null,
+    producer_payment_business_days: null,
     ...overrides,
   };
 }

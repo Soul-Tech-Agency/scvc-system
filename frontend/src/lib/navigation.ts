@@ -17,6 +17,7 @@ import {
   Cylinder,
   FileSignature,
   FileText,
+  Gauge,
   Grid3x3,
   HandCoins,
   HardHat,
@@ -213,6 +214,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: TrendingUp,
     kinds: EVERY_KIND,
     requires: "board_price:read",
+  },
+  {
+    group: "commercial",
+    label: "Capacidade de recebimento",
+    href: "/comercial/capacidade-de-recebimento",
+    icon: Gauge,
+    kinds: ["grain_merchant"],
+    requires: "receiving_capacity:read",
   },
   {
     group: "commercial",

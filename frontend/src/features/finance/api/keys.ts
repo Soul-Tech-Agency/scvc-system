@@ -73,6 +73,10 @@ export const harvestPositionKeys = {
   detail: (harvestId: string) => [FINANCE_SCOPE, "harvest-position", harvestId] as const,
 };
 
+export const receivingCapacityKeys = {
+  all: [FINANCE_SCOPE, "receiving-capacity"] as const,
+};
+
 export const employmentKindKeys = {
   all: [FINANCE_SCOPE, "employment-kind"] as const,
   detail: (partnerId: string) => [FINANCE_SCOPE, "employment-kind", partnerId] as const,

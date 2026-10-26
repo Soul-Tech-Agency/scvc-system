@@ -1028,6 +1028,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/finance/reports/receiving-capacity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_receiving_capacity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/finance/settings": {
         parameters: {
             query?: never;
@@ -2920,6 +2936,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccountBalanceData: {
+            /** Format: uuid */
+            account_id: string;
+            /** @example Banco do Brasil */
+            account_name: string;
+            /**
+             * Format: int64
+             * @example 35000000
+             */
+            balance: number;
+        };
         AccountBody: {
             data: components["schemas"]["AccountData"];
         };
@@ -4542,6 +4569,12 @@ export interface components {
             permissions: string[];
             role: components["schemas"]["MemberRole"];
         };
+        MissingBoardPriceData: {
+            /** Format: uuid */
+            product_id: string;
+            /** @example Milho */
+            product_name: string | null;
+        };
         MovementBody: {
             data: components["schemas"]["MovementData"];
         };
@@ -4697,6 +4730,19 @@ export interface components {
             situation: components["schemas"]["TaskSituationData"] | null;
             status: components["schemas"]["TaskStatusData"];
             title: string;
+        };
+        OwnerBalanceData: {
+            /** @example house */
+            group: string;
+            /** Format: uuid */
+            owner_id: string | null;
+            /** @example Marco Antonio Martins Ramos */
+            owner_name: string | null;
+            /**
+             * Format: int64
+             * @example 1212600000
+             */
+            quantity: number;
         };
         PageMeta: {
             /** Format: int32 */
@@ -4911,6 +4957,28 @@ export interface components {
             data: components["schemas"]["PaymentAccountData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        PaymentTermsData: {
+            /**
+             * Format: int32
+             * @example 2
+             */
+            buyer_days: number;
+            /** Format: date */
+            buyer_pays_on: string;
+            /**
+             * Format: int32
+             * @example 3
+             */
+            producer_days: number;
+            /** Format: date */
+            producer_paid_on: string;
+            risk: boolean;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            slack_days: number;
+        };
         PermissionsBody: {
             /**
              * @example [
@@ -4992,6 +5060,22 @@ export interface components {
         ProductBody: {
             data: components["schemas"]["ProductData"];
         };
+        ProductCapacityData: {
+            /**
+             * Format: int64
+             * @example 12000
+             */
+            price_per_sack: number;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Soja */
+            product_name: string | null;
+            /**
+             * Format: int64
+             * @example 281000000
+             */
+            quantity: number;
+        };
         ProductData: {
             /** @example fuel */
             category: string;
@@ -5043,7 +5127,7 @@ export interface components {
             gross_result: number | null;
             /** Format: int64 */
             house_total: number | null;
-            owners: Record<string, never>[] | null;
+            owners: components["schemas"]["OwnerBalanceData"][] | null;
             /** Format: uuid */
             product_id: string;
             /** @example Soja */
@@ -5432,6 +5516,49 @@ export interface components {
              *     ]
              */
             temperatures: (string | null)[];
+        };
+        ReceivingCapacityBody: {
+            data: components["schemas"]["ReceivingCapacityData"];
+        };
+        ReceivingCapacityData: {
+            accounts: components["schemas"]["AccountBalanceData"][];
+            /**
+             * Format: int64
+             * @example 56200000
+             */
+            capacity: number | null;
+            /**
+             * Format: int64
+             * @example 50000000
+             */
+            cash: number;
+            /**
+             * Format: int64
+             * @example 24200000
+             */
+            contracts_to_deliver: number;
+            missing_board_prices: components["schemas"]["MissingBoardPriceData"][];
+            no_cash: boolean | null;
+            /** Format: int64 */
+            pending_purchases_value: number | null;
+            per_product: components["schemas"]["ProductCapacityData"][] | null;
+            /** Format: int64 */
+            producer_payable_titles: number;
+            /** Format: int64 */
+            producer_payables: number | null;
+            /**
+             * Format: int64
+             * @example 30200000
+             */
+            receivable: number;
+            /**
+             * Format: int64
+             * @example 6000000
+             */
+            receivable_titles: number;
+            shareholders: components["schemas"]["ShareholderData"][];
+            terms: components["schemas"]["PaymentTermsData"] | null;
+            third_party: components["schemas"]["ThirdPartyGrainData"][];
         };
         /** @enum {string} */
         RecordKindData: "inspection" | "task";
@@ -6393,10 +6520,21 @@ export interface components {
         };
         SettingsData: {
             /**
+             * Format: int32
+             * @example 2
+             */
+            buyer_payment_business_days: number | null;
+            /**
              * Format: int64
              * @example 350
              */
             drying_cleaning_fee_per_sack: number | null;
+            /**
+             * Format: int32
+             * @example 3
+             */
+            producer_payment_business_days: number | null;
+            shareholders: components["schemas"]["ShareholderData"][];
             /**
              * Format: int64
              * @example 1000
@@ -6435,6 +6573,12 @@ export interface components {
         SettlementListBody: {
             data: components["schemas"]["SettlementData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        ShareholderData: {
+            /** Format: uuid */
+            partner_id: string;
+            /** @example Marco Antonio Martins Ramos */
+            partner_name: string | null;
         };
         SheetDayData: {
             /** Format: date */
@@ -6706,6 +6850,29 @@ export interface components {
              * @example 2026-09-30
              */
             terminated_on?: string | null;
+        };
+        ThirdPartyGrainData: {
+            /** Format: uuid */
+            board_price_id: string | null;
+            /**
+             * Format: int64
+             * @example 12000
+             */
+            price_per_sack: number | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Soja */
+            product_name: string | null;
+            /**
+             * Format: int64
+             * @example 120000000
+             */
+            quantity: number;
+            /**
+             * Format: int64
+             * @example 24000000
+             */
+            value: number | null;
         };
         TicketBody: {
             data: components["schemas"]["TicketData"];
@@ -7373,10 +7540,21 @@ export interface components {
         };
         UpdateSettingsBody: {
             /**
+             * Format: int32
+             * @example 2
+             */
+            buyer_payment_business_days?: number | null;
+            /**
              * Format: int64
              * @example 350
              */
             drying_cleaning_fee_per_sack?: number | null;
+            /**
+             * Format: int32
+             * @example 3
+             */
+            producer_payment_business_days?: number | null;
+            shareholder_ids?: string[] | null;
             /**
              * Format: int64
              * @example 1000
@@ -15779,7 +15957,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The harvest's trading position, computed now: one block per grain product with a purchase, a sale, or an open contract of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners`, the three owner totals, and `closing` are always `null` for now (slice 2 and the closing) */
+            /** @description The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest above 0, `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `owners`, `house_total`, `third_party_total`, and `silo_total` (also in `totals`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is always `null` for now (the closing) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15845,6 +16023,66 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_receiving_capacity: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company nor a sócio, at the lousa in effect). `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivingCapacityBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `receiving_capacity:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_settings_get: {
         parameters: {
             query?: never;
@@ -15857,7 +16095,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00 and no drying and cleaning fee) */
+            /** @description The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, and no payment terms); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15915,7 +16153,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables */
+        /** @description Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateSettingsBody"];
@@ -15958,6 +16196,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description A sócio that isn't a partner of the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description A waiting withdrawal changed at the same time (`conflict`) */
             409: {
                 headers: {
@@ -15967,7 +16214,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A negative value (`invalid`, with `field`) */
+            /** @description A negative value, or a payment term below 0 or above 365 (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
