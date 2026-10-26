@@ -9,10 +9,12 @@ use crate::application::repositories::traits::harvest_repository::HarvestReposit
 use crate::application::usecases::conflict;
 use crate::enterprise::entities::harvest::Harvest;
 use crate::enterprise::value_objects::crop::Crop;
+use crate::enterprise::value_objects::harvest_season::HarvestSeason;
 
 pub struct RegisterHarvestRequest {
     pub name: String,
     pub crop: String,
+    pub season: Option<String>,
     pub starts_on: NaiveDate,
     pub ends_on: NaiveDate,
 }
@@ -37,13 +39,20 @@ impl RegisterHarvestUseCase {
     ) -> Result<RegisterHarvestResponse, UseCaseError> {
         actor.require("harvest:create")?;
 
-        let harvest = Harvest::new(
+        let mut harvest = Harvest::new(
             actor.company_id(),
             &request.name,
             request.crop.parse::<Crop>()?,
             request.starts_on,
             request.ends_on,
         )?;
+        harvest.change_season(
+            request
+                .season
+                .as_deref()
+                .map(str::parse::<HarvestSeason>)
+                .transpose()?,
+        );
         if self
             .harvest_repository
             .name_taken(actor.company_id(), harvest.name(), None)
@@ -75,6 +84,7 @@ mod tests {
         RegisterHarvestRequest {
             name: name.to_string(),
             crop: crop.to_string(),
+            season: None,
             starts_on: date(starts_on),
             ends_on: date(ends_on),
         }
@@ -138,6 +148,100 @@ mod tests {
                 .await
                 .is_ok()
         );
+    }
+
+    #[tokio::test]
+    async fn corn_safras_of_different_types_may_overlap_but_not_two_of_the_same_type() {
+        let company_id = Uuid::now_v7();
+        let repository = Arc::new(FakeHarvestRepository::default());
+        let usecase = RegisterHarvestUseCase::new(repository.clone());
+        let typed = |name: &str, season: Option<&str>, starts_on: &str, ends_on: &str| {
+            RegisterHarvestRequest {
+                season: season.map(str::to_string),
+                ..request(name, "corn", starts_on, ends_on)
+            }
+        };
+
+        let summer = usecase
+            .handle(
+                &owner(company_id),
+                typed(
+                    "Milho verão 2025/26",
+                    Some("first"),
+                    "2025-09-01",
+                    "2026-07-31",
+                ),
+            )
+            .await
+            .unwrap()
+            .data;
+        let second = usecase
+            .handle(
+                &owner(company_id),
+                typed(
+                    "Milho safrinha 2026",
+                    Some("second"),
+                    "2026-01-01",
+                    "2026-08-31",
+                ),
+            )
+            .await
+            .unwrap()
+            .data;
+        let crossing = usecase
+            .handle(
+                &owner(company_id),
+                typed(
+                    "Milho safrinha tardio",
+                    Some("second"),
+                    "2026-08-01",
+                    "2026-12-31",
+                ),
+            )
+            .await;
+        let untyped = usecase
+            .handle(
+                &owner(company_id),
+                typed("Milho 2026", None, "2026-02-01", "2026-06-30"),
+            )
+            .await;
+
+        assert_eq!(summer.season(), Some(HarvestSeason::First));
+        assert_eq!(second.season(), Some(HarvestSeason::Second));
+        match crossing {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                assert_eq!(code, "harvest_overlap");
+                assert_eq!(
+                    message,
+                    "O período se sobrepõe ao da safra Milho safrinha 2026, da mesma cultura e do mesmo tipo."
+                );
+            }
+            other => panic!("expected an overlap, got {:?}", other.err()),
+        }
+        assert!(untyped.is_ok());
+        assert_eq!(
+            repository.actions()[1].after.as_ref().unwrap()["season"],
+            "second"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unknown_type_is_invalid() {
+        assert!(matches!(
+            RegisterHarvestUseCase::new(Arc::new(FakeHarvestRepository::default()))
+                .handle(
+                    &owner(Uuid::now_v7()),
+                    RegisterHarvestRequest {
+                        season: Some("safrinha".to_string()),
+                        ..request("Milho", "corn", "2026-01-01", "2026-08-31")
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "season",
+                ..
+            }))
+        ));
     }
 
     #[tokio::test]

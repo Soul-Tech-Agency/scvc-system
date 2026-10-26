@@ -11,10 +11,11 @@ use crate::application::repositories::traits::harvest_repository::{
 };
 use crate::enterprise::entities::harvest::{Harvest, HarvestRecord};
 use crate::enterprise::value_objects::crop::Crop;
+use crate::enterprise::value_objects::harvest_season::HarvestSeason;
 
 macro_rules! select_harvests {
     () => {
-        "SELECT id, company_id, name, crop, starts_on, ends_on, created_at, deleted_at
+        "SELECT id, company_id, name, crop, season, starts_on, ends_on, created_at, deleted_at
          FROM inventory.harvests"
     };
 }
@@ -33,6 +34,7 @@ struct HarvestRow {
     company_id: Uuid,
     name: String,
     crop: String,
+    season: Option<String>,
     starts_on: NaiveDate,
     ends_on: NaiveDate,
     created_at: DateTime<Utc>,
@@ -46,6 +48,12 @@ impl HarvestRow {
             company_id: self.company_id,
             name: self.name,
             crop: self.crop.parse::<Crop>().map_err(corrupt)?,
+            season: self
+                .season
+                .as_deref()
+                .map(str::parse::<HarvestSeason>)
+                .transpose()
+                .map_err(corrupt)?,
             starts_on: self.starts_on,
             ends_on: self.ends_on,
             created_at: self.created_at,
@@ -242,13 +250,14 @@ impl HarvestRepository for PgHarvestRepository {
         lock_crop(&mut tx, harvest).await?;
         sqlx::query(
             "INSERT INTO inventory.harvests
-               (id, company_id, name, crop, starts_on, ends_on, created_at, deleted_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+               (id, company_id, name, crop, season, starts_on, ends_on, created_at, deleted_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(harvest.id())
         .bind(harvest.company_id())
         .bind(harvest.name())
         .bind(harvest.crop().as_str())
+        .bind(harvest.season().map(|season| season.as_str()))
         .bind(harvest.starts_on())
         .bind(harvest.ends_on())
         .bind(harvest.created_at())
@@ -297,7 +306,8 @@ impl HarvestRepository for PgHarvestRepository {
             }
         }
         let updated = sqlx::query(
-            "UPDATE inventory.harvests SET name = $3, starts_on = $4, ends_on = $5, deleted_at = $6
+            "UPDATE inventory.harvests
+             SET name = $3, starts_on = $4, ends_on = $5, deleted_at = $6, season = $7
              WHERE id = $1 AND company_id = $2",
         )
         .bind(harvest.id())
@@ -306,6 +316,7 @@ impl HarvestRepository for PgHarvestRepository {
         .bind(harvest.starts_on())
         .bind(harvest.ends_on())
         .bind(harvest.deleted_at())
+        .bind(harvest.season().map(|season| season.as_str()))
         .execute(&mut *tx)
         .await
         .map_err(write_error)?;
@@ -369,6 +380,78 @@ mod tests {
     use crate::infra::database::testing::{action, migrate};
 
     #[sqlx::test(migrations = false)]
+    async fn the_type_is_stored_and_only_harvests_of_the_same_type_may_not_overlap(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgHarvestRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let corn = |name: &str, season: Option<HarvestSeason>, starts_on: &str, ends_on: &str| {
+            let mut harvest = harvest(company_id, name, Crop::Corn, starts_on, ends_on);
+            harvest.change_season(season);
+            harvest
+        };
+        let summer = corn(
+            "Milho verão 2025/26",
+            Some(HarvestSeason::First),
+            "2025-09-01",
+            "2026-07-31",
+        );
+        let second = corn(
+            "Milho safrinha 2026",
+            Some(HarvestSeason::Second),
+            "2026-01-01",
+            "2026-08-31",
+        );
+        let untyped = corn("Milho 2026", None, "2026-02-01", "2026-06-30");
+        let crossing = corn(
+            "Milho safrinha tardio",
+            Some(HarvestSeason::Second),
+            "2026-08-01",
+            "2026-12-31",
+        );
+        for harvest in [&summer, &second, &untyped] {
+            repository
+                .register(harvest, &action(harvest.id()))
+                .await
+                .unwrap();
+        }
+
+        assert!(matches!(
+            repository.register(&crossing, &action(crossing.id())).await,
+            Err(RepositoryError::Conflict(constraint)) if constraint == "harvests_no_overlap_per_season"
+        ));
+        assert_eq!(
+            repository
+                .find_by_id(company_id, second.id())
+                .await
+                .unwrap()
+                .unwrap()
+                .season(),
+            Some(HarvestSeason::Second)
+        );
+        let mut cleared = second.clone();
+        cleared.change_season(None);
+        assert!(matches!(
+            repository.save(&cleared, &action(cleared.id())).await,
+            Err(RepositoryError::Conflict(constraint)) if constraint == "harvests_no_overlap_per_season"
+        ));
+        let mut retyped = untyped.clone();
+        retyped.change_season(Some(HarvestSeason::Third));
+        repository
+            .save(&retyped, &action(retyped.id()))
+            .await
+            .unwrap();
+        assert_eq!(
+            repository
+                .find_by_id(company_id, untyped.id())
+                .await
+                .unwrap()
+                .unwrap()
+                .season(),
+            Some(HarvestSeason::Third)
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn an_overlap_that_slips_past_the_usecase_is_a_conflict(pool: PgPool) {
         migrate(&pool).await;
         let repository = PgHarvestRepository::new(pool.clone());
@@ -395,7 +478,7 @@ mod tests {
 
         assert!(matches!(
             repository.register(&crossing, &action(crossing.id())).await,
-            Err(RepositoryError::Conflict(constraint)) if constraint == "harvests_no_overlap"
+            Err(RepositoryError::Conflict(constraint)) if constraint == "harvests_no_overlap_per_season"
         ));
         repository
             .register(&corn, &action(corn.id()))

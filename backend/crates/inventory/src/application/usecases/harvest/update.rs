@@ -9,12 +9,14 @@ use super::{NAME_IN_USE, check_overlap, harvest_json};
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::usecases::conflict;
 use crate::enterprise::entities::harvest::Harvest;
+use crate::enterprise::value_objects::harvest_season::HarvestSeason;
 
 pub struct UpdateHarvestRequest {
     pub id: Uuid,
     pub name: Option<String>,
     pub starts_on: Option<NaiveDate>,
     pub ends_on: Option<NaiveDate>,
+    pub season: Option<Option<String>>,
 }
 
 pub struct UpdateHarvestResponse {
@@ -53,6 +55,15 @@ impl UpdateHarvestUseCase {
             request.ends_on.unwrap_or(harvest.ends_on()),
         )?;
 
+        if let Some(season) = &request.season {
+            harvest.change_season(
+                season
+                    .as_deref()
+                    .map(str::parse::<HarvestSeason>)
+                    .transpose()?,
+            );
+        }
+
         let after = harvest_json(&harvest);
         if before == after {
             return Ok(UpdateHarvestResponse { data: harvest });
@@ -65,7 +76,9 @@ impl UpdateHarvestUseCase {
         {
             return Err(conflict("harvest_name_in_use", NAME_IN_USE));
         }
-        if (harvest.starts_on(), harvest.ends_on()) != (previous.starts_on(), previous.ends_on()) {
+        if (harvest.starts_on(), harvest.ends_on(), harvest.season())
+            != (previous.starts_on(), previous.ends_on(), previous.season())
+        {
             check_overlap(self.harvest_repository.as_ref(), &harvest).await?;
         }
 
@@ -98,6 +111,7 @@ mod tests {
             name: None,
             starts_on: None,
             ends_on: None,
+            season: None,
         }
     }
 
@@ -158,6 +172,77 @@ mod tests {
             }))
         ));
         assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn sets_and_clears_the_type_and_a_new_type_meets_the_overlap_rule() {
+        let company_id = Uuid::now_v7();
+        let summer = harvest(
+            company_id,
+            "Milho verão 2025/26",
+            Crop::Corn,
+            "2025-09-01",
+            "2026-07-31",
+        );
+        let mut second = harvest(
+            company_id,
+            "Milho safrinha 2026",
+            Crop::Corn,
+            "2026-01-01",
+            "2026-08-31",
+        );
+        second.change_season(Some(HarvestSeason::Second));
+        let repository = Arc::new(FakeHarvestRepository::with(vec![
+            summer.clone(),
+            second.clone(),
+        ]));
+        let usecase = UpdateHarvestUseCase::new(repository.clone());
+
+        let typed = usecase
+            .handle(
+                &actor(company_id),
+                UpdateHarvestRequest {
+                    season: Some(Some("first".to_string())),
+                    ..request(summer.id())
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let same_type = usecase
+            .handle(
+                &actor(company_id),
+                UpdateHarvestRequest {
+                    season: Some(Some("first".to_string())),
+                    ..request(second.id())
+                },
+            )
+            .await;
+        let cleared = usecase
+            .handle(
+                &actor(company_id),
+                UpdateHarvestRequest {
+                    season: Some(None),
+                    ..request(second.id())
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(typed.season(), Some(HarvestSeason::First));
+        assert!(matches!(
+            same_type,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "harvest_overlap",
+                ..
+            }))
+        ));
+        assert_eq!(cleared.season(), None);
+        let actions = repository.actions();
+        assert_eq!(actions.len(), 2);
+        assert_eq!(actions[1].before.as_ref().unwrap()["season"], "second");
+        assert!(actions[1].after.as_ref().unwrap()["season"].is_null());
     }
 
     #[tokio::test]
