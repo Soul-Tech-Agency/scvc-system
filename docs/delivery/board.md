@@ -4,11 +4,12 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25)
 
 | Slice | Owner | Status | Revision | Blockers | Next step |
 |---|---|---|---|---|---|
-| #34/#36 staff (employees, time clock slice 1) | QA [Security] Vigia | QA verified (F1-F3 approved by backend QA; 341 tests) | `worktree-agent-abaa532def13b8d7c` @ 5613525 | — | security recheck, merge |
-| #45 slice 2: a scale resend updates the ticket | Backend Developer Tara | in progress | `build/weighing-resend` from bdd5817 | — | backend QA, then designer for the mark |
-| Frontend shared: StepForm page errorSummary | Frontend Developer Pincel | in progress | main checkout | — | frontend QA |
-| #46 accounts without e-mail | QA [Backend] Prumo | implemented (party 961, auth 464, notification 239 tests) | `worktree-agent-a3156ea43b0af6963` @ b6259b8 | 4 app tests need the Integration change | backend QA, security review, integration |
-| #21 slice 1 + #37 finance backend | — | in progress (paused) | `worktree-agent-aaeda14758660cdaf`, uncommitted | terminal limit | wave 2 |
-| #38 drying "Outro horário" design edits + #45 "Corrigido pela balança" mark | Product Designer Traço | in progress | main checkout | — | design docs |
-| Staff and tasks app wiring (router, subscribers, adapters, export) | — | not started | — | merges of both modules | backend-dev Integration, then security review (adapters filter by company_id) |
-| Dependency advisories (webpki-roots, rustls-webpki, ctutils) | — | not started | — | — | backend-dev Integration: cargo update |
+| #45 weighing frontend + StepForm errorSummary + schema.ts | Frontend Developer Pincel | in progress (QA: 2 major, 2 minor) | main checkout, uncommitted | — | fix, frontend QA recheck, commit |
+| #21 slice 1 + #37 finance backend | QA [Backend] Prumo | implemented (overflow fixed in eb08a77) | `worktree-agent-aaeda14758660cdaf` @ aba4d87 | app needs the adapter types() | backend QA, then Integration C (adapter + OpenAPI) |
+| Follow-up: per-key rate limit on POST /tickets (security SEC-1, low) | — | idea | — | — | backlog row via PO |
+| Follow-up: integration key permission text 'criar e atualizar tickets pelo reenvio' (SEC-2) | — | idea | — | — | PO/designer |
+| Follow-up: party query for names of members who left (tasks label) | — | idea | — | — | backend-dev party after #46 |
+| #38 drying cost and drying log (backend) | Backend Developer Secador | in progress (slice 1) | `build/drying` | — | backend QA |
+| Fiscal frontend: 2 failing tests (invoice-page-states pre-existing; issue-flow flaky under load) | — | not started | — | — | frontend-dev fiscal |
+| Follow-up: no CatchPanic layer in app (a panic drops the connection with no answer) | — | idea | — | — | backend Integration + security |
+| #39 fields/talhões (backend, slice 1) | Backend Developer Talhão | in progress | `build/farming` | — | backend QA |
