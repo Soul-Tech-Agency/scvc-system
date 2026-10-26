@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
@@ -13,6 +14,7 @@ pub struct FakePartnerDirectory {
     partners: Mutex<HashMap<(Uuid, Uuid), String>>,
     types: Mutex<HashMap<(Uuid, Uuid), Vec<PartnerType>>>,
     payment_accounts: Mutex<HashMap<(Uuid, Uuid), PartnerPaymentAccount>>,
+    name_lookups: AtomicUsize,
 }
 
 impl FakePartnerDirectory {
@@ -26,6 +28,10 @@ impl FakePartnerDirectory {
             .lock()
             .unwrap()
             .insert((company_id, partner_id), name.to_string());
+    }
+
+    pub fn name_lookups(&self) -> usize {
+        self.name_lookups.load(Ordering::SeqCst)
     }
 
     pub fn set_types(&self, company_id: Uuid, partner_id: Uuid, types: &[PartnerType]) {
@@ -63,6 +69,7 @@ impl PartnerDirectory for FakePartnerDirectory {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        self.name_lookups.fetch_add(1, Ordering::SeqCst);
         let partners = self.partners.lock().unwrap();
         Ok(ids
             .iter()

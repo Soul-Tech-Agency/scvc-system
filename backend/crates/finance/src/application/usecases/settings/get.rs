@@ -135,4 +135,37 @@ mod tests {
             hidden
         );
     }
+
+    #[tokio::test]
+    async fn the_partner_directory_is_not_asked_for_names_without_the_permission() {
+        let kit = Kit::new();
+        let marco = Uuid::now_v7();
+        kit.partners.set(kit.company_id, marco, "Marco");
+        let mut settings = Settings::defaults(kit.company_id);
+        settings.set_shareholders(vec![marco]);
+        kit.store.seed(|state| state.settings.push(settings));
+        let integration = |granted: &str| {
+            Actor::integration(
+                None,
+                Uuid::now_v7(),
+                kit.company_id,
+                BTreeSet::from([granted.to_string()]),
+            )
+        };
+
+        assert_eq!(
+            names_seen_by(&kit, &kit.member(&["title:read"])).await,
+            vec![(marco, None)]
+        );
+        assert_eq!(
+            names_seen_by(&kit, &integration("title:read")).await,
+            vec![(marco, None)]
+        );
+        assert_eq!(kit.partners.name_lookups(), 0);
+        assert_eq!(
+            names_seen_by(&kit, &integration("receiving_capacity:read")).await,
+            vec![(marco, Some("Marco".to_string()))]
+        );
+        assert_eq!(kit.partners.name_lookups(), 1);
+    }
 }
