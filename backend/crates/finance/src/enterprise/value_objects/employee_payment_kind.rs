@@ -24,18 +24,6 @@ text_enum!(EmployeePaymentKind, "kind", "Tipo de pagamento inválido.", {
 });
 
 impl EmployeePaymentKind {
-    pub const EVERY: [EmployeePaymentKind; 9] = [
-        EmployeePaymentKind::Salary,
-        EmployeePaymentKind::DailyWage,
-        EmployeePaymentKind::Advance,
-        EmployeePaymentKind::Overtime,
-        EmployeePaymentKind::Vacation,
-        EmployeePaymentKind::ThirteenthSalary,
-        EmployeePaymentKind::Termination,
-        EmployeePaymentKind::Bonus,
-        EmployeePaymentKind::Other,
-    ];
-
     pub fn payable_label(&self) -> &'static str {
         match self {
             EmployeePaymentKind::Salary => "Salário",
@@ -58,17 +46,12 @@ mod tests {
     text_enum_tests!(EmployeePaymentKind);
 
     #[test]
-    fn every_lists_each_kind_once() {
-        assert_eq!(
-            EmployeePaymentKind::EVERY.as_slice(),
-            EmployeePaymentKind::ALL
-        );
-    }
-
-    #[test]
     fn the_payable_names_each_kind_as_the_user_decided() {
         assert_eq!(
-            EmployeePaymentKind::EVERY.map(|kind| kind.payable_label()),
+            EmployeePaymentKind::ALL
+                .iter()
+                .map(|kind| kind.payable_label())
+                .collect::<Vec<_>>(),
             [
                 "Salário",
                 "Diárias",

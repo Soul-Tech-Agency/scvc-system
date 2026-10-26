@@ -17,6 +17,7 @@ pub struct EmployeePaymentFilter {
 }
 
 impl EmployeePaymentFilter {
+    #[cfg(test)]
     pub fn matches(&self, payment: &EmployeePayment) -> bool {
         self.employee_id
             .is_none_or(|id| payment.employee_id() == id)

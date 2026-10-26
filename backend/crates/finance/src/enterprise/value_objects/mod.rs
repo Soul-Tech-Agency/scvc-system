@@ -72,6 +72,7 @@ pub mod employee_payment_kind;
 pub mod employee_payment_status;
 pub mod freight_method;
 pub mod freight_terms;
+pub mod harvest_position;
 pub mod input_purchase_status;
 pub mod installment_status;
 pub mod money;

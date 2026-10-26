@@ -10,6 +10,8 @@ use crate::application::usecases::{Ports, Repositories, invalid};
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::paid_days::days_of;
 
+type MonthTotals = (i64, BTreeMap<EmployeePaymentKind, i64>, i64);
+
 pub struct EmployeePaymentSummaryRequest {
     pub from_month: Option<String>,
     pub to_month: Option<String>,
@@ -59,10 +61,7 @@ impl EmployeePaymentSummaryUseCase {
             .employee_payments
             .registered_between(actor.company_id(), from_month, to_month)
             .await?;
-        let mut months: BTreeMap<
-            (NaiveDate, Uuid),
-            (i64, BTreeMap<EmployeePaymentKind, i64>, i64),
-        > = BTreeMap::new();
+        let mut months: BTreeMap<(NaiveDate, Uuid), MonthTotals> = BTreeMap::new();
         for payment in &payments {
             let (total, by_kind, half_days) = months
                 .entry((payment.reference_month(), payment.employee_id()))

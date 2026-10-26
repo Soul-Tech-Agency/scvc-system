@@ -12,6 +12,7 @@ pub mod fixation;
 #[cfg(test)]
 pub(crate) mod fixtures;
 pub mod freight;
+pub mod harvest_position;
 pub mod input_purchase;
 pub mod movement;
 pub mod producer_withholding;

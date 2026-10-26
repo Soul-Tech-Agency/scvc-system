@@ -8,6 +8,7 @@ mod contract_link;
 mod employee_payment;
 mod fixation;
 mod freight;
+mod harvest_position;
 mod input_purchase;
 mod purchase;
 mod quality_standard;
@@ -81,6 +82,10 @@ pub fn router(
                 .delete(category::remove),
         )
         .route("/finance/reports/categories", get(category::report))
+        .route(
+            "/finance/reports/harvest-position",
+            get(harvest_position::position),
+        )
         .route("/titles", post(title::register).get(title::list))
         .route(
             "/titles/{id}",
@@ -259,6 +264,7 @@ pub fn router(
         input_purchase::register,
         input_purchase::list,
         input_purchase::get,
+        harvest_position::position,
         employee_payment::register,
         employee_payment::list,
         employee_payment::summary,
@@ -387,6 +393,10 @@ pub fn router(
         input_purchase::InputPurchaseData,
         input_purchase::InputPurchaseBody,
         input_purchase::InputPurchaseListBody,
+        harvest_position::ProductPositionData,
+        harvest_position::HarvestPositionTotals,
+        harvest_position::HarvestPositionData,
+        harvest_position::HarvestPositionBody,
         employee_payment::RegisterEmployeePaymentBody,
         employee_payment::EmployeePaymentData,
         employee_payment::EmployeePaymentBody,
