@@ -41,13 +41,10 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Frontend: tasks media message 'Envie em JPG, PNG ou WEBP.' (src/lib/media.ts:18, media.test.ts:133, screens/tasks/attachments.md:80,112) | — | ready | — | — | frontend Integration |
 | #35 attachments: upload floor per kind (photo 16 KB/s, video 128 KB/s) | — | ready (after the current merge) | — | — | backend tasks |
 | Real-backend e2e specs: no documented way to start the backend for them | — | idea | — | — | SRE/DevOps doc |
-| #57 MCP S2 OAuth authorization server (auth + party enablement) | — | reviewed (QA + security approved after fixes) | `build/mcp-s2` @ 8743a336 | — | merge in S3 integration |
-| #57 MCP S4 audit 'via assistente' | — | QA verified (255 tests) | `build/mcp-s4` @ b0d1ac1f | — | merge in the MCP integration with S2/S3/S6 (openapi + schema.ts) |
-| #57 MCP S6+S9 mcp binary, read tools, employee data deny-list | — | reviewed (QA + security approved after 3 rounds) | `build/mcp-s6` @ feca37f8 | — | merge in S3 integration |
 | #57 MCP S5 frontend: consent, connections, owner enablement (screens designed) | — | waiting for S2 (API) | — | S2 | frontend-dev auth/party |
 | #57 MCP S10: deploy guide for the user (the user publishes manually) | — | after slice 1 | — | — | DevOps doc |
 | procurement PersonFilter offers only the first 20 names (fetchPersonNames("")); switch to server search once OptionCombobox accepts onSearch | — | idea | — | — | frontend procurement + shared |
 | Docs: audit/CLAUDE.md is ~16 KB, over the 8 KB index limit (split into topic files) | — | idea | — | — | PO |
-| #57 MCP S3 add-on: internal endpoint for the MCP with employee partners' ids/names/documents (removed included; MCP secret; not counted in limits); party query with removed partners | — | ready with S3 | — | S2 | backend Integration + party |
 | #39 slice 3 finance: planting_id on titles/transactions, PlantingDirectory (removed -> 404, name kept), find_planting_expenses; align finance integration.md; replace the empty FinancePlantingExpenses adapter | — | ready (spec exists) | — | — | backend finance + Integration |
-| #57 MCP S3 integration (merge S2, S4, S6; app wiring and middleware; deploy guide) | QA [Backend] Sonda + QA [Security] Guarita | implemented (7188 tests, e2e) | `build/mcp-s3` @ 959b9d69 | — | QA, security |
+| #57 MCP slice 1 backend (S2, S3, S4, S6, S9) | DevOps Engate | reviewed (QA + security approved) | `build/mcp-s3` @ 1b8b0cb6 | — | merge, push; then S5 screens |
+| Backend: a workspace-wide check that every routed GET is in the OpenAPI spec (security info, defense in depth) | — | idea | — | — | backend Integration |
