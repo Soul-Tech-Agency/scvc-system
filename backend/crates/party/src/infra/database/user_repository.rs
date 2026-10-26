@@ -607,6 +607,42 @@ mod tests {
 
     const BEFORE_OPTIONAL_EMAIL: i64 = 20261017201232;
 
+    const BEFORE_REPLACEMENTS: i64 = 20261017230000;
+
+    #[sqlx::test(migrations = false)]
+    async fn the_replacements_migration_adds_an_empty_list_and_keeps_every_row(pool: PgPool) {
+        let migrator = sqlx::migrate!();
+        migrator.run_to(BEFORE_REPLACEMENTS, &pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO party.users (id, name, email, phone, document, confirmed_at, created_at)
+             VALUES ($1, 'Ana', 'ana@example.com', '+5514999999999', '52998224725', now(), now()),
+                    ($2, 'José', NULL, '+5514999999998', '11144477735', NULL, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let snapshot = "SELECT string_agg(concat_ws('|', id, name, email, phone, document, confirmed_at, created_at, deleted_at), ',' ORDER BY id) FROM party.users";
+        let before: String = sqlx::query_scalar(snapshot).fetch_one(&pool).await.unwrap();
+
+        migrator.run(&pool).await.unwrap();
+
+        let empty: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM party.users WHERE replacements = '{}'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(empty, 2);
+        let after: String = sqlx::query_scalar(snapshot).fetch_one(&pool).await.unwrap();
+        assert_eq!(after, before);
+
+        migrator.undo(&pool, BEFORE_REPLACEMENTS).await.unwrap();
+
+        let undone: String = sqlx::query_scalar(snapshot).fetch_one(&pool).await.unwrap();
+        assert_eq!(undone, before);
+    }
+
     #[sqlx::test(migrations = false)]
     async fn ac10_a_user_stored_before_the_email_became_optional_keeps_it(pool: PgPool) {
         let migrator = sqlx::migrate!();
