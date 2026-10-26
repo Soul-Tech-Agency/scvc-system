@@ -11,7 +11,7 @@ use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
 use serde::Serialize;
 use shared_kernel::http::{ApiPath, ErrorBody, error_response};
-use shared_kernel::storage::{ByteStream, MediaType};
+use shared_kernel::storage::{ByteStream, MediaKind, MediaType};
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -32,7 +32,9 @@ const FILE_PART: &str = "file";
 const CHUNKS_IN_FLIGHT: usize = 4;
 const RATE_WINDOW: Duration = Duration::from_secs(30);
 const PART_TIMEOUT: Duration = Duration::from_secs(30);
-const MIN_BYTES_PER_WINDOW: u64 = 128 * 1024 * 30;
+const SNIFF_BYTES: usize = 64;
+const PHOTO_MIN_BYTES_PER_WINDOW: u64 = 18 * 1024 * 30;
+const VIDEO_MIN_BYTES_PER_WINDOW: u64 = 128 * 1024 * 30;
 const CACHE_CONTROL: &str = "private, max-age=86400";
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -96,6 +98,7 @@ enum Upload {
 struct Throughput {
     window_start: Instant,
     bytes: u64,
+    min_bytes: u64,
 }
 
 impl Throughput {
@@ -103,7 +106,15 @@ impl Throughput {
         Self {
             window_start: Instant::now(),
             bytes: 0,
+            min_bytes: PHOTO_MIN_BYTES_PER_WINDOW,
         }
+    }
+
+    fn set_kind(&mut self, kind: MediaKind) {
+        self.min_bytes = match kind {
+            MediaKind::Photo => PHOTO_MIN_BYTES_PER_WINDOW,
+            MediaKind::Video => VIDEO_MIN_BYTES_PER_WINDOW,
+        };
     }
 
     fn deadline(&self) -> Instant {
@@ -116,7 +127,7 @@ impl Throughput {
         if now < self.deadline() {
             return true;
         }
-        if self.bytes < MIN_BYTES_PER_WINDOW {
+        if self.bytes < self.min_bytes {
             return false;
         }
         self.window_start = now;
@@ -162,6 +173,8 @@ async fn forward(
         Err(upload) => return refuse(&sender, upload).await,
     };
     let mut throughput = Throughput::new();
+    let mut head = Vec::with_capacity(SNIFF_BYTES);
+    let mut sniffed = false;
     loop {
         let next = tokio::select! {
             _ = sender.closed() => return Upload::Finished,
@@ -172,7 +185,18 @@ async fn forward(
             Err(_) => (Err(stopped()), Some(Upload::TooSlow)),
             Ok(Ok(None)) => break,
             Ok(Err(error)) => (Err(stopped()), Some(ended(&error))),
-            Ok(Ok(Some(chunk))) if throughput.keeps_up(chunk.len()) => (Ok(chunk), None),
+            Ok(Ok(Some(chunk))) if throughput.keeps_up(chunk.len()) => {
+                if !sniffed {
+                    head.extend_from_slice(&chunk[..chunk.len().min(SNIFF_BYTES - head.len())]);
+                    if head.len() >= SNIFF_BYTES {
+                        sniffed = true;
+                        if let Ok(media) = MediaType::sniff(&head) {
+                            throughput.set_kind(media.kind());
+                        }
+                    }
+                }
+                (Ok(chunk), None)
+            }
             Ok(Ok(Some(_))) => (Err(stopped()), Some(Upload::TooSlow)),
         };
         if sender.send(item).await.is_err() {
@@ -421,23 +445,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_body_that_keeps_up_with_the_floor_ends_well_before_the_route_time_limit() {
-        let slowest = (BODY_LIMIT as u64).div_ceil(MIN_BYTES_PER_WINDOW) * RATE_WINDOW.as_secs();
+    fn a_video_that_keeps_up_with_the_floor_ends_before_the_route_time_limit() {
+        let slowest =
+            (BODY_LIMIT as u64).div_ceil(VIDEO_MIN_BYTES_PER_WINDOW) * RATE_WINDOW.as_secs();
 
         assert!(slowest + 90 <= 10 * 60);
+    }
+
+    #[test]
+    fn a_photo_that_keeps_up_with_the_floor_ends_before_the_route_time_limit() {
+        let slowest =
+            (10 * 1024 * 1024_u64).div_ceil(PHOTO_MIN_BYTES_PER_WINDOW) * RATE_WINDOW.as_secs();
+
+        assert!(slowest <= 10 * 60, "{slowest}");
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_body_that_keeps_up_passes_and_a_slow_one_stops() {
         let mut fast = Throughput::new();
         let mut slow = Throughput::new();
+        fast.set_kind(MediaKind::Video);
+        slow.set_kind(MediaKind::Video);
 
         tokio::time::advance(RATE_WINDOW).await;
 
-        assert!(fast.keeps_up(MIN_BYTES_PER_WINDOW as usize));
-        assert!(!slow.keeps_up(MIN_BYTES_PER_WINDOW as usize - 1));
+        assert!(fast.keeps_up(VIDEO_MIN_BYTES_PER_WINDOW as usize));
+        assert!(!slow.keeps_up(VIDEO_MIN_BYTES_PER_WINDOW as usize - 1));
         assert!(fast.keeps_up(10));
         tokio::time::advance(RATE_WINDOW).await;
         assert!(!fast.keeps_up(0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_photo_is_held_to_the_lower_floor_and_a_video_to_the_higher() {
+        let mut photo = Throughput::new();
+        let mut video = Throughput::new();
+        video.set_kind(MediaKind::Video);
+
+        tokio::time::advance(RATE_WINDOW).await;
+
+        assert!(photo.keeps_up(PHOTO_MIN_BYTES_PER_WINDOW as usize));
+        assert!(!video.keeps_up(PHOTO_MIN_BYTES_PER_WINDOW as usize));
     }
 }
