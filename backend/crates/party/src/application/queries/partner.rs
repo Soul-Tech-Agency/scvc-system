@@ -9,6 +9,13 @@ pub struct PartnerSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmployeePartner {
+    pub id: Uuid,
+    pub name: String,
+    pub document: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartnerDetails {
     pub id: Uuid,
     pub name: String,

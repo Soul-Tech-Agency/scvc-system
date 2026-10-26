@@ -10,7 +10,7 @@ use super::payment_account_repository::AccountRow;
 use super::{corrupt, stored_email};
 use crate::application::queries::company::{AssistantCompany, CompanySummary};
 use crate::application::queries::member::{MemberContact, MembershipSummary};
-use crate::application::queries::partner::{PartnerDetails, PartnerSummary};
+use crate::application::queries::partner::{EmployeePartner, PartnerDetails, PartnerSummary};
 use crate::application::queries::payment_account::PaymentAccountSummary;
 use crate::application::queries::user::{UserContact, UserSummary};
 use crate::enterprise::value_objects::contact::Contact;
@@ -58,6 +58,25 @@ pub async fn find_partners(
             })
         })
         .collect()
+}
+
+pub async fn find_employee_partners(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<EmployeePartner>, RepositoryError> {
+    let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT id, name, document FROM party.partners
+         WHERE company_id = $1 AND 'employee' = ANY(types)
+         ORDER BY id",
+    )
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, document)| EmployeePartner { id, name, document })
+        .collect())
 }
 
 pub async fn find_primary_payment_accounts(
@@ -643,6 +662,53 @@ mod tests {
                 phone: f.ana.phone().clone(),
             }]
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_employee_partners_includes_removed_ones_of_the_company_only(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let mut active = partner(f.company.id(), "João", "52998224725");
+        let mut removed = partner(f.company.id(), "Maria", "11144477735");
+        let producer = partner(f.company.id(), "Pedro", "39053344705");
+        for employee in [&mut active, &mut removed] {
+            employee
+                .change_types(vec![PartnerType::Producer, PartnerType::Employee])
+                .unwrap();
+        }
+        for partner in [&active, &removed, &producer] {
+            repository
+                .register(partner, &action(partner.id()))
+                .await
+                .unwrap();
+        }
+        removed.remove();
+        repository
+            .save(&removed, &action(removed.id()))
+            .await
+            .unwrap();
+
+        let mut found = find_employee_partners(&pool, f.company.id()).await.unwrap();
+        found.sort_by(|a, b| a.name.cmp(&b.name));
+        let elsewhere = find_employee_partners(&pool, Uuid::now_v7()).await.unwrap();
+
+        assert_eq!(
+            found,
+            [
+                EmployeePartner {
+                    id: active.id(),
+                    name: "João".to_string(),
+                    document: "52998224725".to_string(),
+                },
+                EmployeePartner {
+                    id: removed.id(),
+                    name: "Maria".to_string(),
+                    document: "11144477735".to_string(),
+                },
+            ]
+        );
+        assert!(elsewhere.is_empty());
     }
 
     #[sqlx::test(migrations = false)]
